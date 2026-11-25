@@ -36,10 +36,9 @@ export function BuildGraph(subject: string, filter: $models.Filter): $Cancellabl
 }
 
 /**
- * Defaults returns the filter a canvas starts with: every database that
- * fires and the scripted effects, every origin, three steps, 200 nodes, six
- * firings a node, through scripted effects, with every fold closed. It
- * returns the zero filter if no workspace is open.
+ * Defaults returns the filter a canvas starts with: everything that fires,
+ * every origin, every fold closed. It returns the zero filter if no
+ * workspace is open.
  */
 export function Defaults(): $CancellablePromise<$models.Filter> {
     return $Call.ByID(1223539865);
@@ -47,9 +46,8 @@ export function Defaults(): $CancellablePromise<$models.Filter> {
 
 /**
  * FindRoots returns the definitions Atlas draws whose name or title holds a
- * query, the best match first, up to a limit: those of every database that
- * fires, the scripted effects, and every type Atlas draws. It returns none
- * if no workspace is open.
+ * query, the best match first, up to a limit. It returns none if no
+ * workspace is open.
  */
 export function FindRoots(query: string, limit: number): $CancellablePromise<$models.Node[] | null> {
     return $Call.ByID(3988820957, query, limit);
@@ -57,10 +55,8 @@ export function FindRoots(query: string, limit: number): $CancellablePromise<$mo
 
 /**
  * ListCatalog returns the rows of the catalogs of the given types under
- * their groups, widest first, with the rows in no group last. With a query
- * it lists the rows whose name, else title, matches, the best match first,
- * and at most the limit; with none, the first rows up to the limit. A group
- * that holds one row is that row alone. It returns none if no workspace is
+ * their groups, up to the limit. With a query it lists the rows whose name
+ * or title matches, the best match first. It returns none if no workspace is
  * open.
  */
 export function ListCatalog(types: lang$0.Type[] | null, query: string, limit: number): $CancellablePromise<$models.CatalogSection[] | null> {
@@ -68,18 +64,16 @@ export function ListCatalog(types: lang$0.Type[] | null, query: string, limit: n
 }
 
 /**
- * ListCatalogs returns the catalogs the open game has, in the order the page
- * offers them, each with what the game calls its definitions and how many it
- * lists. It returns none if no workspace is open.
+ * ListCatalogs returns the open game's catalogs, in the order the page
+ * offers them. It returns none if no workspace is open.
  */
 export function ListCatalogs(): $CancellablePromise<$models.Catalog[] | null> {
     return $Call.ByID(2884452915);
 }
 
 /**
- * ListOwnRoots returns what the workspace's mods define that the game runs:
- * every event and every definition of a type Atlas draws that a mod's file
- * writes a kept copy of. It returns none if no workspace is open.
+ * ListOwnRoots returns the events and the definitions Atlas draws that a mod
+ * of the workspace defines. It returns none if no workspace is open.
  */
 export function ListOwnRoots(): $CancellablePromise<$models.Node[] | null> {
     return $Call.ByID(358226606);

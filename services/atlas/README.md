@@ -44,17 +44,28 @@ node one step nearer, and the edges between them. The page lays it out; the answ
 - **A building's canvas** is the first level of its line, with the line as a table (`Line`): a column for each
   level, a row for each thing the levels say, the production method groups and what the picked methods come to.
   The goods it takes and makes stand beside it as pills, and the technologies that unlock it in a column of their
-  own, one step further out.
+  own, one step further out. They are those of the whole line, or of one level: the filter's `Level`, else the
+  subject where it is a later level.
 - **A technology's canvas** is its tree: every technology with what it requires, gives and unlocks, the game's
   trees and eras, and how many technologies the subject needs and leads to. CK3's innovations require nothing of
   each other, so its trees come together as one grid. An EU5 age draws the advances every country can have, those
-  of the subject's own audience and those of the audience the filter picks.
+  of the subject's own audience and those of the audience the filter picks. An EU5 advance stands in the tree its
+  first requirements lead back to; one that requires none and writes `in_tree_of` stands in that advance's tree
+  (32 advances, a key the game's readme leaves out).
 
 `BuildDetail` gives one node's detail: the facts under its name, what it gives, its texts by the conditions that
 choose them, what it fires and what fires it, every link it has, the game rules it reads, the copy it replaces and
 its script. A building's detail also carries the rows and the production methods of that one level, and keeps
 among what it gives only what holds under a condition. A description the definition does not write is the one the
 game builds from its name.
+
+Two kinds of link come from the rest of the game and from no link row. A `checks` link runs from each definition
+whose script names the node. A `modifies` link runs from each definition that sets a modifier built on the node's
+name, or on the name of what the node is part of, two steps up: its title is the modifier in the game's words, its
+amount what the game would show, and it goes through the part the key is built on. A modifier the index reads as a
+link, as a production method's `goods_input_grain_add`, is that link and no `modifies`; the same key set elsewhere,
+as a Vic3 combat unit's upkeep, is one. A data call in a text carries
+what it puts there in plain words (`loc.Segment.Meaning`, from `workspace.Session.ExplainCall`).
 
 ## Lists
 
@@ -89,6 +100,13 @@ The rows Atlas reads beside its functions were measured on the installs of the t
   itself or through a scripted trigger; one that names nobody stands under "Other conditions".
 - Where a good is found: CK3 lists the counties under each good, and for the other two games the places that name
   the good are counted (`foundPlaces`).
+- A modifier key is built on a definition's name (`modifierOwners`). Vic3: 54 of 122 buildings
+  (`building_rye_farm_throughput_add`, set in 494 places), 25 building groups, every good, every pop type. CK3: no
+  building; 5 holdings (`castle_holding_build_gold_cost`), which a building takes through its district, 31
+  districts, every trade good and 34 categories. EU5: 39 of 501 building types (`allow_<name>`,
+  `<name>_max_level`), no building category, every good and pop type. A key belongs to the longest name it holds.
+- A kind of definition belongs to a family by the words of what it is called (`families`). Of the kinds named
+  around the boards' subjects in the three games, only CK3's GUI `type` has none.
 
 Whether a later game version adds a key these tables lack is not known; a key no row names is not shown.
 
@@ -111,8 +129,10 @@ Whether a later game version adds a key these tables lack is not known; a key no
 - **Node**: one definition on a canvas or in a list, or a node that stands for several: a fold, a group or a
   loop's marker.
 - **Edge**: one firing or one link between two nodes.
+- **Family**: the group of kinds the page colors a node by, as politics for a law and a journal entry.
 - **Filter**: what a canvas draws: the databases, origins, depth and limit of an event's graph, the folds and
-  groups opened, the era things must be available by, an EU5 audience, and the production methods picked.
+  groups opened, the era things must be available by, an EU5 audience, the production methods picked, and the
+  level of a building's line whose goods are drawn.
 - **Graph**: the answer of every canvas: the nodes and edges around a subject.
 - **Column**: the heading over the nodes one distance from the subject on a good's or a building's canvas.
 - **Line**: a building's levels, first to last, as a table.

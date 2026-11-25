@@ -60,7 +60,13 @@ export const RELATIONS: Partial<Record<Relation, { words: string; color: string 
   [Relation.RelationBoost]: { words: "boosts", color: "text-(--purple)" },
   [Relation.RelationGives]: { words: "gives", color: "text-(--purple)" },
   [Relation.RelationInput]: { words: "takes", color: "" },
+  [Relation.RelationUnlock]: { words: "unlocks", color: "" },
 };
+
+/** colorOf returns the color of a fact's amount, by the wire that says the same words. */
+export function colorOf(fact: Fact): string {
+  return Object.values(RELATIONS).find((relation) => relation.words === fact.label)?.color ?? "";
+}
 </script>
 
 <script setup lang="ts">
@@ -91,7 +97,7 @@ const {
   amount?: string;
   /** The name of whom an advance is for, "" for one every country can have. */
   audience?: string;
-  /** A technology's mark in its tree: the subject, one of its chain, or a root. */
+  /** A technology's mark in its tree: the subject, one on the path to it, or a root. */
   mark?: string;
   /** The id of the canvas's selection, which a building marks among its levels. */
   selected?: string;
@@ -125,7 +131,7 @@ const DOT = "absolute end-1.5 top-1.5";
 /** MARKS holds the classes of a technology's card by its mark in the tree. */
 const MARKS: Record<string, string> = {
   subject: "border-primary ring-3 ring-(--accent-soft)",
-  chain: "border-secondary",
+  path: "border-secondary",
   root: "border-(--fg-3) bg-(--bg-3)",
 };
 /** The most facts a card shows as chips, and the most goods a category shows as buttons. */
@@ -139,11 +145,6 @@ const isDashed = computed(() => node.deep && node.distance !== 0);
 const hint = computed(() => (isDashed.value ? "Past the depth. Click to draw what it leads to." : undefined));
 const scene = computed(() => (node.picture ? { backgroundImage: `url('${fileUrl(node.picture)}')` } : undefined));
 const caption = computed(() => node.title || (isHidden.value ? "hidden event" : node.what));
-
-/** colorOf returns the color of a fact's amount, by the wire that says the same words. */
-function colorOf(fact: Fact): string {
-  return Object.values(RELATIONS).find((relation) => relation.words === fact.label)?.color ?? "";
-}
 </script>
 
 <template>
@@ -296,7 +297,7 @@ function colorOf(fact: Fact): string {
     v-else-if="shape === 'good'"
     :class="state"
     :title="node.summary ? `${labelOf(node)}: ${node.summary}` : labelOf(node)"
-    class="flex h-8 w-41 items-center gap-2 rounded-full border border-(--line-2) bg-(--bg-3) ps-1.5 pe-2.5 text-12"
+    class="flex h-8 w-max max-w-64 min-w-41 items-center gap-2 rounded-full border border-(--line-2) bg-(--bg-3) ps-1.5 pe-2.5 text-12"
   >
     <OriginChip :origin="node.origin" dot class="ms-1" />
     <NodePicture :node="node" class="size-5.5" />
@@ -307,7 +308,7 @@ function colorOf(fact: Fact): string {
     v-else-if="shape === 'technology'"
     :title="audience ? `${labelOf(node)}, for ${audience}` : labelOf(node)"
     class="relative flex h-11 w-54 items-center gap-2.25 rounded-lg border border-(--line-2) bg-(--bg-2) px-2.25"
-    :class="[MARKS[mark], audience && 'border-s-3 border-s-(--purple)']"
+    :class="[MARKS[mark] ?? state, audience && 'border-s-3 border-s-(--purple)']"
   >
     <NodePicture :node="node" class="size-6.5" />
     <span class="min-w-0 flex-1">

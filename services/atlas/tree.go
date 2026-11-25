@@ -48,22 +48,18 @@ type Audience struct {
 	Count int `json:"count"`
 }
 
-// rootedTrees are the games that draw a tree as several, each from a
-// technology that requires none, and whose technologies can be for some
-// countries only: EU5's in_game/common/advances/0_age_of_discovery.txt:12
-// writes depth = 0 on each such advance of an age. joinedTrees are the games
-// whose trees are drawn together as one grid of era by group, since no
-// technology requires another: no CK3 innovation writes a requirement
-// (common/culture/innovations/_culture_innovations.info).
+// rootedTrees are the games whose tree is several, each from a technology
+// that requires none: EU5 writes depth = 0 on such an advance. joinedTrees
+// are the games drawn as one grid of era by group, since no technology
+// requires another: no CK3 innovation writes a requirement.
 var (
 	rootedTrees = []string{game.EU5}
 	joinedTrees = []string{game.CK3}
 )
 
-// eraYears holds, for each game whose eras write the year they start in, the
-// key of that year: CK3's common/culture/eras/00_culture_eras.txt:7 writes
-// year = 843. eraTitles holds how a game whose eras have no text words one by
-// its number: Vic3's interfaces_l_english.yml:4240 writes Era [Era.GetNumber].
+// eraYears holds the key of the year an era starts in: CK3 writes year =
+// 843. eraTitles holds how a game names an era by its number where eras have
+// no text: Vic3 writes Era [Era.GetNumber].
 var (
 	eraYears  = map[string]string{game.CK3: "year"}
 	eraTitles = map[string]string{game.Vic3: "Era %d"}
@@ -76,10 +72,9 @@ type audienceGroup struct {
 	Databases []string
 }
 
-// audienceGroups are the groups of EU5's advances, narrowest first: an
-// advance is in the narrowest group its potential names, so one for a
-// Catholic country is in the countries. otherAudience is the group of the
-// advances whose potential names nobody, as one that asks for a region.
+// audienceGroups are whom an EU5 advance can be for, narrowest first: an
+// advance for a Catholic country is a country's. otherAudience is for an
+// advance whose potential names nobody, as one that asks for a region.
 var audienceGroups = []audienceGroup{
 	{ID: "countries", Title: "Countries", Databases: []string{lang.SetupCountries}},
 	{ID: "cultures", Title: "Cultures", Databases: []string{"cultures", "culture_groups", "languages"}},
@@ -88,20 +83,17 @@ var audienceGroups = []audienceGroup{
 
 var otherAudience = audienceGroup{ID: "other", Title: "Other conditions"}
 
-// potentialKey is the block of an advance that says whom it is for. It names
-// them as the triggers of in_game/common/advances/0_age_of_traditions.txt:188
-// do: has_or_had_tag = BYZ. scriptedTriggers is the database of the triggers
-// a potential can call, as is_protestant = yes.
+// potentialKey is the block of an advance that says whom it is for, as
+// has_or_had_tag = BYZ. scriptedTriggers is the database of the triggers it
+// can call, as is_protestant = yes.
 const (
 	potentialKey     = "potential"
 	scriptedTriggers = "scripted_triggers"
 )
 
-// potentialParents holds what a definition a potential can name belongs to,
-// as the keys that write it and the database each names: a country's culture
-// and religion (in_game/setup/countries/balkans.txt:62), a culture's language
-// and groups (in_game/common/cultures/greek.txt), and a religion's group
-// (in_game/common/religions/christian.txt:194).
+// potentialParents holds, by database, the keys that say what a definition
+// belongs to and the database each names: a country's culture and religion,
+// a culture's language and groups, a religion's group.
 var potentialParents = map[string]map[string]string{
 	lang.SetupCountries: {"culture_definition": "cultures", "religion_definition": "religions"},
 	"cultures":          {"language": "languages", "culture_groups": "culture_groups"},
@@ -115,8 +107,7 @@ var advanceLimits = []struct {
 	Key   string
 	Words map[string]string
 
-	// Heading is what the advances the key limits stand under where no
-	// requirement ties them to a tree. It is "" where they stand under the
+	// Heading is what the advances the key limits stand under, "" for the
 	// value's own words.
 	Heading string
 }{
@@ -167,12 +158,10 @@ func findEra(ws *workspace.Session, mods *index.Index, technology index.Site) st
 	return ""
 }
 
-// buildTree returns the canvas of a technology: the technologies of its tree
-// with an edge to each from what it requires, the game's trees and eras, and
-// how many technologies the subject needs and leads to. A game whose trees
-// are joined sends every tree, with what its technologies unlock. An EU5 age
-// draws the advances every country can have, those of the audience picked,
-// those of the subject's own audience, and whatever a drawn one requires.
+// buildTree returns the canvas of a technology: its tree, with an edge to
+// each technology from what it requires. A game whose trees are joined gets
+// every tree. An EU5 age draws the advances of every country, of the picked
+// audience and of the subject's own, with whatever those require.
 func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
 	database := mods.ToReference(subject).Database
 	isJoined, isRooted := slices.Contains(joinedTrees, ws.Game.ID), slices.Contains(rootedTrees, ws.Game.ID)
@@ -237,8 +226,7 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 }
 
 // settleEras counts each era's drawn technologies, and puts the trees that
-// are eras, as EU5's ages are, in the eras' order. Any other tree keeps the
-// order the files reach it in.
+// are eras, as EU5's ages, in the eras' order.
 func (r *reach) settleEras() {
 	for position, era := range r.graph.Eras {
 		r.graph.Eras[position].Count = len(slices.DeleteFunc(slices.Clone(r.graph.Nodes), func(node Node) bool {
@@ -254,9 +242,8 @@ func (r *reach) settleEras() {
 	slices.SortStableFunc(r.graph.Trees, func(first, second Tree) int { return place(first) - place(second) })
 }
 
-// findTree returns the group a technology's tree is: the group it is listed
-// under, as a Vic3 category or an EU5 age. A technology in no group is in a
-// tree with no id.
+// findTree returns the group a technology's tree is, as a Vic3 category or
+// an EU5 age. A technology in no group is in a tree with no id.
 func findTree(ws *workspace.Session, mods *index.Index, technology index.Site) Node {
 	group, _, _ := findGroup(ws, mods, technology)
 
@@ -264,8 +251,7 @@ func findTree(ws *workspace.Session, mods *index.Index, technology index.Site) N
 }
 
 // countTree counts one technology into its tree, adding the tree on its
-// first. A tree opens on the first technology every country can have, else
-// on its first. Its painting is its group's, else that technology's.
+// first. A tree opens on the first technology every country can have.
 func (r *reach) countTree(group Node, technology index.Site, isShared bool) {
 	position := slices.IndexFunc(r.graph.Trees, func(tree Tree) bool { return tree.ID == group.ID })
 	isFirst := position < 0
@@ -315,15 +301,13 @@ func (r *reach) describeTechnology(technology index.Site, group string) Node {
 }
 
 // findRoot returns the id of the technology a rooted tree starts from: the
-// one a technology's first requirements lead back to. It returns "" for a
-// technology that requires none.
+// one a technology's first requirements lead back to, through the trees that
+// advances join. It returns "" for a technology that stands under none.
 func findRoot(ws *workspace.Session, mods *index.Index, technology index.Site) string {
 	root := technology
 	for seen := map[index.Site]bool{}; !seen[root]; {
 		seen[root] = true
-		if required := pickLinks(ws, mods, root, index.RelationRequires, true); len(required) > 0 {
-			root = required[0].Target
-		}
+		root = findAbove(ws, mods, root)
 	}
 
 	if root == technology {
@@ -331,6 +315,32 @@ func findRoot(ws *workspace.Session, mods *index.Index, technology index.Site) s
 	}
 
 	return mods.ToReference(root).ToID()
+}
+
+// treeKey is the key by which an EU5 advance that requires none joins the
+// tree of another: in_tree_of = enlightenment_advance. The game's readme
+// leaves it out; 32 advances write it.
+const treeKey = "in_tree_of"
+
+// findAbove returns the technology another stands under in its tree: its
+// first requirement, else the advance whose tree it joins, else itself.
+func findAbove(ws *workspace.Session, mods *index.Index, technology index.Site) index.Site {
+	if required := pickLinks(ws, mods, technology, index.RelationRequires, true); len(required) > 0 {
+		return required[0].Target
+	}
+
+	tree, statement, err := ws.FindStatement(mods, technology)
+	if err != nil {
+		return technology
+	}
+
+	name, _ := tree.FindChildValue(statement, treeKey)
+	joined, err := findSubject(ws, mods, mods.ToReference(technology).Database+":"+name)
+	if err != nil {
+		return technology
+	}
+
+	return joined
 }
 
 // addRequired draws whatever a drawn technology requires that the audience
@@ -348,9 +358,8 @@ func (r *reach) addRequired(members []Node) {
 	}
 }
 
-// linkRequired adds an edge to each drawn technology from each drawn one it
-// requires, and counts into a tree's root how many advances its tree holds,
-// the root among them.
+// linkRequired adds an edge to each drawn technology from each one it
+// requires, and counts into each root how many advances its tree holds.
 func (r *reach) linkRequired() {
 	for _, node := range r.graph.Nodes {
 		for _, link := range pickLinks(r.ws, r.mods, r.sites[node.ID], index.RelationRequires, true) {
@@ -367,20 +376,27 @@ func (r *reach) linkRequired() {
 	}
 }
 
-// placeLoose puts each drawn advance that no requirement ties to another
-// under a block: a node for its heading, with how many advances it holds. The
-// blocks stand in the order of the game's limits, every country last.
+// placeLoose puts each drawn advance that is in no tree under a block with
+// its heading. An advance is in a tree where a requirement ties it to
+// another, or where its tree's root is drawn. The blocks stand in the order
+// of the game's limits.
 func (r *reach) placeLoose() {
-	tied := map[string]bool{}
+	rooted := map[string]bool{}
 	for _, edge := range r.graph.Edges {
-		tied[edge.From], tied[edge.To] = true, true
+		rooted[edge.From], rooted[edge.To] = true, true
+	}
+
+	for _, node := range r.graph.Nodes {
+		if _, drawn := r.positions[node.Root]; drawn {
+			rooted[node.ID], rooted[node.Root] = true, true
+		}
 	}
 
 	counts, ranks := map[string]int{}, map[string]int{}
 	var headings []string
 	for position := range r.graph.Nodes {
 		node := &r.graph.Nodes[position]
-		if tied[node.ID] {
+		if rooted[node.ID] {
 			continue
 		}
 
@@ -399,8 +415,7 @@ func (r *reach) placeLoose() {
 }
 
 // findBlock returns the heading an advance stands under where no requirement
-// ties it to a tree, and the heading's place among them: its specialization,
-// then one government, then one country type, then every country.
+// ties it to a tree, and the heading's place among the headings.
 func findBlock(ws *workspace.Session, mods *index.Index, advance index.Site) (string, int) {
 	tree, statement, err := ws.FindStatement(mods, advance)
 	if err != nil {
@@ -417,8 +432,8 @@ func findBlock(ws *workspace.Session, mods *index.Index, advance index.Site) (st
 }
 
 // countChain returns how many technologies the subject requires at any
-// distance, or how many require it, and of those how many are not among the
-// limited ones, which only some countries can have.
+// distance, or how many require it, and how many of those every country can
+// have.
 func (r *reach) countChain(subject index.Site, isRequired bool, limited map[index.Site]bool) (count, shared int) {
 	seen, frontier := map[index.Site]bool{subject: true}, []index.Site{subject}
 	for len(frontier) > 0 {
@@ -470,11 +485,9 @@ func countUnlocks(technologies []Node) []Node {
 	return unlocks
 }
 
-// findAudience returns whom an EU5 advance is for, as the id of the narrowest
-// country, culture or religion its potential names, itself or through the
-// scripted triggers it calls, and what else the game limits it to, in words.
-// The audience is "" for an advance every country can have, and the id of
-// otherAudience for a potential that names nobody.
+// findAudience returns the id of whom an EU5 advance is for, the narrowest
+// its potential names, and what else limits it, in words. The audience is ""
+// for every country, and otherAudience where the potential names nobody.
 func findAudience(ws *workspace.Session, mods *index.Index, advance index.Site) (audience, limit string) {
 	document, statement, ok := walkStatement(ws, mods, advance)
 	if !ok {
@@ -542,10 +555,8 @@ func listNamed(ws *workspace.Session, mods *index.Index, document lang.Document,
 	return named
 }
 
-// listAudienceIDs returns the audiences whose advances a picked audience
-// draws: itself and what it belongs to, as a country's culture and religion,
-// a culture's language and groups, and a religion's group. It returns none
-// for no pick.
+// listAudienceIDs returns a picked audience with what it belongs to, as a
+// country's culture and religion. It returns none for no pick.
 func listAudienceIDs(ws *workspace.Session, mods *index.Index, picked string) []string {
 	if picked == "" {
 		return nil
@@ -582,10 +593,8 @@ func listAudienceIDs(ws *workspace.Session, mods *index.Index, picked string) []
 	return ids
 }
 
-// listAudiences returns the rows of whom an age's advances are for: each
-// group with how many advances are for one of it, then its names by title. A
-// group with no advances has no row, and the advances every country can have
-// have none.
+// listAudiences returns whom an age's advances are for: each group with its
+// count of advances, then its names by title. A group with none has no row.
 func listAudiences(ws *workspace.Session, mods *index.Index, counts map[string]int) []Audience {
 	var rows []Audience
 	for _, group := range append(slices.Clone(audienceGroups), otherAudience) {

@@ -29,9 +29,8 @@ type Catalog struct {
 	Count int `json:"count"`
 }
 
-// CatalogSection is a group of a catalog with the rows listed under it and
-// the sections inside it. The rows in no group are the last section, whose
-// group has no id.
+// CatalogSection is a group of a catalog with its rows and the sections
+// inside it. The rows in no group come last, under a group with no id.
 type CatalogSection struct {
 	// Group is the group, with how many rows it and its sections list as
 	// its Count.
@@ -52,10 +51,7 @@ var catalogTypes = []lang.Type{
 	lang.TypeGood, lang.TypeGoodCategory, lang.TypeBuilding, lang.TypeTechnology, lang.TypeEvent,
 }
 
-// groupTypes holds the type of group each type of definition is in: a
-// building in a district, a building group or a category, a Vic3 production
-// method in its group, a Vic3 building group in its parent, a CK3 good in a
-// category.
+// groupTypes holds the type of the group each type of definition is in.
 var groupTypes = map[lang.Type]lang.Type{
 	lang.TypeBuilding:         lang.TypeBuildingGroup,
 	lang.TypeProductionMethod: lang.TypeProductionMethodGroup,
@@ -63,10 +59,9 @@ var groupTypes = map[lang.Type]lang.Type{
 	lang.TypeGood:             lang.TypeGoodCategory,
 }
 
-// listedMark is the statement that marks, among the CK3 categories a trade
-// good is in, the one it is listed under, and the only categories a catalog
-// lists: _trade_good_categories.info:14-17 says a trade good is in one
-// category that writes need = yes, and may be in several that do not.
+// listedMark marks the one CK3 category a trade good is listed under: the
+// one that writes need = yes (_trade_good_categories.info:14-17). A good may
+// be in several that do not.
 var listedMark = struct{ Database, Key string }{Database: "trade/trade_good_categories", Key: "need"}
 
 // writtenGroup is where one game's database writes a definition's group as a
@@ -94,32 +89,26 @@ type writtenGroup struct {
 
 // writtenGroups are the groups each game writes as a plain value.
 var writtenGroups = []writtenGroup{
-	// common/goods/00_goods.txt:12 writes category = military, and the
-	// market's filter names it at localization/english/
-	// interfaces_l_english.yml:10363
+	// category = military (common/goods/00_goods.txt:12). The market's
+	// filter has the names.
 	{Game: game.Vic3, Database: "goods", Key: "category", Titles: map[string]string{
 		"staple": "STAPLE_FILTER_NAME", "industrial": "INDUSTRIAL_FILTER_NAME",
 		"luxury": "LUXURY_FILTER_NAME", "military": "MILITARY_FILTER_NAME",
 	}},
-	// in_game/common/goods/02_produced_goods.txt:2 writes category =
-	// produced, named by the same key at main_menu/localization/english/
-	// goods_l_english.yml:4
+	// category = produced (in_game/common/goods/02_produced_goods.txt:2),
+	// named by a text of the same key.
 	{Game: game.EU5, Database: "goods", Key: "category"},
-	// common/districts/_districts.info:27-31 says type is the slot a district
-	// takes, regular where it is left out; common/districts/
-	// resource_districts.txt:36 writes type = resource, which that file's
-	// notes leave out. The game's concepts name each.
+	// type is the slot a district takes, regular where it is left out
+	// (common/districts/_districts.info:27-31).
 	{Game: game.CK3, Database: "districts", Key: "type", Default: "regular", Titles: map[string]string{
 		"regular": "game_concept_standard_districts", "special": "game_concept_special_districts",
 		"resource": "game_concept_resource_districts", "holding": "game_concept_holding_districts",
 		"duchy_capital": "game_concept_duchy_districts", "great_district": "game_concept_great_districts",
 		"trade_post": "game_concept_trade_post_districts", "entrepot": "game_concept_entrepot_districts",
 	}},
-	// A technology's tree. 00_early_medieval_innovations.txt:52 writes group
-	// = culture_group_military, and 00_high_medieval_innovations.txt:218 flag
-	// = global_regular on an innovation every culture can have; the game
-	// lists the rest as Cultural and Regional. Vic3's
-	// technology/technologies/10_production.txt:7 writes category = production.
+	// A technology's tree: CK3 writes group = culture_group_military, and
+	// flag = global_regular on an innovation every culture can have. Vic3
+	// writes category = production.
 	{
 		Game: game.CK3, Database: "culture/innovations", Key: "group",
 		MarkKey: "flag", MarkValue: "global_regular", Unmarked: "culture_group_regional",
@@ -159,12 +148,9 @@ func listGroups(ws *workspace.Session, mods *index.Index, definition index.Site)
 }
 
 // findGroup returns the group a definition is listed under, with the group's
-// own definition, or noSite for a group written as a plain value. It is the
-// value its database writes as its group, else the first group of its type's
-// group type that its links give it, a CK3 good's the category that needs
-// can ask for. A technology in no such group is listed under its era, and a
-// later level with none under its line's first level's. It returns false for
-// a definition in no group.
+// own definition, or noSite for a group written as a plain value. A
+// technology in no group is listed under its era, and a later level under
+// its first level's group. It returns false for a definition in no group.
 func findGroup(ws *workspace.Session, mods *index.Index, definition index.Site) (Node, index.Site, bool) {
 	reference := mods.ToReference(definition)
 	if group, ok := findWrittenGroup(ws, mods, definition); ok {
@@ -197,9 +183,8 @@ func findGroup(ws *workspace.Session, mods *index.Index, definition index.Site) 
 	return Node{}, noSite, false
 }
 
-// isListed reports whether a catalog lists a definition by itself: a CK3
-// category of goods only where a need can ask for it, and any other
-// definition always.
+// isListed reports whether a definition is one others are listed under. A
+// CK3 category of goods is one only where a need can ask for it.
 func isListed(ws *workspace.Session, mods *index.Index, definition index.Site) bool {
 	if ws.Game.ID != game.CK3 || mods.ToReference(definition).Database != listedMark.Database {
 		return true
@@ -215,10 +200,9 @@ func isListed(ws *workspace.Session, mods *index.Index, definition index.Site) b
 	return value == lang.Yes
 }
 
-// findWrittenGroup returns the group a definition's database writes as a
-// plain value, named by the game's text for the value. It returns false for
-// a database that writes none, and for a definition that writes no value
-// where the game takes no default.
+// findWrittenGroup returns the group a definition writes as a plain value,
+// named by the game's text for it. It returns false where it writes none and
+// the game takes no default.
 func findWrittenGroup(ws *workspace.Session, mods *index.Index, definition index.Site) (Node, bool) {
 	reference := mods.ToReference(definition)
 	position := slices.IndexFunc(writtenGroups, func(row writtenGroup) bool {
@@ -256,9 +240,8 @@ func findWrittenGroup(ws *workspace.Session, mods *index.Index, definition index
 	return group, true
 }
 
-// ListCatalogs returns the catalogs the open game has, in the order the page
-// offers them, each with what the game calls its definitions and how many it
-// lists. It returns none if no workspace is open.
+// ListCatalogs returns the open game's catalogs, in the order the page
+// offers them. It returns none if no workspace is open.
 func (s *Service) ListCatalogs() []Catalog {
 	ws, err := s.Workspace.Session()
 	if err != nil {
@@ -282,10 +265,17 @@ func (s *Service) ListCatalogs() []Catalog {
 	return catalogs
 }
 
+// isMade reports whether a building makes, boosts or gives a definition.
+func isMade(ws *workspace.Session, mods *index.Index, definition index.Site) bool {
+	return slices.ContainsFunc(mods.ListLinks(ws.Schema, definition, makerRelations...), func(link index.Link) bool {
+		return link.Target == definition
+	})
+}
+
 // listRows returns the definitions the catalogs of the given types list, in
-// the order the files reach them: a building's line once, by its first
-// level, and a CK3 category only where a need can ask for it. A Vic3
-// production method is listed for no catalog.
+// file order. A building's line is listed once, by its first level. A CK3
+// category is listed only where a need can ask for it or a building boosts
+// it.
 func listRows(ws *workspace.Session, mods *index.Index, types []lang.Type) []index.Site {
 	drawn := append(slices.Clone(lang.LookupDialect(ws.Game.ID).AtlasTypes), lang.TypeEvent)
 
@@ -298,7 +288,7 @@ func listRows(ws *workspace.Session, mods *index.Index, types []lang.Type) []ind
 
 		for _, winner := range mods.ListKept(ws.Schema, name) {
 			isFirst := nodeType != lang.TypeBuilding || len(pickLinks(ws, mods, winner.Site, index.RelationLevel, false)) == 0
-			if isFirst && isListed(ws, mods, winner.Site) {
+			if isFirst && (isListed(ws, mods, winner.Site) || isMade(ws, mods, winner.Site)) {
 				rows = append(rows, winner.Site)
 			}
 		}
@@ -308,10 +298,8 @@ func listRows(ws *workspace.Session, mods *index.Index, types []lang.Type) []ind
 }
 
 // ListCatalog returns the rows of the catalogs of the given types under
-// their groups, widest first, with the rows in no group last. With a query
-// it lists the rows whose name, else title, matches, the best match first,
-// and at most the limit; with none, the first rows up to the limit. A group
-// that holds one row is that row alone. It returns none if no workspace is
+// their groups, up to the limit. With a query it lists the rows whose name
+// or title matches, the best match first. It returns none if no workspace is
 // open.
 func (s *Service) ListCatalog(types []lang.Type, query string, limit int) []CatalogSection {
 	ws, err := s.Workspace.Session()
@@ -353,9 +341,9 @@ func (s *Service) ListCatalog(types []lang.Type, query string, limit int) []Cata
 	return sections
 }
 
-// describeAudienceGroup returns the heading an EU5 advance that is not for
-// every country stands under inside its age: the group of its audience. It
-// returns the zero node for any other definition.
+// describeAudienceGroup returns the heading an EU5 advance stands under
+// inside its age, by whom it is for. It returns the zero node for an advance
+// of every country and for any other definition.
 func describeAudienceGroup(ws *workspace.Session, mods *index.Index, definition index.Site, groups []Node) Node {
 	audience, _ := findAudience(ws, mods, definition)
 	if audience == "" || len(groups) == 0 {
@@ -412,8 +400,8 @@ func foldSections(section *CatalogSection) []CatalogSection {
 	return kept
 }
 
-// rankRows returns the rows whose name matches a query, else the plain words
-// of whose title do, the best match first, then by title, then by name.
+// rankRows returns the rows whose name or title matches a query, the best
+// match first.
 func rankRows(ws *workspace.Session, mods *index.Index, rows []index.Site, query string) []index.Site {
 	type match struct {
 		site        index.Site
@@ -448,9 +436,8 @@ func rankRows(ws *workspace.Session, mods *index.Index, rows []index.Site, query
 	return ranked
 }
 
-// ListOwnRoots returns what the workspace's mods define that the game runs:
-// every event and every definition of a type Atlas draws that a mod's file
-// writes a kept copy of. It returns none if no workspace is open.
+// ListOwnRoots returns the events and the definitions Atlas draws that a mod
+// of the workspace defines. It returns none if no workspace is open.
 func (s *Service) ListOwnRoots() []Node {
 	ws, err := s.Workspace.Session()
 	if err != nil {
@@ -471,9 +458,8 @@ func (s *Service) ListOwnRoots() []Node {
 }
 
 // FindRoots returns the definitions Atlas draws whose name or title holds a
-// query, the best match first, up to a limit: those of every database that
-// fires, the scripted effects, and every type Atlas draws. It returns none
-// if no workspace is open.
+// query, the best match first, up to a limit. It returns none if no
+// workspace is open.
 func (s *Service) FindRoots(query string, limit int) []Node {
 	ws, err := s.Workspace.Session()
 	if err != nil {

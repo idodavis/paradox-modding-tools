@@ -76,9 +76,8 @@ export interface Catalog {
 }
 
 /**
- * CatalogSection is a group of a catalog with the rows listed under it and
- * the sections inside it. The rows in no group are the last section, whose
- * group has no id.
+ * CatalogSection is a group of a catalog with its rows and the sections
+ * inside it. The rows in no group come last, under a group with no id.
  */
 export interface CatalogSection {
     /**
@@ -145,6 +144,12 @@ export interface Condition {
     "negated"?: boolean;
 
     /**
+     * Joins is set for a block that joins the conditions under it, as "any
+     * of" and "if" do.
+     */
+    "joins"?: boolean;
+
+    /**
      * Line counts from one. It is 0 for a heading the answer adds.
      */
     "line": number;
@@ -177,9 +182,8 @@ export interface Detail {
     "sourceLine": number;
 
     /**
-     * About are the facts under the node's name: the groups above its own,
-     * its levels, where it is found, what it costs and the plain facts its
-     * database writes. An event has none.
+     * About are the plain facts of the node: its levels, where it is found,
+     * what it costs. An event has none.
      */
     "about": Fact[] | null;
 
@@ -198,9 +202,9 @@ export interface Detail {
     "firedBy": Edge[] | null;
 
     /**
-     * Links are the links from and to the node among the game's goods,
-     * buildings and technologies, with what tests a technology and what an
-     * event's script names. A good's are joined by building line.
+     * Links are the links from and to the node, with who names it, who sets
+     * a modifier on it and what its own script names. A good's are joined by
+     * building line.
      */
     "links": Edge[] | null;
 
@@ -261,6 +265,12 @@ export interface Edge {
     "share"?: boolean;
 
     /**
+     * Tone says whether a modifier's amount is a gain or a loss, "" for
+     * neither and for any other link.
+     */
+    "tone"?: Tone;
+
+    /**
      * Site is where the firing or the link is written.
      */
     "site": lsp$0.Site;
@@ -317,6 +327,7 @@ export interface Filter {
     "era"?: string;
     "potential"?: string;
     "picked"?: string[] | null;
+    "level"?: string;
 }
 
 /**
@@ -342,15 +353,15 @@ export interface Graph {
 
     /**
      * Eras are the game's eras in its own order. A good's and a building's
-     * canvas list them all, and a tree's those of its technologies.
+     * canvas list them all where the filter's era can change the canvas,
+     * else none. A tree lists those of its technologies.
      */
     "eras"?: Node[] | null;
 
     /**
-     * Trees are the game's technology trees, and Audiences whom an EU5 age's
-     * advances are for. Unlocks is what CK3's innovations unlock, by
-     * database, each with how many innovations unlock it. Only a tree has
-     * them.
+     * Trees are the game's technology trees, Audiences whom an EU5 age's
+     * advances are for, and Unlocks what CK3's innovations unlock. Only a
+     * tree has them.
      */
     "trees"?: Tree[] | null;
     "audiences"?: Audience[] | null;
@@ -444,9 +455,9 @@ export interface Method {
     "method": Node;
 
     /**
-     * Unlocks is whatever unlocks the method: technologies, laws and the
-     * like. Access is the goods its building must reach. Late is set where
-     * the filter's era comes before that of the technology that unlocks it.
+     * Unlocks is whatever unlocks the method, and Access the goods its
+     * building must reach. Late is set where the filter's era comes before
+     * the unlock's.
      */
     "unlocks": Node[] | null;
     "access": Node[] | null;
@@ -485,10 +496,8 @@ export interface MethodGroup {
  */
 export interface Node {
     /**
-     * ID is database:name. A fold's is more:<id> or more-in:<id>, a loop's
-     * fold loop:<id>, a marker back:<from>:<to>, a group's in:<group> or
-     * out:<group>, a block's block:<heading>, and the places a good is found
-     * are their database and a colon.
+     * ID is database:name. A node that stands for several starts with more,
+     * loop:, back:, in:, out: or block:.
      */
     "id": string;
     "database": string;
@@ -501,9 +510,20 @@ export interface Node {
     "type"?: lang$0.Type;
 
     /**
+     * HasCanvas is set where Atlas draws a canvas of the definition.
+     */
+    "hasCanvas"?: boolean;
+
+    /**
      * What is what its database calls a definition, as "scripted effect".
      */
     "what": string;
+
+    /**
+     * Family is the family of kinds the page colors it by, as politics. It
+     * is "" for a kind no family takes.
+     */
+    "family"?: string;
 
     /**
      * Title is its title as one line, "" if it has none.
@@ -517,9 +537,8 @@ export interface Node {
     "display"?: string;
 
     /**
-     * Picture is the file of its picture, "" if none is found. Silhouette is
-     * set where the game tints it in the color of the text. Painting is the
-     * file of the painting behind its head.
+     * Picture is the file of its picture, and Painting of the painting behind
+     * its head. Silhouette is set where the game tints the picture.
      */
     "picture"?: string;
     "silhouette"?: boolean;
@@ -560,9 +579,9 @@ export interface Node {
     "hardcoded"?: boolean;
 
     /**
-     * Origin is the origin its dot shows: the last in load order that writes
-     * a copy the game reads, the kept one or one merged into it. CopyOrigin
-     * is the origin of the latest copy its definition hides, "" for none.
+     * Origin is the last origin in load order that writes a copy the game
+     * reads. CopyOrigin is the origin of the latest copy it hides, "" for
+     * none.
      */
     "origin": string;
     "copyOrigin"?: string;
@@ -577,9 +596,8 @@ export interface Node {
     "parent": string;
 
     /**
-     * Count is how many a fold or a group stands for, how many advances a
-     * tree's root leads, or how many technologies of the tree an era holds.
-     * It is 0 for any other node.
+     * Count is how many a fold, a group, a tree's root or an era stands for,
+     * 0 for any other node.
      */
     "count": number;
 
@@ -603,9 +621,9 @@ export interface Node {
     "members"?: Node[] | null;
 
     /**
-     * Unlocks is what a technology unlocks. Root is the id of the advance an
-     * EU5 advance's own tree starts from, Audience the id of whom it is for,
-     * and Limit what the game limits it to in words. Each is empty for none.
+     * Unlocks is what a technology unlocks. Root, Audience and Limit are an
+     * EU5 advance's: the advance its tree starts from, whom it is for, and
+     * what else limits it.
      */
     "unlocks"?: Node[] | null;
     "root"?: string;
@@ -722,9 +740,8 @@ export interface Total {
     "text": string;
 
     /**
-     * Before says how the first method of each group differs: "new" where
-     * they have none of it, how much they come to where that is another
-     * number, and "" where they agree.
+     * Before says how the first method of each group differs: "new", how
+     * much they come to, or "" where they agree.
      */
     "before": string;
 }

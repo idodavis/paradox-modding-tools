@@ -45,6 +45,11 @@ type Segment struct {
 	// Call is the parsed data call of a call piece. It is nil if the text is
 	// no call, such as ['x'].
 	Call *jomini.Call `json:"-"`
+
+	// Meaning is what a data call puts in the text, in plain words, as
+	// "her/his". It is "" for any other piece, for a call nothing is known
+	// of, and until a reader of the game's definitions fills it in.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 // Segments splits a message's text into pieces, in order, with spans offset by

@@ -8,7 +8,7 @@ import { useRoute, useRouter } from "vue-router";
 import type { SplitterItem } from "@nuxt/ui";
 
 import { Type } from "@internal/lang/models";
-import type { Filter } from "@services/atlas/models";
+import type { Fact, Filter } from "@services/atlas/models";
 import { describeCount, plural, toSentence } from "../../lib/format";
 import { catalogsQuery, defaultsQuery, graphQuery } from "../../queries";
 import { makeChip, useChip } from "../../stores/toolView";
@@ -18,7 +18,7 @@ import StatusFacts from "../../ui/StatusFacts.vue";
 import AtlasBrowser from "./AtlasBrowser.vue";
 import AtlasCanvas from "./AtlasCanvas.vue";
 import AtlasDetail from "./AtlasDetail.vue";
-import { GOODS, isGroup, type Kind } from "./AtlasNode.vue";
+import { GOODS, isGroup, RELATIONS, type Kind } from "./AtlasNode.vue";
 import AtlasStart, { type Recent } from "./AtlasStart.vue";
 import InnovationGrid from "./InnovationGrid.vue";
 import { labelOf } from "./NodePicture.vue";
@@ -30,7 +30,7 @@ const {
   node = "",
   conditions = "",
   picked = "",
-  view = "",
+  level = "",
   direction = "",
 } = defineProps<{
   id: string;
@@ -42,9 +42,9 @@ const {
   conditions?: string;
   /** The ids of the production methods picked, joined by commas. */
   picked?: string;
-  /** "chain" draws a technology's chain alone. */
-  view?: string;
-  /** "down" reads a tree top to bottom. */
+  /** The id of the selected level of the subject's line, whose goods the canvas draws. */
+  level?: string;
+  /** "right" reads a tree left to right. Without it a tree reads top to bottom, as the games draw theirs. */
   direction?: string;
 }>();
 
@@ -59,8 +59,7 @@ const REACH_DEPTH = { min: 1, max: 10 };
 const REACH_LIMIT = { min: 10, max: 400, step: 10 };
 /** The value of the era menu's first choice, every era. A choice of a select cannot have "" as its value. */
 const ANY_ERA = "any";
-const CHAIN = "chain";
-const DOWN = "down";
+const RIGHT = "right";
 /** A group written as a plain value, and what is in no group, have no definition and so no detail of their own. */
 const WRITTEN = "group:";
 const CHECKBOX_UI = { item: "items-center py-1", label: "flex items-center gap-2 text-12 font-normal" };
@@ -90,7 +89,13 @@ const changes = computed<Partial<Filter>>(() => {
   }
 });
 const filter = computed<Filter | undefined>(
-  () => defaults.value && { ...defaults.value, ...changes.value, picked: picked ? picked.split(",") : [] },
+  () =>
+    defaults.value && {
+      ...defaults.value,
+      ...changes.value,
+      picked: picked ? picked.split(",") : [],
+      level,
+    },
 );
 const { data: graph, error } = useQuery(() => ({
   ...graphQuery({ subject, filter: filter.value ?? ({} as Filter) }),
@@ -107,12 +112,29 @@ const kind = computed<Kind>(() => {
 });
 /** A tree none of whose technologies requires another is drawn as the grid of era by group. */
 const isGrid = computed(() => kind.value === "tree" && !drawn.value?.edges?.length);
+/** The selected node's id. A higher level of a building opened as the subject is selected in its line. */
+const selection = computed(() => node || (subject !== root.value?.id && isLevel(subject) ? subject : ""));
 /** The group selected on the canvas, and the id whose detail the pane shows: the selection's, else the subject's. */
-const group = computed(() => (isGroup(node) ? nodes.value.find((drawnNode) => drawnNode.id === node) : undefined));
+const group = computed(() =>
+  isGroup(selection.value) ? nodes.value.find((drawnNode) => drawnNode.id === selection.value) : undefined,
+);
 const detailId = computed(() => {
-  if (!group.value) return node || root.value?.id || "";
-  const own = node.slice(node.indexOf(":") + 1);
+  if (!group.value) return selection.value || root.value?.id || "";
+  const own = selection.value.slice(selection.value.indexOf(":") + 1);
   return own.startsWith(WRITTEN) || own.endsWith(":") ? "" : own;
+});
+/** What the canvas says the selection does to the subject: its card's facts, else the words of its wires. */
+const tied = computed<Fact[]>(() => {
+  const shown = nodes.value.find((drawnNode) => drawnNode.id === selection.value);
+  const subjectId = root.value?.id ?? "";
+  if (!shown || shown.id === subjectId) return [];
+  if (shown.facts?.length) return shown.facts;
+  return (drawn.value?.edges ?? [])
+    .filter((edge) => [edge.from, edge.to].includes(shown.id) && [edge.from, edge.to].includes(subjectId))
+    .flatMap((edge) => {
+      const words = RELATIONS[edge.relation as keyof typeof RELATIONS]?.words;
+      return words ? { label: words, text: edge.amount ?? "" } : [];
+    });
 });
 const opened = computed(() => filter.value?.expand ?? []);
 /** Whether a filter differs from the defaults. An opened fold does not count. */
@@ -151,6 +173,10 @@ const audiences = computed(() =>
   ),
 );
 const tree = computed(() => drawn.value?.trees?.find((listed) => listed.id === root.value?.group));
+/** Whom the subject is for, where it is an EU5 advance of one country, culture or religion. */
+const audience = computed(
+  () => drawn.value?.audiences?.find((listed) => listed.id === root.value?.audience)?.title ?? "",
+);
 const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.type === Type.TypeTechnology).length);
 const leads = computed(() => {
   const { needs = 0, leads: count = 0, sharedLeads = 0 } = drawn.value ?? {};
@@ -203,21 +229,31 @@ function select(next: string): void {
   void router.push({ query: { subject: next } });
 }
 
-/** focus makes a technology the subject inside its tree, which keeps the view, the direction and the audience. */
+/** focus makes a technology the subject inside its tree, which keeps the direction and the audience. */
 function focus(next: string): void {
   void router.push({
     query: {
       subject: next,
-      view: view || undefined,
       direction: direction || undefined,
       conditions: conditions || undefined,
     },
   });
 }
 
-/** highlight selects a node, or none for "". */
+/** isLevel reports whether an id is one of the levels of the subject's line. */
+function isLevel(levelId: string): boolean {
+  return !!root.value?.line?.levels?.some((level) => level.level.id === levelId);
+}
+
+/**
+ * highlight selects a node, or none for "". A selected level is the level the canvas draws, and stays so while
+ * another node is selected. A higher level opened as the subject gives way to its line's first.
+ */
 function highlight(next: string): void {
-  void router.replace({ query: { ...route.query, node: next || undefined } });
+  const opened = isLevel(subject) ? root.value?.id : subject;
+  const drawnLevel = isLevel(next) ? next : next && level;
+  const query = { ...route.query, subject: opened, node: next || undefined, level: drawnLevel || undefined };
+  void router.replace({ query });
 }
 
 /**
@@ -315,7 +351,7 @@ function turn(next: Record<string, string | undefined>): void {
           @click="toggleFullscreen()"
         />
       </template>
-      <UTooltip :text="isDetailOpen ? 'Close the detail' : 'Open the detail of what is selected'">
+      <UTooltip v-if="!isFullscreen" :text="isDetailOpen ? 'Close the detail' : 'Open the detail of what is selected'">
         <UButton
           icon="i-lucide-panel-right"
           :variant="isDetailOpen ? 'soft' : 'ghost'"
@@ -343,8 +379,15 @@ function turn(next: Record<string, string | undefined>): void {
         <AtlasDetail
           v-if="!collapsed"
           :id="detailId"
+          :key="root?.id"
           :group="group"
-          :is-selection="kind === 'tree' || (!!node && node !== root?.id)"
+          :is-selection="kind === 'tree' || !!selection"
+          :is-root="!selection"
+          :drawn="selection ? undefined : root?.line"
+          :subject="root"
+          :facts="tied"
+          :audience="detailId === root?.id ? audience : ''"
+          @select="highlight"
           @ask="select"
           @close="isDetailOpen = false"
         />
@@ -438,20 +481,6 @@ function turn(next: Record<string, string | undefined>): void {
               </template>
               <template v-else-if="drawn && filter && kind === 'tree'">
                 <h2 class="text-14 font-semibold text-highlighted">{{ tree?.title }}</h2>
-                <UFieldGroup size="xs">
-                  <UButton
-                    label="Whole tree"
-                    color="neutral"
-                    :variant="view === CHAIN ? 'outline' : 'soft'"
-                    @click="turn({ view: undefined })"
-                  />
-                  <UButton
-                    label="Only its chain"
-                    color="neutral"
-                    :variant="view === CHAIN ? 'soft' : 'outline'"
-                    @click="turn({ view: CHAIN })"
-                  />
-                </UFieldGroup>
                 <span v-if="root" class="max-w-96 truncate text-12 text-dimmed">
                   <b class="font-medium text-toned">{{ labelOf(root) }}</b> {{ leads }}
                 </span>
@@ -483,32 +512,34 @@ function turn(next: Record<string, string | undefined>): void {
               </template>
               <span class="grow" />
               <template v-if="drawn && filter && (kind === 'good' || kind === 'building')">
-                <span class="text-12 text-dimmed">Available by</span>
-                <USelect
-                  :model-value="filter.era || ANY_ERA"
-                  :items="eras"
-                  size="xs"
-                  class="w-44"
-                  @update:model-value="update({ era: $event === ANY_ERA ? '' : $event })"
-                />
+                <template v-if="drawn.eras?.length">
+                  <span class="text-12 text-dimmed">Available by</span>
+                  <USelect
+                    :model-value="filter.era || ANY_ERA"
+                    :items="eras"
+                    size="xs"
+                    class="w-44"
+                    @update:model-value="update({ era: $event === ANY_ERA ? '' : $event })"
+                  />
+                </template>
                 <OriginsMenu />
               </template>
               <UFieldGroup v-if="drawn && kind === 'tree'" size="xs">
                 <UButton
-                  icon="i-lucide-arrow-right"
+                  label="Vertical"
+                  icon="i-lucide-arrow-down-from-line"
                   color="neutral"
-                  :variant="direction === DOWN ? 'outline' : 'soft'"
-                  square
-                  aria-label="Read left to right"
+                  :variant="direction === RIGHT ? 'outline' : 'soft'"
+                  :aria-pressed="direction !== RIGHT"
                   @click="turn({ direction: undefined })"
                 />
                 <UButton
-                  icon="i-lucide-arrow-down"
+                  label="Horizontal"
+                  icon="i-lucide-arrow-right-from-line"
                   color="neutral"
-                  :variant="direction === DOWN ? 'soft' : 'outline'"
-                  square
-                  aria-label="Read top to bottom"
-                  @click="turn({ direction: DOWN })"
+                  :variant="direction === RIGHT ? 'soft' : 'outline'"
+                  :aria-pressed="direction === RIGHT"
+                  @click="turn({ direction: RIGHT })"
                 />
               </UFieldGroup>
               <UTooltip v-if="drawn && kind !== 'tree'" text="Fold back every group and every dashed node you opened">
@@ -552,9 +583,9 @@ function turn(next: Record<string, string | undefined>): void {
               class="min-h-0 min-w-0 flex-1"
               :graph="drawn"
               :kind="kind"
-              :selected="node"
+              :selected="selection"
+              :level="level"
               :opened="opened"
-              :view="view"
               :direction="direction"
               :full="isFullscreen"
               @select="highlight"

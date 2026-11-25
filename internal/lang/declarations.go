@@ -366,6 +366,10 @@ type TextKeys struct {
 	Capitals bool
 
 	Databases []string
+
+	// Names are the definitions the row is for, every definition of its
+	// databases if none.
+	Names []string
 }
 
 // PictureRow is how the definitions of one database show a picture: the file
@@ -1097,6 +1101,13 @@ var DefinitionTexts = []TextKeys{
 	// localization/english/content_304_l_english.yml:228 titles
 	// arranged_accident_failed by this form
 	{Games: []string{game.Vic3}, Title: "notification_%s_name", Databases: []string{"messages"}},
+	// The category of every trade good has no name of its own. Each modifier
+	// built on it names it by the concept, as
+	// localization/english/modifiers/gdp_modifiers_l_english.yml:67 does.
+	{
+		Games: []string{game.CK3}, Title: "game_concept_trade_goods", Databases: []string{"trade/trade_good_categories"},
+		Names: []string{"trade_category_all"},
+	},
 	{Games: []string{game.CK3}, Description: "%s_desc", Databases: []string{
 		"activities/activity_locales", "activities/activity_types", "activities/activity_types.phase",
 		"activities/intents", "ai_war_stances", "bookmarks/bookmarks", "bookmarks/challenge_characters", "buildings",
@@ -1187,7 +1198,8 @@ var DefinitionTexts = []TextKeys{
 func (d *Dialect) ListTextKeys(reference Reference, key string) []string {
 	var keys []string
 	for _, row := range DefinitionTexts {
-		if !d.Matches(row.Games) || !slices.Contains(row.Databases, reference.Database) {
+		isNamed := len(row.Names) == 0 || slices.Contains(row.Names, reference.Name)
+		if !d.Matches(row.Games) || !slices.Contains(row.Databases, reference.Database) || !isNamed {
 			continue
 		}
 
@@ -1213,8 +1225,8 @@ func (d *Dialect) ListTextKeys(reference Reference, key string) []string {
 }
 
 // DefinitionPictures are the pictures and paintings of each game's goods,
-// buildings, technologies and what they are grouped under. Each row cites the
-// game's file and line, or a file of the folder it names.
+// buildings, technologies, companies, laws and reforms, and of what they are
+// grouped under. Each row cites the game's file, or a file of its folder.
 var DefinitionPictures = []PictureRow{
 	// gfx/interface/icons/trade/trade_goods/trade_good_alum.dds and
 	// trade_good_categories/trade_category_agricultural_goods.dds
@@ -1261,6 +1273,12 @@ var DefinitionPictures = []PictureRow{
 	// its group's
 	{Games: []string{game.Vic3}, Database: "production_methods", Key: "texture"},
 	{Games: []string{game.Vic3}, Database: "production_method_groups", Key: "texture"},
+	// common/company_types/00_companies_historical_africa.txt writes a
+	// company's icon and the background behind it, and common/laws/
+	// 00_army_model.txt a law's icon
+	{Games: []string{game.Vic3}, Database: "company_types", Key: "icon"},
+	{Games: []string{game.Vic3}, Database: "company_types", Painting: true, Key: "background"},
+	{Games: []string{game.Vic3}, Database: "laws", Key: "icon"},
 	// main_menu/gfx/interface/icons/trade_goods/icon_goods_alum.dds,
 	// icons/buildings/ablaq_palace.dds, icons/building_categories/
 	// consumer_goods_category.dds, icons/pops/clergy.dds
@@ -1276,6 +1294,16 @@ var DefinitionPictures = []PictureRow{
 	{Games: []string{game.EU5}, Database: "advances", Pattern: "gfx/interface/advance/%s"},
 	{Games: []string{game.EU5}, Database: "advances", Pattern: "gfx/interface/advance/_default"},
 	{Games: []string{game.EU5}, Database: "age", Painting: true, Pattern: "gfx/interface/illustrations/advances/%s"},
+	// A government reform shows the file named after it, as
+	// government_reforms/illustrations/abbey_reform.dds, or after the icon
+	// it writes, else _default.dds. A law's is icons/laws/army_doctrine_law.dds
+	{
+		Games: []string{game.EU5}, Database: "government_reforms", Key: "icon",
+		Folder: "gfx/interface/icons/government_reforms/illustrations",
+	},
+	{Games: []string{game.EU5}, Database: "government_reforms", Pattern: "gfx/interface/icons/government_reforms/illustrations/%s"},
+	{Games: []string{game.EU5}, Database: "government_reforms", Pattern: "gfx/interface/icons/government_reforms/illustrations/_default"},
+	{Games: []string{game.EU5}, Database: "laws", Pattern: "gfx/interface/icons/laws/%s"},
 }
 
 // Nestings holds the nestings that are written in the definitions of every

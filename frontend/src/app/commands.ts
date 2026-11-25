@@ -194,20 +194,18 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.back",
     label: "Go back",
-    prefix: "IDE:",
     icon: "i-lucide-arrow-left",
     kbds: ["alt", "arrowleft"],
-    when: isIde,
-    onSelect: () => useEditorStore().go(-1),
+    when: () => true,
+    onSelect: () => step(-1),
   },
   {
     id: "editor.forward",
     label: "Go forward",
-    prefix: "IDE:",
     icon: "i-lucide-arrow-right",
     kbds: ["alt", "arrowright"],
-    when: isIde,
-    onSelect: () => useEditorStore().go(1),
+    when: () => true,
+    onSelect: () => step(1),
   },
   {
     id: "editor.openAtlas",
@@ -896,6 +894,14 @@ function showCommit(root: string): void {
       useGitStore().commitTarget = root;
       useWindowsStore().sendCommand("git.commit");
     });
+}
+
+/**
+ * step goes back or forward one place: through the editor's history in the IDE, and through the pages everywhere
+ * else and where the editor's history ends.
+ */
+export function step(steps: number): void {
+  if (!isIde() || !useEditorStore().go(steps)) router.go(steps);
 }
 
 /** moveToNextGroup moves a tab into the group after its own, if there is one. */

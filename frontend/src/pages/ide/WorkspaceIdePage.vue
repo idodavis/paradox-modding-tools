@@ -13,6 +13,7 @@ import type { Diagnostic, Level } from "@services/lsp/models";
 import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
 
+import { step } from "../../app/commands";
 import { PAGES, useShown } from "../../app/pages";
 import { joinParts, matchQuery, plural } from "../../lib/format";
 import { useKeptPixelSize, useSavedPixelSize } from "../../lib/splitter";
@@ -167,11 +168,11 @@ watch(
     if (editor.activeFile()?.origin === VANILLA && settings.isOn("ide.followFile")) gameOpen.value = true;
   },
 );
-// The mouse's back and forward buttons walk the IDE's history, not the page's.
+// The mouse's back and forward buttons go where Go back and Go forward do.
 useEventListener(document, "mouseup", (event) => {
   if (!visible.value || (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD)) return;
   event.preventDefault();
-  editor.go(event.button === MOUSE_BACK ? -1 : 1);
+  step(event.button === MOUSE_BACK ? -1 : 1);
 });
 
 const part = THIS_WINDOW.split(":")[0];

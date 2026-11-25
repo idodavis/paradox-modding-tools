@@ -65,8 +65,8 @@ type modifierBlock struct {
 	Where string
 }
 
-// modifierBlocks are the blocks that hold modifiers, beside a CK3 building's,
-// which findPlace reads by rule.
+// modifierBlocks are the blocks that hold modifiers. A CK3 building's are
+// not here: they are told by how their key ends.
 var modifierBlocks = []modifierBlock{
 	// common/culture/innovations/00_tribal_innovations.txt writes a modifier
 	// block for each of these scopes
@@ -91,11 +91,9 @@ var modifierBlocks = []modifierBlock{
 	{Games: []string{game.EU5}, Database: "advances"},
 }
 
-// ck3Places says what each place a CK3 building's modifier block is named
-// for applies to. A block's key is a place, then a condition or nothing,
-// then _modifier, as province_culture_modifier
-// (regular_district_buildings/00_guild_district_buildings.txt:36 and 64;
-// common/buildings/_buildings.info names the places and the conditions).
+// ck3Places says what a CK3 building's modifier block applies to, by the
+// place its key starts with: province_culture_modifier is for the province
+// (common/buildings/_buildings.info).
 var ck3Places = []struct{ Key, Where string }{
 	{"county_holder_character", "For the county's holder"},
 	{"duchy_capital_county", "In the duchy's capital county"},
@@ -112,14 +110,12 @@ const (
 	aiPrefix       = "ai_"
 )
 
-// ck3BuildingDatabases are the databases whose modifier blocks are read by
-// the rule of ck3Places.
+// ck3BuildingDatabases are the databases whose modifier blocks are named for
+// a place.
 var ck3BuildingDatabases = []string{"buildings", "domiciles/buildings"}
 
 // ck3Innovations is CK3's database of innovations. customKey is the key of a
-// line an innovation gives in the game's own words, as
-// custom = fabricate_claim_speed
-// (common/culture/innovations/00_high_medieval_innovations.txt:366).
+// line an innovation gives in the game's words: custom = fabricate_claim_speed.
 const (
 	ck3Innovations = "culture/innovations"
 	customKey      = "custom"
@@ -146,10 +142,9 @@ const (
 	defaultDecimals      = 2
 )
 
-// listGives returns what a definition gives: the modifiers of its modifier
-// blocks, of its needs and among its own keys, and an innovation's lines. A
-// statement a link row reads is a link and no modifier. It returns nil for a
-// definition whose file changed since the scan.
+// listGives returns the modifiers a definition gives, and an innovation's
+// lines. A statement that is a link is left out. It returns nil if the file
+// changed since the scan.
 func listGives(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
 	tree, statement, err := ws.FindStatement(mods, definition)
 	if err != nil {
@@ -194,8 +189,7 @@ func listGives(ws *workspace.Session, mods *index.Index, definition index.Site) 
 }
 
 // readNeed returns what meeting a CK3 need gives: the modifiers of the blocks
-// under the need's own blocks, each with the need's condition where its own
-// block writes none.
+// under it, each under the need's condition unless its block writes its own.
 func readNeed(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, need int32, linked map[int32]bool, fact Fact) []Fact {
 	fact.When = describeBlockCondition(ws, mods, tree, need, linked)
 
@@ -213,10 +207,8 @@ func readNeed(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, need 
 	return facts
 }
 
-// findPlace returns what a block of a database's definitions applies its
-// modifiers to, and whether the block holds modifiers at all. A CK3
-// building's block is read by its key: a place, a condition or nothing, then
-// _modifier. A place the table lacks is the key in words.
+// findPlace returns what a block's modifiers apply to, and whether the block
+// holds modifiers at all. A CK3 place with no row is its key in words.
 func findPlace(gameID, database, key string) (string, bool) {
 	for _, row := range modifierBlocks {
 		if row.Database == database && row.Key == key && slices.Contains(row.Games, gameID) {
@@ -238,11 +230,9 @@ func findPlace(gameID, database, key string) (string, bool) {
 	return toWords(key), true
 }
 
-// readModifiers returns the modifiers a block writes. A plain statement is a
-// modifier where the game names its key or the dumps list it, and its value
-// is a number, a yes or a no. The given fact carries what the block applies
-// to, its need, and the condition of the block around it, which holds where
-// the block writes none of its own.
+// readModifiers returns the modifiers a block writes: each statement whose
+// key the game knows as a modifier and whose value is a number, yes or no.
+// Each starts from the given fact, which says what the block applies to.
 func readModifiers(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, block int32, linked map[int32]bool, fact Fact) []Fact {
 	fact.When = cmp.Or(describeBlockCondition(ws, mods, tree, block, linked), fact.When)
 
@@ -268,12 +258,9 @@ func readModifiers(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, 
 	return facts
 }
 
-// describeBlockCondition returns the condition a block of modifiers or a
-// need writes, in words: each plain word that is no modifier's value, as the
-// game's text for it, else the titles of the definitions that grant the
-// parameter it names, else the statement as written. Several are joined by
-// "and", and a key that starts with not_ makes the whole "Not: …". It returns
-// "" for a block with no condition.
+// describeBlockCondition returns the condition a block of modifiers writes,
+// in words, as "Fish Allowed", several joined by "and". A key that starts
+// with not_ makes it "Not: …". It returns "" for a block with no condition.
 func describeBlockCondition(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, block int32, linked map[int32]bool) string {
 	var parts []string
 
@@ -369,9 +356,8 @@ func readAmount(ws *workspace.Session, mods *index.Index, link index.Link) (floa
 	return resolveNumber(ws, mods, tree, tree.Statements[statement].Value)
 }
 
-// formatModifier returns a modifier's value as its format says the game
-// shows it, and whether it is a gain or a loss. With no format it is the
-// number, and neither.
+// formatModifier returns a modifier's value as the game shows it, and
+// whether it is a gain or a loss. A modifier with no format is its number.
 func formatModifier(ws *workspace.Session, mods *index.Index, key string, number float64) (string, Tone) {
 	formats := cmp.Or(ws.Schema.ModifierTypes, lang.ModifierFormats)
 	winner, ok := mods.FindKept(ws.Schema, lang.Reference{Database: formats, Name: key})
@@ -426,9 +412,8 @@ func formatModifier(ws *workspace.Session, mods *index.Index, key string, number
 	return text, tone
 }
 
-// describeNumber returns a number as the game writes one: a comma between
-// each three digits of its whole part, and two decimals at most. A number
-// that two decimals would round to 0 keeps every decimal.
+// describeNumber returns a number as the game writes one, with two decimals
+// at most: 4,500 or 0.25.
 func describeNumber(number float64) string {
 	return roundNumber(number, defaultDecimals)
 }
@@ -478,11 +463,9 @@ func groupDigits(text string) string {
 	return sign + whole
 }
 
-// describeRange returns several amounts of one fact in words: the number
-// where they agree, else the range from the least to the most, as "60–465".
-// A share of what is produced is a signed percentage, as "+25%" for 0.25,
-// "+10–30%" for a range above zero, "-25% to -5%" for one below and
-// "-5–+10%" for one across zero. It returns "" for no amounts.
+// describeRange returns several amounts as one number where they agree, else
+// as a range: "60–465". A share is a signed percentage: "+25%", "+10–30%".
+// It returns "" for no amounts.
 func describeRange(numbers []float64, isShare bool) string {
 	if len(numbers) == 0 {
 		return ""

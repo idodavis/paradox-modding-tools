@@ -78,9 +78,9 @@ type MethodGroup struct {
 type Method struct {
 	Method Node `json:"method"`
 
-	// Unlocks is whatever unlocks the method: technologies, laws and the
-	// like. Access is the goods its building must reach. Late is set where
-	// the filter's era comes before that of the technology that unlocks it.
+	// Unlocks is whatever unlocks the method, and Access the goods its
+	// building must reach. Late is set where the filter's era comes before
+	// the unlock's.
 	Unlocks []Node `json:"unlocks"`
 	Access  []Node `json:"access"`
 	Late    bool   `json:"late,omitempty"`
@@ -104,7 +104,10 @@ type Amount struct {
 	// the building whatever its level.
 	Unscaled bool `json:"unscaled,omitempty"`
 
-	number float64
+	// number is the amount, and isShare is set where it is a share of what
+	// is produced, as a boost of 5%.
+	number  float64
+	isShare bool
 }
 
 // Totals is what the picked production methods of a building come to.
@@ -123,9 +126,8 @@ type Total struct {
 	Good Node   `json:"good"`
 	Text string `json:"text"`
 
-	// Before says how the first method of each group differs: "new" where
-	// they have none of it, how much they come to where that is another
-	// number, and "" where they agree.
+	// Before says how the first method of each group differs: "new", how
+	// much they come to, or "" where they agree.
 	Before string `json:"before"`
 
 	// picked and first are the sums over the picked methods and over the
@@ -144,6 +146,7 @@ const unscaledKey = "unscaled"
 const (
 	bandCosts   = "Costs"
 	bandMakes   = "Makes"
+	bandBoosts  = "Boosts"
 	bandTakes   = "Takes"
 	bandNeeds   = "Needs"
 	bandEmploys = "Employs"
@@ -174,9 +177,8 @@ func pickLinks(ws *workspace.Session, mods *index.Index, definition index.Site, 
 	})
 }
 
-// listLevels returns the line a building's level is in, first to last. A
-// level that leads to several is followed to the first, and a level that
-// leads back ends the line. Anything that is no level is a line of itself.
+// listLevels returns the line a building's level is in, first to last.
+// Anything that is no level is a line of itself.
 func listLevels(ws *workspace.Session, mods *index.Index, level index.Site) []index.Site {
 	first := level
 	for seen := map[index.Site]bool{}; !seen[first]; {
@@ -197,12 +199,11 @@ func listLevels(ws *workspace.Session, mods *index.Index, level index.Site) []in
 	}
 }
 
-// buildBuilding returns the canvas of a building: the first level of its
-// line, opened, with the goods it takes or needs on its left, the
-// technologies that unlock it in a column of their own one step further out,
-// and the goods it makes on its right. A production
-// method opens the building that runs it, with that method picked. A building
-// of one level with production methods says its costs as its facts.
+// buildBuilding returns the canvas of a building: its line, with the goods
+// it takes on the left, what unlocks it further left, and the goods it makes
+// on the right. The goods are those of the whole line, or of the one level
+// the filter or the subject names. A production method opens the building
+// that runs it, with that method picked.
 func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
 	if ws.Schema.LookupType(mods.ToReference(subject).Database) == lang.TypeProductionMethod {
 		filter.Picked = append(slices.Clone(filter.Picked), mods.ToReference(subject).ToID())
@@ -212,22 +213,33 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	levels := listLevels(ws, mods, subject)
 	r := startReach(ws, mods, levels[0], filter)
 	r.graph.Eras = listEras(ws, mods)
-	line := buildLine(ws, mods, levels, filter, r.graph.Eras)
+	drawn := levels
+	if position := slices.Index(levels, findLevel(ws, mods, subject, filter)); position > 0 || filter.Level != "" && position == 0 {
+		drawn = levels[position : position+1]
+	}
+
+	line := buildLine(ws, mods, levels, drawn[0], filter, r.graph.Eras)
 	root := &r.graph.Nodes[0]
 	root.Line, root.Summary = line, describeLine(ws, mods, levels, line)
 	if len(levels) == 1 && len(line.Groups) > 0 {
 		root.Facts = listCosts(ws, mods, levels[0])
 	}
 
-	takes, makes := listFlows(ws, mods, levels, line)
-	taken := Column{Title: bandTakes, Summary: countOf(len(takes), "good")}
+	root.Painting = findPainting(ws, mods, levels[0])
+	takes, makes := listFlows(ws, mods, drawn, line)
+	taken := Column{Title: bandTakes, Summary: countGoods(takes)}
 	if slices.ContainsFunc(takes, func(taken Amount) bool { return taken.Good.Summary != "" }) {
-		taken = Column{Title: bandNeeds, Summary: countOf(len(takes), "good") + ", by what meeting them gives"}
+		taken = Column{Title: bandNeeds, Summary: countGoods(takes) + ", by what meeting them gives"}
+	}
+
+	made := Column{Title: bandMakes, Summary: countGoods(makes)}
+	if len(makes) > 0 && !slices.ContainsFunc(makes, func(flow Amount) bool { return !flow.isShare }) {
+		made.Title = bandBoosts
 	}
 
 	r.drawFlows(takes, -1, index.RelationInput, taken)
-	r.drawFlows(makes, 1, index.RelationOutput, Column{Title: bandMakes, Summary: countOf(len(makes), "good")})
-	unlocks := pickLinks(ws, mods, levels[0], index.RelationUnlock, false)
+	r.drawFlows(makes, 1, index.RelationOutput, made)
+	unlocks := pickLinks(ws, mods, drawn[0], index.RelationUnlock, false)
 	for _, link := range unlocks {
 		node := makeUnlock(ws, mods, link.Source, root.Title, r.graph.Eras)
 		node.Parent, node.Distance = r.graph.Root, -2
@@ -243,8 +255,48 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	}
 
 	r.graph.Total = len(r.graph.Nodes)
+	if !hasDatedMethod(line, r.graph.Eras) {
+		r.graph.Eras = nil
+	}
 
 	return r.graph
+}
+
+// hasDatedMethod reports whether a technology of an era after the first
+// unlocks one of a line's production methods. Only then does the filter's
+// era change the building's canvas.
+func hasDatedMethod(line *Line, eras []Node) bool {
+	return slices.ContainsFunc(line.Groups, func(group MethodGroup) bool {
+		return slices.ContainsFunc(group.Methods, func(method Method) bool {
+			return slices.ContainsFunc(method.Unlocks, func(unlock Node) bool {
+				return slices.IndexFunc(eras, func(era Node) bool { return era.ID == unlock.Era }) > 0
+			})
+		})
+	})
+}
+
+// findLevel returns the level the filter names, else the subject itself.
+func findLevel(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) index.Site {
+	if level, err := findSubject(ws, mods, filter.Level); err == nil {
+		return level
+	}
+
+	return subject
+}
+
+// countGoods returns how many goods a side holds, in words, as "6 goods". A
+// side of categories alone counts categories.
+func countGoods(flows []Amount) string {
+	isGood := func(flow Amount) bool { return flow.Good.Type != lang.TypeGoodCategory }
+	if len(flows) == 0 || slices.ContainsFunc(flows, isGood) {
+		return countOf(len(flows), "good")
+	}
+
+	if len(flows) == 1 {
+		return "1 category of goods"
+	}
+
+	return describeNumber(float64(len(flows))) + " categories of goods"
 }
 
 // drawFlows draws the goods a building takes or makes as pills on one side,
@@ -273,11 +325,10 @@ type flow struct {
 	isMade  bool
 }
 
-// listFlows returns the goods a building takes and makes with no condition,
-// each once with how much: what its picked production methods come to where
-// the game names its groups, else what the picked methods and the levels
-// write, as a range over the line. A good a need asks for says what meeting
-// the need gives.
+// listFlows returns the goods the given levels take and make with no
+// condition, each once with how much: what the picked production methods
+// come to, else a range over the levels. A good a need asks for says what
+// meeting the need gives.
 func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, line *Line) (takes, makes []Amount) {
 	if line.Totals != nil {
 		for _, total := range line.Totals.Takes {
@@ -339,7 +390,8 @@ func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, li
 			side = &makes
 		}
 
-		*side = append(*side, Amount{Good: written.good, Text: describeRange(written.numbers, written.isShare)})
+		text := describeRange(written.numbers, written.isShare)
+		*side = append(*side, Amount{Good: written.good, Text: text, isShare: written.isShare})
 	}
 
 	return takes, makes
@@ -374,8 +426,7 @@ func describeLinkCondition(ws *workspace.Session, mods *index.Index, link index.
 }
 
 // describeLine returns the quiet line of a building's head: its group, how
-// many levels and production methods it has, and the facts its database
-// writes of where it can stand.
+// many levels and production methods it has, and where it can stand.
 func describeLine(ws *workspace.Session, mods *index.Index, levels []index.Site, line *Line) string {
 	var parts []string
 	title := ws.LookupTitle(mods, levels[0])
@@ -403,10 +454,10 @@ func describeLine(ws *workspace.Session, mods *index.Index, levels []index.Site,
 	return strings.Join(parts, " · ")
 }
 
-// buildLine returns a line as a table: a column for each level with what
-// unlocks it, the rows of what the levels say with no condition, and the
-// production methods with what the picked ones come to.
-func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, filter Filter, eras []Node) *Line {
+// buildLine returns a line as a table: a column for each level, a row for
+// each fact that holds with no condition, and the production methods of the
+// one level that runs them here: EU5's levels each have their own.
+func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, runner index.Site, filter Filter, eras []Node) *Line {
 	line := &Line{}
 	conditional := map[Fact]bool{}
 	for position, level := range levels {
@@ -439,7 +490,7 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, fi
 	}
 
 	line.Conditional = len(conditional)
-	line.Groups = listMethodGroups(ws, mods, levels[0], filter, eras)
+	line.Groups = listMethodGroups(ws, mods, runner, filter, eras)
 	if len(line.Groups) > 0 && line.Groups[0].Group.ID != "" {
 		line.Totals = sumMethods(line.Groups)
 	}
@@ -495,13 +546,13 @@ func findRow(line *Line, written levelFact, levels int) *LineRow {
 	return &line.Bands[band].Rows[position]
 }
 
-// listLevelFacts returns what one level says, in the order its facts are
-// first found: what it makes, takes and employs, what it costs, then what its
-// modifiers give. A fact written in a block with a condition carries it.
+// listLevelFacts returns what one level says: what it makes, takes and
+// employs, what it costs, then what its modifiers give. A fact under a
+// condition carries it.
 func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) []levelFact {
 	var facts []levelFact
 	bands := map[index.Relation]string{
-		index.RelationOutput: bandMakes, index.RelationBoost: bandMakes, index.RelationGives: bandMakes,
+		index.RelationOutput: bandMakes, index.RelationBoost: bandBoosts, index.RelationGives: bandMakes,
 		index.RelationInput: bandTakes, index.RelationEmployment: bandEmploys,
 	}
 	for _, link := range mods.ListLinks(ws.Schema, level) {
@@ -538,9 +589,9 @@ func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) 
 	return facts
 }
 
-// listMethodGroups returns a building's production method groups with their
-// methods. The methods a building names in no group, as EU5's, are one group
-// with no name. A group runs the picked method that is in it, else its first.
+// listMethodGroups returns a building's production method groups. The
+// methods EU5's buildings name in no group are one group with no name. A
+// group runs its picked method, else its first.
 func listMethodGroups(ws *workspace.Session, mods *index.Index, building index.Site, filter Filter, eras []Node) []MethodGroup {
 	var groups []MethodGroup
 	var loose MethodGroup
@@ -578,9 +629,8 @@ func listMethodGroups(ws *workspace.Session, mods *index.Index, building index.S
 	return groups
 }
 
-// makeMethod returns a production method with what it takes, makes and
-// employs, what else it gives, what unlocks it and the goods its building
-// must reach.
+// makeMethod returns a production method with its goods, its pop types, what
+// else it gives and what unlocks it.
 func makeMethod(ws *workspace.Session, mods *index.Index, definition index.Site, filter Filter, eras []Node) Method {
 	method := Method{
 		Method: makeNode(ws, mods, definition), Gives: listGives(ws, mods, definition),
@@ -628,10 +678,9 @@ func isUnscaled(ws *workspace.Session, mods *index.Index, link index.Link) bool 
 	return tree.Text(tree.Statements[tree.Statements[statement].Parent].Key) == unscaledKey
 }
 
-// sumMethods returns what the picked production methods come to: for each
-// good and pop type the sum over the picked methods, beside the sum over the
-// first method of each group where that differs, and the jobs in all. A
-// method's amount below zero takes away from what the other groups give.
+// sumMethods returns what the picked production methods come to for each
+// good and pop type, beside what the first method of each group comes to
+// where that differs, and the jobs in all.
 func sumMethods(groups []MethodGroup) *Totals {
 	totals := &Totals{}
 	jobs, jobsBefore := 0.0, 0.0

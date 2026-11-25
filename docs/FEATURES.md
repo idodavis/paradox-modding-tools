@@ -116,7 +116,7 @@ and what it leads to on its right.
 | An event, on_action, decision, message or scripted effect | What fires it and what it fires, step by step |
 | A good (CK3 also a good category) | The building lines that make it, with what they take, and the buildings and needs that use it |
 | A building or a production method | The building opened: its levels as a table and its production methods, with the goods it takes and makes beside it |
-| A Vic3 technology or an EU5 advance | The whole tree with the chain of the one you pick lit, or that chain alone |
+| A Vic3 technology or an EU5 advance | The whole tree, as the game lays it out, with the path to the one you pick lit |
 | A CK3 innovation | A grid of era by group, each innovation with its picture |
 
 - Every node carries the dot of the mod or game that writes it. **From** hides what only the unchecked origins
@@ -128,8 +128,8 @@ and what it leads to on its right.
   picks. What a building gives only under a condition is in the detail.
 - An event's canvas picks the kinds drawn, the mods shown, and whether scripted effects are walked into for the
   events they fire; **Reach** sets how deep it goes and how many nodes it draws.
-- A tree reads left to right or top to bottom. An EU5 age can also show the advances of one religion, culture or
-  country.
+- A tree reads top to bottom, as in the games, or left to right. An EU5 age can also show the advances of one
+  religion, culture or country.
 - Click a node to select it; double-click it to make it the subject. A card of a technology's tree becomes the
   subject on a click. Back and Forward step through what you opened.
 - The start page shows the game's goods, building groups and trees, the ones you opened last and the things your mods

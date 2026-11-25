@@ -121,6 +121,14 @@ export const useEditorStore = defineStore("editor", () => {
   const selectedFiles = shallowRef<Place[]>([]);
   const visits = shallowRef<Visit[]>([]);
   const current = shallowRef(-1);
+  /**
+   * The place in the history at which the IDE page was last entered from another page, by a link, the page bar or
+   * the page history. Going back from it leaves the IDE.
+   */
+  const entry = shallowRef(-1);
+  router.afterEach((to, from) => {
+    if (to.name === "workspace-ide" && from.name !== to.name) entry.value = current.value;
+  });
 
   const { mutate: openPlace } = useMutation({
     mutation: ({ place, range }: { place: Place; range?: IRange }) => openFile(place, range),
@@ -478,12 +486,16 @@ export const useEditorStore = defineStore("editor", () => {
     const kept = visits.value.slice(0, current.value + 1);
     if (here && kept.at(-1)?.place.key === here.place.key) kept.pop();
     for (const visit of here ? [here, target] : [target]) if (!isSame(kept.at(-1), visit)) kept.push(visit);
+    entry.value -= Math.max(0, kept.length - HISTORY);
     visits.value = kept.slice(-HISTORY);
     current.value = visits.value.length - 1;
   };
 
-  /** go moves through the history by the given number of places, -1 back and 1 forward. It stops at either end. */
-  const go = (steps: number): void => {
+  /**
+   * go moves through the history by the given number of places, -1 back and 1 forward. It returns false at either
+   * end, and going back from the place the IDE was entered at from another page.
+   */
+  const go = (steps: number): boolean => {
     const here = locate();
     if (here && visits.value[current.value]?.place.key === here.place.key) {
       visits.value = visits.value.with(current.value, here);
@@ -491,9 +503,10 @@ export const useEditorStore = defineStore("editor", () => {
       record(here);
     }
     const target = visits.value[current.value + steps];
-    if (!target) return;
+    if (!target || (steps < 0 && current.value <= entry.value)) return false;
     current.value += steps;
     show(target.place, target.position, "history");
+    return true;
   };
 
   /** locate returns a visit to the given file, or the active one, at its caret. It is undefined for no file. */

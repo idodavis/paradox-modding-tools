@@ -161,6 +161,16 @@ func (s *Schema) ResolveDatacontext(call jomini.Call, datacontext string) string
 // (data_types_script.txt:797-800 in CK3, :54-57 in Vic3 and EU5).
 const topScopeType = "TopScope"
 
+// Gendered are the parts of the names of the data functions that show one
+// thing for a woman and another for a man: GetHerHis shows "her" or "his",
+// GetWomanMan "woman" or "man". They are the parts the three games' English
+// texts call, counted on their installs; EU5 also writes them the other way
+// round, as GetHisHer.
+var Gendered = []string{
+	"she", "he", "her", "his", "him", "hers", "herself", "himself", "woman", "man", "women", "men", "lady", "lord",
+	"mother", "father", "wife", "husband", "daughter", "son", "sister", "brother",
+}
+
 // ListCallReferences returns a reference for each quoted argument of a data
 // call, those of calls inside it included. GUICallTargets gives an
 // argument's database by its place. Without a row it is the saved scopes for

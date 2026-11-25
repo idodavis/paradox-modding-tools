@@ -15,11 +15,9 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// The starts of the ids of the nodes that stand for several: the firings
-// past a node's fan-out, forward and backward, the firers that come round a
-// loop, a firing back into its own chain, the groups of a good's canvas, for
-// what leads to the good and for what it leads to, and a block of the
-// advances that no requirement ties to a tree.
+// The starts of the ids of the nodes that stand for several: a fold, a
+// loop's fold, a firing back into its own chain, a group of a good's canvas,
+// and a block of advances no requirement ties to a tree.
 const (
 	foldPrefix       = "more:"
 	foldBackPrefix   = "more-in:"
@@ -61,6 +59,10 @@ type reach struct {
 
 	// cut is how many nodes the limit left out.
 	cut int
+
+	// isDated is set once a line of a good's canvas is not available by the
+	// game's first era. Only such a canvas changes with the filter's era.
+	isDated bool
 }
 
 // hop is one step from a node to the next drawn one: the definition it leads
@@ -130,13 +132,10 @@ func (r *reach) put(node Node, definition index.Site) {
 	r.graph.Nodes = append(r.graph.Nodes, node)
 }
 
-// expand draws what one node leads to in a direction, at the given distance
-// from the subject, and returns the nodes to go on from. Past the filter's
-// depth it goes on only from a node the filter opens, and marks a node it
-// stops at that leads further. Past the fan-out the rest fold into one node,
-// which the filter opens. A firer found through a node the subject itself
-// leads to comes round a loop: it folds into that node's loop, drawn only
-// where the filter opens it.
+// expand draws what one node leads to in a direction and returns the nodes
+// to go on from. Past the filter's depth it goes on only from an opened
+// node. Past the fan-out the rest fold into one node. A firer that reaches
+// the subject only round a loop folds into that loop.
 func (r *reach) expand(id string, depth int, isForward bool) []string {
 	if r.walked[id] {
 		return nil
@@ -190,8 +189,7 @@ func (r *reach) expand(id string, depth int, isForward bool) []string {
 }
 
 // makeFold returns the node the firings of one node fold into, and how many
-// of the given count are drawn before the rest fold: all of them where the
-// filter opens the fold, none of a closed loop, else the filter's fan-out.
+// are drawn before the rest fold.
 func (r *reach) makeFold(id string, depth int, isForward, isLooped bool, count int) (Node, int) {
 	fold := Node{ID: foldPrefix + id, Parent: id, Distance: depth}
 	switch {
@@ -212,8 +210,8 @@ func (r *reach) makeFold(id string, depth int, isForward, isLooped bool, count i
 	return fold, count
 }
 
-// foldWhat returns what a fold's ends are called, given what the ends before
-// this one were: the database's word for several, or "" once two differ.
+// foldWhat returns what a fold's ends are called: their database's word for
+// several, or "" once two are of different databases.
 func foldWhat(what string, count int, database string) string {
 	plural := lang.DescribeDefinition(database, true)
 	if count == 1 || what == plural {
@@ -236,8 +234,7 @@ func (r *reach) isAbove(above, id string) bool {
 }
 
 // addMarker draws a firing back into the walk's own chain as a marker under
-// the node that fires. The marker carries what the node it stands for
-// carries, under an id of its own.
+// the node that fires.
 func (r *reach) addMarker(id, end string, depth int, step hop) {
 	marker := r.graph.Nodes[r.positions[end]]
 	marker.ID, marker.Parent, marker.Distance = backMarkerPrefix+id+":"+end, id, depth
@@ -249,9 +246,8 @@ func (r *reach) addMarker(id, end string, depth int, step hop) {
 	r.link(id, marker.ID, true, step)
 }
 
-// link adds the edge of one hop between two drawn nodes, from the one that
-// fires. Two edges that join the same nodes with the same delay through the
-// same effects are one.
+// link adds the edge of one hop, from the node that fires. Two edges with
+// the same ends, delay and effects are one.
 func (r *reach) link(id, end string, isForward bool, step hop) {
 	from, to := id, end
 	if !isForward {
@@ -271,9 +267,8 @@ func (r *reach) link(id, end string, isForward bool, step hop) {
 	}
 }
 
-// listHops returns the steps from a definition to the next drawn ones in a
-// direction. A node the filter does not draw is passed through: each hop
-// through it keeps the first firing and names the node in what it passes.
+// listHops returns the steps from a definition to the next drawn nodes in a
+// direction. A node the filter does not draw is passed through.
 func (r *reach) listHops(definition index.Site, isForward bool, first index.Site, passed []string, seen map[index.Site]bool) []hop {
 	var hops []hop
 	for _, step := range r.listSteps(definition, isForward) {
@@ -298,10 +293,8 @@ func (r *reach) listHops(definition index.Site, isForward bool, first index.Site
 }
 
 // listSteps returns the firings from or to one definition as single steps.
-// Where the filter draws scripted effects, a firing through effects steps to
-// the first of them, or back to the last, and what calls each effect on the
-// way back is kept for its own turn. Otherwise the step is the firing's other
-// end, and the effects are what it passes.
+// Where the filter draws scripted effects, a firing through effects stops at
+// the nearest one. Otherwise it goes to the firing's other end.
 func (r *reach) listSteps(definition index.Site, isForward bool) []hop {
 	schema := r.ws.Schema
 	drawsEffects := slices.Contains(r.filter.Databases, schema.Effects)
@@ -378,9 +371,7 @@ var (
 	}
 )
 
-// amount is one number a link writes: what the link does, and whether the
-// number is a share of what is produced. A plain amount and a share are
-// never said as one range.
+// amount is one number a link writes, plain or a share of what is produced.
 type amount struct {
 	relation index.Relation
 	isShare  bool
@@ -398,8 +389,8 @@ type tie struct {
 	line index.Site
 	use  index.Site
 
-	// relation is the first thing the line does to the good, in the order of
-	// makerRelations, and amounts every number its levels and methods write.
+	// relation is the first thing the line does to the good, and amounts
+	// every number its levels and methods write.
 	relation index.Relation
 	amounts  []amount
 
@@ -416,10 +407,9 @@ type tie struct {
 	takes []index.Link
 }
 
-// buildGood returns the canvas of a good or of a category of goods: the lines
-// that make it on the left with what they take, and the lines and needs that
-// take it on the right. A category's makers and users are those of its goods,
-// which are its members.
+// buildGood returns the canvas of a good or a category of goods: the lines
+// that make it on the left, and the lines and needs that take it on the
+// right. A category's are those of its goods.
 func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
 	r := startReach(ws, mods, subject, filter)
 	r.graph.Nodes[0].Summary = describeFound(ws, mods, subject)
@@ -441,14 +431,16 @@ func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 	r.drawSide(makers, -1, made)
 	r.drawSide(users, 1, used)
 	r.graph.Total = len(r.graph.Nodes)
+	if !r.isDated {
+		r.graph.Eras = nil
+	}
 
 	return r.graph
 }
 
-// listTies returns the lines that make a good, in the order produces, boosts,
-// gives, and those that take it, the one that takes the most first. A need
-// for a category is a need for each good in it, so a good's categories count
-// too, with the category's title as what the tie goes through.
+// listTies returns the lines that make a good and those that take it, the
+// largest first: makers by what they do, then by how much. A need for a
+// category is a need for each good in it.
 func (r *reach) listTies(subject index.Site) (makers, users []tie) {
 	targets, vias := []index.Site{subject}, []string{""}
 	for _, link := range r.mods.ListLinks(r.ws.Schema, subject, index.RelationPart) {
@@ -478,7 +470,10 @@ func (r *reach) listTies(subject index.Site) (makers, users []tie) {
 	}
 
 	slices.SortStableFunc(makers, func(first, second tie) int {
-		return slices.Index(makerRelations, first.relation) - slices.Index(makerRelations, second.relation)
+		return cmp.Or(
+			slices.Index(makerRelations, first.relation)-slices.Index(makerRelations, second.relation),
+			cmp.Compare(second.largest(), first.largest()),
+		)
 	})
 	slices.SortStableFunc(users, func(first, second tie) int { return cmp.Compare(second.largest(), first.largest()) })
 
@@ -497,9 +492,7 @@ func (t tie) largest() float64 {
 
 // listNumbers returns the numbers a tie writes of one relation, plain or as
 // shares. A Vic3 production method's amount below zero takes away from what
-// the other groups give, as a method that automates laborers away: it lowers
-// the least by the most its group takes away, and stands as written where
-// nothing else is given.
+// the other groups give, as a method that automates laborers away.
 func (t tie) listNumbers(relation index.Relation, isShare bool) []float64 {
 	var numbers, given []float64
 	lowered := map[index.Site]float64{}
@@ -526,12 +519,13 @@ func (t tie) listNumbers(relation index.Relation, isShare bool) []float64 {
 	return []float64{least, slices.Max(given)}
 }
 
-// addTie adds one link of a building's level to the tie of its line on one
-// side, making the tie on its first link. The filter keeps a line a drawn
-// origin writes and, with an era, one available by it.
+// addTie adds one link of a building's level to its line's tie. A line no
+// drawn origin writes, or one not available by the filter's era, is left out.
 func (r *reach) addTie(side *[]tie, level index.Site, link index.Link, via string) {
 	levels := listLevels(r.ws, r.mods, level)
 	line := levels[0]
+	eras := r.graph.Eras
+	r.isDated = r.isDated || len(eras) > 0 && !isAvailable(r.ws, r.mods, line, eras[0].ID, eras)
 	if !isDrawn(r.ws, r.mods, r.filter, line) || !isAvailable(r.ws, r.mods, line, r.filter.Era, r.graph.Eras) {
 		return
 	}
@@ -560,10 +554,9 @@ func (r *reach) addTie(side *[]tie, level index.Site, link index.Link, via strin
 	}
 }
 
-// listRunners returns the buildings whose line a link's writer belongs to:
-// the building itself, or each building that runs a production method, by its
-// group where the game has groups. What is part of no building, as a pop
-// need, stands for itself.
+// listRunners returns the buildings that run a production method, or the
+// building itself. What is part of no building, as a pop need, stands for
+// itself.
 func listRunners(ws *workspace.Session, mods *index.Index, writer index.Site) []index.Site {
 	if ws.Schema.LookupType(mods.ToReference(writer).Database) != lang.TypeProductionMethod {
 		return []index.Site{writer}
@@ -606,8 +599,7 @@ func findMethodGroup(ws *workspace.Session, mods *index.Index, writer index.Site
 }
 
 // listTakes returns the links to what a maker takes to make a good: the good
-// of the need whose meeting gives it, or the inputs of the production method
-// that makes it. A CK3 building that makes a good outright shows no need.
+// its need asks for, or the inputs of its production method.
 func listTakes(ws *workspace.Session, mods *index.Index, made index.Link) []index.Link {
 	writer := made.Source
 	isMethod := ws.Schema.LookupType(mods.ToReference(writer).Database) == lang.TypeProductionMethod
@@ -634,9 +626,8 @@ func listTakes(ws *workspace.Session, mods *index.Index, made index.Link) []inde
 	return takes
 }
 
-// isAvailable reports whether a line is available by an era: no technology
-// unlocks its first level, or one of that era or an earlier one does. With no
-// era every line is.
+// isAvailable reports whether a line is available by an era: nothing unlocks
+// its first level, or a technology of that era or an earlier one does.
 func isAvailable(ws *workspace.Session, mods *index.Index, line index.Site, era string, eras []Node) bool {
 	limit := slices.IndexFunc(eras, func(node Node) bool { return node.ID == era })
 	if limit < 0 {
@@ -655,9 +646,8 @@ func isAvailable(ws *workspace.Session, mods *index.Index, line index.Site, era 
 	return !isUnlocked
 }
 
-// drawSide draws one side of a good under its column's heading: each tie as
-// its own node where they are twelve or fewer, else a node for each widest
-// group with its count, a group of one as its member.
+// drawSide draws one side of a good under its heading: a node for each tie,
+// or past twelve ties a node for each widest group.
 func (r *reach) drawSide(ties []tie, direction int, column Column) {
 	column.Distance = direction
 	if len(ties) <= maxSide {
@@ -697,9 +687,8 @@ func (r *reach) drawSide(ties []tie, direction int, column Column) {
 	}
 }
 
-// drawGroup draws a group of one side of a good. Where the filter opens it,
-// its first eight members stand one step further out, then a fold for the
-// rest.
+// drawGroup draws a group of one side of a good, and where the filter opens
+// it, its first eight members with a fold for the rest.
 func (r *reach) drawGroup(group Node, direction int) {
 	root := r.graph.Root
 	prefix := groupOutPrefix
@@ -728,16 +717,19 @@ func (r *reach) drawGroup(group Node, direction int) {
 	r.graph.Columns = append(r.graph.Columns, Column{Distance: direction * 2, Title: group.Title, Summary: "opened"})
 }
 
-// drawMember draws one tie as its own node beside the subject, and for a
-// maker the goods it takes one step further out. A line drawn already, as
-// one that both makes and takes the good, keeps its node.
+// drawMember draws one tie beside the subject, and for a maker the goods it
+// takes one step further out. A line that both makes and takes the good is
+// one node, on the makers' side: its card says both, and no wire runs back.
 func (r *reach) drawMember(node Node, member tie, direction int) {
 	root := r.graph.Root
-	if _, drawn := r.positions[node.ID]; !drawn {
-		node.Parent, node.Distance = root, direction
-		r.put(node, member.line)
+	if position, drawn := r.positions[node.ID]; drawn {
+		r.graph.Nodes[position].Facts = append(r.graph.Nodes[position].Facts, node.Facts...)
+
+		return
 	}
 
+	node.Parent, node.Distance = root, direction
+	r.put(node, member.line)
 	edge := Edge{Relation: member.relation, Site: lsp.MakeSite(r.ws, r.mods, member.use)}
 	if len(node.Facts) > 0 {
 		edge.Amount = node.Facts[0].Text
@@ -748,11 +740,12 @@ func (r *reach) drawMember(node Node, member tie, direction int) {
 }
 
 // drawTakes draws the goods a maker takes one step further out than its
-// node, each good once with the range of what the maker's methods take.
+// node, each good once with the range of what the maker's methods take. The
+// subject itself is left out: the maker's card says it takes it.
 func (r *reach) drawTakes(maker string, takes []index.Link, direction int) {
 	for position, taken := range takes {
 		isSame := func(other index.Link) bool { return other.Target == taken.Target }
-		if slices.ContainsFunc(takes[:position], isSame) {
+		if slices.ContainsFunc(takes[:position], isSame) || taken.Target == r.sites[r.graph.Root] {
 			continue
 		}
 
@@ -781,9 +774,8 @@ func (r *reach) drawTakes(maker string, takes []index.Link, direction int) {
 	}
 }
 
-// join adds the edge between a node and the one a step further from the
-// subject, from left to right: toward the subject on its left side, and away
-// from it on its right.
+// join adds the edge between a node and the one a step further out. The edge
+// runs left to right.
 func (r *reach) join(inner, outer string, direction int, edge Edge) {
 	edge.From, edge.To = inner, outer
 	if direction < 0 {
@@ -793,9 +785,8 @@ func (r *reach) join(inner, outer string, direction int, edge Edge) {
 	r.graph.Edges = append(r.graph.Edges, edge)
 }
 
-// describeTie returns the node of one tie: the line's first level with what
-// the line does to the good as facts, and as its quiet line its group, its
-// levels and the category its need asks for.
+// describeTie returns the node of one tie: the line's first level, with what
+// the line does to the good as its facts.
 func (r *reach) describeTie(member tie, direction int) Node {
 	node := makeNode(r.ws, r.mods, member.line)
 	for _, relation := range append(slices.Clone(makerRelations), index.RelationInput) {
@@ -838,8 +829,7 @@ func (r *reach) describeTie(member tie, direction int) Node {
 }
 
 // findWidest returns the widest group a line is listed under. A line in no
-// group stands under what its database calls its definitions, with the
-// database and a colon as the group's id.
+// group stands under what its database calls its definitions.
 func (r *reach) findWidest(line index.Site) Node {
 	if groups := listGroups(r.ws, r.mods, line); len(groups) > 0 {
 		return groups[len(groups)-1]

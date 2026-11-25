@@ -31,9 +31,8 @@ type Detail struct {
 	Source     string `json:"source"`
 	SourceLine int    `json:"sourceLine"`
 
-	// About are the facts under the node's name: the groups above its own,
-	// its levels, where it is found, what it costs and the plain facts its
-	// database writes. An event has none.
+	// About are the plain facts of the node: its levels, where it is found,
+	// what it costs. An event has none.
 	About []Fact `json:"about"`
 
 	// Gives is what the node's modifiers give. An event has none.
@@ -47,9 +46,9 @@ type Detail struct {
 
 	FiredBy []Edge `json:"firedBy"`
 
-	// Links are the links from and to the node among the game's goods,
-	// buildings and technologies, with what tests a technology and what an
-	// event's script names. A good's are joined by building line.
+	// Links are the links from and to the node, with who names it, who sets
+	// a modifier on it and what its own script names. A good's are joined by
+	// building line.
 	Links []Edge `json:"links"`
 
 	// Linked holds the node at the other end of each firing and link, by id.
@@ -118,39 +117,46 @@ type RuleOption struct {
 	Default bool `json:"default,omitempty"`
 }
 
-// The relations of a detail's links that no link row reads: a definition that
-// tests a technology, and what an event's script names.
+// The relations of a detail's links that no link row reads: a definition
+// whose script names the node, what an event's script names, and a definition
+// that sets a modifier built on the node's name.
 const (
-	relationChecks index.Relation = "checks"
-	relationNames  index.Relation = "names"
+	relationChecks   index.Relation = "checks"
+	relationNames    index.Relation = "names"
+	relationModifies index.Relation = "modifies"
 )
 
-// factRow is the plain facts one database's definitions write at their top,
-// beside what they give: what a definition costs, and the keys of the facts
-// the game's own notes document.
+// modifierOwners holds the databases on whose names each game builds
+// modifier keys, as Vic3's building_rye_farm_throughput_add. No CK3
+// building, EU5 building category or production method has one.
+var modifierOwners = map[string][]string{
+	game.Vic3: {"buildings", "building_groups", "goods", "pop_types"},
+	game.CK3:  {"holdings", "districts", "trade/trade_good_types", "trade/trade_good_categories"},
+	game.EU5:  {"building_types", "goods", "pop_types"},
+}
+
+// districtEnding ends the name CK3 gives a holding's district: the holding
+// castle_holding has the district castle_holding_district.
+const districtEnding = "_district"
+
+// factRow is the plain facts one database's definitions write at their top.
 type factRow struct {
 	Game     string
 	Database string
 
-	// Costs are the keys of what a definition costs. Facts are the other
-	// keys, each said by its key in words. Head are the facts a building's
-	// head says in its quiet line.
+	// Costs are the keys of what a definition costs, Facts its other facts,
+	// and Head the facts a building's head says.
 	Costs, Facts, Head []string
 }
 
-// factRows are the facts of each game's goods, buildings, eras and groups.
+// factRows are the facts of each game's goods, buildings, eras and groups,
+// from each database's own .info, .md or readme.
 var factRows = []factRow{
-	// regular_district_buildings/00_guild_district_buildings.txt:41-47 writes
-	// cost_gold and the time
 	{Game: game.CK3, Database: "buildings", Costs: []string{"cost_gold", "cost_prestige", "construction_time"}},
 	{Game: game.CK3, Database: "domiciles/buildings", Costs: []string{"construction_time"}},
-	// common/districts/_districts.info, common/trade/trade_good_types/
-	// _trade_good_type.info and trade_good_categories/_trade_good_categories.info
 	{Game: game.CK3, Database: "districts", Facts: []string{"can_be_replaced", "rebuild_cost", "governments", "provinces"}},
 	{Game: game.CK3, Database: "trade/trade_good_types", Costs: []string{"base_price"}, Facts: []string{"origin", "is_basic"}},
 	{Game: game.CK3, Database: "trade/trade_good_categories", Facts: []string{"milestone_interval", "trade_route_length_mult"}},
-	// common/buildings/01_industry.txt:197 and buildings.md,
-	// goods/00_goods.txt:11 and goods.md, technology/eras/eras.md
 	{
 		Game: game.Vic3, Database: "buildings", Costs: []string{"required_construction"},
 		Facts: []string{"expandable", "city_type", "ownership_type", "buildable", "has_max_level"},
@@ -160,8 +166,6 @@ var factRows = []factRow{
 		"local", "tradeable", "fixed_price",
 	}},
 	{Game: game.Vic3, Database: "technology/eras", Facts: []string{"technology_cost", "start_date", "end_date"}},
-	// in_game/common/building_types/production_books.txt:20 and readme.txt,
-	// goods/02_produced_goods.txt:5 and readme.txt
 	{
 		Game: game.EU5, Database: "building_types", Costs: []string{"build_time"},
 		Facts: []string{"is_foreign", "construction_demand", "custom_tags", "need_good_relation", "always_add_demands"},
@@ -176,32 +180,27 @@ var factRows = []factRow{
 // keys the games write in days.
 var (
 	costLabels = map[string]string{
-		"cost_gold": "Gold", "cost_prestige": "Prestige", "construction_time": "Takes to build",
-		"required_construction": "Construction", "build_time": "Takes to build", "base_price": "Base price",
+		"cost_gold": "Gold", "cost_prestige": "Prestige", "construction_time": "Build time",
+		"required_construction": "Construction", "build_time": "Build time", "base_price": "Base price",
 		"default_market_price": "Base price", "cost": "Base price",
 	}
 	buildTimes = []string{"construction_time", "build_time"}
 )
 
-// gatherings holds, for each game that writes how a raw good is gathered, the
-// key that says it and the value taken where it is left out: EU5's goods
-// write method = mining, and their readme says a good with no method farms.
+// gatherings holds the key that says how a raw good is gathered, and its
+// default: EU5 writes method = mining, and a good with no method is farmed.
 var gatherings = map[string]struct{ Key, Default string }{game.EU5: {Key: "method", Default: "farming"}}
 
 // foundPlaces holds what each game calls the places a good is found in, and
-// the key under which a definition lists them: CK3's
-// county_potential_trade_goods.txt:68 writes trade_good_wood = { counties =
-// { c_onega_BJA … } }. A game with no such list counts the places.
+// the key that lists them, as CK3's counties = { c_onega_BJA … }.
 var foundPlaces = map[string]struct{ Places, List string }{
 	game.CK3:  {Places: "counties", List: "counties"},
 	game.Vic3: {Places: "state regions"},
 	game.EU5:  {Places: "locations"},
 }
 
-// The keys of a game rule and of the trigger that reads one
-// (common/game_rules/00_game_rules.txt): a rule's settings are its blocks but
-// categories, its default names one, and each setting's texts are
-// setting_<key> and setting_<key>_desc.
+// The keys of a game rule and of the trigger that reads one. A setting's
+// texts are setting_<key> and setting_<key>_desc.
 const (
 	ruleTrigger    = "has_game_rule"
 	ruleCategories = "categories"
@@ -234,11 +233,7 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 		Sections: []Section{}, Options: []Section{}, FiredBy: []Edge{}, Links: []Edge{}, Rules: []Rule{},
 	}
 	describeNode(ws, mods, &detail.Node, definition)
-	detail.Node.Painting, detail.Node.Summary = ws.FindPainting(mods, definition), describeHead(ws, mods, definition)
-	if group, _, ok := findGroup(ws, mods, definition); ok {
-		detail.Node.Painting = cmp.Or(detail.Node.Painting, group.Painting)
-	}
-
+	detail.Node.Painting, detail.Node.Summary = findPainting(ws, mods, definition), describeHead(ws, mods, definition)
 	detail.describeLevel(ws, mods, definition)
 	if document, statement, ok := walkStatement(ws, mods, definition); ok {
 		span := document.Tree.Statements[statement].Span
@@ -266,10 +261,9 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 	return detail, nil
 }
 
-// describeLevel says what a building's level makes, takes, employs, costs and
-// gives with no condition as the node's line of that one level, and keeps
-// among what it gives only what holds under a condition. A fact a met need
-// gives says the need before its own condition.
+// describeLevel gives a building's level its line of that one level, and
+// keeps among what it gives only what holds under a condition. A fact a met
+// need gives says the need first.
 func (d *Detail) describeLevel(ws *workspace.Session, mods *index.Index, definition index.Site) {
 	for position, fact := range d.Gives {
 		if need, err := findSubject(ws, mods, fact.Need); err == nil {
@@ -282,14 +276,13 @@ func (d *Detail) describeLevel(ws *workspace.Session, mods *index.Index, definit
 		return
 	}
 
-	d.Node.Line = buildLine(ws, mods, []index.Site{definition}, Filter{}, nil)
+	d.Node.Line = buildLine(ws, mods, []index.Site{definition}, definition, Filter{}, nil)
 	d.Gives = slices.DeleteFunc(d.Gives, func(fact Fact) bool { return fact.When == "" })
 }
 
-// describeHead returns the line under a detail's title: what the node is, the
-// group it is listed under and its era, or the era of the technology that
-// unlocks it, as "Building in Forestry District · High Medieval". An era the
-// group already names is left out.
+// describeHead returns the line under a detail's title, as "Building in
+// Forestry District · High Medieval". The era is its own, else that of the
+// technology that unlocks it.
 func describeHead(ws *workspace.Session, mods *index.Index, definition index.Site) string {
 	head := lang.DescribeDefinition(mods.ToReference(definition).Database, false)
 	head = strings.ToUpper(head[:1]) + head[1:]
@@ -313,9 +306,8 @@ func describeHead(ws *workspace.Session, mods *index.Index, definition index.Sit
 	return head
 }
 
-// addFirings adds what the node fires, as its node's firings, and what fires
-// it, each through the scripted effects between. Two firings at one line of
-// one file are one.
+// addFirings adds what the node fires and what fires it, each through the
+// scripted effects between. Two firings at one line are one.
 func (d *Detail) addFirings(ws *workspace.Session, mods *index.Index, definition index.Site) {
 	seen := map[index.Site]bool{}
 	add := func(edges []Edge, fire index.Fire, other index.Site) []Edge {
@@ -347,11 +339,9 @@ func (d *Detail) addFirings(ws *workspace.Session, mods *index.Index, definition
 	}
 }
 
-// addLinks adds the node's links with their amounts in words. A good's and a
-// category's are joined by building line: one link of each relation from the
-// line's first level, its amount the range over the line. A technology adds
-// each definition that tests it, and an event each good, building and
-// technology its script names.
+// addLinks adds the node's links with their amounts in words, then who names
+// it and who sets a modifier on it. A good's links are joined by building
+// line, the amount a range over the line.
 func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition index.Site) {
 	id := d.Node.ID
 	isGood := d.Node.Type == lang.TypeGood || d.Node.Type == lang.TypeGoodCategory
@@ -359,7 +349,7 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 		node := makeNode(ws, mods, other)
 		d.Linked[node.ID] = node
 		position := slices.IndexFunc(d.Links, func(link Edge) bool {
-			return link.From == edge.From && link.To == edge.To && link.Relation == edge.Relation
+			return link.From == edge.From && link.To == edge.To && link.Relation == edge.Relation && link.Title == edge.Title
 		})
 		if position < 0 {
 			d.Links = append(d.Links, edge)
@@ -407,20 +397,40 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 	}
 
 	d.addMentions(ws, mods, definition, put)
+	d.addModifiers(ws, mods, definition, put)
 }
 
-// addMentions adds the links no row reads: for a technology each definition
-// that tests it, at its first test, and for a definition that fires each
-// good, building and technology its script names.
+// addMentions adds each definition whose script names the node, and for a
+// definition that fires each good, building and technology it names. It
+// leaves out texts, what fires the node, and every database the node has a
+// link with already: a building's higher levels name its first level's goods.
 func (d *Detail) addMentions(ws *workspace.Session, mods *index.Index, definition index.Site, put func(Edge, index.Site)) {
 	reference := mods.ToReference(definition)
 	drawn := lang.LookupDialect(ws.Game.ID).AtlasTypes
-	if d.Node.Type == lang.TypeTechnology {
-		for _, use := range mods.ListUses(reference.Database, reference.Name) {
-			holder, nested := mods.FindDefinition(use)
-			if nested && mods.Occurrence(use).Link == 0 && holder != definition {
-				put(Edge{From: mods.ToReference(holder).ToID(), To: d.Node.ID, Relation: relationChecks, Site: lsp.MakeSite(ws, mods, use)}, holder)
-			}
+	said := map[string]bool{lang.Localization: true}
+	for _, fire := range d.FiredBy {
+		said[fire.From] = true
+		for _, effect := range fire.Via {
+			said[effect] = true
+		}
+	}
+
+	for _, link := range d.Links {
+		for _, end := range []string{link.From, link.To} {
+			database, _, _ := strings.Cut(end, ":")
+			said[database] = true
+		}
+	}
+
+	for _, use := range mods.ListUses(reference.Database, reference.Name) {
+		holder, nested := mods.FindDefinition(use)
+		if !nested || mods.Occurrence(use).Link != 0 || holder == definition {
+			continue
+		}
+
+		named := mods.ToReference(holder)
+		if !said[named.Database] && !said[named.ToID()] && !said[named.Name] {
+			put(Edge{From: named.ToID(), To: d.Node.ID, Relation: relationChecks, Site: lsp.MakeSite(ws, mods, use)}, holder)
 		}
 	}
 
@@ -437,16 +447,117 @@ func (d *Detail) addMentions(ws *workspace.Session, mods *index.Index, definitio
 	}
 }
 
-// listAbout returns the facts under a node's name: each group above its own,
-// nearest first, as what the group is and its name; its levels where it is a
-// line of several; where it and each of its groups is found; what it costs,
-// but for a building, whose table says it; and the plain facts its database
-// writes.
+// addModifiers adds a link from each definition that sets a modifier built
+// on the node's name, or on the name of what it is part of, two steps up. A
+// key belongs to the longest name it holds: building_coal_mine_throughput_add
+// is the mine's, not coal's. A modifier that is a link, as a production
+// method's goods_input_grain_add, is left out, and a method takes none.
+func (d *Detail) addModifiers(ws *workspace.Session, mods *index.Index, definition index.Site, put func(Edge, index.Site)) {
+	if d.Node.Type == lang.TypeProductionMethod || d.Node.Type == lang.TypeProductionMethodGroup {
+		return
+	}
+
+	names := map[string]bool{}
+	for _, database := range modifierOwners[ws.Game.ID] {
+		for _, site := range mods.ListDefinitions(database) {
+			names[mods.ToReference(site).Name] = true
+		}
+	}
+
+	parts := listParts(ws, mods, definition, names)
+	if len(parts) == 0 {
+		return
+	}
+
+	modifiers := cmp.Or(ws.Schema.ModifierTypes, lang.ModifierFormats)
+	for _, site := range mods.ListDefinitions(modifiers) {
+		key := mods.ToReference(site).Name
+		part, ok := parts[findOwner(key, names)]
+		if !ok {
+			continue
+		}
+
+		for _, use := range mods.ListUses(modifiers, key) {
+			holder, nested := mods.FindDefinition(use)
+			if !nested || mods.Occurrence(use).Link != 0 {
+				continue
+			}
+
+			edge := Edge{
+				From: mods.ToReference(holder).ToID(), To: d.Node.ID, Relation: relationModifies,
+				Title: ws.LookupModifierTitle(mods, key), Site: lsp.MakeSite(ws, mods, use),
+			}
+			if part != "" {
+				edge.Via = []string{part}
+			}
+
+			if tree, statement, err := ws.FindStatement(mods, use); err == nil {
+				if number, ok := resolveNumber(ws, mods, tree, tree.Statements[statement].Value); ok {
+					edge.Amount, edge.Tone = formatModifier(ws, mods, key, number)
+				}
+			}
+
+			put(edge, holder)
+		}
+	}
+}
+
+// listParts returns the names a node's modifier keys may be built on: its
+// own, with "", and those of what it is part of, each with its title. A CK3
+// district brings the holding it is named after.
+func listParts(ws *workspace.Session, mods *index.Index, definition index.Site, names map[string]bool) map[string]string {
+	parts := map[string]string{}
+	if own := mods.ToReference(definition).Name; names[own] {
+		parts[own] = ""
+	}
+
+	holders := []index.Site{definition}
+	for range 2 {
+		var above []index.Site
+		for _, holder := range holders {
+			for _, link := range mods.ListLinks(ws.Schema, holder, index.RelationPart) {
+				if link.Source != holder {
+					continue
+				}
+
+				above = append(above, link.Target)
+				name, title := mods.ToReference(link.Target).Name, ws.LookupTitle(mods, link.Target)
+				if _, known := parts[name]; names[name] && !known {
+					parts[name] = title
+				}
+
+				if holding, cut := strings.CutSuffix(name, districtEnding); cut && names[holding] {
+					parts[holding] = title
+				}
+			}
+		}
+
+		holders = above
+	}
+
+	return parts
+}
+
+// findOwner returns the longest of the given names a modifier key holds as
+// whole words, "" if it holds none.
+func findOwner(key string, names map[string]bool) string {
+	owner := ""
+	for name := range names {
+		if len(name) > len(owner) && strings.Contains("_"+key+"_", "_"+name+"_") {
+			owner = name
+		}
+	}
+
+	return owner
+}
+
+// listAbout returns the facts under a node's name: how many levels its line
+// has, where it and each group above it is found, what it costs, and the
+// plain facts its database writes. A building's costs are in its table.
 func listAbout(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
 	about := []Fact{}
 	sites := []index.Site{definition}
 	for _, group := range listGroups(ws, mods, definition) {
-		about = append(about, Fact{Label: group.What, Text: group.Title})
 		if site, err := findSubject(ws, mods, group.ID); err == nil {
 			sites = append(sites, site)
 		}
@@ -469,8 +580,8 @@ func listAbout(ws *workspace.Session, mods *index.Index, definition index.Site) 
 	return append(about, listFacts(ws, mods, definition, false)...)
 }
 
-// listCosts returns what a definition costs: each labeled cost key at its top
-// that holds a number, a time in days said in years, months or days.
+// listCosts returns what a definition costs. A time in days is said in
+// years, months or days.
 func listCosts(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
 	row, tree, statement, ok := findFactRow(ws, mods, definition)
 	if !ok {
@@ -501,10 +612,9 @@ func listHeadFacts(ws *workspace.Session, mods *index.Index, definition index.Si
 	return listFacts(ws, mods, definition, true)
 }
 
-// listFacts returns the plain facts a definition's database writes at its
-// top, a building's head's or the rest: each key in words with its value,
-// which is a number, Yes or No, the title of the definition it names, or the
-// word as written. A key whose value is a block is no fact.
+// listFacts returns the plain facts a definition writes at its top, a
+// building's head's or the rest: each key in words with its value. A key
+// whose value is a block is no fact.
 func listFacts(ws *workspace.Session, mods *index.Index, definition index.Site, isHead bool) []Fact {
 	row, tree, statement, ok := findFactRow(ws, mods, definition)
 	if !ok {
@@ -558,10 +668,8 @@ func findFactRow(ws *workspace.Session, mods *index.Index, definition index.Site
 	return factRows[position], tree, statement, true
 }
 
-// describeFound returns where a good is found, as "Found in 2,523 locations ·
-// Logging": how many places hold it, in the game's word for them, and how it
-// is gathered where the game says. It returns "" for a definition found
-// nowhere.
+// describeFound returns where a good is found and how it is gathered, as
+// "Found in 2,523 locations · Logging". It returns "" for one found nowhere.
 func describeFound(ws *workspace.Session, mods *index.Index, definition index.Site) string {
 	places := foundPlaces[ws.Game.ID]
 	count := 0
@@ -590,11 +698,9 @@ func describeFound(ws *workspace.Session, mods *index.Index, definition index.Si
 	return found
 }
 
-// listSections returns the texts a definition shows: each key at its top
-// that names a localization key or chooses one, each text with its condition,
-// and its option blocks apart. A good, a building and a technology keep only
-// their title and description, the description the game builds from the name
-// where the definition writes none.
+// listSections returns the texts a definition shows, each with its
+// condition, and its option blocks apart. A good, a building and a
+// technology keep only their title and description.
 func listSections(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32, nodeType lang.Type) (sections, options []Section) {
 	tree := document.Tree
 	sections, options = []Section{}, []Section{}
@@ -626,10 +732,9 @@ func listSections(ws *workspace.Session, mods *index.Index, document lang.Docume
 	return sections, options
 }
 
-// listVersions returns the texts one key can show: the key it names, or each
-// text of the block that chooses one, with its condition. A block's own text
-// is its desc, else its text key, and either may be a block that chooses in
-// its turn, as CK3 writes an option's
+// listVersions returns the texts one key can show: the one it names, or each
+// text of the block that chooses one, with its condition. A block may hold
+// another that chooses, as CK3 writes an option's
 //
 //	name = { text = { first_valid = { ... } } }
 func listVersions(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) []Version {
@@ -661,9 +766,8 @@ func listVersions(ws *workspace.Session, mods *index.Index, document lang.Docume
 	return versions
 }
 
-// makeVersion returns the text a statement's value names, with the given
-// condition. It is missing where the workspace's language has no message for
-// the key.
+// makeVersion returns the text a statement's value names, under the given
+// condition. It is marked missing where the language has no message for it.
 func makeVersion(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32, when []Condition) Version {
 	tree := document.Tree
 	current := tree.Statements[statement]
@@ -676,9 +780,8 @@ func makeVersion(ws *workspace.Session, mods *index.Index, document lang.Documen
 	return version
 }
 
-// lookupVersion returns the text of a localization key, as one line and in
-// its pieces, with where its message is written. It returns false, with the
-// key alone, for a key no message holds.
+// lookupVersion returns the text of a localization key with where it is
+// written. It returns false, with the key alone, for a key with no message.
 func lookupVersion(ws *workspace.Session, mods *index.Index, key string) (Version, bool) {
 	version := Version{Key: key}
 	text, winner, ok := ws.LookupText(mods, key)
@@ -687,6 +790,10 @@ func lookupVersion(ws *workspace.Session, mods *index.Index, key string) (Versio
 	}
 
 	version.Text, version.Segments = ws.FlattenText(mods, text), ws.ExpandText(mods, text)
+	for position, segment := range version.Segments {
+		version.Segments[position].Meaning = ws.ExplainCall(mods, segment.Call)
+	}
+
 	version.Message = lsp.MakeSite(ws, mods, winner.Site)
 	version.Missing = mods.Language(winner.Site) != ws.Languages()[0]
 
@@ -694,8 +801,8 @@ func lookupVersion(ws *workspace.Session, mods *index.Index, key string) (Versio
 }
 
 // describeBuilt returns the description the game builds from a definition's
-// name, or from its line's first level's, as a section of its texts. It
-// returns false where the game has no such text.
+// name, or its first level's. It returns false where the game has no such
+// text.
 func describeBuilt(ws *workspace.Session, mods *index.Index, definition index.Site) (Section, bool) {
 	for _, named := range []index.Site{definition, listLevels(ws, mods, definition)[0]} {
 		key, ok := ws.FindBuiltKey(mods, mods.ToReference(named), lang.DescriptionKey)
@@ -712,8 +819,7 @@ func describeBuilt(ws *workspace.Session, mods *index.Index, definition index.Si
 }
 
 // listRules returns the game rules a definition reads, each once with its
-// settings: every block of the rule but its categories, the default the one
-// the rule names, else the first.
+// settings.
 func listRules(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) []Rule {
 	rules := []Rule{}
 	tree := document.Tree

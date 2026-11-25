@@ -6,15 +6,15 @@ import type { Node } from "@services/atlas/models";
 /** A Look is how the nodes of one display are drawn in an event's graph. */
 export type Look = { shape: "frame" | "toast" | "pill"; filled: boolean; color: string; icon: string };
 
-const EVENT: Look = { shape: "frame", filled: false, color: "var(--blue)", icon: "i-lucide-app-window" };
-/** LOOKS holds the look of each display Go names. */
+const EVENT: Look = { shape: "frame", filled: false, color: "var(--kind-event)", icon: "i-lucide-app-window" };
+/** LOOKS holds the look of each display Go names, each in its family's color. */
 export const LOOKS: Record<string, Look> = {
   window: EVENT,
   hidden: EVENT,
-  message: { shape: "toast", filled: false, color: "var(--green)", icon: "i-lucide-message-square" },
-  on_action: { shape: "pill", filled: true, color: "var(--green)", icon: "i-lucide-timer" },
-  decision: { shape: "pill", filled: false, color: "var(--orange)", icon: "i-lucide-gavel" },
-  effect: { shape: "pill", filled: false, color: "var(--purple)", icon: "i-lucide-zap" },
+  message: { shape: "toast", filled: false, color: "var(--kind-on-action)", icon: "i-lucide-message-square" },
+  on_action: { shape: "pill", filled: true, color: "var(--kind-on-action)", icon: "i-lucide-timer" },
+  decision: { shape: "pill", filled: false, color: "var(--kind-decision)", icon: "i-lucide-gavel" },
+  effect: { shape: "pill", filled: false, color: "var(--kind-effect)", icon: "i-lucide-zap" },
 };
 /** QUIET is the look of a node of an event's graph with no display. */
 export const QUIET: Look = { shape: "pill", filled: false, color: "var(--fg-3)", icon: "i-lucide-box" };
@@ -31,6 +31,20 @@ export const TYPE_ICONS: Record<string, string> = {
   [Type.TypeTechnology]: "i-lucide-lightbulb",
   [Type.TypeEvent]: "i-lucide-app-window",
 };
+/** FAMILY_ICONS holds the icon of each family of kinds, shown for a kind with no icon of its own. */
+const FAMILY_ICONS: Record<string, string> = {
+  event: "i-lucide-app-window",
+  on_action: "i-lucide-timer",
+  effect: "i-lucide-zap",
+  trigger: "i-lucide-list-checks",
+  decision: "i-lucide-mouse-pointer-click",
+  text: "i-lucide-text",
+  place: "i-lucide-map-pin",
+  economy: "i-lucide-factory",
+  technology: "i-lucide-lightbulb",
+  politics: "i-lucide-flag",
+  story: "i-lucide-target",
+};
 
 /** MASK draws a picture the game tints as a shape in the text's color. */
 const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" };
@@ -39,6 +53,11 @@ const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "cent
 export function labelOf(node: Pick<Node, "title" | "name">): string {
   return node.title || node.name;
 }
+
+/** tintOf returns the color of a family of kinds, undefined for no family. */
+export function tintOf(family: string | undefined): string | undefined {
+  return family ? `var(--kind-${family.replace("_", "-")})` : undefined;
+}
 </script>
 
 <script setup lang="ts">
@@ -46,9 +65,13 @@ import { computed } from "vue";
 
 import { fileUrl } from "../../queries";
 
-const { node } = defineProps<{ node: Pick<Node, "picture" | "silhouette" | "type" | "display"> }>();
+const { node } = defineProps<{ node: Pick<Node, "picture" | "silhouette" | "type" | "display" | "family"> }>();
 
 const look = computed(() => LOOKS[node.display ?? ""]);
+const icon = computed(() => {
+  if (node.display === HIDDEN) return "i-lucide-eye-off";
+  return look.value?.icon ?? TYPE_ICONS[node.type ?? ""] ?? FAMILY_ICONS[node.family ?? ""] ?? QUIET.icon;
+});
 </script>
 
 <template>
@@ -64,13 +87,11 @@ const look = computed(() => LOOKS[node.display ?? ""]);
     class="shrink-0"
     :class="look ? 'rounded-xs object-cover' : 'object-contain'"
   />
-  <span v-else class="flex shrink-0 items-center justify-center text-(--fg-3)">
-    <UIcon
-      v-if="look"
-      :name="node.display === HIDDEN ? 'i-lucide-eye-off' : look.icon"
-      class="size-3/5"
-      :style="{ color: look.color }"
-    />
-    <UIcon v-else :name="TYPE_ICONS[node.type ?? ''] ?? QUIET.icon" class="size-3/5" />
+  <span
+    v-else
+    class="flex shrink-0 items-center justify-center text-(--fg-3)"
+    :style="{ color: look?.color ?? tintOf(node.family) }"
+  >
+    <UIcon :name="icon" class="size-3/5" />
   </span>
 </template>

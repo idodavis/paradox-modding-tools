@@ -1,32 +1,22 @@
 <!-- The one canvas: a subject's nodes and wires drawn by Vue Flow, with its minimap, legend, zoom and selection. -->
 <script setup lang="ts">
 import { computed, markRaw, nextTick, shallowRef, watch } from "vue";
-import {
-  BaseEdge,
-  EdgeLabelRenderer,
-  MarkerType,
-  useVueFlow,
-  VueFlow,
-  type Edge as Wire,
-  type EdgeProps,
-  type Node as Box,
-} from "@vue-flow/core";
+import { BaseEdge, MarkerType, useVueFlow, VueFlow, type Edge as Wire, type Node as Box } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { createReusableTemplate } from "@vueuse/core";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/minimap/dist/style.css";
 
 import { Relation } from "@internal/index/models";
 import type { Condition, Edge, Graph, Node } from "@services/atlas/models";
-import AtlasNode, { GOODS, RELATIONS, shapeOf, type Kind, type Shape } from "./AtlasNode.vue";
-import { BLOCK, drawRoute, placeLayers, placeTree, type Point, type Region, type Tie } from "./layout";
+import AtlasNode, { GOODS, shapeOf, type Kind, type Shape } from "./AtlasNode.vue";
+import { BLOCK, drawRoute, placeLayers, placeOver, placeTree, type Point, type Region, type Tie } from "./layout";
 
 const {
   graph,
   kind,
   selected = "",
+  level = "",
   opened = [],
-  view = "",
   direction = "",
   full = false,
 } = defineProps<{
@@ -34,11 +24,11 @@ const {
   kind: Kind;
   /** The selected node's id, "" for none. */
   selected?: string;
+  /** The id of the level of the subject's line that the canvas draws, "" for the whole line. */
+  level?: string;
   /** The ids of the folds and groups the filter opens. */
   opened?: readonly string[];
-  /** "chain" draws a technology's chain alone. */
-  view?: string;
-  /** "down" reads a tree top to bottom. */
+  /** "right" reads a tree left to right. Without it a tree reads top to bottom. */
   direction?: string;
   /** Whether the canvas fills the screen. */
   full?: boolean;
@@ -68,8 +58,8 @@ const FIT_PADDING = 0.05;
 const FADED_BELOW = 70;
 const MINIMAP = { width: 150, height: 96 };
 const ARROW = { type: MarkerType.ArrowClosed, width: 9, height: 9 };
-/** The room between the layers of each canvas: the event graph's 90, and more where a wire says an amount. */
-const LAYER_GAPS: Record<Kind, number> = { event: 90, good: 130, building: 130, tree: 0 };
+/** The room between the layers of each canvas. */
+const LAYER_GAPS: Record<Kind, number> = { event: 120, good: 130, building: 130, tree: 0 };
 /** How far over the top node of its column a heading stands. */
 const HEADING_RISE = 28;
 /** The starts of the ids of the lines of words the canvas adds: a column's heading and a run of pills' line. */
@@ -111,7 +101,7 @@ const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
   ],
   tree: [
     SELECTED,
-    { label: "Its chain", sample: "h-2.5 w-5 rounded-full border border-secondary" },
+    { label: "Path to it", sample: "h-2.5 w-5 rounded-full border border-secondary" },
     {
       label: "For an audience",
       sample: "h-3 w-5.5 rounded-xs border border-(--line-2) border-s-3 border-s-(--purple)",
@@ -119,34 +109,12 @@ const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
   ],
 };
 
-const [DefineWire, DrawnWire] = createReusableTemplate<{ edge: EdgeProps; line: ReturnType<typeof drawRoute> }>();
-
 const flow = useVueFlow("atlas");
 const isTree = computed(() => kind === "tree");
-const isDown = computed(() => isTree.value && direction === "down");
+const isDown = computed(() => isTree.value && direction !== "right");
 
-/** The subject's chain in a tree: itself, what it requires at any distance and what requires it. */
-const chain = computed(() => {
-  const ids = new Set([graph.root]);
-  for (const [near, far] of [["to", "from"] as const, ["from", "to"] as const]) {
-    const frontier = [graph.root];
-    while (frontier.length) {
-      const current = frontier.pop();
-      for (const edge of graph.edges ?? []) {
-        if (edge[near] !== current || ids.has(edge[far])) continue;
-        ids.add(edge[far]);
-        frontier.push(edge[far]);
-      }
-    }
-  }
-  return ids;
-});
-/** The nodes drawn: every node of the answer, or a tree's chain alone. A block is a region, not a node. */
-const nodes = computed(() =>
-  (graph.nodes ?? []).filter(
-    (node) => !node.id.startsWith(BLOCK) && (!isTree.value || view !== "chain" || chain.value.has(node.id)),
-  ),
-);
+/** The nodes drawn: every node of the answer but a tree's blocks, which are regions. */
+const nodes = computed(() => (graph.nodes ?? []).filter((node) => !node.id.startsWith(BLOCK)));
 const byId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
 const edges = computed(() =>
   (graph.edges ?? []).filter((edge) => byId.value.has(edge.from) && byId.value.has(edge.to)),
@@ -162,10 +130,22 @@ const amounts = computed(() => {
   }
   return said;
 });
-/** The selected node's path to the subject, by each node's parent. */
+/** The selected node where the canvas draws it, "" for none and for a level of the subject's own line. */
+const picked = computed(() => (selected !== graph.root && byId.value.has(selected) ? selected : ""));
+/**
+ * The path that is lit. On a tree it runs from the roots to the subject: the subject and what it requires at any
+ * distance, never what follows it. On any other canvas it runs from the subject to the selection, by parents.
+ */
 const path = computed(() => {
-  const ids = new Set<string>();
-  for (let id = selected; id && !ids.has(id); id = byId.value.get(id)?.parent ?? "") ids.add(id);
+  if (!isTree.value) {
+    const ids = new Set<string>();
+    for (let id = picked.value; id && !ids.has(id); id = byId.value.get(id)?.parent ?? "") ids.add(id);
+    return ids;
+  }
+  const ids = new Set([graph.root]);
+  for (const id of ids) {
+    for (const edge of edges.value) if (edge.to === id) ids.add(edge.from);
+  }
   return ids;
 });
 /** The lines of what meeting a need gives, each over the first of the pills that share it. */
@@ -179,26 +159,25 @@ const lines = computed(() => {
   }
   return runs;
 });
+/** What unlocks the subject. It stands in a row over the subject, outside the layered layout. */
+const unlocks = computed(() =>
+  isTree.value
+    ? []
+    : edges.value
+        .filter((edge) => edge.relation === Relation.RelationUnlock && edge.to === graph.root)
+        .map((edge) => edge.from),
+);
 /**
  * The ties the layered layout places: the drawn wires first, then one between a fold and its parent, which no wire
- * joins, one from each line of words to the subject, which keeps the line in its pills' column, and one from each
- * node two steps out to a node one step out, which keeps a building's technologies in a column of their own.
+ * joins, and one from each line of words to the subject, which keeps the line in its pills' column.
  */
 const ties = computed<Tie[]>(() => {
   const drawn = edges.value.map(({ from, to }) => ({ from, to }));
   const joined = new Set(drawn.flatMap(({ from, to }) => [from, to]));
-  const toward = (node: Node, other: string) =>
-    node.distance > 0 ? { from: other, to: node.id } : { from: node.id, to: other };
   const folds = nodes.value
     .filter((node) => node.parent && !joined.has(node.id))
-    .map((node) => toward(node, node.parent));
-  const outer = nodes.value
-    .filter((node) => node.parent === graph.root && Math.abs(node.distance) > 1)
-    .flatMap((node) => {
-      const near = nodes.value.find((other) => other.distance === Math.sign(node.distance));
-      return near ? toward(node, near.id) : [];
-    });
-  return [...drawn, ...folds, ...outer, ...[...lines.value.keys()].map((id) => ({ from: LINE + id, to: graph.root }))];
+    .map((node) => (node.distance > 0 ? { from: node.parent, to: node.id } : { from: node.id, to: node.parent }));
+  return [...drawn, ...folds, ...[...lines.value.keys()].map((id) => ({ from: LINE + id, to: graph.root }))];
 });
 
 const layout = shallowRef<{
@@ -265,20 +244,16 @@ const wires = computed<Wire[]>(() => {
   return edges.value.map((edge, position) => {
     const isSecond = isTree.value && seen.has(edge.to);
     seen.add(edge.to);
-    const lit = isTree.value
-      ? chain.value.has(edge.from) && chain.value.has(edge.to)
-      : path.value.has(edge.from) && path.value.has(edge.to);
-    const touches = !isTree.value && !!selected && (edge.from === selected || edge.to === selected);
+    const lit = path.value.has(edge.from) && path.value.has(edge.to);
     return {
       id: `${edge.from}>${edge.to}#${position}`,
       source: edge.from,
       target: edge.to,
       type: "wire",
       markerEnd: ARROW,
-      label: touches ? describeWire(edge) : undefined,
-      data: { conditions: describeSteps(edge), route: layout.value.routes[position] },
+      data: { conditions: describeSteps(edge), path: drawRoute(layout.value.routes[position] ?? []) },
       class: [
-        lit ? "lit" : (isTree.value || selected) && "dim",
+        lit ? "lit" : (isTree.value || picked.value) && "dim",
         edge.delay && "delayed",
         edge.via?.length && "via",
         isSecond && "second",
@@ -331,12 +306,16 @@ async function arrange(): Promise<void> {
   const root = graph.root;
   const sizes = new Map(placed.value.map((box) => [box.id, box.dimensions]));
   const card = sizes.get(nodes.value[0]?.id ?? "");
-  const blocks = (graph.nodes ?? []).filter((node) => node.id.startsWith(BLOCK) && view !== "chain");
+  const blocks = (graph.nodes ?? []).filter((node) => node.id.startsWith(BLOCK));
+  const layered = new Map([...sizes].filter(([id]) => !unlocks.value.includes(id)));
   const next =
     isTree.value && card
-      ? placeTree({ ...graph, nodes: [...nodes.value, ...blocks], edges: edges.value }, card, isDown.value)
-      : { ...(await placeLayers(sizes, ties.value, LAYER_GAPS[kind])), regions: [] };
+      ? await placeTree({ ...graph, nodes: [...nodes.value, ...blocks], edges: edges.value }, card, isDown.value)
+      : { ...(await placeLayers(layered, ties.value, { gap: LAYER_GAPS[kind], hub: root })), regions: [] };
   if (root !== graph.root) return;
+  const over = placeOver(next.points, sizes, root, unlocks.value);
+  for (const [position, edge] of edges.value.entries())
+    next.routes[position] = over.get(edge.from) ?? next.routes[position];
   const before = layout.value;
   layout.value = { root, ...next };
   await nextTick();
@@ -379,24 +358,12 @@ function fit(): void {
   void flow.fitView({ padding: FIT_PADDING, maxZoom: 1 });
 }
 
-/** describeMark returns a technology's mark in its tree: the subject, one of its chain, or a root. */
+/** describeMark returns a technology's mark in its tree: the subject, one on the path to it, or a root. */
 function describeMark(node: Node): string {
   if (!isTree.value) return "";
   if (node.id === graph.root) return "subject";
-  if (chain.value.has(node.id)) return "chain";
+  if (path.value.has(node.id)) return "path";
   return node.count > 0 ? "root" : "";
-}
-
-/**
- * describeWire returns what a wire says where it touches the selection: what a link does and how much, or the block
- * a firing is written in, its delay and what it goes through.
- */
-function describeWire(edge: Edge): string {
-  const words = RELATIONS[edge.relation as keyof typeof RELATIONS]?.words;
-  if (words) return [words, edge.amount].filter(Boolean).join(" ");
-  const block = edge.steps?.at(-1)?.conditions?.[0];
-  const via = edge.via?.length ? `via ${edge.via.join(", ")}` : "";
-  return [[block?.text, block?.value].filter(Boolean).join(" "), edge.delay, via].filter(Boolean).join(" · ");
 }
 
 /** describeSteps returns the blocks a firing sits in as lines of words, for the wire's hover text. */
@@ -404,7 +371,12 @@ function describeSteps(edge: Edge): string {
   const say = (conditions: Condition[] | null | undefined, depth: number): string[] =>
     (conditions ?? []).flatMap((condition) => [
       "  ".repeat(depth) +
-        [condition.negated && "not", condition.subject, condition.text, condition.title || condition.value]
+        [
+          condition.negated && !condition.joins && "not",
+          condition.subject,
+          condition.text,
+          condition.title || condition.value,
+        ]
           .filter(Boolean)
           .join(" "),
       ...say(condition.conditions, depth + 1),
@@ -412,16 +384,26 @@ function describeSteps(edge: Edge): string {
   return (edge.steps ?? []).flatMap((step) => say(step.conditions, 0)).join("\n");
 }
 
+function hasLevels(node: Node): boolean {
+  return (node.line?.levels?.length ?? 0) > 1;
+}
+
+/** isSelected reports whether a node is the selection, or a building one of whose levels is. */
+function isSelected(node: Node): boolean {
+  return node.id === selected || !!node.line?.levels?.some((level) => level.level.id === selected);
+}
+
 /**
- * click selects a node, opens a fold, a group or a node the depth stopped at, or follows a marker. The subject is
- * never the selection: a click on it clears the selection, and the detail shows it again.
+ * click selects a node, opens a fold, a group or a node the depth stopped at, or follows a marker. A click on the
+ * subject clears the selection, and the detail shows it again. A building with levels keeps its selected level,
+ * or takes its first.
  */
 function click(id: string): void {
   const node = byId.value.get(id);
   if (!node) return;
   const shape = shapeOf(node, kind, graph.root);
   if (isTree.value) emit("ask", id);
-  else if (id === graph.root) emit("select", "");
+  else if (id === graph.root) emit("select", hasLevels(node) ? level || id : "");
   else if (shape === "fold" || shape === "loop") open(id, node.parent);
   else if (shape === "rest") emit("select", node.parent);
   else if (shape === "marker") emit("select", `${node.database}:${node.name}`);
@@ -435,10 +417,10 @@ function open(id: string, anchor: string): void {
   emit("open", id);
 }
 
-/** ask makes a node the subject, where it is a definition. */
+/** ask makes a node the subject, where Atlas draws a canvas of it. */
 function ask(id: string): void {
   const node = byId.value.get(id);
-  if (node?.site.place.path && id !== graph.root) emit("ask", `${node.database}:${node.name}`);
+  if (node?.hasCanvas && id !== graph.root) emit("ask", `${node.database}:${node.name}`);
 }
 
 defineExpose({ fit });
@@ -446,17 +428,6 @@ defineExpose({ fit });
 
 <template>
   <div class="canvas relative h-full w-full bg-(--bg-0)">
-    <DefineWire v-slot="{ edge, line }">
-      <BaseEdge :id="edge.id" :path="line.path" :marker-end="edge.markerEnd" />
-      <path v-if="edge.data.conditions" :d="line.path" class="hover-area">
-        <title>{{ edge.data.conditions }}</title>
-      </path>
-      <EdgeLabelRenderer v-if="edge.label">
-        <span class="wire-label" :style="{ transform: `translate(-50%, -50%) translate(${line.x}px, ${line.y}px)` }">
-          {{ edge.label }}
-        </span>
-      </EdgeLabelRenderer>
-    </DefineWire>
     <VueFlow
       id="atlas"
       :nodes="boxes"
@@ -474,13 +445,18 @@ defineExpose({ fit });
       @pane-click="emit('select', '')"
       @move-start="({ event }) => event?.sourceEvent && (isFollowing = false)"
     >
-      <template #edge-wire="edge"><DrawnWire :edge="edge" :line="drawRoute(edge.data.route ?? [])" /></template>
+      <template #edge-wire="edge">
+        <BaseEdge :id="edge.id" :path="edge.data.path" :marker-end="edge.markerEnd" />
+        <path v-if="edge.data.conditions" :d="edge.data.path" class="hover-area">
+          <title>{{ edge.data.conditions }}</title>
+        </path>
+      </template>
       <template #node-atlas="{ data }: { data: Drawn }">
         <AtlasNode
           v-bind="data"
           :is-subject="data.node.id === graph.root && !isTree"
-          :is-selected="data.node.id === selected"
-          :selected="selected"
+          :is-selected="isSelected(data.node)"
+          :selected="level || selected"
           :is-down="isDown"
           @pick="emit('pick', $event)"
           @select="emit('select', $event)"
@@ -606,21 +582,6 @@ defineExpose({ fit });
 }
 .canvas :deep(.vue-flow__edge.dim) {
   opacity: 0.35;
-}
-.wire-label {
-  position: absolute;
-  z-index: 1001;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--bg-0);
-  color: var(--link);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  white-space: nowrap;
-  max-width: 16rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
 }
 .canvas :deep(.vue-flow__minimap) {
   inset: auto 12px 12px auto;

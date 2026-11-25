@@ -1,12 +1,13 @@
-<!-- A building opened on the canvas: its head, its table of levels, its production methods and what the picked ones come to. -->
+<!-- A building opened on the canvas: its head, its table of levels and its production methods. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { createReusableTemplate } from "@vueuse/core";
 
-import { Tone, type Amount, type Line, type Node, type Total } from "@services/atlas/models";
+import { Tone, type Amount, type Line, type Node } from "@services/atlas/models";
 import { describeCount, toRoman } from "../../lib/format";
 import OriginChip from "../../ui/OriginChip.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
+import PaintingBand from "./PaintingBand.vue";
 
 const {
   node,
@@ -32,7 +33,7 @@ const BAND =
 /** The columns of a production method's row: its name, what it takes, what it makes and whom it employs. */
 const METHOD = "grid grid-cols-[13rem_minmax(0,1.1fr)_minmax(0,0.7fr)_minmax(0,1.2fr)] items-center gap-3 px-3";
 
-const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: (Amount | Total)[] | null; made?: boolean }>();
+const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: Amount[] | null; made?: boolean }>();
 
 const levels = computed(() => line.levels ?? []);
 const groups = computed(() => line.groups ?? []);
@@ -56,18 +57,14 @@ function describeUnlock(unlocks: Node[] | null): string {
         :class="amount.text.startsWith('-') ? 'text-(--red)' : made ? 'font-semibold text-(--blue)' : 'text-(--fg-2)'"
       >
         <NodePicture :node="amount.good" class="size-4.5" />{{ amount.text }}
-        <small v-if="'unscaled' in amount && amount.unscaled" class="text-[10.5px] font-normal text-(--fg-3)">
-          for the building
-        </small>
-        <small v-if="'before' in amount && amount.before" class="text-[10.5px] font-normal text-(--fg-3)">
-          ({{ amount.before }})
-        </small>
+        <small v-if="amount.unscaled" class="text-[10.5px] font-normal text-(--fg-3)">for the building</small>
       </span>
     </span>
   </DefineAmounts>
 
-  <div
-    class="relative flex min-h-18 items-center gap-3.5 border-b border-(--line-1) bg-[color-mix(in_srgb,var(--link)_7%,var(--bg-2))] py-2.5 ps-4 pe-7"
+  <PaintingBand
+    :painting="node.painting"
+    class="flex min-h-18 items-center gap-3.5 border-b border-(--line-1) bg-[color-mix(in_srgb,var(--link)_7%,var(--bg-2))] py-2.5 ps-4 pe-7"
   >
     <NodePicture :node="node" class="size-12" />
     <span class="max-w-100 min-w-0 flex-1">
@@ -82,7 +79,7 @@ function describeUnlock(unlocks: Node[] | null): string {
       </span>
     </span>
     <OriginChip :origin="node.origin" dot class="absolute end-2 top-2" />
-  </div>
+  </PaintingBand>
 
   <table v-if="hasTable && line.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
     <thead>
@@ -91,21 +88,22 @@ function describeUnlock(unlocks: Node[] | null): string {
         <th
           v-for="level in levels"
           :key="level.level.id"
-          class="h-9.5 cursor-pointer px-3 text-end align-middle font-semibold even:bg-(--fg-1)/3.5 hover:text-(--fg-1)"
+          class="h-9.5 cursor-pointer px-3 py-1.5 text-end align-middle font-semibold even:bg-(--fg-1)/3.5 hover:text-(--fg-1)"
           :class="level.level.id === selected ? 'text-primary shadow-[inset_0_-2px_0_var(--accent)]' : 'text-(--fg-2)'"
           :title="`Select ${labelOf(level.level)}`"
           @click.stop="emit('select', level.level.id)"
         >
           {{ levels.length > 1 ? toRoman(level.number) : "" }}
           <small
-            v-if="levels.length > 1 && labelOf(level.level) !== labelOf(node)"
-            class="block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
+            v-if="levels.length > 1 && !labelOf(level.level).startsWith(labelOf(node))"
+            class="ms-auto block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
+            :title="labelOf(level.level)"
           >
             {{ labelOf(level.level) }}
           </small>
           <small
             v-if="level.unlock"
-            class="block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
+            class="ms-auto block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
             :title="`Unlocked by ${labelOf(level.unlock)}`"
           >
             {{ labelOf(level.unlock) }}
@@ -157,13 +155,19 @@ function describeUnlock(unlocks: Node[] | null): string {
   </table>
 
   <template v-if="groups.length">
-    <div :class="METHOD" class="min-h-7 bg-(--bg-3) text-11 font-semibold text-(--fg-2)">
-      <span>Production method</span><span>Takes</span><span>Makes</span><span>Employs</span>
+    <div :class="METHOD" class="min-h-7 bg-(--bg-3) py-1 text-11 font-semibold text-(--fg-2)">
+      <span>
+        Production method
+        <small v-if="!groups[0]?.group.id" class="block text-[10.5px] leading-3.25 font-normal text-(--fg-3)">
+          one runs at a time
+        </small>
+      </span>
+      <span>Takes</span><span>Makes</span><span>Employs</span>
     </div>
     <template v-for="group in groups" :key="group.group.id">
-      <div :class="BAND">
-        <NodePicture v-if="group.group.id" :node="group.group" class="size-4" />
-        <b class="font-semibold text-(--fg-2)">{{ group.group.id ? labelOf(group.group) : "Production methods" }}</b>
+      <div v-if="group.group.id" :class="BAND">
+        <NodePicture :node="group.group" class="size-4" />
+        <b class="font-semibold text-(--fg-2)">{{ labelOf(group.group) }}</b>
         one runs at a time
       </div>
       <button
@@ -196,21 +200,6 @@ function describeUnlock(unlocks: Node[] | null): string {
         <Amounts :amounts="method.employs" />
       </button>
     </template>
-  </template>
-
-  <template v-if="line.totals">
-    <div :class="BAND">
-      <b class="font-semibold text-(--fg-2)">With these methods</b>
-      {{ line.totals.jobs }}
-    </div>
-    <div :class="METHOD" class="min-h-9 border-t border-(--line-1) py-1.5 text-12">
-      <span class="text-11 leading-3.5 text-(--fg-3)"
-        >For one level at full employment, unless it says for the building</span
-      >
-      <Amounts :amounts="line.totals.takes" />
-      <Amounts :amounts="line.totals.makes" made />
-      <Amounts :amounts="line.totals.employs" />
-    </div>
   </template>
 
   <p v-if="line.conditional" class="border-t border-(--line-1) px-3 py-2.25 text-12 text-(--fg-3)">

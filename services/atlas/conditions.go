@@ -35,6 +35,10 @@ type Condition struct {
 	// Negated is set where the condition must be false.
 	Negated bool `json:"negated,omitempty"`
 
+	// Joins is set for a block that joins the conditions under it, as "any
+	// of" and "if" do.
+	Joins bool `json:"joins,omitempty"`
+
 	// Line counts from one. It is 0 for a heading the answer adds.
 	Line int `json:"line"`
 
@@ -119,10 +123,9 @@ func walkStatement(ws *workspace.Session, mods *index.Index, site index.Site) (l
 	return document, statement, err == nil && int(statement) < len(document.Contexts)
 }
 
-// describeTrigger returns a definition's own condition in words: its limit
-// block, else its trigger block. Where any condition is negated, they are
-// listed under "must be true" and "must be false". It returns nil for a
-// definition with neither block.
+// describeTrigger returns a definition's limit, else its trigger, in words.
+// Where a plain condition is negated, they are listed under "must be true"
+// and "must be false". It returns nil for a definition with neither block.
 func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.Site) []Condition {
 	document, statement, ok := walkStatement(ws, mods, definition)
 	if !ok {
@@ -130,18 +133,21 @@ func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.
 	}
 
 	conditions := describeLimit(ws, mods, document, statement)
-	isNegated := func(condition Condition) bool { return condition.Negated }
+	isNegated := func(condition Condition) bool { return condition.Negated && !condition.Joins }
 	if !slices.ContainsFunc(conditions, isNegated) {
 		return conditions
 	}
 
 	required := slices.DeleteFunc(slices.Clone(conditions), isNegated)
-	refused := slices.DeleteFunc(conditions, func(condition Condition) bool { return !condition.Negated })
+	refused := slices.DeleteFunc(conditions, func(condition Condition) bool { return !isNegated(condition) })
 	for position := range refused {
 		refused[position].Negated = false
 	}
 
-	return []Condition{{Text: "must be true", Conditions: required}, {Text: "must be false", Conditions: refused}}
+	return []Condition{
+		{Text: "must be true", Joins: true, Conditions: required},
+		{Text: "must be false", Joins: true, Negated: true, Conditions: refused},
+	}
 }
 
 // describeLimit returns the conditions a block runs on, in words: those of
@@ -169,11 +175,9 @@ func describeConditions(ws *workspace.Session, mods *index.Index, document lang.
 	return conditions
 }
 
-// describeCondition returns one statement of a block of triggers in words. A
-// keyword is said by its phrase, a key that leads to a scope is the subject,
-// and any other key is said in words with its operator. A block that wraps
-// one condition folds into it: a negating key negates it, and a scope
-// becomes its subject.
+// describeCondition returns one statement of a block of triggers in words.
+// A block that wraps one condition folds into it: NOT = { is_adult = yes }
+// is one negated condition, and a scope becomes its subject.
 func describeCondition(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) Condition {
 	tree, context := document.Tree, &document.Contexts[statement]
 	current := tree.Statements[statement]
@@ -192,6 +196,7 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	switch keyword := context.Keyword; {
 	case keyword != nil && keyword.Phrase != "":
 		condition.Text = strings.Replace(keyword.Phrase, "%s", toWords(strings.TrimPrefix(key, "any_")), 1)
+		condition.Joins, condition.Negated = keyword.Class != lang.KeywordClassList, keyword.Negates
 		if keyword.Negates && len(condition.Conditions) == 1 {
 			condition = condition.Conditions[0]
 			condition.Negated = !condition.Negated
@@ -229,9 +234,8 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	return condition
 }
 
-// describeTooltip returns a custom tooltip or description as the text the
-// game shows for it. Where no message has its key, it is the trigger in
-// words with the key it names.
+// describeTooltip returns a custom tooltip as the text the game shows for
+// it, else as the trigger in words with its key.
 func describeTooltip(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, condition Condition) Condition {
 	current := tree.Statements[statement]
 	textKey := tree.Unquoted(current.Value)
@@ -250,9 +254,8 @@ func describeTooltip(ws *workspace.Session, mods *index.Index, tree *jomini.Tree
 	return condition
 }
 
-// findValueTitle returns the in-game name of the definition a statement's
-// value names, as France for title:k_france. It returns "" where the value
-// names none the game keeps, or one with no title.
+// findValueTitle returns the in-game name of what a statement's value names,
+// as France for title:k_france, "" for none.
 func findValueTitle(ws *workspace.Session, mods *index.Index, context *lang.Context, value jomini.Span) string {
 	for _, reference := range context.References {
 		winner, ok := mods.FindKept(ws.Schema, reference)
@@ -269,10 +272,10 @@ func toWords(key string) string {
 	return strings.ReplaceAll(key, "_", " ")
 }
 
-// makeEdge returns the edge of one firing between two drawn nodes: the key
-// that writes it, its delay, its title and the blocks around it, outermost
-// first. If the file cannot be walked, the edge has only its ends and its
-// place.
+// makeEdge returns the edge of one firing: the key that writes it, its
+// delay, its title and the blocks around it, outermost first. The list a
+// weighted branch is in is no block of its own. If the file cannot be
+// walked, the edge has only its ends and its place.
 func makeEdge(ws *workspace.Session, mods *index.Index, from, to string, use index.Site) Edge {
 	edge := Edge{From: from, To: to, Site: lsp.MakeSite(ws, mods, use)}
 	document, statement, ok := walkStatement(ws, mods, use)
@@ -292,9 +295,6 @@ func makeEdge(ws *workspace.Session, mods *index.Index, from, to string, use ind
 		edge.Title = ws.FlattenText(mods, text)
 	}
 
-	// Below the statement that fires only a weight counts, as in an
-	// on_action's own list. The block above a weighted branch is its list,
-	// which says nothing the branch does not.
 	isReached, isList := false, false
 	for block := statement; block != 0 && !document.Contexts[block].Defines; block = tree.Statements[block].Parent {
 		isReached = isReached || block == firing
@@ -322,9 +322,8 @@ func isWeighted(context *lang.Context) bool {
 	return context.Keyword != nil && context.Keyword.Weighted || context.Field != nil && context.Field.Weighted
 }
 
-// describeStep returns one block around a firing in words: a branch with its
-// conditions, a weight with its list, a list or a scope by its key, or an
-// option by its name. Any other block says nothing.
+// describeStep returns one block around a firing in words: a branch, a
+// weight, a list, a scope or an option. Any other block says nothing.
 func describeStep(ws *workspace.Session, mods *index.Index, document lang.Document, block int32) Step {
 	tree, context := document.Tree, &document.Contexts[block]
 	current := tree.Statements[block]
@@ -342,11 +341,11 @@ func describeStep(ws *workspace.Session, mods *index.Index, document lang.Docume
 
 		step.Conditions = []Condition{{Text: "weight", Value: step.Weight + " in " + step.Key}}
 		if len(limit) > 0 {
-			step.Conditions = append(step.Conditions, Condition{Text: "when", Conditions: limit})
+			step.Conditions = append(step.Conditions, Condition{Text: "when", Joins: true, Conditions: limit})
 		}
 
 	case context.Keyword != nil && context.Keyword.Class == lang.KeywordClassConditional:
-		step.Block, step.Conditions = blockBranch, []Condition{{Text: toWords(key), Conditions: limit}}
+		step.Block, step.Conditions = blockBranch, []Condition{{Text: toWords(key), Joins: true, Conditions: limit}}
 
 	case context.Iterates:
 		step.Block, step.Conditions = blockList, []Condition{{Text: "for", Value: key}}
@@ -368,9 +367,8 @@ func describeStep(ws *workspace.Session, mods *index.Index, document lang.Docume
 	return step
 }
 
-// describeDelay returns the delay a block writes, itself or in its delay
-// block, as "1 day" or "10–30 days" for two bounds. It returns "" for a
-// block that writes none.
+// describeDelay returns the delay a block writes, as "1 day" or "10–30
+// days", "" for none.
 func describeDelay(tree *jomini.Tree, block int32) string {
 	holders := []int32{block}
 	if delay, ok := tree.FindChild(block, delayKey); ok {

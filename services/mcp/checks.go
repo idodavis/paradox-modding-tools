@@ -41,8 +41,7 @@ var queryKeys = []queryKey{
 		"out at the defaults", Check: (*Service).checkFilter},
 	{Page: "atlas", Key: "picked", Help: "the ids of production methods, joined by commas: each one's group of a " +
 		"building runs it", Check: (*Service).checkPicked},
-	{Page: "atlas", Key: "view", Help: "a technology's chain alone instead of its whole tree", Values: []string{"chain"}},
-	{Page: "atlas", Key: "direction", Help: "a tree read top to bottom instead of left to right", Values: []string{"down"}},
+	{Page: "atlas", Key: "direction", Help: "a tree read left to right instead of top to bottom", Values: []string{"right"}},
 	{Page: "health", Key: "view", Help: "the view shown; left out, the first with a row for code or name",
 		Values: []string{"summary", "compatibility", "patch", "mod", "log"}},
 	{Page: "health", Key: "mod", Help: "the mod the mod view shows, by its id", Check: (*Service).checkMod},

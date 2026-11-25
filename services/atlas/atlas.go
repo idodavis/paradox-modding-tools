@@ -37,6 +37,7 @@
 package atlas
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -56,10 +57,8 @@ type Service struct {
 // Node is one definition of the game on a canvas or in a list, or a node
 // that stands for several: a fold, a group or a loop's marker.
 type Node struct {
-	// ID is database:name. A fold's is more:<id> or more-in:<id>, a loop's
-	// fold loop:<id>, a marker back:<from>:<to>, a group's in:<group> or
-	// out:<group>, a block's block:<heading>, and the places a good is found
-	// are their database and a colon.
+	// ID is database:name. A node that stands for several starts with more,
+	// loop:, back:, in:, out: or block:.
 	ID string `json:"id"`
 
 	Database string `json:"database"`
@@ -69,8 +68,15 @@ type Node struct {
 	// definition of no type Atlas draws.
 	Type lang.Type `json:"type,omitempty"`
 
+	// HasCanvas is set where Atlas draws a canvas of the definition.
+	HasCanvas bool `json:"hasCanvas,omitempty"`
+
 	// What is what its database calls a definition, as "scripted effect".
 	What string `json:"what"`
+
+	// Family is the family of kinds the page colors it by, as politics. It
+	// is "" for a kind no family takes.
+	Family string `json:"family,omitempty"`
 
 	// Title is its title as one line, "" if it has none.
 	Title string `json:"title"`
@@ -79,9 +85,8 @@ type Node struct {
 	// message, on_action, decision or effect. It is "" for any other.
 	Display string `json:"display,omitempty"`
 
-	// Picture is the file of its picture, "" if none is found. Silhouette is
-	// set where the game tints it in the color of the text. Painting is the
-	// file of the painting behind its head.
+	// Picture is the file of its picture, and Painting of the painting behind
+	// its head. Silhouette is set where the game tints the picture.
 	Picture    string `json:"picture,omitempty"`
 	Silhouette bool   `json:"silhouette,omitempty"`
 	Painting   string `json:"painting,omitempty"`
@@ -108,9 +113,9 @@ type Node struct {
 	// Hardcoded is set for an on_action the game fires from its own code.
 	Hardcoded bool `json:"hardcoded,omitempty"`
 
-	// Origin is the origin its dot shows: the last in load order that writes
-	// a copy the game reads, the kept one or one merged into it. CopyOrigin
-	// is the origin of the latest copy its definition hides, "" for none.
+	// Origin is the last origin in load order that writes a copy the game
+	// reads. CopyOrigin is the origin of the latest copy it hides, "" for
+	// none.
 	Origin     string `json:"origin"`
 	CopyOrigin string `json:"copyOrigin,omitempty"`
 
@@ -122,9 +127,8 @@ type Node struct {
 	Distance int    `json:"distance"`
 	Parent   string `json:"parent"`
 
-	// Count is how many a fold or a group stands for, how many advances a
-	// tree's root leads, or how many technologies of the tree an era holds.
-	// It is 0 for any other node.
+	// Count is how many a fold, a group, a tree's root or an era stands for,
+	// 0 for any other node.
 	Count int `json:"count"`
 
 	// Deep is set where the depth stopped at a node that leads further.
@@ -140,9 +144,9 @@ type Node struct {
 	// most first. A category of goods that is the subject has its goods.
 	Members []Node `json:"members,omitempty"`
 
-	// Unlocks is what a technology unlocks. Root is the id of the advance an
-	// EU5 advance's own tree starts from, Audience the id of whom it is for,
-	// and Limit what the game limits it to in words. Each is empty for none.
+	// Unlocks is what a technology unlocks. Root, Audience and Limit are an
+	// EU5 advance's: the advance its tree starts from, whom it is for, and
+	// what else limits it.
 	Unlocks  []Node `json:"unlocks,omitempty"`
 	Root     string `json:"root,omitempty"`
 	Audience string `json:"audience,omitempty"`
@@ -181,6 +185,10 @@ type Edge struct {
 	Amount   string         `json:"amount,omitempty"`
 	Share    bool           `json:"share,omitempty"`
 
+	// Tone says whether a modifier's amount is a gain or a loss, "" for
+	// neither and for any other link.
+	Tone Tone `json:"tone,omitempty"`
+
 	// Site is where the firing or the link is written.
 	Site lsp.Site `json:"site"`
 }
@@ -198,6 +206,7 @@ type Filter struct {
 	Era       string            `json:"era,omitempty" jsonschema:"an era or age's id: only what is available by it, unlocked by a technology of it or an earlier one"`
 	Potential string            `json:"potential,omitempty" jsonschema:"EU5 only: which of an age's advances to draw beside those of every country: the id of one country, culture or religion; empty draws the subject's own"`
 	Picked    []string          `json:"picked,omitempty" jsonschema:"ids of production methods: each one's group of a building runs it; a group none names runs its first"`
+	Level     string            `json:"level,omitempty" jsonschema:"the id of one level of a building's line: its goods and unlocks alone are drawn; empty draws the whole line's"`
 }
 
 // Column is the heading over the nodes one distance from the subject on a
@@ -227,13 +236,13 @@ type Graph struct {
 	Columns []Column `json:"columns,omitempty"`
 
 	// Eras are the game's eras in its own order. A good's and a building's
-	// canvas list them all, and a tree's those of its technologies.
+	// canvas list them all where the filter's era can change the canvas,
+	// else none. A tree lists those of its technologies.
 	Eras []Node `json:"eras,omitempty"`
 
-	// Trees are the game's technology trees, and Audiences whom an EU5 age's
-	// advances are for. Unlocks is what CK3's innovations unlock, by
-	// database, each with how many innovations unlock it. Only a tree has
-	// them.
+	// Trees are the game's technology trees, Audiences whom an EU5 age's
+	// advances are for, and Unlocks what CK3's innovations unlock. Only a
+	// tree has them.
 	Trees     []Tree     `json:"trees,omitempty"`
 	Audiences []Audience `json:"audiences,omitempty"`
 	Unlocks   []Node     `json:"unlocks,omitempty"`
@@ -266,10 +275,9 @@ const (
 	defaultFanout = 6
 )
 
-// Defaults returns the filter a canvas starts with: every database that
-// fires and the scripted effects, every origin, three steps, 200 nodes, six
-// firings a node, through scripted effects, with every fold closed. It
-// returns the zero filter if no workspace is open.
+// Defaults returns the filter a canvas starts with: everything that fires,
+// every origin, every fold closed. It returns the zero filter if no
+// workspace is open.
 func (s *Service) Defaults() Filter {
 	ws, err := s.Workspace.Session()
 	if err != nil {
@@ -309,19 +317,29 @@ func (s *Service) BuildGraph(subject string, filter Filter) (Graph, error) {
 	}
 
 	database := mods.ToReference(definition).Database
-	isFired := slices.Contains(ws.Schema.FireDatabases, database) || database == ws.Schema.Effects
-	switch nodeType := ws.Schema.LookupType(database); {
-	case isFired:
-		return reachFirings(ws, mods, definition, filter), nil
-	case nodeType == lang.TypeGood || nodeType == lang.TypeGoodCategory:
-		return buildGood(ws, mods, definition, filter), nil
-	case nodeType == lang.TypeBuilding || nodeType == lang.TypeProductionMethod:
-		return buildBuilding(ws, mods, definition, filter), nil
-	case nodeType == lang.TypeTechnology:
-		return buildTree(ws, mods, definition, filter), nil
+	build := findBuilder(ws.Schema, database)
+	if build == nil {
+		return Graph{}, fmt.Errorf("nothing is drawn for a %s such as %s", lang.DescribeDefinition(database, false), subject)
 	}
 
-	return Graph{}, fmt.Errorf("nothing is drawn for a %s such as %s", lang.DescribeDefinition(database, false), subject)
+	return build(ws, mods, definition, filter), nil
+}
+
+// findBuilder returns the function that builds the canvas of a database's
+// definitions. It returns nil for a database Atlas draws no canvas of.
+func findBuilder(schema *lang.Schema, database string) func(*workspace.Session, *index.Index, index.Site, Filter) Graph {
+	switch nodeType := schema.LookupType(database); {
+	case slices.Contains(schema.FireDatabases, database) || database == schema.Effects:
+		return reachFirings
+	case nodeType == lang.TypeGood || nodeType == lang.TypeGoodCategory:
+		return buildGood
+	case nodeType == lang.TypeBuilding || nodeType == lang.TypeProductionMethod:
+		return buildBuilding
+	case nodeType == lang.TypeTechnology:
+		return buildTree
+	}
+
+	return nil
 }
 
 // findSubject returns the definition a node's id names: the copy the game
@@ -347,16 +365,65 @@ func findSubject(ws *workspace.Session, mods *index.Index, id string) (index.Sit
 	return index.Site{}, fmt.Errorf("the game keeps no definition %q", id)
 }
 
+// families holds the families the page colors kinds by, each with the whole
+// words that put a kind in it. The first match wins: a state trait is a
+// place before a trait is politics.
+var families = []struct {
+	Family string
+	Words  []string
+}{
+	{"event", []string{"event"}},
+	{"on_action", []string{"on action", "message"}},
+	{"effect", []string{"scripted effect"}},
+	{"trigger", []string{"scripted trigger", "script value"}},
+	{"decision", []string{
+		"decision", "interaction", "diplomatic", "decree", "button", "generic action", "peace treaty", "mission",
+		"expedition",
+	}},
+	{"text", []string{
+		"localization", "animation", "graphic", "illustration", "flag definition", "map color", "country name",
+		"portrait", "character template",
+	}},
+	{"place", []string{"region", "location", "district", "county", "state trait"}},
+	{"economy", []string{
+		"building", "goods", "good", "production method", "company", "pop need", "industry", "employment", "harvest",
+	}},
+	{"technology", []string{"technology", "advance", "innovation", "era", "age", "men at arms", "unit", "accolade"}},
+	{"politics", []string{
+		"law", "amendment", "government", "policy", "parliament", "political", "interest group", "power bloc",
+		"privilege", "institution", "culture", "struggle", "contract", "religious", "god", "pop", "trait", "subject",
+		"country", "language", "estate",
+	}},
+	{"story", []string{
+		"journal", "objective", "story", "achievement", "disaster", "situation", "tutorial", "ai strategy", "modifier",
+		"disease", "death",
+	}},
+}
+
+// findFamily returns the family of what a definition is called, "" if no
+// family takes it.
+func findFamily(what string) string {
+	for _, row := range families {
+		if slices.ContainsFunc(row.Words, func(words string) bool { return strings.Contains(" "+what+" ", " "+words+" ") }) {
+			return row.Family
+		}
+	}
+
+	return ""
+}
+
 // makeNode returns the node of a definition as a list shows it: its names,
 // its title and picture, its place, its origin and the copy it hides.
 func makeNode(ws *workspace.Session, mods *index.Index, definition index.Site) Node {
 	reference := mods.ToReference(definition)
 	winner, _ := mods.FindKeptLocal(ws.Schema, reference, definition.File)
 	origins := listOrigins(mods, winner, definition)
+	what := lang.DescribeDefinition(reference.Database, false)
 	node := Node{
 		ID: reference.ToID(), Database: reference.Database, Name: reference.Name,
-		Type: ws.Schema.LookupType(reference.Database), What: lang.DescribeDefinition(reference.Database, false),
-		Title: ws.LookupTitle(mods, definition), Display: findDisplay(ws.Schema, reference.Database),
+		Type: ws.Schema.LookupType(reference.Database), What: what, Family: findFamily(what),
+		HasCanvas: findBuilder(ws.Schema, reference.Database) != nil,
+		Title:     ws.LookupTitle(mods, definition), Display: findDisplay(ws.Schema, reference.Database),
 		Origin: origins[len(origins)-1], Site: lsp.MakeSite(ws, mods, definition),
 	}
 	node.Picture, node.Silhouette = ws.FindPicture(mods, definition)
@@ -371,10 +438,17 @@ func makeNode(ws *workspace.Session, mods *index.Index, definition index.Site) N
 	return node
 }
 
-// describeNode adds what a canvas and a detail show of a node from its
-// file: the comment above it, whether an event is hidden, and its trigger
-// in words. A definition whose file changed since the scan stays bare, with
-// no picture and no display.
+// findPainting returns the painting behind a definition's head: its own, else
+// its group's. It returns "" where neither has one.
+func findPainting(ws *workspace.Session, mods *index.Index, definition index.Site) string {
+	group, _, _ := findGroup(ws, mods, definition)
+
+	return cmp.Or(ws.FindPainting(mods, definition), group.Painting)
+}
+
+// describeNode adds what a node's file says of it: the comment above it,
+// whether an event is hidden, and its trigger in words. A definition whose
+// file changed since the scan stays bare.
 func describeNode(ws *workspace.Session, mods *index.Index, node *Node, definition index.Site) {
 	tree, statement, err := ws.FindStatement(mods, definition)
 	if err != nil {
@@ -416,8 +490,7 @@ func findDisplay(schema *lang.Schema, database string) string {
 }
 
 // listOrigins returns the origins that write a copy of a definition the game
-// reads, in load order: the kept copy's and those of the copies merged into
-// it.
+// reads, in load order.
 func listOrigins(mods *index.Index, winner index.Winner, definition index.Site) []string {
 	var origins []string
 	for _, written := range slices.Concat(winner.Merged, []index.Site{definition}) {
@@ -429,9 +502,8 @@ func listOrigins(mods *index.Index, winner index.Winner, definition index.Site) 
 	return origins
 }
 
-// isDrawn reports whether an origin filter draws a definition: one of the
-// filter's origins writes a copy of it the game reads. A filter that names no
-// origin draws every definition.
+// isDrawn reports whether one of the filter's origins writes a copy of a
+// definition the game reads. A filter that names no origin draws everything.
 func isDrawn(ws *workspace.Session, mods *index.Index, filter Filter, definition index.Site) bool {
 	if len(filter.Origins) == 0 {
 		return true

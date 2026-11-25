@@ -136,6 +136,80 @@ func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, 
 	return unshown
 }
 
+// ExplainCall returns what a data call puts in a text, in plain words. It is
+// the title or the texts FlattenText gives the call where it knows them, and
+// for a function built of two gendered parts those parts with a slash, as
+// "her/his". A function asked of something a quoted argument names says that
+// thing by its title, else by the argument in words: "Hussite" for
+// ShowReligionName('hussite'), "relation to me" for Custom('RelationToMe').
+// Any other call is its last function without Get and its no-tooltip ending,
+// after what it is asked of where that is a saved scope or a named thing:
+// "host's first name" for host.GetFirstNameNoTooltip. It returns "" for no
+// call and for a function that shows an icon.
+func (s *Session) ExplainCall(mods *index.Index, call *jomini.Call) string {
+	if call == nil {
+		return ""
+	}
+
+	known := strings.TrimSpace(s.describeCall(mods, call, 0, nil))
+	if !strings.Contains(known, unshown) {
+		return known
+	}
+
+	last := call.Steps[len(call.Steps)-1]
+	function := strings.TrimSuffix(lang.DropGetter(strings.TrimSuffix(last.Text, lang.GUINoTooltip)), "With")
+	parts := strings.Fields(lang.ToPhrase(function))
+	gendered := 0
+	for gendered < len(parts) && slices.Contains(lang.Gendered, parts[gendered]) {
+		gendered++
+	}
+
+	if gendered >= 2 {
+		return strings.Join(parts[:gendered], "/")
+	}
+
+	owner, isOwn := s.findCallOwner(mods, call)
+	switch {
+	case owner != "" && isOwn:
+		return owner
+	case owner != "":
+		return owner + "'s " + strings.Join(parts, " ")
+	}
+
+	return strings.Join(parts, " ")
+}
+
+// findCallOwner returns what a data call is asked of, in words: the title of
+// the definition its first quoted argument names, else that argument in
+// words, else its first step where that is a saved scope, which the games
+// write in lower case. It reports whether the argument is the last
+// function's own. It returns "" if the call names nothing.
+func (s *Session) findCallOwner(mods *index.Index, call *jomini.Call) (owner string, isOwn bool) {
+	for position, step := range call.Steps {
+		quoted := slices.IndexFunc(step.Arguments, func(argument jomini.Argument) bool { return argument.Quoted })
+		if quoted < 0 {
+			continue
+		}
+
+		isOwn = position == len(call.Steps)-1
+		for _, reference := range s.Schema.ListCallReferences(*call, "") {
+			if winner, ok := mods.FindKept(s.Schema, reference); ok && reference.Name == step.Arguments[quoted].Text {
+				if title := s.LookupTitle(mods, winner.Site); title != "" {
+					return title, isOwn
+				}
+			}
+		}
+
+		return lang.ToPhrase(step.Arguments[quoted].Text), isOwn
+	}
+
+	if scope := call.Steps[0].Text; len(call.Steps) > 1 && scope == strings.ToLower(scope) {
+		return lang.ToPhrase(scope), false
+	}
+
+	return "", false
+}
+
 // describeCustom returns the texts a customizable localization can show,
 // each once, joined by slashes, as "daughter/son". Past maxJoinedTexts the
 // rest are "…". It returns "…" if its file cannot be read, and for one of

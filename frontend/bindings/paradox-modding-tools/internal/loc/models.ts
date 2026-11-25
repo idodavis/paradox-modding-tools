@@ -62,4 +62,11 @@ export interface Segment {
      * by a sample of its value, and "" for any other piece.
      */
     "sample": string;
+
+    /**
+     * Meaning is what a data call puts in the text, in plain words, as
+     * "her/his". It is "" for any other piece, for a call nothing is known
+     * of, and until a reader of the game's definitions fills it in.
+     */
+    "meaning"?: string;
 }

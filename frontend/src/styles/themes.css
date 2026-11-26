@@ -1005,7 +1005,7 @@
   --o15: oklch(calc(var(--ol) - 0.04) calc(var(--oc) * 0.82) 268);
   --o16: oklch(calc(var(--ol) - 0.18) calc(var(--oc) * 1.48) 295);
 
-  /* The families Atlas colors a kind of definition by: one hue each, at the origins' lightness and three quarters of
+  /* The families Almanac colors a kind of definition by: one hue each, at the origins' lightness and three quarters of
      their chroma, so a kind's name reads as text and never as an origin's dot. */
   --kind-event: oklch(var(--ol) calc(var(--oc) * 0.75) 195);
   --kind-on-action: oklch(var(--ol) calc(var(--oc) * 0.75) 245);

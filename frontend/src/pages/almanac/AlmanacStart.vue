@@ -1,6 +1,6 @@
 <!-- The start page: the game's goods as tiles, its building groups and trees as cards, the mods' own, and what was opened last. -->
 <script lang="ts">
-import type { Node } from "@services/atlas/models";
+import type { Node } from "@services/almanac/models";
 
 /** A Recent is a subject opened before, with what the start page shows of it. */
 export type Recent = Pick<Node, "id" | "name" | "title" | "what" | "type" | "display" | "picture" | "silhouette">;
@@ -11,9 +11,9 @@ import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
 
 import { Type } from "@internal/lang/models";
-import type { CatalogSection } from "@services/atlas/models";
+import type { CatalogSection } from "@services/almanac/models";
 import { describeCount, toSentence } from "../../lib/format";
-import { catalogQuery, catalogsQuery, EVERY_ROW, ownRootsQuery } from "../../queries";
+import { catalogQuery, catalogsQuery, ownSubjectsQuery } from "../../queries";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import OriginChip from "../../ui/OriginChip.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
@@ -28,27 +28,41 @@ const ROW_CLASS = "flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 text-s
 
 const workspace = useWorkspaceStore();
 const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
-const { data: own } = useQuery(() => ({ ...ownRootsQuery, enabled: workspace.isOpen() }));
+const { data: own } = useQuery(() => ({ ...ownSubjectsQuery, enabled: workspace.isOpen() }));
 const goods = useCatalog(Type.TypeGood);
 const buildings = useCatalog(Type.TypeBuilding);
 const technologies = useCatalog(Type.TypeTechnology);
 /** A shelf for the buildings and one for the technologies, each a card for every widest group. */
 const shelves = computed(() =>
-  [buildings, technologies].flatMap(({ catalog, sections }) =>
-    catalog.value && sections.value?.some((section) => section.group.id)
-      ? { catalog: catalog.value, cards: sections.value.filter((section) => section.group.id) }
+  [buildings, technologies].flatMap(({ catalog, sections, count }) =>
+    catalog.value && sections.value?.length
+      ? { catalog: catalog.value, cards: sections.value, count: count.value }
       : [],
   ),
 );
 
-/** useCatalog returns the catalog of a type and its every row under its groups. */
+/**
+ * useCatalog returns the tab of a type, its every row under its groups, the groups first and then all of them open,
+ * and how many rows it lists.
+ */
 function useCatalog(type: Type) {
   const catalog = computed(() => catalogs.value?.find((listed) => listed.types?.includes(type)));
-  const { data: sections } = useQuery(() => ({
-    ...catalogQuery({ types: catalog.value?.types ?? [], query: "", limit: EVERY_ROW }),
+  const types = computed(() => catalog.value?.types ?? []);
+  const { data: groups } = useQuery(() => ({
+    ...catalogQuery({ types: types.value, query: "", subject: "", open: [] }),
     enabled: workspace.isOpen() && !!catalog.value,
   }));
-  return { catalog, sections };
+  const { data: sections } = useQuery(() => ({
+    ...catalogQuery({ types: types.value, query: "", subject: "", open: listKeys(groups.value ?? []) }),
+    enabled: workspace.isOpen() && !!groups.value,
+  }));
+  const count = computed(() => (groups.value ?? []).reduce((total, section) => total + section.group.count, 0));
+  return { catalog, sections, count };
+}
+
+/** listKeys returns the keys of a tab's headings and of those inside them. */
+function listKeys(sections: CatalogSection[]): string[] {
+  return sections.flatMap((section) => [section.key, ...listKeys(section.sections ?? [])]);
 }
 
 /** listRows returns every row of a section, those of the sections inside it first. */
@@ -76,10 +90,10 @@ function listRows(section: CatalogSection): Node[] {
         <section v-if="goods.catalog.value && goods.sections.value?.length" class="flex flex-col gap-3">
           <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
             {{ toSentence(goods.catalog.value.label) }}
-            <small class="text-12 font-normal text-dimmed">{{ describeCount(goods.catalog.value.count) }}</small>
+            <small class="text-12 font-normal text-dimmed">{{ describeCount(goods.count.value) }}</small>
           </h2>
           <div v-for="group in goods.sections.value" :key="group.group.id" class="flex flex-col gap-1.5">
-            <div v-if="group.group.id" class="flex h-6 items-center gap-2 text-12 font-semibold text-toned">
+            <div class="flex h-6 items-center gap-2 text-12 font-semibold text-toned">
               {{ labelOf(group.group) }}
               <span class="font-normal text-dimmed">{{ describeCount(group.group.count) }}</span>
               <span class="h-px grow bg-(--line-1)" />
@@ -104,7 +118,7 @@ function listRows(section: CatalogSection): Node[] {
           <section v-for="shelf in shelves" :key="shelf.catalog.label" class="flex flex-col gap-3">
             <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
               {{ toSentence(shelf.catalog.label) }}
-              <small class="text-12 font-normal text-dimmed">{{ describeCount(shelf.catalog.count) }}</small>
+              <small class="text-12 font-normal text-dimmed">{{ describeCount(shelf.count) }}</small>
             </h2>
             <div class="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
               <PaintingBand

@@ -67,15 +67,16 @@ export interface Card {
     "color"?: string;
 
     /**
-     * Picture is the file of the picture a definition shows, "" for none.
-     * Silhouette is whether the game tints it in the color of the text.
+     * Picture is the file of the picture a definition shows, or of the image
+     * a file name names, "" for none. Silhouette is whether the game tints it
+     * in the color of the text.
      */
     "picture"?: string;
     "silhouette"?: boolean;
 
     /**
-     * Node is the id Atlas draws the name by, "" for a name it draws nothing
-     * of.
+     * Node is the id Almanac draws the name by, "" for a name it draws
+     * nothing of.
      */
     "node"?: string;
     "sites"?: Site[] | null;

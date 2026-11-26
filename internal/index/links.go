@@ -208,8 +208,10 @@ var linkRows = []linkRow{
 	// 00_guild_district_buildings.txt:111
 	{Games: ck3, Relation: RelationLevel, Database: ck3Buildings, KeyPath: "next_building"},
 
-	// common/domiciles/buildings/00_camp_buildings.txt:117
+	// common/domiciles/buildings/00_camp_buildings.txt:117, and line 20, the
+	// domicile type a building is part of
 	{Games: ck3, Relation: RelationLevel, Database: "domiciles/buildings", KeyPath: "previous_building", Backward: true},
+	{Games: ck3, Relation: RelationPart, Database: "domiciles/buildings", KeyPath: "allowed_domicile_types"},
 
 	// common/districts/duchy_capital_districts.txt:5 and 35;
 	// common/holdings/00_holdings.txt:6 and 8

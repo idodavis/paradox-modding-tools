@@ -4,7 +4,7 @@ import { refDebounced } from "@vueuse/core";
 import { computed, shallowRef } from "vue";
 
 import { matchQuery } from "../lib/format";
-import { fileUrl } from "../queries";
+import { fileUrl, PICTURE_SIDES } from "../queries";
 
 /** A GalleryChoice is one choice: its value, its name, and the image file or the color that shows it. */
 export type GalleryChoice = { value: string; label: string; path?: string; color?: string };
@@ -73,7 +73,12 @@ const caption = computed(() => {
           :style="{ background: current?.color }"
         >
           <slot v-if="current && $slots.tile" name="tile" :choice="current" />
-          <img v-else-if="current?.path" :src="fileUrl(current.path)" alt="" class="size-full object-cover" />
+          <img
+            v-else-if="current?.path"
+            :src="fileUrl(current.path, PICTURE_SIDES.picture)"
+            alt=""
+            class="size-full object-cover"
+          />
         </span>
         <span class="flex min-w-0 flex-col gap-0.5">
           <span class="truncate text-13 font-semibold text-highlighted">{{ current?.label ?? (value || "None") }}</span>
@@ -125,7 +130,7 @@ const caption = computed(() => {
                 <slot name="tile" :choice="choice">
                   <img
                     v-if="choice.path"
-                    :src="fileUrl(choice.path)"
+                    :src="fileUrl(choice.path, PICTURE_SIDES.picture)"
                     alt=""
                     loading="lazy"
                     class="size-full object-cover"

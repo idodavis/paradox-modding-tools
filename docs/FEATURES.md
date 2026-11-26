@@ -11,7 +11,7 @@ reads that workspace. Each page also has its own Help, in the top bar's gear men
   - [Library](#library)
   - [New workspace](#new-workspace)
   - [IDE](#ide)
-  - [Atlas](#atlas)
+  - [Almanac](#almanac)
   - [Health](#health)
   - [Patch Center](#patch-center)
   - [Publish](#publish)
@@ -103,13 +103,17 @@ An editor that knows the game's script, localization and GUI files.
 - **Delete** moves a file to PMT's trash. **Undo** in the message brings it back.
 - **The command palette** (Ctrl K) runs any command. Type `>` for the commands and settings.
 
-## Atlas
+## Almanac
 
-![Atlas](images/event-graph.png)
+![Almanac](images/event-graph.png)
 
-Pick a good, a building, a technology or an event in the list on the left, under the game's own groups, or on the
-start page. Whatever you pick is the subject of one canvas: it stands in the middle, what leads to it is on its left
-and what it leads to on its right.
+Pick a good, a building, a technology or an event in the browser on the left, or on the start page. The browser has a
+tab for each, in the game's words, with the game's art: its goods under their categories, its buildings under their
+districts or groups, its technologies under their groups and eras, and its events under their folders and namespaces.
+Each heading shows how many it holds and the dots of the mods that write them, and the subject's headings open down
+to its row. A heading with a canvas of its own, such as a CK3 good category, opens it from its crosshair, and a search
+by name or title opens every heading. Whatever you pick is the subject of one canvas: it stands in the middle, what
+leads to it is on its left and what it leads to on its right.
 
 | Pick | Drawn as |
 |---|---|
@@ -117,7 +121,7 @@ and what it leads to on its right.
 | A good (CK3 also a good category) | The building lines that make it, with what they take, and the buildings and needs that use it |
 | A building or a production method | The building opened: its levels as a table and its production methods, with the goods it takes and makes beside it |
 | A Vic3 technology or an EU5 advance | The whole tree, as the game lays it out, with the path to the one you pick lit |
-| A CK3 innovation | A grid of era by group, each innovation with its picture |
+| A CK3 innovation | A grid of era by group, each innovation with its picture, opened at the one you pick |
 
 - Every node carries the dot of the mod or game that writes it. **From** hides what only the unchecked origins
   define, and **Available by** keeps what a technology of that era or an earlier one unlocks.
@@ -127,16 +131,17 @@ and what it leads to on its right.
 - Click a production method of an opened building to run it in its group, and **With these methods** follows your
   picks. What a building gives only under a condition is in the detail.
 - An event's canvas picks the kinds drawn, the mods shown, and whether scripted effects are walked into for the
-  events they fire; **Reach** sets how deep it goes and how many nodes it draws.
+  events they fire; **Reach** sets how deep it goes and how many nodes it draws. Whatever else fires an event, such
+  as a Vic3 journal entry, is always drawn.
 - A tree reads top to bottom, as in the games, or left to right. An EU5 age can also show the advances of one
   religion, culture or country.
-- Click a node to select it; double-click it to make it the subject. A card of a technology's tree becomes the
-  subject on a click. Back and Forward step through what you opened.
+- Click a node to select it; on a tree, the path to it lights. Double-click it to make it the subject. Back and
+  Forward, or Alt+Left and Alt+Right, step through what you opened, from the IDE's editor too.
 - The start page shows the game's goods, building groups and trees, the ones you opened last and the things your mods
   define. In the IDE, Ctrl Shift G opens the name under the cursor.
 - The detail opens from the last button of the row over the canvas. It has an Overview, the links both ways and the
   script. The Overview says what the thing is, what it gives and what it says in the game's words. Click anything it
-  names, such as a building a technology unlocks, to open that in Atlas. If it replaces the game's copy, you can
+  names, such as a building a technology unlocks, to open that in Almanac. If it replaces the game's copy, you can
   compare the two.
 - A dashed node of an event's canvas is one the depth stopped at, and a group that says "N more" holds the rest; click
   either to open it.
@@ -320,7 +325,7 @@ A pane that chats with a coding agent: Claude, GitHub Copilot, Codex, or one of 
 and signs in to its own account. PMT never sees it. PMT installs the agent for you from the Agent Client Protocol's
 registry into its own folder, with Node if your system has none new enough.
 
-- The agent is given PMT's tools, so it finds names, problems, Health's findings and what Atlas draws as PMT does, with
+- The agent is given PMT's tools, so it finds names, problems, Health's findings and what Almanac draws as PMT does, with
   your unsaved text. It can also read what each game version changed, which is what it needs to bring a mod up to date
   after a patch. The same tools can be added to an agent you run yourself.
 - What it asks permission for shows in the session. Nothing opens before you choose. PMT's own tools that only read
@@ -373,7 +378,7 @@ it out of your totals.
 
 Every page works. A mod's descriptor is its `.mod` file. When two events share an id, the game keeps the one with the
 highest `id_override_priority`, and Health's Compatibility view explains how the game picks. The Visual view draws
-CK3's GUI windows and coats of arms. Atlas follows CK3's events, on_actions, decisions and messages, and answers about its goods, building levels and
+CK3's GUI windows and coats of arms. Almanac follows CK3's events, on_actions, decisions and messages, and answers about its goods, building levels and
 innovations.
 
 ### Victoria 3
@@ -393,7 +398,7 @@ What EU5 has:
 - The editor, with hover, completion, go to and rename, over EU5's three stages (`in_game`, `main_menu` and
   `loading_screen`).
 - Entry modes such as `INJECT:` and `REPLACE:` before a name, which the editor knows and checks.
-- Atlas, Health, the Patch Center, the Visual view and Publish.
+- Almanac, Health, the Patch Center, the Visual view and Publish.
 
 EU5 has no Linux build. On Linux it runs through Proton, PMT finds its documents folder in Steam's Proton folder, and
 PMT cannot start the game for you. See [Each system](#each-system).

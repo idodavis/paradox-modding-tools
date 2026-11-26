@@ -1,5 +1,5 @@
 // lookup.go answers questions about names: where a reference is defined and
-// used, what a database holds, and which file a texture's path names.
+// used, and what a database holds.
 
 package index
 
@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/texture"
 )
 
 // Resolve returns the definitions that a reference names, in load order. A
@@ -327,16 +326,6 @@ func (i *Index) CountDefinitions(file int32) map[string]int {
 	}
 
 	return counts
-}
-
-// ResolveTexture returns the file the game reads for a texture's path as
-// script writes it. It returns false if the game reads no such file.
-func (i *Index) ResolveTexture(rel string) (string, bool) {
-	return texture.Resolve(rel, func(candidate string) (string, bool) {
-		loaded, _, ok := i.FindLoaded(candidate)
-
-		return loaded.Path, ok
-	})
 }
 
 // listDefining returns the sites that define a name in a database, in load

@@ -1,14 +1,14 @@
-# atlas
+# almanac
 
-[Architecture](../../docs/ARCHITECTURE.md) › [Services](../../docs/ARCHITECTURE.md#the-services) › atlas
+[Architecture](../../docs/ARCHITECTURE.md) › [Services](../../docs/ARCHITECTURE.md#the-services) › almanac
 
-The atlas service answers the Atlas page: what a definition of the game is tied to, drawn as one canvas of nodes and
+The almanac service answers the Almanac page: what a definition of the game is tied to, drawn as one canvas of nodes and
 edges, with the detail of a node and the lists the page offers. It keeps nothing between calls.
 
 It reads no rule of the games on its own. What fires what, which copy of a name the game keeps and which definitions
 a key links are the [index](../../internal/index/README.md)'s. What a statement means is
 [lang](../../internal/lang/README.md)'s walk. A definition's title, picture and painting, a text as one line and a
-script value as a number are the [workspace](../workspace/README.md) session's. Atlas chooses what to draw of a
+script value as a number are the [workspace](../workspace/README.md) session's. Almanac chooses what to draw of a
 subject, words its amounts and conditions, and sends the page an answer it renders as it comes. The rules every
 answer keeps are in the package's doc.
 
@@ -27,15 +27,16 @@ flowchart TD
   what -->|"good, category"| good["reach.go: who makes it<br/>and who takes it"]
   what -->|"building, production method"| building["building.go: the line,<br/>its methods, its goods"]
   what -->|"technology"| tree["tree.go: its tree"]
-  reach & good & building & tree --> graph(["Graph"])
+  reach & good & building & tree --> canvas(["Canvas"])
 ```
 
-`BuildGraph` answers every subject with a `Graph`: the nodes, each with its distance from the subject and the drawn
+`BuildCanvas` answers every subject with a `Canvas`: the nodes, each with its distance from the subject and the drawn
 node one step nearer, and the edges between them. The page lays it out; the answer has no coordinates.
 
-- **An event's graph** follows the index's firings both ways, a step at a time, to the filter's depth and limit.
-  A node past the fanout folds into a `more:` node, firers that come round a loop into a `loop:` node, and a firing
-  back into its own chain is a `back:` marker. Each edge carries its delay and the blocks the firing sits in, with
+- **An event's canvas** follows the index's firings both ways, a step at a time, to the filter's depth and limit.
+  A kind the filter leaves out is passed through, but a firer of a kind it cannot choose, as a Vic3 journal entry,
+  is drawn: nothing is known to fire it. A node past the fanout folds into a `more:` node, firers that come round a
+  loop into a `loop:` node, and a firing back into its own chain is a `back:` marker. Each edge carries its delay and the blocks the firing sits in, with
   their conditions in words.
 - **A good's canvas** has the building lines that make it on the left, with the goods they take one step further
   out, and the lines and needs that take it on the right. A side of more than twelve draws a node for each widest
@@ -69,9 +70,14 @@ what it puts there in plain words (`loc.Segment.Meaning`, from `workspace.Sessio
 
 ## Lists
 
-`ListCatalogs` names the catalogs the open game has, and `ListCatalog` lists one's rows under their groups, or the
-rows a search matches. `ListOwnRoots` lists what the workspace's mods define. `FindRoots` is the agent's search over
-everything Atlas draws. `Defaults` is the filter a canvas starts with.
+`ListCatalogs` names the open game's catalogs, the tabs of the page's browser, each in the game's word, with its
+first row's picture and what its rows are drawn as, so a subject shows its tab. `ListCatalog` answers one tab as
+sections, at most two levels of headings: every heading with its count, its mods and its picture, and rows only under
+the headings asked for, those that hold the subject and, with a query, each one a match stands under. A heading is
+asked for by its key, the ids of the headings down to it, since one heading, as an era, stands under several others.
+Nothing is kept between answers: every tab answers in at most 125 ms on the three installs. `ListOwnSubjects` lists
+what the workspace's mods define. `FindSubjects` is the agent's search over everything Almanac draws. `Defaults` is
+the filter a canvas starts with.
 
 ## Words and numbers
 
@@ -90,12 +96,22 @@ A canvas says amounts and conditions the way the game does, and each is worded o
 
 ## What the games write, measured
 
-The rows Atlas reads beside its functions were measured on the installs of the three games:
+The rows Almanac reads beside its functions were measured on the installs of the three games:
 
 - A plain fact is a key at the top of a definition, said by its key in words. `factRows` holds the keys the games'
   own notes document for a good, a building, an era and a group.
 - A group written as a plain value has no definition: Vic3's and EU5's `category` of a good, CK3's `type` of a
   district and `group` of an innovation, Vic3's `category` of a technology (`writtenGroups`).
+- The browser's headings are the game's own groups. CK3 lists a trade good under the one category that writes
+  `need = yes`: 13 categories, the 7 goods alone in theirs under "In a category of their own", and the 5 wider
+  categories as rows under "Wider categories". It lists 974 buildings, a line once, under their districts, the 76
+  domicile buildings under their 7 domicile types (`allowed_domicile_types`) and 3 under "In no district"; the six
+  that only draw a holding's walls (`is_graphical_background = yes`) are left out. Innovations and Vic3's technologies
+  stand under their group, then their era, and EU5's advances under their age, then their audience, the advances
+  every country can have first. Events stand under their folder, then their namespace: CK3 96 folders and 536
+  namespaces, Vic3 14 and 379, EU5 17 and 414.
+- A scripted effect's canvas draws what calls it, found as the detail's "Referenced by" finds it. Called by nothing the
+  canvas draws, and so drawn alone: CK3 637 of 4,735 scripted effects, Vic3 344 of 1,382, EU5 213 of 582.
 - Only EU5's advances are for an audience. An advance's `potential` names a country, a culture or a religion,
   itself or through a scripted trigger; one that names nobody stands under "Other conditions".
 - Where a good is found: CK3 lists the counties under each good, and for the other two games the places that name
@@ -114,14 +130,14 @@ Whether a later game version adds a key these tables lack is not known; a key no
 
 | file | what it holds |
 |---|---|
-| `atlas.go` | The service, the canvas's types, `BuildGraph` and `Defaults`, and what a node says of its definition. |
+| `almanac.go` | The service, the canvas's types, `BuildCanvas` and `Defaults`, and what a node says of its definition. |
 | `reach.go` | The walk from a subject: an event's firings with their folds and loops, and a good's makers and users. |
 | `building.go` | A building's canvas: its line as a table, its production methods and what the picked ones come to. |
 | `tree.go` | A technology's tree: the trees and eras, what each technology requires, and whom an EU5 advance is for. |
 | `conditions.go` | A trigger in words, and a firing's blocks, delay and weight. |
 | `amounts.go` | What a definition gives, and how a number, a range, a modifier and a time are worded. |
 | `detail.go` | `BuildDetail`: a node's facts, texts, links, game rules and script. |
-| `catalogs.go` | The catalogs and their groups, the search, and what the mods define. |
+| `catalogs.go` | The browser's tabs and their headings, the search, and what the mods define. |
 
 ## Terms
 
@@ -130,10 +146,10 @@ Whether a later game version adds a key these tables lack is not known; a key no
   loop's marker.
 - **Edge**: one firing or one link between two nodes.
 - **Family**: the group of kinds the page colors a node by, as politics for a law and a journal entry.
-- **Filter**: what a canvas draws: the databases, origins, depth and limit of an event's graph, the folds and
+- **Filter**: what a canvas draws: the databases, origins, depth and limit of an event's canvas, the folds and
   groups opened, the era things must be available by, an EU5 audience, the production methods picked, and the
   level of a building's line whose goods are drawn.
-- **Graph**: the answer of every canvas: the nodes and edges around a subject.
+- **Canvas**: what `BuildCanvas` answers for a subject: the nodes and edges around it.
 - **Column**: the heading over the nodes one distance from the subject on a good's or a building's canvas.
 - **Line**: a building's levels, first to last, as a table.
 - **Tie**: what one building line has to do with a good: how it makes it or how much it takes.
@@ -143,5 +159,6 @@ Whether a later game version adds a key these tables lack is not known; a key no
 - **Step**: one block a firing sits in, with its conditions.
 - **Tree**: one of a game's technology trees.
 - **Audience**: whom an EU5 advance is for: a country, a culture, a religion or one of their groups.
-- **Catalog**: one list the page offers, of every definition of some types.
+- **Catalog**: one tab of the page's browser, of every definition of some types.
+- **Section**: one heading of a catalog, with the headings under it and its own rows.
 - **Detail**: everything the detail pane shows of one node.

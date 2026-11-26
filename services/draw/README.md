@@ -100,20 +100,23 @@ The `library` finds the image file a picture leads to, and keeps what it looks u
 icon name or a texture binding.
 
 - A path is looked up among the files the game reads.
-- An icon name is looked up in the icon folders that the game's defines name, and in a folder's overrides file.
+- An icon name is looked up by `index.FindIcon`, in the icon folders that the game's defines name, the folder of
+  the binding's database first, and in a folder's overrides file.
 - A texture binding reads a field of a definition. Its last step reads a field of the object the step before leads to,
   or its name's first words name a kind of object.
 
 A definition's picture is, in order, the field the binding reads, the file the defines for its kind and field give (a
-folder, a prefix and a suffix), its picture keys or its name as an icon, and the one image it writes. A binding of a
-kind of level (`levelEnding`) draws the first file of the folder that the kind's define names whose name starts
-with the level prefix.
+folder, a prefix and a suffix), its picture (`workspace.FindPicture`), its name as an icon, and the one image it
+references. A binding of a kind of level (`levelEnding`) draws the first file of the folder that the kind's define
+names whose name starts with the level prefix.
 
 A mask, a coat of arms' or the widget's own (`maskKeys`), is found as a picture is. It is no texture of the
 widget's.
 
 Where a binding names no definition of its kind, the widget draws the first definition that shows a picture, and its
-`Pictures` is a `PictureList` that the panel picks among. `ListPictures` lists the pictures a list may draw.
+`Pictures` is a `PictureList` that the panel picks among. `ListPictures` lists the pictures a list may draw: every
+definition's where each may show its own (the binding's field, the defines, an icon folder of its kind or a picture
+row of its database say so), else the first definition's alone.
 
 **Placeholders.** A picture that leads to no file draws a shape by what it is of. `describePicture` writes a phrase from
 the picture's key, the object its binding reads and the step without its getter, or from the path's folders and name.

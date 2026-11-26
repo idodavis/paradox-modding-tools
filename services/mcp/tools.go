@@ -20,7 +20,7 @@ import (
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/internal/schema"
-	"paradox-modding-tools/services/atlas"
+	"paradox-modding-tools/services/almanac"
 	"paradox-modding-tools/services/health"
 	"paradox-modding-tools/services/lsp"
 	"paradox-modding-tools/services/search"
@@ -56,14 +56,14 @@ type findingFilter struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"the most findings wanted; 50 if left out"`
 }
 
-// canvas is the subject Atlas draws, and what is drawn of it.
+// canvas is the subject Almanac draws, and what is drawn of it.
 type canvas struct {
-	Subject string        `json:"subject" jsonschema:"a node's id from find_roots, such as events:my_mod.0001 or goods:books"`
-	Filter  *atlas.Filter `json:"filter,omitempty" jsonschema:"what is drawn, every part given; Atlas's defaults if left out"`
+	Subject string          `json:"subject" jsonschema:"a node's id from find_subjects, such as events:my_mod.0001 or goods:books"`
+	Filter  *almanac.Filter `json:"filter,omitempty" jsonschema:"what is drawn, every part given; Almanac's defaults if left out"`
 }
 
 type node struct {
-	ID string `json:"id" jsonschema:"the node's id, as find_roots and build_graph give it"`
+	ID string `json:"id" jsonschema:"the node's id, as find_subjects and build_canvas give it"`
 }
 
 type pageTitle struct {
@@ -191,23 +191,23 @@ func (s *Service) addPageTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{Name: "list_codes", Title: "List Health's checks", Annotations: readsOnly,
 		Description: "Lists Health's checks: each one's id, question, level and message."},
 		answer(func(struct{}) ([]lsp.Code, error) { return s.Health.ListCodes(), nil }))
-	sdk.AddTool(server, &sdk.Tool{Name: "find_roots", Title: "Find what Atlas draws", Annotations: readsOnly,
-		Description: "Finds what Atlas can draw, by name or title: events, on_actions, decisions, messages and " +
+	sdk.AddTool(server, &sdk.Tool{Name: "find_subjects", Title: "Find what Almanac draws", Annotations: readsOnly,
+		Description: "Finds what Almanac can draw, by name or title: events, on_actions, decisions, messages and " +
 			"scripted effects, and the games' goods, buildings, production methods, technologies, innovations and " +
 			"advances."},
-		answer(func(request textQuery) ([]atlas.Node, error) {
-			return s.Atlas.FindRoots(request.Query, resolveLimit(request.Limit, defaultLimit)), nil
+		answer(func(request textQuery) ([]almanac.Node, error) {
+			return s.Almanac.FindSubjects(request.Query, resolveLimit(request.Limit, defaultLimit)), nil
 		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "build_graph", Title: "Draw a subject as Atlas does", Annotations: readsOnly,
-		Description: "Gives what Atlas draws of a subject, as nodes and the edges between them. An event, on_action, " +
+	sdk.AddTool(server, &sdk.Tool{Name: "build_canvas", Title: "Draw a subject as Almanac does", Annotations: readsOnly,
+		Description: "Gives what Almanac draws of a subject, as nodes and the edges between them. An event, on_action, " +
 			"decision, message or scripted effect: what fires it and what it fires, step by step, each firing with " +
 			"the blocks it sits in and its delay. A good: the building lines that make it with what they take, and " +
 			"the lines and needs that take it. A building or a production method: its levels with what each makes, " +
 			"takes, employs, costs and gives, its production methods and what the filter's picked ones come to. A " +
 			"technology, an innovation or an advance: its tree, with what each requires, gives and unlocks."},
-		answer(s.buildGraph))
-	sdk.AddTool(server, &sdk.Tool{Name: "build_detail", Title: "Read an Atlas node", Annotations: readsOnly,
-		Description: "Gives one Atlas node's detail: what it is listed under and costs, its texts, what it fires and " +
+		answer(s.buildCanvas))
+	sdk.AddTool(server, &sdk.Tool{Name: "build_detail", Title: "Read an Almanac node", Annotations: readsOnly,
+		Description: "Gives one Almanac node's detail: what it is listed under and costs, its texts, what it fires and " +
 			"what fires it, every link it has to goods, buildings and technologies, the game rules it reads, the " +
 			"game's copy it replaces, and its script."}, answer(s.buildDetail))
 	sdk.AddTool(server, &sdk.Tool{Name: "search_pages", Title: "Search the game's wiki", Annotations: readsOnly,
@@ -384,24 +384,24 @@ func (s *Service) buildReport(filter findingFilter) (health.Report, error) {
 	return report, err
 }
 
-// buildGraph returns what Atlas draws of a subject, under Atlas's defaults
-// where the filter is left out. An error about the subject says where ids
-// come from.
-func (s *Service) buildGraph(request canvas) (atlas.Graph, error) {
-	filter := s.Atlas.Defaults()
+// buildCanvas returns what Almanac draws of a subject, under Almanac's
+// defaults where the filter is left out. An error about the subject says
+// where ids come from.
+func (s *Service) buildCanvas(request canvas) (almanac.Canvas, error) {
+	filter := s.Almanac.Defaults()
 	if request.Filter != nil {
 		filter = *request.Filter
 	}
 
-	graph, err := s.Atlas.BuildGraph(request.Subject, filter)
+	drawn, err := s.Almanac.BuildCanvas(request.Subject, filter)
 
-	return graph, hintNode(err)
+	return drawn, hintNode(err)
 }
 
 // buildDetail returns a node's detail. An error about the node says where
 // ids come from.
-func (s *Service) buildDetail(request node) (atlas.Detail, error) {
-	detail, err := s.Atlas.BuildDetail(request.ID)
+func (s *Service) buildDetail(request node) (almanac.Detail, error) {
+	detail, err := s.Almanac.BuildDetail(request.ID)
 
 	return detail, hintNode(err)
 }
@@ -510,12 +510,12 @@ const (
 		`mods touch the same things, each mod's own problems, and each language's coverage of its localization ` +
 		`(the coverage check). Fix the problems you brought in.
 5. Show the user. show opens the file at the lines you changed, or the page that shows the result, such as an ` +
-		`event you wired in Atlas.
+		`event you wired in Almanac.
 
-Atlas: find_roots finds an event, an on_action, a decision, a scripted effect, a good, a building, a production ` +
-		`method or a technology. build_graph gives what Atlas draws of one: what fires an event and what it fires, ` +
-		`who makes and who takes a good, a building's levels and production methods, a technology's tree. ` +
-		`build_detail gives one node's texts, script, links and cost.
+Almanac: find_subjects finds an event, an on_action, a decision, a scripted effect, a good, a building, a ` +
+		`production method or a technology. build_canvas gives what Almanac draws of one: what fires an event and ` +
+		`what it fires, who makes and who takes a good, a building's levels and production methods, a ` +
+		`technology's tree. build_detail gives one node's texts, script, links and cost.
 
 Localization: a mod's localization files are YAML under localization/<language>/, each beginning with ` +
 		`l_<language>: and saved with a byte order mark. write_scaffold writes the keys a language lacks, with the ` +

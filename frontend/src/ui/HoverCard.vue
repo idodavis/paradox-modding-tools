@@ -10,7 +10,7 @@ import { useQuery } from "@pinia/colada";
 import type { Card, Diagnostic } from "@services/lsp/models";
 
 import { SYNTAX } from "../lib/syntax";
-import { codesQuery, fileUrl, useLevels } from "../queries";
+import { codesQuery, fileUrl, PICTURE_SIDES, useLevels } from "../queries";
 import { useSettingsStore } from "../stores/settings";
 import { useWorkspaceStore } from "../stores/workspace";
 import OriginChip from "./OriginChip.vue";
@@ -83,9 +83,14 @@ const tint = computed(() => {
           <span
             v-if="card.picture && card.silhouette"
             class="block size-6 shrink-0 bg-(--fg-1)"
-            :style="{ ...MASK, maskImage: `url('${fileUrl(card.picture)}')` }"
+            :style="{ ...MASK, maskImage: `url('${fileUrl(card.picture, PICTURE_SIDES.icon)}')` }"
           />
-          <img v-else-if="card.picture" :src="fileUrl(card.picture)" alt="" class="size-6 shrink-0 object-contain" />
+          <img
+            v-else-if="card.picture"
+            :src="fileUrl(card.picture, PICTURE_SIDES.icon)"
+            alt=""
+            class="size-6 shrink-0 object-contain"
+          />
           <UBadge
             :label="card.class ? `${card.what} · ${card.class}` : card.what"
             color="neutral"

@@ -143,7 +143,7 @@ func (r *resolver) resolveSpan(tree *jomini.Tree, span jomini.Span, class jomini
 		group = arguments[0].Text
 	}
 
-	value := r.library.lookupDefine(group, arguments[len(arguments)-1].Text)
+	value := r.mods.LookupDefine(r.ws.Schema, group, arguments[len(arguments)-1].Text)
 
 	return value, value != ""
 }

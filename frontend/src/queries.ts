@@ -2,8 +2,8 @@
 import { defineQueryOptions, useMutation, useQuery, useQueryCache, type UseQueryOptions } from "@pinia/colada";
 
 import * as agent from "@services/agent/service";
+import * as almanac from "@services/almanac/service";
 import * as app from "@services/app/service";
-import * as atlas from "@services/atlas/service";
 import * as draw from "@services/draw/service";
 import * as git from "@services/git/service";
 import * as health from "@services/health/service";
@@ -17,12 +17,24 @@ import * as wiki from "@services/wiki/service";
 import * as workspace from "@services/workspace/service";
 import type { Format } from "@internal/files/models";
 import type { Type } from "@internal/lang/models";
-import type { Filter, Graph } from "@services/atlas/models";
+import type { Canvas, CatalogSection, Filter } from "@services/almanac/models";
 import type { Coat, PictureList, States } from "@services/draw/models";
 import type { Site } from "@services/lsp/models";
 
-export function fileUrl(path: string): string {
-  return `/files?path=${encodeURIComponent(path)}`;
+/**
+ * PICTURE_SIDES are the longest sides, in CSS pixels, the pages draw a picture at: an icon in a row or a card, a
+ * picture in a canvas node, a detail box or a gallery, which the canvas may zoom, and a painting behind a band.
+ */
+export const PICTURE_SIDES = { icon: 64, picture: 256, painting: 1024 };
+
+/**
+ * fileUrl returns the address the page reads a file at, whole, or for a picture drawn no longer than the given side
+ * in CSS pixels, at that side in the screen's pixels rounded up to a power of two. Go then decodes no more than the
+ * page shows, and a picture drawn twice is read once.
+ */
+export function fileUrl(path: string, side?: number): string {
+  const url = `/files?path=${encodeURIComponent(path)}`;
+  return side ? `${url}&size=${2 ** Math.ceil(Math.log2(side * window.devicePixelRatio))}` : url;
 }
 
 /**
@@ -67,7 +79,7 @@ export const keys = {
   roots: ["roots"] as const,
   draw: (path: string) => [...KINDS.draws, path] as const,
   health: ["health"] as const,
-  atlas: ["atlas"] as const,
+  almanac: ["almanac"] as const,
   wiki: ["wiki"] as const,
   patch: ["patch"] as const,
   git: (dir: string) => [...KINDS.gits, dir] as const,
@@ -257,30 +269,36 @@ export const readersQuery = defineQueryOptions((key: string) => ({
   query: () => health.ListReaders(key),
 }));
 
-export const defaultsQuery = defineQueryOptions({ key: [...keys.atlas, "defaults"], query: () => atlas.Defaults() });
+export const defaultsQuery = defineQueryOptions({
+  key: [...keys.almanac, "defaults"],
+  query: () => almanac.Defaults(),
+});
 // A new subject or filter shows the last canvas until its own arrives, so the view never blanks.
-export const graphQuery = defineQueryOptions(({ subject, filter }: { subject: string; filter: Filter }) => ({
-  key: [...keys.atlas, "graph", subject, filter],
-  query: () => atlas.BuildGraph(subject, filter),
-  placeholderData: (previous: Graph | undefined) => previous,
+export const canvasQuery = defineQueryOptions(({ subject, filter }: { subject: string; filter: Filter }) => ({
+  key: [...keys.almanac, "canvas", subject, filter],
+  query: () => almanac.BuildCanvas(subject, filter),
+  placeholderData: (previous: Canvas | undefined) => previous,
 }));
 export const detailQuery = defineQueryOptions((id: string) => ({
-  key: [...keys.atlas, "detail", id],
-  query: () => atlas.BuildDetail(id),
+  key: [...keys.almanac, "detail", id],
+  query: () => almanac.BuildDetail(id),
 }));
 export const catalogsQuery = defineQueryOptions({
-  key: [...keys.atlas, "catalogs"],
-  query: () => atlas.ListCatalogs(),
+  key: [...keys.almanac, "catalogs"],
+  query: () => almanac.ListCatalogs(),
 });
-/** EVERY_ROW is the limit that lists a whole catalog. */
-export const EVERY_ROW = 1_000_000;
+/** catalogQuery answers a tab's groups, with the rows of the open ones; the last answer stays while the next loads. */
 export const catalogQuery = defineQueryOptions(
-  ({ types, query, limit }: { types: Type[]; query: string; limit: number }) => ({
-    key: [...keys.atlas, "catalog", types, query, limit],
-    query: () => atlas.ListCatalog(types, query, limit),
+  ({ types, query, subject, open }: { types: Type[]; query: string; subject: string; open: string[] }) => ({
+    key: [...keys.almanac, "catalog", types, query, subject, open],
+    query: () => almanac.ListCatalog(types, query, subject, open),
+    placeholderData: (previous: CatalogSection[] | null | undefined) => previous,
   }),
 );
-export const ownRootsQuery = defineQueryOptions({ key: [...keys.atlas, "own"], query: () => atlas.ListOwnRoots() });
+export const ownSubjectsQuery = defineQueryOptions({
+  key: [...keys.almanac, "own"],
+  query: () => almanac.ListOwnSubjects(),
+});
 
 export const legendQuery = defineQueryOptions({ key: ["app", "legend"], query: () => lsp.ListLegend() });
 export const indentationQuery = defineQueryOptions((path: string) => ({

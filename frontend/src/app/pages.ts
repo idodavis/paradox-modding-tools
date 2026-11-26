@@ -174,8 +174,8 @@ export const PAGES = {
       },
     ],
   },
-  atlas: {
-    title: "Atlas",
+  almanac: {
+    title: "Almanac",
     icon: "i-lucide-git-branch",
     workspace: true,
     start: [
@@ -206,14 +206,14 @@ export const PAGES = {
       },
       {
         heading: "Detail",
-        text: "The last button of the row over the canvas opens the detail of what is selected: what it is, what it says in the game's words, its links both ways, and its script. Click anything it names to open that in Atlas. Open in IDE goes to its definition. If it replaces the game's copy, you can compare the two.",
+        text: "The last button of the row over the canvas opens the detail of what is selected: what it is, what it says in the game's words, its links both ways, and its script. Click anything it names to open that in Almanac. Open in IDE goes to its definition. If it replaces the game's copy, you can compare the two.",
       },
       {
         heading: "An event",
         text: "An event, an on_action, a decision, a message or a scripted effect is drawn as what fires it and what it fires. Show picks which of those are drawn, From which origins, Through scripted effects follows an effect to what it fires, and Reach sets how deep and how many nodes. Reset puts them back. A dashed node is one the depth stopped at, and an N more group holds the rest: click either to open it, and Collapse all closes what you opened.",
       },
       {
-        heading: "What Atlas does not work out",
+        heading: "What Almanac does not work out",
         text: "A weight is the number written, marked ± where blocks change it, never worked out. A trigger is shown, never evaluated. A delay written as a value or a name is not put in order. A CK3 message sent without a type is not drawn.",
       },
     ],
@@ -340,7 +340,7 @@ export const PANE_HELP: readonly HelpSection[] = [
   },
   {
     heading: "Tools and permissions",
-    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's findings and what Atlas draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
+    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's findings and what Almanac draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
   },
   {
     heading: "Attachments and sessions",

@@ -2,7 +2,7 @@
 <script lang="ts">
 import { Relation } from "@internal/index/models";
 import { Type } from "@internal/lang/models";
-import type { Fact, Node } from "@services/atlas/models";
+import type { Fact, Node } from "@services/almanac/models";
 import { HIDDEN, labelOf, LOOKS, QUIET } from "./NodePicture.vue";
 
 /** A Kind is what a canvas is about, by its subject's type. */
@@ -74,9 +74,9 @@ import { computed } from "vue";
 import { Handle, Position } from "@vue-flow/core";
 
 import { describeCount, toSentence } from "../../lib/format";
-import { fileUrl } from "../../queries";
+import { fileUrl, PICTURE_SIDES } from "../../queries";
 import OriginChip from "../../ui/OriginChip.vue";
-import AtlasBuilding from "./AtlasBuilding.vue";
+import AlmanacBuilding from "./AlmanacBuilding.vue";
 import NodePicture from "./NodePicture.vue";
 
 const {
@@ -97,7 +97,7 @@ const {
   amount?: string;
   /** The name of whom an advance is for, "" for one every country can have. */
   audience?: string;
-  /** A technology's mark in its tree: the subject, one on the path to it, or a root. */
+  /** A technology's mark in its tree: the selection, one on the path to it, or a root. */
   mark?: string;
   /** The id of the canvas's selection, which a building marks among its levels. */
   selected?: string;
@@ -130,7 +130,7 @@ const LINE = "block truncate text-11 leading-4 text-(--fg-3)";
 const DOT = "absolute end-1.5 top-1.5";
 /** MARKS holds the classes of a technology's card by its mark in the tree. */
 const MARKS: Record<string, string> = {
-  subject: "border-primary ring-3 ring-(--accent-soft)",
+  selected: "border-primary ring-3 ring-(--accent-soft)",
   path: "border-secondary",
   root: "border-(--fg-3) bg-(--bg-3)",
 };
@@ -143,7 +143,9 @@ const isHidden = computed(() => node.display === HIDDEN);
 /** The depth stopped at a node that leads further, never the subject. */
 const isDashed = computed(() => node.deep && node.distance !== 0);
 const hint = computed(() => (isDashed.value ? "Past the depth. Click to draw what it leads to." : undefined));
-const scene = computed(() => (node.picture ? { backgroundImage: `url('${fileUrl(node.picture)}')` } : undefined));
+const scene = computed(() =>
+  node.picture ? { backgroundImage: `url('${fileUrl(node.picture, PICTURE_SIDES.picture)}')` } : undefined,
+);
 const caption = computed(() => node.title || (isHidden.value ? "hidden event" : node.what));
 </script>
 
@@ -203,21 +205,21 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
       />
     </div>
     <div class="flex flex-col pt-1 pe-1.75 pb-1.25 ps-1.75 whitespace-nowrap">
-      <b class="truncate text-[11.5px] leading-4 font-medium" :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'">{{
+      <b class="truncate text-11.5 leading-4 font-medium" :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'">{{
         caption
       }}</b>
-      <code class="truncate font-mono text-[10px] leading-3.5 text-(--fg-3)">{{ node.name }}</code>
+      <code class="truncate font-mono text-[0.625rem] leading-3.5 text-(--fg-3)">{{ node.name }}</code>
     </div>
   </div>
   <div
     v-else-if="shape === 'toast'"
     :class="state"
     :title="labelOf(node)"
-    class="relative flex h-11.5 w-49 items-center gap-2 overflow-hidden rounded-[10px] border border-(--line-2) bg-(--bg-2) ps-1.75 pe-5 whitespace-nowrap"
+    class="relative flex h-11.5 w-49 items-center gap-2 overflow-hidden rounded-tile border border-(--line-2) bg-(--bg-2) ps-1.75 pe-5 whitespace-nowrap"
   >
     <UIcon :name="look.icon" class="size-6 shrink-0" :style="{ color: look.color }" />
     <div class="flex min-w-0 flex-col">
-      <span class="text-[10.5px] leading-3.5 font-medium" :style="{ color: look.color }">{{ node.what }}</span>
+      <span class="text-tiny leading-3.5 font-medium" :style="{ color: look.color }">{{ node.what }}</span>
       <span class="truncate text-12 leading-4 text-(--fg-1)">{{ labelOf(node) }}</span>
     </div>
     <OriginChip :origin="node.origin" dot :class="DOT" />
@@ -236,9 +238,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   <div
     v-else-if="shape === 'building' && node.line"
     :class="[state, node.line.groups?.length ? 'w-190' : 'w-max min-w-140']"
-    class="overflow-hidden rounded-[10px] border border-(--line-2) bg-(--bg-2)"
+    class="overflow-hidden rounded-tile border border-(--line-2) bg-(--bg-2)"
   >
-    <AtlasBuilding
+    <AlmanacBuilding
       :node="node"
       :line="node.line"
       :selected="selected"
@@ -252,7 +254,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     :title="labelOf(node)"
     class="h-23 w-75 gap-3.5 bg-[color-mix(in_srgb,var(--link)_7%,var(--bg-2))] ps-3.5"
   >
-    <NodePicture :node="node" class="size-14" />
+    <NodePicture :node="node" :side="PICTURE_SIDES.picture" class="size-14" />
     <span class="min-w-0 flex-1">
       <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)" :class="!node.title && 'font-mono'">{{
         labelOf(node)
@@ -287,7 +289,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <NodePicture :node="node" class="size-6.5" />
     <b :class="NAME" class="min-w-0 flex-1 text-13">{{ labelOf(node) }}</b>
-    <span class="rounded-[5px] bg-(--bg-4) px-1.75 text-11 leading-4.5 font-medium text-(--fg-2) tabular-nums">{{
+    <span class="rounded-chip bg-(--bg-4) px-1.75 text-11 leading-4.5 font-medium text-(--fg-2) tabular-nums">{{
       describeCount(node.count)
     }}</span>
     <UIcon :name="isOpen ? 'i-lucide-chevron-left' : 'i-lucide-chevron-right'" class="size-3.5 text-(--fg-3)" />
@@ -313,15 +315,15 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     <NodePicture :node="node" class="size-6.5" />
     <span class="min-w-0 flex-1">
       <b
-        class="block truncate text-[12.5px] leading-4.25 font-medium text-(--fg-1)"
+        class="block truncate text-[0.78125rem] leading-4.25 font-medium text-(--fg-1)"
         :class="!node.title && 'font-mono'"
         >{{ labelOf(node) }}</b
       >
-      <small class="block truncate text-[10.5px] leading-3.5 text-(--fg-3)">{{ node.summary }}</small>
+      <small class="block truncate text-tiny leading-3.5 text-(--fg-3)">{{ node.summary }}</small>
     </span>
     <span
       v-if="node.limit"
-      class="max-w-20 shrink-0 truncate rounded-[4px] bg-(--purple)/16 px-1.25 text-[10.5px] leading-4 text-(--purple)"
+      class="max-w-20 shrink-0 truncate rounded-sm bg-(--purple)/16 px-1.25 text-tiny leading-4 text-(--purple)"
       :title="node.limit"
     >
       {{ node.limit }}
@@ -348,7 +350,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         :class="fact.when ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
       >
         <b class="text-12 leading-4 font-semibold" :class="colorOf(fact)">{{ fact.text }}</b>
-        <small class="text-[10.5px] leading-3.25 text-(--fg-3)">{{ fact.label }}</small>
+        <small class="text-tiny leading-3.25 text-(--fg-3)">{{ fact.label }}</small>
       </span>
     </span>
     <OriginChip :origin="node.origin" dot :class="DOT" />

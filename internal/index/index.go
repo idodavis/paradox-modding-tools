@@ -1,9 +1,10 @@
 // Package index records what a scan found in the files of an install or of
 // a workspace's mods: every definition, reference and localization message,
 // with lookups by name. It decides which definition the game keeps when
-// several compete, lists what fires what and what links to what, and loads an
-// install's index from its cache. It keeps no source: anything beyond what a statement defines
-// and refers to is read by walking the file again.
+// several compete, lists what fires what and what links to what, finds the
+// file a texture value names, and loads an install's index from its cache. It
+// keeps no source but a message's text and a define's value: anything beyond
+// what a statement defines and refers to is read by walking the file again.
 //
 // An install's index is scanned once and cached. A mods' index stands on it:
 // it starts with the install's occurrences and tables, scans only the mods'
@@ -22,6 +23,7 @@
 //     whether or not a key VAL is defined.
 //   - A table file whose database names its definitions by their first
 //     column gives a definition for each row.
+//   - A define's value is kept beside its occurrence, as GetDefine reads it.
 //   - The game's own localization is scanned in the base language only. A
 //     workspace in another language adds that one as a Translation, scanned
 //     once and cached. A mod's files are scanned in every language, so a
@@ -123,6 +125,18 @@
 //   - Only the copies the game keeps write links, and a link to a name the
 //     game keeps no definition of is left out.
 //
+// # What a texture names
+//
+//   - A texture value names the file at its path, else an icon of that name
+//     in the folders the game's icon defines name, the folder of its
+//     definition's database first: CK3 writes icon = feast_positive for
+//     gfx/interface/icons/modifiers/feast_positive.dds.
+//   - A folder's overrides file may name another file for an icon, as CK3's
+//     activity_pulse_actions/path_overrides.txt writes learning for
+//     gfx/interface/icons/icon_skill_learning.dds.
+//   - An icon's name no folder has is known where it names a definition, as
+//     EU5's icon = stone names a good.
+//
 // # Robustness
 //
 // A file that cannot be read, or whose format holds no names, gets no
@@ -198,6 +212,12 @@ type Occurrence struct {
 	// Titles is set for a reference that is the localization key of its
 	// definition's title, and Describes for the key of its description.
 	Titles, Describes bool
+
+	// Art is which of its definition's art a reference leads to, as the walk
+	// read it. Conditional is set for a reference to art or to a file inside a
+	// block the game reads only where its trigger holds.
+	Art         lang.Art
+	Conditional bool
 
 	// Parent is the position among the file's occurrences of the definition
 	// the occurrence sits in, or -1 for one at the top of its file.
@@ -281,8 +301,8 @@ type Index struct {
 
 	// Occurrences holds each file's occurrences, as Files lists the files,
 	// each in source order with a definition before what it holds. Texts
-	// holds beside them the text of each message: "" for an occurrence that
-	// is no message, and none for a file that is no localization file.
+	// holds beside them the text of each message and the value of each
+	// define: "" for any other occurrence, and none for a file with neither.
 	Occurrences [][]Occurrence
 	Texts       [][]string
 
@@ -382,8 +402,8 @@ func (i *Index) Language(site Site) string {
 	return i.Languages.Texts[i.Occurrence(site).Language]
 }
 
-// Text returns the message text stored at a site. It returns "" if the index
-// keeps no text there.
+// Text returns the text stored at a site: a message's text or a define's
+// value. It returns "" if the index keeps no text there.
 func (i *Index) Text(site Site) string {
 	texts := i.Texts[site.File]
 	if int(site.Occurrence) >= len(texts) {

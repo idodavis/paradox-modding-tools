@@ -2,7 +2,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge } from "elkjs/lib/elk-api";
 
-import type { Edge, Graph, Node } from "@services/atlas/models";
+import type { Canvas, Edge, Node } from "@services/almanac/models";
 import { describeCount, plural } from "../../lib/format";
 
 /** A Size is a node's measured width and height. */
@@ -37,7 +37,7 @@ const LAYERED = {
   "elk.spacing.edgeNode": "10",
   "elk.padding": "[top=40,left=20,bottom=40,right=20]",
 };
-/** PARTITIONED keeps the partitions in order across the whole graph, which ELK otherwise lays out a part at a time. */
+/** PARTITIONED keeps the partitions in order across the whole canvas, which ELK otherwise lays out a part at a time. */
 const PARTITIONED = { "elk.partitioning.activate": "true", "elk.separateConnectedComponents": "false" };
 /**
  * TREE is a tree's spacing in pixels: between its layers, between the cards of a block, the strip a region's title
@@ -55,7 +55,7 @@ const elk = new ELK();
 /**
  * placeLayers hands ELK's layered layout the nodes with their sizes and the ties between them, left to right or top
  * to bottom. It returns where each node stands, and the points each tie's wire runs through, in the ties' order. A
- * tie that names a node with no size has no wire.
+ * tie that names a node with no size has no wire, and a tie of a node to itself is a small loop at its corner.
  */
 export async function placeLayers(
   sizes: ReadonlyMap<string, Size>,
@@ -76,19 +76,41 @@ export async function placeLayers(
       ...(partitions && { layoutOptions: { "elk.partitioning.partition": String(partitions.get(id) ?? 0) } }),
     })),
     edges: ties.flatMap((tie, position) =>
-      sizes.has(tie.from) && sizes.has(tie.to) ? { id: String(position), sources: [tie.from], targets: [tie.to] } : [],
+      sizes.has(tie.from) && sizes.has(tie.to) && tie.from !== tie.to
+        ? { id: String(position), sources: [tie.from], targets: [tie.to] }
+        : [],
     ),
   });
-  const routes: (Point[] | undefined)[] = ties.map(() => undefined);
+  const points = new Map((layout.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }]));
+  const routes = ties.map((tie) => {
+    const [point, size] = [points.get(tie.from), sizes.get(tie.from)];
+    return tie.from === tie.to && point && size ? routeLoop(point, size) : undefined;
+  });
   for (const edge of (layout.edges ?? []) as ElkExtendedEdge[]) {
     const section = edge.sections?.[0];
     if (section) routes[Number(edge.id)] = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint];
   }
   if (hub) centerTurns(routes, ties, hub);
-  return {
-    points: new Map((layout.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }])),
-    routes,
-  };
+  return { points, routes };
+}
+
+/** LOOP is how far a node's wire to itself rises over its top and reaches out past its right side. */
+const LOOP = { rise: 8, reach: 14 };
+
+/**
+ * routeLoop returns the wire of a node to itself: up from its top near the right corner, over the corner and back
+ * into its right side, high enough to miss the wires that leave from the side's middle.
+ */
+function routeLoop(point: Point, size: Size): Point[] {
+  const [right, top] = [point.x + size.width, point.y];
+  const enter = top + Math.min(LOOP.reach, size.height / 4);
+  return [
+    { x: right - LOOP.reach, y: top },
+    { x: right - LOOP.reach, y: top - LOOP.rise },
+    { x: right + LOOP.reach, y: top - LOOP.rise },
+    { x: right + LOOP.reach, y: enter },
+    { x: right, y: enter },
+  ];
 }
 
 /**
@@ -109,6 +131,24 @@ function centerTurns(routes: (Point[] | undefined)[], ties: readonly Tie[], hub:
     const [near, far] = [Math.max(...starts), Math.min(...ends)];
     if (near < far) wire.down.x = wire.up.x = (near + far) / 2;
   }
+}
+
+/**
+ * scaleLayout returns a layout made at the base text size grown by the app's scale: every point, every wire's points
+ * and every region. A canvas's gaps then grow with its text.
+ */
+export function scaleLayout(placed: Placed & { regions: Region[] }, scale: number): Placed & { regions: Region[] } {
+  const grow = (point: Point): Point => ({ x: point.x * scale, y: point.y * scale });
+  return {
+    points: new Map([...placed.points].map(([id, point]) => [id, grow(point)])),
+    routes: placed.routes.map((route) => route?.map(grow)),
+    regions: placed.regions.map((region) => ({
+      ...region,
+      ...grow(region),
+      width: region.width * scale,
+      height: region.height * scale,
+    })),
+  };
 }
 
 /**
@@ -174,15 +214,15 @@ export function drawRoute(points: readonly Point[]): string {
  * other, then its blocks. Any other, as Vic3, has its whole tree in one layout, each era a band of layers of its own,
  * in order. It returns where each card stands, the regions and the points of each edge's wire, in the edges' order.
  */
-export async function placeTree(graph: Graph, card: Size, isDown: boolean): Promise<Placed & { regions: Region[] }> {
-  const all = graph.nodes ?? [];
+export async function placeTree(canvas: Canvas, card: Size, isDown: boolean): Promise<Placed & { regions: Region[] }> {
+  const all = canvas.nodes ?? [];
   const nodes = all.filter((node) => !node.id.startsWith(BLOCK));
   const blocks = all.filter((node) => node.id.startsWith(BLOCK));
-  const edges = graph.edges ?? [];
+  const edges = canvas.edges ?? [];
   const placed =
     blocks.length || nodes.some((node) => node.root)
       ? await placeRoots(nodes, blocks, edges, card, isDown)
-      : await placeEras(graph, nodes, edges, card, isDown);
+      : await placeEras(canvas, nodes, edges, card, isDown);
   const routes = edges.map((edge, position) => {
     const [source, target] = [placed.points.get(edge.from), placed.points.get(edge.to)];
     return placed.routes[position] ?? (source && target ? routeWire(source, target, card, isDown) : undefined);
@@ -222,13 +262,13 @@ function measure(points: readonly Point[], card: Size): Point & Size {
  * technology of no era the game lists stands in a last band with no title.
  */
 async function placeEras(
-  graph: Graph,
+  canvas: Canvas,
   nodes: readonly Node[],
   edges: readonly Edge[],
   card: Size,
   isDown: boolean,
 ): Promise<Placed & { regions: Region[] }> {
-  const eras = graph.eras ?? [];
+  const eras = canvas.eras ?? [];
   const eraOf = (node: Node) => {
     const position = eras.findIndex((era) => era.id === node.era);
     return position < 0 ? eras.length : position;

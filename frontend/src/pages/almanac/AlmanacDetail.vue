@@ -15,18 +15,18 @@ import {
   type Line,
   type Node,
   type Version,
-} from "@services/atlas/models";
+} from "@services/almanac/models";
 import type { Site } from "@services/lsp/models";
 import { compare } from "../../app/commands";
 import { copyText } from "../../lib/feedback";
 import { describeCount, plural, toSentence } from "../../lib/format";
-import { detailQuery, fileUrl } from "../../queries";
+import { detailQuery, fileUrl, PICTURE_SIDES } from "../../queries";
 import { useEditorStore } from "../../stores/editor";
 import { useWorkspaceStore } from "../../stores/workspace";
 import OriginChip from "../../ui/OriginChip.vue";
 import ScriptSnippet from "../../ui/ScriptSnippet.vue";
 import SourceLink from "../../ui/SourceLink.vue";
-import { colorOf, GOODS } from "./AtlasNode.vue";
+import { colorOf, GOODS } from "./AlmanacNode.vue";
 import ConditionList from "./ConditionList.vue";
 import NodePicture, { labelOf, tintOf } from "./NodePicture.vue";
 
@@ -144,7 +144,7 @@ const SECTIONS = {
   rule: { title: "The game rule it reads", icon: "i-lucide-sliders-horizontal", color: "text-dimmed" },
   copy: { title: "It replaces the game's", icon: "i-lucide-copy", color: "text-dimmed" },
   modified: { title: "Modified by", icon: "i-lucide-sliders-horizontal", color: DOES },
-  named: { title: "Named by", icon: "i-lucide-box", color: TIES },
+  named: { title: "Referenced by", icon: "i-lucide-box", color: TIES },
   names: { title: "Names in its script", icon: "i-lucide-box", color: TIES },
   others: { title: "Also tied to", icon: "i-lucide-box", color: TIES },
 };
@@ -412,7 +412,7 @@ function showText(version: Version): void {
 </script>
 
 <template>
-  <aside class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-muted">
+  <aside class="@container flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-muted">
     <DefineHead v-slot="{ section, title, count }">
       <h3 class="mb-1.5 flex items-center gap-2 text-12 leading-4.5 font-semibold">
         <UIcon :name="SECTIONS[section].icon" class="size-3.5" :class="SECTIONS[section].color" />
@@ -441,7 +441,7 @@ function showText(version: Version): void {
           {{ shown ? labelOf(shown) : name }}
         </span>
         <span class="max-w-[45%] truncate text-11.5" :class="tone ?? 'text-dimmed'" :title="ending">{{ ending }}</span>
-        <UTooltip v-if="shown?.hasCanvas" :text="CANVAS.label">
+        <UTooltip v-if="shown?.canvas" :text="CANVAS.label">
           <UButton
             :icon="CANVAS.icon"
             color="neutral"
@@ -494,7 +494,7 @@ function showText(version: Version): void {
           <span class="truncate">{{ labelOf(shown) }}</span>
         </button>
         <button
-          v-if="shown.hasCanvas"
+          v-if="shown.canvas"
           type="button"
           class="grid w-5.5 shrink-0 cursor-pointer place-items-center text-dimmed hover:bg-accented hover:text-highlighted"
           :title="CANVAS.label"
@@ -535,7 +535,7 @@ function showText(version: Version): void {
         }}</code>
         <template v-else-if="segment.markup === Markup.MarkupText">{{ segment.text }}</template>
         <UTooltip v-else-if="segment.markup === Markup.MarkupCall">
-          <span class="fill rounded-t-[4px] bg-accented px-1 text-[0.94em] whitespace-nowrap text-(--syn-call)">{{
+          <span class="fill rounded-t-sm bg-accented px-1 text-[0.94em] whitespace-nowrap text-(--syn-call)">{{
             segment.meaning || "…"
           }}</span>
           <template #content>
@@ -568,14 +568,18 @@ function showText(version: Version): void {
         <div
           class="band bg-cover bg-[center_28%]"
           :class="painting ? 'h-33' : 'h-16'"
-          :style="painting ? { backgroundImage: `url('${fileUrl(painting)}')` } : undefined"
+          :style="painting ? { backgroundImage: `url('${fileUrl(painting, PICTURE_SIDES.painting)}')` } : undefined"
         />
-        <div class="relative -mt-14.5 flex items-end gap-3.5 px-4 pb-2.5">
+        <div class="relative -mt-14.5 flex flex-col items-start gap-3.5 px-4 pb-2.5 @xs:flex-row @xs:items-end">
           <span
-            class="grid size-21 shrink-0 place-items-center overflow-hidden rounded-[14px] border-2 bg-default shadow-lg"
+            class="grid size-21 shrink-0 place-items-center overflow-hidden rounded-[0.875rem] border-2 bg-default shadow-lg"
             :class="isSelection ? 'border-primary' : 'border-secondary'"
           >
-            <NodePicture :node="node" :class="node.display && node.picture ? 'size-full' : 'size-16'" />
+            <NodePicture
+              :node="node"
+              :side="PICTURE_SIDES.picture"
+              :class="node.display && node.picture ? 'size-full' : 'size-16'"
+            />
           </span>
           <div class="min-w-0 flex-1">
             <h2 class="line-clamp-2 text-20 leading-6.5 font-semibold wrap-anywhere text-highlighted">
@@ -622,7 +626,7 @@ function showText(version: Version): void {
             @update:model-value="tab = String($event)"
           />
           <span class="grow" />
-          <UTooltip v-if="!isRoot && node.hasCanvas" :text="CANVAS.label">
+          <UTooltip v-if="!isRoot && node.canvas" :text="CANVAS.label">
             <UButton
               :icon="CANVAS.icon"
               color="neutral"
@@ -760,7 +764,7 @@ function showText(version: Version): void {
               :title="isRoot ? 'With these methods' : undefined"
               :count="isRoot ? line?.totals?.jobs : 'with the first method of each group'"
             />
-            <div class="grid grid-cols-3 gap-x-4">
+            <div class="grid gap-x-4 gap-y-1.5 @md:grid-cols-3">
               <div v-for="column in totals" :key="column.label">
                 <p class="text-11.5 leading-4.5 text-dimmed">{{ column.label }}</p>
                 <div
@@ -800,7 +804,7 @@ function showText(version: Version): void {
           </section>
           <section v-if="view === 'method'" :class="SECTION">
             <Head section="flows" />
-            <div class="grid grid-cols-3 gap-x-4">
+            <div class="grid gap-x-4 gap-y-1.5 @md:grid-cols-3">
               <div v-for="label in ['Takes', 'Makes', 'Employs']" :key="label">
                 <p class="text-11.5 leading-4.5 text-dimmed">{{ label }}</p>
                 <Rows

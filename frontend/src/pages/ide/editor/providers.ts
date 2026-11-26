@@ -302,7 +302,7 @@ async function resolveCompletions(
  * read.
  */
 async function fetchPicture(path: string): Promise<string> {
-  const response = await fetch(fileUrl(path));
+  const response = await fetch(fileUrl(path, PICTURE_WIDTH));
   const bitmap = response.ok ? await createImageBitmap(await response.blob()).catch(() => null) : null;
   if (!bitmap) return "";
   const scale = Math.min(1, PICTURE_WIDTH / bitmap.width);

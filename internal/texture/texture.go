@@ -217,6 +217,33 @@ func Decode(data []byte, level int) (image.Image, error) {
 	return nil, errors.New("a JPEG is read for its header alone")
 }
 
+// DecodeFitting decodes an image no larger than a picture whose longer side
+// is the given number of pixels needs: the smallest mip level that large,
+// shrunk to that size. An image smaller than that is decoded whole.
+func DecodeFitting(data []byte, side int) (image.Image, error) {
+	header, err := decodeHeader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	longer, level := max(header.Width, header.Height), 0
+	for level+1 < header.Mipmaps && longer>>(level+1) >= side {
+		level++
+	}
+
+	picture, err := Decode(data, level)
+	if err != nil {
+		return nil, err
+	}
+
+	bounds := picture.Bounds()
+	if decoded := max(bounds.Dx(), bounds.Dy()); decoded > side {
+		return Shrink(picture, float64(side)/float64(decoded)), nil
+	}
+
+	return picture, nil
+}
+
 // sideLimit is Direct3D's limit on an image's side, in pixels.
 const sideLimit = 16384
 

@@ -1,10 +1,10 @@
 <!-- Conditions in words: one a line, a rail for each level, a tag on a block that joins conditions. -->
 <script setup lang="ts">
-import type { Condition } from "@services/atlas/models";
+import type { Condition } from "@services/almanac/models";
 
 defineProps<{ conditions: Condition[] }>();
 
-const TAG = "rounded-[4px] px-1.5 text-11 leading-4.5 font-medium";
+const TAG = "rounded-sm px-1.5 text-11 leading-4.5 font-medium";
 const DENIED = "bg-(--red-soft) text-(--red)";
 
 /** trimDatabase returns a written name without the database before its colon, as hussite for religion:hussite. */

@@ -148,6 +148,37 @@ func (i *Index) ListReferences(definition Site) []Site {
 	return i.listHeld(definition, RoleRefers)
 }
 
+// ListArt returns the references inside a definition that lead to the given
+// art of it, in source order, those a trigger guards after the rest.
+func (i *Index) ListArt(definition Site, art lang.Art) []Site {
+	return i.listGuardedLast(definition, func(occurrence Occurrence) bool { return occurrence.Art == art })
+}
+
+// ListFiles returns the references to files inside a definition, in source
+// order, those a trigger guards after the rest.
+func (i *Index) ListFiles(definition Site) []Site {
+	return i.listGuardedLast(definition, func(occurrence Occurrence) bool {
+		return i.Databases.Texts[occurrence.Database] == lang.File
+	})
+}
+
+// listGuardedLast returns the references inside a definition that pass a
+// test, in source order, those a trigger guards after the rest.
+func (i *Index) listGuardedLast(definition Site, test func(Occurrence) bool) []Site {
+	var open, guarded []Site
+	for _, site := range i.listHeld(definition, RoleRefers) {
+		switch occurrence := i.Occurrence(site); {
+		case !test(occurrence):
+		case occurrence.Conditional:
+			guarded = append(guarded, site)
+		default:
+			open = append(open, site)
+		}
+	}
+
+	return append(open, guarded...)
+}
+
 // ListActing returns the copies of a name that a reference in a file reaches.
 // It returns none if the game keeps none.
 func (i *Index) ListActing(schema *lang.Schema, reference lang.Reference, file int32) []Site {

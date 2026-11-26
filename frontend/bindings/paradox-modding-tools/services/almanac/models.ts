@@ -56,44 +56,100 @@ export interface Audience {
 }
 
 /**
- * Catalog is the definitions of one type that the page lists together.
+ * Canvas is the nodes and edges around a subject. It has no coordinates: the
+ * page lays it out.
  */
-export interface Catalog {
-    /**
-     * Types are the types of its definitions.
-     */
-    "types": lang$0.Type[] | null;
+export interface Canvas {
+    "root": string;
+    "nodes": Node[] | null;
+    "edges": Edge[] | null;
 
     /**
-     * Label is what the game calls its definitions.
+     * Truncated is set when the limit cut the canvas. Total is how many nodes
+     * were found before it did.
      */
-    "label": string;
+    "truncated": boolean;
+    "total": number;
 
     /**
-     * Count is how many it lists. A building's line counts once.
+     * Columns are the headings of a good's or a building's canvas.
      */
-    "count": number;
+    "columns"?: Column[] | null;
+
+    /**
+     * Eras are the game's eras in its own order. A good's and a building's
+     * canvas list them all where the filter's era can change the canvas,
+     * else none. A tree lists those of its technologies.
+     */
+    "eras"?: Node[] | null;
+
+    /**
+     * Trees are the game's technology trees, Audiences whom an EU5 age's
+     * advances are for, and Unlocks what CK3's innovations unlock. Only a
+     * tree has them.
+     */
+    "trees"?: Tree[] | null;
+    "audiences"?: Audience[] | null;
+    "unlocks"?: Node[] | null;
+
+    /**
+     * Needs is how many technologies the subject requires at any distance,
+     * Leads how many require it, and SharedLeads how many of those every
+     * country can have.
+     */
+    "needs"?: number;
+    "leads"?: number;
+    "sharedLeads"?: number;
 }
 
 /**
- * CatalogSection is a group of a catalog with its rows and the sections
- * inside it. The rows in no group come last, under a group with no id.
+ * Catalog is one tab of the browser: the definitions of some types that the
+ * page lists together.
+ */
+export interface Catalog {
+    /**
+     * Types are the types of its definitions, and Label the game's word for
+     * them. Canvas is what they are drawn as, as a subject's Canvas says, so a
+     * subject shows its tab.
+     */
+    "types": lang$0.Type[] | null;
+    "label": string;
+    "canvas": string;
+
+    /**
+     * Picture is the picture of its first row that has one, "" for none.
+     * Silhouette is set where the game tints it.
+     */
+    "picture"?: string;
+    "silhouette"?: boolean;
+}
+
+/**
+ * CatalogSection is a heading of a tab with the headings and rows under it.
+ * Its group's Count is how many rows stand under it.
  */
 export interface CatalogSection {
-    /**
-     * Group is the group, with how many rows it and its sections list as
-     * its Count.
-     */
     "group": Node;
-    "rows": Node[] | null;
     "sections": CatalogSection[] | null;
 
     /**
-     * Shown and Found are how many rows a search or a limit left of how
-     * many, set on the first section of an answer.
+     * Key is the ids of the headings down to this one. One heading, as an
+     * era, can stand under several others, so a heading is opened by its key.
      */
-    "shown": number;
-    "found": number;
+    "key": string;
+
+    /**
+     * Rows are its own rows, nil where it is neither open nor the subject's.
+     * Holds is set where the subject's row stands under it.
+     */
+    "rows": Node[] | null;
+    "holds"?: boolean;
+
+    /**
+     * Origins are the mods whose rows stand under it, in load order, none
+     * where every row is the game's own.
+     */
+    "origins": string[] | null;
 }
 
 /**
@@ -331,53 +387,6 @@ export interface Filter {
 }
 
 /**
- * Graph is the nodes and edges around a subject. It has no coordinates: the
- * page lays it out.
- */
-export interface Graph {
-    "root": string;
-    "nodes": Node[] | null;
-    "edges": Edge[] | null;
-
-    /**
-     * Truncated is set when the limit cut the graph. Total is how many nodes
-     * were found before it did.
-     */
-    "truncated": boolean;
-    "total": number;
-
-    /**
-     * Columns are the headings of a good's or a building's canvas.
-     */
-    "columns"?: Column[] | null;
-
-    /**
-     * Eras are the game's eras in its own order. A good's and a building's
-     * canvas list them all where the filter's era can change the canvas,
-     * else none. A tree lists those of its technologies.
-     */
-    "eras"?: Node[] | null;
-
-    /**
-     * Trees are the game's technology trees, Audiences whom an EU5 age's
-     * advances are for, and Unlocks what CK3's innovations unlock. Only a
-     * tree has them.
-     */
-    "trees"?: Tree[] | null;
-    "audiences"?: Audience[] | null;
-    "unlocks"?: Node[] | null;
-
-    /**
-     * Needs is how many technologies the subject requires at any distance,
-     * Leads how many require it, and SharedLeads how many of those every
-     * country can have.
-     */
-    "needs"?: number;
-    "leads"?: number;
-    "sharedLeads"?: number;
-}
-
-/**
  * Line is a building's line of levels as a table, with its production
  * methods.
  */
@@ -505,14 +514,15 @@ export interface Node {
 
     /**
      * Type is what the definition is, as good or technology. It is "" for a
-     * definition of no type Atlas draws.
+     * definition of no type Almanac draws.
      */
     "type"?: lang$0.Type;
 
     /**
-     * HasCanvas is set where Atlas draws a canvas of the definition.
+     * Canvas is what Almanac draws the definition as, as findCanvas names it,
+     * "" where it draws no canvas of it.
      */
-    "hasCanvas"?: boolean;
+    "canvas"?: string;
 
     /**
      * What is what its database calls a definition, as "scripted effect".

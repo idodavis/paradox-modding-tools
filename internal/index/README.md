@@ -15,7 +15,7 @@ is decided by the mounts of [files](../files/README.md), which an index embeds, 
 **Uses** [files](../files/README.md), [game](../game/README.md), [jomini](../jomini/README.md),
 [lang](../lang/README.md), [loc](../loc/README.md), [texture](../texture/README.md) · **Used by** the
 [workspace](../../services/workspace/README.md) service, which builds and holds it, and the services that read it:
-[lsp](../../services/lsp/README.md), [atlas](../../services/atlas/README.md), [draw](../../services/draw/README.md),
+[lsp](../../services/lsp/README.md), [almanac](../../services/almanac/README.md), [draw](../../services/draw/README.md),
 [health](../../services/health/README.md), [wiki](../../services/wiki/README.md),
 [steam](../../services/steam/README.md) and [search](../../services/search/).
 
@@ -69,6 +69,7 @@ copy `FindKept` returns.
 | `index.go` | The package doc, and the index and its parts: occurrences, tables, sites and postings, and what a site points at. |
 | `scan.go` | Scanning an install, scanning the mods on top of it, rescanning changed files, and loading the cache. |
 | `lookup.go` | Lookups by name: what a reference resolves to, what uses a name, what a database defines, and every defined key by database. |
+| `icons.go` | The file a texture value names: a path, or an icon's name in the folders the game's defines name, the folder of the definition's database first and each read through its overrides file; and a define's value, which the scan keeps. |
 | `combine.go` | What the game keeps: the winning definition of a name, found by [lang](../lang/README.md)'s rule over the copies in files the game reads, and kept for each name with several copies until the next scan. |
 | `translation.go` | The game's localization in a second language, scanned once on an install's index and cached by language, and the message the game shows for a key. |
 | `problems.go` | The problems of a walked file that need every file: a name nothing defines, a text written twice or missing, a required key no copy writes, an entry mode with nothing to act on, a priority tie and an unknown data call. `ListProblems` returns them with the ones the walk recorded. |

@@ -151,7 +151,7 @@ const GUIDefineCall = "GetDefine"
 // each with the database of each argument in order, "" for one that is no
 // name.
 var GUICallTargets = map[string][]string{
-	GUIDefineCall: {"defines", "defines.define"},
+	GUIDefineCall: {"defines", DefineDatabase},
 	// the dumps' AddLocalizationIf expansion calls it
 	"Localize": {Localization},
 	// the dumps' expansion is AddLocalizationIf(Condition, LocKey)

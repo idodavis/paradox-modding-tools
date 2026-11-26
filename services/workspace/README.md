@@ -68,7 +68,9 @@ index, the mods in load order and the language.
   the keys `lang.DefinitionTexts` builds from its name. `FlattenText` gives a text as the one line a player reads: a
   data call is the name it shows, or "…" where only the running game can fill it in.
 - **Pictures.** `FindPicture` and `FindPainting` return the file a definition shows, by `lang.DefinitionPictures`
-  and, for an event, by its game's picture chains. A video, as Vic3's events show, is no picture.
+  and, for an event, by its game's picture chains. A row's value is a path or an icon's name (`index.FindIcon`). A
+  definition with none shows a building's earlier level's, or the picture of the definition its picture's name
+  names, as EU5's production methods name goods. A video, as Vic3's events show, is no picture.
 - **Other load orders.** `PreviewOrder` returns the mods' index as another load order would have it, for Health's
   preview. It is `index.Index.Reorder`: the same files and occurrences mounted in the other order, with no file read
   again, and it is kept nowhere.
@@ -128,7 +130,8 @@ A workspace has one folder that its agents start in and keep their instructions,
   when it is deleted). The counts compare lines the same way. The
   reviews live in the session, so closing the workspace drops them and leaves the files as the agent wrote them.
 - `ServeHTTP` serves files to the page at `/files`. A DDS or TGA is decoded to PNG first, since the browser cannot
-  show it.
+  show it: at the `size` the page draws it, from the smallest mip level that large, else at the `level` it asks
+  for. The page keeps its copy while the file's time is unchanged.
 
 ## The watcher
 

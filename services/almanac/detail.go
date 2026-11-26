@@ -2,7 +2,7 @@
 // name, what it gives, its texts and options, its firings and links, the
 // game rules it reads and the copy it hides.
 
-package atlas
+package almanac
 
 import (
 	"cmp"
@@ -406,7 +406,7 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 // link with already: a building's higher levels name its first level's goods.
 func (d *Detail) addMentions(ws *workspace.Session, mods *index.Index, definition index.Site, put func(Edge, index.Site)) {
 	reference := mods.ToReference(definition)
-	drawn := lang.LookupDialect(ws.Game.ID).AtlasTypes
+	drawn := lang.LookupDialect(ws.Game.ID).AlmanacTypes
 	said := map[string]bool{lang.Localization: true}
 	for _, fire := range d.FiredBy {
 		said[fire.From] = true

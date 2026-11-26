@@ -1,4 +1,4 @@
-<!-- The Atlas page: the browser, one canvas for whatever is picked under its row of filters, and the detail pane. -->
+<!-- The Almanac page: the browser, one canvas for whatever is picked under its row of filters, and the detail pane. -->
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
@@ -8,18 +8,19 @@ import { useRoute, useRouter } from "vue-router";
 import type { SplitterItem } from "@nuxt/ui";
 
 import { Type } from "@internal/lang/models";
-import type { Fact, Filter } from "@services/atlas/models";
+import type { Fact, Filter } from "@services/almanac/models";
 import { describeCount, plural, toSentence } from "../../lib/format";
-import { catalogsQuery, defaultsQuery, graphQuery } from "../../queries";
+import { useSavedPixelSize } from "../../lib/splitter";
+import { canvasQuery, catalogsQuery, defaultsQuery } from "../../queries";
 import { makeChip, useChip } from "../../stores/toolView";
 import { useWorkspaceStore } from "../../stores/workspace";
 import OriginChip from "../../ui/OriginChip.vue";
 import StatusFacts from "../../ui/StatusFacts.vue";
-import AtlasBrowser from "./AtlasBrowser.vue";
-import AtlasCanvas from "./AtlasCanvas.vue";
-import AtlasDetail from "./AtlasDetail.vue";
-import { GOODS, isGroup, RELATIONS, type Kind } from "./AtlasNode.vue";
-import AtlasStart, { type Recent } from "./AtlasStart.vue";
+import AlmanacBrowser from "./AlmanacBrowser.vue";
+import AlmanacCanvas from "./AlmanacCanvas.vue";
+import AlmanacDetail from "./AlmanacDetail.vue";
+import { GOODS, isGroup, RELATIONS, type Kind } from "./AlmanacNode.vue";
+import AlmanacStart, { type Recent } from "./AlmanacStart.vue";
 import InnovationGrid from "./InnovationGrid.vue";
 import { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
@@ -48,12 +49,7 @@ const {
   direction?: string;
 }>();
 
-const PANES: SplitterItem[] = [
-  { id: "browser", slot: "browser", defaultSize: 16, minSize: 12, maxSize: 35, collapsible: true, collapsedSize: 0 },
-  { id: "view", slot: "view", minSize: 30 },
-  { id: "detail", slot: "detail", defaultSize: 24, minSize: 16, maxSize: 45, collapsible: true, collapsedSize: 0 },
-];
-const DETAIL = PANES.findIndex((pane) => pane.id === "detail");
+const PIXELS = "px" as const;
 const RECENT_KEPT = 8;
 const REACH_DEPTH = { min: 1, max: 10 };
 const REACH_LIMIT = { min: 10, max: 400, step: 10 };
@@ -73,11 +69,27 @@ const route = useRoute();
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const splitter = useTemplateRef("splitter");
+const browserWidth = useSavedPixelSize(splitter, 0, "pmt.almanac.browserWidth", 400);
+/** The browser keeps its width in pixels as the window changes, as the IDE's sidebar does. */
+const panes: SplitterItem[] = [
+  {
+    id: "browser",
+    slot: "browser",
+    sizeUnit: PIXELS,
+    defaultSize: browserWidth.size(),
+    minSize: 240,
+    collapsible: true,
+    collapsedSize: 0,
+  },
+  { id: "view", slot: "view", minSize: 30 },
+  { id: "detail", slot: "detail", defaultSize: 24, minSize: 16, maxSize: 45, collapsible: true, collapsedSize: 0 },
+];
+const DETAIL = panes.findIndex((pane) => pane.id === "detail");
 const stage = useTemplateRef("stage");
-const canvas = useTemplateRef("canvas");
+const canvasView = useTemplateRef("canvasView");
 const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(stage);
-const isDetailOpen = useLocalStorage("pmt.atlas.detail", false);
-const recent = useLocalStorage<Recent[]>(() => `pmt.atlas.recent.${id}`, []);
+const isDetailOpen = useLocalStorage("pmt.almanac.detail", false);
+const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recent.${id}`, []);
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
 const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
@@ -97,11 +109,11 @@ const filter = computed<Filter | undefined>(
       level,
     },
 );
-const { data: graph, error } = useQuery(() => ({
-  ...graphQuery({ subject, filter: filter.value ?? ({} as Filter) }),
+const { data: canvas, error } = useQuery(() => ({
+  ...canvasQuery({ subject, filter: filter.value ?? ({} as Filter) }),
   enabled: workspace.isOpen() && !!subject && !!filter.value,
 }));
-const drawn = computed(() => (subject ? graph.value : undefined));
+const drawn = computed(() => (subject ? canvas.value : undefined));
 const nodes = computed(() => drawn.value?.nodes ?? []);
 const root = computed(() => nodes.value.find((drawnNode) => drawnNode.id === drawn.value?.root));
 const kind = computed<Kind>(() => {
@@ -199,7 +211,7 @@ useChip(() =>
   root.value
     ? makeChip(
         labelOf(root.value),
-        `The ${root.value.what} ${root.value.name}, selected in PMT's Atlas (${root.value.id})`,
+        `The ${root.value.what} ${root.value.name}, selected in PMT's Almanac (${root.value.id})`,
       )
     : null,
 );
@@ -247,11 +259,12 @@ function isLevel(levelId: string): boolean {
 
 /**
  * highlight selects a node, or none for "". A selected level is the level the canvas draws, and stays so while
- * another node is selected. A higher level opened as the subject gives way to its line's first.
+ * another node is selected. A higher level opened as the subject gives way to its line's first, and stays the
+ * level drawn.
  */
 function highlight(next: string): void {
   const opened = isLevel(subject) ? root.value?.id : subject;
-  const drawnLevel = isLevel(next) ? next : next && level;
+  const drawnLevel = isLevel(next) ? next : next && (level || (isLevel(subject) ? subject : ""));
   const query = { ...route.query, subject: opened, node: next || undefined, level: drawnLevel || undefined };
   void router.replace({ query });
 }
@@ -340,7 +353,7 @@ function turn(next: Record<string, string | undefined>): void {
           variant="ghost"
           size="xs"
           aria-label="Fit to view"
-          @click="canvas?.fit()"
+          @click="canvasView?.fit()"
         />
         <UButton
           :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
@@ -367,16 +380,17 @@ function turn(next: Record<string, string | undefined>): void {
 
     <USplitter
       ref="splitter"
-      :items="PANES"
-      auto-save-id="pmt.atlas"
+      :items="panes"
       class="min-h-0 min-w-0 flex-1"
       @resize="followPane"
+      @layout="browserWidth.keep"
+      @dragging="browserWidth.save"
     >
       <template #browser>
-        <AtlasBrowser :subject="root" @select="select" />
+        <AlmanacBrowser :subject="root" @select="select" />
       </template>
       <template #detail="{ collapsed }">
-        <AtlasDetail
+        <AlmanacDetail
           v-if="!collapsed"
           :id="detailId"
           :key="root?.id"
@@ -388,7 +402,7 @@ function turn(next: Record<string, string | undefined>): void {
           :facts="tied"
           :audience="detailId === root?.id ? audience : ''"
           @select="highlight"
-          @ask="select"
+          @ask="kind === 'tree' ? focus($event) : select($event)"
           @close="isDetailOpen = false"
         />
       </template>
@@ -397,7 +411,7 @@ function turn(next: Record<string, string | undefined>): void {
           <InnovationGrid
             v-if="drawn && isGrid"
             class="min-h-0 flex-1"
-            :graph="drawn"
+            :canvas="drawn"
             :title="catalogs?.find((catalog) => catalog.types?.includes(Type.TypeTechnology))?.label ?? ''"
             @ask="focus"
           >
@@ -576,12 +590,12 @@ function turn(next: Record<string, string | undefined>): void {
               </span>
             </PaintingBand>
             <UAlert v-if="error" color="error" variant="subtle" :description="error.message" class="m-2" />
-            <AtlasStart v-if="!subject" class="min-h-0 flex-1" :recent="recent" @select="select" />
-            <AtlasCanvas
+            <AlmanacStart v-if="!subject" class="min-h-0 flex-1" :recent="recent" @select="select" />
+            <AlmanacCanvas
               v-else-if="drawn"
-              ref="canvas"
+              ref="canvasView"
               class="min-h-0 min-w-0 flex-1"
-              :graph="drawn"
+              :canvas="drawn"
               :kind="kind"
               :selected="selection"
               :level="level"

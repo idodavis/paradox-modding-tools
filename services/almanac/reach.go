@@ -1,8 +1,8 @@
 // reach.go walks from a subject to what it is tied to under a filter: the
-// firings of an event's graph, step by step, and the makers and users of a
+// firings of an event's canvas, step by step, and the makers and users of a
 // good.
 
-package atlas
+package almanac
 
 import (
 	"cmp"
@@ -41,16 +41,12 @@ type reach struct {
 	ws     *workspace.Session
 	mods   *index.Index
 	filter Filter
-	graph  Graph
+	canvas Canvas
 
 	// sites holds the definition of each drawn node, and positions where
-	// each stands among the graph's nodes, by id.
+	// each stands among the canvas's nodes, by id.
 	sites     map[string]index.Site
 	positions map[string]int
-
-	// callers holds what calls each scripted effect drawn on the way back
-	// from the subject, as the firings found so far name them.
-	callers map[index.Site][]index.Site
 
 	// edges holds the firings added so far, by their ends, delay and
 	// passage. walked holds the nodes expanded in the direction being walked.
@@ -82,20 +78,20 @@ var noSite = index.Site{File: -1, Occurrence: -1}
 func startReach(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) *reach {
 	r := &reach{
 		ws: ws, mods: mods, filter: filter, sites: map[string]index.Site{}, positions: map[string]int{},
-		callers: map[index.Site][]index.Site{}, edges: map[string]bool{},
+		edges: map[string]bool{},
 	}
-	r.graph.Root = r.add(subject, "", 0)
+	r.canvas.Root = r.add(subject, "", 0)
 
 	return r
 }
 
-// reachFirings returns the event graph of a subject: what it fires, then
+// reachFirings returns the event canvas of a subject: what it fires, then
 // what fires it, hop by hop to the filter's depth.
-func reachFirings(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
+func reachFirings(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	r := startReach(ws, mods, subject, filter)
 	for _, isForward := range []bool{true, false} {
 		r.walked = map[string]bool{}
-		frontier := []string{r.graph.Root}
+		frontier := []string{r.canvas.Root}
 		for depth := 1; len(frontier) > 0; depth++ {
 			var next []string
 			for _, id := range frontier {
@@ -106,9 +102,9 @@ func reachFirings(ws *workspace.Session, mods *index.Index, subject index.Site, 
 		}
 	}
 
-	r.graph.Total = len(r.graph.Nodes) + r.cut
+	r.canvas.Total = len(r.canvas.Nodes) + r.cut
 
-	return r.graph
+	return r.canvas
 }
 
 // add draws the node of a definition one step from its parent and returns its
@@ -126,10 +122,10 @@ func (r *reach) add(definition index.Site, parent string, distance int) string {
 	return node.ID
 }
 
-// put adds a node to the graph, with the definition it stands at.
+// put adds a node to the canvas, with the definition it stands at.
 func (r *reach) put(node Node, definition index.Site) {
-	r.sites[node.ID], r.positions[node.ID] = definition, len(r.graph.Nodes)
-	r.graph.Nodes = append(r.graph.Nodes, node)
+	r.sites[node.ID], r.positions[node.ID] = definition, len(r.canvas.Nodes)
+	r.canvas.Nodes = append(r.canvas.Nodes, node)
 }
 
 // expand draws what one node leads to in a direction and returns the nodes
@@ -142,7 +138,7 @@ func (r *reach) expand(id string, depth int, isForward bool) []string {
 	}
 
 	r.walked[id] = true
-	node, definition := &r.graph.Nodes[r.positions[id]], r.sites[id]
+	node, definition := &r.canvas.Nodes[r.positions[id]], r.sites[id]
 	hops := r.listHops(definition, isForward, noSite, nil, map[index.Site]bool{definition: true})
 	if depth > r.filter.Depth && !slices.Contains(r.filter.Expand, id) {
 		node.Deep = node.Deep || len(hops) > 0
@@ -157,11 +153,11 @@ func (r *reach) expand(id string, depth int, isForward bool) []string {
 	for _, step := range hops {
 		end := r.mods.ToReference(step.end).ToID()
 		position, isDrawn := r.positions[end]
-		isFull := r.filter.Limit > 0 && len(r.graph.Nodes) >= r.filter.Limit
+		isFull := r.filter.Limit > 0 && len(r.canvas.Nodes) >= r.filter.Limit
 		switch {
 		case isForward && end != id && r.isAbove(end, id):
 			r.addMarker(id, end, depth, step)
-		case isDrawn && !isForward && end != id && r.graph.Nodes[position].Distance >= 0:
+		case isDrawn && !isForward && end != id && r.canvas.Nodes[position].Distance >= 0:
 			next = append(next, end)
 		case isDrawn:
 			r.link(id, end, isForward, step)
@@ -170,13 +166,13 @@ func (r *reach) expand(id string, depth int, isForward bool) []string {
 			folded = append(folded, end)
 			fold.What = foldWhat(fold.What, len(folded), r.mods.ToReference(step.end).Database)
 			if room > 0 {
-				r.cut, r.graph.Truncated = r.cut+1, true
+				r.cut, r.canvas.Truncated = r.cut+1, true
 			}
 
 		default:
 			room--
 			next = append(next, r.add(step.end, id, fold.Distance))
-			r.graph.Nodes[r.positions[end]].Looped = isLooped
+			r.canvas.Nodes[r.positions[end]].Looped = isLooped
 			r.link(id, end, isForward, step)
 		}
 	}
@@ -224,7 +220,7 @@ func foldWhat(what string, count int, database string) string {
 // isAbove reports whether one drawn node stands on another's path to the
 // subject, itself included.
 func (r *reach) isAbove(above, id string) bool {
-	for current := id; current != ""; current = r.graph.Nodes[r.positions[current]].Parent {
+	for current := id; current != ""; current = r.canvas.Nodes[r.positions[current]].Parent {
 		if current == above {
 			return true
 		}
@@ -236,7 +232,7 @@ func (r *reach) isAbove(above, id string) bool {
 // addMarker draws a firing back into the walk's own chain as a marker under
 // the node that fires.
 func (r *reach) addMarker(id, end string, depth int, step hop) {
-	marker := r.graph.Nodes[r.positions[end]]
+	marker := r.canvas.Nodes[r.positions[end]]
 	marker.ID, marker.Parent, marker.Distance = backMarkerPrefix+id+":"+end, id, depth
 	marker.Deep, marker.Looped = false, false
 	if _, drawn := r.positions[marker.ID]; !drawn {
@@ -263,12 +259,14 @@ func (r *reach) link(id, end string, isForward bool, step hop) {
 	key := strings.Join(append([]string{from, to, edge.Delay}, edge.Via...), "\x00")
 	if !r.edges[key] {
 		r.edges[key] = true
-		r.graph.Edges = append(r.graph.Edges, edge)
+		r.canvas.Edges = append(r.canvas.Edges, edge)
 	}
 }
 
 // listHops returns the steps from a definition to the next drawn nodes in a
-// direction. A node the filter does not draw is passed through.
+// direction. A node the filter does not draw is passed through. A firer of a
+// kind the filter has no choice for, as a Vic3 journal entry, is drawn: no
+// firing of it is known, so passing through it would lose it.
 func (r *reach) listHops(definition index.Site, isForward bool, first index.Site, passed []string, seen map[index.Site]bool) []hop {
 	var hops []hop
 	for _, step := range r.listSteps(definition, isForward) {
@@ -278,7 +276,8 @@ func (r *reach) listHops(definition index.Site, isForward bool, first index.Site
 
 		step.via = slices.Concat(passed, step.via)
 		database := r.mods.ToReference(step.end).Database
-		isShown := slices.Contains(r.filter.Databases, database) && isDrawn(r.ws, r.mods, r.filter, step.end)
+		isChoice := slices.Contains(r.ws.Schema.FireDatabases, database) || database == r.ws.Schema.Effects
+		isShown := (slices.Contains(r.filter.Databases, database) || !isChoice) && isDrawn(r.ws, r.mods, r.filter, step.end)
 		switch {
 		case isShown:
 			hops = append(hops, step)
@@ -307,9 +306,7 @@ func (r *reach) listSteps(definition index.Site, isForward bool) []hop {
 		}
 	} else {
 		fires = r.mods.ListFiredBy(schema, definition, r.filter.Follow)
-		for _, caller := range r.callers[definition] {
-			steps = append(steps, hop{end: caller, use: r.findCall(caller, definition)})
-		}
+		steps = r.listCallers(definition)
 	}
 
 	for _, fire := range fires {
@@ -329,19 +326,30 @@ func (r *reach) listSteps(definition index.Site, isForward bool) []hop {
 			step = hop{end: fire.Via[0], use: r.findCall(definition, fire.Via[0])}
 		default:
 			step.end = fire.Via[len(fire.Via)-1]
-			for position, effect := range fire.Via {
-				caller := fire.Source
-				if position > 0 {
-					caller = fire.Via[position-1]
-				}
-
-				if !slices.Contains(r.callers[effect], caller) {
-					r.callers[effect] = append(r.callers[effect], caller)
-				}
-			}
 		}
 
 		steps = append(steps, step)
+	}
+
+	return steps
+}
+
+// listCallers returns a step to each definition whose script calls a
+// scripted effect, by the call, whether or not the effect fires anything. It
+// returns none for any other definition.
+func (r *reach) listCallers(effect index.Site) []hop {
+	reference := r.mods.ToReference(effect)
+	if reference.Database != r.ws.Schema.Effects {
+		return nil
+	}
+
+	var steps []hop
+	for _, database := range []string{reference.Database, lang.AnyCall} {
+		for _, use := range r.mods.ListUses(database, reference.Name) {
+			if caller, nested := r.mods.FindDefinition(use); nested && caller != effect {
+				steps = append(steps, hop{end: caller, use: use})
+			}
+		}
 	}
 
 	return steps
@@ -410,12 +418,12 @@ type tie struct {
 // buildGood returns the canvas of a good or a category of goods: the lines
 // that make it on the left, and the lines and needs that take it on the
 // right. A category's are those of its goods.
-func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
+func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	r := startReach(ws, mods, subject, filter)
-	r.graph.Nodes[0].Summary = describeFound(ws, mods, subject)
-	r.graph.Eras = listEras(ws, mods)
+	r.canvas.Nodes[0].Summary = describeFound(ws, mods, subject)
+	r.canvas.Eras = listEras(ws, mods)
 	for _, link := range pickLinks(ws, mods, subject, index.RelationPart, false) {
-		r.graph.Nodes[0].Members = append(r.graph.Nodes[0].Members, makeNode(ws, mods, link.Source))
+		r.canvas.Nodes[0].Members = append(r.canvas.Nodes[0].Members, makeNode(ws, mods, link.Source))
 	}
 
 	makers, users := r.listTies(subject)
@@ -430,12 +438,12 @@ func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 
 	r.drawSide(makers, -1, made)
 	r.drawSide(users, 1, used)
-	r.graph.Total = len(r.graph.Nodes)
+	r.canvas.Total = len(r.canvas.Nodes)
 	if !r.isDated {
-		r.graph.Eras = nil
+		r.canvas.Eras = nil
 	}
 
-	return r.graph
+	return r.canvas
 }
 
 // listTies returns the lines that make a good and those that take it, the
@@ -524,9 +532,9 @@ func (t tie) listNumbers(relation index.Relation, isShare bool) []float64 {
 func (r *reach) addTie(side *[]tie, level index.Site, link index.Link, via string) {
 	levels := listLevels(r.ws, r.mods, level)
 	line := levels[0]
-	eras := r.graph.Eras
+	eras := r.canvas.Eras
 	r.isDated = r.isDated || len(eras) > 0 && !isAvailable(r.ws, r.mods, line, eras[0].ID, eras)
-	if !isDrawn(r.ws, r.mods, r.filter, line) || !isAvailable(r.ws, r.mods, line, r.filter.Era, r.graph.Eras) {
+	if !isDrawn(r.ws, r.mods, r.filter, line) || !isAvailable(r.ws, r.mods, line, r.filter.Era, r.canvas.Eras) {
 		return
 	}
 
@@ -655,7 +663,7 @@ func (r *reach) drawSide(ties []tie, direction int, column Column) {
 			r.drawMember(r.describeTie(member, direction), member, direction)
 		}
 
-		r.graph.Columns = append(r.graph.Columns, column)
+		r.canvas.Columns = append(r.canvas.Columns, column)
 
 		return
 	}
@@ -675,7 +683,7 @@ func (r *reach) drawSide(ties []tie, direction int, column Column) {
 	}
 
 	column.Summary += " in " + countOf(len(groups), "group")
-	r.graph.Columns = append(r.graph.Columns, column)
+	r.canvas.Columns = append(r.canvas.Columns, column)
 	for position, group := range groups {
 		if len(group.Members) == 1 {
 			r.drawMember(group.Members[0], single[position], direction)
@@ -690,7 +698,7 @@ func (r *reach) drawSide(ties []tie, direction int, column Column) {
 // drawGroup draws a group of one side of a good, and where the filter opens
 // it, its first eight members with a fold for the rest.
 func (r *reach) drawGroup(group Node, direction int) {
-	root := r.graph.Root
+	root := r.canvas.Root
 	prefix := groupOutPrefix
 	if direction < 0 {
 		prefix = groupInPrefix
@@ -714,16 +722,16 @@ func (r *reach) drawGroup(group Node, direction int) {
 		r.put(Node{ID: foldPrefix + group.ID, Parent: group.ID, Distance: direction * 2, Count: rest}, noSite)
 	}
 
-	r.graph.Columns = append(r.graph.Columns, Column{Distance: direction * 2, Title: group.Title, Summary: "opened"})
+	r.canvas.Columns = append(r.canvas.Columns, Column{Distance: direction * 2, Title: group.Title, Summary: "opened"})
 }
 
 // drawMember draws one tie beside the subject, and for a maker the goods it
 // takes one step further out. A line that both makes and takes the good is
 // one node, on the makers' side: its card says both, and no wire runs back.
 func (r *reach) drawMember(node Node, member tie, direction int) {
-	root := r.graph.Root
+	root := r.canvas.Root
 	if position, drawn := r.positions[node.ID]; drawn {
-		r.graph.Nodes[position].Facts = append(r.graph.Nodes[position].Facts, node.Facts...)
+		r.canvas.Nodes[position].Facts = append(r.canvas.Nodes[position].Facts, node.Facts...)
 
 		return
 	}
@@ -745,7 +753,7 @@ func (r *reach) drawMember(node Node, member tie, direction int) {
 func (r *reach) drawTakes(maker string, takes []index.Link, direction int) {
 	for position, taken := range takes {
 		isSame := func(other index.Link) bool { return other.Target == taken.Target }
-		if slices.ContainsFunc(takes[:position], isSame) || taken.Target == r.sites[r.graph.Root] {
+		if slices.ContainsFunc(takes[:position], isSame) || taken.Target == r.sites[r.canvas.Root] {
 			continue
 		}
 
@@ -768,9 +776,9 @@ func (r *reach) drawTakes(maker string, takes []index.Link, direction int) {
 		})
 	}
 
-	isHeaded := slices.ContainsFunc(r.graph.Columns, func(column Column) bool { return column.Distance == direction*2 })
+	isHeaded := slices.ContainsFunc(r.canvas.Columns, func(column Column) bool { return column.Distance == direction*2 })
 	if len(takes) > 0 && !isHeaded {
-		r.graph.Columns = append(r.graph.Columns, Column{Distance: direction * 2, Title: "What they take"})
+		r.canvas.Columns = append(r.canvas.Columns, Column{Distance: direction * 2, Title: "What they take"})
 	}
 }
 
@@ -782,7 +790,7 @@ func (r *reach) join(inner, outer string, direction int, edge Edge) {
 		edge.From, edge.To = outer, inner
 	}
 
-	r.graph.Edges = append(r.graph.Edges, edge)
+	r.canvas.Edges = append(r.canvas.Edges, edge)
 }
 
 // describeTie returns the node of one tie: the line's first level, with what

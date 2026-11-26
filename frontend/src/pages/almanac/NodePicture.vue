@@ -1,9 +1,9 @@
 <!-- A node's picture: the game's image, a tinted picture as a shape in the text color, else the icon of what it is. -->
 <script lang="ts">
 import { Type } from "@internal/lang/models";
-import type { Node } from "@services/atlas/models";
+import type { Node } from "@services/almanac/models";
 
-/** A Look is how the nodes of one display are drawn in an event's graph. */
+/** A Look is how the nodes of one display are drawn in an event's canvas. */
 export type Look = { shape: "frame" | "toast" | "pill"; filled: boolean; color: string; icon: string };
 
 const EVENT: Look = { shape: "frame", filled: false, color: "var(--kind-event)", icon: "i-lucide-app-window" };
@@ -16,7 +16,7 @@ export const LOOKS: Record<string, Look> = {
   decision: { shape: "pill", filled: false, color: "var(--kind-decision)", icon: "i-lucide-gavel" },
   effect: { shape: "pill", filled: false, color: "var(--kind-effect)", icon: "i-lucide-zap" },
 };
-/** QUIET is the look of a node of an event's graph with no display. */
+/** QUIET is the look of a node of an event's canvas with no display. */
 export const QUIET: Look = { shape: "pill", filled: false, color: "var(--fg-3)", icon: "i-lucide-box" };
 /** HIDDEN is the display of an event the player never sees. */
 export const HIDDEN = "hidden";
@@ -46,6 +46,11 @@ const FAMILY_ICONS: Record<string, string> = {
   story: "i-lucide-target",
 };
 
+/**
+ * FILLED holds the types whose pictures fill their box, cropped: an event's scene and a CK3 innovation's 3:2
+ * painting. Vic3's and EU5's technology pictures are square, so filling changes nothing for them.
+ */
+const FILLED: string[] = [Type.TypeEvent, Type.TypeTechnology];
 /** MASK draws a picture the game tints as a shape in the text's color. */
 const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" };
 
@@ -63,10 +68,15 @@ export function tintOf(family: string | undefined): string | undefined {
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl } from "../../queries";
+import { fileUrl, PICTURE_SIDES } from "../../queries";
 
-const { node } = defineProps<{ node: Pick<Node, "picture" | "silhouette" | "type" | "display" | "family"> }>();
+const { node, side = PICTURE_SIDES.icon } = defineProps<{
+  node: Pick<Node, "picture" | "silhouette" | "type" | "display" | "family">;
+  /** The longest side the picture is drawn at, in CSS pixels. */
+  side?: number;
+}>();
 
+const url = computed(() => (node.picture ? fileUrl(node.picture, side) : ""));
 const look = computed(() => LOOKS[node.display ?? ""]);
 const icon = computed(() => {
   if (node.display === HIDDEN) return "i-lucide-eye-off";
@@ -78,14 +88,14 @@ const icon = computed(() => {
   <span
     v-if="node.picture && node.silhouette"
     class="block shrink-0 bg-(--fg-1)"
-    :style="{ ...MASK, maskImage: `url('${fileUrl(node.picture)}')` }"
+    :style="{ ...MASK, maskImage: `url('${url}')` }"
   />
   <img
     v-else-if="node.picture"
-    :src="fileUrl(node.picture)"
+    :src="url"
     alt=""
     class="shrink-0"
-    :class="look ? 'rounded-xs object-cover' : 'object-contain'"
+    :class="look || FILLED.includes(node.type ?? '') ? 'rounded-xs object-cover' : 'object-contain'"
   />
   <span
     v-else

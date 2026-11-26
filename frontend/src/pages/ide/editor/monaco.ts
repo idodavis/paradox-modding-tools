@@ -13,10 +13,10 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { watch } from "vue";
 
 import type { editor, languages } from "monaco-editor";
+import { step } from "../../../app/commands";
 import { SYNTAX } from "../../../lib/syntax";
 import { legendQuery, loadQuery, placeQuery } from "../../../queries";
 import { useAgentStore } from "../../../stores/agent";
-import { useEditorStore } from "../../../stores/editor";
 import { useSettingsStore } from "../../../stores/settings";
 import { COMMAND_BUS } from "../../../stores/windows";
 import { registerConflicts } from "./conflicts";
@@ -92,8 +92,8 @@ export function setupMonaco(): void {
   const commandBus = useEventBus(COMMAND_BUS);
   monaco.editor.registerCommand("pmt.palette", () => commandBus.emit("palette.open"));
   monaco.editor.registerCommand("pmt.files", () => commandBus.emit("editor.goToFile"));
-  monaco.editor.registerCommand("pmt.back", () => useEditorStore().go(-1));
-  monaco.editor.registerCommand("pmt.forward", () => useEditorStore().go(1));
+  monaco.editor.registerCommand("pmt.back", () => step(-1));
+  monaco.editor.registerCommand("pmt.forward", () => step(1));
   monaco.editor.registerCommand("pmt.ask", () => useAgentStore().ask());
   monaco.editor.addKeybindingRules([
     // Ctrl+L asks the agent, in place of Monaco's own "select the line".

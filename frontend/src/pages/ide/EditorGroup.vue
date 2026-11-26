@@ -88,13 +88,17 @@ const reviewStatus = computed(() => {
 });
 
 // The keys around the caret.
-const { mutate: locateCaret, data: within } = useMutation({
+const {
+  mutate: locateCaret,
+  data: within,
+  variables: located,
+} = useMutation({
   mutation: (fileModel: Model) => lsp.ListAncestors(fileModel.place.path, fileModel.caret.line, fileModel.caret.column),
 });
-// A file outside the workspace is under no root: its path is its one crumb.
+// A file outside the workspace is under no root: its path is its one crumb. A tab with no text has no keys.
 const crumbs = computed(() => [
   ...((place.value?.rel || place.value?.path)?.split("/") ?? []),
-  ...(within.value ?? []),
+  ...(model.value && located.value === model.value ? (within.value ?? []) : []),
 ]);
 const folderCount = computed(() => (place.value?.rel.split("/").length ?? 1) - 1);
 // The menu of the breadcrumb pressed, filled as it opens.

@@ -2,7 +2,7 @@
 // technologies of the subject's tree with what each requires, and whom an EU5
 // advance is for.
 
-package atlas
+package almanac
 
 import (
 	"cmp"
@@ -162,14 +162,14 @@ func findEra(ws *workspace.Session, mods *index.Index, technology index.Site) st
 // each technology from what it requires. A game whose trees are joined gets
 // every tree. An EU5 age draws the advances of every country, of the picked
 // audience and of the subject's own, with whatever those require.
-func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
+func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	database := mods.ToReference(subject).Database
 	isJoined, isRooted := slices.Contains(joinedTrees, ws.Game.ID), slices.Contains(rootedTrees, ws.Game.ID)
 	r := &reach{
 		ws: ws, mods: mods, filter: filter, sites: map[string]index.Site{}, positions: map[string]int{},
 		walked: map[string]bool{},
 	}
-	r.graph.Root, r.graph.Eras = mods.ToReference(subject).ToID(), listEras(ws, mods)
+	r.canvas.Root, r.canvas.Eras = mods.ToReference(subject).ToID(), listEras(ws, mods)
 
 	own := findTree(ws, mods, subject)
 	drawn := listAudienceIDs(ws, mods, filter.Potential)
@@ -212,34 +212,34 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 		r.placeLoose()
 	}
 
-	r.graph.Audiences = listAudiences(ws, mods, audiences)
-	r.graph.Needs, _ = r.countChain(subject, true, limited)
-	r.graph.Leads, r.graph.SharedLeads = r.countChain(subject, false, limited)
-	r.graph.Total = len(members)
+	r.canvas.Audiences = listAudiences(ws, mods, audiences)
+	r.canvas.Needs, _ = r.countChain(subject, true, limited)
+	r.canvas.Leads, r.canvas.SharedLeads = r.countChain(subject, false, limited)
+	r.canvas.Total = len(members)
 	if isJoined {
-		r.graph.Unlocks = countUnlocks(r.graph.Nodes)
+		r.canvas.Unlocks = countUnlocks(r.canvas.Nodes)
 	}
 
 	r.settleEras()
 
-	return r.graph
+	return r.canvas
 }
 
 // settleEras counts each era's drawn technologies, and puts the trees that
 // are eras, as EU5's ages, in the eras' order.
 func (r *reach) settleEras() {
-	for position, era := range r.graph.Eras {
-		r.graph.Eras[position].Count = len(slices.DeleteFunc(slices.Clone(r.graph.Nodes), func(node Node) bool {
+	for position, era := range r.canvas.Eras {
+		r.canvas.Eras[position].Count = len(slices.DeleteFunc(slices.Clone(r.canvas.Nodes), func(node Node) bool {
 			return node.Era != era.ID
 		}))
 	}
 
 	place := func(tree Tree) int {
-		position := slices.IndexFunc(r.graph.Eras, func(era Node) bool { return era.ID == tree.ID })
+		position := slices.IndexFunc(r.canvas.Eras, func(era Node) bool { return era.ID == tree.ID })
 
-		return cmp.Or(position+1, len(r.graph.Eras)+1)
+		return cmp.Or(position+1, len(r.canvas.Eras)+1)
 	}
-	slices.SortStableFunc(r.graph.Trees, func(first, second Tree) int { return place(first) - place(second) })
+	slices.SortStableFunc(r.canvas.Trees, func(first, second Tree) int { return place(first) - place(second) })
 }
 
 // findTree returns the group a technology's tree is, as a Vic3 category or
@@ -253,13 +253,13 @@ func findTree(ws *workspace.Session, mods *index.Index, technology index.Site) N
 // countTree counts one technology into its tree, adding the tree on its
 // first. A tree opens on the first technology every country can have.
 func (r *reach) countTree(group Node, technology index.Site, isShared bool) {
-	position := slices.IndexFunc(r.graph.Trees, func(tree Tree) bool { return tree.ID == group.ID })
+	position := slices.IndexFunc(r.canvas.Trees, func(tree Tree) bool { return tree.ID == group.ID })
 	isFirst := position < 0
 	if isFirst {
-		position, r.graph.Trees = len(r.graph.Trees), append(r.graph.Trees, Tree{ID: group.ID, Title: group.Title})
+		position, r.canvas.Trees = len(r.canvas.Trees), append(r.canvas.Trees, Tree{ID: group.ID, Title: group.Title})
 	}
 
-	tree := &r.graph.Trees[position]
+	tree := &r.canvas.Trees[position]
 	tree.Count++
 	if isFirst || isShared && !r.walked[tree.ID] {
 		tree.First, r.walked[tree.ID] = r.mods.ToReference(technology).ToID(), isShared
@@ -334,7 +334,11 @@ func findAbove(ws *workspace.Session, mods *index.Index, technology index.Site) 
 		return technology
 	}
 
-	name, _ := tree.FindChildValue(statement, treeKey)
+	name, joins := tree.FindChildValue(statement, treeKey)
+	if !joins {
+		return technology
+	}
+
 	joined, err := findSubject(ws, mods, mods.ToReference(technology).Database+":"+name)
 	if err != nil {
 		return technology
@@ -347,8 +351,8 @@ func findAbove(ws *workspace.Session, mods *index.Index, technology index.Site) 
 // left out, until none is missing. The members are every technology of the
 // tree.
 func (r *reach) addRequired(members []Node) {
-	for position := 0; position < len(r.graph.Nodes); position++ {
-		for _, link := range pickLinks(r.ws, r.mods, r.sites[r.graph.Nodes[position].ID], index.RelationRequires, true) {
+	for position := 0; position < len(r.canvas.Nodes); position++ {
+		for _, link := range pickLinks(r.ws, r.mods, r.sites[r.canvas.Nodes[position].ID], index.RelationRequires, true) {
 			id := r.mods.ToReference(link.Target).ToID()
 			member := slices.IndexFunc(members, func(node Node) bool { return node.ID == id })
 			if _, drawn := r.positions[id]; !drawn && member >= 0 {
@@ -361,16 +365,16 @@ func (r *reach) addRequired(members []Node) {
 // linkRequired adds an edge to each drawn technology from each one it
 // requires, and counts into each root how many advances its tree holds.
 func (r *reach) linkRequired() {
-	for _, node := range r.graph.Nodes {
+	for _, node := range r.canvas.Nodes {
 		for _, link := range pickLinks(r.ws, r.mods, r.sites[node.ID], index.RelationRequires, true) {
 			required := r.mods.ToReference(link.Target).ToID()
 			if _, drawn := r.positions[required]; drawn {
-				r.graph.Edges = append(r.graph.Edges, Edge{From: required, To: node.ID, Relation: index.RelationRequires})
+				r.canvas.Edges = append(r.canvas.Edges, Edge{From: required, To: node.ID, Relation: index.RelationRequires})
 			}
 		}
 
 		if position, drawn := r.positions[node.Root]; drawn {
-			root := &r.graph.Nodes[position]
+			root := &r.canvas.Nodes[position]
 			root.Count = max(root.Count, 1) + 1
 		}
 	}
@@ -382,11 +386,11 @@ func (r *reach) linkRequired() {
 // of the game's limits.
 func (r *reach) placeLoose() {
 	rooted := map[string]bool{}
-	for _, edge := range r.graph.Edges {
+	for _, edge := range r.canvas.Edges {
 		rooted[edge.From], rooted[edge.To] = true, true
 	}
 
-	for _, node := range r.graph.Nodes {
+	for _, node := range r.canvas.Nodes {
 		if _, drawn := r.positions[node.Root]; drawn {
 			rooted[node.ID], rooted[node.Root] = true, true
 		}
@@ -394,8 +398,8 @@ func (r *reach) placeLoose() {
 
 	counts, ranks := map[string]int{}, map[string]int{}
 	var headings []string
-	for position := range r.graph.Nodes {
-		node := &r.graph.Nodes[position]
+	for position := range r.canvas.Nodes {
+		node := &r.canvas.Nodes[position]
 		if rooted[node.ID] {
 			continue
 		}

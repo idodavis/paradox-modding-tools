@@ -312,8 +312,9 @@ func (s *Session) ResolveScriptValue(mods *index.Index, name string) (float64, b
 // whether the game tints it in the color of the text beside it. An event
 // shows the file it names, else the one its game's first chain leads to. Any
 // other definition shows what the first of its database's picture rows leads
-// to, and a later level of a building with none shows an earlier level's. It
-// returns "" for a definition with no picture.
+// to. One with none shows the picture of an earlier level of a building, or
+// of the definition its picture's name names. It returns "" for a
+// definition with no picture.
 func (s *Session) FindPicture(mods *index.Index, definition index.Site) (string, bool) {
 	if mods.ToReference(definition).Database == s.Schema.Events {
 		return s.findEventPicture(mods, definition), false
@@ -322,13 +323,60 @@ func (s *Session) FindPicture(mods *index.Index, definition index.Site) (string,
 	seen := map[index.Site]bool{}
 	for !seen[definition] {
 		seen[definition] = true
-		if file, silhouette := s.findRowPicture(mods, definition, false); file != "" {
+		if file, silhouette := s.findRowArt(mods, definition, lang.ArtPicture); file != "" {
 			return file, silhouette
 		}
 
-		for _, link := range mods.ListLinks(s.Schema, definition, index.RelationLevel) {
-			if link.Target == definition {
-				definition = link.Source
+		definition = s.findPictureSource(mods, definition)
+	}
+
+	return "", false
+}
+
+// findPictureSource returns the definition whose picture a definition with
+// none of its own shows: a building's earlier level, else the definition its
+// picture's name names where no icon folder has the name, as EU5's
+// production methods write icon = stone for the good. It returns the
+// definition itself where there is neither.
+func (s *Session) findPictureSource(mods *index.Index, definition index.Site) index.Site {
+	for _, link := range mods.ListLinks(s.Schema, definition, index.RelationLevel) {
+		if link.Target == definition {
+			return link.Source
+		}
+	}
+
+	for _, name := range listNames(mods, mods.ListArt(definition, lang.ArtPicture), lang.File) {
+		for _, database := range mods.ListDatabases(name) {
+			if winner, ok := mods.FindKept(s.Schema, lang.Reference{Database: database, Name: name}); ok {
+				return winner.Site
+			}
+		}
+	}
+
+	return definition
+}
+
+// FindPainting returns the file of the painting behind a definition's head.
+// It returns "" for a definition with none.
+func (s *Session) FindPainting(mods *index.Index, definition index.Site) string {
+	file, _ := s.findRowArt(mods, definition, lang.ArtPainting)
+
+	return file
+}
+
+// findRowArt returns the file the first of a database's picture rows for an
+// art leads to, and whether the game tints it.
+func (s *Session) findRowArt(mods *index.Index, definition index.Site, art lang.Art) (string, bool) {
+	reference := mods.ToReference(definition)
+	dialect := lang.LookupDialect(s.Game.ID)
+	for _, row := range lang.DefinitionPictures {
+		if row.Art() != art || !row.Holds(dialect, reference.Database) {
+			continue
+		}
+
+		for _, path := range s.listRowPaths(mods, definition, row) {
+			if file, ok := mods.FindIcon(s.Schema, reference.Database, path); ok {
+				return file, row.Silhouette
 			}
 		}
 	}
@@ -336,105 +384,87 @@ func (s *Session) FindPicture(mods *index.Index, definition index.Site) (string,
 	return "", false
 }
 
-// FindPainting returns the file of the painting behind a definition's head.
-// It returns "" for a definition with none.
-func (s *Session) FindPainting(mods *index.Index, definition index.Site) string {
-	file, _ := s.findRowPicture(mods, definition, true)
+// listRowPaths returns the paths a picture row gives a definition: the files
+// the scan marked as its art, which a key row reads, the file named after it,
+// or the file named after the value of the row's field.
+func (s *Session) listRowPaths(mods *index.Index, definition index.Site, row lang.PictureRow) []string {
+	if row.Key != "" {
+		return listNames(mods, mods.ListArt(definition, row.Art()), lang.File)
+	}
 
-	return file
-}
-
-// findRowPicture returns the file the first of a database's picture rows
-// leads to, a painting's rows or a picture's, and whether the game tints it.
-func (s *Session) findRowPicture(mods *index.Index, definition index.Site, painting bool) (string, bool) {
-	reference := mods.ToReference(definition)
-	dialect := lang.LookupDialect(s.Game.ID)
-	rows := slices.DeleteFunc(slices.Clone(lang.DefinitionPictures), func(row lang.PictureRow) bool {
-		return row.Database != reference.Database || row.Painting != painting || !dialect.Matches(row.Games)
-	})
-	if len(rows) == 0 {
-		return "", false
+	if row.Field == "" {
+		return []string{strings.Replace(row.Pattern, "%s", mods.ToReference(definition).Name, 1)}
 	}
 
 	tree, statement, err := s.FindStatement(mods, definition)
 	if err != nil {
-		return "", false
+		return nil
 	}
 
-	for _, row := range rows {
-		if file, ok := mods.ResolveTexture(resolvePicture(row, tree, statement, reference.Name)); ok {
-			return file, row.Silhouette
+	var paths []string
+	for _, value := range listValues(tree, statement, row.Field) {
+		paths = append(paths, strings.Replace(row.Pattern, "%s", value, 1))
+	}
+
+	return paths
+}
+
+// listNames returns the names that references give in a database, in their
+// order.
+func listNames(mods *index.Index, sites []index.Site, database string) []string {
+	var names []string
+	for _, site := range sites {
+		if reference := mods.ToReference(site); reference.Database == database {
+			names = append(names, reference.Name)
 		}
 	}
 
-	return "", false
+	return names
 }
 
-// resolvePicture returns the path a picture row gives a definition: the file
-// its key names, or the file named after it. It returns "" where the
-// definition does not write the row's key.
-func resolvePicture(row lang.PictureRow, tree *jomini.Tree, statement int32, name string) string {
-	if row.Key == "" && row.Field == "" {
-		return strings.Replace(row.Pattern, "%s", name, 1)
-	}
-
-	values := listValues(tree, statement, cmp.Or(row.Key, row.Field))
-	if len(values) == 0 {
-		return ""
-	}
-
-	value := values[0]
-	if strings.HasPrefix(value, "@") {
-		value, _ = tree.FindChildValue(0, value)
-	}
-
-	switch {
-	case row.Field != "":
-		return strings.Replace(row.Pattern, "%s", value, 1)
-	case row.Folder != "" && !strings.HasPrefix(value, "gfx/"):
-		return row.Folder + "/" + value
-	}
-
-	return value
-}
-
-// findEventPicture returns the picture file an event shows: the file it
-// names under the game's file key, else the one the first of the game's
-// chains leads to. A file that is no image, as a Vic3 .bk2, is none.
+// findEventPicture returns the picture file an event shows: an image file it
+// names, else the one the first of the game's chains leads to. A file that is
+// no image, as a Vic3 .bk2, is none. The event's own keys come from the art
+// the scan marked, so its file is not read.
 func (s *Session) findEventPicture(mods *index.Index, event index.Site) string {
-	tree, statement, err := s.FindStatement(mods, event)
-	if err != nil {
-		return ""
-	}
-
-	rows := lang.LookupDialect(s.Game.ID).Events.Picture
-	if file := resolveImage(mods, tree, statement, rows.FileKey); file != "" {
-		return file
-	}
-
-	for _, chain := range rows.Chains {
-		if file := s.followChain(mods, chain, tree, statement); file != "" {
+	marks := mods.ListArt(event, lang.ArtPicture)
+	for _, path := range listNames(mods, marks, lang.File) {
+		if file, ok := mods.ResolveTexture(path); ok && texture.IsImage(file) {
 			return file
+		}
+	}
+
+	for _, chain := range lang.LookupDialect(s.Game.ID).Events.Picture.Chains {
+		step := chain.Steps[0]
+		names := listNames(mods, marks, cmp.Or(step.Names, step.Database))
+		if target, ok := s.findStepTarget(mods, step, names); ok {
+			if file := s.followChain(mods, chain, target); file != "" {
+				return file
+			}
 		}
 	}
 
 	return ""
 }
 
-// followChain returns the picture file one chain leads an event to, step by
-// step, "" where a step finds no definition. Where the last definition names
-// no image, it goes on to the one its fallback key names.
-func (s *Session) followChain(mods *index.Index, chain lang.PictureChain, tree *jomini.Tree, statement int32) string {
-	var err error
+// followChain returns the picture file a chain leads to from the definition
+// its first step found, step by step, "" where a step finds no definition.
+// Where the last definition names no image, it goes on to the one its
+// fallback key names.
+func (s *Session) followChain(mods *index.Index, chain lang.PictureChain, target index.Site) string {
+	tree, statement, err := s.FindStatement(mods, target)
+	if err != nil {
+		return ""
+	}
 
-	database := ""
-	for _, step := range chain.Steps {
-		target, ok := s.findStepTarget(mods, step, listValues(tree, statement, step.Key))
+	database := chain.Steps[0].Database
+	for _, step := range chain.Steps[1:] {
+		next, ok := s.findStepTarget(mods, step, listValues(tree, statement, step.Key))
 		if !ok {
 			return ""
 		}
 
-		if tree, statement, err = s.FindStatement(mods, target); err != nil {
+		if tree, statement, err = s.FindStatement(mods, next); err != nil {
 			return ""
 		}
 
@@ -462,29 +492,29 @@ func (s *Session) followChain(mods *index.Index, chain lang.PictureChain, tree *
 }
 
 // findStepTarget returns the definition one step of a chain leads to: the
-// one a value names, or with a match key the first the game keeps that
-// writes every value under that key. It returns false for no values and
-// where no definition fits.
+// one a value names, or where the values are names in a database of their
+// own, the first definition of the step's database the game keeps that
+// writes them all there. It returns false for no values and where no
+// definition fits.
 func (s *Session) findStepTarget(mods *index.Index, step lang.PictureStep, values []string) (index.Site, bool) {
 	if len(values) == 0 {
 		return index.Site{}, false
 	}
 
-	if step.Match == "" {
+	if step.Names == "" {
 		winner, ok := mods.FindKept(s.Schema, lang.Reference{Database: step.Database, Name: values[0]})
 
 		return winner.Site, ok
 	}
 
-	for _, winner := range mods.ListKept(s.Schema, step.Database) {
-		tree, statement, err := s.FindStatement(mods, winner.Site)
-		if err != nil {
+	for _, site := range mods.ListDefinitions(step.Database) {
+		written := listNames(mods, mods.ListReferences(site), step.Names)
+		if slices.ContainsFunc(values, func(value string) bool { return !slices.Contains(written, value) }) {
 			continue
 		}
 
-		written := listValues(tree, statement, step.Match)
-		if !slices.ContainsFunc(values, func(value string) bool { return !slices.Contains(written, value) }) {
-			return winner.Site, true
+		if winner, ok := mods.FindKept(s.Schema, mods.ToReference(site)); ok && winner.Site == site {
+			return site, true
 		}
 	}
 

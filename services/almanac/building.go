@@ -2,7 +2,7 @@
 // methods with what the picked ones come to, and around it the goods it takes
 // and makes and the technology that unlocks it.
 
-package atlas
+package almanac
 
 import (
 	"cmp"
@@ -204,7 +204,7 @@ func listLevels(ws *workspace.Session, mods *index.Index, level index.Site) []in
 // on the right. The goods are those of the whole line, or of the one level
 // the filter or the subject names. A production method opens the building
 // that runs it, with that method picked.
-func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Graph {
+func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	if ws.Schema.LookupType(mods.ToReference(subject).Database) == lang.TypeProductionMethod {
 		filter.Picked = append(slices.Clone(filter.Picked), mods.ToReference(subject).ToID())
 		subject = listRunners(ws, mods, subject)[0]
@@ -212,14 +212,14 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 
 	levels := listLevels(ws, mods, subject)
 	r := startReach(ws, mods, levels[0], filter)
-	r.graph.Eras = listEras(ws, mods)
+	r.canvas.Eras = listEras(ws, mods)
 	drawn := levels
 	if position := slices.Index(levels, findLevel(ws, mods, subject, filter)); position > 0 || filter.Level != "" && position == 0 {
 		drawn = levels[position : position+1]
 	}
 
-	line := buildLine(ws, mods, levels, drawn[0], filter, r.graph.Eras)
-	root := &r.graph.Nodes[0]
+	line := buildLine(ws, mods, levels, drawn[0], filter, r.canvas.Eras)
+	root := &r.canvas.Nodes[0]
 	root.Line, root.Summary = line, describeLine(ws, mods, levels, line)
 	if len(levels) == 1 && len(line.Groups) > 0 {
 		root.Facts = listCosts(ws, mods, levels[0])
@@ -241,25 +241,25 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	r.drawFlows(makes, 1, index.RelationOutput, made)
 	unlocks := pickLinks(ws, mods, drawn[0], index.RelationUnlock, false)
 	for _, link := range unlocks {
-		node := makeUnlock(ws, mods, link.Source, root.Title, r.graph.Eras)
-		node.Parent, node.Distance = r.graph.Root, -2
+		node := makeUnlock(ws, mods, link.Source, root.Title, r.canvas.Eras)
+		node.Parent, node.Distance = r.canvas.Root, -2
 		r.put(node, link.Source)
-		r.join(r.graph.Root, node.ID, -1, Edge{Relation: index.RelationUnlock})
+		r.join(r.canvas.Root, node.ID, -1, Edge{Relation: index.RelationUnlock})
 	}
 
 	if len(unlocks) > 0 {
 		words := lang.DescribeDefinition(mods.ToReference(unlocks[0].Source).Database, len(unlocks) > 1)
-		r.graph.Columns = append(r.graph.Columns, Column{
+		r.canvas.Columns = append(r.canvas.Columns, Column{
 			Distance: -2, Title: "Unlocked by", Summary: describeNumber(float64(len(unlocks))) + " " + words,
 		})
 	}
 
-	r.graph.Total = len(r.graph.Nodes)
-	if !hasDatedMethod(line, r.graph.Eras) {
-		r.graph.Eras = nil
+	r.canvas.Total = len(r.canvas.Nodes)
+	if !hasDatedMethod(line, r.canvas.Eras) {
+		r.canvas.Eras = nil
 	}
 
-	return r.graph
+	return r.canvas
 }
 
 // hasDatedMethod reports whether a technology of an era after the first
@@ -304,16 +304,16 @@ func countGoods(flows []Amount) string {
 func (r *reach) drawFlows(flows []Amount, direction int, relation index.Relation, column Column) {
 	for _, flow := range flows {
 		good := flow.Good
-		good.Parent, good.Distance = r.graph.Root, direction
+		good.Parent, good.Distance = r.canvas.Root, direction
 		if _, drawn := r.positions[good.ID]; !drawn {
 			r.put(good, noSite)
 		}
 
-		r.join(r.graph.Root, good.ID, direction, Edge{Relation: relation, Amount: flow.Text})
+		r.join(r.canvas.Root, good.ID, direction, Edge{Relation: relation, Amount: flow.Text})
 	}
 
 	if column.Distance = direction; len(flows) > 0 {
-		r.graph.Columns = append(r.graph.Columns, column)
+		r.canvas.Columns = append(r.canvas.Columns, column)
 	}
 }
 

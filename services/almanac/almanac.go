@@ -1,4 +1,4 @@
-// Package atlas answers the Atlas page: what a definition of the game is
+// Package almanac answers the Almanac page: what a definition of the game is
 // tied to, as the nodes and edges of one canvas, with the detail of a node
 // and the lists the page offers. It keeps nothing between calls. Each answer
 // reads the open workspace's index and the files it needs.
@@ -29,12 +29,12 @@
 // # Robustness
 //
 // With no workspace open, a canvas and a detail are an error and a list is
-// empty. A subject the game keeps no definition of, or of a type Atlas does
-// not draw, is an error that says so. A definition whose file changed since
-// the scan is drawn bare: its name and place, with no picture, comment or
-// trigger. A file that cannot be walked gives a firing its two ends and no
+// empty. A subject the game keeps no definition of, or of a type Almanac
+// does not draw, is an error that says so. A definition whose file changed
+// since the scan is drawn bare: its name and place, with no picture, comment
+// or trigger. A file that cannot be walked gives a firing its two ends and no
 // blocks. An amount that is no number is left out.
-package atlas
+package almanac
 
 import (
 	"cmp"
@@ -49,7 +49,7 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// Service is the Wails service behind the Atlas page.
+// Service is the Wails service behind the Almanac page.
 type Service struct {
 	Workspace *workspace.Service
 }
@@ -65,11 +65,12 @@ type Node struct {
 	Name     string `json:"name"`
 
 	// Type is what the definition is, as good or technology. It is "" for a
-	// definition of no type Atlas draws.
+	// definition of no type Almanac draws.
 	Type lang.Type `json:"type,omitempty"`
 
-	// HasCanvas is set where Atlas draws a canvas of the definition.
-	HasCanvas bool `json:"hasCanvas,omitempty"`
+	// Canvas is what Almanac draws the definition as, as findCanvas names it,
+	// "" where it draws no canvas of it.
+	Canvas string `json:"canvas,omitempty"`
 
 	// What is what its database calls a definition, as "scripted effect".
 	What string `json:"what"`
@@ -195,10 +196,10 @@ type Edge struct {
 
 // Filter says what a canvas shows and how far it goes from its subject.
 type Filter struct {
-	Databases []string          `json:"databases" jsonschema:"the databases of the nodes an event's graph draws, by the part of a node's id before its colon, such as events"`
+	Databases []string          `json:"databases" jsonschema:"the databases of the nodes an event's canvas draws, by the part of a node's id before its colon, such as events"`
 	Origins   []string          `json:"origins" jsonschema:"the mods drawn, by id, and vanilla for the game's own files; none draws every origin"`
-	Depth     int               `json:"depth" jsonschema:"how many steps from the subject an event's graph draws"`
-	Limit     int               `json:"limit" jsonschema:"the most nodes an event's graph draws"`
+	Depth     int               `json:"depth" jsonschema:"how many steps from the subject an event's canvas draws"`
+	Limit     int               `json:"limit" jsonschema:"the most nodes an event's canvas draws"`
 	Fanout    int               `json:"fanout" jsonschema:"the firings of one node drawn before the rest fold; 0 folds none"`
 	Expand    []string          `json:"expand" jsonschema:"the ids of the folds and groups opened, and of the nodes the depth stopped at that are opened"`
 	Follow    bool              `json:"follow" jsonschema:"whether a scripted effect is walked into for the events it fires"`
@@ -220,14 +221,14 @@ type Column struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// Graph is the nodes and edges around a subject. It has no coordinates: the
+// Canvas is the nodes and edges around a subject. It has no coordinates: the
 // page lays it out.
-type Graph struct {
+type Canvas struct {
 	Root  string `json:"root"`
 	Nodes []Node `json:"nodes"`
 	Edges []Edge `json:"edges"`
 
-	// Truncated is set when the limit cut the graph. Total is how many nodes
+	// Truncated is set when the limit cut the canvas. Total is how many nodes
 	// were found before it did.
 	Truncated bool `json:"truncated"`
 	Total     int  `json:"total"`
@@ -255,7 +256,7 @@ type Graph struct {
 	SharedLeads int `json:"sharedLeads,omitempty"`
 }
 
-// The ways a node of an event's graph is drawn.
+// The ways a node of an event's canvas is drawn.
 const (
 	displayWindow   = "window"
 	displayHidden   = "hidden"
@@ -268,7 +269,7 @@ const (
 // hiddenKey is the key of an event the player never sees: hidden = yes.
 const hiddenKey = "hidden"
 
-// The filter an event's graph starts with.
+// The filter an event's canvas starts with.
 const (
 	defaultDepth  = 3
 	defaultLimit  = 200
@@ -301,45 +302,48 @@ func (s *Service) Defaults() Filter {
 	return filter
 }
 
-// BuildGraph returns the canvas of a subject under a filter. It returns an
+// BuildCanvas returns the canvas of a subject under a filter. It returns an
 // error if no workspace is open, the game keeps no definition of the
-// subject, or Atlas draws nothing of its type.
-func (s *Service) BuildGraph(subject string, filter Filter) (Graph, error) {
+// subject, or Almanac draws nothing of its type.
+func (s *Service) BuildCanvas(subject string, filter Filter) (Canvas, error) {
 	ws, err := s.Workspace.Session()
 	if err != nil {
-		return Graph{}, err
+		return Canvas{}, err
 	}
 
 	mods := ws.Mods.Load()
 	definition, err := findSubject(ws, mods, subject)
 	if err != nil {
-		return Graph{}, err
+		return Canvas{}, err
 	}
 
 	database := mods.ToReference(definition).Database
-	build := findBuilder(ws.Schema, database)
-	if build == nil {
-		return Graph{}, fmt.Errorf("nothing is drawn for a %s such as %s", lang.DescribeDefinition(database, false), subject)
+	build, ok := map[string]func(*workspace.Session, *index.Index, index.Site, Filter) Canvas{
+		"event": reachFirings, "good": buildGood, "building": buildBuilding, "tree": buildTree,
+	}[findCanvas(ws.Schema, database)]
+	if !ok {
+		return Canvas{}, fmt.Errorf("nothing is drawn for a %s such as %s", lang.DescribeDefinition(database, false), subject)
 	}
 
 	return build(ws, mods, definition, filter), nil
 }
 
-// findBuilder returns the function that builds the canvas of a database's
-// definitions. It returns nil for a database Atlas draws no canvas of.
-func findBuilder(schema *lang.Schema, database string) func(*workspace.Session, *index.Index, index.Site, Filter) Graph {
+// findCanvas returns what a database's definitions are drawn as: an event's,
+// a good's or a building's canvas, or a tree. It returns "" for a database
+// Almanac draws no canvas of.
+func findCanvas(schema *lang.Schema, database string) string {
 	switch nodeType := schema.LookupType(database); {
 	case slices.Contains(schema.FireDatabases, database) || database == schema.Effects:
-		return reachFirings
+		return "event"
 	case nodeType == lang.TypeGood || nodeType == lang.TypeGoodCategory:
-		return buildGood
+		return "good"
 	case nodeType == lang.TypeBuilding || nodeType == lang.TypeProductionMethod:
-		return buildBuilding
+		return "building"
 	case nodeType == lang.TypeTechnology:
-		return buildTree
+		return "tree"
 	}
 
-	return nil
+	return ""
 }
 
 // findSubject returns the definition a node's id names: the copy the game
@@ -422,8 +426,8 @@ func makeNode(ws *workspace.Session, mods *index.Index, definition index.Site) N
 	node := Node{
 		ID: reference.ToID(), Database: reference.Database, Name: reference.Name,
 		Type: ws.Schema.LookupType(reference.Database), What: what, Family: findFamily(what),
-		HasCanvas: findBuilder(ws.Schema, reference.Database) != nil,
-		Title:     ws.LookupTitle(mods, definition), Display: findDisplay(ws.Schema, reference.Database),
+		Canvas: findCanvas(ws.Schema, reference.Database),
+		Title:  ws.LookupTitle(mods, definition), Display: findDisplay(ws.Schema, reference.Database),
 		Origin: origins[len(origins)-1], Site: lsp.MakeSite(ws, mods, definition),
 	}
 	node.Picture, node.Silhouette = ws.FindPicture(mods, definition)
@@ -471,7 +475,7 @@ func describeNode(ws *workspace.Session, mods *index.Index, node *Node, definiti
 }
 
 // findDisplay returns how the nodes of a database are drawn in an event's
-// graph, "" for a database with no look of its own.
+// canvas, "" for a database with no look of its own.
 func findDisplay(schema *lang.Schema, database string) string {
 	switch nodeType := schema.LookupType(database); {
 	case database == schema.Events:

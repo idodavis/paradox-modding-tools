@@ -790,14 +790,15 @@ func TestRowsReadInstalls(t *testing.T) {
 			mods, dialect := ws.Mods.Load(), lang.LookupDialect(gameID)
 			for position, row := range lang.DefinitionPictures {
 				shows := func(site index.Site) bool {
-					tree, statement, err := ws.FindStatement(mods, site)
-					if err != nil {
-						return false
-					}
-					_, ok := mods.ResolveTexture(resolvePicture(row, tree, statement, mods.ToReference(site).Name))
-					return ok
+					return slices.ContainsFunc(ws.listRowPaths(mods, site, row), func(path string) bool {
+						_, ok := mods.FindIcon(ws.Schema, mods.ToReference(site).Database, path)
+						return ok
+					})
 				}
-				if dialect.Matches(row.Games) && !slices.ContainsFunc(mods.ListDefinitions(row.Database), shows) {
+				reads := func(database string) bool {
+					return row.Holds(dialect, database) && slices.ContainsFunc(mods.ListDefinitions(database), shows)
+				}
+				if dialect.Matches(row.Games) && !slices.ContainsFunc(slices.Sorted(maps.Keys(ws.Schema.Databases)), reads) {
 					t.Errorf("picture row %d, of %s, reads nothing", position, row.Database)
 				}
 			}

@@ -13,6 +13,7 @@ export {
 export type {
     Amount,
     Audience,
+    Canvas,
     Catalog,
     CatalogSection,
     Column,
@@ -21,7 +22,6 @@ export type {
     Edge,
     Fact,
     Filter,
-    Graph,
     Line,
     LineBand,
     LineLevel,

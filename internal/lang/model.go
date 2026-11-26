@@ -105,6 +105,12 @@
 //     value with a space is text, since a message key has none.
 //   - A GUI block's datacontext key sets the data context of the calls in
 //     it, unknown where the dumps do not resolve the call.
+//   - A database's rows are written with the keys from its definition, so a
+//     nested definition, as an EU5 unique production method, starts keys of
+//     its own.
+//   - A value at a picture row's key names the definition's picture or
+//     painting. Every definition's icon and texture name its picture, but a
+//     definition's own name, as a GUI text icon's icon = x, names none.
 //
 // # Robustness
 //

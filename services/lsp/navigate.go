@@ -55,9 +55,10 @@ func (s *Service) Definition(path string, line, column int) ([]Site, error) {
 
 	mods := ws.Mods.Load()
 	place := ws.Locate(mods, path)
-	_, reference := findReference(ws, mods, document, place, jomini.ToOffset(document.Tree.Src, document.Tree.Lines, line, column))
+	offset := jomini.ToOffset(document.Tree.Src, document.Tree.Lines, line, column)
+	_, reference := findReference(ws, mods, document, place, offset)
 	if reference.Database == lang.File {
-		target, ok := mods.ResolveTexture(reference.Name)
+		target, ok := mods.FindIcon(ws.Schema, findCursor(document, offset).context.Database, reference.Name)
 		if !ok {
 			return []Site{}, nil
 		}

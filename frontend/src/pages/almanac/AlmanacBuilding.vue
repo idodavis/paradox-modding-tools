@@ -3,7 +3,7 @@
 import { computed } from "vue";
 import { createReusableTemplate } from "@vueuse/core";
 
-import { Tone, type Amount, type Line, type Node } from "@services/atlas/models";
+import { Tone, type Amount, type Line, type Node } from "@services/almanac/models";
 import { describeCount, toRoman } from "../../lib/format";
 import OriginChip from "../../ui/OriginChip.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
@@ -57,7 +57,7 @@ function describeUnlock(unlocks: Node[] | null): string {
         :class="amount.text.startsWith('-') ? 'text-(--red)' : made ? 'font-semibold text-(--blue)' : 'text-(--fg-2)'"
       >
         <NodePicture :node="amount.good" class="size-4.5" />{{ amount.text }}
-        <small v-if="amount.unscaled" class="text-[10.5px] font-normal text-(--fg-3)">for the building</small>
+        <small v-if="amount.unscaled" class="text-tiny font-normal text-(--fg-3)">for the building</small>
       </span>
     </span>
   </DefineAmounts>
@@ -96,14 +96,14 @@ function describeUnlock(unlocks: Node[] | null): string {
           {{ levels.length > 1 ? toRoman(level.number) : "" }}
           <small
             v-if="levels.length > 1 && !labelOf(level.level).startsWith(labelOf(node))"
-            class="ms-auto block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
+            class="ms-auto block max-w-26 truncate text-tiny leading-3.25 font-normal text-(--fg-3)"
             :title="labelOf(level.level)"
           >
             {{ labelOf(level.level) }}
           </small>
           <small
             v-if="level.unlock"
-            class="ms-auto block max-w-26 truncate text-[10.5px] leading-3.25 font-normal text-(--fg-3)"
+            class="ms-auto block max-w-26 truncate text-tiny leading-3.25 font-normal text-(--fg-3)"
             :title="`Unlocked by ${labelOf(level.unlock)}`"
           >
             {{ labelOf(level.unlock) }}
@@ -124,7 +124,7 @@ function describeUnlock(unlocks: Node[] | null): string {
         <tr v-for="row in band.rows" :key="`${row.subject?.id}|${row.label}`">
           <td :class="CELL" class="max-w-60 truncate text-start font-medium text-(--fg-1)">
             <template v-if="row.subject">
-              <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-4px]" />{{
+              <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
                 labelOf(row.subject)
               }}
               <small class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
@@ -158,7 +158,7 @@ function describeUnlock(unlocks: Node[] | null): string {
     <div :class="METHOD" class="min-h-7 bg-(--bg-3) py-1 text-11 font-semibold text-(--fg-2)">
       <span>
         Production method
-        <small v-if="!groups[0]?.group.id" class="block text-[10.5px] leading-3.25 font-normal text-(--fg-3)">
+        <small v-if="!groups[0]?.group.id" class="block text-tiny leading-3.25 font-normal text-(--fg-3)">
           one runs at a time
         </small>
       </span>
@@ -190,7 +190,7 @@ function describeUnlock(unlocks: Node[] | null): string {
             <b class="block truncate font-medium text-(--fg-1)" :title="labelOf(method.method)">{{
               labelOf(method.method)
             }}</b>
-            <small class="block truncate text-[10.5px] leading-3.25 text-(--fg-3)">{{
+            <small class="block truncate text-tiny leading-3.25 text-(--fg-3)">{{
               describeUnlock(method.unlocks)
             }}</small>
           </span>

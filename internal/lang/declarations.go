@@ -140,7 +140,7 @@ const (
 	TypeModifier Type = "modifier"
 )
 
-// The types Atlas draws.
+// The types Almanac draws.
 const (
 	// TypeGood is a good, as wood is. TypeGoodCategory is a group of goods,
 	// as CK3's trade_category_mandala_arms is.
@@ -254,14 +254,30 @@ type KeyReference struct {
 	// for none.
 	Also string
 
-	// Folder is the folder of a file that a value names with no folder of
-	// its own. It is "" where the values are no such files.
+	// Folder is the folder of a file that a value names below it, any value
+	// that does not start at the games' gfx folder. It is "" where the
+	// values are no such files.
 	Folder string
 
 	// Literal is whether the game shows a value as written where nothing
 	// defines its name, as a GUI text = "Hello" shows Hello.
 	Literal bool
+
+	// Art is which of its definition's art a value leads to, ArtNone for
+	// none.
+	Art Art
 }
+
+// Art is which of its definition's art a value leads to: the picture drawn
+// beside its name, or the painting behind its head.
+type Art uint8
+
+// The arts a value may lead to, ArtNone where it leads to none.
+const (
+	ArtNone Art = iota
+	ArtPicture
+	ArtPainting
+)
 
 // DatabaseField is one key inside the definitions of a database, with what
 // no dump says about it.
@@ -303,10 +319,11 @@ type PictureStep struct {
 	// Database is the database of the definition the key's value names.
 	Database string
 
-	// Match is the key inside each definition of that database whose values
-	// are compared with the value. It is "" where the value is the
+	// Names is the database the step's values are names in where they pick
+	// the definition that writes them all as names there, as an EU5 event's
+	// illustration tags pick an illustration. It is "" where the value is the
 	// definition's name.
-	Match string
+	Names string
 }
 
 // PictureChain is one way from an event to a picture file, step by step.
@@ -376,9 +393,9 @@ type TextKeys struct {
 // a definition names, or the file named after it. Of a database's rows the
 // first that leads to a file shows.
 type PictureRow struct {
-	// Games are the games the row holds for, all if none.
-	Games []string
-
+	// Games are the games the row holds for, all if none. Database is the
+	// database it holds for, every one if "".
+	Games    []string
 	Database string
 
 	// Painting is set for the painting behind a definition's head, where
@@ -403,6 +420,21 @@ type PictureRow struct {
 	Silhouette bool
 }
 
+// Art returns which art of a definition the row gives.
+func (r PictureRow) Art() Art {
+	if r.Painting {
+		return ArtPainting
+	}
+
+	return ArtPicture
+}
+
+// Holds reports whether the row holds for the definitions of a database in
+// a game.
+func (r PictureRow) Holds(dialect *Dialect, database string) bool {
+	return (r.Database == "" || r.Database == database) && dialect.Matches(r.Games)
+}
+
 // ModifierFormats is CK3's database of how each modifier's value is written.
 // Vic3 and EU5 write the same keys in the database Schema.ModifierTypes names.
 const ModifierFormats = "modifier_definition_formats"
@@ -424,6 +456,13 @@ const (
 const (
 	Localization = "localization"
 	File         = "file"
+)
+
+// IllustrationTags is the database of the tags EU5's event illustrations are
+// picked by, and ImageTags of those its images are.
+const (
+	IllustrationTags = "illustration_tags"
+	ImageTags        = "image_tags"
 )
 
 // CustomLocalization is the database of the customizable localizations.
@@ -600,13 +639,8 @@ var Declarations = []Declaration{
 		RunOrder: []string{"is_shown", "is_valid", "cost", "cooldown", "effect"},
 	},
 	// a group is also a name, which has_trait holds for any trait in it
-	// (_traits.info:3,181,183); CK3's trait icons (_traits.info:4,23-35)
-	{
-		Folder: "common/traits", Games: []string{game.CK3}, Aliases: map[string]string{"group": "", "group_equivalence": ""},
-		References: []KeyReference{
-			{KeyPath: "icon", Target: File, Folder: traitIcons}, {KeyPath: "icon/**/desc", Target: File, Folder: traitIcons},
-		},
-	},
+	// (_traits.info:3,181,183)
+	{Folder: "common/traits", Games: []string{game.CK3}, Aliases: map[string]string{"group": "", "group_equivalence": ""}},
 	// the DLC subfolder writes the same blocks
 	{Folder: "common/opinion_modifiers", Games: []string{game.CK3}},
 	// its subfolders are one database (_districts.info:44,54); a building's
@@ -616,8 +650,9 @@ var Declarations = []Declaration{
 		Folder: "common/buildings", Games: []string{game.CK3}, Type: TypeBuilding,
 		References: []KeyReference{{KeyPath: "trade_good_need/trade_good_category", Target: "trade/trade_good_categories"}},
 	},
-	// the types of CK3's goods, buildings and technologies that Atlas draws
+	// the types of CK3's goods, buildings and technologies that Almanac draws
 	{Folder: "common/domiciles/buildings", Games: []string{game.CK3}, Type: TypeBuilding},
+	{Folder: "common/domiciles/types", Games: []string{game.CK3}, Type: TypeBuildingGroup},
 	{Folder: "common/districts", Games: []string{game.CK3}, Type: TypeBuildingGroup},
 	{Folder: "common/holdings", Games: []string{game.CK3}, Type: TypeBuildingGroup},
 	{Folder: "common/trade/trade_good_types", Games: []string{game.CK3}, Type: TypeGood},
@@ -709,8 +744,20 @@ var Declarations = []Declaration{
 			{KeyPath: "option/name", Target: Localization},
 		},
 	},
+	// an EU5 event's illustration_tags pick the illustration whose tags hold
+	// them all (in_game/gfx/illustrations/database/00_illustrations.txt); a
+	// tag is defined by nothing but its use
+	{Name: IllustrationTags, Games: []string{game.EU5}, AllowsUndefined: true},
+	{
+		Folder: "gfx/illustrations/database", Games: []string{game.EU5},
+		References: []KeyReference{{KeyPath: "tags/<number>", Target: IllustrationTags}},
+	},
+	// a scene's layer picks the image whose tag it lists
+	// (in_game/gfx/scenes/00_scenes_events.txt)
+	{Name: ImageTags, Games: []string{game.EU5}, AllowsUndefined: true},
+	{Folder: "gfx/images", Games: []string{game.EU5}, References: []KeyReference{{KeyPath: "tag", Target: ImageTags}}},
 	{Folder: "common/decisions", Games: []string{game.Vic3}, Type: TypeDecision},
-	// the types of Vic3's goods, buildings and technologies that Atlas draws
+	// the types of Vic3's goods, buildings and technologies that Almanac draws
 	{Folder: "common/goods", Games: []string{game.Vic3}, Type: TypeGood},
 	{Folder: "common/buildings", Games: []string{game.Vic3}, Type: TypeBuilding},
 	{Folder: "common/building_groups", Games: []string{game.Vic3}, Type: TypeBuildingGroup},
@@ -837,7 +884,7 @@ var Declarations = []Declaration{
 	// a demand writes a good and its amount, as wine = 1 (in_game/common/
 	// goods_demand/pop_demands.txt:15)
 	{Folder: "common/goods_demand", Games: []string{game.EU5}, Type: TypeDemand, Fields: goodsKeys},
-	// the types of EU5's goods, buildings and technologies that Atlas draws
+	// the types of EU5's goods, buildings and technologies that Almanac draws
 	{Folder: "common/goods", Games: []string{game.EU5}, Type: TypeGood},
 	{Folder: "common/building_categories", Games: []string{game.EU5}, Type: TypeBuildingGroup},
 	{Folder: "common/advances", Games: []string{game.EU5}, Type: TypeTechnology},
@@ -1145,6 +1192,8 @@ var DefinitionTexts = []TextKeys{
 		Games: []string{game.CK3}, Title: "%s_domicile_building", Description: "%s_domicile_building_desc",
 		Databases: []string{"domiciles/buildings"},
 	},
+	// dlc/ep3/dlc_ep3_game_concepts_l_english.yml:59, game_concept_camp
+	{Games: []string{game.CK3}, Title: "game_concept_%s", Databases: []string{"domiciles/types"}},
 	{Games: []string{game.EU5}, Description: "%s_desc", Databases: []string{
 		"advances", "age", "ai_personalities", "artist_work", "avatars", "building_categories", "building_types",
 		"bureaucracies", "cabinet_actions", "casus_belli", "character_interactions", "child_educations",
@@ -1224,10 +1273,14 @@ func (d *Dialect) ListTextKeys(reference Reference, key string) []string {
 	return keys
 }
 
-// DefinitionPictures are the pictures and paintings of each game's goods,
-// buildings, technologies, companies, laws and reforms, and of what they are
-// grouped under. Each row cites the game's file, or a file of its folder.
+// DefinitionPictures are the pictures and paintings of each game's
+// definitions. Each row cites the game's file, or a file of its folder.
 var DefinitionPictures = []PictureRow{
+	// _traits.info:4,23-35, an icon or one picked by triggers, else the file
+	// named after the trait
+	{Games: []string{game.CK3}, Database: "traits", Key: "icon", Folder: traitIcons},
+	{Games: []string{game.CK3}, Database: "traits", Key: "icon/**/desc", Folder: traitIcons},
+	{Games: []string{game.CK3}, Database: "traits", Pattern: traitIcons + "/%s"},
 	// gfx/interface/icons/trade/trade_goods/trade_good_alum.dds and
 	// trade_good_categories/trade_category_agricultural_goods.dds
 	{Games: []string{game.CK3}, Database: "trade/trade_good_types", Pattern: "gfx/interface/icons/trade/trade_goods/%s"},
@@ -1249,6 +1302,13 @@ var DefinitionPictures = []PictureRow{
 	// gfx/interface/window_culture/culture_era_illustrations/
 	// culture_era_tribal.dds
 	{Games: []string{game.CK3}, Database: "districts", Painting: true, Key: "background/reference"},
+	// common/domiciles/types/00_domicile_types.txt:6-7, a domicile type's
+	// illustration and icon; buildings/00_camp_buildings.txt:44, a domicile
+	// building's icon in the first of its asset blocks, each of which is for
+	// some cultures' look
+	{Games: []string{game.CK3}, Database: "domiciles/types", Key: "icon"},
+	{Games: []string{game.CK3}, Database: "domiciles/types", Painting: true, Key: "illustration"},
+	{Games: []string{game.CK3}, Database: "domiciles/buildings", Key: "asset/icon"},
 	{
 		Games: []string{game.CK3}, Database: "culture/eras", Painting: true,
 		Pattern: "gfx/interface/window_culture/culture_era_illustrations/%s",
@@ -1304,7 +1364,47 @@ var DefinitionPictures = []PictureRow{
 	{Games: []string{game.EU5}, Database: "government_reforms", Pattern: "gfx/interface/icons/government_reforms/illustrations/%s"},
 	{Games: []string{game.EU5}, Database: "government_reforms", Pattern: "gfx/interface/icons/government_reforms/illustrations/_default"},
 	{Games: []string{game.EU5}, Database: "laws", Pattern: "gfx/interface/icons/laws/%s"},
+	// any other definition's icon or texture: a file's path, as Vic3's
+	// static modifiers write, or an icon's name in the game's icon folders,
+	// as CK3's modifiers write icon = feast_positive
+	{Key: "icon"},
+	{Key: "texture"},
 }
+
+// IconPathSuffix ends the name of a define that names a folder of icons, as
+// TRAIT_ICON_PATH = "gfx/interface/icons/traits" does in CK3's NGameIcons.
+const IconPathSuffix = "_ICON_PATH"
+
+// IconDatabase names the database whose icons a define's folder holds, where
+// the define's name does not lead to the database.
+type IconDatabase struct {
+	// Games are the games the row holds for, all if none.
+	Games    []string
+	Define   string
+	Database string
+}
+
+// IconDatabases are the databases of the icon defines whose names do not
+// lead to their databases. Each holds the icon names that the database's
+// definitions write, as CK3's modifiers write feast_positive and its
+// gfx/interface/icons/modifiers holds feast_positive.dds.
+var IconDatabases = []IconDatabase{
+	{Games: []string{game.CK3}, Define: "ACTIVITY_INTENTS_ICON_PATH", Database: "activities/intents"},
+	{Games: []string{game.CK3}, Define: "ACTIVITY_PULSE_ACTION_ICON_PATH", Database: "activities/pulse_actions"},
+	{Games: []string{game.CK3}, Define: "DYNAMIC_RITE_ICON_PATH", Database: "religion/rite_types"},
+	{Games: []string{game.CK3}, Define: "IMPORTANT_ACTIONS_TYPE_ICON_PATH", Database: "important_actions"},
+	{Games: []string{game.CK3}, Define: "INVENTORY_SLOT_ICON_PATH", Database: "artifacts/slots"},
+	{Games: []string{game.CK3}, Define: "MESSAGE_ICON_PATH", Database: "messages"},
+	{Games: []string{game.CK3}, Define: "PERK_ICON_PATH", Database: "lifestyle_perks"},
+	{Games: []string{game.CK3}, Define: "REGIMENTYPE_ICON_PATH", Database: "men_at_arms_types"},
+	{Games: []string{game.CK3}, Define: "STATICMODIFIER_ICON_PATH", Database: "modifiers"},
+	{Games: []string{game.EU5}, Define: "BUILDINGS_ICON_PATH", Database: "building_types.unique_production_method"},
+	{Games: []string{game.EU5}, Define: "SORT_BUTTON_ICON_PATH", Database: "gui/sort_keys"},
+}
+
+// DefineDatabase is the database of the defines, each named by its group
+// and key as NGameIcons|TRAIT_ICON_PATH. GetDefine reads its values.
+const DefineDatabase = "defines.define"
 
 // Nestings holds the nestings that are written in the definitions of every
 // database below a folder, and so belong to no one declaration.

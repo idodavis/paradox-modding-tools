@@ -2,7 +2,7 @@
 // gives: each modifier with its name, its value, its tone, what it applies
 // to and the condition it holds under.
 
-package atlas
+package almanac
 
 import (
 	"cmp"

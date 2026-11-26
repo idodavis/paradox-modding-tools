@@ -400,10 +400,10 @@ const groups = computed<ContextMenuItem[][]>(() => [
   ],
   [
     {
-      label: "Open in Atlas",
-      kbds: findKbds("editor.openAtlas"),
+      label: "Open in Almanac",
+      kbds: findKbds("editor.openAlmanac"),
       disabled: !card.value?.node,
-      onSelect: (event) => void findCommand("editor.openAtlas")?.onSelect?.(event),
+      onSelect: (event) => void findCommand("editor.openAlmanac")?.onSelect?.(event),
     },
     {
       label: "Show in Health",
@@ -522,7 +522,7 @@ const menu = computed(() => hideDisabled(groups.value));
                   <UKbd :value="key" />{{ action }}
                 </span>
                 <span v-if="hovering.hover.value.card?.node" class="flex items-center gap-1">
-                  <UKbd value="Ctrl Shift G" />Atlas
+                  <UKbd value="Ctrl Shift G" />Almanac
                 </span>
                 <span class="ms-auto">Right-click for more</span>
               </template>

@@ -31,7 +31,7 @@ const createMod = useOverlay().create(CreateModForm);
 
 /** A Command is one command: a menu item whose id names its area, such as `editor.save`. */
 export type Command = Omit<CommandPaletteItem, "kbds"> & {
-  /** `<area>.<verb>`: editor.save, file.rename, editor.openAtlas, window.popOut … */
+  /** `<area>.<verb>`: editor.save, file.rename, editor.openAlmanac, window.popOut … */
   id: string;
   /** Whether the command applies now. One that does not is left out of the palette and its shortcut is off. */
   when: () => boolean;
@@ -208,13 +208,13 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => step(1),
   },
   {
-    id: "editor.openAtlas",
+    id: "editor.openAlmanac",
     label: "Open the name under the cursor",
-    prefix: "Atlas:",
+    prefix: "Almanac:",
     icon: "i-lucide-git-branch",
     kbds: ["meta", "shift", "G"],
     when: hasModel,
-    onSelect: actOn(activeModel, (model) => run(() => openAtlas(model))),
+    onSelect: actOn(activeModel, (model) => run(() => openAlmanac(model))),
   },
   {
     id: "editor.toggleWiki",
@@ -934,12 +934,12 @@ export function openPage(name: PageName): void {
     : router.push({ name }));
 }
 
-/** openAtlas opens Atlas on the name under the model's caret, if Atlas draws the name. */
-async function openAtlas(model: Model): Promise<void> {
+/** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */
+async function openAlmanac(model: Model): Promise<void> {
   const card = await lsp.Hover(model.place.path, model.caret.line, model.caret.column);
   if (card?.node) {
     await router.push({
-      name: "atlas",
+      name: "almanac",
       params: { id: useWorkspaceStore().activeId() },
       query: { subject: card.node },
     });

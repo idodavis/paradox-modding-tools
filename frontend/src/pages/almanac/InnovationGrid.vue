@@ -1,16 +1,17 @@
 <!-- CK3's innovations, which require nothing of each other: a grid of era by group, with what they unlock as chips. -->
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useFullscreen } from "@vueuse/core";
 
-import type { Graph, Node } from "@services/atlas/models";
+import type { Canvas, Node } from "@services/almanac/models";
 import { describeCount, plural, toSentence } from "../../lib/format";
+import { PICTURE_SIDES } from "../../queries";
 import StatusFacts from "../../ui/StatusFacts.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
 
-const { graph, title } = defineProps<{
-  graph: Graph;
+const { canvas, title } = defineProps<{
+  canvas: Canvas;
   /** What the game calls its technologies, as the catalog's tab does. */
   title: string;
 }>();
@@ -18,8 +19,8 @@ const emit = defineEmits<{ ask: [id: string] }>();
 
 const page = useTemplateRef("page");
 const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(page);
-const technologies = computed(() => graph.nodes ?? []);
-const eras = computed(() => graph.eras ?? []);
+const technologies = computed(() => canvas.nodes ?? []);
+const eras = computed(() => canvas.eras ?? []);
 const noun = computed(() => technologies.value[0]?.what ?? "");
 const columns = computed(() => ({ gridTemplateColumns: `repeat(${eras.value.length}, minmax(0, 1fr))` }));
 /** The technologies of each group in each era. */
@@ -27,19 +28,31 @@ const cells = computed(() => Map.groupBy(technologies.value, (technology) => toC
 /** The database of what the lit cards unlock, "" for none lit. */
 const lit = shallowRef("");
 const litCount = computed(() => (lit.value ? technologies.value.filter(isLit).length : 0));
-/** The band that is open, one at a time: the subject's at first. */
+/** The band that is open, one at a time: the subject's, opened again for each new subject. */
 const open = shallowRef("");
+// Each new subject opens its band and brings its card to the middle of the grid.
 watch(
-  () => technologies.value.find((technology) => technology.id === graph.root)?.group,
-  (group) => (open.value = group ?? ""),
+  () => canvas.root,
+  async (root) => {
+    open.value = technologies.value.find((technology) => technology.id === root)?.group ?? "";
+    await nextTick();
+    showCard(root);
+  },
   { immediate: true },
 );
+// A page shown again comes back scrolled to its top, so the grid brings the subject's card back.
+onActivated(() => showCard(canvas.root));
 const facts = computed(() => [
   {
     label: toSentence(title),
-    value: `${describeCount(technologies.value.length)} in ${plural(eras.value.length, "era")} and ${plural(graph.trees?.length ?? 0, "group")}`,
+    value: `${describeCount(technologies.value.length)} in ${plural(eras.value.length, "era")} and ${plural(canvas.trees?.length ?? 0, "group")}`,
   },
 ]);
+
+/** showCard brings a card to the middle of the grid. */
+function showCard(id: string): void {
+  page.value?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+}
 
 function toCell(group = "", era = ""): string {
   return `${group}|${era}`;
@@ -63,10 +76,10 @@ function describeEra(era: Node): string {
     >
       <h2 class="text-14 font-semibold text-highlighted">{{ toSentence(title) }}</h2>
       <span class="text-12 text-dimmed">by era and group</span>
-      <template v-if="graph.unlocks?.length">
+      <template v-if="canvas.unlocks?.length">
         <span class="ps-3 text-12 text-dimmed">Unlocks</span>
         <UButton
-          v-for="unlocked in graph.unlocks"
+          v-for="unlocked in canvas.unlocks"
           :key="unlocked.id"
           :label="labelOf(unlocked)"
           :color="lit === unlocked.id ? 'secondary' : 'neutral'"
@@ -108,7 +121,7 @@ function describeEra(era: Node): string {
       </PaintingBand>
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <section v-for="group in graph.trees" :key="group.id" class="border-b border-default">
+      <section v-for="group in canvas.trees" :key="group.id" class="border-b border-default">
         <PaintingBand :painting="group.painting" class="bg-muted">
           <button
             type="button"
@@ -136,20 +149,25 @@ function describeEra(era: Node): string {
               :key="technology.id"
               type="button"
               :title="labelOf(technology)"
+              :data-id="technology.id"
               class="relative flex h-21 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg border border-accented bg-muted p-0.5 pe-2.5 text-start"
               :class="[
-                technology.id === graph.root && 'border-primary bg-(--accent-soft) ring-1 ring-primary',
-                lit && !isLit(technology) && technology.id !== graph.root && 'opacity-55',
+                technology.id === canvas.root && 'border-primary bg-(--accent-soft) ring-1 ring-primary',
+                lit && !isLit(technology) && technology.id !== canvas.root && 'opacity-55',
               ]"
               @click="emit('ask', technology.id)"
             >
               <span
-                v-if="technology.id === graph.root"
+                v-if="technology.id === canvas.root"
                 class="absolute start-1 top-0 z-10 inline-flex h-4.5 items-center rounded-br-md bg-primary px-2 text-11 leading-none font-semibold text-(--accent-ink)"
               >
                 Selected
               </span>
-              <NodePicture :node="technology" class="h-full w-30 rounded-[5px] object-cover!" />
+              <NodePicture
+                :node="technology"
+                :side="PICTURE_SIDES.picture"
+                class="h-full w-30 rounded-chip object-cover!"
+              />
               <span class="flex min-w-0 flex-col gap-0.5">
                 <b
                   class="truncate text-13 leading-4 font-medium text-highlighted"

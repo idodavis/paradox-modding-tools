@@ -1,4 +1,4 @@
-package atlas
+package almanac
 
 import (
 	"os"
@@ -25,7 +25,7 @@ var gateSubjects = map[string][]string{
 var createApp = sync.OnceFunc(func() { application.New(application.Options{}) })
 
 // openService opens a workspace of English on an install with the given
-// mods, and returns the Atlas service over it.
+// mods, and returns the Almanac service over it.
 func openService(t *testing.T, gameID, installPath string, mods ...app.Mod) *Service {
 	t.Helper()
 	createApp()
@@ -71,14 +71,14 @@ func TestBuildInstalls(t *testing.T) {
 				t.Skipf("%s is not set", variable)
 			}
 
-			atlas := openService(t, gameID, install)
+			almanac := openService(t, gameID, install)
 			for _, subject := range subjects {
-				graph, err := atlas.BuildGraph(subject, atlas.Defaults())
-				if err != nil || len(graph.Nodes) == 0 {
-					t.Errorf("BuildGraph(%s) drew %d nodes, %v", subject, len(graph.Nodes), err)
+				canvas, err := almanac.BuildCanvas(subject, almanac.Defaults())
+				if err != nil || len(canvas.Nodes) == 0 {
+					t.Errorf("BuildCanvas(%s) drew %d nodes, %v", subject, len(canvas.Nodes), err)
 				}
 
-				if _, err := atlas.BuildDetail(subject); err != nil {
+				if _, err := almanac.BuildDetail(subject); err != nil {
 					t.Errorf("BuildDetail(%s): %v", subject, err)
 				}
 			}

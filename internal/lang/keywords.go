@@ -49,10 +49,15 @@ type Dialect struct {
 	// rgb { 255 255 255 }.
 	CoatColor jomini.ColorForm
 
-	// AtlasTypes are the types of definition Atlas draws, beside what fires.
-	// A Vic3 production method opens its building, and a CK3 category of
-	// goods is drawn as a good is.
-	AtlasTypes []Type
+	// IconDefines is the group of defines whose names end in IconPathSuffix,
+	// each naming a folder of the game's icons. It is "" for a game whose
+	// defines name none.
+	IconDefines string
+
+	// AlmanacTypes are the types of definition Almanac draws, beside what
+	// fires. A Vic3 production method opens its building, and a CK3 category
+	// of goods is drawn as a good is.
+	AlmanacTypes []Type
 }
 
 // Keyword is a fixed word of the script language, such as if, limit or add.
@@ -288,7 +293,9 @@ var dialects = map[string]*Dialect{
 		DecisionEffects:   []string{"execute_decision"},
 		UndeclaredWidgets: []string{"zoomarea", "text_occluder"},
 		CoatColor:         jomini.ColorForm{Tag: "rgb", Example: []string{"255", "255", "255"}},
-		AtlasTypes:        []Type{TypeGood, TypeGoodCategory, TypeBuilding, TypeTechnology},
+		// common/defines/graphic/00_graphics.txt
+		IconDefines:  "NGameIcons",
+		AlmanacTypes: []Type{TypeGood, TypeGoodCategory, TypeBuilding, TypeTechnology},
 	},
 	game.Vic3: {
 		ID: game.Vic3,
@@ -303,7 +310,7 @@ var dialects = map[string]*Dialect{
 		LocReplaceFolders: []string{"localization/%s/replace", "localization/replace/%s"},
 		UndeclaredWidgets: []string{"overlappingitembox", "treemapchart", "portrait_button", "axis"},
 		CoatColor:         jomini.ColorForm{Tag: jomini.TagHSV360, Example: []string{"360", "100", "100"}},
-		AtlasTypes:        []Type{TypeGood, TypeBuilding, TypeProductionMethod, TypeTechnology},
+		AlmanacTypes:      []Type{TypeGood, TypeBuilding, TypeProductionMethod, TypeTechnology},
 	},
 	game.EU5: {
 		ID: game.EU5,
@@ -311,11 +318,13 @@ var dialects = map[string]*Dialect{
 			FileKey: "image",
 			Chains: []PictureChain{{
 				Steps: []PictureStep{
-					{Key: "illustration_tags", Database: "gfx/illustrations/database", Match: "tags"},
+					// illustration_tags = { 10 = angry }
+					// (in_game/events/character/artist_events.txt:133)
+					{Key: "illustration_tags/<number>", Database: "gfx/illustrations/database", Names: IllustrationTags},
 					{Key: "scene", Database: "gfx/scenes"},
 					// a scene's backdrop is the layer drawn on background2_mesh
 					// (in_game/gfx/scenes/00_scenes_events.txt)
-					{Key: "ecs_illustration_image[pdxmesh=background2_mesh]/list", Database: "gfx/images", Match: "tag"},
+					{Key: "ecs_illustration_image[pdxmesh=background2_mesh]/list", Database: "gfx/images", Names: ImageTags},
 				},
 				FileKey: "illustration_image/texture_file",
 			}},
@@ -328,7 +337,8 @@ var dialects = map[string]*Dialect{
 		BookmarkFolder: "common/bookmarks", SetupKey: "setup_folder",
 		UndeclaredWidgets: []string{"axis", "plotline", "screen_grab", "newsfeed_carousel"},
 		CoatColor:         jomini.ColorForm{Tag: jomini.TagHSV360, Example: []string{"360", "100", "100"}},
-		AtlasTypes:        []Type{TypeGood, TypeBuilding, TypeTechnology},
+		IconDefines:       "NGameIcons",
+		AlmanacTypes:      []Type{TypeGood, TypeBuilding, TypeTechnology},
 	},
 }
 

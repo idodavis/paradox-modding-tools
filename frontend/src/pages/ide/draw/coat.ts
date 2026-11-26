@@ -17,7 +17,7 @@ const REGION_CHANNELS = 3;
 /** TILE is the size in pixels of a texture's tile in the picker. */
 const TILE = 96;
 
-/** images holds the textures loaded, by path. */
+/** images holds the textures loaded, by the address each was read at. */
 const images = new Map<string, Promise<HTMLImageElement>>();
 
 /** latest holds the newest drawing of each canvas, so an older drawing that finishes later is dropped. */
@@ -43,7 +43,7 @@ export function drawCoat(canvas: HTMLCanvasElement, coat: Coat, size: number): P
 export async function drawTile(canvas: unknown, path: string, rule: Recolor | null): Promise<void> {
   if (!(canvas instanceof HTMLCanvasElement) || tiles.has(canvas)) return;
   tiles.add(canvas);
-  const texture = await buildTexture(path, rule);
+  const texture = await buildTexture(path, rule, TILE);
   Object.assign(canvas, { width: TILE, height: TILE });
   if (texture) canvas.getContext("2d")?.drawImage(texture, 0, 0, TILE, TILE);
 }
@@ -152,7 +152,7 @@ async function buildLayer(
 ): Promise<HTMLCanvasElement | null> {
   const source = layer.sub
     ? await buildCoat(layer.sub, shading, width, height)
-    : await buildTexture(layer.path, layer.recolor);
+    : await buildTexture(layer.path, layer.recolor, Math.max(width, height));
   if (!source) return null;
   const canvas = buildCanvas(width, height);
   const context = canvas.getContext("2d");
@@ -184,13 +184,19 @@ async function buildLayer(
   return canvas;
 }
 
-/** buildTexture builds a texture, recolored where the game colors it, at its own size. It is null with no file. */
-async function buildTexture(path: string, rule: Recolor | null): Promise<HTMLCanvasElement | HTMLImageElement | null> {
+/**
+ * buildTexture builds a texture read for a field the given side long, recolored where the game colors it. It is null
+ * with no file.
+ */
+async function buildTexture(
+  path: string,
+  rule: Recolor | null,
+  side: number,
+): Promise<HTMLCanvasElement | HTMLImageElement | null> {
   if (!path) return null;
-  const image = await loadImage(path);
+  const image = await loadImage(path, side);
   if (!rule) return image;
-  const pixels = await loadPixels(path, image.naturalWidth, image.naturalHeight);
-  return toCanvas(resolveRecolor(pixels, rule));
+  return toCanvas(resolveRecolor(readPixels(image, image.naturalWidth, image.naturalHeight), rule));
 }
 
 /** buildMatrix builds the transform that places an instance on a field of the given size. */
@@ -248,24 +254,33 @@ function buildGrainMask(grain: CoatStrength): (pixels: ImageData, offset: number
   return (pixels, offset) => Math.min(1, findChannel(pixels, offset, grain.channel) * grain.strength);
 }
 
-/** loadImage loads a texture from the files route. Loading it again gives the same image. */
-function loadImage(path: string): Promise<HTMLImageElement> {
-  let image = images.get(path);
+/**
+ * loadImage loads a texture from the files route, read for a field the given side long. Loading it again for a side
+ * read at the same size gives the same image.
+ */
+function loadImage(path: string, side: number): Promise<HTMLImageElement> {
+  const url = fileUrl(path, side);
+  let image = images.get(url);
   if (!image) {
     const element = new Image();
-    element.src = fileUrl(path);
+    element.src = url;
     image = element.decode().then(() => element);
-    images.set(path, image);
+    images.set(url, image);
   }
   return image;
 }
 
 /** loadPixels loads a texture's pixels, stretched to the given size. */
 async function loadPixels(path: string, width: number, height: number): Promise<ImageData> {
+  return readPixels(await loadImage(path, Math.max(width, height)), width, height);
+}
+
+/** readPixels reads an image's pixels, stretched to the given size. */
+function readPixels(image: HTMLImageElement, width: number, height: number): ImageData {
   const canvas = buildCanvas(width, height);
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return new ImageData(width, height);
-  context.drawImage(await loadImage(path), 0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
   return context.getImageData(0, 0, width, height);
 }
 

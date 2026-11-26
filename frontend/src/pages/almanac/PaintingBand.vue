@@ -2,14 +2,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl } from "../../queries";
+import { fileUrl, PICTURE_SIDES } from "../../queries";
 
 const { painting = "" } = defineProps<{
   /** The painting's file, "" for a band with none. */
   painting?: string;
 }>();
 
-const image = computed(() => (painting ? { backgroundImage: `url('${fileUrl(painting)}')` } : undefined));
+const image = computed(() =>
+  painting ? { backgroundImage: `url('${fileUrl(painting, PICTURE_SIDES.painting)}')` } : undefined,
+);
 </script>
 
 <template>

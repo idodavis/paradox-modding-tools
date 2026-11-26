@@ -36,6 +36,7 @@ func (w *walker) lookupValue(context *Context, statement int32, level int) {
 		context.ValueGroup = CategoryConstant
 		if current.ValueClass == jomini.ClassConstant {
 			context.References = append(context.References, Reference{Database: Constant, Name: text, Span: span})
+			context.References = append(context.References, w.listConstantArt(context, level, text, span)...)
 		}
 
 		// an expression, as @[base * 2], refers to each constant it uses
@@ -76,6 +77,31 @@ func (w *walker) lookupValue(context *Context, statement int32, level int) {
 		context.ValueGroup = CategoryLink
 		context.References = append(context.References, w.schema.listLinkUses(text, span.Start)...)
 	}
+}
+
+// listConstantArt returns the file a constant holds where the constant is
+// written at a key that leads to its definition's art, as CK3's innovations
+// write icon = @maa_icon. A file writes its constants among its first
+// statements.
+func (w *walker) listConstantArt(context *Context, level int, text string, span jomini.Span) []Reference {
+	place, isArt := FindArt(w.dialect, w.schema, context.Database, w.listDefinitionKeys(level), text)
+	value, isWritten := w.tree.FindChildValue(0, text)
+	if !isArt || place.Target != File || !isWritten {
+		return nil
+	}
+
+	return []Reference{{Database: File, Name: place.nameFile(value), Span: span, Art: place.Art}}
+}
+
+// nameFile returns the file a value names at a place: the value, or where it
+// does not start at the games' gfx folder, the value in the place's folder,
+// as CK3's type_icon = "duchy_buildings/dragon_kiln.dds".
+func (k KeyReference) nameFile(value string) string {
+	if k.Folder != "" && !strings.HasPrefix(value, "gfx/") {
+		return k.Folder + "/" + value
+	}
+
+	return value
 }
 
 // isSavedName reports whether the value is a name its own statement saves or
@@ -130,6 +156,13 @@ func (w *walker) listNames(context *Context, statement int32, level int, span jo
 		databases = append(databases, database)
 	}
 
+	// an image names its file wherever nothing else is named; one no file has
+	// accuses nothing, as it may sit below a folder the definition writes
+	isImage := len(databases) == 0 && files.Classify(text) == files.FormatImage
+	if isImage {
+		databases = append(databases, File)
+	}
+
 	// an event id names an event where its field takes events, or takes
 	// nothing, no row places it and an events file declares its namespace
 	namespace, _, _ := strings.Cut(text, ".")
@@ -148,23 +181,9 @@ func (w *walker) listNames(context *Context, statement int32, level int, span jo
 			continue
 		}
 
-		name := text
-
-		switch {
-		case database == place.Target && place.Folder != "" && !strings.Contains(text, "/"):
-			name = place.Folder + "/" + text
-		case database == claim && context.Field.Value.Value.Stem != "":
-			name = fmt.Sprintf(context.Field.Value.Value.Stem, text)
-		}
-
-		// a name of some databases needs no definition there, as a name of
-		// an effect's localization does not
-		owner := w.schema.Databases[database]
-		references = append(references, Reference{
-			Database: database, Name: name, Span: span,
-			Inferred: position == 0 && isInferred || owner != nil && owner.Declaration.AllowsUndefined,
-			Literal:  database == place.Target && place.Literal,
-		})
+		reference := w.makeReference(context, span, database, claim, place)
+		reference.Inferred = reference.Inferred || position == 0 && (isInferred || isImage)
+		references = append(references, reference)
 	}
 
 	links := jomini.Links(text, span.Start)
@@ -173,6 +192,26 @@ func (w *walker) listNames(context *Context, statement int32, level int, span jo
 	}
 
 	return append(references, w.listPrefixed(links)...)
+}
+
+// makeReference returns the reference a value makes in one database: the
+// file its place names, with the art it leads to, or the name its field's
+// stem builds. A name of a database that needs no definition there accuses
+// nothing, as a name of an effect's localization does not.
+func (w *walker) makeReference(context *Context, span jomini.Span, database, claim string, place KeyReference) Reference {
+	text := w.tree.Text(span)
+	reference := Reference{Database: database, Name: text, Span: span}
+	switch {
+	case database == place.Target:
+		reference.Name, reference.Literal, reference.Art = place.nameFile(text), place.Literal, place.Art
+	case database == claim && context.Field.Value.Value.Stem != "":
+		reference.Name = fmt.Sprintf(context.Field.Value.Value.Stem, text)
+	}
+
+	owner := w.schema.Databases[database]
+	reference.Inferred = owner != nil && owner.Declaration.AllowsUndefined
+
+	return reference
 }
 
 // isMath reports whether the statement's key is a math keyword, such as add.
@@ -281,7 +320,7 @@ func (w *walker) listClaimed(context *Context, text string, command *Definition)
 // whether the game shows it as written. It returns false where the place
 // names no database.
 func (w *walker) findPlace(context *Context, statement int32, level int, text string) (KeyReference, bool) {
-	key, keys := w.frames[level].label, w.frames[level].path
+	key, keys := w.frames[level].label, w.listDefinitionKeys(level)
 
 	// a GUI file's widgets name definitions by one key at any depth
 	if widgets := w.schema.Databases[GUIWidgetDatabase]; w.file.Format == files.FormatGUI && widgets != nil {
@@ -303,10 +342,11 @@ func (w *walker) findPlace(context *Context, statement int32, level int, text st
 		}
 	}
 
-	// a value with a slash is a file's path, which Vic3's video step also
-	// takes (events/brazil/amazonas.txt:15)
-	if picture, ok := w.findPictureDatabase(context.Database, keys); ok && !strings.Contains(text, "/") {
-		return KeyReference{Target: picture}, true
+	// a definition's own name is no picture of it, as a GUI text icon's
+	// icon = x names the icon
+	isName := context.Definition != nil && context.Definition.Span == w.tree.UnquotedSpan(w.tree.Statements[statement].Value)
+	if place, ok := FindArt(w.dialect, w.schema, context.Database, keys, text); ok && !isName {
+		return place, true
 	}
 
 	if database != nil && (!context.Defines || !context.Definition.Alias) {
@@ -320,24 +360,68 @@ func (w *walker) findPlace(context *Context, statement int32, level int, text st
 	return KeyReference{Target: coat, Folder: folder}, ok
 }
 
-// findPictureDatabase returns the database a value names as one step from
-// an event to its picture, as an event's theme names an event theme. A step
-// that picks a block by a field, or matches something other than a name, is
-// skipped.
-func (w *walker) findPictureDatabase(database string, keys []string) (string, bool) {
-	for _, chain := range w.dialect.Events.Picture.Chains {
-		start := w.schema.Events
+// listDefinitionKeys returns the keys from the definition a statement is
+// written inside down to the statement's own key, the keys its database's
+// rows are written with, or from the top of the file outside any. A nested
+// definition, as one of EU5's unique production methods, starts keys of its
+// own.
+func (w *walker) listDefinitionKeys(level int) []string {
+	keys, definition := w.frames[level].path, w.frames[level].context.Definition
+	for outer := level; outer > 0; outer-- {
+		if frame := w.frames[outer]; frame.context.Defines && frame.context.Definition == definition {
+			return keys[len(frame.path):]
+		}
+	}
+
+	return keys
+}
+
+// FindArt returns what a value under a key path of a definition names on the
+// way to the definition's art, and which art: the file of a picture row's
+// key, an event's own picture file, or a step of an event's picture chain,
+// the file its last step's definition names or the one that definition falls
+// back on. A step's value with a slash is a file's path, which Vic3's video
+// step also takes (events/brazil/amazonas.txt:15), and a matched step's
+// values are names in its own database. A step that picks a block by a field
+// is no place: the code that follows the chain reads that block itself. It
+// returns false for a key that leads to no art.
+func FindArt(dialect *Dialect, schema *Schema, database string, keys []string, value string) (KeyReference, bool) {
+	for _, row := range DefinitionPictures {
+		if row.Key != "" && row.Holds(dialect, database) && jomini.MatchKeyPath(row.Key, keys) {
+			return KeyReference{Target: File, Folder: row.Folder, Art: row.Art()}, true
+		}
+	}
+
+	picture, start := dialect.Events.Picture, schema.Events
+	if database == start && picture.FileKey != "" && jomini.MatchKeyPath(picture.FileKey, keys) {
+		return KeyReference{Target: File, Art: ArtPicture}, true
+	}
+
+	for _, chain := range picture.Chains {
+		start = schema.Events
 		for _, step := range chain.Steps {
-			if start == database && step.Match == "" && !strings.Contains(step.Key, "[") &&
-				jomini.MatchKeyPath(step.Key, keys) {
-				return step.Database, true
+			if start == database && !strings.Contains(step.Key, "[") && jomini.MatchKeyPath(step.Key, keys) {
+				target := cmp.Or(step.Names, step.Database)
+				if strings.Contains(value, "/") {
+					target = File
+				}
+
+				return KeyReference{Target: target, Art: ArtPicture}, true
 			}
 
 			start = step.Database
 		}
+
+		switch {
+		case start != database:
+		case jomini.MatchKeyPath(chain.FileKey, keys):
+			return KeyReference{Target: File, Art: ArtPicture}, true
+		case chain.Fallback != "" && jomini.MatchKeyPath(chain.Fallback, keys):
+			return KeyReference{Target: start, Art: ArtPicture}, true
+		}
 	}
 
-	return "", false
+	return KeyReference{}, false
 }
 
 // findCoatDatabase returns the database a value names inside a coat of arms,

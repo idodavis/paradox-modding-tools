@@ -112,6 +112,10 @@ type Reference struct {
 	// Literal is whether the game shows the name as written when nothing
 	// defines it.
 	Literal bool `json:"literal,omitempty"`
+
+	// Art is which of its definition's art the name leads to, ArtNone for
+	// none.
+	Art Art `json:"art,omitempty"`
 }
 
 // ToID returns the reference's database, a colon and its name.

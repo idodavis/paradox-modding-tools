@@ -108,8 +108,10 @@ export const useSettingsStore = defineStore("settings", () => {
     lineNumbersMinChars: 4,
   });
 
+  /** scale returns the app's scale, 1 at 100 percent. */
+  const scale = (): number => (Number(value("appearance.scale")) || 100) / 100;
   /** toPixels returns a length given in rem as pixels at the app's scale. */
-  const toPixels = (rem: number): number => (rem * 16 * (Number(value("appearance.scale")) || 100)) / 100;
+  const toPixels = (rem: number): number => rem * 16 * scale();
 
   // Puts the theme, the text scale and the panel text size on the page once the settings are read.
   watchEffect(() => {
@@ -122,5 +124,5 @@ export const useSettingsStore = defineStore("settings", () => {
     root.style.setProperty("--ide-ui-font", `${value("ide.panelTextSize")}px`);
   });
 
-  return { value, list, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, toPixels };
+  return { value, list, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, scale, toPixels };
 });

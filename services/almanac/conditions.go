@@ -1,7 +1,7 @@
 // conditions.go says script in words: a block of triggers as conditions, and
 // a firing with its delay, its title and the blocks it is written inside.
 
-package atlas
+package almanac
 
 import (
 	"fmt"

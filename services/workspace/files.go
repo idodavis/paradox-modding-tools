@@ -593,8 +593,8 @@ func move(source, target string) error {
 }
 
 // ServeHTTP serves the file a request names. A DDS or TGA, or a request for a
-// frame or a mip level, is served as PNG. A file outside the installs, mods and
-// Workshop folders is refused.
+// frame or a mip level, is served as PNG, as servePicture says. A file outside
+// the installs, mods and Workshop folders is refused.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records := s.Config.Config()
@@ -637,6 +637,30 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
+	servePicture(writer, request, path)
+}
+
+// servePicture serves a picture as PNG: the mip level a request asks for, or
+// where it asks for a size, as small as the size allows, and of a sprite sheet
+// the frame it asks for. A picture unchanged since the page last read it is
+// answered as unchanged, so the page keeps its copy.
+func servePicture(writer http.ResponseWriter, request *http.Request, path string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusNotFound)
+
+		return
+	}
+
+	writer.Header().Set("Cache-Control", "no-cache")
+	writer.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
+	since, err := http.ParseTime(request.Header.Get("If-Modified-Since"))
+	if err == nil && !info.ModTime().Truncate(time.Second).After(since) {
+		writer.WriteHeader(http.StatusNotModified)
+
+		return
+	}
+
 	bytes, err := os.ReadFile(path)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusNotFound)
@@ -644,8 +668,8 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	level, _ := strconv.Atoi(query.Get("level"))
-	picture, err := texture.Decode(bytes, level)
+	query := request.URL.Query()
+	picture, err := decodePicture(bytes, query)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 
@@ -653,7 +677,20 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	writer.Header().Set("Content-Type", "image/png")
-	_ = png.Encode(writer, cutFrame(picture, query))
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	_ = encoder.Encode(writer, cutFrame(picture, query))
+}
+
+// decodePicture decodes a picture as a query asks: at a size, else a mip
+// level, the full size where it asks neither.
+func decodePicture(data []byte, query url.Values) (image.Image, error) {
+	if size, _ := strconv.Atoi(query.Get("size")); size > 0 {
+		return texture.DecodeFitting(data, size)
+	}
+
+	level, _ := strconv.Atoi(query.Get("level"))
+
+	return texture.Decode(data, level)
 }
 
 // cutFrame returns the frame of a sprite sheet that a query names, counted from

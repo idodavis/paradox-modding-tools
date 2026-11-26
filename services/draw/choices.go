@@ -104,8 +104,12 @@ func (s *Service) ListPictures(path string, list PictureList) ([]Picture, error)
 	mods := resolveIndex(ws, path)
 	pictures := []Picture{}
 	if list.Name != "" {
-		definition, _ := findKeptClause(ws, mods, lang.Reference{Database: list.Database, Name: list.Name})
-		for _, file := range listDefinitionImages(ws, mods, definition) {
+		kept, ok := mods.FindKept(ws.Schema, resolveReference(mods, lang.Reference{Database: list.Database, Name: list.Name}))
+		if !ok {
+			return pictures, nil
+		}
+
+		for _, file := range listDefinitionImages(ws, mods, kept.Site) {
 			name := filepath.Base(file)
 			pictures = append(pictures, Picture{Label: strings.TrimSuffix(name, filepath.Ext(name)), Path: file, Value: file})
 		}

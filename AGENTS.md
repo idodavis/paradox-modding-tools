@@ -63,22 +63,24 @@ Each rule says what checks it; "review" means nothing does, so the author and th
   type's name (`f *File`, `r *Reader`, `s *Service`); a local holding an `*index.Index` is `index`. No
   new identifier is built on `read`, `name`, `form` or `word`. American spelling (`color`).
   (golangci-lint `revive` for receivers and exported names, `misspell` for spelling; the rest review)
-- **Comments.** Every exported name has a doc comment, and so does every function but a short unexported one whose
-  name and body say everything. A doc is written the way Go's own are, in plain English: short sentences, one fact
-  each, ordinary words, as you would say it to a colleague. It begins with the name (`Winner is`, not `A Winner is`)
-  and says what the thing does or returns, then what happens in the special cases (not found, nil, "", -1, the
-  error). Where the reason is the game's or a limit's, it says why, and it says what is not known and what the code
-  does about it. An example is written in the game's own syntax. A parameter may be named where the sentence can only
+- **Comments.** A comment is short and written only about what a reading engineer might miss or not understand: how
+  or why the thing exists, and context its own lines do not show. It never retells the code's logic or says what the
+  code plainly shows, and no comment goes inside a function, struct or other body unless it is really warranted.
+  Every exported name has a doc comment, since the linter requires one; any other comment exists only where the rule
+  above calls for it. A doc is written the way Go's own are, in plain English: short sentences, one fact each,
+  ordinary words, as you would say it to a colleague. It begins with the name (`Winner is`, not `A Winner is`) and
+  says what a reader needs that the name and signature do not tell, such as why it exists or a special case that
+  would surprise. Where the reason is the game's or a limit's, it says why, and it says what is not known and what
+  the code does about it. An example is written in the game's own syntax. A parameter may be named where the sentence can only
   mean it ("kind names the definition in diagnostics"); where its name is also an ordinary word, it is described in
   words ("one layer of a coat", "the given role") and never dropped in as a noun ("the layer at index layer", "the
   file at path"). A type's comment says what an instance is, not its fields. A package's says what the package reads
   and does, lists the game's rules it applies, and says under a `# Robustness` heading what input it refuses and what
-  it reads past. A Vue or TS header is one or two plain sentences on what the file shows or does. Never the algorithm
-  (that is a comment inside the body), never who calls it, never a library inventory, and no history, plan, stage,
-  ruling, date or person. A comment line fits in 80 columns, a tab counting 2. A struct field's comment sits above
-  the field: a sentence that begins with the field's name and says what it holds and what its special value means.
-  Fields read together share one comment, and a field whose name and type say everything takes none. A comment that
-  restates the next line is deleted. The samples are the `report`, `folders` and `database` packages of
+  it reads past. A Vue or TS header is one or two plain sentences on what the file shows or does. Never who calls it,
+  never a library inventory, and no history, plan, stage, ruling, date or person. A comment line fits in 80 columns,
+  a tab counting 2. A struct field takes a comment only where its name and type do not say what it holds; it sits
+  above the field, begins with the field's name and says what its special value means, and fields read together
+  share one. A comment that restates the next line is deleted. The samples are the `report`, `folders` and `database` packages of
   [pdx-parser-go](https://github.com/kaiser-chris/pdx-parser-go). Before and after: "ResolveWindow resolves a window
   of a file: its types and templates the ones the game keeps, block overrides applied, each property by the last
   written" became "ResolveWindow resolves one window in a GUI file. It applies the window's type and templates, looks

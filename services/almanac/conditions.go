@@ -1,9 +1,11 @@
-// conditions.go says script in words: a block of triggers as conditions, and
-// a firing with its delay, its title and the blocks it is written inside.
+// conditions.go says script in words: a block of triggers as conditions, a
+// firing with its delay, its title and the blocks it is written inside, and
+// what a CK3 building's block of modifiers holds under.
 
 package almanac
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,6 +33,10 @@ type Condition struct {
 
 	// Title is the in-game name of what the value names, "" for none.
 	Title string `json:"title,omitempty"`
+
+	// Nodes are the definitions the value names, with their pictures, as the
+	// traditions that grant a culture parameter. Nil for none.
+	Nodes []Node `json:"nodes,omitempty"`
 
 	// Negated is set where the condition must be false.
 	Negated bool `json:"negated,omitempty"`
@@ -401,4 +407,138 @@ func describeDelay(tree *jomini.Tree, block int32) string {
 	}
 
 	return ""
+}
+
+// listLinkConditions returns the conditions of the block a link is written
+// in. It returns nil where it holds always, and for a link written at the
+// top of its definition.
+func listLinkConditions(ws *workspace.Session, mods *index.Index, link index.Link) []Condition {
+	tree, statement, err := ws.FindStatement(mods, link.Use)
+	if err != nil {
+		return nil
+	}
+
+	block := tree.Statements[statement].Parent
+	if link.Use.File == link.Source.File && block == mods.Occurrence(link.Source).Statement {
+		return nil
+	}
+
+	linked := map[int32]bool{statement: true}
+	if link.AmountKey != "" {
+		amount, _ := tree.FindChild(block, link.AmountKey)
+		linked[amount] = true
+	}
+
+	return listBlockConditions(ws, mods, tree, block, linked, readReferences(mods, link.Source))
+}
+
+func readReferences(mods *index.Index, definition index.Site) map[int32]lang.Reference {
+	references := map[int32]lang.Reference{}
+	for _, site := range mods.ListReferences(definition) {
+		references[mods.Occurrence(site).Statement] = mods.ToReference(site)
+	}
+
+	return references
+}
+
+// listBlockConditions returns what a CK3 building's block of modifiers, or
+// one of its needs, holds under: a condition for each statement that is no
+// block, no link, no modifier and none of a need's terms. A block of
+// modifiers alone holds always and gives nil.
+func listBlockConditions(
+	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, block int32, linked map[int32]bool,
+	references map[int32]lang.Reference,
+) []Condition {
+	var conditions []Condition
+	for child := range tree.Children(block) {
+		key := tree.Text(tree.Statements[child].Key)
+		_, isModifier := readModifier(ws, mods, tree, child, Fact{})
+		if tree.Statements[child].IsBlock() || linked[child] || isModifier || key == timesKey || key == importsKey {
+			continue
+		}
+
+		conditions = append(conditions, describeBlockCondition(ws, mods, tree, child, references[child]))
+	}
+
+	return conditions
+}
+
+// negatingPrefix starts the key of a condition that must not hold, as
+// not_parameter.
+const negatingPrefix = "not_"
+
+// describeBlockCondition returns one statement of what a block holds under,
+// given what the statement refers to. A statement that names nothing and has
+// no text is its key and value in words, as "province size 2".
+func describeBlockCondition(
+	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, reference lang.Reference,
+) Condition {
+	current := tree.Statements[statement]
+	key, value := tree.Text(current.Key), tree.Unquoted(current.Value)
+	condition := Condition{Negated: strings.HasPrefix(key, negatingPrefix), Line: tree.Lines.ToPosition(current.Span.Start).Line + 1}
+	if !slices.Contains(lang.Bools, value) {
+		condition.Value = value
+	}
+
+	definition, hasDefinition := findNamed(ws, mods, reference)
+	text, _, _ := ws.LookupText(mods, value)
+	switch granters := listGranters(ws, mods, value); {
+	case len(granters) > 0:
+		condition.Nodes = granters
+	case hasDefinition:
+		condition.Nodes = []Node{makeNode(ws, mods, definition)}
+	case text != "":
+		condition.Title = ws.FlattenText(mods, text)
+	default:
+		condition.Text, condition.Title = toWords(strings.TrimPrefix(key, negatingPrefix)), toWords(condition.Value)
+	}
+
+	return condition
+}
+
+// findNamed returns the definition a reference names. A localization key is
+// none, and so is a modifier, which a value spelled like one refers to.
+func findNamed(ws *workspace.Session, mods *index.Index, reference lang.Reference) (index.Site, bool) {
+	if reference.Database == "" || reference.Database == lang.Localization || reference.Database == ws.Schema.ModifierDatabase() {
+		return index.Site{}, false
+	}
+
+	winner, ok := mods.FindKept(ws.Schema, reference)
+
+	return winner.Site, ok
+}
+
+// parameterEnding ends the database of the parameters a CK3 tradition,
+// doctrine or heritage switches on.
+const parameterEnding = ".parameter"
+
+// listGranters returns the definitions that switch a parameter on, as the
+// traditions that grant a culture parameter, each once. One with no title is
+// titled by its key in words.
+func listGranters(ws *workspace.Session, mods *index.Index, parameter string) []Node {
+	var granters []Node
+	for _, database := range mods.ListDatabases(parameter) {
+		if !strings.HasSuffix(database, parameterEnding) {
+			continue
+		}
+
+		for _, granted := range mods.Resolve(lang.Reference{Database: database, Name: parameter}) {
+			holder, ok := mods.FindDefinition(granted)
+			if !ok {
+				continue
+			}
+
+			node := makeNode(ws, mods, holder)
+			node.Title = cmp.Or(node.Title, toWords(node.Name))
+			if !slices.ContainsFunc(granters, func(other Node) bool { return other.ID == node.ID }) {
+				granters = append(granters, node)
+			}
+		}
+	}
+
+	return granters
+}
+
+func isSameCondition(first, second Condition) bool {
+	return first.Text == second.Text && first.Value == second.Value && first.Negated == second.Negated
 }

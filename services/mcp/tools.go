@@ -201,10 +201,11 @@ func (s *Service) addPageTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{Name: "build_canvas", Title: "Draw a subject as Almanac does", Annotations: readsOnly,
 		Description: "Gives what Almanac draws of a subject, as nodes and the edges between them. An event, on_action, " +
 			"decision, message or scripted effect: what fires it and what it fires, step by step, each firing with " +
-			"the blocks it sits in and its delay. A good: the building lines that make it with what they take, and " +
-			"the lines and needs that take it. A building or a production method: its levels with what each makes, " +
-			"takes, employs, costs and gives, its production methods and what the filter's picked ones come to. A " +
-			"technology, an innovation or an advance: its tree, with what each requires, gives and unlocks."},
+			"the blocks it sits in and its delay. A good: the building lines that produce it with what they consume, " +
+			"and the lines and needs that consume it. A building or a production method: its levels with what each " +
+			"produces, consumes, employs, costs and gives, its production methods and what the filter's picked ones " +
+			"come to. A technology, an innovation or an advance: its tree, with what each requires, gives and " +
+			"unlocks."},
 		answer(s.buildCanvas))
 	sdk.AddTool(server, &sdk.Tool{Name: "build_detail", Title: "Read an Almanac node", Annotations: readsOnly,
 		Description: "Gives one Almanac node's detail: what it is listed under and costs, its texts, what it fires and " +
@@ -514,7 +515,7 @@ const (
 
 Almanac: find_subjects finds an event, an on_action, a decision, a scripted effect, a good, a building, a ` +
 		`production method or a technology. build_canvas gives what Almanac draws of one: what fires an event and ` +
-		`what it fires, who makes and who takes a good, a building's levels and production methods, a ` +
+		`what it fires, who produces and who consumes a good, a building's levels and production methods, a ` +
 		`technology's tree. build_detail gives one node's texts, script, links and cost.
 
 Localization: a mod's localization files are YAML under localization/<language>/, each beginning with ` +

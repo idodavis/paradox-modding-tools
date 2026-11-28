@@ -645,10 +645,18 @@ var Declarations = []Declaration{
 	{Folder: "common/opinion_modifiers", Games: []string{game.CK3}},
 	// its subfolders are one database (_districts.info:44,54); a building's
 	// trade good need names a category of goods (buildings/
-	// 00_duchy_capital_buildings.txt:1804)
+	// 00_duchy_capital_buildings.txt:1804), and a block or a need names the
+	// terrain and the potential trade good it holds for (_buildings.info:213,
+	// 242, 525, 528)
 	{
 		Folder: "common/buildings", Games: []string{game.CK3}, Type: TypeBuilding,
-		References: []KeyReference{{KeyPath: "trade_good_need/trade_good_category", Target: "trade/trade_good_categories"}},
+		References: []KeyReference{
+			{KeyPath: "trade_good_need/trade_good_category", Target: "trade/trade_good_categories"},
+			{KeyPath: "trade_good_need/terrain", Target: "terrain_types"},
+			{KeyPath: "trade_good_need/potential_trade_good", Target: "trade/trade_good_types"},
+			{KeyPath: "*_terrain_modifier/terrain", Target: "terrain_types"},
+			{KeyPath: "*_potential_trade_good_modifier/trade_good", Target: "trade/trade_good_types"},
+		},
 	},
 	// the types of CK3's goods, buildings and technologies that Almanac draws
 	{Folder: "common/domiciles/buildings", Games: []string{game.CK3}, Type: TypeBuilding},
@@ -1168,7 +1176,7 @@ var DefinitionTexts = []TextKeys{
 		"vassal_stances",
 	}},
 	{Games: []string{game.CK3}, Title: "%s_name", Databases: []string{
-		"culture/aesthetics_bundles", "culture/creation_names", "dynasty_perks", "lifestyle_perks",
+		"culture/aesthetics_bundles", "culture/creation_names", "culture/pillars", "dynasty_perks", "lifestyle_perks",
 		"religion/doctrine_group_types",
 	}},
 	{Games: []string{game.CK3}, Title: "%s_name", Description: "%s_desc", Databases: []string{
@@ -1305,10 +1313,10 @@ var DefinitionPictures = []PictureRow{
 	// common/domiciles/types/00_domicile_types.txt:6-7, a domicile type's
 	// illustration and icon; buildings/00_camp_buildings.txt:44, a domicile
 	// building's icon in the first of its asset blocks, each of which is for
-	// some cultures' look
-	{Games: []string{game.CK3}, Database: "domiciles/types", Key: "icon"},
+	// some cultures' look. Both icons are black shapes the game tints.
+	{Games: []string{game.CK3}, Database: "domiciles/types", Key: "icon", Silhouette: true},
 	{Games: []string{game.CK3}, Database: "domiciles/types", Painting: true, Key: "illustration"},
-	{Games: []string{game.CK3}, Database: "domiciles/buildings", Key: "asset/icon"},
+	{Games: []string{game.CK3}, Database: "domiciles/buildings", Key: "asset/icon", Silhouette: true},
 	{
 		Games: []string{game.CK3}, Database: "culture/eras", Painting: true,
 		Pattern: "gfx/interface/window_culture/culture_era_illustrations/%s",

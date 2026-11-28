@@ -24,7 +24,7 @@ flowchart TD
   subject["A node's id, database:name"] --> kept["The copy the game keeps"]
   kept --> what{"What it is"}
   what -->|"event, on_action, decision,<br/>message, scripted effect"| reach["reach.go: what fires it<br/>and what it fires"]
-  what -->|"good, category"| good["reach.go: who makes it<br/>and who takes it"]
+  what -->|"good, category"| good["reach.go: what produces it<br/>and what consumes it"]
   what -->|"building, production method"| building["building.go: the line,<br/>its methods, its goods"]
   what -->|"technology"| tree["tree.go: its tree"]
   reach & good & building & tree --> canvas(["Canvas"])
@@ -38,13 +38,15 @@ node one step nearer, and the edges between them. The page lays it out; the answ
   is drawn: nothing is known to fire it. A node past the fanout folds into a `more:` node, firers that come round a
   loop into a `loop:` node, and a firing back into its own chain is a `back:` marker. Each edge carries its delay and the blocks the firing sits in, with
   their conditions in words.
-- **A good's canvas** has the building lines that make it on the left, with the goods they take one step further
-  out, and the lines and needs that take it on the right. A side of more than twelve draws a node for each widest
+- **A good's canvas** has the building lines that produce it on the left, with the goods they consume one step
+  further out, and the lines and needs that consume it on the right. A side of more than twelve draws a node for each widest
   group, which the filter's `Expand` opens. A heading over each column comes as a `Column`. A category of goods
   has its goods as its `Members`.
 - **A building's canvas** is the first level of its line, with the line as a table (`Line`): a column for each
-  level, a row for each thing the levels say, the production method groups and what the picked methods come to.
-  The goods it takes and makes stand beside it as pills, and the technologies that unlock it in a column of their
+  level, a row for each thing the levels say, the production method groups and what the picked methods come to
+  against the first ones. A CK3 line's Needs band says how many times each need can be met, and keeps a need's row
+  only where its levels differ or a cell names its times. The goods it consumes and produces stand beside it as pills, a CK3 need's edge with
+  the conditions every need of its good on the line shares, and the technologies that unlock it in a column of their
   own, one step further out. They are those of the whole line, or of one level: the filter's `Level`, else the
   subject where it is a later level.
 - **A technology's canvas** is its tree: every technology with what it requires, gives and unlocks, the game's
@@ -55,18 +57,18 @@ node one step nearer, and the edges between them. The page lays it out; the answ
   (32 advances, a key the game's readme leaves out).
 
 `BuildDetail` gives one node's detail: the facts under its name, what it gives, its texts by the conditions that
-choose them, what it fires and what fires it, every link it has, the game rules it reads, the copy it replaces and
-its script. A building's detail also carries the rows and the production methods of that one level, and keeps
-among what it gives only what holds under a condition. A description the definition does not write is the one the
-game builds from its name.
+choose them, what it fires and what fires it, every link it has, the modifiers set on it, the game rules it reads,
+the copy it replaces and its script. A building's detail also carries the line of that one level. A description the
+definition does not write is the one the game builds from its name.
 
-Two kinds of link come from the rest of the game and from no link row. A `checks` link runs from each definition
-whose script names the node. A `modifies` link runs from each definition that sets a modifier built on the node's
-name, or on the name of what the node is part of, two steps up: its title is the modifier in the game's words, its
-amount what the game would show, and it goes through the part the key is built on. A modifier the index reads as a
-link, as a production method's `goods_input_grain_add`, is that link and no `modifies`; the same key set elsewhere,
-as a Vic3 combat unit's upkeep, is one. A data call in a text carries
-what it puts there in plain words (`loc.Segment.Meaning`, from `workspace.Session.ExplainCall`).
+Two things come from the rest of the game and from no link row. A `checks` link runs from each definition whose
+script names the node. The modifiers built on the node's name, or on the name of what it is part of, two steps up,
+are its `Modified` groups: the node's own, then one for each group a key is built through, nearest first. Each
+modifier is in the game's words, with the least and the most it is set to and its sources, the strongest first.
+Measured: Vic3 979 modifiers on 184 nodes, CK3 165 on 84, EU5 231 on 84. A modifier the index reads as a link, as a
+production method's `goods_input_grain_add`, is that link and no modifier; the same key set elsewhere, as a Vic3
+combat unit's upkeep, is one. A data call in a text carries what it puts there in plain words (`loc.Segment.Meaning`,
+from `workspace.Session.ExplainCall`).
 
 ## Lists
 
@@ -93,6 +95,13 @@ A canvas says amounts and conditions the way the game does, and each is worded o
 - A modifier is named and formatted as the game's own format for it says.
 - A condition is its trigger in words, with the operator as the language's word and a negating block said as
   "not". A tooltip the script gives stands for the block it explains.
+- A key a CK3 building's block or need is written under is what the index holds at it: the definitions that grant a
+  parameter, the definition the key names, a government key's own text, or else the key and its value in words. A
+  `not_` key says "not".
+- A CK3 building's block is titled by the building tooltip's own header, `BUILDING_EFFECT_<place>_HEADER`, as "This
+  County". What a met need gives is headed `BUILDING_TRADE_GOOD_NEED`, "Supplied with 10 Alcohol", or
+  `BUILDING_TRADE_GOOD_REPEATING_NEED`, "For every 10 Alcohol", for a need met more than once. A need only imports
+  meet ends in `BUILDING_NEED_IMPORTS_ONLY`.
 
 ## What the games write, measured
 
@@ -106,9 +115,10 @@ The rows Almanac reads beside its functions were measured on the installs of the
   `need = yes`: 13 categories, the 7 goods alone in theirs under "In a category of their own", and the 5 wider
   categories as rows under "Wider categories". It lists 974 buildings, a line once, under their districts, the 76
   domicile buildings under their 7 domicile types (`allowed_domicile_types`) and 3 under "In no district"; the six
-  that only draw a holding's walls (`is_graphical_background = yes`) are left out. Innovations and Vic3's technologies
-  stand under their group, then their era, and EU5's advances under their age, then their audience, the advances
-  every country can have first. Events stand under their folder, then their namespace: CK3 96 folders and 536
+  that only draw a holding's walls (`is_graphical_background = yes`) are left out. CK3's innovations (Civic 46,
+  Cultural and Regional 59, Military 28) and Vic3's technologies (Military 58, Production 57, Society 64) stand under
+  their group alone, by era and then in the game's order. EU5's advances stand under their age, then their audience,
+  the advances every country can have first. Events stand under their folder, then their namespace: CK3 96 folders and 536
   namespaces, Vic3 14 and 379, EU5 17 and 414.
 - A scripted effect's canvas draws what calls it, found as the detail's "Referenced by" finds it. Called by nothing the
   canvas draws, and so drawn alone: CK3 637 of 4,735 scripted effects, Vic3 344 of 1,382, EU5 213 of 582.
@@ -117,10 +127,14 @@ The rows Almanac reads beside its functions were measured on the installs of the
 - Where a good is found: CK3 lists the counties under each good, and for the other two games the places that name
   the good are counted (`foundPlaces`).
 - A modifier key is built on a definition's name (`modifierOwners`). Vic3: 54 of 122 buildings
-  (`building_rye_farm_throughput_add`, set in 494 places), 25 building groups, every good, every pop type. CK3: no
+  (`building_rye_farm_throughput_add`, set by 494 sources), 25 building groups, every good, every pop type. CK3: no
   building; 5 holdings (`castle_holding_build_gold_cost`), which a building takes through its district, 31
   districts, every trade good and 34 categories. EU5: 39 of 501 building types (`allow_<name>`,
   `<name>_max_level`), no building category, every good and pop type. A key belongs to the longest name it holds.
+- Only CK3's buildings write their effects in blocks and needs under keys. Of those keys, a parameter and its `not_`
+  form (6,187 statements) name `common.parameter`, a dynasty perk (4) its perk, and a terrain (537) and a potential
+  trade good (484) are references through CK3's building declaration. A government key (1,940) or `government_flag`
+  (31) names nothing: 1,921 have the game's own text, and the rest are said in words.
 - A kind of definition belongs to a family by the words of what it is called (`families`). Of the kinds named
   around the boards' subjects in the three games, only CK3's GUI `type` has none.
 
@@ -131,12 +145,12 @@ Whether a later game version adds a key these tables lack is not known; a key no
 | file | what it holds |
 |---|---|
 | `almanac.go` | The service, the canvas's types, `BuildCanvas` and `Defaults`, and what a node says of its definition. |
-| `reach.go` | The walk from a subject: an event's firings with their folds and loops, and a good's makers and users. |
-| `building.go` | A building's canvas: its line as a table, its production methods and what the picked ones come to. |
+| `reach.go` | The walk from a subject: an event's firings with their folds and loops, and what produces and consumes a good. |
+| `building.go` | A building's canvas: its line as a table, its production methods and what the picked ones come to, and a CK3 line's needs. |
 | `tree.go` | A technology's tree: the trees and eras, what each technology requires, and whom an EU5 advance is for. |
-| `conditions.go` | A trigger in words, and a firing's blocks, delay and weight. |
+| `conditions.go` | A trigger in words, what a CK3 building's block or need holds under, and a firing's blocks, delay and weight. |
 | `amounts.go` | What a definition gives, and how a number, a range, a modifier and a time are worded. |
-| `detail.go` | `BuildDetail`: a node's facts, texts, links, game rules and script. |
+| `detail.go` | `BuildDetail`: a node's facts, texts, links, modifiers, game rules and script. |
 | `catalogs.go` | The browser's tabs and their headings, the search, and what the mods define. |
 
 ## Terms
@@ -152,10 +166,14 @@ Whether a later game version adds a key these tables lack is not known; a key no
 - **Canvas**: what `BuildCanvas` answers for a subject: the nodes and edges around it.
 - **Column**: the heading over the nodes one distance from the subject on a good's or a building's canvas.
 - **Line**: a building's levels, first to last, as a table.
-- **Tie**: what one building line has to do with a good: how it makes it or how much it takes.
+- **Tie**: what one building line has to do with a good: how it produces it or how much it consumes.
 - **Fact**: one thing a definition says of itself: a label, its text and, where it has them, where and when it
   holds.
-- **Condition**: one trigger in words, with the conditions inside it.
+- **Condition**: one trigger in words, with the conditions inside it, or one key a CK3 building's block or need is
+  written under.
+- **Modifier group**: the modifiers that apply to a node through one owner of their keys: the node, or a group it is
+  part of.
+- **Source**: a definition that sets a modifier.
 - **Step**: one block a firing sits in, with its conditions.
 - **Tree**: one of a game's technology trees.
 - **Audience**: whom an EU5 advance is for: a country, a culture, a religion or one of their groups.

@@ -93,11 +93,11 @@ export interface Canvas {
     "unlocks"?: Node[] | null;
 
     /**
-     * Needs is how many technologies the subject requires at any distance,
-     * Leads how many require it, and SharedLeads how many of those every
-     * country can have.
+     * Requires is how many technologies the subject requires at any
+     * distance, Leads how many require it, and SharedLeads how many of those
+     * every country can have.
      */
-    "needs"?: number;
+    "requires"?: number;
     "leads"?: number;
     "sharedLeads"?: number;
 }
@@ -160,8 +160,8 @@ export interface Column {
     "distance": number;
 
     /**
-     * Title is the heading, as "Made by", and Summary the quiet line under
-     * it, as "9 building lines".
+     * Title is the heading, as "Produced by", and Summary the quiet line
+     * under it, as "9 building lines".
      */
     "title": string;
     "summary"?: string;
@@ -193,6 +193,12 @@ export interface Condition {
      * Title is the in-game name of what the value names, "" for none.
      */
     "title"?: string;
+
+    /**
+     * Nodes are the definitions the value names, with their pictures, as the
+     * traditions that grant a culture parameter. Nil for none.
+     */
+    "nodes"?: Node[] | null;
 
     /**
      * Negated is set where the condition must be false.
@@ -231,11 +237,11 @@ export interface Detail {
     "language": string;
 
     /**
-     * Source is the definition as written, and SourceLine the line it
+     * Script is the definition as written, and ScriptLine the line it
      * starts on, counted from one.
      */
-    "source": string;
-    "sourceLine": number;
+    "script": string;
+    "scriptLine": number;
 
     /**
      * About are the plain facts of the node: its levels, where it is found,
@@ -258,14 +264,21 @@ export interface Detail {
     "firedBy": Edge[] | null;
 
     /**
-     * Links are the links from and to the node, with who names it, who sets
-     * a modifier on it and what its own script names. A good's are joined by
-     * building line.
+     * Links are the links from and to the node, with who names it and what
+     * its own script names. A good's are joined by building line.
      */
     "links": Edge[] | null;
 
     /**
-     * Linked holds the node at the other end of each firing and link, by id.
+     * Modified is the modifiers that apply to the node, by where they apply:
+     * on the node itself first, then through each group it is part of,
+     * nearest first.
+     */
+    "modified": ModifierGroup[] | null;
+
+    /**
+     * Linked holds the node at the other end of each firing, link and
+     * modifier's source, by id.
      */
     "linked": { [_ in string]?: Node } | null;
 
@@ -312,9 +325,10 @@ export interface Edge {
     "via"?: string[] | null;
 
     /**
-     * Relation is what a link says of its ends, as input or unlock, "" for a
-     * firing. Amount is how much of a good it takes or makes in words, ""
-     * for none, and Share is set where that is a share of what is produced.
+     * Relation is what a link says of its ends, as consumes or unlock, "" for
+     * a firing. Amount is how much of a good it consumes or produces in
+     * words, "" for none, and Share is set where that is a share of what is
+     * produced.
      */
     "relation"?: index$0.Relation;
     "amount"?: string;
@@ -325,6 +339,12 @@ export interface Edge {
      * neither and for any other link.
      */
     "tone"?: Tone;
+
+    /**
+     * When holds the conditions every need of a CK3 building for the good
+     * shares, nil for none and for any other edge.
+     */
+    "when"?: Condition[] | null;
 
     /**
      * Site is where the firing or the link is written.
@@ -351,15 +371,16 @@ export interface Fact {
     "tone"?: Tone;
 
     /**
-     * Where is what the modifier's block applies to, as "In the county", ""
+     * Where is what the modifier's block applies to, as "This Holding", ""
      * where the block says nothing of it.
      */
     "where"?: string;
 
     /**
-     * When is the condition the fact holds under, "" for none.
+     * When holds the conditions the fact holds under, one for each key
+     * written, nil for none.
      */
-    "when"?: string;
+    "when"?: Condition[] | null;
 
     /**
      * Need is the id of the good or category whose need gives it, "" for a
@@ -397,16 +418,10 @@ export interface Line {
     "levels": LineLevel[] | null;
 
     /**
-     * Bands are the rows of what holds with no condition, under a title
-     * each, as Costs, Makes or In the province.
+     * Bands are the rows of what the levels give, under a title each, as
+     * Costs, Produces or This Holding.
      */
     "bands": LineBand[] | null;
-
-    /**
-     * Conditional is how many more facts the line's levels give only under
-     * a condition. The detail of a level lists them.
-     */
-    "conditional": number;
 
     /**
      * Groups are the production method groups, none where the building has
@@ -444,11 +459,16 @@ export interface LineLevel {
 export interface LineRow {
     /**
      * Subject is the good or pop type the fact is about, nil for a cost and
-     * a modifier. Label is the fact in the game's words.
+     * a modifier. Label is the fact in the game's words, "" for a need.
      */
     "subject"?: Node | null;
     "label": string;
     "tone"?: Tone;
+
+    /**
+     * When holds the conditions the fact holds under, nil for none.
+     */
+    "when"?: Condition[] | null;
 
     /**
      * Cells holds one text where every level says the same, else one for
@@ -473,11 +493,11 @@ export interface Method {
     "late"?: boolean;
 
     /**
-     * Takes, Makes and Employs are its goods and its pop types, with how
-     * much. Gives is what else its modifiers write.
+     * Consumes, Produces and Employs are its goods and its pop types, with
+     * how much. Gives is what else its modifiers write.
      */
-    "takes": Amount[] | null;
-    "makes": Amount[] | null;
+    "consumes": Amount[] | null;
+    "produces": Amount[] | null;
     "employs": Amount[] | null;
     "gives": Fact[] | null;
 }
@@ -497,6 +517,43 @@ export interface MethodGroup {
      * Picked is the id of the method the group runs.
      */
     "picked": string;
+}
+
+/**
+ * Modifier is one modifier that applies to a node, with what sets it.
+ */
+export interface Modifier {
+    /**
+     * Name is the modifier in the game's words.
+     */
+    "name": string;
+
+    /**
+     * Least and Most are the lowest and the highest amount it is set to,
+     * each in the tone its source gives it. They are the zero Fact for a
+     * modifier that is only switched on.
+     */
+    "least": Fact;
+    "most": Fact;
+
+    /**
+     * Sources are the definitions that set it, the strongest first, each
+     * with what it sets it to.
+     */
+    "sources": Edge[] | null;
+}
+
+/**
+ * ModifierGroup is the modifiers that apply to a node through one owner of
+ * their keys: the node itself, or a group it is part of.
+ */
+export interface ModifierGroup {
+    /**
+     * Title says where they apply, as "On Glassworks" or "Through Light
+     * Industries".
+     */
+    "title": string;
+    "modifiers": Modifier[] | null;
 }
 
 /**
@@ -750,25 +807,27 @@ export interface Total {
     "text": string;
 
     /**
-     * Before says how the first method of each group differs: "new", how
-     * much they come to, or "" where they agree.
+     * Before is how much the first method of each group comes to, "" where
+     * that is the same. New is set where the first methods have none of it.
      */
     "before": string;
+    "new"?: boolean;
 }
 
 /**
  * Totals is what the picked production methods of a building come to.
  */
 export interface Totals {
-    "takes": Total[] | null;
-    "makes": Total[] | null;
+    "consumes": Total[] | null;
+    "produces": Total[] | null;
     "employs": Total[] | null;
 
     /**
-     * Jobs is how many pops they employ in all, in words, with how many the
-     * first method of each group employs where that differs.
+     * Employed is how many pops they employ in all, in words, with how many
+     * the first method of each group employs where that differs: "employs
+     * 5,500 in all, against 5,000 with the first methods".
      */
-    "jobs": string;
+    "employed": string;
 }
 
 /**

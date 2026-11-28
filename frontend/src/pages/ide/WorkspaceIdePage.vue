@@ -39,6 +39,7 @@ import CompareView from "../../ui/CompareView.vue";
 import AddModMenu from "../../ui/AddModMenu.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import ProblemRow from "../../ui/ProblemRow.vue";
+import SidePanel from "../../ui/SidePanel.vue";
 import { STATUS_ITEM } from "../../ui/StatusFacts.vue";
 import CoatDialog from "./draw/CoatDialog.vue";
 import SaveDdsModal from "./SaveDdsModal.vue";
@@ -516,28 +517,17 @@ function collapseAll(): void {
       @dragging="sidebarWidth.save"
     >
       <template #sidebar="{ collapsed, collapse }">
-        <aside
+        <SidePanel
           v-if="layout === 'full'"
-          class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted text-(length:--ide-ui-font)"
+          :tabs="tabs"
+          :shown="shownSidebar"
+          :collapsed="collapsed"
+          class="text-(length:--ide-ui-font)"
+          @choose="choose($event, collapsed, collapse)"
         >
-          <div
-            class="flex shrink-0 items-center gap-0.5"
-            :class="collapsed ? 'flex-col px-1 py-1.5' : 'h-9 border-b border-default px-1.5'"
-          >
-            <UTooltip v-for="tab in tabs" :key="tab.value" :text="tab.label" :content="{ side: 'right' }">
-              <UButton
-                :icon="tab.icon"
-                square
-                :ui="{ leadingIcon: 'size-4.5' }"
-                :aria-label="tab.label"
-                :color="!collapsed && shownSidebar === tab.value ? 'primary' : 'neutral'"
-                :variant="!collapsed && shownSidebar === tab.value ? 'soft' : 'ghost'"
-                @click="choose(tab.value, collapsed, collapse)"
-              />
-            </UTooltip>
-            <span class="grow" />
+          <template #actions>
             <span id="sidebar-actions" class="contents" />
-            <UTooltip v-if="!collapsed && shownSidebar === 'explorer'" text="Collapse all">
+            <UTooltip v-if="shownSidebar === 'explorer'" text="Collapse all">
               <UButton
                 icon="i-lucide-chevrons-down-up"
                 variant="ghost"
@@ -547,9 +537,9 @@ function collapseAll(): void {
                 @click="collapseAll"
               />
             </UTooltip>
-          </div>
+          </template>
           <!-- The explorer turns invisible, not hidden, behind another view, so its splitter keeps its height. -->
-          <div v-if="!collapsed" class="relative flex min-h-0 flex-1 flex-col">
+          <div class="relative flex min-h-0 flex-1 flex-col">
             <USplitter
               v-if="roots"
               ref="explorerSplitter"
@@ -660,7 +650,7 @@ function collapseAll(): void {
             <SourceControlView v-if="shownSidebar === 'git'" />
             <EntriesView v-if="shownSidebar === 'entries'" />
           </div>
-        </aside>
+        </SidePanel>
         <aside v-else class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted pb-1">
           <div
             class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"

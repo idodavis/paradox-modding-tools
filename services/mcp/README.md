@@ -71,9 +71,9 @@ whose copy or `replace_path` hides it (`hidingNotes`, a row for each reason).
 Almanac's tools, in `tools.go`, give an agent what the page shows. `find_subjects` finds the events, goods,
 buildings, methods and techs whose name or title holds a query. `build_canvas` takes a node's id and gives what
 Almanac draws of it, the same answer for every subject: what an event, an on_action, a decision, a message or a
-scripted effect fires and what fires it; who makes and who takes a good; a building's levels and production
-methods, with the methods the filter picks; the tree a technology is in. It uses the filter the page starts with
-unless the agent gives one whole. `build_detail` gives one node's texts, links and script. `show` on the `almanac`
+scripted effect fires and what fires it; what produces and what consumes a good; a building's levels and
+production methods, with the methods the filter picks; the tree a technology is in. It uses the filter the page
+starts with unless the agent gives one whole. `build_detail` gives one node's texts, links, modifiers and script. `show` on the `almanac`
 page takes `subject`, `node`, `conditions` (the same filter as JSON), `picked`, `view` and `direction`.
 
 The tools past the editor are in `game.go`: the game's error log (cut to the lines that hold a query, since a log runs

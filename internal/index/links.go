@@ -25,9 +25,9 @@ const (
 	// production method in its group.
 	RelationPart Relation = "part"
 
-	// RelationInput uses up a good, and RelationOutput produces it.
-	RelationInput  Relation = "input"
-	RelationOutput Relation = "output"
+	// RelationConsumes uses up a good, and RelationProduces produces it.
+	RelationConsumes Relation = "consumes"
+	RelationProduces Relation = "produces"
 
 	// RelationBoost raises what is produced of a good by a share, as CK3's
 	// trade_good_wood_production_mult does.
@@ -191,12 +191,12 @@ var linkRows = []linkRow{
 
 	// A method's goods and jobs are modifiers named after them:
 	// common/production_methods/01_industry.txt:979, 983 and 987
-	{Games: vic3, Relation: RelationInput, Database: vic3Methods, Target: "goods", KeyPath: anyBlock, Pattern: "goods_input_%s_add"},
-	{Games: vic3, Relation: RelationOutput, Database: vic3Methods, Target: "goods", KeyPath: anyBlock, Pattern: "goods_output_%s_add"},
+	{Games: vic3, Relation: RelationConsumes, Database: vic3Methods, Target: "goods", KeyPath: anyBlock, Pattern: "goods_input_%s_add"},
+	{Games: vic3, Relation: RelationProduces, Database: vic3Methods, Target: "goods", KeyPath: anyBlock, Pattern: "goods_output_%s_add"},
 	{Games: vic3, Relation: RelationEmployment, Database: vic3Methods, Target: "pop_types", KeyPath: anyBlock, Pattern: "building_employment_%s_add"},
 
 	// common/pop_needs/00_pop_needs.txt:9
-	{Games: vic3, Relation: RelationInput, Database: "pop_needs", KeyPath: "entry/goods"},
+	{Games: vic3, Relation: RelationConsumes, Database: "pop_needs", KeyPath: "entry/goods"},
 
 	// A state region names the resource buildings it holds:
 	// map_data/state_regions/00_west_europe.txt:12, 14 and 324
@@ -225,8 +225,8 @@ var linkRows = []linkRow{
 
 	// common/buildings/regular_district_buildings/
 	// 00_guild_district_buildings.txt:73-75
-	{Games: ck3, Relation: RelationInput, Database: ck3Buildings, KeyPath: "trade_good_need/trade_good", AmountKey: "amount"},
-	{Games: ck3, Relation: RelationInput, Database: ck3Buildings, KeyPath: "trade_good_need/trade_good_category", AmountKey: "amount"},
+	{Games: ck3, Relation: RelationConsumes, Database: ck3Buildings, KeyPath: "trade_good_need/trade_good", AmountKey: "amount"},
+	{Games: ck3, Relation: RelationConsumes, Database: ck3Buildings, KeyPath: "trade_good_need/trade_good_category", AmountKey: "amount"},
 
 	// A building's production is a modifier named after the good or the
 	// category of goods: _add a number, _mult a share
@@ -238,7 +238,7 @@ var linkRows = []linkRow{
 	{Games: ck3, Relation: RelationGives, Database: ck3Buildings, Target: ck3Goods, KeyPath: ck3NeedGives, Pattern: "%s_production_mult", Share: true},
 	{Games: ck3, Relation: RelationGives, Database: ck3Buildings, Target: ck3Goods, KeyPath: ck3NeedGives, Pattern: "%s_production_flat"},
 	{Games: ck3, Relation: RelationGives, Database: ck3Buildings, Target: ck3Categories, KeyPath: ck3NeedGives, Pattern: "%s_production_mult", Share: true},
-	{Games: ck3, Relation: RelationOutput, Database: ck3Buildings, Target: ck3Goods, KeyPath: anyBlock, Pattern: "%s_production_add"},
+	{Games: ck3, Relation: RelationProduces, Database: ck3Buildings, Target: ck3Goods, KeyPath: anyBlock, Pattern: "%s_production_add"},
 	{Games: ck3, Relation: RelationBoost, Database: ck3Buildings, Target: ck3Goods, KeyPath: anyBlock, Pattern: "%s_production_mult", Share: true},
 	{Games: ck3, Relation: RelationBoost, Database: ck3Buildings, Target: ck3Categories, KeyPath: anyBlock, Pattern: "%s_production_mult", Share: true},
 
@@ -266,17 +266,17 @@ var linkRows = []linkRow{
 	// A method writes the good it makes and its output, then each good it
 	// takes as a key and its amount: building_types/production_books.txt:27-30.
 	// A unique method's keys are counted from its building.
-	{Games: eu5, Relation: RelationOutput, Database: eu5OwnMethods, Target: eu5Goods, KeyPath: "unique_production_methods/*/produced", AmountKey: "output"},
-	{Games: eu5, Relation: RelationOutput, Database: eu5Methods, Target: eu5Goods, KeyPath: "produced", AmountKey: "output"},
-	{Games: eu5, Relation: RelationInput, Database: eu5OwnMethods, Target: eu5Goods, KeyPath: "unique_production_methods/*/*"},
-	{Games: eu5, Relation: RelationInput, Database: eu5Methods, Target: eu5Goods, KeyPath: "*"},
+	{Games: eu5, Relation: RelationProduces, Database: eu5OwnMethods, Target: eu5Goods, KeyPath: "unique_production_methods/*/produced", AmountKey: "output"},
+	{Games: eu5, Relation: RelationProduces, Database: eu5Methods, Target: eu5Goods, KeyPath: "produced", AmountKey: "output"},
+	{Games: eu5, Relation: RelationConsumes, Database: eu5OwnMethods, Target: eu5Goods, KeyPath: "unique_production_methods/*/*"},
+	{Games: eu5, Relation: RelationConsumes, Database: eu5Methods, Target: eu5Goods, KeyPath: "*"},
 
 	// A building writes the pop type that works in it and how many:
 	// in_game/common/building_types/production_books.txt:57 and 63
 	{Games: eu5, Relation: RelationEmployment, Database: eu5Buildings, KeyPath: "pop_type", AmountKey: "employment_size"},
 
 	// in_game/common/goods_demand/pop_demands.txt:15
-	{Games: eu5, Relation: RelationInput, Database: "goods_demand", Target: eu5Goods, KeyPath: "*"},
+	{Games: eu5, Relation: RelationConsumes, Database: "goods_demand", Target: eu5Goods, KeyPath: "*"},
 
 	// in_game/common/advances/0_age_of_absolutism.txt:35 and
 	// 0_age_of_renaissance.txt:5 and 19

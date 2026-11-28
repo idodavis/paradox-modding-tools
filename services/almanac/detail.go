@@ -1,11 +1,13 @@
 // detail.go answers what the page shows about one node: the facts under its
 // name, what it gives, its texts and options, its firings and links, the
-// game rules it reads and the copy it hides.
+// modifiers that apply to it, the game rules it reads and the copy it hides.
 
 package almanac
 
 import (
 	"cmp"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -26,10 +28,10 @@ type Detail struct {
 	// Language is the workspace's language, else the base language.
 	Language string `json:"language"`
 
-	// Source is the definition as written, and SourceLine the line it
+	// Script is the definition as written, and ScriptLine the line it
 	// starts on, counted from one.
-	Source     string `json:"source"`
-	SourceLine int    `json:"sourceLine"`
+	Script     string `json:"script"`
+	ScriptLine int    `json:"scriptLine"`
 
 	// About are the plain facts of the node: its levels, where it is found,
 	// what it costs. An event has none.
@@ -46,12 +48,17 @@ type Detail struct {
 
 	FiredBy []Edge `json:"firedBy"`
 
-	// Links are the links from and to the node, with who names it, who sets
-	// a modifier on it and what its own script names. A good's are joined by
-	// building line.
+	// Links are the links from and to the node, with who names it and what
+	// its own script names. A good's are joined by building line.
 	Links []Edge `json:"links"`
 
-	// Linked holds the node at the other end of each firing and link, by id.
+	// Modified is the modifiers that apply to the node, by where they apply:
+	// on the node itself first, then through each group it is part of,
+	// nearest first.
+	Modified []ModifierGroup `json:"modified"`
+
+	// Linked holds the node at the other end of each firing, link and
+	// modifier's source, by id.
 	Linked map[string]Node `json:"linked"`
 
 	// Rules are the game rules the definition reads.
@@ -96,6 +103,31 @@ type Version struct {
 	// Message is where the key's text is written. It is the zero Site for a
 	// key with no message.
 	Message lsp.Site `json:"message"`
+}
+
+// ModifierGroup is the modifiers that apply to a node through one owner of
+// their keys: the node itself, or a group it is part of.
+type ModifierGroup struct {
+	// Title says where they apply, as "On Glassworks" or "Through Light
+	// Industries".
+	Title     string     `json:"title"`
+	Modifiers []Modifier `json:"modifiers"`
+}
+
+// Modifier is one modifier that applies to a node, with what sets it.
+type Modifier struct {
+	// Name is the modifier in the game's words.
+	Name string `json:"name"`
+
+	// Least and Most are the lowest and the highest amount it is set to,
+	// each in the tone its source gives it. They are the zero Fact for a
+	// modifier that is only switched on.
+	Least Fact `json:"least"`
+	Most  Fact `json:"most"`
+
+	// Sources are the definitions that set it, the strongest first, each
+	// with what it sets it to.
+	Sources []Edge `json:"sources"`
 }
 
 // Rule is one game rule a definition reads, with its settings.
@@ -230,14 +262,18 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 	detail := Detail{
 		Node: makeNode(ws, mods, definition), Language: ws.Languages()[0], Linked: map[string]Node{},
 		About: listAbout(ws, mods, definition), Gives: listGives(ws, mods, definition),
-		Sections: []Section{}, Options: []Section{}, FiredBy: []Edge{}, Links: []Edge{}, Rules: []Rule{},
+		Sections: []Section{}, Options: []Section{}, FiredBy: []Edge{}, Links: []Edge{}, Modified: []ModifierGroup{},
+		Rules: []Rule{},
 	}
 	describeNode(ws, mods, &detail.Node, definition)
 	detail.Node.Painting, detail.Node.Summary = findPainting(ws, mods, definition), describeHead(ws, mods, definition)
-	detail.describeLevel(ws, mods, definition)
+	if detail.Node.Type == lang.TypeBuilding {
+		detail.Node.Line = buildLine(ws, mods, []index.Site{definition}, definition, Filter{}, nil)
+	}
+
 	if document, statement, ok := walkStatement(ws, mods, definition); ok {
 		span := document.Tree.Statements[statement].Span
-		detail.Source, detail.SourceLine = document.Tree.Text(span), document.Tree.Lines.ToPosition(span.Start).Line+1
+		detail.Script, detail.ScriptLine = document.Tree.Text(span), document.Tree.Lines.ToPosition(span.Start).Line+1
 		detail.Sections, detail.Options = listSections(ws, mods, document, statement, detail.Node.Type)
 		detail.Rules = listRules(ws, mods, document, statement)
 	}
@@ -249,6 +285,7 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 
 	detail.addFirings(ws, mods, definition)
 	detail.addLinks(ws, mods, definition)
+	detail.addModifiers(ws, mods, definition)
 	winner, _ := mods.FindKeptLocal(ws.Schema, mods.ToReference(definition), definition.File)
 	if len(winner.Beaten) > 0 {
 		hidden := winner.Beaten[len(winner.Beaten)-1]
@@ -259,25 +296,6 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 	}
 
 	return detail, nil
-}
-
-// describeLevel gives a building's level its line of that one level, and
-// keeps among what it gives only what holds under a condition. A fact a met
-// need gives says the need first.
-func (d *Detail) describeLevel(ws *workspace.Session, mods *index.Index, definition index.Site) {
-	for position, fact := range d.Gives {
-		if need, err := findSubject(ws, mods, fact.Need); err == nil {
-			met := "when its need for " + ws.LookupTitle(mods, need) + " is met"
-			d.Gives[position].When = strings.TrimSuffix(met+", "+fact.When, ", ")
-		}
-	}
-
-	if d.Node.Type != lang.TypeBuilding {
-		return
-	}
-
-	d.Node.Line = buildLine(ws, mods, []index.Site{definition}, definition, Filter{}, nil)
-	d.Gives = slices.DeleteFunc(d.Gives, func(fact Fact) bool { return fact.When == "" })
 }
 
 // describeHead returns the line under a detail's title, as "Building in
@@ -340,8 +358,8 @@ func (d *Detail) addFirings(ws *workspace.Session, mods *index.Index, definition
 }
 
 // addLinks adds the node's links with their amounts in words, then who names
-// it and who sets a modifier on it. A good's links are joined by building
-// line, the amount a range over the line.
+// it. A good's links are joined by building line, the amount a range over the
+// line.
 func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition index.Site) {
 	id := d.Node.ID
 	isGood := d.Node.Type == lang.TypeGood || d.Node.Type == lang.TypeGoodCategory
@@ -358,8 +376,8 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 
 	if isGood {
 		r := &reach{ws: ws, mods: mods, sites: map[string]index.Site{}, positions: map[string]int{}}
-		makers, users := r.listTies(definition)
-		for _, member := range slices.Concat(makers, users) {
+		producers, consumers := r.listTies(definition)
+		for _, member := range slices.Concat(producers, consumers) {
 			node := r.describeTie(member, 1)
 			edge := Edge{From: node.ID, To: id, Relation: member.relation, Via: strings.Fields(member.via), Site: lsp.MakeSite(ws, mods, member.use)}
 			if len(node.Facts) > 0 {
@@ -371,7 +389,7 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 	}
 
 	for _, link := range mods.ListLinks(ws.Schema, definition) {
-		isTie := link.Target == definition && (slices.Contains(makerRelations, link.Relation) || link.Relation == index.RelationInput)
+		isTie := link.Target == definition && (slices.Contains(producerRelations, link.Relation) || link.Relation == index.RelationConsumes)
 		if isGood && isTie {
 			continue
 		}
@@ -397,7 +415,6 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 	}
 
 	d.addMentions(ws, mods, definition, put)
-	d.addModifiers(ws, mods, definition, put)
 }
 
 // addMentions adds each definition whose script names the node, and for a
@@ -447,12 +464,12 @@ func (d *Detail) addMentions(ws *workspace.Session, mods *index.Index, definitio
 	}
 }
 
-// addModifiers adds a link from each definition that sets a modifier built
-// on the node's name, or on the name of what it is part of, two steps up. A
-// key belongs to the longest name it holds: building_coal_mine_throughput_add
-// is the mine's, not coal's. A modifier that is a link, as a production
-// method's goods_input_grain_add, is left out, and a method takes none.
-func (d *Detail) addModifiers(ws *workspace.Session, mods *index.Index, definition index.Site, put func(Edge, index.Site)) {
+// addModifiers adds the modifiers that apply to the node, each with the
+// definitions that set it. In a group they stand by their keys with the names
+// cut out, so like effects sit together. A modifier that is a link, as a
+// production method's goods_input_grain_add, is left out, and a method takes
+// none.
+func (d *Detail) addModifiers(ws *workspace.Session, mods *index.Index, definition index.Site) {
 	if d.Node.Type == lang.TypeProductionMethod || d.Node.Type == lang.TypeProductionMethodGroup {
 		return
 	}
@@ -464,51 +481,56 @@ func (d *Detail) addModifiers(ws *workspace.Session, mods *index.Index, definiti
 		}
 	}
 
-	parts := listParts(ws, mods, definition, names)
-	if len(parts) == 0 {
+	groups, owners := listOwners(ws, mods, definition, names)
+	if len(groups) == 0 {
 		return
 	}
 
-	modifiers := cmp.Or(ws.Schema.ModifierTypes, lang.ModifierFormats)
+	modifiers := ws.Schema.ModifierDatabase()
+	cuts := map[string]string{}
 	for _, site := range mods.ListDefinitions(modifiers) {
 		key := mods.ToReference(site).Name
-		part, ok := parts[findOwner(key, names)]
-		if !ok {
-			continue
+		if _, ok := owners[findOwner(key, names)]; ok {
+			cuts[key] = cutOwners(key, names)
 		}
+	}
 
-		for _, use := range mods.ListUses(modifiers, key) {
-			holder, nested := mods.FindDefinition(use)
-			if !nested || mods.Occurrence(use).Link != 0 {
-				continue
-			}
+	keys := slices.SortedFunc(maps.Keys(cuts), func(first, second string) int {
+		return cmp.Or(strings.Compare(cuts[first], cuts[second]), strings.Compare(first, second))
+	})
+	for _, key := range keys {
+		if modifier, ok := d.describeModifier(ws, mods, modifiers, key); ok {
+			group := &groups[owners[findOwner(key, names)]]
+			group.Modifiers = append(group.Modifiers, modifier)
+		}
+	}
 
-			edge := Edge{
-				From: mods.ToReference(holder).ToID(), To: d.Node.ID, Relation: relationModifies,
-				Title: ws.LookupModifierTitle(mods, key), Site: lsp.MakeSite(ws, mods, use),
-			}
-			if part != "" {
-				edge.Via = []string{part}
-			}
-
-			if tree, statement, err := ws.FindStatement(mods, use); err == nil {
-				if number, ok := resolveNumber(ws, mods, tree, tree.Statements[statement].Value); ok {
-					edge.Amount, edge.Tone = formatModifier(ws, mods, key, number)
-				}
-			}
-
-			put(edge, holder)
+	for _, group := range groups {
+		if len(group.Modifiers) > 0 {
+			d.Modified = append(d.Modified, group)
 		}
 	}
 }
 
-// listParts returns the names a node's modifier keys may be built on: its
-// own, with "", and those of what it is part of, each with its title. A CK3
-// district brings the holding it is named after.
-func listParts(ws *workspace.Session, mods *index.Index, definition index.Site, names map[string]bool) map[string]string {
-	parts := map[string]string{}
+// listOwners returns the groups a node's modifiers stand under: on the node,
+// where modifier keys are built on its name, then through each group it is
+// part of, two steps up, nearest first. With them it returns the position of
+// the group each name's keys stand under. A CK3 district brings the holding
+// it is named after.
+func listOwners(ws *workspace.Session, mods *index.Index, definition index.Site, names map[string]bool) ([]ModifierGroup, map[string]int) {
+	var groups []ModifierGroup
+	owners := map[string]int{}
+	add := func(name, title string) {
+		position := slices.IndexFunc(groups, func(group ModifierGroup) bool { return group.Title == title })
+		if position < 0 {
+			position, groups = len(groups), append(groups, ModifierGroup{Title: title})
+		}
+
+		owners[name] = position
+	}
+
 	if own := mods.ToReference(definition).Name; names[own] {
-		parts[own] = ""
+		add(own, "On "+cmp.Or(ws.LookupTitle(mods, definition), own))
 	}
 
 	holders := []index.Site{definition}
@@ -521,13 +543,14 @@ func listParts(ws *workspace.Session, mods *index.Index, definition index.Site, 
 				}
 
 				above = append(above, link.Target)
-				name, title := mods.ToReference(link.Target).Name, ws.LookupTitle(mods, link.Target)
-				if _, known := parts[name]; names[name] && !known {
-					parts[name] = title
+				name := mods.ToReference(link.Target).Name
+				title := "Through " + cmp.Or(ws.LookupTitle(mods, link.Target), name)
+				if _, known := owners[name]; names[name] && !known {
+					add(name, title)
 				}
 
 				if holding, cut := strings.CutSuffix(name, districtEnding); cut && names[holding] {
-					parts[holding] = title
+					add(holding, title)
 				}
 			}
 		}
@@ -535,16 +558,88 @@ func listParts(ws *workspace.Session, mods *index.Index, definition index.Site, 
 		holders = above
 	}
 
-	return parts
+	return groups, owners
+}
+
+// cutOwners returns a modifier key without the names it is built on, as
+// building_group_mortality_mult for
+// building_group_bg_light_industry_laborers_mortality_mult.
+func cutOwners(key string, names map[string]bool) string {
+	for owner := findOwner(key, names); owner != ""; owner = findOwner(key, names) {
+		key = strings.Trim(strings.Replace("_"+key+"_", "_"+owner+"_", "_", 1), "_")
+	}
+
+	return key
+}
+
+// describeModifier returns a modifier of a database with the definitions
+// that set it, the strongest first, each once, and the lowest and highest
+// amounts they set it to. It returns false for a modifier nothing sets.
+func (d *Detail) describeModifier(ws *workspace.Session, mods *index.Index, database, key string) (Modifier, bool) {
+	type source struct {
+		edge   Edge
+		number float64
+	}
+
+	var sources []source
+	for _, use := range mods.ListUses(database, key) {
+		holder, nested := mods.FindDefinition(use)
+		if !nested || mods.Occurrence(use).Link != 0 {
+			continue
+		}
+
+		edge, number := Edge{
+			From: mods.ToReference(holder).ToID(), To: d.Node.ID, Relation: relationModifies,
+			Site: lsp.MakeSite(ws, mods, use),
+		}, 0.0
+		if tree, statement, err := ws.FindStatement(mods, use); err == nil {
+			if value, ok := resolveNumber(ws, mods, tree, tree.Statements[statement].Value); ok {
+				number = value
+				edge.Amount, edge.Tone = formatModifier(ws, mods, key, value)
+			}
+		}
+
+		node := makeNode(ws, mods, holder)
+		d.Linked[node.ID] = node
+		sources = append(sources, source{edge: edge, number: number})
+	}
+
+	if len(sources) == 0 {
+		return Modifier{}, false
+	}
+
+	slices.SortStableFunc(sources, func(first, second source) int {
+		return cmp.Compare(math.Abs(second.number), math.Abs(first.number))
+	})
+
+	modifier := Modifier{Name: cmp.Or(ws.LookupModifierTitle(mods, key), key)}
+	for _, setter := range sources {
+		if !slices.ContainsFunc(modifier.Sources, func(edge Edge) bool { return edge.From == setter.edge.From }) {
+			modifier.Sources = append(modifier.Sources, setter.edge)
+		}
+	}
+
+	amounts := slices.DeleteFunc(sources, func(setter source) bool { return setter.edge.Amount == "" })
+	if len(amounts) > 0 {
+		compareNumbers := func(first, second source) int { return cmp.Compare(first.number, second.number) }
+		least, most := slices.MinFunc(amounts, compareNumbers), slices.MaxFunc(amounts, compareNumbers)
+		modifier.Least = Fact{Text: least.edge.Amount, Tone: least.edge.Tone}
+		modifier.Most = Fact{Text: most.edge.Amount, Tone: most.edge.Tone}
+	}
+
+	return modifier, true
 }
 
 // findOwner returns the longest of the given names a modifier key holds as
-// whole words, "" if it holds none.
+// whole words, and of two as long the one it holds first, as bg_logging in
+// building_group_bg_logging_machinists_mortality_mult. It returns "" if the
+// key holds none.
 func findOwner(key string, names map[string]bool) string {
-	owner := ""
+	owner, place := "", 0
 	for name := range names {
-		if len(name) > len(owner) && strings.Contains("_"+key+"_", "_"+name+"_") {
-			owner = name
+		position := strings.Index("_"+key+"_", "_"+name+"_")
+		if position >= 0 && (len(name) > len(owner) || len(name) == len(owner) && position < place) {
+			owner, place = name, position
 		}
 	}
 

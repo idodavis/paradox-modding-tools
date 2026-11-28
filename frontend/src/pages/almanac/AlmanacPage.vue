@@ -79,11 +79,12 @@ const panes: SplitterItem[] = [
     defaultSize: browserWidth.size(),
     minSize: 240,
     collapsible: true,
-    collapsedSize: 0,
+    collapsedSize: 36,
   },
   { id: "view", slot: "view", minSize: 30 },
   { id: "detail", slot: "detail", defaultSize: 24, minSize: 16, maxSize: 45, collapsible: true, collapsedSize: 0 },
 ];
+const BROWSER = panes.findIndex((pane) => pane.id === "browser");
 const DETAIL = panes.findIndex((pane) => pane.id === "detail");
 const stage = useTemplateRef("stage");
 const canvasView = useTemplateRef("canvasView");
@@ -191,9 +192,9 @@ const audience = computed(
 );
 const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.type === Type.TypeTechnology).length);
 const leads = computed(() => {
-  const { needs = 0, leads: count = 0, sharedLeads = 0 } = drawn.value ?? {};
+  const { requires = 0, leads: count = 0, sharedLeads = 0 } = drawn.value ?? {};
   const shared = sharedLeads < count ? `, ${describeCount(sharedLeads)} for every country` : "";
-  return `needs ${describeCount(needs)}, leads to ${describeCount(count)}${shared}`;
+  return `requires ${describeCount(requires)}, leads to ${describeCount(count)}${shared}`;
 });
 const facts = computed(() => {
   if (!drawn.value || isGrid.value) return [];
@@ -234,6 +235,11 @@ watch([isDetailOpen, splitter], () =>
 /** followPane keeps the toggle in step with the detail pane where the user drags it shut or open. */
 function followPane(index: number, size: number, previous: number | undefined): void {
   if (index === DETAIL && previous !== undefined) isDetailOpen.value = size > 0;
+}
+
+/** openDetail opens the detail, as its button does; full screen has no detail to open. */
+function openDetail(): void {
+  if (!isFullscreen.value) isDetailOpen.value = true;
 }
 
 /** select makes a node the subject, a step of history that clears the rest of the route. */
@@ -386,8 +392,14 @@ function turn(next: Record<string, string | undefined>): void {
       @layout="browserWidth.keep"
       @dragging="browserWidth.save"
     >
-      <template #browser>
-        <AlmanacBrowser :subject="root" @select="select" />
+      <template #browser="{ collapsed, collapse }">
+        <AlmanacBrowser
+          :subject="root"
+          :collapsed="collapsed"
+          @select="select"
+          @fold="collapse()"
+          @unfold="splitter?.panelsRef[BROWSER]?.expand()"
+        />
       </template>
       <template #detail="{ collapsed }">
         <AlmanacDetail
@@ -604,6 +616,7 @@ function turn(next: Record<string, string | undefined>): void {
               :full="isFullscreen"
               @select="highlight"
               @ask="kind === 'tree' ? focus($event) : select($event)"
+              @detail="openDetail"
               @open="toggle"
               @pick="pick"
             />

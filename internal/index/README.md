@@ -96,8 +96,8 @@ copy `FindKept` returns.
 - **Fire**: one firing: a source, a target, the reference that names the target, and the scripted effects between.
 - **Link**: one tie between two definitions, in the direction its relation reads: a source, a target, where it is
   written, and how its amount is written.
-- **Relation**: what a link says of its two ends: a level, a part, an input, an output, a boost, what a need gives, an
-  employment, an unlock, a requirement, an era, a resource or an access.
+- **Relation**: what a link says of its two ends: a level, a part, a good consumed, a good produced, a boost, what a
+  need gives, an employment, an unlock, a requirement, an era, a resource or an access.
 - **Spelled name**: a name written inside a key, as `trade_good_wood` in CK3's `trade_good_wood_production_add`. The
   scan makes a reference for it, which find references and rename leave out.
 

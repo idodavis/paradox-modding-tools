@@ -28,6 +28,8 @@ export type {
     LineRow,
     Method,
     MethodGroup,
+    Modifier,
+    ModifierGroup,
     Node,
     Rule,
     RuleOption,

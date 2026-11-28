@@ -173,17 +173,21 @@ var Gendered = []string{
 
 // ListCallReferences returns a reference for each quoted argument of a data
 // call, those of calls inside it included. GUICallTargets gives an
-// argument's database by its place. Without a row it is the saved scopes for
-// a function of SCOPE that leads to a scope, else the database the
-// function's return type stands for.
+// argument's database by its place. Without a row it is the database of the
+// type a Show<type>Name function names, the saved scopes for a function of
+// SCOPE that leads to a scope, else the database the function's return type
+// stands for.
 func (s *Schema) ListCallReferences(call jomini.Call, datacontext string) []Reference {
 	var references []Reference
 	call = s.ResolveMacro(call, datacontext)
 	owners, functions := s.ListCallOwners(call, datacontext)
 	for i, step := range call.Steps {
-		targets, hasRow := GUICallTargets[step.Text]
+		targets, hasRow := GUICallTargets[TrimEndings(step.Text)]
+		dataType, isShow := ParseShownType(step.Text)
 		fallback := ""
 		switch {
+		case isShow:
+			fallback, _ = s.ResolveTypeDatabase(dataType)
 		case i >= len(functions) || functions[i].Returns == "":
 		case owners[i] == topScopeType && functions[i].Promote && s.isScopeType(functions[i].Returns):
 			fallback = SavedScopes
@@ -311,6 +315,37 @@ func DescribeStep(step jomini.Step, dropsGetter bool) string {
 	}
 
 	return strings.Join(append([]string{ToPhrase(name)}, quoted...), " ")
+}
+
+// callEndings are cut in this order, so CK3's GetNameWithIconNoTooltip is
+// GetName.
+var callEndings = []string{"WithNoTooltip", "NoTooltip", "WithNoIcon", "WithIcon", "NoIcon", "NoFormatting"}
+
+// TrimEndings returns a data function's name without the endings that only
+// turn its tooltip, icon or formatting on or off, as GetName for
+// GetNameWithNoTooltip.
+func TrimEndings(function string) string {
+	for _, ending := range callEndings {
+		function = strings.TrimSuffix(function, ending)
+	}
+
+	return function
+}
+
+// The EU5 data functions Show<type>Name show the name of the definition of
+// that data type their argument names: ShowGoodsName('wood') shows Wood.
+const (
+	showPrefix = "Show"
+	showEnding = "Name"
+)
+
+// ParseShownType returns the data type a Show<type>Name function names, as
+// Goods for ShowGoodsNameWithNoTooltip, and false for any other function.
+func ParseShownType(function string) (string, bool) {
+	dataType, isShow := strings.CutPrefix(TrimEndings(function), showPrefix)
+	dataType, isName := strings.CutSuffix(dataType, showEnding)
+
+	return dataType, isShow && isName && dataType != ""
 }
 
 // DropGetter returns a function's name without the Get or Access it starts

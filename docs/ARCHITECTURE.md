@@ -120,7 +120,7 @@ flowchart TD
 | [workspace](../services/workspace/README.md) | The one open workspace: its schema and indexes, its files, and the watcher on its mods. |
 | [lsp](../services/lsp/README.md) | The editor's language features: hover cards, completion, checks, go-to and references, and the lexicon of the game's commands. |
 | [draw](../services/draw/README.md) | The Visual view: GUI windows as widgets, and coats of arms. |
-| [almanac](../services/almanac/README.md) | Almanac: what fires an event, who makes and takes a good, a building's line and a technology's tree as one canvas, and the detail of one node. |
+| [almanac](../services/almanac/README.md) | Almanac: what fires an event, what produces and consumes a good, a building's line and a technology's tree as one canvas, and the detail of one node. |
 | [health](../services/health/README.md) | The Health report: what is wrong in the workspace's mods, and the game's error log. |
 | [search](../services/search/) | Text search and replace over the workspace, and the file search behind Ctrl P. |
 | [git](../services/git/README.md) | Source control, through the git installed on the machine. |

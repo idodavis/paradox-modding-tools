@@ -11,13 +11,11 @@ import { catalogQuery, catalogsQuery, fileUrl, PICTURE_SIDES } from "../../queri
 import { useSettingsStore } from "../../stores/settings";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import OriginChip from "../../ui/OriginChip.vue";
+import SidePanel from "../../ui/SidePanel.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
 
-const { subject = undefined } = defineProps<{
-  /** The subject's node, whose row is filled. */
-  subject?: Node;
-}>();
-const emit = defineEmits<{ select: [id: string] }>();
+/** A Line is a heading or a row with the name the tree's typing search reads, and a heading with what is under it. */
+type Line = (CatalogSection & { label: string; children: Line[] }) | (Node & { label: string });
 
 const SEARCH_DEBOUNCE_MS = 200;
 /**
@@ -29,20 +27,23 @@ const HEADING_LOOKS = {
   inner: { rem: 1.875, text: "text-12 text-[color-mix(in_srgb,var(--fg-1),var(--fg-2))]", picture: "size-4" },
 };
 const ROW_REM = 1.75;
-
-/** A Line is one line of the list, a heading or a row, at its depth below the tab. */
-type Line =
-  | { section: CatalogSection; isOpen: boolean; depth: number; look: (typeof HEADING_LOOKS)["top"] }
-  | { row: Node; depth: number };
 /** How far a line stands in from the one above it, in rem, so it starts under its heading's picture. */
 const INDENT_REM = 1.375;
 /** The icon of an event's folder and namespace, drawn where none of its events has a picture. */
 const GROUP_ICONS: Record<string, string> = { folder: "i-lucide-folder", namespace: "i-lucide-app-window" };
 
+const { subject = undefined, collapsed = false } = defineProps<{
+  /** The subject's node, whose row is filled. */
+  subject?: Node;
+  /** Whether the browser is folded to its rail of tabs. */
+  collapsed?: boolean;
+}>();
+const emit = defineEmits<{ select: [id: string]; fold: []; unfold: [] }>();
+
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const settings = useSettingsStore();
-const list = useTemplateRef("list");
+const tree = useTemplateRef("tree");
 const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
 /** The tab the user picked. It is "" while the list follows the subject. */
 const picked = shallowRef("");
@@ -61,8 +62,8 @@ const tabs = computed(() =>
 );
 const term = shallowRef("");
 const search = refDebounced(term, SEARCH_DEBOUNCE_MS);
-/** The keys of the open headings. */
-const opened = shallowRef<ReadonlySet<string>>(new Set());
+/** The keys of the headings the user opened. */
+const opened = shallowRef<string[]>([]);
 const {
   data: sections,
   isPending,
@@ -76,14 +77,12 @@ const {
   }),
   enabled: workspace.isOpen() && !!current.value,
 }));
-const lines = computed(() => (sections.value ?? []).flatMap((section) => listLines(section, 0)));
-const virtualize = computed(() => ({
-  estimateSize: (position: number) => {
-    const line = lines.value[position];
-    return settings.toPixels(line && "section" in line ? line.look.rem : ROW_REM);
-  },
-  skipMeasurement: true,
-}));
+const headings = computed(() => (sections.value ?? []).map(makeHeading));
+/** The keys of the open headings. A search opens every one. */
+const expanded = computed(() => (search.value ? listKeys(sections.value ?? [], () => true) : opened.value));
+/** The heights in rem of the lines the tree shows, in order, which place each line and the subject's row. */
+const heights = computed(() => listHeights(headings.value, 1));
+const virtualize = { estimateSize: (position: number) => settings.toPixels(heights.value[position]?.rem ?? ROW_REM) };
 
 // The list follows the subject again from the next subject of another tab.
 watch(
@@ -95,51 +94,78 @@ watch(
   () => current.value?.label,
   () => (term.value = ""),
 );
-// The headings down to the subject's row open, and the list brings the row to the middle, once for each subject.
+// The headings down to the subject's row open, and the tree brings the row to the middle, once for each subject.
 let revealed = "";
 watch([sections, () => subject?.id], async ([listed, id]) => {
-  const path = id && id !== revealed && !isPlaceholderData.value ? listHolding(listed ?? []) : [];
+  const path =
+    id && id !== revealed && !isPlaceholderData.value ? listKeys(listed ?? [], (section) => !!section.holds) : [];
   if (!id || !path.length) return;
   revealed = id;
-  opened.value = new Set([...opened.value, ...path]);
+  opened.value = [...new Set([...opened.value, ...path])];
   await nextTick();
   showRow(id);
 });
-// A page shown again comes back scrolled to its top, so the list brings the subject's row back.
+// A page shown again comes back scrolled to its top, so the tree brings the subject's row back.
 onActivated(() => subject && showRow(subject.id));
 
-/** showRow brings a row to the middle of the list, where the list holds it. */
+function makeHeading(section: CatalogSection): Line {
+  const rows = (section.rows ?? []).map((row) => ({ ...row, label: labelOf(row) }));
+  return {
+    ...section,
+    label: labelOf(section.group),
+    children: [...(section.sections ?? []).map(makeHeading), ...rows],
+  };
+}
+
+function listKeys(listed: CatalogSection[], predicate: (section: CatalogSection) => boolean): string[] {
+  return listed.flatMap((section) =>
+    predicate(section) ? [section.key, ...listKeys(section.sections ?? [], predicate)] : [],
+  );
+}
+
+function listHeights(lines: Line[], level: number): { id: string; rem: number }[] {
+  return lines.flatMap((line) => {
+    if (!("children" in line)) return [{ id: line.id, rem: ROW_REM }];
+    const heading = { id: line.key, rem: lookOf(level).rem };
+    return expanded.value.includes(line.key) ? [heading, ...listHeights(line.children, level + 1)] : [heading];
+  });
+}
+
+/** showRow brings a row to the middle of the tree. The tree cannot scroll to a line, so it adds the heights above. */
 function showRow(id: string): void {
-  const position = lines.value.findIndex((line) => "row" in line && line.row.id === id);
-  if (position >= 0) list.value?.virtualizer?.scrollToIndex(position, { align: "center" });
+  const position = heights.value.findIndex((height) => height.id === id);
+  const scroller = tree.value?.$el;
+  if (position < 0 || !scroller) return;
+  const above = heights.value.slice(0, position).reduce((total, height) => total + height.rem, 0);
+  scroller.scrollTop = settings.toPixels(above + ROW_REM / 2) - scroller.clientHeight / 2;
 }
 
-/** listLines returns a heading's lines: the heading, then while it is open, or a search opens all, what it holds. */
-function listLines(section: CatalogSection, depth: number): Line[] {
-  const isOpen = !!search.value || opened.value.has(section.key);
-  const heading: Line = { section, isOpen, depth, look: depth ? HEADING_LOOKS.inner : HEADING_LOOKS.top };
-  if (!isOpen) return [heading];
-  return [
-    heading,
-    ...(section.sections ?? []).flatMap((inner) => listLines(inner, depth + 1)),
-    ...(section.rows ?? []).map((row): Line => ({ row, depth: depth + 1 })),
-  ];
+/** choose shows a tab, unfolding the browser, or folds it when its open tab is chosen again. */
+function choose(label: string): void {
+  if (!collapsed && current.value?.label === label) return emit("fold");
+  picked.value = label;
+  if (collapsed) emit("unfold");
 }
 
-/** listHolding returns the keys of the headings down to the subject's row. */
-function listHolding(listed: CatalogSection[]): string[] {
-  return listed.flatMap((section) => (section.holds ? [section.key, ...listHolding(section.sections ?? [])] : []));
+/** openHeadings keeps the headings the user opens and closes. While a search holds them all open, a click does nothing. */
+function openHeadings(keys: string[]): void {
+  if (!search.value) opened.value = keys;
 }
 
-function toggle(key: string): void {
-  const next = new Set(opened.value);
-  if (!next.delete(key)) next.add(key);
-  opened.value = next;
+/** select opens a row's canvas. The tree keeps no selection of its own: the subject's row is the one filled. */
+function select(event: Event, line: Line): void {
+  event.preventDefault();
+  if (!("children" in line)) emit("select", line.id);
+}
+
+function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
+  return level > 1 ? HEADING_LOOKS.inner : HEADING_LOOKS.top;
 }
 </script>
 
 <template>
-  <aside class="flex h-full min-h-0 w-full flex-col border-e border-default bg-muted">
+  <SidePanel :tabs="tabs" :shown="current?.label ?? ''" :collapsed="collapsed" class="h-full w-full" @choose="choose">
+    <template #icon="{ tab }"><NodePicture :node="tab.picture" class="size-4.5" /></template>
     <div class="flex items-center gap-1 p-3 pb-2">
       <UButton
         icon="i-lucide-arrow-left"
@@ -167,133 +193,87 @@ function toggle(key: string): void {
         class="min-w-0 grow"
       />
     </div>
-    <UTabs
-      :items="tabs"
-      :model-value="current?.label"
-      :content="false"
-      variant="pill"
-      size="sm"
-      color="neutral"
-      class="tabs @container px-3 pb-3"
-      :ui="{ list: 'w-full', trigger: 'min-w-0 grow gap-1 px-1.5 text-12' }"
-      @update:model-value="picked = String($event)"
-    >
-      <template #leading="{ item }">
-        <NodePicture :node="item.picture" class="size-4.5" />
-      </template>
-    </UTabs>
-    <UScrollArea
-      v-if="lines.length"
-      ref="list"
-      v-slot="{ item }"
-      :items="lines"
+    <UTree
+      v-if="headings.length"
+      ref="tree"
+      :items="headings"
+      :expanded="expanded"
+      :get-key="(line) => ('children' in line ? line.key : line.id)"
       :virtualize="virtualize"
       class="min-h-0 flex-1 border-t border-default p-1.5"
+      @update:expanded="openHeadings"
+      @select="select"
     >
-      <div
-        v-if="'section' in item"
-        class="flex items-center gap-1 rounded-md pe-1 font-semibold hover:bg-elevated/60"
-        :class="item.look.text"
-        :style="{ height: `${item.look.rem}rem`, paddingInlineStart: `${item.depth * INDENT_REM}rem` }"
-      >
-        <button
-          type="button"
-          class="flex h-full min-w-0 grow items-center gap-2 text-start"
-          :aria-expanded="item.isOpen"
-          @click="toggle(item.section.key)"
+      <template #item-wrapper="{ item: line, level, expanded: isOpen }">
+        <div
+          v-if="'children' in line"
+          class="flex items-center gap-2 rounded-md pe-1 font-semibold hover:bg-elevated/60"
+          :class="lookOf(level).text"
+          :style="{ height: `${lookOf(level).rem}rem`, paddingInlineStart: `${(level - 1) * INDENT_REM}rem` }"
         >
           <UIcon
-            :name="item.isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
             class="size-3.5 shrink-0 text-dimmed"
           />
-          <NodePicture v-if="item.section.group.picture" :node="item.section.group" :class="item.look.picture" />
+          <NodePicture v-if="line.group.picture" :node="line.group" :class="lookOf(level).picture" />
           <img
-            v-else-if="item.section.group.painting"
-            :src="fileUrl(item.section.group.painting, PICTURE_SIDES.icon)"
+            v-else-if="line.group.painting"
+            :src="fileUrl(line.group.painting, PICTURE_SIDES.icon)"
             alt=""
             class="shrink-0 rounded-sm object-cover"
-            :class="item.look.picture"
+            :class="lookOf(level).picture"
           />
           <UIcon
             v-else
-            :name="GROUP_ICONS[item.section.group.what] ?? 'i-lucide-folder'"
+            :name="GROUP_ICONS[line.group.what] ?? 'i-lucide-folder'"
             class="shrink-0 text-dimmed"
-            :class="item.look.picture"
+            :class="lookOf(level).picture"
           />
-          <span class="truncate" :class="GROUP_ICONS[item.section.group.what] && 'font-mono text-12'">{{
-            labelOf(item.section.group)
-          }}</span>
-          <span v-if="item.section.group.year" class="shrink-0 text-11 font-normal text-dimmed">{{
-            item.section.group.year === "0" ? "from the start" : `from ${item.section.group.year}`
+          <span class="truncate" :class="GROUP_ICONS[line.group.what] && 'font-mono text-12'">{{ line.label }}</span>
+          <span v-if="line.group.year" class="shrink-0 text-11 font-normal text-dimmed">{{
+            line.group.year === "0" ? "from the start" : `from ${line.group.year}`
           }}</span>
           <span class="ms-auto flex shrink-0 items-center gap-0.5">
-            <OriginChip v-for="origin in item.section.origins" :key="origin" :origin="origin" dot />
+            <OriginChip v-for="origin in line.origins" :key="origin" :origin="origin" dot />
           </span>
           <span class="rounded-sm bg-muted/80 px-1 text-11 font-normal text-muted tabular-nums">
-            {{ describeCount(item.section.group.count) }}
+            {{ describeCount(line.group.count) }}
           </span>
-        </button>
-        <UTooltip v-if="item.section.group.canvas" text="Open its canvas">
-          <UButton
-            icon="i-lucide-locate-fixed"
-            color="secondary"
-            variant="ghost"
-            size="xs"
-            square
-            aria-label="Open its canvas"
-            @click="emit('select', item.section.group.id)"
-          />
-        </UTooltip>
-      </div>
-      <button
-        v-else
-        type="button"
-        class="flex w-full items-center gap-2 rounded-sm pe-2 text-start text-12 hover:bg-elevated"
-        :class="item.row.id === subject?.id ? 'bg-accented text-highlighted hover:bg-accented' : 'text-toned'"
-        :style="{ height: `${ROW_REM}rem`, paddingInlineStart: `${item.depth * INDENT_REM}rem` }"
-        :aria-current="item.row.id === subject?.id"
-        :title="labelOf(item.row)"
-        @click="emit('select', item.row.id)"
-      >
-        <span class="w-3.5 shrink-0" />
-        <NodePicture :node="item.row" class="size-4.5" />
-        <span class="truncate" :class="!item.row.title && 'font-mono'">{{ labelOf(item.row) }}</span>
-        <code
-          v-if="item.row.summary"
-          class="ml-auto max-w-2/5 shrink-0 truncate font-mono text-11 text-dimmed [direction:rtl]"
+          <UTooltip v-if="line.group.canvas" text="Open its canvas">
+            <UButton
+              icon="i-lucide-locate-fixed"
+              color="secondary"
+              variant="ghost"
+              size="xs"
+              square
+              aria-label="Open its canvas"
+              @click.stop="emit('select', line.group.id)"
+            />
+          </UTooltip>
+        </div>
+        <div
+          v-else
+          class="flex items-center gap-2 rounded-sm pe-2 text-12 hover:bg-elevated"
+          :class="line.id === subject?.id ? 'bg-accented text-highlighted hover:bg-accented' : 'text-toned'"
+          :style="{ height: `${ROW_REM}rem`, paddingInlineStart: `${(level - 1) * INDENT_REM}rem` }"
+          :aria-current="line.id === subject?.id"
+          :title="line.label"
         >
-          <bdi>{{ item.row.summary }}</bdi>
-        </code>
-        <OriginChip
-          v-if="item.row.origin !== VANILLA"
-          :origin="item.row.origin"
-          dot
-          :class="!item.row.summary && 'ms-auto'"
-        />
-      </button>
-    </UScrollArea>
+          <span class="w-3.5 shrink-0" />
+          <NodePicture :node="line" class="size-4.5" />
+          <span class="truncate" :class="!line.title && 'font-mono'">{{ line.label }}</span>
+          <code
+            v-if="line.summary"
+            class="ml-auto max-w-2/5 shrink-0 truncate font-mono text-11 text-dimmed [direction:rtl]"
+          >
+            <bdi>{{ line.summary }}</bdi>
+          </code>
+          <OriginChip v-if="line.origin !== VANILLA" :origin="line.origin" dot :class="!line.summary && 'ms-auto'" />
+        </div>
+      </template>
+    </UTree>
     <p v-else-if="search && !isPending" class="border-t border-default px-3 py-3 text-12 text-dimmed">
       Nothing matches.
     </p>
-  </aside>
+  </SidePanel>
 </template>
-
-<style scoped>
-/* The tabs stand two by two where CK3's four, the widest of the three games', would not fit one row (23.2rem).
-   Nuxt UI's sliding marker moves only along a row, so there the picked tab is filled itself. */
-@container (width < 23.3rem) {
-  .tabs :deep([data-slot="list"]) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    height: auto;
-  }
-
-  .tabs :deep([data-slot="indicator"]) {
-    display: none;
-  }
-
-  .tabs :deep([data-slot="trigger"][data-state="active"]) {
-    background: var(--ui-bg-accented);
-  }
-}
-</style>

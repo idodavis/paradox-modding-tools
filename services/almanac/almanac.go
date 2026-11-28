@@ -7,11 +7,11 @@
 //
 //   - An event, on_action, decision, message or scripted effect: what it
 //     fires and what fires it, step by step, as the index lists firings.
-//   - A good or a category of goods: the building lines that make it with
-//     what they take, and the lines and needs that take it.
+//   - A good or a category of goods: the building lines that produce it with
+//     what they consume, and the lines and needs that consume it.
 //   - A building, or a production method of one: its line of levels as a
-//     table, its production methods, the goods it takes and makes, and what
-//     unlocks it.
+//     table, its production methods, the goods it consumes and produces, and
+//     what unlocks it.
 //   - A technology, innovation or advance: the tree it is in.
 //
 // The rules every answer keeps:
@@ -179,9 +179,10 @@ type Edge struct {
 	// scripted effects of a firing, the category a need asks for.
 	Via []string `json:"via,omitempty"`
 
-	// Relation is what a link says of its ends, as input or unlock, "" for a
-	// firing. Amount is how much of a good it takes or makes in words, ""
-	// for none, and Share is set where that is a share of what is produced.
+	// Relation is what a link says of its ends, as consumes or unlock, "" for
+	// a firing. Amount is how much of a good it consumes or produces in
+	// words, "" for none, and Share is set where that is a share of what is
+	// produced.
 	Relation index.Relation `json:"relation,omitempty"`
 	Amount   string         `json:"amount,omitempty"`
 	Share    bool           `json:"share,omitempty"`
@@ -189,6 +190,10 @@ type Edge struct {
 	// Tone says whether a modifier's amount is a gain or a loss, "" for
 	// neither and for any other link.
 	Tone Tone `json:"tone,omitempty"`
+
+	// When holds the conditions every need of a CK3 building for the good
+	// shares, nil for none and for any other edge.
+	When []Condition `json:"when,omitempty"`
 
 	// Site is where the firing or the link is written.
 	Site lsp.Site `json:"site"`
@@ -215,8 +220,8 @@ type Filter struct {
 type Column struct {
 	Distance int `json:"distance"`
 
-	// Title is the heading, as "Made by", and Summary the quiet line under
-	// it, as "9 building lines".
+	// Title is the heading, as "Produced by", and Summary the quiet line
+	// under it, as "9 building lines".
 	Title   string `json:"title"`
 	Summary string `json:"summary,omitempty"`
 }
@@ -248,10 +253,10 @@ type Canvas struct {
 	Audiences []Audience `json:"audiences,omitempty"`
 	Unlocks   []Node     `json:"unlocks,omitempty"`
 
-	// Needs is how many technologies the subject requires at any distance,
-	// Leads how many require it, and SharedLeads how many of those every
-	// country can have.
-	Needs       int `json:"needs,omitempty"`
+	// Requires is how many technologies the subject requires at any
+	// distance, Leads how many require it, and SharedLeads how many of those
+	// every country can have.
+	Requires    int `json:"requires,omitempty"`
 	Leads       int `json:"leads,omitempty"`
 	SharedLeads int `json:"sharedLeads,omitempty"`
 }

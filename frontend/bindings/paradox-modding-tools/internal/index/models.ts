@@ -25,10 +25,10 @@ export enum Relation {
     RelationPart = "part",
 
     /**
-     * RelationInput uses up a good, and RelationOutput produces it.
+     * RelationConsumes uses up a good, and RelationProduces produces it.
      */
-    RelationInput = "input",
-    RelationOutput = "output",
+    RelationConsumes = "consumes",
+    RelationProduces = "produces",
 
     /**
      * RelationBoost raises what is produced of a good by a share, as CK3's

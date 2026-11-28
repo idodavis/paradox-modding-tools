@@ -1,6 +1,6 @@
 // reach.go walks from a subject to what it is tied to under a filter: the
-// firings of an event's canvas, step by step, and the makers and users of a
-// good.
+// firings of an event's canvas, step by step, and the producers and consumers
+// of a good.
 
 package almanac
 
@@ -369,13 +369,13 @@ func (r *reach) findCall(caller, effect index.Site) index.Site {
 	return noSite
 }
 
-// makerRelations are the ways a line makes a good, in the order a card says
-// them. relationWords is what a card calls each relation.
+// producerRelations are the ways a line produces a good, in the order a card
+// says them. relationWords is what a card calls each relation.
 var (
-	makerRelations = []index.Relation{index.RelationOutput, index.RelationBoost, index.RelationGives}
-	relationWords  = map[index.Relation]string{
-		index.RelationOutput: "produces", index.RelationBoost: "boosts", index.RelationGives: "gives",
-		index.RelationInput: "takes",
+	producerRelations = []index.Relation{index.RelationProduces, index.RelationBoost, index.RelationGives}
+	relationWords     = map[index.Relation]string{
+		index.RelationProduces: "produces", index.RelationBoost: "boosts", index.RelationGives: "gives",
+		index.RelationConsumes: "consumes",
 	}
 )
 
@@ -411,13 +411,14 @@ type tie struct {
 	// names the good.
 	via string
 
-	// takes are the links to the goods the line takes to make the good.
-	takes []index.Link
+	// consumes are the links to the goods the line consumes to produce the
+	// good.
+	consumes []index.Link
 }
 
 // buildGood returns the canvas of a good or a category of goods: the lines
-// that make it on the left, and the lines and needs that take it on the
-// right. A category's are those of its goods.
+// that produce it on the left, and the lines and needs that consume it on
+// the right. A category's are those of its goods.
 func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	r := startReach(ws, mods, subject, filter)
 	r.canvas.Nodes[0].Summary = describeFound(ws, mods, subject)
@@ -426,18 +427,19 @@ func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 		r.canvas.Nodes[0].Members = append(r.canvas.Nodes[0].Members, makeNode(ws, mods, link.Source))
 	}
 
-	makers, users := r.listTies(subject)
-	made, used := Column{Title: "Made by", Summary: "No building makes it"}, Column{Title: "Used by", Summary: "Nothing takes it"}
-	if len(makers) > 0 {
-		made.Summary = countOf(len(makers), "building line")
+	producers, consumers := r.listTies(subject)
+	produced := Column{Title: "Produced by", Summary: "No building produces it"}
+	consumed := Column{Title: "Consumed by", Summary: "Nothing consumes it"}
+	if len(producers) > 0 {
+		produced.Summary = countOf(len(producers), "building line")
 	}
 
-	if len(users) > 0 {
-		used.Summary = describeNumber(float64(len(users))) + " buildings and needs"
+	if len(consumers) > 0 {
+		consumed.Summary = describeNumber(float64(len(consumers))) + " buildings and needs"
 	}
 
-	r.drawSide(makers, -1, made)
-	r.drawSide(users, 1, used)
+	r.drawSide(producers, -1, produced)
+	r.drawSide(consumers, 1, consumed)
 	r.canvas.Total = len(r.canvas.Nodes)
 	if !r.isDated {
 		r.canvas.Eras = nil
@@ -446,10 +448,10 @@ func buildGood(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 	return r.canvas
 }
 
-// listTies returns the lines that make a good and those that take it, the
-// largest first: makers by what they do, then by how much. A need for a
-// category is a need for each good in it.
-func (r *reach) listTies(subject index.Site) (makers, users []tie) {
+// listTies returns the lines that produce a good and those that consume it,
+// the largest first: producers by what they do, then by how much. A need for
+// a category is a need for each good in it.
+func (r *reach) listTies(subject index.Site) (producers, consumers []tie) {
 	targets, vias := []index.Site{subject}, []string{""}
 	for _, link := range r.mods.ListLinks(r.ws.Schema, subject, index.RelationPart) {
 		if link.Source == subject {
@@ -459,12 +461,12 @@ func (r *reach) listTies(subject index.Site) (makers, users []tie) {
 		}
 	}
 
-	relations := append(slices.Clone(makerRelations), index.RelationInput)
+	relations := append(slices.Clone(producerRelations), index.RelationConsumes)
 	for position, target := range targets {
 		for _, link := range r.mods.ListLinks(r.ws.Schema, target, relations...) {
-			side := &users
-			if link.Relation != index.RelationInput {
-				side = &makers
+			side := &consumers
+			if link.Relation != index.RelationConsumes {
+				side = &producers
 			}
 
 			if link.Target != target {
@@ -477,15 +479,15 @@ func (r *reach) listTies(subject index.Site) (makers, users []tie) {
 		}
 	}
 
-	slices.SortStableFunc(makers, func(first, second tie) int {
+	slices.SortStableFunc(producers, func(first, second tie) int {
 		return cmp.Or(
-			slices.Index(makerRelations, first.relation)-slices.Index(makerRelations, second.relation),
+			slices.Index(producerRelations, first.relation)-slices.Index(producerRelations, second.relation),
 			cmp.Compare(second.largest(), first.largest()),
 		)
 	})
-	slices.SortStableFunc(users, func(first, second tie) int { return cmp.Compare(second.largest(), first.largest()) })
+	slices.SortStableFunc(consumers, func(first, second tie) int { return cmp.Compare(second.largest(), first.largest()) })
 
-	return makers, users
+	return producers, consumers
 }
 
 // largest returns the largest number a tie writes, 0 for one with none.
@@ -545,7 +547,7 @@ func (r *reach) addTie(side *[]tie, level index.Site, link index.Link, via strin
 	}
 
 	member := &(*side)[position]
-	if slices.Index(makerRelations, link.Relation) < slices.Index(makerRelations, member.relation) {
+	if slices.Index(producerRelations, link.Relation) < slices.Index(producerRelations, member.relation) {
 		member.relation = link.Relation
 	}
 
@@ -557,8 +559,8 @@ func (r *reach) addTie(side *[]tie, level index.Site, link index.Link, via strin
 		member.amounts = append(member.amounts, amount{link.Relation, link.Share, number, findMethodGroup(r.ws, r.mods, link.Source)})
 	}
 
-	if link.Relation != index.RelationInput {
-		member.takes = append(member.takes, listTakes(r.ws, r.mods, link)...)
+	if link.Relation != index.RelationConsumes {
+		member.consumes = append(member.consumes, listConsumed(r.ws, r.mods, link)...)
 	}
 }
 
@@ -606,13 +608,13 @@ func findMethodGroup(ws *workspace.Session, mods *index.Index, writer index.Site
 	return noSite
 }
 
-// listTakes returns the links to what a maker takes to make a good: the good
-// its need asks for, or the inputs of its production method.
-func listTakes(ws *workspace.Session, mods *index.Index, made index.Link) []index.Link {
-	writer := made.Source
+// listConsumed returns the links to what a producer consumes to produce a
+// good: the good its need asks for, or the inputs of its production method.
+func listConsumed(ws *workspace.Session, mods *index.Index, produced index.Link) []index.Link {
+	writer := produced.Source
 	isMethod := ws.Schema.LookupType(mods.ToReference(writer).Database) == lang.TypeProductionMethod
-	tree, statement, err := ws.FindStatement(mods, made.Use)
-	if err != nil || !isMethod && made.Relation != index.RelationGives {
+	tree, statement, err := ws.FindStatement(mods, produced.Use)
+	if err != nil || !isMethod && produced.Relation != index.RelationGives {
 		return nil
 	}
 
@@ -623,15 +625,15 @@ func listTakes(ws *workspace.Session, mods *index.Index, made index.Link) []inde
 		need = tree.Statements[need].Parent
 	}
 
-	var takes []index.Link
-	for _, link := range pickLinks(ws, mods, writer, index.RelationInput, true) {
-		isOwn := link.Use.File == made.Use.File
+	var consumed []index.Link
+	for _, link := range pickLinks(ws, mods, writer, index.RelationConsumes, true) {
+		isOwn := link.Use.File == produced.Use.File
 		if isOwn && (isMethod || tree.Statements[mods.Occurrence(link.Use).Statement].Parent == need) {
-			takes = append(takes, link)
+			consumed = append(consumed, link)
 		}
 	}
 
-	return takes
+	return consumed
 }
 
 // isAvailable reports whether a line is available by an era: nothing unlocks
@@ -679,7 +681,9 @@ func (r *reach) drawSide(ties []tie, direction int, column Column) {
 
 		node := r.describeTie(member, direction)
 		groups[place].Members = append(groups[place].Members, node)
-		groups[place].Picture = cmp.Or(groups[place].Picture, node.Picture)
+		if groups[place].Picture == "" {
+			groups[place].Picture, groups[place].Silhouette = node.Picture, node.Silhouette
+		}
 	}
 
 	column.Summary += " in " + countOf(len(groups), "group")
@@ -725,9 +729,10 @@ func (r *reach) drawGroup(group Node, direction int) {
 	r.canvas.Columns = append(r.canvas.Columns, Column{Distance: direction * 2, Title: group.Title, Summary: "opened"})
 }
 
-// drawMember draws one tie beside the subject, and for a maker the goods it
-// takes one step further out. A line that both makes and takes the good is
-// one node, on the makers' side: its card says both, and no wire runs back.
+// drawMember draws one tie beside the subject, and for a producer the goods it
+// consumes one step further out. A line that both produces and consumes the
+// good is one node, on the producers' side: its card says both, and no wire
+// runs back.
 func (r *reach) drawMember(node Node, member tie, direction int) {
 	root := r.canvas.Root
 	if position, drawn := r.positions[node.ID]; drawn {
@@ -744,41 +749,42 @@ func (r *reach) drawMember(node Node, member tie, direction int) {
 	}
 
 	r.join(root, node.ID, direction, edge)
-	r.drawTakes(node.ID, member.takes, direction)
+	r.drawConsumed(node.ID, member.consumes, direction)
 }
 
-// drawTakes draws the goods a maker takes one step further out than its
-// node, each good once with the range of what the maker's methods take. The
-// subject itself is left out: the maker's card says it takes it.
-func (r *reach) drawTakes(maker string, takes []index.Link, direction int) {
-	for position, taken := range takes {
-		isSame := func(other index.Link) bool { return other.Target == taken.Target }
-		if slices.ContainsFunc(takes[:position], isSame) || taken.Target == r.sites[r.canvas.Root] {
+// drawConsumed draws the goods a producer consumes one step further out than
+// its node, each good once with the range of what the producer's methods
+// consume. The subject itself is left out: the producer's card says it
+// consumes it.
+func (r *reach) drawConsumed(producer string, consumed []index.Link, direction int) {
+	for position, link := range consumed {
+		isSame := func(other index.Link) bool { return other.Target == link.Target }
+		if slices.ContainsFunc(consumed[:position], isSame) || link.Target == r.sites[r.canvas.Root] {
 			continue
 		}
 
 		var numbers []float64
-		for _, other := range takes[position:] {
+		for _, other := range consumed[position:] {
 			if number, ok := readAmount(r.ws, r.mods, other); ok && isSame(other) {
 				numbers = append(numbers, number)
 			}
 		}
 
-		good := makeNode(r.ws, r.mods, taken.Target)
-		good.Parent, good.Distance = maker, direction*2
+		good := makeNode(r.ws, r.mods, link.Target)
+		good.Parent, good.Distance = producer, direction*2
 		if _, drawn := r.positions[good.ID]; !drawn {
-			r.put(good, taken.Target)
+			r.put(good, link.Target)
 		}
 
-		r.join(maker, good.ID, direction, Edge{
-			Relation: index.RelationInput, Share: taken.Share, Amount: describeRange(numbers, taken.Share),
-			Site: lsp.MakeSite(r.ws, r.mods, taken.Use),
+		r.join(producer, good.ID, direction, Edge{
+			Relation: index.RelationConsumes, Share: link.Share, Amount: describeRange(numbers, link.Share),
+			Site: lsp.MakeSite(r.ws, r.mods, link.Use),
 		})
 	}
 
 	isHeaded := slices.ContainsFunc(r.canvas.Columns, func(column Column) bool { return column.Distance == direction*2 })
-	if len(takes) > 0 && !isHeaded {
-		r.canvas.Columns = append(r.canvas.Columns, Column{Distance: direction * 2, Title: "What they take"})
+	if len(consumed) > 0 && !isHeaded {
+		r.canvas.Columns = append(r.canvas.Columns, Column{Distance: direction * 2, Title: "What they consume"})
 	}
 }
 
@@ -797,12 +803,12 @@ func (r *reach) join(inner, outer string, direction int, edge Edge) {
 // the line does to the good as its facts.
 func (r *reach) describeTie(member tie, direction int) Node {
 	node := makeNode(r.ws, r.mods, member.line)
-	for _, relation := range append(slices.Clone(makerRelations), index.RelationInput) {
+	for _, relation := range append(slices.Clone(producerRelations), index.RelationConsumes) {
 		for _, isShare := range []bool{false, true} {
 			numbers := member.listNumbers(relation, isShare)
 			fact := Fact{Text: describeRange(numbers, isShare), Label: relationWords[relation]}
 			if relation == index.RelationGives {
-				fact.When = "when its need is met"
+				fact.When = describeGiver(r.ws, r.mods, member.consumes)
 			}
 
 			if len(numbers) > 0 {

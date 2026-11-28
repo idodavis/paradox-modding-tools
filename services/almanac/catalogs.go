@@ -70,6 +70,10 @@ type tab struct {
 	Label        string
 	Levels       []headingReader
 	Alone, Loose string
+
+	// Order reads what the rows run by before the game's order, as a
+	// technology's era. It is nil for the game's order alone.
+	Order headingReader
 }
 
 // tabs are each game's tabs, in the order the browser offers them. A game
@@ -97,11 +101,12 @@ var tabs = []tab{
 	},
 	{
 		Games: []string{game.CK3}, Types: []lang.Type{lang.TypeTechnology}, Label: "Innovations",
-		Levels: []headingReader{readGroups, readEra}, Alone: "In a group of their own", Loose: "In no group",
+		Levels: []headingReader{readGroups}, Alone: "In a group of their own", Loose: "In no group", Order: readEra,
 	},
 	{
 		Games: []string{game.Vic3}, Types: []lang.Type{lang.TypeTechnology}, Label: "Technologies",
-		Levels: []headingReader{readGroups, readEra}, Alone: "In a category of their own", Loose: "In no category",
+		Levels: []headingReader{readGroups}, Alone: "In a category of their own", Loose: "In no category",
+		Order: readEra,
 	},
 	{
 		Games: []string{game.EU5}, Types: []lang.Type{lang.TypeTechnology}, Label: "Advances",
@@ -363,16 +368,15 @@ func (s *Service) ListCatalogs() []Catalog {
 	return catalogs
 }
 
-// isMade reports whether a building makes, boosts or gives a definition.
-func isMade(ws *workspace.Session, mods *index.Index, definition index.Site) bool {
-	return slices.ContainsFunc(mods.ListLinks(ws.Schema, definition, makerRelations...), func(link index.Link) bool {
+func isProduced(ws *workspace.Session, mods *index.Index, definition index.Site) bool {
+	return slices.ContainsFunc(mods.ListLinks(ws.Schema, definition, producerRelations...), func(link index.Link) bool {
 		return link.Target == definition
 	})
 }
 
 // listRows returns the definitions of the given types that Almanac lists, in
 // file order: those the game lists, as its marks say, or that a building
-// makes. A building's line is listed once, by its first level.
+// produces. A building's line is listed once, by its first level.
 func listRows(ws *workspace.Session, mods *index.Index, types []lang.Type) []index.Site {
 	drawn := append(slices.Clone(lang.LookupDialect(ws.Game.ID).AlmanacTypes), lang.TypeEvent)
 
@@ -385,7 +389,7 @@ func listRows(ws *workspace.Session, mods *index.Index, types []lang.Type) []ind
 
 		for _, winner := range mods.ListKept(ws.Schema, name) {
 			isFirst := nodeType != lang.TypeBuilding || len(pickLinks(ws, mods, winner.Site, index.RelationLevel, false)) == 0
-			if isFirst && (isListed(ws, mods, winner.Site) || isMade(ws, mods, winner.Site)) {
+			if isFirst && (isListed(ws, mods, winner.Site) || isProduced(ws, mods, winner.Site)) {
 				rows = append(rows, winner.Site)
 			}
 		}
@@ -410,7 +414,7 @@ func (s *Service) ListCatalog(types []lang.Type, query, subject string, open []s
 
 	mods := ws.Mods.Load()
 	row := findTab(ws, types)
-	rows, paths := readPaths(ws, mods, row, listRows(ws, mods, types))
+	rows, paths := readPaths(ws, mods, row, orderRows(ws, mods, row, listRows(ws, mods, types)))
 	titles := map[string]int{}
 	for _, definition := range rows {
 		titles[ws.LookupTitle(mods, definition)]++
@@ -438,6 +442,27 @@ func (s *Service) ListCatalog(types []lang.Type, query, subject string, open []s
 	})
 
 	return root.Sections
+}
+
+// orderRows returns a tab's rows run by what its Order reads, the game's
+// order within each. A row its Order reads nothing of comes last.
+func orderRows(ws *workspace.Session, mods *index.Index, row tab, rows []index.Site) []index.Site {
+	if row.Order == nil {
+		return rows
+	}
+
+	headings := map[index.Site]Node{}
+	for _, definition := range rows {
+		if order := row.Order(ws, mods, definition); len(order) > 0 {
+			headings[definition] = order[0]
+		}
+	}
+
+	slices.SortStableFunc(rows, func(first, second index.Site) int {
+		return compareHeadings(headings[first], headings[second])
+	})
+
+	return rows
 }
 
 // findTab returns the open game's tab of the given types, and the zero tab
@@ -586,7 +611,9 @@ func makeSection(parent *CatalogSection, group Node) CatalogSection {
 func finishSection(
 	ws *workspace.Session, mods *index.Index, section *CatalogSection, title, other string, fill func(*CatalogSection),
 ) (string, bool) {
-	slices.SortStableFunc(section.Sections, compareHeadings)
+	slices.SortStableFunc(section.Sections, func(first, second CatalogSection) int {
+		return compareHeadings(first.Group, second.Group)
+	})
 	if len(section.sites) > 0 && (len(section.Sections) > 0 || section.Group.ID == "") {
 		bucket := makeSection(section, makeHeading("other", section.Group.ID, title))
 		bucket.sites = section.sites
@@ -621,12 +648,12 @@ func finishSection(
 }
 
 // compareHeadings orders headings as the game defines them, and after them
-// those no definition has, in the order of their first rows.
-func compareHeadings(first, second CatalogSection) int {
-	one, other := first.Group.Site.Place.Path, second.Group.Site.Place.Path
+// those no definition has, in the order they come.
+func compareHeadings(first, second Node) int {
+	one, other := first.Site.Place.Path, second.Site.Place.Path
 	switch {
 	case one == other:
-		return cmp.Compare(first.Group.Site.Line, second.Group.Site.Line)
+		return cmp.Compare(first.Site.Line, second.Site.Line)
 	case one == "" || other == "":
 		return strings.Compare(other, one)
 	}

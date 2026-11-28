@@ -197,16 +197,7 @@ func (l *library) sampleDate(seed uint32) string {
 		dateYear: strconv.Itoa(1000 + int(seed%900)),
 	}
 
-	var date strings.Builder
-	for _, segment := range loc.Segments(l.lookupText(dateKey), 0) {
-		if value, ok := values[segment.Text]; ok && segment.Markup == loc.MarkupKey {
-			date.WriteString(value)
-		} else {
-			date.WriteString(loc.ToPlain([]loc.Segment{segment}))
-		}
-	}
-
-	return date.String()
+	return l.ws.FillText(l.mods, dateKey, values)
 }
 
 // lookupText returns the text of a message, or the key itself if there is no

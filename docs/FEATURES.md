@@ -109,17 +109,18 @@ An editor that knows the game's script, localization and GUI files.
 
 Pick a good, a building, a technology or an event in the browser on the left, or on the start page. The browser has a
 tab for each, in the game's words, with the game's art: its goods under their categories, its buildings under their
-districts or groups, its technologies under their groups and eras, and its events under their folders and namespaces.
-Each heading shows how many it holds and the dots of the mods that write them, and the subject's headings open down
-to its row. A heading with a canvas of its own, such as a CK3 good category, opens it from its crosshair, and a search
-by name or title opens every heading. Whatever you pick is the subject of one canvas: it stands in the middle, what
+districts or groups, its technologies under their groups in era order, and its events under their folders and
+namespaces. Each heading shows how many it holds and the dots of the mods that write them, and the subject's headings
+open down to its row. A heading with a canvas of its own, such as a CK3 good category, opens it from its crosshair,
+and a search by name or title opens every heading. Click the open tab again to fold the browser to a rail of its
+tabs. Whatever you pick is the subject of one canvas: it stands in the middle, what
 leads to it is on its left and what it leads to on its right.
 
 | Pick | Drawn as |
 |---|---|
 | An event, on_action, decision, message or scripted effect | What fires it and what it fires, step by step |
-| A good (CK3 also a good category) | The building lines that make it, with what they take, and the buildings and needs that use it |
-| A building or a production method | The building opened: its levels as a table and its production methods, with the goods it takes and makes beside it |
+| A good (CK3 also a good category) | The building lines that produce it, with what they consume, and the buildings and needs that consume it |
+| A building or a production method | The building opened: its levels as a table and its production methods, with the goods it consumes and produces beside it |
 | A Vic3 technology or an EU5 advance | The whole tree, as the game lays it out, with the path to the one you pick lit |
 | A CK3 innovation | A grid of era by group, each innovation with its picture, opened at the one you pick |
 
@@ -128,26 +129,33 @@ leads to it is on its left and what it leads to on its right.
 - A good's side with more than twelve buildings is drawn as the game's own groups. Click a group to open it to its
   first eight; the detail lists the rest. CK3 says of each building whether it produces a good, boosts it by a share,
   or gives it when a need is met.
-- Click a production method of an opened building to run it in its group, and **With these methods** follows your
-  picks. What a building gives only under a condition is in the detail.
+- Click a production method of an opened building to run it in its group. The card's last row, **With these
+  methods**, totals your picks against the first methods: an amount that differs shows theirs struck after it, and
+  one they lack says "new".
+- A CK3 building's card titles its blocks as the game's tooltip does, as "This County", and shows what each effect
+  holds under as chips: the traditions or other things that grant it, a terrain, a trade good, or the condition in
+  words. A need written under a condition is dashed on the canvas, with its conditions under it.
 - An event's canvas picks the kinds drawn, the mods shown, and whether scripted effects are walked into for the
   events they fire; **Reach** sets how deep it goes and how many nodes it draws. Whatever else fires an event, such
   as a Vic3 journal entry, is always drawn.
 - A tree reads top to bottom, as in the games, or left to right. An EU5 age can also show the advances of one
   religion, culture or country.
-- Click a node to select it; on a tree, the path to it lights. Double-click it to make it the subject. Back and
+- Click a node to select it; on a tree, the path to it lights. Double-click it to make it the subject, and
+  double-click the subject, or a node with no canvas of its own, to open its detail. Back and
   Forward, or Alt+Left and Alt+Right, step through what you opened, from the IDE's editor too.
 - The start page shows the game's goods, building groups and trees, the ones you opened last and the things your mods
   define. In the IDE, Ctrl Shift G opens the name under the cursor.
 - The detail opens from the last button of the row over the canvas. It has an Overview, the links both ways and the
-  script. The Overview says what the thing is, what it gives and what it says in the game's words. Click anything it
+  script. The Overview says what the thing is, what it gives and what it says in the game's words, and leaves out
+  what its canvas already shows. **Modified by** lists the modifiers set on it or on its groups, by where they apply,
+  each with the least and the most it is set to and what sets it. Click anything it
   names, such as a building a technology unlocks, to open that in Almanac. If it replaces the game's copy, you can
   compare the two.
 - A dashed node of an event's canvas is one the depth stopped at, and a group that says "N more" holds the rest; click
   either to open it.
 - On an event's canvas, a hidden event is hatched and a message is drawn as a toast. A delayed firing is dashed, one
-  through a scripted effect dotted, and hovering a line shows the conditions it fires under. Firers that reach the root
-  only round a loop of its own chain fold into a "↺ more firers" pill.
+  through a scripted effect dotted, and hovering a line shows the conditions it fires under. Firers that reach the
+  subject only round a loop of its own chain fold into a "↺ more firers" pill.
 
 A weight is the number as written, marked where blocks change it. A trigger is shown, never worked out. A CK3 message
 sent without a type is not drawn. CK3 has no prerequisites between innovations, so its grid has no wires.

@@ -3,9 +3,10 @@
 import { computed } from "vue";
 import { createReusableTemplate } from "@vueuse/core";
 
-import { Tone, type Amount, type Line, type Node } from "@services/almanac/models";
-import { describeCount, toRoman } from "../../lib/format";
+import { Tone, type Amount, type Line, type Node, type Total } from "@services/almanac/models";
+import { toRoman } from "../../lib/format";
 import OriginChip from "../../ui/OriginChip.vue";
+import ConditionChips from "./ConditionChips.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
 
@@ -27,13 +28,13 @@ const emit = defineEmits<{
 }>();
 
 const TONES: Record<string, string> = { [Tone.ToneGain]: "text-(--green)", [Tone.ToneLoss]: "text-(--red)" };
-const CELL = "h-7 border-t border-(--line-1) px-3 text-end whitespace-nowrap";
+const CELL = "h-7 border-t border-(--line-1) px-3";
 const BAND =
   "flex items-center gap-2 border-t border-(--line-1) bg-(--bg-1) px-3 pt-1.75 pb-1.25 text-11 text-(--fg-3)";
-/** The columns of a production method's row: its name, what it takes, what it makes and whom it employs. */
+/** The columns of a production method's row: its name, what it consumes, what it produces and whom it employs. */
 const METHOD = "grid grid-cols-[13rem_minmax(0,1.1fr)_minmax(0,0.7fr)_minmax(0,1.2fr)] items-center gap-3 px-3";
 
-const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: Amount[] | null; made?: boolean }>();
+const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: (Amount | Total)[] | null; produced?: boolean }>();
 
 const levels = computed(() => line.levels ?? []);
 const groups = computed(() => line.groups ?? []);
@@ -47,17 +48,23 @@ function describeUnlock(unlocks: Node[] | null): string {
 </script>
 
 <template>
-  <DefineAmounts v-slot="{ amounts, made }">
+  <DefineAmounts v-slot="{ amounts, produced }">
     <span class="flex flex-wrap gap-x-2.5 gap-y-1">
       <span
         v-for="amount in amounts ?? []"
         :key="amount.good.id"
         :title="labelOf(amount.good)"
         class="inline-flex items-center gap-1 tabular-nums"
-        :class="amount.text.startsWith('-') ? 'text-(--red)' : made ? 'font-semibold text-(--blue)' : 'text-(--fg-2)'"
+        :class="
+          amount.text.startsWith('-') ? 'text-(--red)' : produced ? 'font-semibold text-(--blue)' : 'text-(--fg-2)'
+        "
       >
         <NodePicture :node="amount.good" class="size-4.5" />{{ amount.text }}
-        <small v-if="amount.unscaled" class="text-tiny font-normal text-(--fg-3)">for the building</small>
+        <small v-if="'unscaled' in amount && amount.unscaled" class="text-tiny font-normal text-(--fg-3)">
+          for the building
+        </small>
+        <s v-if="'before' in amount && amount.before" class="text-11 font-normal text-(--fg-3)">{{ amount.before }}</s>
+        <small v-if="'new' in amount && amount.new" class="text-tiny font-normal text-(--fg-3)">new</small>
       </span>
     </span>
   </DefineAmounts>
@@ -121,30 +128,34 @@ function describeUnlock(unlocks: Node[] | null): string {
             {{ band.title }}
           </td>
         </tr>
-        <tr v-for="row in band.rows" :key="`${row.subject?.id}|${row.label}`">
-          <td :class="CELL" class="max-w-60 truncate text-start font-medium text-(--fg-1)">
+        <tr v-for="(row, position) in band.rows" :key="`${row.subject?.id}|${row.label}|${position}`">
+          <td
+            :class="[CELL, row.when?.length ? 'py-1' : 'truncate']"
+            class="max-w-60 text-start font-medium text-(--fg-1)"
+          >
             <template v-if="row.subject">
               <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
                 labelOf(row.subject)
               }}
-              <small class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
+              <small v-if="row.label" class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
             </template>
             <template v-else>{{ row.label }}</template>
+            <ConditionChips v-if="row.when?.length" :conditions="row.when" class="ms-1.5" />
           </td>
           <td
             v-if="row.cells?.length === 1"
             :colspan="levels.length"
             :class="[CELL, TONES[row.tone ?? '']]"
-            class="text-center"
+            class="text-center whitespace-nowrap"
           >
             {{ row.cells[0] }}
           </td>
           <template v-else>
             <td
-              v-for="(cell, position) in row.cells"
-              :key="position"
+              v-for="(cell, cellPosition) in row.cells"
+              :key="cellPosition"
               :class="[CELL, TONES[row.tone ?? '']]"
-              class="even:bg-(--fg-1)/3.5"
+              class="text-end whitespace-nowrap even:bg-(--fg-1)/3.5"
             >
               {{ cell }}
             </td>
@@ -162,7 +173,7 @@ function describeUnlock(unlocks: Node[] | null): string {
           one runs at a time
         </small>
       </span>
-      <span>Takes</span><span>Makes</span><span>Employs</span>
+      <span>Consumes</span><span>Produces</span><span>Employs</span>
     </div>
     <template v-for="group in groups" :key="group.group.id">
       <div v-if="group.group.id" :class="BAND">
@@ -195,15 +206,19 @@ function describeUnlock(unlocks: Node[] | null): string {
             }}</small>
           </span>
         </span>
-        <Amounts :amounts="method.takes" />
-        <Amounts :amounts="method.makes" made />
+        <Amounts :amounts="method.consumes" />
+        <Amounts :amounts="method.produces" produced />
         <Amounts :amounts="method.employs" />
       </button>
     </template>
+    <div v-if="line.totals" :class="METHOD" class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12">
+      <span class="min-w-0">
+        <b class="block font-semibold text-(--fg-1)">With these methods</b>
+        <small class="block text-tiny leading-3.25 text-(--fg-3)">{{ line.totals.employed }}</small>
+      </span>
+      <Amounts :amounts="line.totals.consumes" />
+      <Amounts :amounts="line.totals.produces" produced />
+      <Amounts :amounts="line.totals.employs" />
+    </div>
   </template>
-
-  <p v-if="line.conditional" class="border-t border-(--line-1) px-3 py-2.25 text-12 text-(--fg-3)">
-    <b class="font-medium text-(--fg-2)">{{ describeCount(line.conditional) }} more</b> only under a condition or a met
-    need, listed in the detail pane.
-  </p>
 </template>

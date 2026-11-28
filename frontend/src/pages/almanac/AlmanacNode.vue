@@ -56,10 +56,10 @@ export function shapeOf(node: Node, kind: Kind, root: string): Shape {
 
 /** RELATIONS holds what a wire of each relation says before its amount, and the color of what it makes. */
 export const RELATIONS: Partial<Record<Relation, { words: string; color: string }>> = {
-  [Relation.RelationOutput]: { words: "produces", color: "text-(--blue)" },
+  [Relation.RelationProduces]: { words: "produces", color: "text-(--blue)" },
   [Relation.RelationBoost]: { words: "boosts", color: "text-(--purple)" },
   [Relation.RelationGives]: { words: "gives", color: "text-(--purple)" },
-  [Relation.RelationInput]: { words: "takes", color: "" },
+  [Relation.RelationConsumes]: { words: "consumes", color: "" },
   [Relation.RelationUnlock]: { words: "unlocks", color: "" },
 };
 
@@ -77,6 +77,7 @@ import { describeCount, toSentence } from "../../lib/format";
 import { fileUrl, PICTURE_SIDES } from "../../queries";
 import OriginChip from "../../ui/OriginChip.vue";
 import AlmanacBuilding from "./AlmanacBuilding.vue";
+import { describeConditions } from "./ConditionList.vue";
 import NodePicture from "./NodePicture.vue";
 
 const {
@@ -89,6 +90,7 @@ const {
   isSubject = false,
   isSelected = false,
   isOpen = false,
+  isConditional = false,
   isDown = false,
 } = defineProps<{
   node: Node;
@@ -106,6 +108,8 @@ const {
   isSelected?: boolean;
   /** Whether a group is opened. */
   isOpen?: boolean;
+  /** Whether a good's need is written under conditions, which dashes its pill. */
+  isConditional?: boolean;
   /** Whether the canvas reads top to bottom. */
   isDown?: boolean;
 }>();
@@ -297,9 +301,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   </div>
   <div
     v-else-if="shape === 'good'"
-    :class="state"
+    :class="[state, isConditional ? 'border-dashed' : 'bg-(--bg-3)']"
     :title="node.summary ? `${labelOf(node)}: ${node.summary}` : labelOf(node)"
-    class="flex h-8 w-max max-w-64 min-w-41 items-center gap-2 rounded-full border border-(--line-2) bg-(--bg-3) ps-1.5 pe-2.5 text-12"
+    class="flex h-8 w-max max-w-64 min-w-41 items-center gap-2 rounded-full border border-(--line-2) ps-1.5 pe-2.5 text-12"
   >
     <OriginChip :origin="node.origin" dot class="ms-1" />
     <NodePicture :node="node" class="size-5.5" />
@@ -345,9 +349,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
       <span
         v-for="fact in node.facts.slice(0, CHIPS)"
         :key="`${fact.label}|${fact.text}`"
-        :title="fact.when"
+        :title="describeConditions(fact.when).join('\n') || undefined"
         class="flex flex-col items-end rounded-md border px-1.75 py-0.5 tabular-nums"
-        :class="fact.when ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
+        :class="fact.when?.length ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
       >
         <b class="text-12 leading-4 font-semibold" :class="colorOf(fact)">{{ fact.text }}</b>
         <small class="text-tiny leading-3.25 text-(--fg-3)">{{ fact.label }}</small>

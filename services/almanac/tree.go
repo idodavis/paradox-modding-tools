@@ -213,7 +213,7 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 	}
 
 	r.canvas.Audiences = listAudiences(ws, mods, audiences)
-	r.canvas.Needs, _ = r.countChain(subject, true, limited)
+	r.canvas.Requires, _ = r.countChain(subject, true, limited)
 	r.canvas.Leads, r.canvas.SharedLeads = r.countChain(subject, false, limited)
 	r.canvas.Total = len(members)
 	if isJoined {

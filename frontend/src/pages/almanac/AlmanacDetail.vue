@@ -27,6 +27,7 @@ import OriginChip from "../../ui/OriginChip.vue";
 import ScriptSnippet from "../../ui/ScriptSnippet.vue";
 import SourceLink from "../../ui/SourceLink.vue";
 import { colorOf, GOODS } from "./AlmanacNode.vue";
+import ConditionChips from "./ConditionChips.vue";
 import ConditionList from "./ConditionList.vue";
 import NodePicture, { labelOf, tintOf } from "./NodePicture.vue";
 
@@ -75,7 +76,7 @@ const OVERVIEW = "overview";
 const REFERENCES = "references";
 const SCRIPT = "script";
 /** The most rows and the most pills a list shows before "Show all". */
-const MOST_ROWS = 6;
+const MOST_ROWS = 8;
 const MOST_PILLS = 6;
 /** The most lines a trigger shows before "Show the whole trigger". The cut's height in the styles holds as many. */
 const MOST_LINES = 8;
@@ -88,34 +89,33 @@ const ROLES: Record<string, [own: string, other: string]> = {
   part: ["Part of", "Holds"],
   era: ["Era", "In it"],
   level: ["Replaced by", "Replaces"],
-  requires: ["Needs", "Leads to"],
+  requires: ["Requires", "Leads to"],
   unlock: ["Unlocks", "Unlocked by"],
-  input: ["Takes", "Taken by"],
-  output: ["Makes", "Made by"],
+  consumes: ["Consumes", "Consumed by"],
+  produces: ["Produces", "Produced by"],
   boost: ["Boosts", "Boosted by"],
-  gives: ["Gives when its need is met", "Given by"],
+  gives: ["Gives", "Given by"],
   employment: ["Employs", "Employed by"],
   resource: ["Found in", "Found here"],
-  access: ["Needs access to", "Access needed by"],
+  access: ["Requires access to", "Access required by"],
 };
-/** The relations no link row makes: who names the node, what its own script names, and who sets a modifier on it. */
+/** The relations no link row makes: who names the node, and what its own script names. */
 const NAMED = "checks";
 const NAMES = "names";
-const MODIFIES = "modifies";
 /** What a good's canvas draws of it, with the color of each one's amounts. Its own pane leaves them out. */
 const GOOD_TIES: [label: string, tone: string][] = [
-  ["Made by", MADE],
+  ["Produced by", MADE],
   ["Boosted by", "font-semibold text-(--purple)"],
   ["Given by", "font-semibold text-(--purple)"],
-  ["Taken by", STRONG],
+  ["Consumed by", STRONG],
 ];
 /** The ties About says in pills, for a production method and for a building selected on another canvas. */
 const ABOUT_TIES = {
-  method: ["Unlocked by", "Needs access to", "Unlocks", "Part of"],
+  method: ["Unlocked by", "Requires access to", "Unlocks", "Part of"],
   building: ["Unlocked by", "Replaced by"],
 };
 const SECTION = "border-t border-default px-4 pt-3 pb-3.5 first:border-t-0";
-const PAIRS = "grid grid-cols-[minmax(0,17rem)_auto] justify-start gap-x-5 leading-6";
+const PAIRS = "grid grid-cols-[minmax(0,17rem)_auto] justify-start gap-x-5 text-12 leading-6 text-toned";
 const FACTS = "grid grid-cols-[9.5rem_minmax(0,1fr)] gap-x-3 text-12 leading-5.5";
 /** The colors of a section's icon: what a node does, what it says, when it happens, and what it is tied to. */
 const DOES = "text-(--green)";
@@ -128,24 +128,23 @@ const SECTIONS = {
   firedBy: { title: "Fires when", icon: "i-lucide-timer", color: WHEN },
   texts: { title: "The player reads", icon: "i-lucide-text", color: SAYS },
   gives: { title: "Gives", icon: "i-lucide-circle-plus", color: DOES },
-  flows: { title: "Makes and takes", icon: "i-lucide-factory", color: DOES },
+  flows: { title: "Consumes and produces", icon: "i-lucide-factory", color: DOES },
   options: { title: "Options", icon: "i-lucide-list-checks", color: SAYS },
   trigger: { title: "Only when", icon: "i-lucide-list-checks", color: WHEN },
   fires: { title: "Fires", icon: "i-lucide-arrow-right-to-line", color: TIES },
-  makers: { title: "Made by", icon: "i-lucide-factory", color: DOES },
-  takers: { title: "Taken by", icon: "i-lucide-package", color: TIES },
+  makers: { title: "Produced by", icon: "i-lucide-factory", color: DOES },
+  takers: { title: "Consumed by", icon: "i-lucide-package", color: TIES },
   members: { title: "In it", icon: "i-lucide-box", color: TIES },
   methods: { title: "Production methods", icon: "i-lucide-factory", color: DOES },
-  takes: { title: "Takes", icon: "i-lucide-package", color: TIES },
+  needs: { title: "Needs", icon: "i-lucide-package", color: TIES },
   unlocks: { title: "Unlocks", icon: "i-lucide-lock-open", color: TIES },
   tree: { title: "In the tree", icon: "i-lucide-git-fork", color: TIES },
   about: { title: "About", icon: "i-lucide-info", color: "text-dimmed" },
-  conditional: { title: "Gives under a condition", icon: "i-lucide-circle-plus", color: DOES },
   rule: { title: "The game rule it reads", icon: "i-lucide-sliders-horizontal", color: "text-dimmed" },
   copy: { title: "It replaces the game's", icon: "i-lucide-copy", color: "text-dimmed" },
   modified: { title: "Modified by", icon: "i-lucide-sliders-horizontal", color: DOES },
   named: { title: "Referenced by", icon: "i-lucide-box", color: TIES },
-  names: { title: "Names in its script", icon: "i-lucide-box", color: TIES },
+  names: { title: "Refers to", icon: "i-lucide-box", color: TIES },
   others: { title: "Also tied to", icon: "i-lucide-box", color: TIES },
 };
 /** CANVAS is the button that makes a node the canvas's subject. */
@@ -229,17 +228,8 @@ const ties = computed(() => {
 /** The definitions whose script names the node, and those its own script names, each by what it is. */
 const named = computed(() => sortKinds(NAMED));
 const names = computed(() => sortKinds(NAMES));
-/** The modifiers built on the node's name or on what it is part of, its own first, each with every place that sets it. */
-const modified = computed(() =>
-  [...Map.groupBy(pickLinks(MODIFIES), (edge) => edge.title ?? "")]
-    .map(([name, edges]) => ({
-      name,
-      places: edges.map((edge) => ({ node: findOther(edge), edge, count: 1 })),
-      via: edges[0]?.via?.[0] ?? "",
-      spread: describeSpread(edges),
-    }))
-    .sort((a, b) => Number(!!a.via) - Number(!!b.via) || b.places.length - a.places.length),
-);
+const modified = computed(() => detail.value?.modified ?? []);
+const modifierCount = computed(() => modified.value.reduce((sum, group) => sum + (group.modifiers?.length ?? 0), 0));
 /** The ties of a good no section draws, each as a kind: what it is part of, and what needs access to it. */
 const others = computed<Kind[]>(() =>
   view.value === "good"
@@ -254,7 +244,7 @@ const others = computed<Kind[]>(() =>
 );
 const referenceCount = computed(
   () =>
-    modified.value.length +
+    modifierCount.value +
     [...named.value, ...names.value, ...others.value].reduce((sum, kind) => sum + kind.nodes.length, 0),
 );
 /** The subject's Overview holds its references too, since its canvas draws the rest of it. */
@@ -264,7 +254,7 @@ const tabs = computed(() => [
   {
     label: "Script",
     value: SCRIPT,
-    badge: detail.value?.source ? plural(detail.value.source.split("\n").length, "line") : undefined,
+    badge: detail.value?.script ? plural(detail.value.script.split("\n").length, "line") : undefined,
   },
 ]);
 
@@ -298,25 +288,19 @@ const methodCount = computed(() =>
 const costs = computed(() =>
   (line.value?.bands ?? []).filter((band) => band.title === "Costs").flatMap((band) => band.rows ?? []),
 );
-/** What a building's production methods come to, as three columns: the picked ones of a subject, else the first. */
+/** What a building's first production methods come to, as three columns; the subject's card says its picked ones. */
 const totals = computed(() => {
-  const { takes, makes, employs } = line.value?.totals ?? {};
+  const { consumes, produces, employs } = (!isRoot && line.value?.totals) || {};
   const columns = [
-    { label: "Takes", amounts: takes ?? [], tone: STRONG },
-    { label: "Makes", amounts: makes ?? [], tone: MADE },
+    { label: "Consumes", amounts: consumes ?? [], tone: STRONG },
+    { label: "Produces", amounts: produces ?? [], tone: MADE },
     { label: "Employs", amounts: employs ?? [], tone: STRONG },
   ];
   return columns.some((column) => column.amounts.length) ? columns : [];
 });
-/** What a building gives under a condition, by the condition, the one with the most effects first. */
-const conditional = computed(() =>
-  view.value === "building"
-    ? [...Map.groupBy(detail.value?.gives ?? [], (fact) => fact.when ?? "")].sort((a, b) => b[1].length - a[1].length)
-    : [],
-);
-/** What any other node gives, under what each fact applies to. */
+/** What the node gives, under what each fact applies to; the subject building's card says its own. */
 const gives = computed(() =>
-  view.value === "building" ? [] : [...Map.groupBy(detail.value?.gives ?? [], (fact) => fact.where ?? "")],
+  view.value === "building" && isRoot ? [] : [...Map.groupBy(detail.value?.gives ?? [], (fact) => fact.where ?? "")],
 );
 /** The members of a group or an era, for a node that is neither a good nor anything else with a pane of its own. */
 const members = computed(() =>
@@ -325,6 +309,12 @@ const members = computed(() =>
 
 function findOther(edge: Edge): Node | undefined {
   return detail.value?.linked?.[edge.from === id ? edge.to : edge.from];
+}
+
+/** describeSetter returns the strongest of a modifier's sources by name, as Go lists it first. */
+function describeSetter(sources: Edge[] | null): string {
+  const setter = sources?.[0] && findOther(sources[0]);
+  return setter ? labelOf(setter) : "";
 }
 
 function pickLinks(relation: string): Edge[] {
@@ -369,17 +359,6 @@ function describeEnding(tied: Tied, ending: Ending): string | undefined {
     .join(" · ");
 }
 
-/** describeSpread returns the least and the most a modifier is set to, as the game writes them. */
-function describeSpread(edges: Edge[]): string {
-  const amounts = edges
-    .flatMap((edge) => edge.amount ?? [])
-    .map((amount) => ({ amount, number: Number.parseFloat(amount.replace("−", "-").replace(/[%,]/g, "")) }))
-    .filter(({ number }) => !Number.isNaN(number))
-    .sort((a, b) => a.number - b.number);
-  const [least, most] = [amounts[0]?.amount ?? "", amounts.at(-1)?.amount ?? ""];
-  return least === most ? least : `${least} to ${most}`;
-}
-
 /** cut returns the first of a list, or all of it once it is opened or one over the most. */
 function cut<T>(name: string, rows: readonly T[], most: number): readonly T[] {
   return opened.value.has(name) || rows.length <= most + 1 ? rows : rows.slice(0, most);
@@ -414,7 +393,7 @@ function showText(version: Version): void {
 <template>
   <aside class="@container flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-muted">
     <DefineHead v-slot="{ section, title, count }">
-      <h3 class="mb-1.5 flex items-center gap-2 text-12 leading-4.5 font-semibold">
+      <h3 class="mb-1.5 flex items-center gap-2 text-13 leading-5 font-semibold text-highlighted">
         <UIcon :name="SECTIONS[section].icon" class="size-3.5" :class="SECTIONS[section].color" />
         {{ title ?? SECTIONS[section].title }}
         <small v-if="count" class="font-normal text-dimmed tabular-nums">{{ count }}</small>
@@ -433,14 +412,14 @@ function showText(version: Version): void {
     </DefineMore>
     <DefineRow v-slot="{ shown, name, ending, tone, site }">
       <div
-        class="group -mx-1.5 flex min-h-7 cursor-pointer items-center gap-2 rounded-sm px-1.5 py-0.5 hover:bg-elevated"
+        class="group -mx-1.5 flex min-h-7 cursor-pointer items-center gap-2 rounded-sm px-1.5 py-0.5 text-12 text-toned hover:bg-elevated"
         @click="shown && emit('select', shown.id)"
       >
         <NodePicture v-if="shown" :node="shown" class="size-5" />
-        <span class="min-w-0 flex-1 truncate" :class="!shown?.title && 'font-mono text-12'">
+        <span class="min-w-0 flex-1 truncate" :class="!shown?.title && 'font-mono'">
           {{ shown ? labelOf(shown) : name }}
         </span>
-        <span class="max-w-[45%] truncate text-11.5" :class="tone ?? 'text-dimmed'" :title="ending">{{ ending }}</span>
+        <span class="max-w-[45%] truncate" :class="tone ?? 'text-11.5 text-dimmed'" :title="ending">{{ ending }}</span>
         <UTooltip v-if="shown?.canvas" :text="CANVAS.label">
           <UButton
             :icon="CANVAS.icon"
@@ -708,7 +687,7 @@ function showText(version: Version): void {
               <b class="font-semibold text-highlighted">{{ labelOf(subject) }}</b>
               <template v-if="view === 'good'">{{ fact.label }}</template>
               <b v-if="view === 'good'" class="tabular-nums" :class="colorOf(fact)">{{ fact.text }}</b>
-              <small v-if="fact.when" class="text-11.5 text-dimmed">{{ fact.when }}</small>
+              <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
             </p>
           </template>
           <p v-if="node.comment" class="border-b border-default px-4 py-2.5 text-12 text-dimmed">
@@ -759,11 +738,7 @@ function showText(version: Version): void {
             </template>
           </section>
           <section v-if="totals.length" :class="SECTION">
-            <Head
-              section="flows"
-              :title="isRoot ? 'With these methods' : undefined"
-              :count="isRoot ? line?.totals?.jobs : 'with the first method of each group'"
-            />
+            <Head section="flows" count="with the first method of each group" />
             <div class="grid gap-x-4 gap-y-1.5 @md:grid-cols-3">
               <div v-for="column in totals" :key="column.label">
                 <p class="text-11.5 leading-4.5 text-dimmed">{{ column.label }}</p>
@@ -776,25 +751,25 @@ function showText(version: Version): void {
                   <NodePicture :node="amount.good" class="size-5" />
                   <span class="min-w-0 flex-1 truncate">{{ labelOf(amount.good) }}</span>
                   <b class="tabular-nums" :class="column.tone">{{ amount.text }}</b>
-                  <small v-if="isRoot && amount.before" class="w-full ps-7 text-11 leading-3.5 text-dimmed">
-                    {{ amount.before }}
-                  </small>
                 </div>
                 <p v-if="!column.amounts.length" class="text-12 text-dimmed">nothing</p>
               </div>
             </div>
-            <p class="mt-1.5 text-12 text-dimmed">
-              {{ isRoot ? "For one level at full employment." : line?.totals?.jobs }}
-            </p>
+            <p class="mt-1.5 text-12 text-dimmed">{{ line?.totals?.employed }}</p>
           </section>
-          <section v-if="view !== 'building' && gives.length" :class="SECTION">
+          <section v-if="gives.length" :class="SECTION">
             <Head section="gives" />
             <template v-for="[where, given] in gives" :key="where">
-              <p v-if="where" class="mt-2 mb-0.5 text-11.5 leading-4.5 text-dimmed">{{ where }}</p>
+              <p v-if="where" class="mt-2.5 mb-1 border-b border-default pb-1 text-12 font-medium text-highlighted">
+                {{ where }}
+              </p>
               <div :class="PAIRS">
-                <template v-for="fact in given" :key="fact.label">
-                  <span>{{ fact.label }}</span>
-                  <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? '']">
+                <template v-for="(fact, position) in given" :key="`${fact.label}|${position}`">
+                  <span>
+                    {{ fact.label }}
+                    <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
+                  </span>
+                  <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">
                     <template v-if="fact.text && fact.text !== '…'">{{ fact.text }}</template>
                     <span v-else class="font-normal text-dimmed">yes</span>
                   </b>
@@ -805,13 +780,13 @@ function showText(version: Version): void {
           <section v-if="view === 'method'" :class="SECTION">
             <Head section="flows" />
             <div class="grid gap-x-4 gap-y-1.5 @md:grid-cols-3">
-              <div v-for="label in ['Takes', 'Makes', 'Employs']" :key="label">
+              <div v-for="label in ['Consumes', 'Produces', 'Employs']" :key="label">
                 <p class="text-11.5 leading-4.5 text-dimmed">{{ label }}</p>
                 <Rows
                   :name="label"
                   :rows="ties.get(label) ?? []"
                   :most="99"
-                  :tone="label === 'Makes' ? MADE : STRONG"
+                  :tone="label === 'Produces' ? MADE : STRONG"
                 />
                 <p v-if="!ties.has(label)" class="text-12 text-dimmed">nothing</p>
               </div>
@@ -881,7 +856,7 @@ function showText(version: Version): void {
             <template v-for="[label, tone] in GOOD_TIES" :key="label">
               <section v-if="ties.has(label)" :class="SECTION">
                 <Head
-                  :section="label === 'Taken by' ? 'takers' : 'makers'"
+                  :section="label === 'Consumed by' ? 'takers' : 'makers'"
                   :title="label"
                   :count="ties.get(label)?.length"
                 />
@@ -898,7 +873,7 @@ function showText(version: Version): void {
             <section v-if="methodCount" :class="SECTION">
               <Head section="methods" :count="plural(methodCount, 'method')" />
               <div class="methods text-11.5 leading-4.5 text-dimmed">
-                <span /><span>Method</span><span>Takes</span><span>Makes</span><span>Employs</span>
+                <span /><span>Method</span><span>Consumes</span><span>Produces</span><span>Employs</span>
               </div>
               <template v-for="methods in line.groups ?? []" :key="methods.group.id">
                 <div
@@ -920,31 +895,22 @@ function showText(version: Version): void {
                       <span class="block text-highlighted">{{ labelOf(method.method) }}</span>
                       <span class="block text-11.5 leading-4 text-dimmed">
                         {{
-                          method.unlocks?.length ? `needs ${method.unlocks.map(labelOf).join(", ")}` : "from the start"
+                          method.unlocks?.length
+                            ? `requires ${method.unlocks.map(labelOf).join(", ")}`
+                            : "from the start"
                         }}
                       </span>
                     </span>
-                    <Goods :amounts="method.takes" :tone="STRONG" />
-                    <Goods :amounts="method.makes" :tone="MADE" />
+                    <Goods :amounts="method.consumes" :tone="STRONG" />
+                    <Goods :amounts="method.produces" :tone="MADE" />
                     <Goods :amounts="method.employs" :tone="STRONG" />
                   </div>
                 </div>
               </template>
             </section>
-            <template v-for="band in line.bands ?? []" :key="band.title">
-              <section v-if="band.title !== 'Costs'" :class="SECTION">
-                <Head section="gives" :title="band.title" :count="band.rows?.length" />
-                <div :class="PAIRS">
-                  <template v-for="given in band.rows" :key="`${given.subject?.id}|${given.label}`">
-                    <span>{{ given.subject ? labelOf(given.subject) : given.label }}</span>
-                    <b class="font-semibold tabular-nums" :class="TONES[given.tone ?? '']">{{ given.cells?.[0] }}</b>
-                  </template>
-                </div>
-              </section>
-            </template>
-            <section v-if="ties.has('Takes')" :class="SECTION">
-              <Head section="takes" :count="ties.get('Takes')?.length" />
-              <Rows name="takes" :rows="ties.get('Takes') ?? []" :tone="STRONG" />
+            <section v-if="ties.has('Consumes')" :class="SECTION">
+              <Head section="needs" :count="ties.get('Consumes')?.length" />
+              <Rows name="needs" :rows="ties.get('Consumes') ?? []" :tone="STRONG" />
             </section>
           </template>
 
@@ -953,7 +919,7 @@ function showText(version: Version): void {
             <Rows name="unlocks" :rows="ties.get('Unlocks') ?? []" ending="what" />
           </section>
           <section
-            v-if="view === 'technology' && !isRoot && (ties.has('Needs') || ties.has('Leads to'))"
+            v-if="view === 'technology' && !isRoot && (ties.has('Requires') || ties.has('Leads to'))"
             :class="SECTION"
           >
             <Head section="tree" />
@@ -990,7 +956,7 @@ function showText(version: Version): void {
               >
                 <template v-if="ties.has(label)">
                   <dt class="leading-6 text-dimmed">
-                    {{ label === "Unlocked by" && view === "method" ? "Needs" : label }}
+                    {{ label === "Unlocked by" && view === "method" ? "Requires" : label }}
                   </dt>
                   <dd class="flex flex-wrap gap-1.5 py-0.5">
                     <template v-for="tied in ties.get(label)" :key="tied.edge.from + tied.edge.to">
@@ -1002,34 +968,10 @@ function showText(version: Version): void {
               <template v-for="fact in detail.about" :key="`${fact.label}|${fact.text}`">
                 <dt class="text-dimmed">{{ toSentence(fact.label) }}</dt>
                 <dd class="min-w-0 wrap-anywhere">
-                  {{ fact.text }} <small v-if="fact.when" class="text-11.5 text-dimmed">{{ fact.when }}</small>
+                  {{ fact.text }} <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
                 </dd>
               </template>
             </dl>
-          </section>
-
-          <section v-if="conditional.length" :class="SECTION">
-            <Head section="conditional" :count="plural(conditional.length, 'condition')" />
-            <details v-for="[when, given] in cut('conditional', conditional, MOST_ROWS + 1)" :key="when" class="fold">
-              <summary class="grid h-7.5 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 select-none">
-                <span class="truncate" :title="when">{{ when || "Always" }}</span>
-                <span class="text-11.5 text-dimmed">{{ plural(given.length, "effect") }}</span>
-              </summary>
-              <div
-                v-for="fact in given"
-                :key="`${fact.where}|${fact.label}`"
-                class="grid min-h-6.5 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-3 ps-4 text-12"
-              >
-                <span class="truncate">{{ fact.label }}</span>
-                <span class="text-11.5 text-dimmed lowercase">{{ fact.where }}</span>
-                <b class="text-end font-semibold tabular-nums" :class="TONES[fact.tone ?? '']">{{ fact.text }}</b>
-              </div>
-            </details>
-            <More
-              v-if="cut('conditional', conditional, MOST_ROWS + 1).length < conditional.length"
-              name="conditional"
-              :label="`Show all ${plural(conditional.length, 'condition')}`"
-            />
           </section>
 
           <section v-for="rule in detail.rules" :key="rule.id" :class="SECTION">
@@ -1064,22 +1006,40 @@ function showText(version: Version): void {
 
         <template v-if="detail && node && (tab === REFERENCES || (isRoot && tab === OVERVIEW))">
           <section v-if="modified.length" :class="SECTION">
-            <Head section="modified" :count="plural(modified.length, 'modifier')" />
-            <details v-for="(modifier, position) in modified" :key="modifier.name" :open="position === 0" class="fold">
-              <summary
-                class="grid h-7.5 cursor-pointer grid-cols-[minmax(0,1fr)_auto_5.5rem] items-center gap-3 select-none"
-              >
-                <span class="truncate" :title="modifier.name">
-                  {{ modifier.name }}
-                  <small v-if="modifier.via" class="ms-1.5 text-11.5 text-dimmed">through {{ modifier.via }}</small>
-                </span>
-                <b class="font-semibold tabular-nums">{{ modifier.spread }}</b>
-                <span class="text-end text-11.5 text-dimmed">{{ plural(modifier.places.length, "place") }}</span>
-              </summary>
-              <div class="ps-4 pb-1.5">
-                <Rows :name="modifier.name" :rows="modifier.places" />
+            <Head section="modified" :count="plural(modifierCount, 'modifier')" />
+            <p class="text-11.5 leading-4.5 text-dimmed">The modifiers set on it, or on a group it is part of.</p>
+            <template v-for="owner in modified" :key="owner.title">
+              <p class="mt-2.5 border-b border-default pb-1 text-12 font-medium text-highlighted">{{ owner.title }}</p>
+              <div v-for="modifier in owner.modifiers ?? []" :key="modifier.name" class="py-1 text-12 leading-5">
+                <div class="flex items-baseline gap-3">
+                  <span class="min-w-0 flex-1 text-toned">{{ modifier.name }}</span>
+                  <b v-if="modifier.least.text" class="shrink-0 font-semibold tabular-nums">
+                    <span :class="TONES[modifier.least.tone ?? '']">{{ modifier.least.text }}</span>
+                    <template v-if="modifier.most.text !== modifier.least.text">
+                      to <span :class="TONES[modifier.most.tone ?? '']">{{ modifier.most.text }}</span>
+                    </template>
+                  </b>
+                </div>
+                <p class="text-11.5 leading-4.5 text-dimmed">
+                  set by {{ describeSetter(modifier.sources) }}
+                  <button
+                    v-if="(modifier.sources?.length ?? 0) > 1 && !opened.has(modifier.name)"
+                    type="button"
+                    class="cursor-pointer text-(--blue)"
+                    @click="open(modifier.name)"
+                  >
+                    ▸ {{ describeCount((modifier.sources?.length ?? 1) - 1) }} more
+                  </button>
+                </p>
+                <Rows
+                  v-if="opened.has(modifier.name)"
+                  :name="modifier.name"
+                  :rows="(modifier.sources ?? []).map((edge) => ({ node: findOther(edge), edge, count: 1 }))"
+                  :most="99"
+                  ending="amount"
+                />
               </div>
-            </details>
+            </template>
           </section>
           <section v-if="named.length" :class="SECTION">
             <Head section="named" />
@@ -1108,12 +1068,12 @@ function showText(version: Version): void {
               size="xs"
               square
               aria-label="Copy the definition"
-              @click="copyText(detail.source, 'The definition')"
+              @click="copyText(detail.script, 'The definition')"
             />
           </div>
           <ScriptSnippet
-            :text="detail.source"
-            :line="detail.sourceLine"
+            :text="detail.script"
+            :line="detail.scriptLine"
             :path="node.site.place.path"
             class="px-3 pb-1.5"
           />

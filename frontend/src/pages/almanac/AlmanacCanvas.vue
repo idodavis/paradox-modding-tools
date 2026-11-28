@@ -10,6 +10,8 @@ import { Relation } from "@internal/index/models";
 import type { Canvas, Condition, Edge, Node } from "@services/almanac/models";
 import { useSettingsStore } from "../../stores/settings";
 import AlmanacNode, { GOODS, shapeOf, type Kind, type Shape } from "./AlmanacNode.vue";
+import ConditionChips from "./ConditionChips.vue";
+import { describeConditions } from "./ConditionList.vue";
 import {
   BLOCK,
   drawRoute,
@@ -49,6 +51,8 @@ const emit = defineEmits<{
   select: [id: string];
   /** A node was asked for as the subject. */
   ask: [id: string];
+  /** The subject, or a node with no canvas of its own, was asked for, to show its detail. */
+  detail: [];
   /** A fold, a group or a node the depth stopped at was clicked, to open or close. */
   open: [id: string];
   /** A production method was clicked, to run in its group. */
@@ -56,7 +60,15 @@ const emit = defineEmits<{
 }>();
 
 /** A Drawn is what a flow node hands AlmanacNode. */
-type Drawn = { node: Node; shape: Shape; amount: string; audience: string; mark: string; isOpen: boolean };
+type Drawn = {
+  node: Node;
+  shape: Shape;
+  amount: string;
+  audience: string;
+  mark: string;
+  isOpen: boolean;
+  isConditional: boolean;
+};
 /** A Heading is the words over a column of a good's or a building's canvas, wrapped to the room its column leaves. */
 type Heading = { title: string; summary: string; width: number };
 
@@ -76,9 +88,10 @@ const LAYER_GAPS: Record<Kind, number> = { event: 120, good: 130, building: 130,
  * column, and the most it takes where no column follows.
  */
 const HEADING_REM = { rise: 0.5, gap: 1, most: 20 };
-/** The starts of the ids of the lines of words the canvas adds: a column's heading and a run of pills' line. */
+/** The starts of the ids of the words the canvas adds: a column's heading, a line over pills, a need's conditions. */
 const COLUMN = "column:";
 const LINE = "line:";
+const WHEN = "when:";
 const SUBJECT = { label: "Subject", sample: "h-2.5 w-5 rounded-full border border-secondary" };
 const SELECTED = { label: "Selected", sample: "h-2.5 w-5 rounded-full border border-primary" };
 const LINKS = [
@@ -86,7 +99,7 @@ const LINKS = [
   SELECTED,
   { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)" },
   { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)" },
-  { label: "Takes", sample: "h-0.5 w-3.5 bg-(--line-2)" },
+  { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)" },
   { label: "Under a condition", sample: "h-3 w-5.5 rounded-sm border border-dashed border-(--line-2)" },
 ];
 /** LEGENDS holds a row for each mark of a canvas, with a sample in classes. */
@@ -100,7 +113,7 @@ const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
     },
     { label: "Message", sample: "h-3 w-5.5 rounded-[0.1875rem] border border-inverted/40 bg-(--bg-2)" },
     { label: "On action", sample: "h-2.5 w-5 rounded-full border border-inverted/40 bg-(--bg-2)" },
-    { ...SUBJECT, label: "Root" },
+    SUBJECT,
     SELECTED,
     { label: "Selected path", sample: "h-0.5 w-3.5 bg-(--link)" },
     { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)" },
@@ -110,7 +123,7 @@ const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
   building: [
     ...LINKS,
     { label: "Runs", sample: "h-3 w-5.5 rounded-xs bg-(--bg-4)" },
-    { label: "Removes jobs", sample: "h-0.5 w-3.5 bg-(--red)" },
+    { label: "Employs fewer", sample: "h-0.5 w-3.5 bg-(--red)" },
     { label: "Unlocked after the era you chose", sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45" },
   ],
   tree: [
@@ -175,6 +188,10 @@ const lines = computed(() => {
   }
   return runs;
 });
+/** The conditions each need is written under, by its good, which stand under the good's pill. */
+const whens = computed(
+  () => new Map(edges.value.filter((edge) => edge.when?.length).map((edge) => [edge.from, edge.when ?? []] as const)),
+);
 /** What unlocks the subject. It stands in a row over the subject, outside the layered layout. */
 const unlocks = computed(() =>
   isTree.value
@@ -193,7 +210,8 @@ const ties = computed<Tie[]>(() => {
   const folds = nodes.value
     .filter((node) => node.parent && !joined.has(node.id))
     .map((node) => (node.distance > 0 ? { from: node.parent, to: node.id } : { from: node.id, to: node.parent }));
-  return [...drawn, ...folds, ...[...lines.value.keys()].map((id) => ({ from: LINE + id, to: canvas.root }))];
+  const added = [...[...lines.value.keys()].map((id) => LINE + id), ...[...whens.value.keys()].map((id) => WHEN + id)];
+  return [...drawn, ...folds, ...added.map((id) => ({ from: id, to: canvas.root }))];
 });
 
 const layout = shallowRef<{
@@ -257,6 +275,7 @@ const boxes = computed<Box[]>(() => {
       audience: audiences.value.get(node.audience ?? "") ?? "",
       mark: describeMark(node),
       isOpen: opened.includes(node.id),
+      isConditional: whens.value.has(node.id),
     };
     drawn.push({
       id: node.id,
@@ -265,6 +284,8 @@ const boxes = computed<Box[]>(() => {
       data: markRaw(data),
       class: layout.value.points.has(node.id) ? "" : "unplaced",
     });
+    const when = whens.value.get(node.id);
+    if (when) drawn.push({ id: WHEN + node.id, type: "when", position: place(WHEN + node.id), data: when });
   }
   return [...drawn, ...columns.value.map((heading) => ({ ...heading, type: "words", selectable: false }))];
 });
@@ -287,7 +308,7 @@ const wires = computed<Wire[]>(() => {
         edge.delay && "delayed",
         edge.via?.length && "via",
         isSecond && "second",
-        edge.relation === Relation.RelationOutput && "makes",
+        edge.relation === Relation.RelationProduces && "produces",
         (edge.relation === Relation.RelationBoost || edge.relation === Relation.RelationGives) && "boosts",
       ]
         .filter(Boolean)
@@ -297,7 +318,7 @@ const wires = computed<Wire[]>(() => {
 });
 
 /** The boxes the layout places: the nodes, and the lines of words that stand among them. */
-const placed = computed(() => flow.getNodes.value.filter((box) => box.type === "almanac" || box.type === "line"));
+const placed = computed(() => flow.getNodes.value.filter((box) => ["almanac", "line", "when"].includes(box.type)));
 const isMeasured = computed(() => placed.value.length > 0 && placed.value.every((box) => box.dimensions.width > 0));
 /**
  * What a layout is made from, as one text: the measured sizes of the boxes, the ties and the direction. A layout
@@ -409,20 +430,7 @@ function describeMark(node: Node): string {
 
 /** describeSteps returns the blocks a firing sits in as lines of words, for the wire's hover text. */
 function describeSteps(edge: Edge): string {
-  const say = (conditions: Condition[] | null | undefined, depth: number): string[] =>
-    (conditions ?? []).flatMap((condition) => [
-      "  ".repeat(depth) +
-        [
-          condition.negated && !condition.joins && "not",
-          condition.subject,
-          condition.text,
-          condition.title || condition.value,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      ...say(condition.conditions, depth + 1),
-    ]);
-  return (edge.steps ?? []).flatMap((step) => say(step.conditions, 0)).join("\n");
+  return (edge.steps ?? []).flatMap((step) => describeConditions(step.conditions)).join("\n");
 }
 
 function hasLevels(node: Node): boolean {
@@ -457,10 +465,11 @@ function open(id: string, anchor: string): void {
   emit("open", id);
 }
 
-/** ask makes a node the subject, where Almanac draws a canvas of it. */
+/** ask makes a node the subject, where Almanac draws a canvas of it, and otherwise asks for its detail. */
 function ask(id: string): void {
   const node = byId.value.get(id);
   if (node?.canvas && id !== canvas.root) emit("ask", `${node.database}:${node.name}`);
+  else emit("detail");
 }
 
 defineExpose({ fit });
@@ -524,6 +533,9 @@ defineExpose({ fit });
           {{ data }}
         </div>
       </template>
+      <template #node-when="{ data }: { data: Condition[] }">
+        <ConditionChips :conditions="data" class="pointer-events-none w-41 ps-1" />
+      </template>
       <MiniMap
         :width="MINIMAP.width"
         :height="MINIMAP.height"
@@ -575,6 +587,7 @@ defineExpose({ fit });
 }
 .canvas :deep(.vue-flow__node-words),
 .canvas :deep(.vue-flow__node-line),
+.canvas :deep(.vue-flow__node-when),
 .canvas :deep(.vue-flow__node-region) {
   cursor: default;
   pointer-events: none;
@@ -601,7 +614,7 @@ defineExpose({ fit });
   stroke: var(--line-2);
   stroke-width: 1.5;
 }
-.canvas :deep(.vue-flow__edge.makes .vue-flow__edge-path) {
+.canvas :deep(.vue-flow__edge.produces .vue-flow__edge-path) {
   stroke: var(--blue);
 }
 .canvas :deep(.vue-flow__edge.boosts .vue-flow__edge-path) {

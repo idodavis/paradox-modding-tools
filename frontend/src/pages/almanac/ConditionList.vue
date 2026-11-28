@@ -1,7 +1,26 @@
 <!-- Conditions in words: one a line, a rail for each level, a tag on a block that joins conditions. -->
-<script setup lang="ts">
+<script lang="ts">
 import type { Condition } from "@services/almanac/models";
+import { labelOf } from "./NodePicture.vue";
 
+/** describeConditions returns conditions in words for a tooltip, a line each, a block's own indented under it. */
+export function describeConditions(conditions: Condition[] | null | undefined, depth = 0): string[] {
+  return (conditions ?? []).flatMap((condition) => [
+    "  ".repeat(depth) +
+      [
+        condition.negated && !condition.joins && "not",
+        condition.subject,
+        condition.text,
+        condition.nodes?.length ? condition.nodes.map(labelOf).join(" or ") : condition.title || condition.value,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    ...describeConditions(condition.conditions, depth + 1),
+  ]);
+}
+</script>
+
+<script setup lang="ts">
 defineProps<{ conditions: Condition[] }>();
 
 const TAG = "rounded-sm px-1.5 text-11 leading-4.5 font-medium";

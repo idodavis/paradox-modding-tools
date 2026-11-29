@@ -19,7 +19,7 @@ import {
 import type { Site } from "@services/lsp/models";
 import { compare } from "../../app/commands";
 import { copyText } from "../../lib/feedback";
-import { describeCount, plural, toSentence } from "../../lib/format";
+import { describeCount, describeError, plural, toSentence } from "../../lib/format";
 import { detailQuery, fileUrl, PICTURE_SIDES } from "../../queries";
 import { useEditorStore } from "../../stores/editor";
 import { useWorkspaceStore } from "../../stores/workspace";
@@ -147,6 +147,8 @@ const SECTIONS = {
   names: { title: "Refers to", icon: "i-lucide-box", color: TIES },
   others: { title: "Also tied to", icon: "i-lucide-box", color: TIES },
 };
+/** The key beside a title its list repeats. It is cut from its start, since keys alike differ at their end. */
+const REPEATED_KEY = "min-w-0 max-w-1/3 truncate font-mono text-11 text-dimmed [direction:rtl]";
 /** CANVAS is the button that makes a node the canvas's subject. */
 const CANVAS = { icon: "i-lucide-locate-fixed", label: "Open its canvas" };
 
@@ -306,6 +308,22 @@ const gives = computed(() =>
 const members = computed(() =>
   view.value === "other" ? (ties.value.get("Holds") ?? ties.value.get("In it") ?? []) : [],
 );
+/** What a technology requires and what it leads to, each where it has any. */
+const tree = computed<Kind[]>(() =>
+  ["Requires", "Leads to"].flatMap((label) => {
+    const nodes = (ties.value.get(label) ?? []).flatMap((tied) => tied.node ?? []);
+    return nodes.length ? [{ what: label, nodes }] : [];
+  }),
+);
+
+/** The titles two nodes of the pane share, as EU5's two Epic Tradition policies; beside one, a row shows its key. */
+const repeatedTitles = computed(() => {
+  const shown = [...Object.values(detail.value?.linked ?? {}), ...(group?.members ?? [])].flatMap(
+    (other) => other ?? [],
+  );
+  const byTitle = Map.groupBy(new Map(shown.map((other) => [other.id, other])).values(), labelOf);
+  return new Set([...byTitle].flatMap(([title, alike]) => (alike.length > 1 ? [title] : [])));
+});
 
 function findOther(edge: Edge): Node | undefined {
   return detail.value?.linked?.[edge.from === id ? edge.to : edge.from];
@@ -419,6 +437,9 @@ function showText(version: Version): void {
         <span class="min-w-0 flex-1 truncate" :class="!shown?.title && 'font-mono'">
           {{ shown ? labelOf(shown) : name }}
         </span>
+        <small v-if="shown?.title && repeatedTitles.has(shown.title)" :class="REPEATED_KEY">
+          <bdi>{{ shown.name }}</bdi>
+        </small>
         <span class="max-w-[45%] truncate" :class="tone ?? 'text-11.5 text-dimmed'" :title="ending">{{ ending }}</span>
         <UTooltip v-if="shown?.canvas" :text="CANVAS.label">
           <UButton
@@ -471,6 +492,9 @@ function showText(version: Version): void {
         >
           <NodePicture :node="shown" class="size-4" />
           <span class="truncate">{{ labelOf(shown) }}</span>
+          <small v-if="shown.title && repeatedTitles.has(shown.title)" :class="REPEATED_KEY">
+            <bdi>{{ shown.name }}</bdi>
+          </small>
         </button>
         <button
           v-if="shown.canvas"
@@ -538,7 +562,7 @@ function showText(version: Version): void {
       <span v-else class="text-dimmed">–</span>
     </DefineGoods>
 
-    <UAlert v-if="error" color="error" variant="subtle" :description="error.message" class="m-3" />
+    <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" class="m-3" />
     <p v-else-if="!id && !group" class="grid flex-1 place-items-center px-6 text-center text-13 text-dimmed">
       Pick something on the left to see what it is, what it says and what it links to.
     </p>
@@ -769,10 +793,9 @@ function showText(version: Version): void {
                     {{ fact.label }}
                     <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
                   </span>
-                  <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">
-                    <template v-if="fact.text && fact.text !== '…'">{{ fact.text }}</template>
-                    <span v-else class="font-normal text-dimmed">yes</span>
-                  </b>
+                  <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">{{
+                    fact.text
+                  }}</b>
                 </template>
               </div>
             </template>
@@ -873,7 +896,8 @@ function showText(version: Version): void {
             <section v-if="methodCount" :class="SECTION">
               <Head section="methods" :count="plural(methodCount, 'method')" />
               <div class="methods text-11.5 leading-4.5 text-dimmed">
-                <span /><span>Method</span><span>Consumes</span><span>Produces</span><span>Employs</span>
+                <span /><span>Method</span><span>Consumes</span><span>Produces</span>
+                <span v-if="line.employing">Employs</span>
               </div>
               <template v-for="methods in line.groups ?? []" :key="methods.group.id">
                 <div
@@ -903,7 +927,7 @@ function showText(version: Version): void {
                     </span>
                     <Goods :amounts="method.consumes" :tone="STRONG" />
                     <Goods :amounts="method.produces" :tone="MADE" />
-                    <Goods :amounts="method.employs" :tone="STRONG" />
+                    <Goods v-if="line.employing" :amounts="method.employs" :tone="STRONG" />
                   </div>
                 </div>
               </template>
@@ -918,20 +942,9 @@ function showText(version: Version): void {
             <Head section="unlocks" :count="ties.get('Unlocks')?.length" />
             <Rows name="unlocks" :rows="ties.get('Unlocks') ?? []" ending="what" />
           </section>
-          <section
-            v-if="view === 'technology' && !isRoot && (ties.has('Requires') || ties.has('Leads to'))"
-            :class="SECTION"
-          >
+          <section v-if="view === 'technology' && !isRoot && tree.length" :class="SECTION">
             <Head section="tree" />
-            <Sorts
-              name="tree"
-              :kinds="
-                ['Needs', 'Leads to'].map((label) => ({
-                  what: label,
-                  nodes: (ties.get(label) ?? []).flatMap((tied) => tied.node ?? []),
-                }))
-              "
-            />
+            <Sorts name="tree" :kinds="tree" />
           </section>
 
           <section
@@ -1107,9 +1120,14 @@ aside {
 .method + .method {
   border-top: 1px solid var(--line-1);
 }
+/* Employs is a column only where a row has a fifth cell. A goods column is never narrower than its header:
+   Consumes, the longest, takes 3.5rem in Geist. */
 .methods {
+  --goods-floor: 3.5rem;
   display: grid;
-  grid-template-columns: 1.25rem minmax(8rem, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.6fr);
+  grid-template-columns: 1.25rem minmax(8rem, 2fr) minmax(var(--goods-floor), 1fr) minmax(var(--goods-floor), 1.2fr);
+  grid-auto-columns: minmax(var(--goods-floor), 1.6fr);
+  grid-auto-flow: column;
   column-gap: 0.5rem;
 }
 /* A trigger shows its first eight lines until it is opened. */

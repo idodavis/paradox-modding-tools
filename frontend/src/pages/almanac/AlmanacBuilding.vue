@@ -31,15 +31,16 @@ const TONES: Record<string, string> = { [Tone.ToneGain]: "text-(--green)", [Tone
 const CELL = "h-7 border-t border-(--line-1) px-3";
 const BAND =
   "flex items-center gap-2 border-t border-(--line-1) bg-(--bg-1) px-3 pt-1.75 pb-1.25 text-11 text-(--fg-3)";
-/** The columns of a production method's row: its name, what it consumes, what it produces and whom it employs. */
-const METHOD = "grid grid-cols-[13rem_minmax(0,1.1fr)_minmax(0,0.7fr)_minmax(0,1.2fr)] items-center gap-3 px-3";
+/** A method's row: its name, what it consumes and produces, and whom it employs where it has a fourth cell. */
+const METHOD =
+  "grid grid-flow-col grid-cols-[13rem_minmax(0,1.1fr)_minmax(0,0.7fr)] auto-cols-[minmax(0,1.2fr)] items-center gap-3 px-3";
 
 const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: (Amount | Total)[] | null; produced?: boolean }>();
 
 const levels = computed(() => line.levels ?? []);
 const groups = computed(() => line.groups ?? []);
-/** A building of one level that has production methods says its costs in its head, and has no table. */
-const hasTable = computed(() => levels.value.length > 1 || !groups.value.length);
+/** A building of one level that has production methods says its costs in its head, and its table has no levels row. */
+const hasLevels = computed(() => levels.value.length > 1 || !groups.value.length);
 
 /** describeUnlock returns the line under a method's name: whatever unlocks it, or that it needs nothing. */
 function describeUnlock(unlocks: Node[] | null): string {
@@ -80,7 +81,7 @@ function describeUnlock(unlocks: Node[] | null): string {
       }}</b>
       <small class="block truncate text-12 text-(--fg-3)" :title="node.summary">{{ node.summary }}</small>
     </span>
-    <span v-if="!hasTable" class="flex shrink-0 gap-4.5 text-end">
+    <span v-if="!hasLevels" class="flex shrink-0 gap-4.5 text-end">
       <span v-for="fact in node.facts ?? []" :key="fact.label" class="text-11 text-(--fg-3)">
         <b class="block text-13 leading-4.5 text-(--fg-1)">{{ fact.text }}</b>{{ fact.label }}
       </span>
@@ -88,8 +89,8 @@ function describeUnlock(unlocks: Node[] | null): string {
     <OriginChip :origin="node.origin" dot class="absolute end-2 top-2" />
   </PaintingBand>
 
-  <table v-if="hasTable && line.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
-    <thead>
+  <table v-if="line.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
+    <thead v-if="hasLevels">
       <tr>
         <th class="h-9.5 px-3 text-start font-semibold text-(--fg-2)">{{ levels.length > 1 ? "Level" : "" }}</th>
         <th
@@ -173,7 +174,7 @@ function describeUnlock(unlocks: Node[] | null): string {
           one runs at a time
         </small>
       </span>
-      <span>Consumes</span><span>Produces</span><span>Employs</span>
+      <span>Consumes</span><span>Produces</span><span v-if="line.employing">Employs</span>
     </div>
     <template v-for="group in groups" :key="group.group.id">
       <div v-if="group.group.id" :class="BAND">
@@ -208,7 +209,7 @@ function describeUnlock(unlocks: Node[] | null): string {
         </span>
         <Amounts :amounts="method.consumes" />
         <Amounts :amounts="method.produces" produced />
-        <Amounts :amounts="method.employs" />
+        <Amounts v-if="line.employing" :amounts="method.employs" />
       </button>
     </template>
     <div v-if="line.totals" :class="METHOD" class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12">
@@ -218,7 +219,7 @@ function describeUnlock(unlocks: Node[] | null): string {
       </span>
       <Amounts :amounts="line.totals.consumes" />
       <Amounts :amounts="line.totals.produces" produced />
-      <Amounts :amounts="line.totals.employs" />
+      <Amounts v-if="line.employing" :amounts="line.totals.employs" />
     </div>
   </template>
 </template>

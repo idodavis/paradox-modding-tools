@@ -1,6 +1,7 @@
 // Package git is the IDE's source control. It runs the git installed on this
-// machine over each mod's repository and reads git's machine output. It
-// reimplements nothing of git and uses no git library.
+// machine over the repositories of the agent folder and the user's own mods,
+// and reads git's machine output. It reimplements nothing of git and uses no
+// git library.
 //
 // git runs with English messages, which the package reads, with no prompt for
 // a password and with no optional locks, so a read never takes the index
@@ -61,12 +62,13 @@ type Service struct {
 	running atomic.Int32
 }
 
-// Repository is one git repository among the workspace's mods.
+// Repository is one git repository among the workspace's own folders.
 type Repository struct {
 	Root string `json:"root"`
 
-	// Mods holds the ids of its mods, in load order.
-	Mods []string `json:"mods"`
+	// Origins holds the origins of its folders: the agent folder's first,
+	// then its mods' ids in load order.
+	Origins []string `json:"origins"`
 }
 
 // Remote is one remote of a repository.
@@ -209,17 +211,18 @@ func (s *Service) FindRepository(dir string) (string, bool) {
 	return filepath.Clean(filepath.FromSlash(strings.TrimSpace(root))), true
 }
 
-// ListRepositories returns the repositories the open workspace's own mods are
-// in, in load order. An external mod is someone else's: its repository is
-// never listed, and git is not run in its folder.
+// ListRepositories returns the repositories of the open workspace's roots
+// that the user writes in: the agent folder's, then its own mods'. An
+// external mod is someone else's: its repository is never listed, and git is
+// not run in its folder.
 func (s *Service) ListRepositories() []Repository {
 	var repositories []Repository
-	for _, mod := range s.Workspace.ListMods() {
-		if mod.Broken || mod.External {
+	for _, place := range s.Workspace.ListRoots() {
+		if place.ReadOnly {
 			continue
 		}
 
-		root, ok := s.FindRepository(mod.Dir)
+		root, ok := s.FindRepository(place.Path)
 		if !ok {
 			continue
 		}
@@ -230,7 +233,7 @@ func (s *Service) ListRepositories() []Repository {
 			position = len(repositories) - 1
 		}
 
-		repositories[position].Mods = append(repositories[position].Mods, mod.ID)
+		repositories[position].Origins = append(repositories[position].Origins, place.Origin)
 	}
 
 	return repositories

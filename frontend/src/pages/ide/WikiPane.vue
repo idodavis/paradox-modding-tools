@@ -11,6 +11,7 @@ import type { DropdownMenuItem } from "@nuxt/ui";
 
 import type { Place } from "@services/workspace/models";
 
+import { describeError } from "../../lib/format";
 import {
   classesQuery,
   notesQuery,
@@ -233,7 +234,7 @@ const releases = computed(() =>
           Text from the wiki, CC-BY-SA 3.0
         </div>
       </template>
-      <p v-else-if="error" class="px-3.5 py-3 text-12 text-error">{{ error.message }}</p>
+      <p v-else-if="error" class="px-3.5 py-3 text-12 text-error">{{ describeError(error) }}</p>
       <p v-else-if="!titles && file" class="px-3.5 py-3 text-12 text-dimmed">Reading the wiki…</p>
       <UEmpty
         v-else

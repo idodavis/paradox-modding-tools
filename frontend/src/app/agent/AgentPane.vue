@@ -13,7 +13,7 @@ import { describeTitle, useAgentStore, type SessionRecord, type SessionState } f
 import { useCompletionStore } from "../../stores/completion";
 import { useToolViewStore } from "../../stores/toolView";
 import { COMMAND_BUS, THIS_WINDOW } from "../../stores/windows";
-import { useWorkspaceStore } from "../../stores/workspace";
+import { isUnmounted, useWorkspaceStore } from "../../stores/workspace";
 import LineCounts from "../../ui/LineCounts.vue";
 import AgentSession from "./AgentSession.vue";
 
@@ -42,6 +42,14 @@ const query = shallowRef("");
 const session = computed(() => agent.active);
 const lacksCompletion = computed(() => !!agents.value && !agents.value.some((row) => row.completion && row.installed));
 const reviewed = computed(() => agent.reviews ?? []);
+
+/** buildMoveMenu returns the menu that moves a file of the agent folder to its path in one of the user's own mods. */
+function buildMoveMenu(path: string): DropdownMenuItem[][] {
+  return [
+    [{ type: "label", label: "The game won't load this file here. Move it to the same path in a mod:" }],
+    workspace.listMoves(path),
+  ];
+}
 watch(
   () => workspace.activeId(),
   () => void agent.resumeLatest(),
@@ -262,6 +270,16 @@ async function runTask(task: Task): Promise<void> {
           @click="agent.start(session.agent.id)"
         />
       </UTooltip>
+      <UTooltip text="Agents and tools">
+        <UButton
+          icon="i-lucide-settings"
+          variant="ghost"
+          size="sm"
+          square
+          aria-label="Agents and tools"
+          @click="openSettings"
+        />
+      </UTooltip>
       <template v-if="!IS_WINDOW">
         <UTooltip v-if="session" text="Show over the whole window">
           <UButton
@@ -336,6 +354,9 @@ async function runTask(task: Task): Promise<void> {
             >
               {{ place.name }}
             </button>
+            <UDropdownMenu v-if="isUnmounted(place)" :items="buildMoveMenu(place.path)">
+              <UButton label="Not in a mod" icon="i-lucide-triangle-alert" color="warning" variant="ghost" size="xs" />
+            </UDropdownMenu>
             <LineCounts :added="place.added" :removed="place.removed" />
             <UButton
               icon="i-lucide-check"

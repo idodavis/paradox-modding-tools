@@ -93,6 +93,11 @@ type Workspace struct {
 	// in a folder made for the workspace.
 	AgentFolder string `json:"agentFolder"`
 
+	// AgentFolderName and AgentFolderColor are how the explorer shows the
+	// agent folder: "" for the name "Agent Notes" and for no color.
+	AgentFolderName  string `json:"agentFolderName"`
+	AgentFolderColor string `json:"agentFolderColor"`
+
 	// GameColor is a slot or a CSS color, or "" for the game's own.
 	GameColor string `json:"gameColor"`
 
@@ -115,6 +120,10 @@ type Skeleton struct {
 	// new file holds. Each has %s where the name the user gives goes.
 	Path string `json:"path"`
 	Text string `json:"text"`
+
+	// InMods reports whether a mod's folder may hold the file too, since every
+	// agent loads it there.
+	InMods bool `json:"inMods,omitempty"`
 }
 
 // Agent is one coding agent PMT can start for a chat.
@@ -122,7 +131,6 @@ type Agent struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 
-	// Program starts the user's own agent. It is "" for an agent PMT offers.
 	Program string   `json:"program,omitempty"`
 	Args    []string `json:"args,omitempty"`
 
@@ -130,23 +138,19 @@ type Agent struct {
 	// PMT.
 	Register string `json:"register,omitempty"`
 
-	// Files are the instruction files and folders the agent reads in a mod.
-	Files []string `json:"files,omitempty"`
-
 	// Skeletons are the kinds of file PMT makes for the agent there, none for
 	// an agent whose folders PMT does not know.
 	Skeletons []Skeleton `json:"skeletons,omitempty"`
-
-	// Instructions is what the pane adds to a session's first prompt, for an
-	// agent that drops the instructions PMT's tool server gives it. It is ""
-	// for an agent that reads them.
-	Instructions string `json:"instructions,omitempty"`
 
 	// Guards reports whether the agent takes the folders it must not change
 	// as deny rules of its own, which hold in every mode it runs in. It
 	// takes them as program arguments where the agent takes a deny rule as
 	// one, else as the settings of each of its sessions.
 	Guards bool `json:"guards,omitempty"`
+
+	// ShellRules reports whether the agent takes the user's shell rules as its
+	// own. Any other agent asks before each command.
+	ShellRules bool `json:"shellRules,omitempty"`
 
 	// DirArg is the program argument that comes before each folder the agent
 	// may work in beside the one it starts in, for an agent that takes none
@@ -197,20 +201,61 @@ type Agent struct {
 	Env []string `json:"-"`
 }
 
-// AgentFiles holds the instruction files and folders each agent PMT offers
-// reads in a mod, by the agent's id in the registry.
-var AgentFiles = map[string][]string{
-	"claude-acp":         {"CLAUDE.md", "CLAUDE.local.md", ".claude"},
-	"github-copilot-cli": {"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github"},
-	"codex-acp":          {"AGENTS.md", "AGENTS.override.md", ".codex"},
+// Loads is what one coding agent loads by itself. PMT gives Claude each
+// .agents/skills folder as a plugin, and Copilot each mod's in
+// COPILOT_SKILLS_DIRS, so both load them.
+type Loads struct {
+	// StartFiles and ModFiles are groups of instruction files, for the folder
+	// the agent starts in and for a mod's. Of each group it loads the first
+	// file present.
+	StartFiles, ModFiles   [][]string
+	StartSkills, ModSkills []string
+
+	// Home is its own instructions file, from the user's home.
+	Home string
 }
 
-// ListAgentFiles returns the instruction files and folders the offered agents
-// read in a mod, each once, sorted.
+// ResolveHome returns the path of the agent's own instructions file.
+func (l Loads) ResolveHome() string {
+	home, _ := os.UserHomeDir()
+
+	return files.Join(home, l.Home)
+}
+
+// AgentFiles holds what each agent PMT offers for a chat loads, by its id in
+// the registry, as measured with each agent.
+var AgentFiles = map[string]Loads{
+	"claude-acp": {
+		StartFiles:  [][]string{{"CLAUDE.md", "AGENTS.md"}, {"CLAUDE.local.md"}},
+		ModFiles:    [][]string{{"CLAUDE.md"}},
+		StartSkills: []string{".claude/skills", ".agents/skills"},
+		ModSkills:   []string{".claude/skills", ".agents/skills"},
+		Home:        ".claude/CLAUDE.md",
+	},
+	"github-copilot-cli": {
+		StartFiles:  [][]string{{"AGENTS.md"}, {"CLAUDE.md"}, {"GEMINI.md"}, {".github/copilot-instructions.md"}},
+		StartSkills: []string{".github/skills", ".agents/skills", ".claude/skills"},
+		ModSkills:   []string{".agents/skills"},
+		Home:        ".copilot/copilot-instructions.md",
+	},
+	"codex-acp": {
+		StartFiles:  [][]string{{"AGENTS.override.md", "AGENTS.md"}},
+		StartSkills: []string{".agents/skills"},
+		ModSkills:   []string{".agents/skills"},
+		Home:        ".codex/AGENTS.md",
+	},
+}
+
+// ListAgentFiles returns the instruction files and skill folders the offered
+// agents load in a folder, each once, sorted.
 func ListAgentFiles() []string {
 	var paths []string
-	for _, agentPaths := range AgentFiles {
-		paths = append(paths, agentPaths...)
+	for _, loads := range AgentFiles {
+		for _, group := range slices.Concat(loads.StartFiles, loads.ModFiles) {
+			paths = append(paths, group...)
+		}
+
+		paths = append(paths, slices.Concat(loads.StartSkills, loads.ModSkills)...)
 	}
 
 	slices.Sort(paths)
@@ -232,9 +277,7 @@ type Config struct {
 	Installs   []Install         `json:"installs"`
 	Workspaces []Workspace       `json:"workspaces"`
 	Settings   map[string]string `json:"settings"`
-
-	Agents []Agent `json:"agents"`
-	Window Window  `json:"window"`
+	Window     Window            `json:"window"`
 
 	// Skipped is the release the user went back from, which update checks
 	// pass over.
@@ -330,6 +373,11 @@ var Catalog = []Setting{
 		Help: "Suggests the next edit in the editor as you type, from GitHub Copilot's tab completion. It runs once " +
 			"Copilot's tab completion is installed above and you have signed in to it.",
 		Words: "copilot autocomplete suggestions ghost text inline predict ai"},
+	{Key: "agents.following", Label: "Show what each session follows",
+		Section: "agents", Type: "switch", Default: "true",
+		Help: "Opens each agent session with a folded line naming the instruction files and skills its agent " +
+			"follows, and the folder it started in.",
+		Words: "agents instructions skills agents.md claude.md files following"},
 	{Key: "agents.allowed", Label: "Allowed without asking",
 		Section: "agents", Type: "text", Default: "",
 		Help: "The tools an agent may use without asking, after you chose Always allow for them. Each is the agent and " +

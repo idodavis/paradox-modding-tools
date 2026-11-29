@@ -40,7 +40,7 @@ import { tabId, useEditorStore } from "../../stores/editor";
 import { useGitStore } from "../../stores/git";
 import { useSettingsStore } from "../../stores/settings";
 import { COMMAND_BUS, useWindowsStore } from "../../stores/windows";
-import { FILE_DRAG, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
+import { FILE_DRAG, isUnmounted, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
@@ -180,7 +180,7 @@ function mount(): void {
     density: settings.value("ide.density") as FileTreeDensityKeyword,
     stickyFolders: settings.isOn("ide.stickyFolders"),
     renderRowDecoration: ({ item }) =>
-      isRoot(item.path) ? markRoot(roots[rootIndex(item.path)]) : markReview(item.path),
+      isRoot(item.path) ? markRoot(roots[rootIndex(item.path)]) : (markReview(item.path) ?? markUnmounted(item.path)),
     onSelectionChange: select,
     renaming: writable.value && {
       canRename: ({ path, isFolder }) => {
@@ -225,10 +225,18 @@ function buildStyles(): string {
 }
 
 /**
- * markRoot returns the mark at the end of a read-only root's row: a package
- * and a lock for an external mod, a lock for the game.
+ * markRoot returns the mark at the end of a root's row: quiet words for the
+ * agent folder, a package and a lock for an external mod, a lock for the game.
  */
 function markRoot(root: Place | undefined): FileTreeRowDecoration | null {
+  if (root?.origin === ORIGIN_AGENT_FOLDER) {
+    const words = "agent folder";
+    return {
+      text: words,
+      parts: [{ text: words, color: "var(--fg-3)" }],
+      title: "Where this workspace's agents start",
+    };
+  }
   if (!root?.readOnly) return null;
   return workspace.isExternal(root.origin)
     ? { icon: EXTERNAL, title: "External mod, read only" }
@@ -246,6 +254,22 @@ function markReview(row: string): FileTreeRowDecoration | null {
     text: "●",
     parts: [{ text: "●", color: "var(--accent)" }],
     title: "An agent changed this file. It is under review.",
+  };
+}
+
+/**
+ * markUnmounted returns the mark at the end of the row of a file in the agent
+ * folder at a path the game would load in a mod, where the game never reads it.
+ */
+function markUnmounted(row: string): FileTreeRowDecoration | null {
+  const place = places.get(row);
+  if (!place || !isUnmounted(place)) return null;
+
+  const words = "not in a mod";
+  return {
+    text: words,
+    parts: [{ text: words, color: "var(--orange)" }],
+    title: "The game won't load this file here. Move it to the same path in a mod.",
   };
 }
 
@@ -711,7 +735,7 @@ function buildMenu(row: string): ContextMenuItem[][] {
       ? [{ label: "New coat of arms", icon: "i-lucide-shield-plus", onSelect: () => commandBus.emit("draw.newCoat") }]
       : [];
   const init: ContextMenuItem[] =
-    git.isInstalled && isRoot(row) && git.bare.some((mod) => mod.id === roots[rootIndex(row)]?.origin)
+    git.isInstalled && isRoot(row) && git.bare.some((root) => root.origin === roots[rootIndex(row)]?.origin)
       ? [
           {
             label: "Initialize a git repository",
@@ -720,20 +744,26 @@ function buildMenu(row: string): ContextMenuItem[][] {
           },
         ]
       : [];
+  const isAgentFolder = place?.origin === ORIGIN_AGENT_FOLDER;
   const modItems: ContextMenuItem[] =
-    isRoot(row) && place && place.origin !== VANILLA && place.origin !== ORIGIN_AGENT_FOLDER
+    isRoot(row) && place && place.origin !== VANILLA
       ? [
           {
-            label: "Mod settings",
+            label: isAgentFolder ? "Agent folder settings" : "Mod settings",
             icon: "i-lucide-settings",
             onSelect: () => commandBus.emit("settings.open", place.origin),
           },
           {
             label: "Remove from workspace",
             icon: "i-lucide-circle-minus",
+            disabled: isAgentFolder,
             onSelect: () => leaveWorkspace(place),
           },
         ]
+      : [];
+  const moveItems: ContextMenuItem[] =
+    file && isUnmounted(file)
+      ? [{ label: "Move to a mod", icon: "i-lucide-folder-input", children: workspace.listMoves(file.path) }]
       : [];
   const selected = findCommand("compare.selected");
   const comparisons = file
@@ -747,7 +777,7 @@ function buildMenu(row: string): ContextMenuItem[][] {
         ...(selected?.when() ? [{ label: "Compare the two selected", onSelect: selected.onSelect }] : []),
       ]
     : [];
-  return hideDisabled([buildOpenItems(file, dir), readme, coat, init, commands, modItems, comparisons]);
+  return hideDisabled([buildOpenItems(file, dir), readme, coat, init, moveItems, commands, modItems, comparisons]);
 }
 
 /** buildOpenItems builds the menu items that open a row elsewhere: beside the editor, in a window or in Visual. */
@@ -779,12 +809,18 @@ function buildOpenItems(file: Place | undefined, dir: string): ContextMenuItem[]
   return windows.listWindows().includes(folderWindow)
     ? [
         {
-          label: "Close the window",
+          label: "Close the folder's window",
           icon: "i-lucide-panel-top-close",
           onSelect: () => windows.closeOther(folderWindow),
         },
       ]
-    : [{ label: "Open in a new window", icon: "i-lucide-app-window", onSelect: () => windows.popOut(folderWindow) }];
+    : [
+        {
+          label: "Show the folder in its own window",
+          icon: "i-lucide-app-window",
+          onSelect: () => windows.popOut(folderWindow),
+        },
+      ];
 }
 
 /** findRowElement finds the element of the row under a mouse event. It is undefined off a row. */

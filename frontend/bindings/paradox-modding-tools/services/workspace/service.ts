@@ -61,14 +61,16 @@ export function Close(): $CancellablePromise<void> {
 }
 
 /**
- * CreateAgentFile returns the place of a file a coding agent reads in the
- * agent folder, given the file's path under that folder, such as CLAUDE.md or
- * .claude/skills/review/SKILL.md. A file that is missing is made with the
- * given text, and so is the agent folder. It returns an error if no workspace
- * is open, the path leads out of the folder, or the file cannot be made.
+ * CreateAgentFile returns the place of a file a coding agent reads, given its
+ * path, such as AGENTS.md or .agents/skills/review/SKILL.md, under the folder
+ * of the given origin: the agent folder's, or one of the user's own mods'. A
+ * file that is missing is made with the given text, and so is the agent
+ * folder. It returns an error if no workspace is open, the origin is no own
+ * mod with a folder, the path leads out of the folder, or the file cannot be
+ * made.
  */
-export function CreateAgentFile(rel: string, text: string): $CancellablePromise<$models.Place> {
-    return $Call.ByID(626343468, rel, text);
+export function CreateAgentFile(origin: string, rel: string, text: string): $CancellablePromise<$models.Place> {
+    return $Call.ByID(626343468, origin, rel, text);
 }
 
 /**
@@ -134,10 +136,12 @@ export function DeleteInstall(id: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteWorkspace removes a workspace's record. Its mod folders stay.
+ * DeleteWorkspace removes a workspace's record. Its mod folders stay. With
+ * agentFolder set, its agent folder goes to PMT's trash too, and it returns
+ * why it kept the folder where trashAgentFolder keeps it, "" otherwise.
  */
-export function DeleteWorkspace(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2766637015, id);
+export function DeleteWorkspace(id: string, agentFolder: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2766637015, id, agentFolder);
 }
 
 /**
@@ -181,7 +185,7 @@ export function ListCopies(path: string): $CancellablePromise<$models.Place[] | 
 }
 
 /**
- * ListFolder returns the places of a folder's entries, folders first, without
+ * ListFolder returns the places of what a folder holds, folders first, without
  * what the settings hide.
  */
 export function ListFolder(dir: string): $CancellablePromise<$models.Place[] | null> {
@@ -230,8 +234,7 @@ export function ListReviews(): $CancellablePromise<$models.Review[] | null> {
 
 /**
  * ListRoots returns the places of the workspace's roots: the agent folder if
- * that is on disk and in no mod, the mods' in load order, then the game's own
- * folder.
+ * that is on disk, the mods' in load order, then the game's own folder.
  */
 export function ListRoots(): $CancellablePromise<$models.Place[] | null> {
     return $Call.ByID(1315421210);
@@ -418,7 +421,8 @@ export function UpdateMod(workspaceID: string, mod: app$0.Mod): $CancellableProm
 
 /**
  * UpdateWorkspace replaces a workspace's record but keeps its mods, settings
- * and ignored pairs.
+ * and ignored pairs. It refuses a new agent folder that checkAgentFolder
+ * refuses.
  */
 export function UpdateWorkspace(workspace: app$0.Workspace): $CancellablePromise<void> {
     return $Call.ByID(3617229917, workspace);

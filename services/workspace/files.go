@@ -143,8 +143,10 @@ func (s *Session) Locate(mods *index.Index, path string) Place {
 
 // locateAgentFile places a file of the agent folder: the folder is its root
 // and its origin is the folder's. The game reads nothing there, so a file
-// written as script or localization is plain text. A path outside the folder
-// is returned as it came, and so is every path in a session with no folder.
+// written as script or localization is plain text, and one at a path the game
+// would load in a mod is unmounted, which the pages show as a file to move. A
+// path outside the folder is returned as it came, and so is every path in a
+// session with no folder.
 func (s *Session) locateAgentFile(place Place) Place {
 	folder := s.AgentFolder.Load()
 	if folder == nil {
@@ -158,6 +160,11 @@ func (s *Session) locateAgentFile(place Place) Place {
 
 	place.Rel, place.Origin, place.Root = rel, OriginAgentFolder, *folder
 	place.Format = files.Classify(rel)
+	_, hasDatabase := s.Schema.FindDatabase(place.File)
+	if hasDatabase || place.Format == files.FormatLocalization || place.Format == files.FormatGUI {
+		place.Hiding = files.HidingUnmounted
+	}
+
 	if place.Format.IsText() && place.Format != files.FormatMarkdown {
 		place.Format = files.FormatText
 	}
@@ -207,8 +214,7 @@ func (s *Service) ListCopies(path string) []Place {
 }
 
 // ListRoots returns the places of the workspace's roots: the agent folder if
-// that is on disk and in no mod, the mods' in load order, then the game's own
-// folder.
+// that is on disk, the mods' in load order, then the game's own folder.
 func (s *Service) ListRoots() []Place {
 	ws, err := s.Session()
 	if err != nil {
@@ -217,7 +223,7 @@ func (s *Service) ListRoots() []Place {
 
 	mods := ws.Mods.Load()
 	dirs := []string{}
-	if folder := *ws.AgentFolder.Load(); files.IsFolder(folder) && ws.Locate(mods, folder).Origin == OriginAgentFolder {
+	if folder := *ws.AgentFolder.Load(); files.IsFolder(folder) {
 		dirs = append(dirs, folder)
 	}
 
@@ -242,7 +248,7 @@ func (s *Service) ListRoots() []Place {
 	return places
 }
 
-// ListFolder returns the places of a folder's entries, folders first, without
+// ListFolder returns the places of what a folder holds, folders first, without
 // what the settings hide.
 func (s *Service) ListFolder(dir string) ([]Place, error) {
 	ws, err := s.Session()
@@ -250,7 +256,7 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 		return nil, err
 	}
 
-	entries, err := os.ReadDir(dir)
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -259,11 +265,11 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 	hideDots, _ := s.Config.LookupSetting(ws.ID, "ide.hideDotFolders")
 	mods := ws.Mods.Load()
 	folders, others := []Place{}, []Place{}
-	for _, entry := range entries {
-		place := ws.Locate(mods, filepath.Join(dir, entry.Name()))
-		place.IsDir = entry.IsDir()
+	for _, child := range children {
+		place := ws.Locate(mods, filepath.Join(dir, child.Name()))
+		place.IsDir = child.IsDir()
 		switch {
-		case place.IsDir && isListed(entry.Name(), hideDots == "true"):
+		case place.IsDir && isListed(child.Name(), hideDots == "true"):
 			folders = append(folders, place)
 		case !place.IsDir && (hideBinaries != "true" || place.Format.IsText()):
 			others = append(others, place)
@@ -318,9 +324,9 @@ func (s *Service) ReadHeader(path string) (texture.Header, error) {
 }
 
 // FindWritable returns the open session if every path is in one of the user's
-// own mods or in the agent folder, or is a file under review, which an
-// agent the user allowed has changed already. It fails for the game's own
-// files and an external mod's.
+// own mods or in the agent folder, is an agent's own instructions file in the
+// user's home, or is a file under review, which an agent the user allowed has
+// changed already. It fails for the game's own files and an external mod's.
 //
 //wails:ignore
 func (s *Service) FindWritable(paths ...string) (*Session, error) {
@@ -332,7 +338,7 @@ func (s *Service) FindWritable(paths ...string) (*Session, error) {
 	mods := ws.Mods.Load()
 	for _, path := range paths {
 		place := ws.Locate(mods, path)
-		if _, err := ws.findReview(path); place.Root == "" && err != nil {
+		if _, err := ws.findReview(path); place.Root == "" && err != nil && !isAgentHome(place) {
 			return nil, fmt.Errorf("%s is outside the workspace", path)
 		}
 
@@ -342,6 +348,18 @@ func (s *Service) FindWritable(paths ...string) (*Session, error) {
 	}
 
 	return ws, nil
+}
+
+// isAgentHome reports whether a file is an agent's own instructions file in
+// the user's home.
+func isAgentHome(place Place) bool {
+	for _, loads := range app.AgentFiles {
+		if files.ToKey(loads.ResolveHome()) == place.Key {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ListReadOnlyFolders returns the folders of the open workspace that nothing
@@ -457,19 +475,30 @@ func (s *Service) CreateFile(path string) error {
 	return file.Close()
 }
 
-// CreateAgentFile returns the place of a file a coding agent reads in the
-// agent folder, given the file's path under that folder, such as CLAUDE.md or
-// .claude/skills/review/SKILL.md. A file that is missing is made with the
-// given text, and so is the agent folder. It returns an error if no workspace
-// is open, the path leads out of the folder, or the file cannot be made.
-func (s *Service) CreateAgentFile(rel, text string) (Place, error) {
+// CreateAgentFile returns the place of a file a coding agent reads, given its
+// path, such as AGENTS.md or .agents/skills/review/SKILL.md, under the folder
+// of the given origin: the agent folder's, or one of the user's own mods'. A
+// file that is missing is made with the given text, and so is the agent
+// folder. It returns an error if no workspace is open, the origin is no own
+// mod with a folder, the path leads out of the folder, or the file cannot be
+// made.
+func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 	folder, err := s.CreateAgentFolder()
 	if err != nil {
 		return Place{}, err
 	}
 
+	if origin != OriginAgentFolder {
+		mod, ok := s.LookupMod(origin)
+		if !ok || mod.Broken || mod.External {
+			return Place{}, fmt.Errorf("the mod %s is not one of your own with a folder", origin)
+		}
+
+		folder = mod.Dir
+	}
+
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
-		return Place{}, fmt.Errorf("%s is not a path under the agent folder", rel)
+		return Place{}, fmt.Errorf("%s is not a path under %s", rel, folder)
 	}
 
 	path := files.Join(folder, rel)
@@ -529,7 +558,7 @@ func (s *Service) Delete(path string) (string, error) {
 		return "", err
 	}
 
-	trashed := filepath.Join(s.Config.Dirs.Trash, strconv.FormatInt(time.Now().UnixNano(), 10), filepath.Base(path))
+	trashed := s.trashPath(path)
 	if err := ws.watcher.Move(path, trashed); err != nil {
 		return "", err
 	}
@@ -541,6 +570,11 @@ func (s *Service) Delete(path string) (string, error) {
 	}
 
 	return trashed, nil
+}
+
+// trashPath returns where PMT's trash keeps a file or folder moved there now.
+func (s *Service) trashPath(path string) string {
+	return filepath.Join(s.Config.Dirs.Trash, strconv.FormatInt(time.Now().UnixNano(), 10), filepath.Base(path))
 }
 
 // Restore moves a file or a folder back from PMT's trash. It fails if the

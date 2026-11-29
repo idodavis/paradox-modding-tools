@@ -90,19 +90,25 @@ JavaScript, TypeScript or Python file (`extensionLanguages`), which the editor o
 
 ## The agent folder
 
-A workspace has one folder that its agents start in and keep their instructions, plans and scripts in.
-`Workspace.AgentFolder` gives it to the pages, and the session holds it as `AgentFolder`.
+A workspace has one folder that its agents start in and keep their instructions, plans and scripts in, and it never
+moves by itself. `Workspace.AgentFolder` gives it to the pages, and the session holds it as `AgentFolder`.
 
-- It is the folder the record names (`app.Workspace.AgentFolder`), which Settings sets.
-- A record that names none has its own mod's folder when exactly one of its mods is the user's own and has a folder,
-  so one mod keeps an agent's files beside it. Otherwise it is `Documents/Paradox Modding Tools/<name>`, a folder
-  that is no mod's.
-- `CreateAgentFolder` makes it when an agent starts, and records a folder made for the workspace, so renaming the
-  workspace leaves the folder where it is. `CreateAgentFile` returns the place of a file under it, such as `CLAUDE.md`
-  or a skill's, and makes the file with a given text if it is missing; it refuses a path that leads out of the folder.
-- Its files that are in no mod have the origin `OriginAgentFolder`. They can be changed and reviewed, the watcher
-  reports them, and `ListRoots` lists the folder first. The index never reads them, since the game does not: a file
-  written as script there is plain text.
+- It is the folder the record names (`app.Workspace.AgentFolder`), which Settings sets. `UpdateWorkspace` refuses one
+  that is a mod's folder or inside one, where the game would load what agents write, and one under the system's Temp
+  folder, where Claude reads no instruction file. A folder that holds mods is fine: their files stay theirs.
+- A record that names none has `Documents/Paradox Modding Tools/<name>`, with a number after the name, ` (2)`, where
+  another workspace has recorded that folder.
+- `CreateAgentFolder` makes it when an agent starts, and records it, so renaming the workspace leaves the folder where
+  it is. `CreateAgentFile` returns the place of a file under it, or under one of the user's own mods, such as
+  `AGENTS.md` or a skill's, and makes the file with a given text if it is missing; it refuses a path that leads out of
+  the folder.
+- Its files have the origin `OriginAgentFolder`. They can be changed and reviewed, the watcher reports them, and
+  `ListRoots` lists the folder first. The index never reads them, since the game does not: a file written as script
+  there is plain text, and one at a path the game would load in a mod has the hiding `unmounted`.
+- `app.Workspace`'s `AgentFolderName` and `AgentFolderColor` are how the explorer shows it.
+- `DeleteWorkspace` can take the folder to PMT's trash too. It keeps a folder that holds one of the workspace's mods or
+  that another workspace's agents start in.
+- An agent's own instructions file in the user's home (`app.AgentFiles`) can be written like a workspace file.
 
 ## Reading and writing
 

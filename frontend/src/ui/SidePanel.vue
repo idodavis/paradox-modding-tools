@@ -1,11 +1,13 @@
 <!-- A side panel of tabs: a row of tabs over the open one, which folds to a rail of their icons. -->
 <script setup lang="ts" generic="T extends { label: string; value: string; icon?: string }">
-const { collapsed = false } = defineProps<{
+const { collapsed = false, tabsHeight = 2.25 } = defineProps<{
   tabs: T[];
   /** The value of the open tab. */
   shown: string;
   /** Whether the panel is folded to its rail of tab icons. */
   collapsed?: boolean;
+  /** The height in rem of the row of tabs, so that its border meets the one of the bar beside the panel. */
+  tabsHeight?: number;
 }>();
 const emit = defineEmits<{ choose: [value: string] }>();
 defineSlots<{
@@ -29,7 +31,8 @@ function isNamed(tab: T): boolean {
   <aside class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted">
     <div
       class="flex shrink-0 items-center gap-0.5"
-      :class="collapsed ? 'flex-col px-1 py-1.5' : 'min-h-9 flex-wrap border-b border-default px-1.5 py-0.5'"
+      :class="collapsed ? 'flex-col px-1 py-1.5' : 'flex-wrap border-b border-default px-1.5 py-0.5'"
+      :style="!collapsed && { minHeight: `${tabsHeight}rem` }"
     >
       <UTooltip
         v-for="tab in tabs"
@@ -46,7 +49,7 @@ function isNamed(tab: T): boolean {
           :aria-label="tab.label"
           :color="!collapsed && shown === tab.value ? 'primary' : 'neutral'"
           :variant="!collapsed && shown === tab.value ? 'soft' : 'ghost'"
-          :class="isNamed(tab) && 'grow justify-center gap-1 px-1.5 text-12'"
+          :class="isNamed(tab) && 'grow justify-center gap-1 self-stretch px-1.5 text-12'"
           @click="emit('choose', tab.value)"
         >
           <template v-if="!tab.icon" #leading><slot name="icon" :tab="tab" /></template>

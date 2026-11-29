@@ -110,13 +110,13 @@ func KeepSnapshot(dir, version string, current Snapshot, installs []string, lang
 	return nil
 }
 
-// listVersions returns the versions a folder holds. Each entry is named for
-// its version, before the given ending.
+// listVersions returns the versions a folder holds. Each file there is named
+// for its version, before the given ending.
 func listVersions(dir, ending string) []string {
-	entries, _ := os.ReadDir(dir)
-	versions := make([]string, len(entries))
-	for position, entry := range entries {
-		versions[position] = strings.TrimSuffix(entry.Name(), ending)
+	children, _ := os.ReadDir(dir)
+	versions := make([]string, len(children))
+	for position, child := range children {
+		versions[position] = strings.TrimSuffix(child.Name(), ending)
 	}
 
 	return versions

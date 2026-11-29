@@ -254,17 +254,13 @@ func (s *Service) newHandler() http.Handler {
 	return mux
 }
 
-// Summary says what PMT is and the rules that matter most, in one paragraph.
-// It opens the instructions and stands alone, since Codex may read no more
-// of them, and the assistant pane says it to an agent that is given none.
-const Summary = `PMT (Paradox Modding Tools) is the user's IDE for modding Crusader Kings III, Victoria 3 and ` +
+// instructions is what the server tells an agent on connecting. Its first
+// paragraph stands alone, since Codex may read no more of them.
+const instructions = `PMT (Paradox Modding Tools) is the user's IDE for modding Crusader Kings III, Victoria 3 and ` +
 	`Europa Universalis V. Their workspace is open in it: one game install and the mods loaded with it. PMT's tools ` +
 	`answer from PMT's own reading of the game's script, the one behind its editor and its Health page. Find a name ` +
 	`with them and never invent one; diagnose a file before calling a change done; write only in the workspace's mods. ` +
-	`For a game update or its patch notes, read list_patches and read_patch, not the web.`
-
-// instructions is what the server tells an agent on connecting.
-const instructions = Summary + `
+	`For a game update or its patch notes, read list_patches and read_patch, not the web.
 
 Working rules:
 - Names: definition, references, find_symbols and complete say what exists and where. A name they cannot find does ` +
@@ -284,6 +280,7 @@ Working rules:
 	`has not saved is left alone.
 - Your own files: keep the scripts, plans and notes you write in the folder you started in, the workspace's ` +
 	`folder, never in a mod, where the game would load them.
+- A mod's own instructions: a mod may keep an AGENTS.md or CLAUDE.md of its own. Read it before you change that mod.
 - The user's own: saving the editor's text, uploading to Steam and Settings. Never do these for them.
 - Showing: show brings a file, a page or a Wiki look-up to the front in PMT; describe_view says what the user has in ` +
 	`front of them.

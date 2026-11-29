@@ -20,6 +20,7 @@ import type { Symbol } from "@services/lsp/models";
 import type { Place } from "@services/workspace/models";
 
 import { findCommand, findKbds, hideDisabled } from "../../../app/commands";
+import { describeError } from "../../../lib/format";
 import {
   coatQuery,
   drawablesQuery,
@@ -752,7 +753,7 @@ function applyKey(event: KeyboardEvent): void {
               variant="subtle"
               icon="i-lucide-circle-x"
               :title="`${drawable} could not be drawn`"
-              :description="error.message"
+              :description="describeError(error)"
               :actions="[
                 {
                   label: 'Open in code',

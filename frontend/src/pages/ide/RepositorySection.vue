@@ -9,7 +9,7 @@ import type { Change, Ref } from "@services/git/models";
 import type { Place } from "@services/workspace/models";
 
 import { confirm } from "../../lib/feedback";
-import { describeAge, plural } from "../../lib/format";
+import { describeAge, describeError, plural } from "../../lib/format";
 import { commitsQuery, gitStatusQuery, keys, refsQuery } from "../../queries";
 import { useAgentStore } from "../../stores/agent";
 import { useEditorStore } from "../../stores/editor";
@@ -18,7 +18,7 @@ import { useWorkspaceStore } from "../../stores/workspace";
 import GitFileRow from "../../ui/GitFileRow.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 
-const { root, mods } = defineProps<{ root: string; mods: string[] }>();
+const { root, origins } = defineProps<{ root: string; origins: string[] }>();
 
 /** A Mode is which list the branch menu shows. */
 type Mode = "main" | "name" | "start" | "tag" | "pull" | "merge" | "delete";
@@ -51,7 +51,7 @@ const SYNC = [
 const DRAFT_PROMPT =
   "Write the git commit message for the staged diff below. Give a subject line of at most 72 characters, then, " +
   "only if the change needs explaining, a blank line and a short body. Answer with the message alone: no quotes, " +
-  "no code block, no other words. Use no tool.";
+  "no code block, no trailer such as Co-Authored-By, no other words. Use no tool.";
 const DRAFT_DIFF = 60_000;
 const HEADING_CLASS =
   "flex h-7 shrink-0 items-center gap-1.5 ps-3 pe-1.5 text-11 font-semibold whitespace-nowrap text-toned";
@@ -83,8 +83,8 @@ const { data: commits } = useQuery(() => ({
 }));
 const folded = computed(() => git.folded.has(root));
 // The section is named for the repository's first mod; the header counts the others after it.
-const origin = computed(() => mods[0] ?? "");
-const others = computed(() => mods.slice(1).map(workspace.originName));
+const origin = computed(() => origins[0] ?? "");
+const others = computed(() => origins.slice(1).map(workspace.originName));
 
 // The commit box takes the focus when the commit command targets this repository.
 watch(
@@ -154,12 +154,13 @@ const { mutate: draft, isLoading: drafting } = useMutation({
   },
 });
 
-// The main button commits. With nothing staged or written, it publishes a branch that has no upstream, or syncs one
-// that is ahead of or behind its upstream.
+// The main button commits. With nothing staged or written, it publishes a branch that has commits and no upstream,
+// or syncs one that is ahead of or behind its upstream.
 const mainAction = computed(() => {
-  const { branch = "", upstream = "", ahead = 0, behind = 0 } = status.value ?? {};
+  const { branch = "", upstream = "", initial = false, ahead = 0, behind = 0 } = status.value ?? {};
   const idle = !stagedCount.value && !message.value.trim();
-  if (idle && branch && !upstream) return { label: "Publish the branch", icon: "i-lucide-cloud-upload", onClick: sync };
+  if (idle && branch && !upstream && !initial)
+    return { label: "Publish the branch", icon: "i-lucide-cloud-upload", onClick: sync };
   if (idle && (ahead || behind))
     return { label: `Sync ${ahead}↑ ${behind}↓`, icon: "i-lucide-arrow-down-up", onClick: sync };
   return {
@@ -501,7 +502,7 @@ async function deleteBranch(branch: string): Promise<void> {
           size="xs"
           square
           aria-label="Refresh"
-          @click="queryCache.invalidateQueries({ key: keys.git(root) })"
+          @click="queryCache.invalidateQueries({ key: keys.gits })"
         />
       </UTooltip>
       <UDropdownMenu :items="moreActions" :content="{ align: 'end' }">
@@ -510,7 +511,7 @@ async function deleteBranch(branch: string): Promise<void> {
     </div>
     <UCollapsible :open="!folded">
       <template #content>
-        <p v-if="error" class="px-3 py-1.5 text-dimmed">{{ error.message }}</p>
+        <p v-if="error" class="px-3 py-1.5 text-dimmed">{{ describeError(error) }}</p>
         <template v-else>
           <div class="flex flex-col gap-2 px-3 pt-1 pb-2" @keydown.ctrl.enter="canCommit && commit({})">
             <UTextarea

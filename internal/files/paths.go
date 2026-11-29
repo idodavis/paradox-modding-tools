@@ -45,6 +45,12 @@ func IsUnder(root, path string) bool {
 	return ok
 }
 
+// IsWithin reports whether a path is a root or under it. An empty root holds
+// nothing.
+func IsWithin(root, path string) bool {
+	return root != "" && (ToKey(root) == ToKey(path) || IsUnder(root, path))
+}
+
 // ToSlug turns a text into lower-case ASCII words joined by `_`. It returns
 // "" if the text has no letter or digit.
 func ToSlug(text string) string {

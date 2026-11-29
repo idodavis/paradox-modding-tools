@@ -877,7 +877,7 @@ function chooseRepository(id: string, label: string, act: (root: string) => void
     return;
   }
   const items = repositories.map((repository) => ({
-    label: (repository.mods ?? []).map(useWorkspaceStore().originName).join(", "),
+    label: (repository.origins ?? []).map(useWorkspaceStore().originName).join(", "),
     suffix: repository.root,
     icon: "i-lucide-folder-git-2",
     onSelect: () => act(repository.root),

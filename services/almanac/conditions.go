@@ -131,7 +131,8 @@ func walkStatement(ws *workspace.Session, mods *index.Index, site index.Site) (l
 
 // describeTrigger returns a definition's limit, else its trigger, in words.
 // Where a plain condition is negated, they are listed under "must be true"
-// and "must be false". It returns nil for a definition with neither block.
+// and "must be false", a group with none left out. It returns nil for a
+// definition with neither block.
 func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.Site) []Condition {
 	document, statement, ok := walkStatement(ws, mods, definition)
 	if !ok {
@@ -150,10 +151,12 @@ func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.
 		refused[position].Negated = false
 	}
 
-	return []Condition{
+	groups := []Condition{
 		{Text: "must be true", Joins: true, Conditions: required},
 		{Text: "must be false", Joins: true, Negated: true, Conditions: refused},
 	}
+
+	return slices.DeleteFunc(groups, func(group Condition) bool { return len(group.Conditions) == 0 })
 }
 
 // describeLimit returns the conditions a block runs on, in words: those of

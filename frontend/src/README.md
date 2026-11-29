@@ -73,7 +73,7 @@ Go carries. [The editor](#the-editor) holds the review of an agent's edits and t
   session starts on Chat, and a quick session on Quick. `run` has the agent do one job in a session no list shows,
   on its Quick choices: the editor's inline ask (Ctrl+I), whose session may change that one file, and the commit
   message's draft, whose session may change none. Such a session is refused everything else it asks.
-- `stores/agentThread.ts`: a thread, which a session and a subagent each have: the transcript's entries, the
+- `stores/agentThread.ts`: a thread, which a session and a subagent each have: the transcript's parts, the
   terminals and the checklists, and how an agent's updates build them. Terminal output comes in base64 and is
   decoded here.
 - `stores/agentWork.ts`: what a session has running and has written beside its transcript: its subagents, its

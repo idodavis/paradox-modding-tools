@@ -256,7 +256,7 @@ func Walk(root Root) ([]File, error) {
 	var mu sync.Mutex
 	var list []File
 
-	visitor := func(filePath string, entry fs.DirEntry, err error) error {
+	visitor := func(filePath string, child fs.DirEntry, err error) error {
 		file, below := NewFile(root, filePath)
 
 		switch {
@@ -272,9 +272,9 @@ func Walk(root Root) ([]File, error) {
 			return nil
 		}
 
-		dir := entry.IsDir()
-		if entry.Type()&fs.ModeSymlink != 0 {
-			target, err := fastwalk.StatDirEntry(filePath, entry)
+		dir := child.IsDir()
+		if child.Type()&fs.ModeSymlink != 0 {
+			target, err := fastwalk.StatDirEntry(filePath, child)
 			if err != nil {
 				return nil
 			}
@@ -283,7 +283,7 @@ func Walk(root Root) ([]File, error) {
 		}
 
 		switch {
-		case dir && IsHiddenDir(entry.Name()):
+		case dir && IsHiddenDir(child.Name()):
 			return fastwalk.SkipDir
 
 		case !dir:

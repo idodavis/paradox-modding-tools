@@ -12,7 +12,7 @@ import { useQuery } from "@pinia/colada";
 
 import { Type } from "@internal/lang/models";
 import type { CatalogSection } from "@services/almanac/models";
-import { describeCount, toSentence } from "../../lib/format";
+import { describeCount, list, toSentence } from "../../lib/format";
 import { catalogQuery, catalogsQuery, ownSubjectsQuery } from "../../queries";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import OriginChip from "../../ui/OriginChip.vue";
@@ -32,6 +32,13 @@ const { data: own } = useQuery(() => ({ ...ownSubjectsQuery, enabled: workspace.
 const goods = useCatalog(Type.TypeGood);
 const buildings = useCatalog(Type.TypeBuilding);
 const technologies = useCatalog(Type.TypeTechnology);
+/** The browser's tabs in the game's words, as trade goods, buildings, innovations or events. */
+const tabs = computed(() =>
+  list(
+    (catalogs.value ?? []).map((catalog) => catalog.label.toLowerCase()),
+    "disjunction",
+  ),
+);
 /** A shelf for the buildings and one for the technologies, each a card for every widest group. */
 const shelves = computed(() =>
   [buildings, technologies].flatMap(({ catalog, sections, count }) =>
@@ -77,9 +84,7 @@ function listRows(section: CatalogSection): Node[] {
       <header class="flex items-end gap-4">
         <div class="flex flex-col">
           <h1 class="text-20 font-semibold text-highlighted">{{ workspace.active()?.game?.name }}</h1>
-          <p class="text-13 text-muted">
-            Pick a good, building, technology or event on the left, or start from one of these.
-          </p>
+          <p class="text-13 text-muted">Start from the {{ tabs }} on the left, or from one of these.</p>
         </div>
         <span class="ms-auto flex items-center gap-1.5 text-12 text-dimmed">
           In the editor <UKbd value="Ctrl" /> <UKbd value="Shift" /> <UKbd value="G" /> opens the name under the cursor

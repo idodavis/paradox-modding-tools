@@ -33,7 +33,7 @@ import InstallPicker from "../../ui/InstallPicker.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import SettingsSection, { SETTING_HIGHLIGHT, SETTING_ROWS } from "../../ui/SettingsSection.vue";
 import TermInfo from "../../ui/TermInfo.vue";
-import AgentsSection from "./AgentsSection.vue";
+import AgentsSection, { findAgentsTab } from "./AgentsSection.vue";
 import ShortcutsSection from "./ShortcutsSection.vue";
 import WorkspaceModCard from "./WorkspaceModCard.vue";
 import * as workspace from "@services/workspace/service";
@@ -64,7 +64,8 @@ const GROUPS = [
       {
         value: "agents",
         label: "Agents and tools",
-        about: "The agents the agent pane runs, and PMT's tools for the coding agents you run yourself.",
+        about:
+          "The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself.",
       },
     ],
   },
@@ -188,20 +189,23 @@ const origin = shallowRef("");
 const preview = shallowRef<Mod[]>();
 // The row of the setting the palette opened Settings at is highlighted until the next click.
 const highlighted = shallowRef("");
+const agentsTab = shallowRef("agents");
 
 const { data: state } = useQuery(stateQuery);
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: catalog } = useQuery(settingsCatalogQuery);
 const { data: codes } = useQuery(codesQuery);
 
-// The command's target is a setting's key, a mod's id or a section. A mod's
-// id opens Mods and load order on that mod.
+// The command's target is a setting's key, a mod's id, the agent folder's
+// origin or a section. A mod's id opens Mods and load order on that mod.
 commandBus.on((command, target) => {
   if (command !== "settings.open") return;
   const setting = catalog.value?.find((row) => row.key === target);
   const mod = store.listMods().find((row) => row.id === target);
+  const tab = target ? findAgentsTab(target) : undefined;
   if (mod) origin.value = mod.id;
-  if (target) section.value = mod ? "mods" : (setting?.section ?? target);
+  if (tab) agentsTab.value = tab;
+  if (target) section.value = mod ? "mods" : tab ? "agents" : (setting?.section ?? target);
   highlighted.value = setting?.key ?? "";
   if (setting) search.value = "";
   open.value = true;
@@ -520,19 +524,6 @@ async function remove(): Promise<void> {
                   :items="TOOL_CHOICES"
                   class="w-60"
                   @update:model-value="update({ ...record, homePage: $event })"
-                />
-              </UFormField>
-              <UFormField
-                label="Agent folder"
-                description="Where this workspace's agents start and keep their instructions, plans and scripts. The explorer lists it as Agent folder, unless it is a mod's folder."
-                orientation="horizontal"
-              >
-                <FileSelector
-                  :path="active?.agentFolder ?? ''"
-                  folder
-                  :filter="[]"
-                  class="w-160"
-                  @update:path="update({ ...record, agentFolder: $event })"
                 />
               </UFormField>
               <UFormField
@@ -878,9 +869,9 @@ async function remove(): Promise<void> {
         <template #agents>
           <Page
             title="Agents and tools"
-            note="The agents the agent pane runs, PMT's tools for coding agents, and the agents you run yourself."
+            note="The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself."
           >
-            <AgentsSection @opened="open = false" />
+            <AgentsSection v-model:tab="agentsTab" :highlight="highlighted" @opened="open = false" />
           </Page>
         </template>
       </UTabs>

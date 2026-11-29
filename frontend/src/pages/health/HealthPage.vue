@@ -10,7 +10,7 @@ import type { SplitterItem } from "@nuxt/ui";
 import { ReorderMods } from "@services/workspace/service";
 import type { Finding, Tally } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
-import { countFindings, describeCount, joinParts } from "../../lib/format";
+import { countFindings, describeCount, describeError, joinParts } from "../../lib/format";
 import { useSavedPixelSize } from "../../lib/splitter";
 import { useShown } from "../../app/pages";
 import { errorLogQuery, keys, overviewQuery, reportQuery, stateQuery } from "../../queries";
@@ -265,7 +265,7 @@ function openRow(finding: Finding): void {
       color="error"
       variant="subtle"
       title="Health could not check the mods. Reopen the workspace from the Library to try again."
-      :description="error.message"
+      :description="describeError(error)"
       class="m-4 shrink-0"
     />
     <UAlert

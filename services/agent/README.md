@@ -11,8 +11,7 @@ both ways and ends it. The page is the assistant pane and its session view (see 
 [frontend](../../frontend/src/README.md)). The tools an agent calls back are [mcp](../mcp/README.md)'s.
 
 **Uses** [app](../app/README.md), [files](../../internal/files/README.md), [mcp](../mcp/README.md),
-[workspace](../workspace/README.md) · **Used by** [steam](../steam/README.md), which leaves the agents' instruction files
-out of an upload.
+[workspace](../workspace/README.md).
 
 ```mermaid
 sequenceDiagram
@@ -35,17 +34,17 @@ sequenceDiagram
 ## The agents
 
 `agents` is the table of the agents PMT offers: Claude, GitHub Copilot CLI, GitHub Copilot and Codex. A row has the
-registry's id, the command that registers PMT's tools with that agent outside PMT, and the instruction files and
-folders it reads in a mod. A row's `Skeletons` are the skills, commands and subagents PMT makes for the agent in the
-agent folder, each a path and a first text with `%s` for the name; only Claude's are known. Claude's row has
+registry's id and the command that registers PMT's tools with that agent outside PMT. A row's `Skeletons` are the
+skills, commands and subagents PMT makes for the agent, each a path and a first text with `%s` for the name: every
+agent loads a skill from `.agents/skills`, and only Claude's commands and subagents are known. What each agent loads
+by itself in a folder is `app.AgentFiles` (see [The files agents follow](#the-files-agents-follow)). Claude's row has
 `Guards`: its sessions are given the read-only folders as deny rules of
-Claude's own (see [The stream](#the-stream)). It also has `Steers`: Claude takes a prompt sent while its turn runs
-into that turn, so the pane sends it at once. The other agents do not, so the pane holds such a prompt until the turn
-ends. Measured with a second `session/prompt` seven seconds into a turn: claude-acp 0.107.2 answered both prompts with
-one reply that obeyed both; GitHub Copilot's CLI 1.0.112 answered the first `cancelled` and ran its command again;
-codex-acp 2.8.0 held the second prompt and answered it as a turn of its own once the first ended. The CLI's
-row also has `Instructions`, the summary of the instructions PMT's tool server
-gives: the CLI drops those, so the pane adds the summary to a session's first prompt, after the user's text.
+Claude's own (see [The stream](#the-stream)). Claude's and Codex's rows have `Steers`: each takes a prompt sent while
+its turn runs into that turn, so the pane sends it at once. Copilot does not, so the pane holds such a prompt until the
+turn ends. Measured with a second `session/prompt` during a turn: claude-acp 0.107.2 answered both prompts with one
+reply that obeyed both, and so did codex-acp 2.12.0 on protocol 2; GitHub Copilot's CLI 1.0.112 answered the first
+`cancelled` and ran its command again. The CLI leaves a tool server's instructions out of its context unless it
+starts with `--allow-all-mcp-server-instructions` (measured with 1.0.117), so its row passes that argument.
 
 Codex's row has `StartMode` and `Bypasses`. Codex has no file tool and takes no deny rules: every write is a shell
 command. Measured with codex-acp 2.8.0: in its default mode, Auto review (`agent`), its own reviewer approved a
@@ -63,11 +62,10 @@ no code names Copilot:
 - `Chat`, the CLI's row, which only makes Settings draw the two rows as one Copilot card with two parts, each
   installed and uninstalled on its own. The other fields are the table's and are not sent to the page.
 
-The user's own agents are kept in `config.json` as the `agents` section: a name, a program and its arguments.
-`ListAgents` returns both kinds. An agent PMT offers also gets the version and description of the registry, or of npm
-for a row with a `Package`, its register command with PMT's address and token filled in, and, once it is installed and
-a Node is new enough, the program and arguments that start it: the package's script run by Node, with the arguments
-the registry or the row gives. The pane leaves out the server's row, so it lists one Copilot.
+`ListAgents` returns the offered agents, each with the version and description of the registry, or of npm for a row
+with a `Package`, its register command with PMT's address and token filled in, and, once it is installed and a Node
+is new enough, the program and arguments that start it: the package's script run by Node, with the arguments the
+registry or the row gives. The pane leaves out the server's row, so it lists one Copilot.
 
 ## Installing
 
@@ -77,8 +75,8 @@ Everything is kept under `agents/` in PMT's cache folder, so Reset data removes 
   last copy is used.
 - **A row's own package** takes its version and description from npm's answer for its latest version
   (`https://registry.npmjs.org/<package>/latest`), fetched at most once a day and saved beside the registry as
-  `<id>.json`, the last copy used when the fetch fails. npm's answer has the same `version` and `description` as a
-  registry entry.
+  `<id>.json`, the last copy used when the fetch fails. npm's answer has the same `version` and `description` as an
+  agent's profile in the registry.
 - **An agent** goes in `<id>@<version>/`, installed with npm at that version. Its other versions are removed. The
   program it runs is the script its row names, else the one script its package declares. A row's own package is
   installed with `--omit=optional`: its optional parts are a compiled build, a second CLI and a runtime that PMT does
@@ -106,7 +104,10 @@ or the error that kept the agent from starting.
 
 - **A chat** starts in the agent folder (`workspace.CreateAgentFolder`, which makes it if it is missing), with the
   folders of the user's own mods as its other folders. The install's folder and each external mod's are read-only
-  and are never among them. With no workspace open it starts in the home folder.
+  and are never among them. With no workspace open it starts in the home folder. The `Start`'s `Instructions` name
+  the instruction files the agent does not load by itself, which the pane gives the session as its `systemPrompt`
+  where the agent takes one, else after the user's first prompt (see
+  [The files agents follow](#the-files-agents-follow)).
 - **An agent that takes deny rules** (`Guards`, Claude) also gets `Meta`: Claude's own deny rules, one for every edit in each
   read-only folder (`Edit(//c/Games/CK3/**)`), under `claudeCode.options.settings`, where Claude's adapter reads a
   session's options. Claude refuses those edits in every mode, the one that asks nothing included; measured on
@@ -116,13 +117,17 @@ or the error that kept the agent from starting.
   folder in the user's home; measured with claude-acp 0.109.0. The user's shell rules (the settings
   `agents.shellAllowed` and `agents.shellDenied`) go in as `Bash(git status:*)` rules, allowed and denied: with them Claude ran
   `git status` unasked and refused `whoami`, measured with claude-acp 0.109.0. A session takes them when it starts.
+  The same options set `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD`, without which Claude loads no mod's
+  `CLAUDE.md`, and give each `.agents/skills` of the agent folder and the mods as a local plugin, the one way Claude
+  loads them, under the names `.agents:<skill>`; measured with claude-agent-acp 0.112.0.
 - **GitHub Copilot's CLI** takes neither over the protocol, so its row names program arguments. `DirArg`
   (`--add-dir`) comes before each of the user's own mods' folders, and `DenyArg` (`--deny-tool=write(%s/**)`) gives it
   a deny rule for each read-only folder. Measured with 1.0.112 and 1.0.114: its file tool was refused in the denied
   folder ("Permission to run this tool was denied due to the following rules") and wrote the folder beside it. A
   parenthesis in a path, as in `C:/Program Files (x86)`, ends the rule and the CLI refuses to start ("Invalid rule
   format"), so each is written as `?`, any one character, which was measured to refuse the same folder. Claude's rule
-  takes the parentheses as they are.
+  takes the parentheses as they are. Its row's `Env` gives `COPILOT_SKILLS_DIRS` the mods' `.agents/skills`, since
+  the CLI loads no skill of a folder it is given (measured with 1.0.116).
 - **Shell commands** are covered by no agent's path rule. Measured: Claude refused a `Set-Content` into a denied
   folder by itself, and Copilot's CLI wrote the denied folder with a PowerShell command it was allowed to run. So
   the page never allows for good a shell command that names a read-only folder (`workspace.FindReadOnlyFolder`),
@@ -140,11 +145,33 @@ writes comes back as one message. What it writes to its error output goes to PMT
 The program runs in a group of its own: a job object on Windows, a process group on Linux. Closing the stream ends the
 program and everything it started, and the program's own end closes the stream.
 
+## The files agents follow
+
+`ListFiles` lists the files the open workspace's agents follow, each a `File`: each agent's own instructions file in
+the user's home, made or not, then the agent folder's instruction files and skill folders that hold a skill, then each
+mod's, in load order. A `File`'s `States` say, by agent, what each agent does with it, from `app.AgentFiles`, as measured with each
+agent. Which loads apply is the file's place: the agent folder's are those of the folder an agent starts in, a mod's
+those of a mod's folder, and an external mod's none.
+
+- **`StateLoaded`**: the agent loads it by itself. Of each group of instruction files (Claude's `CLAUDE.md` then
+  `AGENTS.md`, Codex's `AGENTS.override.md` then `AGENTS.md`) it loads the first one present.
+- **`StateAsked`**: an instruction file of the agent folder or of one of the user's own mods that the agent does not
+  load by itself. PMT names it in the session's `Instructions`, to read before working in that folder; Claude and
+  Codex were measured doing so and following it.
+- **`StateUnseen`**: the agent never sees it. A skill folder the agent does not load is not asked of it, and an
+  external mod's files are no agent's.
+
+Its `Warning` says what an agent misses there: a file of a group whose first file is another, or a skill folder some
+agent does not load. `Target` is where moving the file would put it: a mod's instruction file goes into the agent
+folder, and a skill folder some agent misses into the `.agents/skills` beside it, which every agent loads, unless that
+is on disk already.
+
 ## Files
 
 | file | what it holds |
 |---|---|
-| `agent.go` | The service: the agents table, the user's own agents, the registry and npm's answers, and installing Node and the agents. |
+| `agent.go` | The service: the agents table, the registry and npm's answers, and installing Node and the agents. |
+| `files.go` | The files the workspace's agents follow, and what each agent does with each. |
 | `process.go` | The stream a window opens to an agent, and the agent's running program. |
 | `process_windows.go`, `process_linux.go` | The group that holds an agent's programs, so they end together. |
 
@@ -163,6 +190,7 @@ program and everything it started, and the program's own end closes the stream.
 - **Node**: the Node that PMT's agents run on, and the system's own version.
 - **Start**: Go's first message on an agent's stream: where the agent started and what its sessions are given, or
   the error.
+- **File**: one instruction file or skill folder the workspace's agents may follow, and what each does with it.
 - **Guards**: whether an agent takes the folders it must not change as deny rules of its own.
 - **Steers**: whether an agent takes a prompt sent while its turn runs into that turn.
 - **StartMode**: the mode an agent's sessions start in, where PMT picks it.

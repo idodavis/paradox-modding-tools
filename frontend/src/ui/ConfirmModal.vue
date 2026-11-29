@@ -1,4 +1,5 @@
-<!-- A confirmation dialog. It resolves true to confirm, "alternative" for a second action, false to cancel. -->
+<!-- A confirmation dialog. It resolves true to confirm, "alternative" for a second action, which discards or
+deletes, and false to cancel. -->
 <script setup lang="ts">
 const {
   title,
@@ -21,7 +22,13 @@ const emit = defineEmits<{ close: [choice: boolean | "alternative"] }>();
     <template #footer>
       <span class="grow" />
       <UButton label="Cancel" @click="emit('close', false)" />
-      <UButton v-if="alternative" :label="alternative" @click="emit('close', 'alternative')" />
+      <UButton
+        v-if="alternative"
+        :label="alternative"
+        color="error"
+        variant="ghost"
+        @click="emit('close', 'alternative')"
+      />
       <UButton
         :label="confirm"
         :color="destructive ? 'error' : 'primary'"

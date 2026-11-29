@@ -6,8 +6,7 @@ import { computed, reactive, shallowRef } from "vue";
 
 import * as gitApi from "@services/git/service";
 import type { Place } from "@services/workspace/models";
-import { gitInstalledQuery, keys, repositoriesQuery } from "../queries";
-import { useWorkspaceStore } from "./workspace";
+import { gitInstalledQuery, keys, repositoriesQuery, rootsQuery } from "../queries";
 
 /** OUTPUT_LINES is how many lines of git's output the store keeps. */
 const OUTPUT_LINES = 300;
@@ -18,12 +17,12 @@ export const UNSTAGE = ["reset", "-q", "--"] as const;
 
 export const useGitStore = defineStore("git", () => {
   const cache = useQueryCache();
-  const workspace = useWorkspaceStore();
   const { data: listed } = useQuery(repositoriesQuery);
+  const { data: roots } = useQuery(rootsQuery);
   const { data: installed } = useQuery(gitInstalledQuery);
   /** Whether git is on the PATH. It counts as installed until Go answers, to avoid a flash of its absence. */
   const isInstalled = computed(() => installed.value ?? true);
-  /** Each repository of the workspace's mods: its root and the mods in it. */
+  /** Each repository of the workspace's own folders: its root and the origins in it. */
   const repositories = computed(() => listed.value ?? []);
   /** The root of the repository picked in the Graph's header, or "" until one is picked. */
   const graphRoot = shallowRef("");
@@ -43,14 +42,16 @@ export const useGitStore = defineStore("git", () => {
   const activity = shallowRef("");
   Events.On("git:running", ({ data }) => (activity.value = data));
 
-  /** The user's own mods in no repository: only they may be given one. */
+  /** The agent folder's and the user's own mods' roots in no repository: only they may be given one. */
   const bare = computed(() =>
-    workspace.listOwnMods().filter((mod) => !repositories.value.some((repo) => repo.mods?.includes(mod.id))),
+    (roots.value ?? []).filter(
+      (root) => !root.readOnly && !repositories.value.some((repo) => repo.origins?.includes(root.origin)),
+    ),
   );
 
-  /** findRoot returns the root of the repository that holds a file's mod, or "". */
+  /** findRoot returns the root of the repository that holds a file's folder, or "". */
   const findRoot = (place: Pick<Place, "origin"> | null | undefined): string =>
-    repositories.value.find((repository) => repository.mods?.includes(place?.origin ?? ""))?.root ?? "";
+    repositories.value.find((repository) => repository.origins?.includes(place?.origin ?? ""))?.root ?? "";
 
   /** output returns the lines git printed, newest last, from git:output. */
   const output = (): readonly string[] => lines.value;

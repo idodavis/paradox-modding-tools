@@ -265,7 +265,8 @@ func readModifiers(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, 
 }
 
 // readModifier returns the fact of a statement that writes a modifier: a key
-// the game knows as one, with a number, yes or no for its value. It returns
+// the game knows as one, with a number, yes or no for its value. A modifier
+// set to yes says no more than its name; one set to no says "No". It returns
 // false for any other statement.
 func readModifier(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, fact Fact) (Fact, bool) {
 	current := tree.Statements[statement]
@@ -278,8 +279,11 @@ func readModifier(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, s
 	}
 
 	fact.Label, fact.Text, fact.Tone = cmp.Or(title, key), "", ""
-	if isNumber {
+	switch {
+	case isNumber:
 		fact.Text, fact.Tone = formatModifier(ws, mods, key, number)
+	case value != lang.Yes:
+		fact.Text = "No"
 	}
 
 	return fact, true

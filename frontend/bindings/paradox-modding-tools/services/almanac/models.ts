@@ -430,6 +430,12 @@ export interface Line {
      */
     "groups": MethodGroup[] | null;
     "totals"?: Totals | null;
+
+    /**
+     * Employing is set where a production method employs anyone, as only
+     * Vic3's do: an EU5 building employs by itself, a CK3 one has no methods.
+     */
+    "employing": boolean;
 }
 
 /**

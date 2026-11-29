@@ -31,12 +31,18 @@ const {
   /** A badge beside a choice, by its value. */
   badges?: Record<string, string>;
 }>();
+const emit = defineEmits<{ chosen: [] }>();
 
 const agent = useAgentStore();
 // An agent may send one choice twice, as GitHub Copilot does its Auto model.
 const choices = computed(() =>
   uniqBy(listChoices(option), (choice) => choice.value).filter((choice) => !hiddenChoices.includes(choice.value)),
 );
+
+function choose(value: string): void {
+  void agent.configure(session, option.configId, value);
+  emit("chosen");
+}
 </script>
 
 <template>
@@ -55,7 +61,7 @@ const choices = computed(() =>
       class="flex items-start gap-2 rounded-md px-2 py-1.5 text-start hover:bg-accented"
       :class="choice.value === option.currentValue && 'bg-(--accent-soft)'"
       :aria-pressed="choice.value === option.currentValue"
-      @click="agent.configure(session, option.configId, choice.value)"
+      @click="choose(choice.value)"
     >
       <UIcon
         name="i-lucide-check"

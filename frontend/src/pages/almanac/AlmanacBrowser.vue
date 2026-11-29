@@ -27,6 +27,8 @@ const HEADING_LOOKS = {
   inner: { rem: 1.875, text: "text-12 text-[color-mix(in_srgb,var(--fg-1),var(--fg-2))]", picture: "size-4" },
 };
 const ROW_REM = 1.75;
+/** The height in rem of the canvas's bar, which the row of tabs meets. */
+const BAR_REM = 2.5;
 /** How far a line stands in from the one above it, in rem, so it starts under its heading's picture. */
 const INDENT_REM = 1.375;
 /** The icon of an event's folder and namespace, drawn where none of its events has a picture. */
@@ -164,7 +166,14 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
 </script>
 
 <template>
-  <SidePanel :tabs="tabs" :shown="current?.label ?? ''" :collapsed="collapsed" class="h-full w-full" @choose="choose">
+  <SidePanel
+    :tabs="tabs"
+    :shown="current?.label ?? ''"
+    :collapsed="collapsed"
+    :tabs-height="BAR_REM"
+    class="h-full w-full"
+    @choose="choose"
+  >
     <template #icon="{ tab }"><NodePicture :node="tab.picture" class="size-4.5" /></template>
     <div class="flex items-center gap-1 p-3 pb-2">
       <UButton

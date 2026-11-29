@@ -212,14 +212,14 @@ function listLines(terminal: Terminal): string[] {
               v-if="isUnfolded(subagent.id, subagent.isRunning)"
               class="ms-3.5 mb-1 flex flex-col gap-1 border-s border-accented ps-3"
             >
-              <template v-for="entry in subagent.entries" :key="entry.id">
-                <span v-if="entry.kind === 'tool'" class="flex min-h-5 items-center gap-1.5 text-toned">
+              <template v-for="part in subagent.parts" :key="part.id">
+                <span v-if="part.kind === 'tool'" class="flex min-h-5 items-center gap-1.5 text-toned">
                   <UIcon
-                    :name="STATUSES[entry.status]?.icon ?? 'i-lucide-wrench'"
-                    :class="[STATUSES[entry.status]?.color, { 'animate-spin': entry.status === 'in_progress' }]"
+                    :name="STATUSES[part.status]?.icon ?? 'i-lucide-wrench'"
+                    :class="[STATUSES[part.status]?.color, { 'animate-spin': part.status === 'in_progress' }]"
                     class="size-3.5 shrink-0"
                   />
-                  <span class="min-w-0 truncate" :title="entry.title">{{ describeToolCall(entry).text }}</span>
+                  <span class="min-w-0 truncate" :title="part.title">{{ describeToolCall(part).text }}</span>
                 </span>
               </template>
               <UButton

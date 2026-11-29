@@ -10,14 +10,15 @@ import type { Agent } from "@services/agent/models";
 /**
  * A Start is Go's first message on an agent's stream: the folder the program
  * started in, the other folders it may work in, the folder its plan files go
- * in and the metadata each of its sessions is given, or the error that kept
- * it from starting.
+ * in, and the metadata and text each of its sessions is given, or the error
+ * that kept it from starting.
  */
 export type Start = {
   folder: string;
   folders: string[] | null;
   planFolder: string;
   meta: Record<string, unknown> | null;
+  instructions: string;
   error: string;
 };
 

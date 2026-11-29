@@ -176,9 +176,15 @@ type factRow struct {
 	Game     string
 	Database string
 
-	// Costs are the keys of what a definition costs, Facts its other facts,
-	// and Head the facts a building's head says.
-	Costs, Facts, Head []string
+	// Costs are the keys of what a definition costs, and Facts its other
+	// facts.
+	Costs, Facts []string
+
+	// Ranks are the keys of the location ranks a building may be built in, in
+	// the game's order, as EU5's city = yes. Levels is the key of the most
+	// levels it may have, as EU5's max_levels = 2.
+	Ranks  []string
+	Levels string
 }
 
 // factRows are the facts of each game's goods, buildings, eras and groups,
@@ -200,8 +206,9 @@ var factRows = []factRow{
 	{Game: game.Vic3, Database: "technology/eras", Facts: []string{"technology_cost", "start_date", "end_date"}},
 	{
 		Game: game.EU5, Database: "building_types", Costs: []string{"build_time"},
-		Facts: []string{"is_foreign", "construction_demand", "custom_tags", "need_good_relation", "always_add_demands"},
-		Head:  []string{"city", "town", "rural_settlement", "max_levels"},
+		Facts:  []string{"is_foreign", "construction_demand", "custom_tags", "need_good_relation", "always_add_demands"},
+		Ranks:  []string{"rural_settlement", "town", "city", "megalopolis"},
+		Levels: "max_levels",
 	},
 	{Game: game.EU5, Database: "goods", Costs: []string{"default_market_price"}, Facts: []string{
 		"demand_add", "transport_cost", "demand_multiply", "custom_tags", "food", "base_production",
@@ -672,7 +679,7 @@ func listAbout(ws *workspace.Session, mods *index.Index, definition index.Site) 
 		about = append(about, listCosts(ws, mods, definition)...)
 	}
 
-	return append(about, listFacts(ws, mods, definition, false)...)
+	return append(about, listFacts(ws, mods, definition)...)
 }
 
 // listCosts returns what a definition costs. A time in days is said in
@@ -702,27 +709,60 @@ func listCosts(ws *workspace.Session, mods *index.Index, definition index.Site) 
 	return costs
 }
 
-// listHeadFacts returns the facts a building's head says in its quiet line.
-func listHeadFacts(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
-	return listFacts(ws, mods, definition, true)
-}
-
-// listFacts returns the plain facts a definition writes at its top, a
-// building's head's or the rest: each key in words with its value. A key
-// whose value is a block is no fact.
-func listFacts(ws *workspace.Session, mods *index.Index, definition index.Site, isHead bool) []Fact {
+// listRanks returns the names of the location ranks a building may be built
+// in, as "Town" for EU5's town = yes. A building that writes none says
+// nothing, since EU5's readme gives no default.
+func listRanks(ws *workspace.Session, mods *index.Index, definition index.Site) []string {
 	row, tree, statement, ok := findFactRow(ws, mods, definition)
 	if !ok {
 		return nil
 	}
 
-	keys := row.Facts
-	if isHead {
-		keys = row.Head
+	var ranks []string
+	for _, key := range row.Ranks {
+		child, written := tree.FindChild(statement, key)
+		if !written || tree.Unquoted(tree.Statements[child].Value) != lang.Yes {
+			continue
+		}
+
+		title, _, _ := ws.LookupText(mods, key)
+		ranks = append(ranks, cmp.Or(ws.FlattenText(mods, title), toWords(key)))
+	}
+
+	return ranks
+}
+
+// describeLevels returns the most levels a building may have, as "up to 2
+// levels". It returns "" where the game writes no number: EU5's
+// guild_max_level grows with the location's development, population and rank.
+func describeLevels(ws *workspace.Session, mods *index.Index, definition index.Site) string {
+	row, tree, statement, ok := findFactRow(ws, mods, definition)
+	if !ok || row.Levels == "" {
+		return ""
+	}
+
+	child, written := tree.FindChild(statement, row.Levels)
+	number, isNumber := resolveNumber(ws, mods, tree, tree.Statements[child].Value)
+	switch {
+	case !written || !isNumber:
+		return ""
+	case number == 1:
+		return "1 level"
+	}
+
+	return "up to " + countOf(int(number), "level")
+}
+
+// listFacts returns the plain facts a definition writes at its top: each key
+// in words with its value. A key whose value is a block is no fact.
+func listFacts(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
+	row, tree, statement, ok := findFactRow(ws, mods, definition)
+	if !ok {
+		return nil
 	}
 
 	var facts []Fact
-	for _, key := range keys {
+	for _, key := range row.Facts {
 		child, written := tree.FindChild(statement, key)
 		if !written || tree.Statements[child].IsBlock() {
 			continue

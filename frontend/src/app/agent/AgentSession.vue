@@ -10,15 +10,18 @@ import { refDebounced, until, useEventBus, useEventListener, useIntervalFn, useT
 import { groupBy } from "es-toolkit";
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
+import { State, type File } from "@services/agent/models";
 import type { Skeleton } from "@services/app/models";
+import { ShowFolder } from "@services/app/service";
 import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
-import { CreateAgentFile } from "@services/workspace/service";
 import { reportError } from "../../lib/feedback";
-import { describeCost, describeDuration, plural } from "../../lib/format";
-import { fileSearchQuery, loadQuery, placeQuery, symbolsQuery } from "../../queries";
+import { describeCost, describeDuration, list, plural } from "../../lib/format";
+import { agentFilesQuery, fileSearchQuery, loadQuery, placeQuery, symbolsQuery } from "../../queries";
 import {
   CHOICE_CATEGORIES,
+  createAgentFile,
+  FILE_STATES,
   isBypassMode,
   listChoices,
   useAgentStore,
@@ -26,8 +29,9 @@ import {
   type Session,
 } from "../../stores/agent";
 import { useEditorStore } from "../../stores/editor";
+import { useSettingsStore } from "../../stores/settings";
 import { useToolViewStore } from "../../stores/toolView";
-import { FILE_DRAG } from "../../stores/workspace";
+import { FILE_DRAG, ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "../../stores/workspace";
 import AgentSignIn from "../../ui/AgentSignIn.vue";
 import { COMMAND_BUS } from "../../stores/windows";
 import AgentPlan from "./AgentPlan.vue";
@@ -106,8 +110,26 @@ const agent = useAgentStore();
 const commandBus = useEventBus(COMMAND_BUS);
 const editor = useEditorStore();
 const toast = useToast();
+const settings = useSettingsStore();
 const toolView = useToolViewStore();
+const workspace = useWorkspaceStore();
 const box = useTemplateRef("box");
+const { data: agentFiles } = useQuery(() => ({ ...agentFilesQuery, enabled: workspace.isOpen() }));
+// The files the session's agent follows, its own in the home folder only once made.
+const followed = computed(() =>
+  (agentFiles.value ?? []).filter((file) => file.states?.[session.agent.id] && !file.place.missing),
+);
+// The user's own mods that joined the workspace after the session's agent started, whose files it misses.
+const joined = computed(() =>
+  session.id ? workspace.listOwnMods().filter((mod) => !session.folders.includes(mod.dir)) : [],
+);
+// The line over what the session's agent follows shows once the agent runs, unless the user turned it off.
+const isFollowingShown = computed(
+  () =>
+    settings.isOn("agents.following") &&
+    (session.state === "idle" || session.state === "running") &&
+    (followed.value.length > 0 || joined.value.length > 0),
+);
 // The prompt box's text is the session's, so it outlives the box.
 const text = computed({ get: () => session.draft, set: (draft) => agent.setDraft(session, draft) });
 const pickedChips = shallowRef<Chip[]>([]);
@@ -141,10 +163,10 @@ useEventListener(card, "paste", (event: ClipboardEvent) => void pasteImages(even
 const frame = computed(() => (narrow ? FRAMES.narrow : FRAMES.wide));
 const busy = computed(() => session.state === "running");
 const waiting = computed(() => agent.isWaiting(session));
-const empty = computed(() => session.state === "idle" && !session.entries.length);
+const empty = computed(() => session.state === "idle" && !session.parts.length);
 // The request to start on a plan, which the prompt box holds: the agent's
 // own choices to start, and its own to go on planning.
-const planRequest = computed(() => session.entries.find((entry) => entry.kind === "permission" && !!entry.plan));
+const planRequest = computed(() => session.parts.find((part) => part.kind === "permission" && !!part.plan));
 const options = computed(() => (planRequest.value?.kind === "permission" ? planRequest.value.options : []));
 const approvals = computed(() => options.value.filter((option) => option.kind.startsWith("allow")));
 const refusals = computed(() => options.value.filter((option) => !option.kind.startsWith("allow")));
@@ -228,19 +250,19 @@ const commands = computed(() => {
       onSelect: () => setText(`Use the ${choice.name} subagent to `),
     }));
   const isIdentifier = IDENTIFIER.test(commandTerm.value);
-  const skeletons = session.agent.skeletons ?? [];
-  const newRows = skeletons.map((skeleton) => ({
-    label: isIdentifier ? `New ${skeleton.label}: ${commandTerm.value}` : `New ${skeleton.label}: type its name above`,
-    icon: "i-lucide-plus",
-    disabled: !isIdentifier,
-    onSelect: () => void createFile(skeleton, commandTerm.value),
-  }));
-  // An agent whose folders PMT does not know keeps the row, off, with why.
-  const none = {
-    label: `New: PMT cannot make ${session.agent.name}'s files yet`,
-    icon: "i-lucide-plus",
-    disabled: true,
-  };
+  const name = isIdentifier ? commandTerm.value : "type its name above";
+  const layers = [
+    { origin: ORIGIN_AGENT_FOLDER, name: "this workspace" },
+    ...workspace.listOwnMods().map((mod) => ({ origin: mod.id, name: mod.descriptor.name })),
+  ];
+  const newRows = (session.agent.skeletons ?? []).flatMap((skeleton) =>
+    (skeleton.inMods ? layers : layers.slice(0, 1)).map((layer) => ({
+      label: `New ${skeleton.label} in ${layer.name}: ${name}`,
+      icon: "i-lucide-plus",
+      disabled: !isIdentifier,
+      onSelect: () => void createFile(skeleton, commandTerm.value, layer.origin),
+    })),
+  );
 
   return [
     { id: "own", label: own, items: sourceGroups[own] ?? [] },
@@ -251,7 +273,7 @@ const commands = computed(() => {
       items: commandTerm.value ? rows.filter((row) => row.isPlugin) : plugins,
     },
     { id: "subagents", label: "Subagents", items: subagents },
-    { id: "new", label: "New", ignoreFilter: true, items: skeletons.length ? newRows : [none] },
+    { id: "new", label: "New", ignoreFilter: true, items: newRows },
   ].filter((group) => group.items.length);
 });
 // The row of the list the keys or the pointer are on, read whole under it.
@@ -263,6 +285,8 @@ const selects = computed(() => session.options.filter((option): option is Select
 const subagentOption = computed(() => selects.value.find((option) => option.configId === SUBAGENTS));
 // The mode the session had before Plan was turned on, to go back to.
 const lastMode = shallowRef("");
+// The category of the picker whose panel is open, "" while none is.
+const openPicker = shallowRef("");
 // Plan as its own switch: the setting that holds it, the value that turns it
 // on and the one that turns it off. Where Plan is one of the agent's modes,
 // it goes back to the mode the session had before; where it is a setting of
@@ -472,7 +496,7 @@ function stop(event: Event): void {
  * key is pressed in an empty box.
  */
 function recall(event: KeyboardEvent): void {
-  const last = session.entries.findLast((entry) => entry.kind === "user");
+  const last = session.parts.findLast((part) => part.kind === "user");
   if (event.key !== "ArrowUp" || text.value || last?.kind !== "user") return;
   event.preventDefault();
   text.value = splitChips(last.text).text;
@@ -484,15 +508,24 @@ function setText(draft: string): void {
   pickingCommand.value = false;
 }
 
-/**
- * createFile makes a skill, a command or a subagent of the given name for the
- * session's agent in the agent folder, and opens its file in the editor. A
- * file that is there already is opened as it is.
- */
-async function createFile(skeleton: Skeleton, name: string): Promise<void> {
+/** describeFollowed returns the folded line over the files the session's agent follows. */
+function describeFollowed(): string {
+  const files = followed.value.filter((file) => !file.place.isDir).length;
+  const skills = followed.value.flatMap((file) => file.skills ?? []).length;
+  const phrases = [plural(files, "instruction file"), skills ? plural(skills, "skill") : ""];
+  return `${session.agent.name} follows ${phrases.filter(Boolean).join(" and ")}`;
+}
+
+/** lookupChip returns the chip of what the session's agent does with a file. */
+function lookupChip(file: File) {
+  return FILE_STATES[file.states?.[session.agent.id] ?? State.StateUnseen];
+}
+
+/** createFile makes a skill, a command or a subagent in the folder of an origin, and opens it in the editor. */
+async function createFile(skeleton: Skeleton, name: string, origin: string): Promise<void> {
   pickingCommand.value = false;
   try {
-    editor.show(await CreateAgentFile(skeleton.path.replaceAll("%s", name), skeleton.text.replaceAll("%s", name)));
+    editor.show(await createAgentFile(skeleton, name, origin));
   } catch (error) {
     reportError(error, "agent");
   }
@@ -539,6 +572,51 @@ function describeSource(source = ""): string {
   <AgentPlan :session="session" />
   <UChatPalette :ui="frame">
     <div class="flex flex-col" :class="frame.column">
+      <UCollapsible v-if="isFollowingShown" class="mb-3 rounded-md border border-default bg-muted text-12">
+        <template #default="{ open }">
+          <button
+            type="button"
+            class="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-toned hover:text-highlighted"
+          >
+            <UIcon name="i-lucide-sparkles" class="size-3.5 shrink-0 text-dimmed" />
+            <span class="grow truncate text-start">{{ describeFollowed() }}</span>
+            <UIcon :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5 text-dimmed" />
+          </button>
+        </template>
+        <template #content>
+          <div class="flex flex-col gap-0.5 px-2.5 pb-2">
+            <button
+              v-for="file in followed"
+              :key="file.place.path"
+              type="button"
+              class="flex items-center gap-2 text-start hover:underline"
+              @click="file.place.isDir ? ShowFolder(file.place.path) : editor.show(file.place)"
+            >
+              <span class="font-mono">{{ file.place.rel || file.place.name }}</span>
+              <span class="min-w-0 grow truncate text-dimmed">
+                {{ file.place.origin ? workspace.originName(file.place.origin) : "Your home folder" }}
+              </span>
+              <UBadge :label="lookupChip(file).label" :color="lookupChip(file).color" variant="subtle" size="sm" />
+            </button>
+            <div v-if="joined.length" class="mt-1 flex items-center gap-2 rounded-md bg-warning/10 px-2 py-1">
+              <span class="grow">
+                {{ list(joined.map((mod) => mod.descriptor.name)) }} joined the workspace after this session started. A
+                new session reads its files.
+              </span>
+              <UButton label="New session" size="xs" @click="agent.start(session.agent.id)" />
+            </div>
+            <div class="mt-1 flex items-center gap-2 text-11 text-dimmed">
+              <span class="min-w-0 grow truncate">Started in {{ workspace.active()?.agentFolder }}</span>
+              <UButton
+                label="Edit in Settings"
+                variant="link"
+                size="xs"
+                @click="commandBus.emit('settings.open', ORIGIN_AGENT_FOLDER)"
+              />
+            </div>
+          </div>
+        </template>
+      </UCollapsible>
       <div v-if="session.state === 'starting'" class="flex items-center gap-2 text-12 text-dimmed">
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />{{ session.agent.name }} is starting…
       </div>
@@ -573,7 +651,7 @@ function describeSource(source = ""): string {
       </div>
 
       <AgentTranscript
-        v-if="session.entries.length"
+        v-if="session.parts.length"
         :session="session"
         :thread="session"
         @subagents="tray = 'subagents'"
@@ -590,6 +668,7 @@ function describeSource(source = ""): string {
           :disabled="session.state !== 'idle' && session.state !== 'running'"
           variant="subtle"
           :rows="2"
+          :maxrows="12"
           :class="[PROMPT_CARD, { 'ring-primary': planRequest }]"
           :ui="{ footer: 'flex-wrap', header: 'flex-col items-stretch' }"
           @submit="send"
@@ -756,7 +835,12 @@ function describeSource(source = ""): string {
               >
                 <UButton :label="picker.name" variant="ghost" color="neutral" size="sm" disabled />
               </UTooltip>
-              <UPopover v-else :content="{ align: 'start', side: 'top' }">
+              <UPopover
+                v-else
+                :open="openPicker === picker.category"
+                :content="{ align: 'start', side: 'top' }"
+                @update:open="(isOpen) => (openPicker = isOpen ? picker.category : '')"
+              >
                 <UButton
                   :label="picker.label"
                   trailing-icon="i-lucide-chevron-down"
@@ -777,6 +861,7 @@ function describeSource(source = ""): string {
                       :hidden-choices="picker.hiddenChoices"
                       :descriptions="EFFORTS"
                       :badges="picker.badges"
+                      @chosen="openPicker = ''"
                     >
                       <div
                         v-if="picker.category === 'model'"

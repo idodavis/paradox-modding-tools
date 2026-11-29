@@ -227,14 +227,14 @@ func TestWalkInstalls(t *testing.T) {
 				t.Fatal(err)
 			}
 			var rels []string
-			err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			err = filepath.WalkDir(dir, func(path string, child fs.DirEntry, err error) error {
 				if err != nil {
 					return err
 				}
-				if entry.IsDir() && path != dir && strings.HasPrefix(entry.Name(), ".") && entry.Name() != ".metadata" {
+				if child.IsDir() && path != dir && strings.HasPrefix(child.Name(), ".") && child.Name() != ".metadata" {
 					return fs.SkipDir
 				}
-				if rel, ok := ToRel(dir, path); ok && !entry.IsDir() {
+				if rel, ok := ToRel(dir, path); ok && !child.IsDir() {
 					rels = append(rels, rel)
 				}
 				return nil
@@ -260,11 +260,11 @@ func TestWriteAtomic(t *testing.T) {
 	if err := WriteAtomic(target, []byte("text")); err == nil {
 		t.Fatal("a write over a folder passed")
 	}
-	entries, err := os.ReadDir(dir)
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 {
-		t.Fatalf("the folder holds %d entries after the failed write, want the target alone", len(entries))
+	if len(children) != 1 {
+		t.Fatalf("the folder holds %d files after the failed write, want the target alone", len(children))
 	}
 }

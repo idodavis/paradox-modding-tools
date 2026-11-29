@@ -50,10 +50,10 @@ the two for the Terminal's settings.
 ## What an agent is told
 
 The instructions say what PMT is and give the working rules: find a name with PMT's tools and never invent one,
-diagnose a file before calling a change done, write only in the workspace's mods, and leave saving, uploading and
-Settings to the user. Their first paragraph, `Summary`, stands alone, since Codex may read no more. GitHub Copilot's
-CLI drops the instructions, so the assistant pane adds `Summary` to the first prompt of a session with it
-([agent](../agent/README.md)'s table says which agents). `read_guide` holds the rest, in
+diagnose a file before calling a change done, write only in the workspace's mods, read a mod's own `AGENTS.md` or
+`CLAUDE.md` before changing it, and leave saving, uploading and Settings to the user. Their first paragraph stands
+alone, since Codex may read no more. GitHub Copilot's CLI reads them only when it starts with
+`--allow-all-mcp-server-instructions`, which [agent](../agent/README.md)'s table gives it. `read_guide` holds the rest, in
 four topics: the pages and what `show` can bring to the front on each, how a change is made with PMT's tools, which
 copy the game keeps when several definitions share a name, and the open workspace's game, mods and folders.
 

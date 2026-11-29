@@ -11,8 +11,8 @@ import type { Place } from "@services/workspace/models";
 import type { FormProperty } from "./agentRequests";
 import { fileLabel, toEdits, type DiffContent, type FileEdit } from "./edits";
 
-/** An Entry is one item of a thread's transcript. */
-export type Entry =
+/** A Part is one part of a thread's transcript: a prompt, an answer, a tool call, a request, a notice. */
+export type Part =
   | {
       kind: "user";
       id: string;
@@ -54,6 +54,7 @@ export type Entry =
       tokens: number; // the tokens it used, 0 where the agent reports none
       cost: string; // what it cost, "" where the agent reports no cost
       isUnfinished: boolean; // whether it was stopped or failed
+      isUndone: boolean;
       paths: string[]; // the files it changed that went under review
       problems: FileProblems[]; // the problems it added, by file, filled in once Go has judged the files
     };
@@ -92,11 +93,11 @@ export type Terminal = {
 };
 
 /** A Thread is what an agent's updates build for one conversation. */
-export type Thread = { entries: Entry[]; terminals: Record<string, Terminal>; checklists: Checklist[] };
+export type Thread = { parts: Part[]; terminals: Record<string, Terminal>; checklists: Checklist[] };
 
 /**
- * A MessageUpdate is what one kind of update about a message writes: an
- * entry's kind, and a whole text or a chunk.
+ * A MessageUpdate is what one kind of update about a message writes: a
+ * part's kind, and a whole text or a chunk.
  */
 type MessageUpdate = { kind: "user" | "agent" | "thought"; isWhole: boolean };
 
@@ -123,47 +124,46 @@ export const MESSAGES: Partial<Record<string, MessageUpdate>> = {
 };
 
 /**
- * applyMessage applies an update about a message to its entry, making the
- * entry on the first update.
+ * applyMessage applies an update about a message to its part, making the
+ * part on the first update.
  */
 export function applyMessage(thread: Thread, update: v2.ContentChunk | v2.UserMessage, row: MessageUpdate): void {
   if (row.isWhole && !("content" in update)) return;
   const blocks = row.isWhole ? ((update as v2.UserMessage).content ?? []) : [(update as v2.ContentChunk).content];
   const id = update.messageId ?? "";
-  // An update without an id belongs to the last entry, if that has the kind.
-  const candidates = id ? thread.entries : thread.entries.slice(-1);
-  let entry = candidates.find((candidate) => candidate.kind === row.kind && (!id || candidate.id === id)) as
-    Extract<Entry, { kind: MessageUpdate["kind"] }> | undefined;
-  if (!entry) {
-    const key = id || `${row.kind}${thread.entries.length}`;
-    entry =
-      row.kind === "user" ? { kind: "user", id: key, text: "", chips: [] } : { kind: row.kind, id: key, text: "" };
-    thread.entries.push(entry);
-    entry = thread.entries.at(-1) as typeof entry;
+  // An update without an id belongs to the last part, if that has the kind.
+  const candidates = id ? thread.parts : thread.parts.slice(-1);
+  let part = candidates.find((candidate) => candidate.kind === row.kind && (!id || candidate.id === id)) as
+    Extract<Part, { kind: MessageUpdate["kind"] }> | undefined;
+  if (!part) {
+    const key = id || `${row.kind}${thread.parts.length}`;
+    part = row.kind === "user" ? { kind: "user", id: key, text: "", chips: [] } : { kind: row.kind, id: key, text: "" };
+    thread.parts.push(part);
+    part = thread.parts.at(-1) as typeof part;
   }
-  if (row.isWhole) entry.text = "";
-  if (row.isWhole && entry.kind === "user") entry.chips = [];
+  if (row.isWhole) part.text = "";
+  if (row.isWhole && part.kind === "user") part.chips = [];
   for (const block of blocks) {
-    if (entry.kind === "user" && block.type === "resource_link") entry.chips.push((block as v2.ResourceLink).name);
-    else if (entry.kind === "user" && block.type === "image") entry.chips.push(IMAGE_LABEL);
-    else if (entry.kind === "user" && block.type === "resource")
-      entry.chips.push(fileLabel(decodeURI((block as v2.EmbeddedResource).resource.uri)));
-    else entry.text += (row.isWhole && entry.text ? "\n\n" : "") + toText(block);
+    if (part.kind === "user" && block.type === "resource_link") part.chips.push((block as v2.ResourceLink).name);
+    else if (part.kind === "user" && block.type === "image") part.chips.push(IMAGE_LABEL);
+    else if (part.kind === "user" && block.type === "resource")
+      part.chips.push(fileLabel(decodeURI((block as v2.EmbeddedResource).resource.uri)));
+    else part.text += (row.isWhole && part.text ? "\n\n" : "") + toText(block);
   }
 }
 
 /**
- * applyToolCall applies an update about a tool call to its entry, making the
- * entry on the first update. It returns the entry, and whether this update
+ * applyToolCall applies an update about a tool call to its part, making the
+ * part on the first update. It returns the part, and whether this update
  * is the one that completed the call.
  */
 export function applyToolCall(
   thread: Thread,
   update: v2.ToolCallUpdate | v2.ToolCallContentChunk,
-): { entry: Extract<Entry, { kind: "tool" }>; isNewlyDone: boolean } {
-  let entry = thread.entries.find((candidate) => candidate.kind === "tool" && candidate.id === update.toolCallId);
-  if (entry?.kind !== "tool") {
-    entry = reactive<Extract<Entry, { kind: "tool" }>>({
+): { part: Extract<Part, { kind: "tool" }>; isNewlyDone: boolean } {
+  let part = thread.parts.find((candidate) => candidate.kind === "tool" && candidate.id === update.toolCallId);
+  if (part?.kind !== "tool") {
+    part = reactive<Extract<Part, { kind: "tool" }>>({
       kind: "tool",
       id: update.toolCallId,
       title: "",
@@ -175,26 +175,26 @@ export function applyToolCall(
       terminals: [],
       canCancel: false,
     });
-    thread.entries.push(entry);
+    thread.parts.push(part);
   }
-  const wasDone = entry.status === "completed";
+  const wasDone = part.status === "completed";
   const whole =
     "title" in update || "status" in update || Array.isArray(update.content) ? (update as v2.ToolCallUpdate) : null;
-  if (whole?.title) entry.title = whole.title;
-  if (whole?.status) entry.status = whole.status;
-  if (whole?.kind) entry.type = whole.kind;
-  if (whole?.capabilities) entry.canCancel = !!whole.capabilities.cancel;
-  if (Array.isArray(update.content)) Object.assign(entry, { text: "", edits: [], terminals: [] });
+  if (whole?.title) part.title = whole.title;
+  if (whole?.status) part.status = whole.status;
+  if (whole?.kind) part.type = whole.kind;
+  if (whole?.capabilities) part.canCancel = !!whole.capabilities.cancel;
+  if (Array.isArray(update.content)) Object.assign(part, { text: "", edits: [], terminals: [] });
   const contents = [update.content ?? []].flat(); // the update's content is one item, a list, or absent
   for (const content of contents) {
-    if (content.type === "content") entry.text += toText((content as { content: v2.ContentBlock }).content);
-    else if (content.type === "diff") entry.edits.push(...toEdits(content as unknown as DiffContent));
-    else if (content.type === "terminal") entry.terminals.push((content as { terminalId: string }).terminalId);
+    if (content.type === "content") part.text += toText((content as { content: v2.ContentBlock }).content);
+    else if (content.type === "diff") part.edits.push(...toEdits(content as unknown as DiffContent));
+    else if (content.type === "terminal") part.terminals.push((content as { terminalId: string }).terminalId);
   }
   const paths = (whole?.locations ?? []).map((location) => location.path);
-  entry.paths = [...new Set([...entry.paths, ...paths, ...entry.edits.map((edit) => edit.path)])];
+  part.paths = [...new Set([...part.paths, ...paths, ...part.edits.map((edit) => edit.path)])];
 
-  return { entry, isNewlyDone: entry.status === "completed" && !wasDone };
+  return { part, isNewlyDone: part.status === "completed" && !wasDone };
 }
 
 /**
@@ -245,20 +245,20 @@ export function describeTerminal(terminal: Terminal): string {
  * the agent's error in the summary's place.
  */
 export function applyCompaction(thread: Thread, update: v2.CompactionUpdate | v2.CompactionSummaryChunk): void {
-  let entry = thread.entries.find((other) => other.kind === "compaction" && other.id === update.compactionId);
-  if (entry?.kind !== "compaction") {
-    entry = reactive<Extract<Entry, { kind: "compaction" }>>({
+  let part = thread.parts.find((other) => other.kind === "compaction" && other.id === update.compactionId);
+  if (part?.kind !== "compaction") {
+    part = reactive<Extract<Part, { kind: "compaction" }>>({
       kind: "compaction",
       id: update.compactionId,
       status: "in_progress",
       text: "",
     });
-    thread.entries.push(entry);
+    thread.parts.push(part);
   }
-  if ("content" in update) entry.text += toText(update.content);
-  if ("status" in update) entry.status = update.status;
-  if ("summary" in update && update.summary) entry.text = update.summary.map(toText).join("\n\n");
-  if ("error" in update && update.error) entry.text = update.error;
+  if ("content" in update) part.text += toText(update.content);
+  if ("status" in update) part.status = update.status ?? "in_progress";
+  if ("summary" in update && update.summary) part.text = update.summary.map(toText).join("\n\n");
+  if ("error" in update && update.error) part.text = update.error;
 }
 
 /**
@@ -268,8 +268,8 @@ export function applyCompaction(thread: Thread, update: v2.CompactionUpdate | v2
 export function applyCursor(thread: Thread, update: unstable.CursorUpdate): void {
   const anchor = update.anchor as { type?: string; messageId?: string; position?: string } | null | undefined;
   if (!update.capabilities?.fork || anchor?.type !== "user_message" || anchor.position !== "before") return;
-  const entry = thread.entries.find((other) => other.kind === "user" && other.id === anchor.messageId);
-  if (entry?.kind === "user") entry.cursor = update.cursorId;
+  const part = thread.parts.find((other) => other.kind === "user" && other.id === anchor.messageId);
+  if (part?.kind === "user") part.cursor = update.cursorId;
 }
 
 /**

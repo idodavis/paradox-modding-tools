@@ -9,7 +9,7 @@ import type { SplitterItem } from "@nuxt/ui";
 
 import { Type } from "@internal/lang/models";
 import type { Fact, Filter } from "@services/almanac/models";
-import { describeCount, plural, toSentence } from "../../lib/format";
+import { describeCount, describeError, plural, toSentence } from "../../lib/format";
 import { useSavedPixelSize } from "../../lib/splitter";
 import { canvasQuery, catalogsQuery, defaultsQuery } from "../../queries";
 import { makeChip, useChip } from "../../stores/toolView";
@@ -90,6 +90,8 @@ const stage = useTemplateRef("stage");
 const canvasView = useTemplateRef("canvasView");
 const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(stage);
 const isDetailOpen = useLocalStorage("pmt.almanac.detail", false);
+/** The detail pane shows where the user keeps it open and a subject is open: the start page has no detail. */
+const isDetailShown = computed(() => isDetailOpen.value && !!subject);
 const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recent.${id}`, []);
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
@@ -224,17 +226,22 @@ watch(root, (opened) => {
   recent.value = [entry, ...recent.value.filter((other) => other.id !== openedId)].slice(0, RECENT_KEPT);
 });
 // The splitter must have laid its panes out before the detail can open or close.
-watch([isDetailOpen, splitter], () =>
+watch([isDetailShown, splitter], () =>
   nextTick(() => {
     const pane = splitter.value?.panelsRef[DETAIL];
-    if (isDetailOpen.value) pane?.expand();
+    if (isDetailShown.value) pane?.expand();
     else pane?.collapse();
   }),
 );
 
-/** followPane keeps the toggle in step with the detail pane where the user drags it shut or open. */
+/**
+ * followPane keeps the toggle in step with the detail pane where the user drags it shut or open. The start page has
+ * no detail, so the pane dragged open there shuts again.
+ */
 function followPane(index: number, size: number, previous: number | undefined): void {
-  if (index === DETAIL && previous !== undefined) isDetailOpen.value = size > 0;
+  if (index !== DETAIL || previous === undefined) return;
+  if (subject) isDetailOpen.value = size > 0;
+  else if (size > 0) splitter.value?.panelsRef[DETAIL]?.collapse();
 }
 
 /** openDetail opens the detail, as its button does; full screen has no detail to open. */
@@ -370,7 +377,10 @@ function turn(next: Record<string, string | undefined>): void {
           @click="toggleFullscreen()"
         />
       </template>
-      <UTooltip v-if="!isFullscreen" :text="isDetailOpen ? 'Close the detail' : 'Open the detail of what is selected'">
+      <UTooltip
+        v-if="subject && !isFullscreen"
+        :text="isDetailOpen ? 'Close the detail' : 'Open the detail of what is selected'"
+      >
         <UButton
           icon="i-lucide-panel-right"
           :variant="isDetailOpen ? 'soft' : 'ghost'"
@@ -403,7 +413,7 @@ function turn(next: Record<string, string | undefined>): void {
       </template>
       <template #detail="{ collapsed }">
         <AlmanacDetail
-          v-if="!collapsed"
+          v-if="subject && !collapsed"
           :id="detailId"
           :key="root?.id"
           :group="group"
@@ -597,11 +607,8 @@ function turn(next: Record<string, string | undefined>): void {
                 {{ listed.title }}
                 <small class="text-11 font-normal text-dimmed tabular-nums">{{ describeCount(listed.count) }}</small>
               </UButton>
-              <span class="ms-auto ps-3 text-12 text-muted tabular-nums">
-                {{ describeCount(technologies) }} of {{ describeCount(drawn.total) }} drawn
-              </span>
             </PaintingBand>
-            <UAlert v-if="error" color="error" variant="subtle" :description="error.message" class="m-2" />
+            <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" class="m-2" />
             <AlmanacStart v-if="!subject" class="min-h-0 flex-1" :recent="recent" @select="select" />
             <AlmanacCanvas
               v-else-if="drawn"

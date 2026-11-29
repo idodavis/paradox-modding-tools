@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as app$0 from "../app/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as workspace$0 from "../workspace/models.js";
 
 /**
  * Agent is one agent as Settings lists it, with what the registry and PMT's
@@ -12,10 +15,6 @@ import * as app$0 from "../app/models.js";
 export interface Agent {
     "id": string;
     "name": string;
-
-    /**
-     * Program starts the user's own agent. It is "" for an agent PMT offers.
-     */
     "program"?: string;
     "args"?: string[] | null;
 
@@ -26,22 +25,10 @@ export interface Agent {
     "register"?: string;
 
     /**
-     * Files are the instruction files and folders the agent reads in a mod.
-     */
-    "files"?: string[] | null;
-
-    /**
      * Skeletons are the kinds of file PMT makes for the agent there, none for
      * an agent whose folders PMT does not know.
      */
     "skeletons"?: app$0.Skeleton[] | null;
-
-    /**
-     * Instructions is what the pane adds to a session's first prompt, for an
-     * agent that drops the instructions PMT's tool server gives it. It is ""
-     * for an agent that reads them.
-     */
-    "instructions"?: string;
 
     /**
      * Guards reports whether the agent takes the folders it must not change
@@ -50,6 +37,12 @@ export interface Agent {
      * one, else as the settings of each of its sessions.
      */
     "guards"?: boolean;
+
+    /**
+     * ShellRules reports whether the agent takes the user's shell rules as its
+     * own. Any other agent asks before each command.
+     */
+    "shellRules"?: boolean;
 
     /**
      * Steers reports whether the agent takes a prompt sent while its turn
@@ -93,10 +86,6 @@ export interface Agent {
      * editor. Such an agent starts only for completion, never for a chat.
      */
     "completion"?: boolean;
-
-    /**
-     * Version is "" for the user's own agents.
-     */
     "version": string;
 
     /**
@@ -109,6 +98,29 @@ export interface Agent {
      * Installing is the zero time if no install runs.
      */
     "installing": string;
+}
+
+/**
+ * File is one instruction file or skill folder that the workspace's agents
+ * may follow.
+ */
+export interface File {
+    "place": workspace$0.Place;
+    "skills": string[] | null;
+    "warning": string;
+
+    /**
+     * States holds each agent's state by its id. An agent the file is not
+     * for, such as another agent's home file, has none.
+     */
+    "states": { [_ in string]?: State } | null;
+
+    /**
+     * Target is where a move would put the file, "" for none: a mod's
+     * instruction file goes into the agent folder, and a skill folder some
+     * agent misses goes into .agents/skills when that is not there yet.
+     */
+    "target": string;
 }
 
 /**
@@ -130,3 +142,29 @@ export interface Node {
      */
     "system": string;
 }
+
+/**
+ * State is what an agent does with a file.
+ */
+export enum State {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * StateLoaded is a file the agent loads by itself.
+     */
+    StateLoaded = "loaded",
+
+    /**
+     * StateAsked is a file the agent does not load, which PMT names in its
+     * sessions for it to read.
+     */
+    StateAsked = "asked",
+
+    /**
+     * StateUnseen is a file that never reaches the agent.
+     */
+    StateUnseen = "",
+};

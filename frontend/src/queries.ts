@@ -92,6 +92,7 @@ export const keys = {
   search: ["search"] as const,
   shells: ["terminal", "shells"] as const,
   agents: ["agent"] as const,
+  agentFiles: ["agent", "files"] as const,
 };
 
 export function isGitStatus(key: readonly unknown[]): boolean {
@@ -412,6 +413,7 @@ export const environmentQuery = defineQueryOptions({
 
 // The access is the tools server's address and token.
 export const agentsQuery = defineQueryOptions({ key: [...keys.agents, "list"], query: () => agent.ListAgents() });
+export const agentFilesQuery = defineQueryOptions({ key: keys.agentFiles, query: () => agent.ListFiles() });
 export const nodeQuery = defineQueryOptions({ key: [...keys.agents, "node"], query: () => agent.DescribeNode() });
 export const tasksQuery = defineQueryOptions({ key: ["mcp", "tasks"], query: () => mcp.ListTasks() });
 export const toolsQuery = defineQueryOptions({ key: ["mcp", "tools"], query: () => mcp.ListTools() });

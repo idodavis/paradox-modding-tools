@@ -6,7 +6,12 @@ export {
     Service
 };
 
+export {
+    State
+} from "./models.js";
+
 export type {
     Agent,
+    File,
     Node
 } from "./models.js";

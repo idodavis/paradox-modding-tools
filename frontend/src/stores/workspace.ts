@@ -6,6 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { shallowRef } from "vue";
 import { useRouter, type LocationQueryRaw } from "vue-router";
 
+import { Hiding } from "@internal/files/models";
 import * as workspace from "@services/workspace/service";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import type { Mod, Place } from "@services/workspace/models";
@@ -17,6 +18,11 @@ import { stateQuery, workspacesQuery } from "../queries";
 export const VANILLA = "vanilla";
 /** ORIGIN_AGENT_FOLDER is Go's name, as an origin, for the files of the agent folder that are in no mod. */
 export const ORIGIN_AGENT_FOLDER = "agentFolder";
+
+/** isUnmounted reports whether a file sits in the agent folder at a path the game would load in a mod. */
+export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): boolean {
+  return place.origin === ORIGIN_AGENT_FOLDER && place.hiding === Hiding.HidingUnmounted && !place.isDir;
+}
 /**
  * FILE_DRAG is the kind of drag data that holds a dragged file's path on
  * disk, which the explorer adds beside the tree's own.
@@ -24,6 +30,12 @@ export const ORIGIN_AGENT_FOLDER = "agentFolder";
 export const FILE_DRAG = "application/x-pmt-file";
 /** SLOTS lists the theme's color slots a mod picks from. */
 export const SLOTS = Array.from({ length: 16 }, (_, index) => `o${index + 1}`);
+/** SLOT_SWATCHES holds the swatches of an origin's color, one for each slot of the theme. */
+export const SLOT_SWATCHES = SLOTS.map((slot) => ({
+  value: slot,
+  background: `var(--${slot})`,
+  label: `Color ${slot}`,
+}));
 
 /** LAYOUT_KEY begins the key under which a workspace's editor rows keep their sizes. The workspace's id follows. */
 export const LAYOUT_KEY = "pmt.ide.layout.";
@@ -45,11 +57,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const { mutate: openWorkspace } = useMutation({ mutation: (workspaceId: string) => workspace.Open(workspaceId) });
   const { mutate: update } = useMutation({ mutation: (record: Workspace) => workspace.UpdateWorkspace(record) });
   const { mutate: deleteWorkspace } = useMutation({
-    mutation: (record: Workspace) => workspace.DeleteWorkspace(record.id),
-    onSuccess: (_, record) => {
-      toast.add({ title: `${record.name} removed`, color: "success" });
+    mutation: ({ record, agentFolder }: { record: Workspace; agentFolder: boolean }) =>
+      workspace.DeleteWorkspace(record.id, agentFolder),
+    onSuccess: (kept, { record }) => {
+      toast.add({ title: `${record.name} removed`, description: kept, color: kept ? "warning" : "success" });
       deleteLayouts(record.id);
       if (id.value === record.id) id.value = "";
+    },
+  });
+  const { mutate: moveToMod } = useMutation({
+    mutation: async ({ path, modId }: { path: string; modId: string }) => {
+      await workspace.CreateCopy(path, modId);
+      await workspace.Delete(path);
     },
   });
 
@@ -74,7 +93,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
    * mods or of its agent folder, or the origin if unknown.
    */
   const originName = (origin: string): string => {
-    if (origin === ORIGIN_AGENT_FOLDER) return "Agent folder";
+    if (origin === ORIGIN_AGENT_FOLDER) return active()?.record.agentFolderName || "Agent Notes";
     if (origin !== VANILLA) return findMod(origin)?.descriptor.name || origin;
     return active()?.game?.name ?? origin;
   };
@@ -84,10 +103,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   /** originColor returns an origin's color as CSS. The given color is the mod's own, for another workspace. */
   const originColor = (origin: string, recorded?: string): string => {
-    // The agent folder is no mod's and not the game's: it has no color.
-    if (origin === ORIGIN_AGENT_FOLDER) return "var(--fg-2)";
-    const color = recorded ?? (origin === VANILLA ? active()?.record.gameColor : findMod(origin)?.color);
-    if (!color) return "var(--game)";
+    const record = active()?.record;
+    const color =
+      recorded ??
+      (origin === VANILLA
+        ? record?.gameColor
+        : origin === ORIGIN_AGENT_FOLDER
+          ? record?.agentFolderColor
+          : findMod(origin)?.color);
+    if (!color) return origin === ORIGIN_AGENT_FOLDER ? "var(--fg-2)" : "var(--game)";
     return SLOTS.includes(color) ? `var(--${color})` : color;
   };
 
@@ -134,7 +158,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         else await workspace.CreateMod(row.id, mod.folder ?? "", mod.title, record.language);
       }
     } catch (error) {
-      await workspace.DeleteWorkspace(row.id);
+      await workspace.DeleteWorkspace(row.id, false);
       throw error;
     }
     open(row.id);
@@ -150,16 +174,24 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     await workspace.UpdateMod(workspaceId, { ...record, ...changes });
   }
 
-  /** remove asks, then removes a workspace but not its mod folders. It returns the user's answer. */
+  /** listMoves returns menu items that move an agent folder's file to its path in one of the user's own mods. */
+  const listMoves = (path: string) =>
+    listOwnMods().map((mod) => ({ label: mod.descriptor.name, onSelect: () => moveToMod({ path, modId: mod.id }) }));
+
+  /** remove asks, then removes a workspace, and its agent folder if the user says so. It returns whether it went. */
   async function remove(record: Workspace): Promise<boolean> {
-    const confirmed = await confirm.open({
+    const folder = record.agentFolder
+      ? ` Its agent folder, ${record.agentFolder}, keeps its agents' instructions, skills and plans: keep it, or delete it.`
+      : "";
+    const choice = await confirm.open({
       title: `Remove ${record.name}?`,
-      body: "The workspace leaves PMT. Its mod folders stay on disk, and you can add them to another workspace.",
-      confirm: "Remove workspace",
+      body: `The workspace leaves PMT. Its mod folders stay on disk, and you can add them to another workspace.${folder}`,
+      confirm: folder ? "Remove, keep the folder" : "Remove workspace",
+      alternative: folder && "Remove and delete the folder",
       destructive: true,
     });
-    if (confirmed) deleteWorkspace(record);
-    return confirmed === true;
+    if (choice) deleteWorkspace({ record, agentFolder: choice === "alternative" });
+    return choice !== false;
   }
 
   return {
@@ -181,6 +213,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     open,
     create,
     updateMod,
+    listMoves,
     remove,
   };
 });

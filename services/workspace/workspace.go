@@ -283,12 +283,12 @@ func (s *Service) ListLanguages(installID string) ([]loc.Language, error) {
 	}
 
 	rel, _ := findLocalizationFolder(row)
-	entries, _ := os.ReadDir(filepath.Join(install.Path, game.ScriptRoot, filepath.FromSlash(rel)))
+	children, _ := os.ReadDir(filepath.Join(install.Path, game.ScriptRoot, filepath.FromSlash(rel)))
 	languages := []loc.Language{}
-	for _, entry := range entries {
-		if entry.IsDir() && loc.IsLanguage(entry.Name()) {
+	for _, child := range children {
+		if child.IsDir() && loc.IsLanguage(child.Name()) {
 			languages = append(languages, loc.Language{
-				Folder: entry.Name(), Label: loc.DescribeLanguage(entry.Name()), Base: entry.Name() == loc.BaseLanguage,
+				Folder: child.Name(), Label: loc.DescribeLanguage(child.Name()), Base: child.Name() == loc.BaseLanguage,
 			})
 		}
 	}
@@ -366,7 +366,7 @@ func (s *Service) ResetData() error {
 		return err
 	}
 
-	return removeEntries(s.Config.Dirs.Cache, "")
+	return removeChildren(s.Config.Dirs.Cache, "")
 }
 
 // ListWorkspaces returns every recorded workspace with its install and mods.
@@ -381,10 +381,10 @@ func (s *Service) ListWorkspaces() []Workspace {
 	workspaces := make([]Workspace, len(records.Workspaces))
 	for position, record := range records.Workspaces {
 		install, row, _ := findInstall(records, record.Install)
-		workspaces[position] = Workspace{Record: record, Install: install, Game: row}
+		workspaces[position] = Workspace{
+			Record: record, Install: install, Game: row, AgentFolder: resolveAgentFolder(record, records.Workspaces),
+		}
 		if row == nil {
-			workspaces[position].AgentFolder = resolveAgentFolder(record, nil)
-
 			continue
 		}
 
@@ -398,38 +398,40 @@ func (s *Service) ListWorkspaces() []Workspace {
 
 			workspaces[position].Mods[modPosition] = mod
 		}
-
-		workspaces[position].AgentFolder = resolveAgentFolder(record, workspaces[position].Mods)
 	}
 
 	return workspaces
 }
 
-// resolveAgentFolder returns the folder a workspace's agents start in. It is
-// the folder the record names. A record that names none has its own mod's
-// folder when exactly one of its mods is the user's own and has a folder, so
-// that one mod keeps an agent's files beside it. With no such mod, or several,
-// it is a folder in the user's Documents that belongs to no mod, called after
-// the workspace, or after its id where its name has no letter or digit.
-func resolveAgentFolder(record app.Workspace, mods []Mod) string {
+// resolveAgentFolder returns the folder a workspace's agents start in: the
+// one its record names, else a folder in the user's Documents called after
+// the workspace, or after its id where its name has no letter or digit, with
+// a number after the name where another workspace has recorded that folder.
+func resolveAgentFolder(record app.Workspace, records []app.Workspace) string {
 	if record.AgentFolder != "" {
 		return record.AgentFolder
 	}
 
-	own := slices.DeleteFunc(slices.Clone(mods), func(mod Mod) bool { return mod.External || mod.Broken })
-	if len(own) == 1 {
-		return own[0].Dir
+	home, _ := os.UserHomeDir()
+	base := filepath.Join(home, "Documents", "Paradox Modding Tools", cmp.Or(files.ToSlug(record.Name), record.ID))
+	isRecorded := func(folder string) bool {
+		return slices.ContainsFunc(records, func(other app.Workspace) bool {
+			return files.ToKey(other.AgentFolder) == files.ToKey(folder)
+		})
 	}
 
-	home, _ := os.UserHomeDir()
+	folder := base
+	for number := 2; isRecorded(folder); number++ {
+		folder = fmt.Sprintf("%s (%d)", base, number)
+	}
 
-	return filepath.Join(home, "Documents", "Paradox Modding Tools", cmp.Or(files.ToSlug(record.Name), record.ID))
+	return folder
 }
 
 // CreateAgentFolder returns the open workspace's agent folder, making it if it
-// is missing. A folder made for the workspace is recorded, so that renaming
-// the workspace leaves its folder where it is. It returns an error if no
-// workspace is open or the folder cannot be made.
+// is missing. A folder it makes is recorded, so that renaming the workspace
+// leaves its folder where it is. It returns an error if no workspace is open
+// or the folder cannot be made.
 //
 //wails:ignore
 func (s *Service) CreateAgentFolder() (string, error) {
@@ -446,7 +448,7 @@ func (s *Service) CreateAgentFolder() (string, error) {
 	ws.watchAgentFolder()
 
 	record, _, _, err := findRecords(s.Config.Config(), ws.ID)
-	if err != nil || record.AgentFolder != "" || ws.Locate(ws.Mods.Load(), folder).Origin != OriginAgentFolder {
+	if err != nil || record.AgentFolder != "" {
 		return folder, err
 	}
 
@@ -472,14 +474,37 @@ func (s *Service) CreateWorkspace(name, install, language string) (app.Workspace
 }
 
 // UpdateWorkspace replaces a workspace's record but keeps its mods, settings
-// and ignored pairs.
+// and ignored pairs. It refuses a new agent folder that checkAgentFolder
+// refuses.
 func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
 	return s.UpdateRecord(workspace.ID, func(record *app.Workspace) error {
+		if workspace.AgentFolder != record.AgentFolder {
+			if err := checkAgentFolder(workspace.AgentFolder, record.Mods); err != nil {
+				return err
+			}
+		}
+
 		workspace.Mods, workspace.Settings, workspace.IgnoredPairs = record.Mods, record.Settings, record.IgnoredPairs
 		*record = workspace
 
 		return nil
 	})
+}
+
+// checkAgentFolder returns an error for an agent folder that is one of the
+// given mods' folders or inside one, where the game would load what agents
+// write, or that is in the system's Temp folder, where Claude reads no
+// instruction file. A folder that holds mods is fine, and so is "", which
+// leaves the folder to PMT.
+func checkAgentFolder(folder string, mods []app.Mod) error {
+	switch {
+	case slices.ContainsFunc(mods, func(mod app.Mod) bool { return files.IsWithin(mod.Dir, folder) }):
+		return errors.New("the agent folder cannot be a mod's folder or inside one: the game would load what agents write")
+	case files.IsWithin(os.TempDir(), folder):
+		return errors.New("the agent folder cannot be under the system's Temp folder: Claude reads no instructions there")
+	}
+
+	return nil
 }
 
 // UpdateRecord applies a change to a workspace's record. It opens the
@@ -528,9 +553,10 @@ func (s *Service) refreshSession(workspaceID string) {
 		return
 	}
 
-	if record, _, _, err := findRecords(s.Config.Config(), workspaceID); err == nil {
+	records := s.Config.Config()
+	if record, _, _, err := findRecords(records, workspaceID); err == nil {
 		ws.refreshChanged(record.Mods)
-		ws.storeAgentFolder(record)
+		ws.storeAgentFolder(record, records.Workspaces)
 		ws.watchAgentFolder()
 	}
 }
@@ -546,19 +572,58 @@ func makeOpenKey(record app.Workspace) string {
 	return strings.Join(parts, "\x00")
 }
 
-// DeleteWorkspace removes a workspace's record. Its mod folders stay.
-func (s *Service) DeleteWorkspace(id string) error {
+// DeleteWorkspace removes a workspace's record. Its mod folders stay. With
+// agentFolder set, its agent folder goes to PMT's trash too, and it returns
+// why it kept the folder where trashAgentFolder keeps it, "" otherwise.
+func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 	s.mu.Lock()
 	if s.session != nil && s.session.ID == id {
 		s.closeSession()
 	}
 	s.mu.Unlock()
 
-	return s.Config.Update("workspaces", func(records *app.Config) error {
-		records.Workspaces = slices.DeleteFunc(records.Workspaces, func(record app.Workspace) bool { return record.ID == id })
+	records := s.Config.Config()
+	err := s.Config.Update("workspaces", func(next *app.Config) error {
+		next.Workspaces = slices.DeleteFunc(next.Workspaces, func(record app.Workspace) bool { return record.ID == id })
 
 		return nil
 	})
+	if err != nil || !agentFolder {
+		return "", err
+	}
+
+	return s.trashAgentFolder(records, id)
+}
+
+// trashAgentFolder moves a workspace's agent folder to PMT's trash, which
+// empties when PMT next starts. It keeps a folder that is, holds or is inside
+// a mod of any workspace, or that another workspace starts its agents in, and
+// says why. It leaves alone a folder that is not on disk.
+func (s *Service) trashAgentFolder(records app.Config, id string) (string, error) {
+	position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool { return record.ID == id })
+	if position < 0 {
+		return "", nil
+	}
+
+	folder := resolveAgentFolder(records.Workspaces[position], records.Workspaces)
+	if !files.IsFolder(folder) {
+		return "", nil
+	}
+
+	for _, record := range records.Workspaces {
+		sharesMod := slices.ContainsFunc(record.Mods, func(mod app.Mod) bool {
+			return files.IsWithin(mod.Dir, folder) || files.IsWithin(folder, mod.Dir)
+		})
+		if sharesMod {
+			return fmt.Sprintf("PMT kept the agent folder %s, since it holds a mod's files or is part of a mod.", folder), nil
+		}
+
+		if record.ID != id && files.ToKey(resolveAgentFolder(record, records.Workspaces)) == files.ToKey(folder) {
+			return fmt.Sprintf("PMT kept the agent folder %s, since another workspace's agents start in it.", folder), nil
+		}
+	}
+
+	return "", move(folder, s.trashPath(folder))
 }
 
 // Open opens a workspace in the background, closing the open one first, and

@@ -12,19 +12,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as app$0 from "../app/models.js";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as $models from "./models.js";
-
-/**
- * AddAgent adds an agent of the user's own and returns it with its new id. It
- * returns an error if the name or the program is empty.
- */
-export function AddAgent(agent: app$0.Agent): $CancellablePromise<app$0.Agent> {
-    return $Call.ByID(4223097145, agent);
-}
 
 /**
  * DescribeNode returns the Node the agents run on, and the system's own
@@ -52,18 +40,20 @@ export function InstallNode(): $CancellablePromise<void> {
 }
 
 /**
- * ListAgents returns the agents PMT offers, then the user's own.
+ * ListAgents returns the agents PMT offers.
  */
 export function ListAgents(): $CancellablePromise<$models.Agent[] | null> {
     return $Call.ByID(1147572071);
 }
 
 /**
- * RemoveAgent removes an agent of the user's own. An id that names none
- * changes nothing.
+ * ListFiles returns the files the open workspace's agents follow: each
+ * agent's own file in the user's home, made or not, then the agent folder's,
+ * then each mod's in load order. An external mod's files are listed, but no
+ * agent follows them. It returns none while no workspace is open.
  */
-export function RemoveAgent(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3908135754, id);
+export function ListFiles(): $CancellablePromise<$models.File[] | null> {
+    return $Call.ByID(2501655688);
 }
 
 /**

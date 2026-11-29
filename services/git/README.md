@@ -2,8 +2,8 @@
 
 [Architecture](../../docs/ARCHITECTURE.md) › [Services](../../docs/ARCHITECTURE.md#the-services) › git
 
-The git service is the IDE's source control. It runs the git installed on this machine over each mod's repository and
-reads git's machine output. Nothing of git is reimplemented, and no git library is used. The
+The git service is the IDE's source control. It runs the git installed on this machine over the repositories of the
+agent folder and the user's own mods, and reads git's machine output. Nothing of git is reimplemented, and no git library is used. The
 [Source Control view](../../frontend/src/README.md) shows each repository's status, history and branches from its
 reads, and sends every command it names through `Run`.
 
@@ -32,9 +32,10 @@ and the Source control view show.
 
 ## Reading
 
-- `ListRepositories` lists the repositories the open workspace's own mods are in, each with its root and its mods, in
-  the load order of their first mod. A mod in none, or whose folder is missing, is left out. So is an external mod:
-  it is someone else's, so Source control shows no repository of it and offers to start none in it.
+- `ListRepositories` lists the repositories of the workspace's roots (`workspace.ListRoots`) that the user writes in,
+  each with its root and the origins of its folders, the agent folder's first, then its mods in load order. A folder
+  in none is left out. So is an external mod: it is someone else's, so Source control shows no repository of it and
+  offers to start none in it.
 - `ReadStatus` reads the porcelain status of one repository. Each change and each ignored path gets its
   `workspace.Place` while a workspace is open. A path git ends with a slash is a folder, and its place says so.
 - `ListRefs` reads the branches, remote branches and tags, each with the date of its commit and whether it is current.

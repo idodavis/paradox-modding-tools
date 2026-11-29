@@ -6,7 +6,7 @@ import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 import { confirm } from "../lib/feedback";
 import { plural } from "../lib/format";
-import type { Entry } from "./agentThread";
+import type { Part } from "./agentThread";
 
 /** A FileEdit is the change one tool call makes to one file. */
 export type FileEdit = {
@@ -44,12 +44,12 @@ export function trackEdits(edits: FileEdit[], turn: string): Promise<void> {
 }
 
 /**
- * listChanges returns the files the given entries' tool calls changed, each
+ * listChanges returns the files the given parts' tool calls changed, each
  * once, with the lines all its changes add and remove.
  */
-export function listChanges(entries: Entry[]): FileEdit[] {
+export function listChanges(parts: Part[]): FileEdit[] {
   const changes = new Map<string, FileEdit>();
-  for (const edit of entries.flatMap((entry) => (entry.kind === "tool" ? entry.edits : []))) {
+  for (const edit of parts.flatMap((part) => (part.kind === "tool" ? part.edits : []))) {
     const known = changes.get(edit.path);
     const sum = known && { added: known.added + edit.added, removed: known.removed + edit.removed };
     changes.set(edit.path, known ? { ...known, ...sum } : edit);

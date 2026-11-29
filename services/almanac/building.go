@@ -29,6 +29,10 @@ type Line struct {
 	// game names no groups.
 	Groups []MethodGroup `json:"groups"`
 	Totals *Totals       `json:"totals,omitempty"`
+
+	// Employing is set where a production method employs anyone, as only
+	// Vic3's do: an EU5 building employs by itself, a CK3 one has no methods.
+	Employing bool `json:"employing"`
 }
 
 // LineLevel is one level of a line.
@@ -207,7 +211,8 @@ func listLevels(ws *workspace.Session, mods *index.Index, level index.Site) []in
 // it consumes on the left, what unlocks it further left, and the goods it
 // produces on the right. The goods are those of the whole line, or of the one
 // level the filter or the subject names. A production method opens the
-// building that runs it, with that method picked.
+// building that runs it, with that method picked. A building of one level
+// that runs production methods says its costs in its head, not its table.
 func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	if ws.Schema.LookupType(mods.ToReference(subject).Database) == lang.TypeProductionMethod {
 		filter.Picked = append(slices.Clone(filter.Picked), mods.ToReference(subject).ToID())
@@ -227,6 +232,7 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	root.Line, root.Summary = line, describeLine(ws, mods, levels, line)
 	if len(levels) == 1 && len(line.Groups) > 0 {
 		root.Facts = listCosts(ws, mods, levels[0])
+		line.Bands = slices.DeleteFunc(line.Bands, func(band LineBand) bool { return band.Title == bandCosts })
 	}
 
 	root.Painting = findPainting(ws, mods, levels[0])
@@ -454,8 +460,12 @@ func describeLine(ws *workspace.Session, mods *index.Index, levels []index.Site,
 		parts = append(parts, countOf(methods, "production method"))
 	}
 
-	for _, fact := range listHeadFacts(ws, mods, levels[0]) {
-		parts = append(parts, fact.Label+" "+strings.ToLower(fact.Text))
+	if ranks := listRanks(ws, mods, levels[0]); len(ranks) > 0 {
+		parts = append(parts, "built in a "+lang.JoinList(ranks, "or"))
+	}
+
+	if count := describeLevels(ws, mods, levels[0]); count != "" {
+		parts = append(parts, count)
 	}
 
 	return strings.Join(parts, " · ")
@@ -500,6 +510,9 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 	}
 
 	line.Groups = listMethodGroups(ws, mods, runner, filter, eras)
+	line.Employing = slices.ContainsFunc(line.Groups, func(group MethodGroup) bool {
+		return slices.ContainsFunc(group.Methods, func(method Method) bool { return len(method.Employs) > 0 })
+	})
 	if len(line.Groups) > 0 && line.Groups[0].Group.ID != "" {
 		line.Totals = sumMethods(line.Groups)
 	}

@@ -33,7 +33,7 @@ export type PlanDocument = {
   text: string;
   path: string; // its file on disk, "" for a document the agent keeps in no file
   previousText: string; // its text before the agent last changed it, "" if it never did
-  request: string; // the id of the entry that asks to start on it, "" while none asks
+  request: string; // the id of the part that asks to start on it, "" while none asks
   isApproved: boolean; // whether the user's last answer was to start on it
 };
 
@@ -77,7 +77,7 @@ export function applyBackground(session: SessionWork, background: v2.BackgroundW
 export function resolveSubagent(session: SessionWork, id: string): Subagent {
   const existing = session.subagents.find((subagent) => subagent.id === id);
   if (existing) return existing;
-  session.entries.push({ kind: "subagent", id });
+  session.parts.push({ kind: "subagent", id });
   session.subagents.push({
     id,
     title: "",
@@ -86,7 +86,7 @@ export function resolveSubagent(session: SessionWork, id: string): Subagent {
     canCancel: false,
     startedAt: Date.now(),
     endedAt: 0,
-    entries: [],
+    parts: [],
     terminals: {},
     checklists: [],
   });
@@ -161,7 +161,7 @@ export function applyDocument(session: SessionWork, update: { id: string; text: 
   const document = existing ?? session.documents.find((other) => other.id === update.id) ?? fresh;
   if (update.path) document.path = update.path;
   if (isChanged)
-    session.entries.push({ kind: "plan", id: `d${session.entries.length}`, plan: document.id, isUpdate: !!existing });
+    session.parts.push({ kind: "plan", id: `d${session.parts.length}`, plan: document.id, isUpdate: !!existing });
   session.shownPlan = document.id;
 
   return document;

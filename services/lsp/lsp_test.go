@@ -681,14 +681,14 @@ func TestSweepMods(t *testing.T) {
 			if install == "" || folder == "" {
 				t.Skipf("PMT_TEST_INSTALL_%[1]s or PMT_TEST_MODS_%[1]s is not set", strings.ToUpper(gameID))
 			}
-			entries, err := os.ReadDir(folder)
+			children, err := os.ReadDir(folder)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var mods []app.Mod
-			for _, entry := range entries {
-				if entry.IsDir() {
-					mods = append(mods, app.Mod{ID: "sweep-" + entry.Name(), Dir: filepath.Join(folder, entry.Name())})
+			for _, child := range children {
+				if child.IsDir() {
+					mods = append(mods, app.Mod{ID: "sweep-" + child.Name(), Dir: filepath.Join(folder, child.Name())})
 				}
 			}
 			ide := openService(t, gameID, install, mods...)

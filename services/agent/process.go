@@ -16,8 +16,6 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-
-	"paradox-modding-tools/internal/files"
 )
 
 const streamName = "agent"
@@ -44,6 +42,10 @@ type Start struct {
 	// Meta is the metadata the window gives each of the agent's sessions, nil
 	// for an agent that takes none.
 	Meta map[string]any `json:"meta"`
+
+	// Instructions is the text the window gives each of the agent's sessions,
+	// naming the instruction files it is asked to read, "" for none.
+	Instructions string `json:"instructions"`
 
 	Error string `json:"error"`
 }
@@ -139,7 +141,12 @@ func (s *Service) startProgram(opening opening) (*program, Start, error) {
 	if node.Path != "" {
 		command.Env = addToPath(command.Env, filepath.Dir(node.Path))
 	}
-	command.Env = append(command.Env, agent.Env...)
+
+	skills := strings.NewReplacer("{skills}", strings.Join(listSkillFolders(start.Folders), ","))
+	for _, line := range agent.Env {
+		command.Env = append(command.Env, skills.Replace(line))
+	}
+
 	prepareCommand(command)
 
 	running := &program{command: command, agent: agent}
@@ -181,10 +188,12 @@ func (s *Service) placeChat(agent Agent) (Start, []string, error) {
 
 	start := Start{Folder: folder, PlanFolder: filepath.Join(folder, plansFolder), Folders: []string{}}
 	for _, mod := range s.Workspace.ListMods() {
-		if !mod.Broken && !mod.External && files.ToKey(mod.Dir) != files.ToKey(folder) {
+		if !mod.Broken && !mod.External {
 			start.Folders = append(start.Folders, mod.Dir)
 		}
 	}
+
+	start.Instructions = describeAsked(s.ListFiles(), agent.ID)
 
 	var args []string
 	if agent.DirArg != "" {
@@ -204,10 +213,13 @@ func (s *Service) placeChat(agent Agent) (Start, []string, error) {
 		}
 
 	case agent.Guards:
-		config := s.Workspace.Config
-		start.Meta = buildSettings(
-			readOnly, config.ListSetting("", "agents.shellAllowed"), config.ListSetting("", "agents.shellDenied"),
-		)
+		var allowed, denied []string
+		if agent.ShellRules {
+			config := s.Workspace.Config
+			allowed, denied = config.ListSetting("", "agents.shellAllowed"), config.ListSetting("", "agents.shellDenied")
+		}
+
+		start.Meta = buildSettings(readOnly, allowed, denied, listSkillFolders(append([]string{folder}, start.Folders...)))
 	}
 
 	return start, args, nil
@@ -227,10 +239,15 @@ const plansFolder = "plans"
 // command that starts with an allowed prefix without asking, and refuses one
 // that starts with a denied prefix, in every mode.
 //
+// Claude loads a mod's CLAUDE.md only with
+// CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD set, and the skills of an
+// .agents/skills folder only as a local plugin, which names them
+// .agents:<skill>; both measured with claude-agent-acp 0.112.0.
+//
 // A rule names a path from the system's root with two slashes, and a Windows
 // drive as a folder of its letter: Edit(//c/Games/CK3/**) for C:\Games\CK3.
 // A shell rule names the command's prefix: Bash(git status:*).
-func buildSettings(dirs, allowPrefixes, denyPrefixes []string) map[string]any {
+func buildSettings(dirs, allowPrefixes, denyPrefixes, skillFolders []string) map[string]any {
 	deny := make([]string, len(dirs), len(dirs)+len(denyPrefixes))
 	for position, dir := range dirs {
 		path := filepath.ToSlash(dir)
@@ -250,12 +267,21 @@ func buildSettings(dirs, allowPrefixes, denyPrefixes []string) map[string]any {
 		deny = append(deny, "Bash("+prefix+":*)")
 	}
 
-	settings := map[string]any{
-		"permissions":    map[string]any{"allow": allow, "deny": deny},
-		"plansDirectory": plansFolder,
+	plugins := make([]map[string]any, len(skillFolders))
+	for position, skills := range skillFolders {
+		plugins[position] = map[string]any{"type": "local", "path": filepath.Dir(skills)}
 	}
 
-	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}
+	options := map[string]any{
+		"settings": map[string]any{
+			"permissions":    map[string]any{"allow": allow, "deny": deny},
+			"plansDirectory": plansFolder,
+		},
+		"env":     map[string]any{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"},
+		"plugins": plugins,
+	}
+
+	return map[string]any{"claudeCode": map[string]any{"options": options}}
 }
 
 // placeCompletion returns where a program that completes code starts: in the

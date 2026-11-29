@@ -71,7 +71,7 @@ const SIDEBAR: { value: string; icon: string; label: string; visual?: string }[]
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },
-  { value: "output", label: "Git output", git: true }, // shown only while a mod is in a git repository
+  { value: "output", label: "Git output", git: true }, // shown only while a folder of the workspace is in a repository
   { value: "terminal", label: "Terminal" },
 ] as const;
 const COMPARES = {

@@ -127,7 +127,7 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 	ws.LoadPatches()
 
 	// Older caches go. One that cannot be deleted now goes at a later open.
-	_ = removeEntries(filepath.Dir(folder), filepath.Base(folder))
+	_ = removeChildren(filepath.Dir(folder), filepath.Base(folder))
 
 	// A mod with no folder is neither scanned nor watched.
 	order, workshop := make([]Mod, len(record.Mods)), row.ListWorkshopRoots()
@@ -143,7 +143,7 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 	}
 
 	ws.storeOrder(order)
-	ws.storeAgentFolder(record)
+	ws.storeAgentFolder(record, s.Config.Config().Workspaces)
 
 	const stage = "Reading your mods"
 	progress(stage, 0)
@@ -170,10 +170,10 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 	return ws, nil
 }
 
-// storeAgentFolder stores the agent folder that a workspace's record and the
-// load order give the workspace.
-func (s *Session) storeAgentFolder(record app.Workspace) {
-	folder := resolveAgentFolder(record, *s.Order.Load())
+// storeAgentFolder stores the agent folder that a workspace's record gives
+// the workspace.
+func (s *Session) storeAgentFolder(record app.Workspace, records []app.Workspace) {
+	folder := resolveAgentFolder(record, records)
 	s.AgentFolder.Store(&folder)
 }
 
@@ -420,18 +420,19 @@ func (s *Session) loadTranslation(progress func(stage string, percent int)) erro
 	return files.SaveGob(cache, s.Install.ScanTranslation(s.Schema, s.Language))
 }
 
-// removeEntries deletes every entry of a folder but the one with the given
-// name, or every entry for "". It goes on past a failure and returns them all.
-func removeEntries(dir, base string) error {
-	entries, err := os.ReadDir(dir)
+// removeChildren deletes everything a folder holds but the file or folder with
+// the given name, or everything for "". It goes on past a failure and returns
+// them all.
+func removeChildren(dir, base string) error {
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 
 	var failure error
-	for _, entry := range entries {
-		if entry.Name() != base {
-			failure = errors.Join(failure, os.RemoveAll(filepath.Join(dir, entry.Name())))
+	for _, child := range children {
+		if child.Name() != base {
+			failure = errors.Join(failure, os.RemoveAll(filepath.Join(dir, child.Name())))
 		}
 	}
 
@@ -850,7 +851,7 @@ func (s *Session) listChanged(mods *index.Index, place Place, deleted bool) ([]f
 		var listed []files.File
 		for _, position := range mods.ListOwnFiles() {
 			file := mods.Files[position]
-			if file.Key == place.Key || files.IsUnder(place.Path, file.Path) {
+			if files.IsWithin(place.Path, file.Path) {
 				listed = append(listed, file)
 			}
 		}

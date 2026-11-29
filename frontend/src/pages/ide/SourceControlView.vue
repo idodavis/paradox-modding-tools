@@ -58,10 +58,10 @@ const dir = computed(
     (git.repositories[0]?.root ?? ""),
 );
 const options = computed(() =>
-  git.repositories.map(({ root, mods }) => ({
-    label: workspace.originName(mods?.[0] ?? ""),
+  git.repositories.map(({ root, origins }) => ({
+    label: workspace.originName(origins?.[0] ?? ""),
     value: root,
-    origin: mods?.[0] ?? "",
+    origin: origins?.[0] ?? "",
   })),
 );
 const graphOrigin = computed(() => options.value.find((option) => option.value === dir.value)?.origin ?? "");
@@ -166,10 +166,10 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
     <DefineBare>
-      <div v-for="mod in git.bare" :key="mod.id" class="flex items-center gap-2">
-        <OriginChip :origin="mod.id" dot />
-        <span class="min-w-0 grow truncate">{{ workspace.originName(mod.id) }}</span>
-        <UButton label="Initialize" icon="i-lucide-git-branch-plus" size="xs" @click="git.initialize(mod.dir)" />
+      <div v-for="root in git.bare" :key="root.origin" class="flex items-center gap-2">
+        <OriginChip :origin="root.origin" dot />
+        <span class="min-w-0 grow truncate">{{ workspace.originName(root.origin) }}</span>
+        <UButton label="Initialize" icon="i-lucide-git-branch-plus" size="xs" @click="git.initialize(root.path)" />
       </div>
     </DefineBare>
     <DefineLane v-slot="{ entry }">
@@ -217,7 +217,7 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
       </div>
     </div>
     <div v-else-if="!git.repositories.length" class="flex flex-col gap-1 px-3 py-2.5">
-      <p class="pb-1.5 text-dimmed">None of this workspace's mods is in a git repository.</p>
+      <p class="pb-1.5 text-dimmed">None of this workspace's folders is in a git repository.</p>
       <Bare />
     </div>
     <USplitter
@@ -237,7 +237,12 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
         <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-1">
           <!-- A moving bar while a git command that takes long runs. -->
           <UProgress v-if="git.activity" size="2xs" class="absolute inset-x-0 top-0" :aria-label="`${git.activity}…`" />
-          <RepositorySection v-for="{ root, mods } in git.repositories" :key="root" :root="root" :mods="mods ?? []" />
+          <RepositorySection
+            v-for="{ root, origins } in git.repositories"
+            :key="root"
+            :root="root"
+            :origins="origins ?? []"
+          />
           <div v-if="git.bare.length" class="flex flex-col gap-1 px-3 py-2.5">
             <p class="pb-1.5 text-dimmed">Not in a git repository</p>
             <Bare />

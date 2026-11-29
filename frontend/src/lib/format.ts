@@ -56,13 +56,17 @@ export function describeCount(count: number): string {
 
 /**
  * describeCost returns an agent's cost as the user reads it, such as "$0.42".
- * A currency that is not a three-letter ISO code, such as "credits", follows
- * the amount as given.
+ * A cost too small to show is "under $0.01". A currency that is not a
+ * three-letter ISO code, such as "credits", follows the amount as given.
  */
 export function describeCost(cost: Cost): string {
   if (!/^[A-Za-z]{3}$/.test(cost.currency)) return `${describeCount(cost.amount)} ${cost.currency}`;
 
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: cost.currency }).format(cost.amount);
+  const format = new Intl.NumberFormat(undefined, { style: "currency", currency: cost.currency });
+  const smallest = 10 ** -(format.formatToParts(0).find((part) => part.type === "fraction")?.value.length ?? 0);
+  if (cost.amount > 0 && cost.amount < smallest / 2) return `under ${format.format(smallest)}`;
+
+  return format.format(cost.amount);
 }
 
 /** plural returns a count with its noun, such as "1 file" or "1,350 files". Without a plural form it adds an s. */
@@ -111,9 +115,14 @@ export function listLeftOut(mods: readonly Mod[]): string[] {
   return mods.filter((mod) => mod.leftOut).map((mod) => mod.descriptor.name);
 }
 
-/** describeError returns an error's message, or the value as text if it is not an Error. */
+/**
+ * describeError returns an error's message, or the value as text if it is not an Error. Go writes its errors starting
+ * lower-case, so a first word of letters alone is capitalized; one that is a key or a path is left as it is.
+ */
 export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+
+  return /^[a-z]+\s/.test(message) ? toSentence(message) : message;
 }
 
 /** splitError splits an error's message into its first line and up to the given count of lines after it. */

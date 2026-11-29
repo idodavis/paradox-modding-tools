@@ -118,9 +118,6 @@ var tabs = []tab{
 	},
 }
 
-// headingDepth is how many headings deep the browser lists a row.
-const headingDepth = 2
-
 // catalogTypes are the types the tabs list, for what the mods define and
 // what an agent finds by name.
 var catalogTypes = []lang.Type{
@@ -478,7 +475,7 @@ func findTab(ws *workspace.Session, types []lang.Type) tab {
 }
 
 // readPaths reads each row's headings through its tab's levels, the widest
-// first and at most headingDepth, and puts a row the levels place nowhere
+// first, and puts a row the levels place nowhere
 // under the tab's loose heading. A heading that holds a single row of the
 // tab is left out, so the row stands under the heading above it. It returns
 // the rows that are no heading of another, those the levels place first,
@@ -491,7 +488,7 @@ func readPaths(ws *workspace.Session, mods *index.Index, row tab, rows []index.S
 			headings = append(headings, level(ws, mods, definition)...)
 		}
 
-		paths[definition] = headings[:min(len(headings), headingDepth)]
+		paths[definition] = headings
 		for _, heading := range headings {
 			isHeading[heading.ID] = true
 		}
@@ -510,19 +507,19 @@ func readPaths(ws *workspace.Session, mods *index.Index, row tab, rows []index.S
 		}
 	}
 
-	listed, counts := slices.Concat(placed, unplaced), map[[headingDepth]string]int{}
+	listed, counts := slices.Concat(placed, unplaced), map[string]int{}
 	for _, definition := range listed {
-		var ids [headingDepth]string
-		for depth, heading := range paths[definition] {
-			ids[depth] = heading.ID
-			counts[ids]++
+		key := ""
+		for _, heading := range paths[definition] {
+			key += ">" + heading.ID
+			counts[key]++
 		}
 	}
 
 	for _, definition := range listed {
-		var ids [headingDepth]string
+		key := ""
 		for depth, heading := range paths[definition] {
-			if ids[depth] = heading.ID; counts[ids] == 1 {
+			if key += ">" + heading.ID; counts[key] == 1 {
 				paths[definition] = paths[definition][:depth]
 
 				break
@@ -533,12 +530,16 @@ func readPaths(ws *workspace.Session, mods *index.Index, row tab, rows []index.S
 	return listed, paths
 }
 
-// readGroups reads the groups the game lists a definition under.
+// groupDepth is how many of a definition's groups the browser lists it under.
+const groupDepth = 2
+
+// readGroups reads the groups the game lists a definition under, the widest
+// first, as deep as the browser lists them.
 func readGroups(ws *workspace.Session, mods *index.Index, definition index.Site) []Node {
 	groups := listGroups(ws, mods, definition)
 	slices.Reverse(groups)
 
-	return groups
+	return groups[:min(len(groups), groupDepth)]
 }
 
 // readEra reads a technology's era, as the game orders and names its eras.
@@ -552,14 +553,25 @@ func readEra(ws *workspace.Session, mods *index.Index, definition index.Site) []
 	return eras[position : position+1]
 }
 
-// readFolder reads the folder of a definition's file, titled by its path
-// below the folder its database is declared in, as activities/feast_activity.
+// readFolder reads the folders of a definition's file below the folder its
+// database is declared in, the widest first, each titled by its name: a CK3
+// event in events/activities/feast_activity is under activities, then
+// feast_activity. A file in the declared folder itself is under that folder.
 func readFolder(ws *workspace.Session, mods *index.Index, definition index.Site) []Node {
 	folder := path.Dir(mods.File(definition).Rel)
 	declared := ws.Schema.Databases[mods.ToReference(definition).Database].Declaration.Folder
 	_, below, _ := strings.Cut(folder+"/", declared+"/")
+	if below == "" {
+		return []Node{makeHeading("folder", folder, path.Base(folder))}
+	}
 
-	return []Node{makeHeading("folder", folder, cmp.Or(strings.TrimSuffix(below, "/"), path.Base(folder)))}
+	var headings []Node
+	for name := range strings.SplitSeq(strings.TrimSuffix(below, "/"), "/") {
+		declared += "/" + name
+		headings = append(headings, makeHeading("folder", declared, name))
+	}
+
+	return headings
 }
 
 // readNamespace reads an event's namespace in its folder: the part of its

@@ -10,8 +10,7 @@ import { Relation } from "@internal/index/models";
 import type { Canvas, Condition, Edge, Node } from "@services/almanac/models";
 import { useSettingsStore } from "../../stores/settings";
 import AlmanacNode, { GOODS, shapeOf, type Kind, type Shape } from "./AlmanacNode.vue";
-import ConditionChips from "./ConditionChips.vue";
-import { describeConditions } from "./ConditionList.vue";
+import { describeConditions } from "./ConditionPhrase.vue";
 import {
   BLOCK,
   drawRoute,
@@ -67,7 +66,7 @@ type Drawn = {
   audience: string;
   mark: string;
   isOpen: boolean;
-  isConditional: boolean;
+  when: Condition[];
 };
 /** A Heading is the words over a column of a good's or a building's canvas, wrapped to the room its column leaves. */
 type Heading = { title: string; summary: string; width: number };
@@ -88,43 +87,47 @@ const LAYER_GAPS: Record<Kind, number> = { event: 120, good: 130, building: 130,
  * column, and the most it takes where no column follows.
  */
 const HEADING_REM = { rise: 0.5, gap: 1, most: 20 };
-/** The starts of the ids of the words the canvas adds: a column's heading, a line over pills, a need's conditions. */
+/** The starts of the ids of the words the canvas adds: a column's heading and a line over pills. */
 const COLUMN = "column:";
 const LINE = "line:";
-const WHEN = "when:";
 const SUBJECT = { label: "Subject", sample: "h-2.5 w-5 rounded-full border border-secondary" };
 const SELECTED = { label: "Selected", sample: "h-2.5 w-5 rounded-full border border-primary" };
 const LINKS = [
   SUBJECT,
   SELECTED,
-  { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)" },
-  { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)" },
-  { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)" },
-  { label: "Under a condition", sample: "h-3 w-5.5 rounded-sm border border-dashed border-(--line-2)" },
+  { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)", mark: Relation.RelationProduces },
+  { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)", mark: Relation.RelationBoost },
+  { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)", mark: Relation.RelationConsumes },
+  { label: "Under a condition", sample: "h-3 w-5.5 rounded-sm border border-dashed border-(--line-2)", mark: "when" },
 ];
-/** LEGENDS holds a row for each mark of a canvas, with a sample in classes. */
-const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
+/** LEGENDS holds a row for each mark of a canvas, with a sample. A row with a mark shows where that mark is drawn. */
+const LEGENDS: Record<Kind, { label: string; sample: string; mark?: string }[]> = {
   event: [
-    { label: "Event", sample: "h-3 w-5.5 rounded-xs border border-inverted/40 bg-(--bg-3)" },
+    { label: "Event", sample: "h-3 w-5.5 rounded-xs border border-inverted/40 bg-(--bg-3)", mark: "window" },
     {
       label: "Hidden event",
       sample:
         "h-3 w-5.5 rounded-xs border border-inverted/40 bg-[repeating-linear-gradient(135deg,var(--bg-3)_0_3px,var(--bg-0)_3px_6px)]",
+      mark: "hidden",
     },
-    { label: "Message", sample: "h-3 w-5.5 rounded-[0.1875rem] border border-inverted/40 bg-(--bg-2)" },
-    { label: "On action", sample: "h-2.5 w-5 rounded-full border border-inverted/40 bg-(--bg-2)" },
+    {
+      label: "Message",
+      sample: "h-3 w-5.5 rounded-[0.1875rem] border border-inverted/40 bg-(--bg-2)",
+      mark: "message",
+    },
+    { label: "On action", sample: "h-2.5 w-5 rounded-full border border-inverted/40 bg-(--bg-2)", mark: "on_action" },
     SUBJECT,
     SELECTED,
     { label: "Selected path", sample: "h-0.5 w-3.5 bg-(--link)" },
-    { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)" },
-    { label: "Through a macro", sample: "w-5 border-t-2 border-dotted border-(--fg-3)" },
+    { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)", mark: "delayed" },
+    { label: "Through a macro", sample: "w-5 border-t-2 border-dotted border-(--fg-3)", mark: "via" },
   ],
   good: LINKS,
   building: [
     ...LINKS,
-    { label: "Runs", sample: "h-3 w-5.5 rounded-xs bg-(--bg-4)" },
-    { label: "Employs fewer", sample: "h-0.5 w-3.5 bg-(--red)" },
-    { label: "Unlocked after the era you chose", sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45" },
+    { label: "Runs", sample: "h-3 w-5.5 rounded-xs bg-(--bg-4)", mark: "methods" },
+    { label: "Employs fewer", sample: "h-0.5 w-3.5 bg-(--red)", mark: "fewer" },
+    { label: "Unlocked after the era you chose", sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45", mark: "late" },
   ],
   tree: [
     SELECTED,
@@ -132,6 +135,7 @@ const LEGENDS: Record<Kind, { label: string; sample: string }[]> = {
     {
       label: "For an audience",
       sample: "h-3 w-5.5 rounded-xs border border-(--line-2) border-s-3 border-s-(--purple)",
+      mark: "audience",
     },
   ],
 };
@@ -188,10 +192,29 @@ const lines = computed(() => {
   }
   return runs;
 });
-/** The conditions each need is written under, by its good, which stand under the good's pill. */
+/** The conditions a good's needs are written under, by the good. */
 const whens = computed(
   () => new Map(edges.value.filter((edge) => edge.when?.length).map((edge) => [edge.from, edge.when ?? []] as const)),
 );
+/** The marks the canvas draws, which pick the rows of its legend. A wire that gives is drawn as one that boosts. */
+const marks = computed(() => {
+  const line = byId.value.get(canvas.root)?.line;
+  const methods = (line?.groups ?? []).flatMap((group) => group.methods ?? []);
+  return new Set([
+    ...nodes.value.map((node) => node.display ?? ""),
+    ...edges.value.flatMap((edge) => [
+      edge.relation === Relation.RelationGives ? Relation.RelationBoost : (edge.relation ?? ""),
+      edge.delay ? "delayed" : "",
+      edge.via?.length ? "via" : "",
+    ]),
+    whens.value.size ? "when" : "",
+    audiences.value.size ? "audience" : "",
+    methods.length ? "methods" : "",
+    methods.some((method) => method.employs?.some((amount) => amount.text.startsWith("-"))) ? "fewer" : "",
+    methods.some((method) => method.late) ? "late" : "",
+  ]);
+});
+const legend = computed(() => LEGENDS[kind].filter((row) => !row.mark || marks.value.has(row.mark)));
 /** What unlocks the subject. It stands in a row over the subject, outside the layered layout. */
 const unlocks = computed(() =>
   isTree.value
@@ -210,8 +233,8 @@ const ties = computed<Tie[]>(() => {
   const folds = nodes.value
     .filter((node) => node.parent && !joined.has(node.id))
     .map((node) => (node.distance > 0 ? { from: node.parent, to: node.id } : { from: node.id, to: node.parent }));
-  const added = [...[...lines.value.keys()].map((id) => LINE + id), ...[...whens.value.keys()].map((id) => WHEN + id)];
-  return [...drawn, ...folds, ...added.map((id) => ({ from: id, to: canvas.root }))];
+  const added = [...lines.value.keys()].map((id) => ({ from: LINE + id, to: canvas.root }));
+  return [...drawn, ...folds, ...added];
 });
 
 const layout = shallowRef<{
@@ -275,7 +298,7 @@ const boxes = computed<Box[]>(() => {
       audience: audiences.value.get(node.audience ?? "") ?? "",
       mark: describeMark(node),
       isOpen: opened.includes(node.id),
-      isConditional: whens.value.has(node.id),
+      when: whens.value.get(node.id) ?? [],
     };
     drawn.push({
       id: node.id,
@@ -284,8 +307,6 @@ const boxes = computed<Box[]>(() => {
       data: markRaw(data),
       class: layout.value.points.has(node.id) ? "" : "unplaced",
     });
-    const when = whens.value.get(node.id);
-    if (when) drawn.push({ id: WHEN + node.id, type: "when", position: place(WHEN + node.id), data: when });
   }
   return [...drawn, ...columns.value.map((heading) => ({ ...heading, type: "words", selectable: false }))];
 });
@@ -318,7 +339,7 @@ const wires = computed<Wire[]>(() => {
 });
 
 /** The boxes the layout places: the nodes, and the lines of words that stand among them. */
-const placed = computed(() => flow.getNodes.value.filter((box) => ["almanac", "line", "when"].includes(box.type)));
+const placed = computed(() => flow.getNodes.value.filter((box) => ["almanac", "line"].includes(box.type)));
 const isMeasured = computed(() => placed.value.length > 0 && placed.value.every((box) => box.dimensions.width > 0));
 /**
  * What a layout is made from, as one text: the measured sizes of the boxes, the ties and the direction. A layout
@@ -391,24 +412,43 @@ async function arrange(): Promise<void> {
   held = "";
 }
 
-/** frame shows the whole canvas where that stays readable, else the subject at full size. */
+/**
+ * frame shows the whole canvas where that stays readable, else the subject with the nodes tied to it directly, else
+ * those at full size from their top, the subject across the middle, so a root stands over what it leads to.
+ */
 function frame(): void {
   const drawn = flow.getNodes.value.filter((box) => box.type === "almanac");
   if (!drawn.length) return;
-  const right = Math.max(...drawn.map((box) => box.position.x + box.dimensions.width));
-  const bottom = Math.max(...drawn.map((box) => box.position.y + box.dimensions.height));
-  const left = Math.min(...drawn.map((box) => box.position.x));
-  const top = Math.min(...drawn.map((box) => box.position.y));
+  const root = canvas.root;
+  const tied = new Set([
+    root,
+    ...edges.value.flatMap(({ from, to }) => (from === root ? [to] : to === root ? [from] : [])),
+  ]);
+  const near = drawn.filter((box) => tied.has(box.id));
   const room = 1 - 2 * FIT_PADDING;
   const { width, height } = flow.dimensions.value;
-  const fitted = Math.min((width * room) / (right - left), (height * room) / (bottom - top));
-  const subject = flow.findNode(canvas.root);
-  if (fitted >= READABLE_ZOOM || !subject) {
-    void flow.fitView({ padding: FIT_PADDING, maxZoom: 1 });
-    return;
+  for (const boxes of [drawn, near]) {
+    const { left, top, right, bottom } = boundsOf(boxes);
+    if (Math.min((width * room) / (right - left), (height * room) / (bottom - top)) >= READABLE_ZOOM) {
+      void flow.fitView({ nodes: boxes.map((box) => box.id), padding: FIT_PADDING, maxZoom: 1 });
+      return;
+    }
   }
-  const { position, dimensions } = subject;
-  void flow.setCenter(position.x + dimensions.width / 2, position.y + dimensions.height / 2, { zoom: 1 });
+  const subject = near.find((box) => box.id === root) ?? drawn[0];
+  const { top } = boundsOf(near.length ? near : drawn);
+  void flow.setCenter(subject.position.x + subject.dimensions.width / 2, top + height / 2 - height * FIT_PADDING, {
+    zoom: 1,
+  });
+}
+
+/** boundsOf returns the edges of the box round the given nodes, on the canvas. */
+function boundsOf(boxes: typeof flow.getNodes.value): { left: number; top: number; right: number; bottom: number } {
+  return {
+    left: Math.min(...boxes.map((box) => box.position.x)),
+    top: Math.min(...boxes.map((box) => box.position.y)),
+    right: Math.max(...boxes.map((box) => box.position.x + box.dimensions.width)),
+    bottom: Math.max(...boxes.map((box) => box.position.y + box.dimensions.height)),
+  };
 }
 
 /** fit shows the whole canvas, and keeps it fitted while the pane is resized. */
@@ -529,12 +569,7 @@ defineExpose({ fit });
         </div>
       </template>
       <template #node-line="{ data }: { data: string }">
-        <div class="pointer-events-none w-41 truncate ps-1 text-11 leading-4 text-(--fg-3)" :title="data">
-          {{ data }}
-        </div>
-      </template>
-      <template #node-when="{ data }: { data: Condition[] }">
-        <ConditionChips :conditions="data" class="pointer-events-none w-41 ps-1" />
+        <div class="pointer-events-none w-41 ps-1 text-11 leading-4 text-(--fg-3)">{{ data }}</div>
       </template>
       <MiniMap
         :width="MINIMAP.width"
@@ -558,9 +593,9 @@ defineExpose({ fit });
     </div>
     <div
       v-else
-      class="absolute start-3 bottom-3 flex max-w-[calc(100%-15rem)] items-center gap-3.5 overflow-hidden rounded-lg border border-default bg-muted px-2.5 py-1.5 text-11 whitespace-nowrap text-dimmed"
+      class="absolute start-3 bottom-3 flex max-w-[calc(100%-15rem)] flex-wrap items-center gap-x-3.5 gap-y-1 rounded-lg border border-default bg-muted px-2.5 py-1.5 text-11 text-dimmed"
     >
-      <span v-for="row in LEGENDS[kind]" :key="row.label" class="flex items-center gap-1.5">
+      <span v-for="row in legend" :key="row.label" class="flex items-center gap-1.5 whitespace-nowrap">
         <span :class="row.sample" />{{ row.label }}
       </span>
     </div>
@@ -587,7 +622,6 @@ defineExpose({ fit });
 }
 .canvas :deep(.vue-flow__node-words),
 .canvas :deep(.vue-flow__node-line),
-.canvas :deep(.vue-flow__node-when),
 .canvas :deep(.vue-flow__node-region) {
   cursor: default;
   pointer-events: none;

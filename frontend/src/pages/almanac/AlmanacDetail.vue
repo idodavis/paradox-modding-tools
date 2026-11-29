@@ -6,16 +6,7 @@ import { createReusableTemplate } from "@vueuse/core";
 
 import { Type } from "@internal/lang/models";
 import { Markup } from "@internal/loc/models";
-import {
-  Tone,
-  type Amount,
-  type Condition,
-  type Edge,
-  type Fact,
-  type Line,
-  type Node,
-  type Version,
-} from "@services/almanac/models";
+import { Tone, type Amount, type Edge, type Fact, type Line, type Node, type Version } from "@services/almanac/models";
 import type { Site } from "@services/lsp/models";
 import { compare } from "../../app/commands";
 import { copyText } from "../../lib/feedback";
@@ -27,8 +18,9 @@ import OriginChip from "../../ui/OriginChip.vue";
 import ScriptSnippet from "../../ui/ScriptSnippet.vue";
 import SourceLink from "../../ui/SourceLink.vue";
 import { colorOf, GOODS } from "./AlmanacNode.vue";
-import ConditionChips from "./ConditionChips.vue";
-import ConditionList from "./ConditionList.vue";
+import { describeGate } from "./ConditionPhrase.vue";
+import ConditionPill from "./ConditionPill.vue";
+import DefinitionPill, { CANVAS } from "./DefinitionPill.vue";
 import NodePicture, { labelOf, tintOf } from "./NodePicture.vue";
 
 const {
@@ -78,8 +70,6 @@ const SCRIPT = "script";
 /** The most rows and the most pills a list shows before "Show all". */
 const MOST_ROWS = 8;
 const MOST_PILLS = 6;
-/** The most lines a trigger shows before "Show the whole trigger". The cut's height in the styles holds as many. */
-const MOST_LINES = 8;
 const LETTERS = "ABCDEFGHIJKL";
 const TONES: Record<string, string> = { [Tone.ToneGain]: "text-(--green)", [Tone.ToneLoss]: "text-(--red)" };
 const STRONG = "font-semibold text-highlighted";
@@ -147,10 +137,14 @@ const SECTIONS = {
   names: { title: "Refers to", icon: "i-lucide-box", color: TIES },
   others: { title: "Also tied to", icon: "i-lucide-box", color: TIES },
 };
-/** The key beside a title its list repeats. It is cut from its start, since keys alike differ at their end. */
-const REPEATED_KEY = "min-w-0 max-w-1/3 truncate font-mono text-11 text-dimmed [direction:rtl]";
-/** CANVAS is the button that makes a node the canvas's subject. */
-const CANVAS = { icon: "i-lucide-locate-fixed", label: "Open its canvas" };
+/**
+ * What tells apart a title the pane repeats: the node's quiet line, as the buildings a production method group is in,
+ * else its key, cut from its start since keys alike differ at their end.
+ */
+const REPEATED = {
+  line: "min-w-0 max-w-1/2 truncate text-11 text-dimmed",
+  key: "min-w-0 max-w-1/3 truncate font-mono text-11 text-dimmed [direction:rtl]",
+};
 
 const [DefineHead, Head] = createReusableTemplate<{
   section: keyof typeof SECTIONS;
@@ -166,7 +160,7 @@ const [DefineRows, Rows] = createReusableTemplate<{
   ending?: Ending;
 }>();
 const [DefineRow, Row] = createReusableTemplate<{
-  /** The node the row is for. A row with none shows the given name. */
+  /** The node the row is for, and the name it shows, the node's own where none is given. */
   shown?: Node;
   name?: string;
   ending?: string;
@@ -177,7 +171,11 @@ const [DefineMore, More] = createReusableTemplate<{ name: string; label: string 
 const [DefinePill, Pill] = createReusableTemplate<{ shown: Node }>();
 const [DefineSorts, Sorts] = createReusableTemplate<{ name: string; kinds: Kind[] }>();
 const [DefineSays, Says] = createReusableTemplate<{ text: Version }>();
+const [DefineText, Text] = createReusableTemplate<{ text: Version }>();
 const [DefineGoods, Goods] = createReusableTemplate<{ amounts?: Amount[] | null; tone: string }>();
+const [DefinePlaces, Places] = createReusableTemplate<{
+  places: [where: string, facts: Fact[]][];
+}>();
 
 const editor = useEditorStore();
 const workspace = useWorkspaceStore();
@@ -211,9 +209,19 @@ const view = computed(() => {
   return shown.type === Type.TypeTechnology ? "technology" : "other";
 });
 const painting = computed(() => node.value?.painting || (node.value?.display && node.value.picture) || "");
-const titles = computed(() => (detail.value?.sections ?? []).find((section) => section.key === "title")?.texts ?? []);
-const texts = computed(() =>
-  (detail.value?.sections ?? []).filter((section) => section.key !== "title").flatMap((section) => section.texts ?? []),
+const titles = computed(
+  () =>
+    (detail.value?.sections ?? [])
+      .find((section) => section.key === "title")
+      ?.parts?.flatMap((part) => part.texts ?? []) ?? [],
+);
+const parts = computed(() =>
+  (detail.value?.sections ?? []).filter((section) => section.key !== "title").flatMap((section) => section.parts ?? []),
+);
+/** The pieces the section shows: the first until it is opened. */
+const shownParts = computed(() => cut("texts", parts.value, 1));
+const hiddenTexts = computed(() =>
+  parts.value.slice(shownParts.value.length).reduce((sum, part) => sum + (part.texts?.length ?? 0), 0),
 );
 
 /** The node's links by what each is to it, but those the rest of the game makes: they are References' own. */
@@ -260,14 +268,28 @@ const tabs = computed(() => [
   },
 ]);
 
-/** Whether the trigger is longer than the pane shows of it and has not been opened. */
-const isTriggerCut = computed(() => !opened.value.has("trigger") && countLines(node.value?.trigger) > MOST_LINES);
+/**
+ * The facts said of the subject, each with what it holds under: the heading of the CK3 need it comes from, in words,
+ * and the conditions its pill shows, its heading's among them.
+ */
+const factLines = computed(() =>
+  facts.map((fact) => {
+    const when = fact.when ?? [];
+    return {
+      fact,
+      heads: when
+        .filter((condition) => condition.class)
+        .map(({ text = "" }) => text.charAt(0).toLowerCase() + text.slice(1)),
+      gates: when.flatMap((condition) => (condition.class ? (condition.conditions ?? []) : condition)),
+    };
+  }),
+);
 const fires = computed(() => node.value?.fires ?? []);
 const firedBy = computed(() => merge(detail.value?.firedBy ?? [], "from"));
 const options = computed(() =>
   (detail.value?.options ?? []).map((option, position) => ({
     letter: LETTERS[position] ?? "",
-    texts: option.texts ?? [],
+    texts: (option.parts ?? []).flatMap((part) => part.texts ?? []),
     when: option.when ?? [],
     fires: merge(
       fires.value.filter((edge) => isUnder(edge, option.line)),
@@ -287,6 +309,13 @@ const line = computed(() => drawn ?? node.value?.line);
 const methodCount = computed(() =>
   (line.value?.groups ?? []).reduce((sum, methods) => sum + (methods.methods?.length ?? 0), 0),
 );
+/**
+ * Whether the subject's card says what its building gives and needs, as it does where it has levels to pick or
+ * methods to run. A building of neither, as a CK3 special building, is its one level, so the pane says it all.
+ */
+const isCard = computed(
+  () => isRoot && view.value === "building" && ((line.value?.levels?.length ?? 0) > 1 || methodCount.value > 0),
+);
 const costs = computed(() =>
   (line.value?.bands ?? []).filter((band) => band.title === "Costs").flatMap((band) => band.rows ?? []),
 );
@@ -300,10 +329,30 @@ const totals = computed(() => {
   ];
   return columns.some((column) => column.amounts.length) ? columns : [];
 });
-/** What the node gives, under what each fact applies to; the subject building's card says its own. */
-const gives = computed(() =>
-  view.value === "building" && isRoot ? [] : [...Map.groupBy(detail.value?.gives ?? [], (fact) => fact.where ?? "")],
-);
+/**
+ * What the node gives, under what each fact applies to, and each CK3 need with what meeting it gives; the subject
+ * building's card says its own.
+ */
+const gives = computed(() => {
+  const given = isCard.value ? [] : (detail.value?.gives ?? []);
+  const byPlace = (facts: Fact[]) => [...Map.groupBy(facts, (fact) => fact.where ?? "")];
+  return {
+    places: byPlace(given.filter((fact) => !fact.need)),
+    needs: given.filter((fact) => fact.need).map((need) => ({ need, places: byPlace(need.facts ?? []) })),
+  };
+});
+/**
+ * What a building needs: each need that meeting rewards, under the game's heading for it, which names the good and
+ * how much, then the other goods it consumes.
+ */
+const needs = computed(() => {
+  const consumed = ties.value.get("Consumes") ?? [];
+  const met = gives.value.needs.map((entry) => ({
+    ...entry,
+    tied: consumed.find((tied) => tied.node?.id === entry.need.need),
+  }));
+  return { met, rest: consumed.filter((tied) => !met.some((entry) => entry.tied === tied)) };
+});
 /** The members of a group or an era, for a node that is neither a good nor anything else with a pane of its own. */
 const members = computed(() =>
   view.value === "other" ? (ties.value.get("Holds") ?? ties.value.get("In it") ?? []) : [],
@@ -386,11 +435,6 @@ function open(name: string): void {
   opened.value = new Set([...opened.value, name]);
 }
 
-/** countLines returns how many lines a list of conditions takes, each with those under it. */
-function countLines(conditions: Condition[] | null | undefined): number {
-  return (conditions ?? []).reduce((sum, condition) => sum + 1 + countLines(condition.conditions), 0);
-}
-
 /** step shows what the pane showed before, for -1, or after, for 1. */
 function step(steps: number): void {
   place.value += steps;
@@ -434,11 +478,14 @@ function showText(version: Version): void {
         @click="shown && emit('select', shown.id)"
       >
         <NodePicture v-if="shown" :node="shown" class="size-5" />
-        <span class="min-w-0 flex-1 truncate" :class="!shown?.title && 'font-mono'">
-          {{ shown ? labelOf(shown) : name }}
+        <span class="min-w-0 flex-1 truncate">
+          {{ name || (shown && labelOf(shown)) }}
         </span>
-        <small v-if="shown?.title && repeatedTitles.has(shown.title)" :class="REPEATED_KEY">
-          <bdi>{{ shown.name }}</bdi>
+        <small
+          v-if="shown?.title && repeatedTitles.has(shown.title)"
+          :class="shown.summary ? REPEATED.line : REPEATED.key"
+        >
+          <bdi>{{ shown.summary || shown.name }}</bdi>
         </small>
         <span class="max-w-[45%] truncate" :class="tone ?? 'text-11.5 text-dimmed'" :title="ending">{{ ending }}</span>
         <UTooltip v-if="shown?.canvas" :text="CANVAS.label">
@@ -471,7 +518,7 @@ function showText(version: Version): void {
         v-for="tied in cut(name, rows, most)"
         :key="tied.edge.from + tied.edge.to"
         :shown="tied.node"
-        :name="tied.edge.from === id ? tied.edge.to : tied.edge.from"
+        :name="tied.node ? undefined : tied.edge.from === id ? tied.edge.to : tied.edge.from"
         :ending="describeEnding(tied, ending)"
         :tone="tone ?? (tied.edge.tone ? `font-semibold ${TONES[tied.edge.tone]}` : undefined)"
         :site="tied.edge.site"
@@ -483,30 +530,14 @@ function showText(version: Version): void {
       />
     </DefineRows>
     <DefinePill v-slot="{ shown }">
-      <span class="inline-flex h-6 max-w-full items-stretch overflow-hidden rounded-chip bg-elevated text-12 leading-4">
-        <button
-          type="button"
-          class="inline-flex min-w-0 cursor-pointer items-center gap-1.5 ps-1 pe-2 hover:bg-accented"
-          :title="shown.name"
-          @click="emit('select', shown.id)"
+      <DefinitionPill :shown="shown">
+        <small
+          v-if="shown.title && repeatedTitles.has(shown.title)"
+          :class="shown.summary ? REPEATED.line : REPEATED.key"
         >
-          <NodePicture :node="shown" class="size-4" />
-          <span class="truncate">{{ labelOf(shown) }}</span>
-          <small v-if="shown.title && repeatedTitles.has(shown.title)" :class="REPEATED_KEY">
-            <bdi>{{ shown.name }}</bdi>
-          </small>
-        </button>
-        <button
-          v-if="shown.canvas"
-          type="button"
-          class="grid w-5.5 shrink-0 cursor-pointer place-items-center text-dimmed hover:bg-accented hover:text-highlighted"
-          :title="CANVAS.label"
-          :aria-label="CANVAS.label"
-          @click="emit('ask', shown.id)"
-        >
-          <UIcon :name="CANVAS.icon" class="size-3" />
-        </button>
-      </span>
+          <bdi>{{ shown.summary || shown.name }}</bdi>
+        </small>
+      </DefinitionPill>
     </DefinePill>
     <DefineSorts v-slot="{ name, kinds }">
       <div v-for="kind in kinds" :key="kind.what" class="kind grid grid-cols-[11rem_minmax(0,1fr)] gap-x-3 py-1.5">
@@ -547,6 +578,24 @@ function showText(version: Version): void {
         </UTooltip>
       </template>
     </DefineSays>
+    <DefineText v-slot="{ text }">
+      <p class="whitespace-pre-line text-toned">
+        <Says :text="text" />
+        <UTooltip :text="`Open ${text.key}`">
+          <UButton
+            icon="i-lucide-external-link"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            square
+            :aria-label="`Open ${text.key}`"
+            class="ms-1 -my-1 align-middle text-dimmed"
+            @click="showText(text)"
+          />
+        </UTooltip>
+        <ConditionPill v-if="text.when?.length" word="only when" :conditions="text.when" class="ms-1 align-middle" />
+      </p>
+    </DefineText>
     <DefineGoods v-slot="{ amounts, tone }">
       <span v-if="amounts?.length" class="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
         <span
@@ -561,6 +610,29 @@ function showText(version: Version): void {
       </span>
       <span v-else class="text-dimmed">–</span>
     </DefineGoods>
+    <DefinePlaces v-slot="{ places }">
+      <template v-for="[where, given] in places" :key="where">
+        <p v-if="where" class="mt-2.5 mb-1 border-b border-default pb-1 text-12 font-medium text-highlighted">
+          {{ where }}
+        </p>
+        <div :class="PAIRS">
+          <template v-for="(fact, row) in given" :key="`${fact.label}|${row}`">
+            <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span class="wrap-anywhere">{{ fact.label }}</span>
+              <ConditionPill
+                v-if="fact.when?.length"
+                :word="describeGate(fact.when)"
+                :negated="fact.when[0]?.negated"
+                :conditions="fact.when"
+              />
+            </span>
+            <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">{{
+              fact.text
+            }}</b>
+          </template>
+        </div>
+      </template>
+    </DefinePlaces>
 
     <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" class="m-3" />
     <p v-else-if="!id && !group" class="grid flex-1 place-items-center px-6 text-center text-13 text-dimmed">
@@ -587,8 +659,7 @@ function showText(version: Version): void {
           <div class="min-w-0 flex-1">
             <h2 class="line-clamp-2 text-20 leading-6.5 font-semibold wrap-anywhere text-highlighted">
               <Says v-if="titles[0]" :text="titles[0]" />
-              <template v-else-if="node.title">{{ node.title }}</template>
-              <span v-else class="font-mono text-15">{{ node.name }}</span>
+              <template v-else>{{ labelOf(node) }}</template>
             </h2>
             <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-12 leading-4.5 text-dimmed">
               <UBadge
@@ -701,7 +772,7 @@ function showText(version: Version): void {
         <template v-if="detail && node && tab === OVERVIEW">
           <template v-if="subject && !isRoot">
             <p
-              v-for="fact in facts"
+              v-for="{ fact, heads, gates } in factLines"
               :key="`${fact.label}|${fact.text}`"
               class="flex flex-wrap items-center gap-x-1.5 border-b border-default px-4 py-2.5"
             >
@@ -711,47 +782,36 @@ function showText(version: Version): void {
               <b class="font-semibold text-highlighted">{{ labelOf(subject) }}</b>
               <template v-if="view === 'good'">{{ fact.label }}</template>
               <b v-if="view === 'good'" class="tabular-nums" :class="colorOf(fact)">{{ fact.text }}</b>
-              <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
+              <span v-for="head in heads" :key="head">{{ head }}</span>
+              <ConditionPill
+                v-if="gates.length"
+                :word="describeGate(gates)"
+                :negated="gates[0]?.negated"
+                :conditions="gates"
+              />
             </p>
           </template>
-          <p v-if="node.comment" class="border-b border-default px-4 py-2.5 text-12 text-dimmed">
-            # {{ node.comment }}
-          </p>
-          <section v-if="view === 'event' && (firedBy.length || node.type === Type.TypeEvent)" :class="SECTION">
-            <Head section="firedBy" :count="firedBy.length || undefined" />
+          <section v-if="view === 'event' && firedBy.length" :class="SECTION">
+            <Head section="firedBy" :count="firedBy.length" />
             <Rows name="firedBy" :rows="firedBy" ending="firing" />
-            <p v-if="!firedBy.length" class="text-12 leading-4.5 text-dimmed">
-              Nothing fires it. An event runs when an on_action, a decision, an interaction or another event fires it.
-            </p>
           </section>
-          <section v-if="texts.length || titles.length > 1" :class="SECTION">
+          <section v-if="parts.length || titles.length > 1" :class="SECTION">
             <Head section="texts" />
-            <template v-for="(text, position) in cut('texts', texts, 0)" :key="text.key">
-              <p class="whitespace-pre-line text-toned" :class="position > 0 && 'mt-2'">
-                <Says :text="text" />
-                <UTooltip :text="`Open ${text.key}`">
-                  <UButton
-                    icon="i-lucide-external-link"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    square
-                    :aria-label="`Open ${text.key}`"
-                    class="ms-1 -my-1 align-middle text-dimmed"
-                    @click="showText(text)"
-                  />
-                </UTooltip>
-              </p>
-              <ConditionList
-                v-if="text.when?.length && opened.has('texts')"
-                :conditions="[{ text: 'when', joins: true, conditions: text.when, line: text.line }]"
-              />
-            </template>
-            <More
-              v-if="texts.length > 1 && !opened.has('texts')"
-              name="texts"
-              :label="`${plural(texts.length - 1, 'more text')}, by condition`"
-            />
+            <div class="space-y-2">
+              <template v-for="(part, position) in shownParts" :key="position">
+                <div v-if="part.rule" class="space-y-2 rounded-md border border-default px-3 py-2">
+                  <p class="text-11 text-dimmed">{{ part.rule }}</p>
+                  <template v-for="(text, row) in part.texts ?? []" :key="`${text.key}|${text.line}`">
+                    <USeparator v-if="row" :label="part.conjunction" :ui="{ label: 'text-11 text-(--syn-keyword)' }" />
+                    <Text :text="text" />
+                  </template>
+                </div>
+                <template v-else>
+                  <Text v-for="text in part.texts ?? []" :key="`${text.key}|${text.line}`" :text="text" />
+                </template>
+              </template>
+            </div>
+            <More v-if="hiddenTexts" name="texts" :label="`${plural(hiddenTexts, 'more text')}, by condition`" />
             <More
               v-if="titles.length > 1 && !opened.has('titles')"
               name="titles"
@@ -781,24 +841,9 @@ function showText(version: Version): void {
             </div>
             <p class="mt-1.5 text-12 text-dimmed">{{ line?.totals?.employed }}</p>
           </section>
-          <section v-if="gives.length" :class="SECTION">
+          <section v-if="gives.places.length" :class="SECTION">
             <Head section="gives" />
-            <template v-for="[where, given] in gives" :key="where">
-              <p v-if="where" class="mt-2.5 mb-1 border-b border-default pb-1 text-12 font-medium text-highlighted">
-                {{ where }}
-              </p>
-              <div :class="PAIRS">
-                <template v-for="(fact, position) in given" :key="`${fact.label}|${position}`">
-                  <span>
-                    {{ fact.label }}
-                    <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
-                  </span>
-                  <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">{{
-                    fact.text
-                  }}</b>
-                </template>
-              </div>
-            </template>
+            <Places :places="gives.places" />
           </section>
           <section v-if="view === 'method'" :class="SECTION">
             <Head section="flows" />
@@ -847,31 +892,27 @@ function showText(version: Version): void {
                     variant="subtle"
                     size="sm"
                   />
-                  <details v-if="option.when.length" class="w-full">
-                    <summary class="cursor-pointer select-none">only when</summary>
-                    <ConditionList :conditions="option.when" class="pt-1" />
-                  </details>
+                  <ConditionPill v-if="option.when.length" word="only when" :conditions="option.when" />
                 </div>
               </div>
             </section>
             <section v-if="node.trigger?.length" :class="SECTION">
               <Head section="trigger" />
-              <div class="trigger" :class="isTriggerCut && 'cut'">
-                <ConditionList :conditions="node.trigger" />
+              <div class="flex flex-wrap gap-2">
+                <ConditionPill
+                  v-for="half in node.trigger"
+                  :key="half.text"
+                  :word="half.text ?? ''"
+                  :negated="half.negated"
+                  :refused="half.negated"
+                  :count="half.conditions?.length"
+                  :conditions="half.conditions ?? []"
+                />
               </div>
-              <More v-if="isTriggerCut" name="trigger" label="Show the whole trigger" />
             </section>
           </template>
           <section v-if="alsoFires.length" :class="SECTION">
-            <Head
-              section="fires"
-              :title="options.length ? 'Also fires' : undefined"
-              :count="
-                fires.length > alsoFires.length
-                  ? `${plural(alsoFires.length, 'thing')}, ${describeCount(fires.length)} firings`
-                  : plural(alsoFires.length, 'thing')
-              "
-            />
+            <Head section="fires" :title="options.length ? 'Also fires' : undefined" :count="alsoFires.length" />
             <Rows name="fires" :rows="alsoFires" ending="firing" />
           </section>
 
@@ -892,7 +933,7 @@ function showText(version: Version): void {
             <Rows name="members" :rows="members" :most="MOST_ROWS + 2" ending="what" />
           </section>
 
-          <template v-if="view === 'building' && !isRoot && line">
+          <template v-if="view === 'building' && !isCard && line">
             <section v-if="methodCount" :class="SECTION">
               <Head section="methods" :count="plural(methodCount, 'method')" />
               <div class="methods text-11.5 leading-4.5 text-dimmed">
@@ -932,9 +973,22 @@ function showText(version: Version): void {
                 </div>
               </template>
             </section>
-            <section v-if="ties.has('Consumes')" :class="SECTION">
-              <Head section="needs" :count="ties.get('Consumes')?.length" />
-              <Rows name="needs" :rows="ties.get('Consumes') ?? []" :tone="STRONG" />
+            <section v-if="needs.met.length || needs.rest.length" :class="SECTION">
+              <Head section="needs" :count="needs.met.length + needs.rest.length" />
+              <template v-for="({ need, places, tied }, position) in needs.met" :key="position">
+                <Row :shown="tied?.node" :name="need.label" :site="tied?.edge.site" />
+                <ConditionPill
+                  v-if="need.when?.length"
+                  :word="describeGate(need.when)"
+                  :negated="need.when[0]?.negated"
+                  :conditions="need.when"
+                  class="ms-7"
+                />
+                <div class="ms-7 mb-2">
+                  <Places :places="places" />
+                </div>
+              </template>
+              <Rows name="needs" :rows="needs.rest" :tone="STRONG" />
             </section>
           </template>
 
@@ -948,12 +1002,12 @@ function showText(version: Version): void {
           </section>
 
           <section
-            v-if="detail.about?.length || (view === 'method' && ties.size) || (!isRoot && costs.length)"
+            v-if="detail.about?.length || (view === 'method' && ties.size) || (!isCard && costs.length)"
             :class="SECTION"
           >
             <Head section="about" />
             <dl :class="FACTS">
-              <template v-if="view === 'building' && !isRoot">
+              <template v-if="view === 'building' && !isCard">
                 <template v-for="cost in costs" :key="cost.label">
                   <dt class="text-dimmed">{{ cost.label }}</dt>
                   <dd class="font-semibold tabular-nums">{{ cost.cells?.[0] }}</dd>
@@ -962,7 +1016,7 @@ function showText(version: Version): void {
               <template
                 v-for="label in view === 'method'
                   ? ABOUT_TIES.method
-                  : view === 'building' && !isRoot
+                  : view === 'building' && !isCard
                     ? ABOUT_TIES.building
                     : []"
                 :key="label"
@@ -979,9 +1033,16 @@ function showText(version: Version): void {
                 </template>
               </template>
               <template v-for="fact in detail.about" :key="`${fact.label}|${fact.text}`">
-                <dt class="text-dimmed">{{ toSentence(fact.label) }}</dt>
-                <dd class="min-w-0 wrap-anywhere">
-                  {{ fact.text }} <ConditionChips v-if="fact.when?.length" :conditions="fact.when" />
+                <dt v-if="!fact.text" class="col-span-2 font-mono text-11.5 text-dimmed">{{ fact.label }}</dt>
+                <dt v-else class="text-dimmed">{{ toSentence(fact.label) }}</dt>
+                <dd v-if="fact.text" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+                  <span>{{ fact.text }}</span>
+                  <ConditionPill
+                    v-if="fact.when?.length"
+                    :word="describeGate(fact.when)"
+                    :negated="fact.when[0]?.negated"
+                    :conditions="fact.when"
+                  />
                 </dd>
               </template>
             </dl>
@@ -1071,6 +1132,10 @@ function showText(version: Version): void {
           </p>
         </template>
 
+        <pre
+          v-if="detail && node?.comment && tab === SCRIPT"
+          class="mx-4 mt-4 -mb-2 font-mono text-11.5 leading-4.5 whitespace-pre-wrap text-dimmed"
+          >{{ node.comment }}</pre>
         <div v-if="detail && node && tab === SCRIPT" class="m-4 overflow-x-auto rounded-lg border border-default">
           <div class="flex h-8 items-center gap-2 border-b border-default bg-elevated px-2.5 text-12 whitespace-nowrap">
             <SourceLink :place="node.site.place" :line="node.site.line" />
@@ -1129,11 +1194,5 @@ aside {
   grid-auto-columns: minmax(var(--goods-floor), 1.6fr);
   grid-auto-flow: column;
   column-gap: 0.5rem;
-}
-/* A trigger shows its first eight lines until it is opened. */
-.trigger.cut {
-  max-height: 12rem;
-  overflow: hidden;
-  mask-image: linear-gradient(#000 70%, transparent);
 }
 </style>

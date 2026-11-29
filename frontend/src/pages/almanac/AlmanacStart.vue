@@ -109,11 +109,11 @@ function listRows(section: CatalogSection): Node[] {
                 :key="row.id"
                 type="button"
                 :title="labelOf(row)"
-                class="relative flex h-21 flex-col items-center gap-1.5 overflow-hidden rounded-lg bg-muted px-1 pt-1.5 text-center text-12 leading-3.5 text-highlighted hover:bg-elevated"
+                class="relative flex h-23.5 flex-col items-center gap-1.5 overflow-hidden rounded-lg bg-muted px-1 pt-1.5 text-center text-12 leading-3.5 text-highlighted hover:bg-elevated"
                 @click="emit('select', row.id)"
               >
                 <NodePicture :node="row" class="size-12" />
-                <span class="line-clamp-2 wrap-anywhere" :class="!row.title && 'font-mono'">{{ labelOf(row) }}</span>
+                <span class="line-clamp-2 wrap-anywhere">{{ labelOf(row) }}</span>
                 <OriginChip v-if="row.origin !== VANILLA" :origin="row.origin" dot class="absolute end-1.5 top-1.5" />
               </button>
             </div>

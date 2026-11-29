@@ -173,7 +173,7 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 
 	own := findTree(ws, mods, subject)
 	drawn := listAudienceIDs(ws, mods, filter.Potential)
-	audiences, limited := map[string]int{}, map[index.Site]bool{}
+	audiences := map[string]int{}
 	var subjectAudience string
 	if isRooted {
 		subjectAudience, _ = findAudience(ws, mods, subject)
@@ -187,7 +187,6 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 		}
 
 		group := findTree(ws, mods, winner.Site)
-		limited[winner.Site] = audience != ""
 		r.countTree(group, winner.Site, audience == "")
 		if group.ID != own.ID && !isJoined {
 			continue
@@ -213,11 +212,11 @@ func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, fil
 	}
 
 	r.canvas.Audiences = listAudiences(ws, mods, audiences)
-	r.canvas.Requires, _ = r.countChain(subject, true, limited)
-	r.canvas.Leads, r.canvas.SharedLeads = r.countChain(subject, false, limited)
+	r.canvas.Requires = len(pickLinks(ws, mods, subject, index.RelationRequires, true))
+	r.canvas.Leads = len(pickLinks(ws, mods, subject, index.RelationRequires, false))
 	r.canvas.Total = len(members)
 	if isJoined {
-		r.canvas.Unlocks = countUnlocks(r.canvas.Nodes)
+		r.canvas.Unlocks = countUnlocks(r.ws, r.mods, r.canvas.Nodes)
 	}
 
 	r.settleEras()
@@ -288,7 +287,7 @@ func (r *reach) describeTechnology(technology index.Site, group string) Node {
 	}
 
 	for position, database := range order {
-		order[position] = describeNumber(float64(counts[database])) + " " + lang.DescribeDefinition(database, counts[database] > 1)
+		order[position] = describeNumber(float64(counts[database])) + " " + describeKind(r.ws, r.mods, database, counts[database] > 1)
 	}
 
 	if len(order) > 0 {
@@ -435,46 +434,16 @@ func findBlock(ws *workspace.Session, mods *index.Index, advance index.Site) (st
 	return looseHeading, len(advanceLimits)
 }
 
-// countChain returns how many technologies the subject requires at any
-// distance, or how many require it, and how many of those every country can
-// have.
-func (r *reach) countChain(subject index.Site, isRequired bool, limited map[index.Site]bool) (count, shared int) {
-	seen, frontier := map[index.Site]bool{subject: true}, []index.Site{subject}
-	for len(frontier) > 0 {
-		current := frontier[0]
-		frontier = frontier[1:]
-		for _, link := range pickLinks(r.ws, r.mods, current, index.RelationRequires, isRequired) {
-			next := link.Source
-			if isRequired {
-				next = link.Target
-			}
-
-			if seen[next] {
-				continue
-			}
-
-			seen[next] = true
-			frontier = append(frontier, next)
-			count++
-			if !limited[next] {
-				shared++
-			}
-		}
-	}
-
-	return count, shared
-}
-
 // countUnlocks returns what a joined tree's technologies unlock, as a node
 // for each database with how many technologies unlock one of it.
-func countUnlocks(technologies []Node) []Node {
+func countUnlocks(ws *workspace.Session, mods *index.Index, technologies []Node) []Node {
 	var unlocks []Node
 	for _, technology := range technologies {
 		var counted []string
 		for _, unlocked := range technology.Unlocks {
 			position := slices.IndexFunc(unlocks, func(node Node) bool { return node.ID == unlocked.Database })
 			if position < 0 {
-				words := lang.DescribeDefinition(unlocked.Database, true)
+				words := describeKind(ws, mods, unlocked.Database, true)
 				position = len(unlocks)
 				unlocks = append(unlocks, Node{ID: unlocked.Database, Title: strings.ToUpper(words[:1]) + words[1:]})
 			}

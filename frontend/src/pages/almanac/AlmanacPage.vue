@@ -1,6 +1,6 @@
 <!-- The Almanac page: the browser, one canvas for whatever is picked under its row of filters, and the detail pane. -->
 <script setup lang="ts">
-import { computed, nextTick, useTemplateRef, watch } from "vue";
+import { computed, nextTick, provide, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { createReusableTemplate, useFullscreen, useLocalStorage } from "@vueuse/core";
 import { isEqual } from "es-toolkit";
@@ -21,6 +21,7 @@ import AlmanacCanvas from "./AlmanacCanvas.vue";
 import AlmanacDetail from "./AlmanacDetail.vue";
 import { GOODS, isGroup, RELATIONS, type Kind } from "./AlmanacNode.vue";
 import AlmanacStart, { type Recent } from "./AlmanacStart.vue";
+import { OPENING } from "./DefinitionPill.vue";
 import InnovationGrid from "./InnovationGrid.vue";
 import { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
@@ -127,8 +128,16 @@ const kind = computed<Kind>(() => {
 });
 /** A tree none of whose technologies requires another is drawn as the grid of era by group. */
 const isGrid = computed(() => kind.value === "tree" && !drawn.value?.edges?.length);
-/** The selected node's id. A higher level of a building opened as the subject is selected in its line. */
-const selection = computed(() => node || (subject !== root.value?.id && isLevel(subject) ? subject : ""));
+/**
+ * The selected node's id. A higher level of a building opened as the subject is selected in its line, and a line of
+ * levels has its first selected until another node is.
+ */
+const selection = computed(() => {
+  const levels = root.value?.line?.levels ?? [];
+  if (node) return node;
+  if (subject !== root.value?.id && isLevel(subject)) return subject;
+  return levels.length > 1 ? (levels[0]?.level.id ?? "") : "";
+});
 /** The group selected on the canvas, and the id whose detail the pane shows: the selection's, else the subject's. */
 const group = computed(() =>
   isGroup(selection.value) ? nodes.value.find((drawnNode) => drawnNode.id === selection.value) : undefined,
@@ -193,11 +202,9 @@ const audience = computed(
   () => drawn.value?.audiences?.find((listed) => listed.id === root.value?.audience)?.title ?? "",
 );
 const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.type === Type.TypeTechnology).length);
-const leads = computed(() => {
-  const { requires = 0, leads: count = 0, sharedLeads = 0 } = drawn.value ?? {};
-  const shared = sharedLeads < count ? `, ${describeCount(sharedLeads)} for every country` : "";
-  return `requires ${describeCount(requires)}, leads to ${describeCount(count)}${shared}`;
-});
+const leads = computed(
+  () => `requires ${describeCount(drawn.value?.requires ?? 0)}, leads to ${describeCount(drawn.value?.leads ?? 0)}`,
+);
 const facts = computed(() => {
   if (!drawn.value || isGrid.value) return [];
   const total = drawn.value.total;
@@ -264,6 +271,14 @@ function focus(next: string): void {
     },
   });
 }
+
+/** ask opens a node's canvas: inside the tree it stands in, else as the subject. */
+function ask(next: string): void {
+  if (kind.value === "tree") focus(next);
+  else select(next);
+}
+
+provide(OPENING, { select: highlight, ask });
 
 /** isLevel reports whether an id is one of the levels of the subject's line. */
 function isLevel(levelId: string): boolean {
@@ -424,7 +439,7 @@ function turn(next: Record<string, string | undefined>): void {
           :facts="tied"
           :audience="detailId === root?.id ? audience : ''"
           @select="highlight"
-          @ask="kind === 'tree' ? focus($event) : select($event)"
+          @ask="ask"
           @close="isDetailOpen = false"
         />
       </template>
@@ -622,7 +637,7 @@ function turn(next: Record<string, string | undefined>): void {
               :direction="direction"
               :full="isFullscreen"
               @select="highlight"
-              @ask="kind === 'tree' ? focus($event) : select($event)"
+              @ask="ask"
               @detail="openDetail"
               @open="toggle"
               @pick="pick"

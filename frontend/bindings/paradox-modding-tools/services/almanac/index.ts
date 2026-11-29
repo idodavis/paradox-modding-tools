@@ -31,6 +31,7 @@ export type {
     Modifier,
     ModifierGroup,
     Node,
+    Part,
     Rule,
     RuleOption,
     Section,

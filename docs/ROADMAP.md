@@ -34,6 +34,8 @@ a 👍, or open a feature request.
   game's chains, what else hooks the same on_action or decision, and a mod's own entry points and dead ends.
 - **A loop view in Almanac**: a force or radial layout that draws every loop of a chain whole, beside the
   left-to-right view that folds them.
+- **More of each game in Almanac:** laws, religions, organizations, governments and more, each a tab beside goods,
+  buildings, technologies and events.
 
 ### Health and publishing
 

@@ -164,7 +164,7 @@ func (r *reach) expand(id string, depth int, isForward bool) []string {
 		case slices.Contains(folded, end):
 		case room == 0 || isFull:
 			folded = append(folded, end)
-			fold.What = foldWhat(fold.What, len(folded), r.mods.ToReference(step.end).Database)
+			fold.What = foldWhat(fold.What, len(folded), describeKind(r.ws, r.mods, r.mods.ToReference(step.end).Database, true))
 			if room > 0 {
 				r.cut, r.canvas.Truncated = r.cut+1, true
 			}
@@ -206,10 +206,9 @@ func (r *reach) makeFold(id string, depth int, isForward, isLooped bool, count i
 	return fold, count
 }
 
-// foldWhat returns what a fold's ends are called: their database's word for
-// several, or "" once two are of different databases.
-func foldWhat(what string, count int, database string) string {
-	plural := lang.DescribeDefinition(database, true)
+// foldWhat returns what a fold's ends are called: what the latest end's kind
+// is called for several, or "" once two are of different kinds.
+func foldWhat(what string, count int, plural string) string {
 	if count == 1 || what == plural {
 		return plural
 	}
@@ -828,9 +827,9 @@ func (r *reach) describeTie(member tie, direction int) Node {
 		parts = append(parts, countOf(member.count, "level"))
 	case direction < 0 || len(member.levels) == member.count:
 	case first == last:
-		parts = append(parts, "level "+toRoman(first))
+		parts = append(parts, "level "+lang.ToRoman(first))
 	default:
-		parts = append(parts, "levels "+toRoman(first)+" to "+toRoman(last))
+		parts = append(parts, "levels "+lang.ToRoman(first)+" to "+lang.ToRoman(last))
 	}
 
 	if member.via != "" {
@@ -850,7 +849,7 @@ func (r *reach) findWidest(line index.Site) Node {
 	}
 
 	database := r.mods.ToReference(line).Database
-	words := lang.DescribeDefinition(database, true)
+	words := describeKind(r.ws, r.mods, database, true)
 
 	return Node{ID: database + ":", Database: database, Title: strings.ToUpper(words[:1]) + words[1:]}
 }

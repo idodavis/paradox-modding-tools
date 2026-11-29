@@ -135,10 +135,11 @@ function centerTurns(routes: (Point[] | undefined)[], ties: readonly Tie[], hub:
 
 /**
  * scaleLayout returns a layout made at the base text size grown by the app's scale: every point, every wire's points
- * and every region. A canvas's gaps then grow with its text.
+ * and every region. A canvas's gaps then grow with its text. Points land on whole pixels: ELK gives one height of a
+ * wire as values a hair apart, which a corner would take for a turn.
  */
 export function scaleLayout(placed: Placed & { regions: Region[] }, scale: number): Placed & { regions: Region[] } {
-  const grow = (point: Point): Point => ({ x: point.x * scale, y: point.y * scale });
+  const grow = (point: Point): Point => ({ x: Math.round(point.x * scale), y: Math.round(point.y * scale) });
   return {
     points: new Map([...placed.points].map(([id, point]) => [id, grow(point)])),
     routes: placed.routes.map((route) => route?.map(grow)),

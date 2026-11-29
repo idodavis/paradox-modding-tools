@@ -79,7 +79,20 @@ type Section struct {
 	// When is a block's own limit, else its trigger, in words.
 	When []Condition `json:"when,omitempty"`
 
-	Texts []Version `json:"texts,omitempty"`
+	// Parts are the pieces of what the key shows, in the order the game
+	// writes them.
+	Parts []Part `json:"parts,omitempty"`
+}
+
+// Part is one piece of what a key shows: a text, or a block that picks one of
+// the texts inside it.
+type Part struct {
+	// Rule is how the block picks one of its texts, in the game's words, and
+	// Conjunction the word written between them. Both are "" for one text.
+	Rule        string `json:"rule,omitempty"`
+	Conjunction string `json:"conjunction,omitempty"`
+
+	Texts []Version `json:"texts"`
 }
 
 // Version is one text a key can show, with the trigger that decides it.
@@ -248,10 +261,6 @@ const (
 	settingEnding  = "_desc"
 )
 
-// textChoices are the blocks of a description that choose one text inside
-// them, and triggeredText a description's text shown when its trigger holds.
-var textChoices = []string{"first_valid", "random_valid", "triggered_desc"}
-
 // BuildDetail returns the detail of a node. It returns an error if no
 // workspace is open or the game keeps no definition of the node.
 func (s *Service) BuildDetail(id string) (Detail, error) {
@@ -309,7 +318,7 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 // Forestry District · High Medieval". The era is its own, else that of the
 // technology that unlocks it.
 func describeHead(ws *workspace.Session, mods *index.Index, definition index.Site) string {
-	head := lang.DescribeDefinition(mods.ToReference(definition).Database, false)
+	head := describeKind(ws, mods, mods.ToReference(definition).Database, false)
 	head = strings.ToUpper(head[:1]) + head[1:]
 	groups := listGroups(ws, mods, definition)
 	if len(groups) > 0 {
@@ -372,6 +381,10 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 	isGood := d.Node.Type == lang.TypeGood || d.Node.Type == lang.TypeGoodCategory
 	put := func(edge Edge, other index.Site) {
 		node := makeNode(ws, mods, other)
+		if node.Type == lang.TypeProductionMethodGroup {
+			node.Summary = listHolders(ws, mods, other)
+		}
+
 		d.Linked[node.ID] = node
 		position := slices.IndexFunc(d.Links, func(link Edge) bool {
 			return link.From == edge.From && link.To == edge.To && link.Relation == edge.Relation && link.Title == edge.Title
@@ -422,6 +435,18 @@ func (d *Detail) addLinks(ws *workspace.Session, mods *index.Index, definition i
 	}
 
 	d.addMentions(ws, mods, definition, put)
+}
+
+// listHolders returns the titles of the buildings a production method group
+// is part of, which tell apart Vic3's groups of one title: eleven are titled
+// Train Automation, one for each plantation.
+func listHolders(ws *workspace.Session, mods *index.Index, group index.Site) string {
+	var titles []string
+	for _, link := range pickLinks(ws, mods, group, index.RelationPart, true) {
+		titles = append(titles, ws.LookupTitle(mods, link.Target))
+	}
+
+	return lang.JoinList(titles, "and")
 }
 
 // addMentions adds each definition whose script names the node, and for a
@@ -754,7 +779,9 @@ func describeLevels(ws *workspace.Session, mods *index.Index, definition index.S
 }
 
 // listFacts returns the plain facts a definition writes at its top: each key
-// in words with its value. A key whose value is a block is no fact.
+// in words with its value. A key whose value is a block is no fact. One set
+// to yes or no is the statement as written, as is_basic = yes, with no text:
+// its key in words reads as no sentence.
 func listFacts(ws *workspace.Session, mods *index.Index, definition index.Site) []Fact {
 	row, tree, statement, ok := findFactRow(ws, mods, definition)
 	if !ok {
@@ -776,7 +803,7 @@ func listFacts(ws *workspace.Session, mods *index.Index, definition index.Site) 
 		case isNumber:
 			fact.Text = describeNumber(number)
 		case slices.Contains(lang.Bools, value):
-			fact.Text = strings.ToUpper(value[:1]) + value[1:]
+			fact.Label, fact.Text = key+" = "+value, ""
 		case isText:
 			fact.Text = ws.FlattenText(mods, title)
 		}
@@ -850,15 +877,15 @@ func listSections(ws *workspace.Session, mods *index.Index, document lang.Docume
 		case key == optionKey:
 			section.When = describeLimit(ws, mods, document, child)
 			if name, ok := tree.FindChild(child, optionName); ok {
-				section.Texts = listVersions(ws, mods, document, name)
+				section.Parts = listParts(ws, mods, document, name)
 			}
 
 			options = append(options, section)
 
 		case nodeType != "" && key != lang.TitleKey && key != lang.DescriptionKey:
 		case isText || current.IsBlock() && (key == lang.DescriptionKey || key == lang.TitleKey || key == optionName):
-			section.Texts = listVersions(ws, mods, document, child)
-			if len(section.Texts) > 0 {
+			section.Parts = listParts(ws, mods, document, child)
+			if len(section.Parts) > 0 {
 				sections = append(sections, section)
 			}
 		}
@@ -867,43 +894,86 @@ func listSections(ws *workspace.Session, mods *index.Index, document lang.Docume
 	return sections, options
 }
 
-// listVersions returns the texts one key can show: the one it names, or each
-// text of the block that chooses one, with its condition. A block may hold
-// another that chooses, as CK3 writes an option's
+// textPicks are the blocks of a description that pick one of the texts
+// inside them, each with the word written between its texts, and
+// triggeredText a description's text shown when its trigger holds.
+var textPicks = map[string]string{"first_valid": "or else", "random_valid": "or"}
+
+const triggeredText = "triggered_desc"
+
+// listParts returns what one key shows, piece by piece in the order written:
+// the text it names, each text of its block under the condition it shows
+// under, and each block that picks one of its texts. A block may hold
+// another, as CK3 writes an option's
 //
 //	name = { text = { first_valid = { ... } } }
-func listVersions(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) []Version {
+func listParts(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) []Part {
 	tree := document.Tree
-	current := tree.Statements[statement]
-	if !current.IsBlock() {
-		return []Version{makeVersion(ws, mods, document, statement, nil)}
+	if !tree.Statements[statement].IsBlock() {
+		version, ok := makeVersion(ws, mods, document, statement, nil)
+		if !ok {
+			return nil
+		}
+
+		return []Part{{Texts: []Version{version}}}
 	}
 
-	var versions []Version
+	var parts []Part
 	for child := range tree.Children(statement) {
 		key := tree.Text(tree.Statements[child].Key)
 		isOwn := key == lang.DescriptionKey || key == lang.LabelKey
 		switch {
-		case tree.Statements[child].IsBlock() && (isOwn || slices.Contains(textChoices, key)):
-			for _, version := range listVersions(ws, mods, document, child) {
-				if version.When == nil {
-					version.When = describeLimit(ws, mods, document, child)
-				}
+		case textPicks[key] != "":
+			parts = append(parts, pickText(ws, mods, document, child, key))
 
-				versions = append(versions, version)
+		case tree.Statements[child].IsBlock() && (isOwn || key == triggeredText):
+			when := describeLimit(ws, mods, document, child)
+			for _, part := range listParts(ws, mods, document, child) {
+				parts = append(parts, holdUnder(part, when))
 			}
 
 		case isOwn:
-			versions = append(versions, makeVersion(ws, mods, document, child, describeLimit(ws, mods, document, statement)))
+			version, ok := makeVersion(ws, mods, document, child, describeLimit(ws, mods, document, statement))
+			if ok {
+				parts = append(parts, Part{Texts: []Version{version}})
+			}
 		}
 	}
 
-	return versions
+	return parts
+}
+
+// pickText returns a block that picks one of its texts as one piece, with
+// the game's words for how it picks and every text inside it.
+func pickText(ws *workspace.Session, mods *index.Index, document lang.Document, block int32, key string) Part {
+	part := Part{Conjunction: textPicks[key]}
+	if keyword := document.Contexts[block].Keyword; keyword != nil {
+		part.Rule = keyword.Blurb
+	}
+
+	for _, inner := range listParts(ws, mods, document, block) {
+		part.Texts = append(part.Texts, inner.Texts...)
+	}
+
+	return part
+}
+
+// holdUnder returns a piece with each of its texts that has no condition of
+// its own under the given one, the block's around it.
+func holdUnder(part Part, when []Condition) Part {
+	for position := range part.Texts {
+		if part.Texts[position].When == nil {
+			part.Texts[position].When = when
+		}
+	}
+
+	return part
 }
 
 // makeVersion returns the text a statement's value names, under the given
 // condition. It is marked missing where the language has no message for it.
-func makeVersion(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32, when []Condition) Version {
+// It returns false for a message that shows nothing, as EU5's empty_text.
+func makeVersion(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32, when []Condition) (Version, bool) {
 	tree := document.Tree
 	current := tree.Statements[statement]
 	version, ok := lookupVersion(ws, mods, tree.Unquoted(current.Value))
@@ -912,7 +982,25 @@ func makeVersion(ws *workspace.Session, mods *index.Index, document lang.Documen
 		version.Missing = current.ValueClass.IsIdentifier()
 	}
 
-	return version
+	return version, !ok || len(version.Segments) > 0
+}
+
+// trimBreaks returns a text's segments without the line breaks and blank
+// pieces at its start and end, which set it apart from the texts the game
+// writes before and after it in one description.
+func trimBreaks(segments []loc.Segment) []loc.Segment {
+	isBlank := func(segment loc.Segment) bool {
+		return segment.Markup == loc.MarkupBreak || segment.Markup == loc.MarkupText && strings.TrimSpace(segment.Text) == ""
+	}
+	for len(segments) > 0 && isBlank(segments[0]) {
+		segments = segments[1:]
+	}
+
+	for len(segments) > 0 && isBlank(segments[len(segments)-1]) {
+		segments = segments[:len(segments)-1]
+	}
+
+	return segments
 }
 
 // lookupVersion returns the text of a localization key with where it is
@@ -924,7 +1012,7 @@ func lookupVersion(ws *workspace.Session, mods *index.Index, key string) (Versio
 		return version, false
 	}
 
-	version.Text, version.Segments = ws.FlattenText(mods, text), ws.ExpandText(mods, text)
+	version.Text, version.Segments = ws.FlattenText(mods, text), trimBreaks(ws.ExpandText(mods, text))
 	for position, segment := range version.Segments {
 		version.Segments[position].Meaning = ws.ExplainCall(mods, segment.Call)
 	}
@@ -946,7 +1034,7 @@ func describeBuilt(ws *workspace.Session, mods *index.Index, definition index.Si
 		}
 
 		if version, found := lookupVersion(ws, mods, key); found {
-			return Section{Key: lang.DescriptionKey, Texts: []Version{version}}, true
+			return Section{Key: lang.DescriptionKey, Parts: []Part{{Texts: []Version{version}}}}, true
 		}
 	}
 

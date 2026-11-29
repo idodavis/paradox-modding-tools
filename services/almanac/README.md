@@ -47,8 +47,7 @@ node one step nearer, and the edges between them. The page lays it out; the answ
   against the first ones. A CK3 line's Needs band says how many times each need can be met, and keeps a need's row
   only where its levels differ or a cell names its times. The goods it consumes and produces stand beside it as pills, a CK3 need's edge with
   the conditions every need of its good on the line shares, and the technologies that unlock it in a column of their
-  own, one step further out. They are those of the whole line, or of one level: the filter's `Level`, else the
-  subject where it is a later level.
+  own, one step further out. They are those of one level: the filter's `Level`, else the subject's.
 - **A technology's canvas** is its tree: every technology with what it requires, gives and unlocks, the game's
   trees and eras, and how many technologies the subject needs and leads to. CK3's innovations require nothing of
   each other, so its trees come together as one grid. An EU5 age draws the advances every country can have, those

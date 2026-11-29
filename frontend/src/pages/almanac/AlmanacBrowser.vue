@@ -174,7 +174,7 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
     class="h-full w-full"
     @choose="choose"
   >
-    <template #icon="{ tab }"><NodePicture :node="tab.picture" class="size-4.5" /></template>
+    <template #icon="{ tab }"><NodePicture :node="tab.picture" class="size-full" /></template>
     <div class="flex items-center gap-1 p-3 pb-2">
       <UButton
         icon="i-lucide-arrow-left"
@@ -238,7 +238,7 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
             class="shrink-0 text-dimmed"
             :class="lookOf(level).picture"
           />
-          <span class="truncate" :class="GROUP_ICONS[line.group.what] && 'font-mono text-12'">{{ line.label }}</span>
+          <span class="truncate">{{ line.label }}</span>
           <span v-if="line.group.year" class="shrink-0 text-11 font-normal text-dimmed">{{
             line.group.year === "0" ? "from the start" : `from ${line.group.year}`
           }}</span>
@@ -270,7 +270,7 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
         >
           <span class="w-3.5 shrink-0" />
           <NodePicture :node="line" class="size-4.5" />
-          <span class="truncate" :class="!line.title && 'font-mono'">{{ line.label }}</span>
+          <span class="truncate">{{ line.label }}</span>
           <code
             v-if="line.summary"
             class="ml-auto max-w-2/5 shrink-0 truncate font-mono text-11 text-dimmed [direction:rtl]"

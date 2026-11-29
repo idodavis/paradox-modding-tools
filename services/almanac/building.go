@@ -161,22 +161,6 @@ const (
 	bandGives    = "Gives"
 )
 
-// romans holds the Roman numerals of a line's levels by tens and ones.
-var romans = [2][]string{
-	{"", "X", "XX", "XXX", "XL", "L"},
-	{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"},
-}
-
-// toRoman returns a level's number as a Roman numeral, as IV for 4. A number
-// past 59 is written in digits.
-func toRoman(number int) string {
-	if number <= 0 || number >= 60 {
-		return describeNumber(float64(number))
-	}
-
-	return romans[0][number/10] + romans[1][number%10]
-}
-
 // pickLinks returns a definition's links of one relation in which it is the
 // source, or the target.
 func pickLinks(ws *workspace.Session, mods *index.Index, definition index.Site, relation index.Relation, isSource bool) []index.Link {
@@ -209,10 +193,10 @@ func listLevels(ws *workspace.Session, mods *index.Index, level index.Site) []in
 
 // buildBuilding returns the canvas of a building: its line, with the goods
 // it consumes on the left, what unlocks it further left, and the goods it
-// produces on the right. The goods are those of the whole line, or of the one
-// level the filter or the subject names. A production method opens the
-// building that runs it, with that method picked. A building of one level
-// that runs production methods says its costs in its head, not its table.
+// produces on the right. The goods are those of one level: the filter's, else
+// the subject's. A production method opens the building that runs it, with
+// that method picked. A building of one level that runs production methods
+// says its costs in its head, not its table.
 func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
 	if ws.Schema.LookupType(mods.ToReference(subject).Database) == lang.TypeProductionMethod {
 		filter.Picked = append(slices.Clone(filter.Picked), mods.ToReference(subject).ToID())
@@ -222,10 +206,8 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	levels := listLevels(ws, mods, subject)
 	r := startReach(ws, mods, levels[0], filter)
 	r.canvas.Eras = listEras(ws, mods)
-	drawn := levels
-	if position := slices.Index(levels, findLevel(ws, mods, subject, filter)); position > 0 || filter.Level != "" && position == 0 {
-		drawn = levels[position : position+1]
-	}
+	position := max(slices.Index(levels, findLevel(ws, mods, subject, filter)), 0)
+	drawn := levels[position : position+1]
 
 	line := buildLine(ws, mods, levels, drawn[0], filter, r.canvas.Eras)
 	root := &r.canvas.Nodes[0]
@@ -258,7 +240,7 @@ func buildBuilding(ws *workspace.Session, mods *index.Index, subject index.Site,
 	}
 
 	if len(unlocks) > 0 {
-		words := lang.DescribeDefinition(mods.ToReference(unlocks[0].Source).Database, len(unlocks) > 1)
+		words := describeKind(ws, mods, mods.ToReference(unlocks[0].Source).Database, len(unlocks) > 1)
 		r.canvas.Columns = append(r.canvas.Columns, Column{
 			Distance: -2, Title: "Unlocked by", Summary: describeNumber(float64(len(unlocks))) + " " + words,
 		})
@@ -327,8 +309,8 @@ func (r *reach) drawFlows(flows []Amount, direction int, relation index.Relation
 	}
 }
 
-// flow is the numbers a building's line writes of one good on one side. A CK3
-// need's conditions are those every need of the good shares.
+// flow is the numbers a building's line writes of one good on one side. The
+// conditions of a good's CK3 needs stand each under the need's heading.
 type flow struct {
 	good        Node
 	numbers     []float64
@@ -348,6 +330,36 @@ func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, li
 		return listTotalFlows(line.Totals)
 	}
 
+	gives := listGives(ws, mods, levels[0])
+	for _, written := range readFlows(ws, mods, levels, line) {
+		side := &consumes
+		if written.isProduced {
+			side = &produces
+		}
+
+		text := describeRange(written.numbers, written.isShare)
+		var given []Fact
+		for _, need := range gives {
+			if need.Need == written.good.ID {
+				given = append(given, need.Facts...)
+			}
+		}
+
+		if len(given) > 0 {
+			written.good.Summary = describeNeed(describeNeedHead(ws, mods, written.good.Title, text, written.isRepeating), given)
+		}
+
+		text = describeNeedAmount(ws, mods, text, written.isImported)
+		*side = append(*side, Amount{Good: written.good, Text: text, isShare: written.isShare, when: written.when})
+	}
+
+	return consumes, produces
+}
+
+// readFlows returns each good the given levels consume or produce, once a
+// side, with every number written of it: by the picked production methods,
+// by each level's needs, and by what each level produces under no condition.
+func readFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, line *Line) []flow {
 	var flows []flow
 	add := func(addition flow, number float64) {
 		position := slices.IndexFunc(flows, func(other flow) bool {
@@ -360,9 +372,14 @@ func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, li
 		current := &flows[position]
 		current.numbers, current.isImported = append(current.numbers, number), current.isImported && addition.isImported
 		current.isRepeating = current.isRepeating || addition.isRepeating
-		current.when = slices.DeleteFunc(current.when, func(condition Condition) bool {
-			return !slices.ContainsFunc(addition.when, func(other Condition) bool { return isSameCondition(condition, other) })
-		})
+		for _, need := range addition.when {
+			isSame := func(other Condition) bool {
+				return slices.EqualFunc(other.Conditions, need.Conditions, isSameCondition)
+			}
+			if !slices.ContainsFunc(current.when, isSame) {
+				current.when = append(current.when, need)
+			}
+		}
 	}
 
 	for _, group := range line.Groups {
@@ -381,10 +398,14 @@ func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, li
 		}
 	}
 
-	gives := listGives(ws, mods, levels[0])
 	for _, level := range levels {
 		for _, need := range listNeeds(ws, mods, level) {
-			addition := flow{good: need.good, when: need.when, isImported: need.isImported, isRepeating: need.times != ""}
+			addition := flow{good: need.good, isImported: need.isImported, isRepeating: need.times != ""}
+			if len(need.when) > 0 {
+				head := describeNeedHead(ws, mods, need.good.Title, describeNumber(need.amount), addition.isRepeating)
+				addition.when = []Condition{{Text: head, Class: lang.KeywordClassConditional, Conditions: need.when}}
+			}
+
 			add(addition, need.amount)
 		}
 
@@ -396,23 +417,7 @@ func listFlows(ws *workspace.Session, mods *index.Index, levels []index.Site, li
 		}
 	}
 
-	for _, written := range flows {
-		side := &consumes
-		if written.isProduced {
-			side = &produces
-		}
-
-		text := describeRange(written.numbers, written.isShare)
-		given := slices.DeleteFunc(slices.Clone(gives), func(fact Fact) bool { return fact.Need != written.good.ID })
-		if len(given) > 0 {
-			written.good.Summary = describeNeed(describeNeedHead(ws, mods, written.good.Title, text, written.isRepeating), given)
-		}
-
-		text = describeNeedAmount(ws, mods, text, written.isImported)
-		*side = append(*side, Amount{Good: written.good, Text: text, isShare: written.isShare, when: written.when})
-	}
-
-	return consumes, produces
+	return flows
 }
 
 func listTotalFlows(totals *Totals) (consumes, produces []Amount) {
@@ -578,9 +583,10 @@ func findRow(line *Line, written levelFact, levels int) *LineRow {
 
 // listLevelFacts returns what one level says: what it produces, consumes and
 // employs, what it costs, then what its modifiers give, each with the
-// conditions it holds under. Production a met CK3 need gives holds when the
-// need is met. A CK3 need is the Needs band's, and a modifier a met need
-// gives is said by the need's node, so neither is here.
+// conditions it holds under. A row says nothing its band says, but for
+// production a met CK3 need gives, which says "gives" and holds when the need
+// is met. A CK3 need is the Needs band's, and a modifier a met need gives is
+// said by the need's node, so neither is here.
 func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) []levelFact {
 	var facts []levelFact
 	bands := map[index.Relation]string{
@@ -595,12 +601,13 @@ func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) 
 		}
 
 		subject := makeNode(ws, mods, link.Target)
-		fact := Fact{Label: cmp.Or(relationWords[link.Relation], "employs"), When: listLinkConditions(ws, mods, link)}
+		fact := Fact{When: listLinkConditions(ws, mods, link)}
 		if number, isNumber := readAmount(ws, mods, link); isNumber {
 			fact.Text = describeRange([]float64{number}, link.Share)
 		}
 
 		if link.Relation == index.RelationGives {
+			fact.Label = relationWords[link.Relation]
 			fact.When = slices.Concat(describeGiver(ws, mods, listConsumed(ws, mods, link)), fact.When)
 		}
 
@@ -623,11 +630,14 @@ func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) 
 // The keys of a CK3 need that are no condition: how many times it can be
 // met, and whether only imports meet it, as the game's
 // BUILDING_NEED_IMPORTS_ONLY says (common/buildings/_buildings.info:502-524).
+// A need that writes no times is met once: the game heads it "Supplied with",
+// not "For every".
 const (
 	timesKey    = "can_be_filled_multiple_times"
 	importsKey  = "skip_internal_fulfillment"
 	importsText = "BUILDING_NEED_IMPORTS_ONLY"
 	timesLabel  = "Times each need can be met"
+	once        = "1"
 )
 
 // listNeedRows returns the Needs band of a CK3 line. A need's row whose
@@ -641,7 +651,7 @@ func listNeedRows(ws *workspace.Session, mods *index.Index, levels []index.Site)
 		needs := listNeeds(ws, mods, level)
 		isAgreed := !slices.ContainsFunc(needs, func(need tradeGoodNeed) bool { return need.times != needs[0].times })
 		if isAgreed && len(needs) > 0 {
-			times.Cells[position] = needs[0].times
+			times.Cells[position] = cmp.Or(needs[0].times, once)
 		}
 
 		for _, need := range needs {
@@ -664,7 +674,7 @@ func listNeedRows(ws *workspace.Session, mods *index.Index, levels []index.Site)
 	}
 
 	var band []LineRow
-	if slices.ContainsFunc(times.Cells, func(cell string) bool { return cell != "" }) {
+	if slices.ContainsFunc(times.Cells, func(cell string) bool { return cell != "" && cell != once }) {
 		band = append(band, times)
 	}
 
@@ -748,7 +758,7 @@ func describeGiver(ws *workspace.Session, mods *index.Index, needs []index.Link)
 
 	head := describeNeedHead(ws, mods, ws.LookupTitle(mods, needs[0].Target), describeRange(numbers, false), isRepeating)
 
-	return []Condition{{Text: head}}
+	return []Condition{{Text: head, Class: lang.KeywordClassConditional}}
 }
 
 // describeNeedTerms returns how many times a CK3 need can be met, in words,

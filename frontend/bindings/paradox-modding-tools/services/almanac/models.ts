@@ -93,13 +93,11 @@ export interface Canvas {
     "unlocks"?: Node[] | null;
 
     /**
-     * Requires is how many technologies the subject requires at any
-     * distance, Leads how many require it, and SharedLeads how many of those
-     * every country can have.
+     * Requires is how many technologies the subject requires, and Leads how
+     * many require it.
      */
     "requires"?: number;
     "leads"?: number;
-    "sharedLeads"?: number;
 }
 
 /**
@@ -190,7 +188,15 @@ export interface Condition {
     "value"?: string;
 
     /**
-     * Title is the in-game name of what the value names, "" for none.
+     * Scope is set where the value names a scope: a link, as root.faith, or
+     * a saved scope, as scope:actor.
+     */
+    "scope"?: boolean;
+
+    /**
+     * Title is the value in the game's words where it names no definition,
+     * as "Is a Tribal-type Government" for government_is_tribal, or the
+     * arguments a call of a scripted trigger passes. It is "" for none.
      */
     "title"?: string;
 
@@ -206,10 +212,13 @@ export interface Condition {
     "negated"?: boolean;
 
     /**
-     * Joins is set for a block that joins the conditions under it, as "any
-     * of" and "if" do.
+     * Class is the class of the keyword that opens the block, which says how
+     * the block holds the conditions under it: logical joins them (any of),
+     * conditional checks them only when it holds (if, a need's heading), and
+     * list checks them on each of a list (any vassal). It is "" for a
+     * condition that opens no block.
      */
-    "joins"?: boolean;
+    "class"?: lang$0.KeywordClass;
 
     /**
      * Line counts from one. It is 0 for a heading the answer adds.
@@ -383,10 +392,12 @@ export interface Fact {
     "when"?: Condition[] | null;
 
     /**
-     * Need is the id of the good or category whose need gives it, "" for a
-     * fact no need gives.
+     * Need is the id of the good or category of a CK3 need, "" for any other
+     * fact. A need's label is the game's heading for it, as "Supplied with 5
+     * Cattle", and Facts are what meeting it gives.
      */
     "need"?: string;
+    "facts"?: Fact[] | null;
 }
 
 /**
@@ -711,6 +722,20 @@ export interface Node {
 }
 
 /**
+ * Part is one piece of what a key shows: a text, or a block that picks one of
+ * the texts inside it.
+ */
+export interface Part {
+    /**
+     * Rule is how the block picks one of its texts, in the game's words, and
+     * Conjunction the word written between them. Both are "" for one text.
+     */
+    "rule"?: string;
+    "conjunction"?: string;
+    "texts": Version[] | null;
+}
+
+/**
  * Rule is one game rule a definition reads, with its settings.
  */
 export interface Rule {
@@ -752,7 +777,12 @@ export interface Section {
      * When is a block's own limit, else its trigger, in words.
      */
     "when"?: Condition[] | null;
-    "texts"?: Version[] | null;
+
+    /**
+     * Parts are the pieces of what the key shows, in the order the game
+     * writes them.
+     */
+    "parts"?: Part[] | null;
 }
 
 /**

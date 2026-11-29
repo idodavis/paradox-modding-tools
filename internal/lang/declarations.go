@@ -7,6 +7,7 @@ package lang
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"paradox-modding-tools/internal/game"
@@ -1152,6 +1153,10 @@ func (d *Dialect) ListDeclarations() []Declaration {
 // not the localization key of its plain name, or in which a definition has
 // a description, with the keys of both.
 var DefinitionTexts = []TextKeys{
+	// An event names its title itself, and one that names none has none: a
+	// CK3 letter event's desc key is its own name
+	// (events/religious_interaction_events.txt:1164).
+	{Databases: []string{"events"}},
 	{Games: []string{game.CK3, game.EU5}, Title: "game_concept_%s", Databases: []string{"game_concepts"}},
 	// localization/english/content_304_l_english.yml:228 titles
 	// arranged_accident_failed by this form
@@ -1250,10 +1255,12 @@ var DefinitionTexts = []TextKeys{
 
 // ListTextKeys returns the localization keys that may hold the title or the
 // description of a definition that names none itself, in the order the game
-// tries them. key is TitleKey or DescriptionKey. Without a row the title's
-// key is the definition's name, and there is no description.
+// tries them. key is TitleKey or DescriptionKey. Without a row for the title,
+// its key is the definition's name, and there is no description. A row that
+// gives neither says the game builds no key from the name.
 func (d *Dialect) ListTextKeys(reference Reference, key string) []string {
 	var keys []string
+	isBuilt := key == TitleKey
 	for _, row := range DefinitionTexts {
 		isNamed := len(row.Names) == 0 || slices.Contains(row.Names, reference.Name)
 		if !d.Matches(row.Games) || !slices.Contains(row.Databases, reference.Database) || !isNamed {
@@ -1269,12 +1276,13 @@ func (d *Dialect) ListTextKeys(reference Reference, key string) []string {
 			name = strings.ToUpper(name)
 		}
 
+		isBuilt = isBuilt && pattern == "" && (row.Title != "" || row.Description != "")
 		if pattern != "" {
 			keys = append(keys, strings.Replace(pattern, "%s", name, 1))
 		}
 	}
 
-	if len(keys) == 0 && key == TitleKey {
+	if isBuilt {
 		return []string{reference.Name}
 	}
 
@@ -1320,6 +1328,19 @@ var DefinitionPictures = []PictureRow{
 	{
 		Games: []string{game.CK3}, Database: "culture/eras", Painting: true,
 		Pattern: "gfx/interface/window_culture/culture_era_illustrations/%s",
+	},
+	// religion/doctrine_types/40_doctrines_special.txt:3 writes a doctrine's
+	// icon; 49 of the 50 files in its folder are black shapes the game tints
+	{
+		Games: []string{game.CK3}, Database: "religion/doctrine_types", Key: "icon",
+		Folder: "gfx/interface/icons/faith_doctrines", Silhouette: true,
+	},
+	// culture/traditions/00_societal_traditions.txt:846 writes a tradition's
+	// icon in layers over a background; the picture is the painted item,
+	// layer 4
+	{
+		Games: []string{game.CK3}, Database: "culture/traditions", Key: "layers/4",
+		Folder: "gfx/interface/icons/culture_tradition/4-items",
 	},
 	// common/goods/00_goods.txt:10; buildings/01_industry.txt:175 and 211, an
 	// icon and the background behind it;
@@ -1478,6 +1499,22 @@ func JoinList(texts []string, conjunction string) string {
 	}
 
 	return strings.Join(texts[:len(texts)-1], ", ") + " " + conjunction + " " + texts[len(texts)-1]
+}
+
+// romans holds the Roman numerals of a level by tens and ones.
+var romans = [2][]string{
+	{"", "X", "XX", "XXX", "XL", "L"},
+	{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"},
+}
+
+// ToRoman returns a level's number as a Roman numeral, as IV for 4. A number
+// past 59 is written in digits.
+func ToRoman(number int) string {
+	if number <= 0 || number >= 60 {
+		return strconv.Itoa(number)
+	}
+
+	return romans[0][number/10] + romans[1][number%10]
 }
 
 // definitionNouns holds what a definition is called, one and several, for

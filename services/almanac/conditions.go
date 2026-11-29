@@ -31,7 +31,13 @@ type Condition struct {
 	// and a value that became the subject.
 	Value string `json:"value,omitempty"`
 
-	// Title is the in-game name of what the value names, "" for none.
+	// Scope is set where the value names a scope: a link, as root.faith, or
+	// a saved scope, as scope:actor.
+	Scope bool `json:"scope,omitempty"`
+
+	// Title is the value in the game's words where it names no definition,
+	// as "Is a Tribal-type Government" for government_is_tribal, or the
+	// arguments a call of a scripted trigger passes. It is "" for none.
 	Title string `json:"title,omitempty"`
 
 	// Nodes are the definitions the value names, with their pictures, as the
@@ -41,9 +47,12 @@ type Condition struct {
 	// Negated is set where the condition must be false.
 	Negated bool `json:"negated,omitempty"`
 
-	// Joins is set for a block that joins the conditions under it, as "any
-	// of" and "if" do.
-	Joins bool `json:"joins,omitempty"`
+	// Class is the class of the keyword that opens the block, which says how
+	// the block holds the conditions under it: logical joins them (any of),
+	// conditional checks them only when it holds (if, a need's heading), and
+	// list checks them on each of a list (any vassal). It is "" for a
+	// condition that opens no block.
+	Class lang.KeywordClass `json:"class,omitempty"`
 
 	// Line counts from one. It is 0 for a heading the answer adds.
 	Line int `json:"line"`
@@ -129,10 +138,9 @@ func walkStatement(ws *workspace.Session, mods *index.Index, site index.Site) (l
 	return document, statement, err == nil && int(statement) < len(document.Contexts)
 }
 
-// describeTrigger returns a definition's limit, else its trigger, in words.
-// Where a plain condition is negated, they are listed under "must be true"
-// and "must be false", a group with none left out. It returns nil for a
-// definition with neither block.
+// describeTrigger returns a definition's limit, else its trigger, in words,
+// listed under "must be true" and "must be false", a group with none left
+// out. It returns nil for a definition with neither block.
 func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.Site) []Condition {
 	document, statement, ok := walkStatement(ws, mods, definition)
 	if !ok {
@@ -140,11 +148,7 @@ func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.
 	}
 
 	conditions := describeLimit(ws, mods, document, statement)
-	isNegated := func(condition Condition) bool { return condition.Negated && !condition.Joins }
-	if !slices.ContainsFunc(conditions, isNegated) {
-		return conditions
-	}
-
+	isNegated := func(condition Condition) bool { return condition.Negated && condition.Class == "" }
 	required := slices.DeleteFunc(slices.Clone(conditions), isNegated)
 	refused := slices.DeleteFunc(conditions, func(condition Condition) bool { return !isNegated(condition) })
 	for position := range refused {
@@ -152,8 +156,8 @@ func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.
 	}
 
 	groups := []Condition{
-		{Text: "must be true", Joins: true, Conditions: required},
-		{Text: "must be false", Joins: true, Negated: true, Conditions: refused},
+		{Text: "must be true", Class: lang.KeywordClassLogical, Conditions: required},
+		{Text: "must be false", Class: lang.KeywordClassLogical, Negated: true, Conditions: refused},
 	}
 
 	return slices.DeleteFunc(groups, func(group Condition) bool { return len(group.Conditions) == 0 })
@@ -191,12 +195,16 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	tree, context := document.Tree, &document.Contexts[statement]
 	current := tree.Statements[statement]
 	key, value := tree.Unquoted(current.Key), tree.Unquoted(current.Value)
-	condition := Condition{Line: tree.Lines.ToPosition(current.Span.Start).Line + 1}
+	condition := Condition{Line: tree.Lines.ToPosition(current.Span.Start).Line + 1, Class: findClass(context, current)}
 	if slices.Contains(tooltipKeys, key) {
 		return describeTooltip(ws, mods, tree, statement, condition)
 	}
 
-	if current.IsBlock() {
+	switch {
+	case current.IsBlock() && context.Category == lang.CategoryCall:
+		condition.Title = describeArguments(tree, statement)
+
+	case current.IsBlock():
 		condition.Conditions = describeConditions(ws, mods, document, statement)
 	}
 
@@ -205,7 +213,7 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	switch keyword := context.Keyword; {
 	case keyword != nil && keyword.Phrase != "":
 		condition.Text = strings.Replace(keyword.Phrase, "%s", toWords(strings.TrimPrefix(key, "any_")), 1)
-		condition.Joins, condition.Negated = keyword.Class != lang.KeywordClassList, keyword.Negates
+		condition.Negated = keyword.Negates
 		if keyword.Negates && len(condition.Conditions) == 1 {
 			condition = condition.Conditions[0]
 			condition.Negated = !condition.Negated
@@ -213,10 +221,11 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 
 	case isLink && len(condition.Conditions) == 1 && condition.Conditions[0].Subject == "":
 		condition = condition.Conditions[0]
-		condition.Subject = key
+		condition.Subject = describeSubject(ws, mods, context, current.Key, key)
+		condition.Text = strings.TrimPrefix(condition.Text, toWords(key)+" ")
 
 	case isLink:
-		condition.Subject, condition.Value = key, value
+		condition.Subject, condition.Value = describeSubject(ws, mods, context, current.Key, key), value
 		if !current.IsBlock() {
 			condition.Text = operator
 		}
@@ -237,10 +246,68 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	}
 
 	if condition.Value == value && value != "" {
-		condition.Title = findValueTitle(ws, mods, context, current.Value)
+		condition.Scope, condition.Nodes = describeValue(ws, mods, context, current.Value)
 	}
 
 	return condition
+}
+
+// describeArguments returns the arguments a call of a scripted trigger
+// passes, as written: "CHARACTER = prev".
+func describeArguments(tree *jomini.Tree, call int32) string {
+	var arguments []string
+	for child := range tree.Children(call) {
+		argument := tree.Statements[child]
+		arguments = append(arguments, tree.Text(argument.Key)+" = "+tree.Text(argument.Value))
+	}
+
+	return strings.Join(arguments, ", ")
+}
+
+// findClass returns the class of the block a statement opens: its keyword's,
+// or list for a trigger that checks each of a list, as any_vassal. It is ""
+// for a statement that opens no block.
+func findClass(context *lang.Context, statement jomini.Statement) lang.KeywordClass {
+	switch {
+	case !statement.IsBlock():
+		return ""
+	case context.Keyword != nil:
+		return context.Keyword.Class
+	case context.Iterates:
+		return lang.KeywordClassList
+	}
+
+	return ""
+}
+
+// describeValue returns whether a statement's value names a scope, and else
+// the definition it names, as a node.
+func describeValue(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span) (bool, []Node) {
+	if namesScope(context, span) {
+		return true, nil
+	}
+
+	if site, ok := findValueSite(ws, mods, context, span); ok {
+		return false, []Node{makeNode(ws, mods, site)}
+	}
+
+	return false, nil
+}
+
+// namesScope reports whether a statement's value names a scope: a link, as
+// root.faith, or a saved scope, as scope:actor or the x of save_scope_as = x.
+func namesScope(context *lang.Context, span jomini.Span) bool {
+	if context.ValueGroup == lang.CategoryLink {
+		return true
+	}
+
+	if context.Defines && context.Definition.Span == span && context.Definition.Database == lang.SavedScopes {
+		return true
+	}
+
+	return slices.ContainsFunc(context.References, func(reference lang.Reference) bool {
+		return reference.Database == lang.SavedScopes && span.Contains(reference.Span.Start)
+	})
 }
 
 // describeTooltip returns a custom tooltip as the text the game shows for
@@ -263,17 +330,34 @@ func describeTooltip(ws *workspace.Session, mods *index.Index, tree *jomini.Tree
 	return condition
 }
 
-// findValueTitle returns the in-game name of what a statement's value names,
-// as France for title:k_france, "" for none.
-func findValueTitle(ws *workspace.Session, mods *index.Index, context *lang.Context, value jomini.Span) string {
+// findValueSite returns the definition a statement's key or value names, as
+// France for title:k_france. A localization key is none.
+func findValueSite(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span) (index.Site, bool) {
 	for _, reference := range context.References {
 		winner, ok := mods.FindKept(ws.Schema, reference)
-		if ok && value.Contains(reference.Span.Start) && reference.Database != lang.Localization {
-			return ws.LookupTitle(mods, winner.Site)
+		if ok && span.Contains(reference.Span.Start) && reference.Database != lang.Localization {
+			return winner.Site, true
 		}
 	}
 
-	return ""
+	return index.Site{}, false
+}
+
+// describeSubject returns the scope a condition is about, in words: the title
+// of what it names, as Buda for location:buda, a saved scope as written, as
+// scope:actor, and any other link in words, as government type.
+func describeSubject(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span, key string) string {
+	if site, ok := findValueSite(ws, mods, context, span); ok {
+		if title := ws.LookupTitle(mods, site); title != "" {
+			return title
+		}
+	}
+
+	if strings.Contains(key, ":") {
+		return key
+	}
+
+	return toWords(key)
 }
 
 // toWords returns a key in words: its underscores as spaces.
@@ -350,20 +434,21 @@ func describeStep(ws *workspace.Session, mods *index.Index, document lang.Docume
 
 		step.Conditions = []Condition{{Text: "weight", Value: step.Weight + " in " + step.Key}}
 		if len(limit) > 0 {
-			step.Conditions = append(step.Conditions, Condition{Text: "when", Joins: true, Conditions: limit})
+			step.Conditions = append(step.Conditions, Condition{Text: "when", Class: lang.KeywordClassConditional, Conditions: limit})
 		}
 
 	case context.Keyword != nil && context.Keyword.Class == lang.KeywordClassConditional:
-		step.Block, step.Conditions = blockBranch, []Condition{{Text: toWords(key), Joins: true, Conditions: limit}}
+		step.Block = blockBranch
+		step.Conditions = []Condition{{Text: toWords(key), Class: lang.KeywordClassConditional, Conditions: limit}}
 
 	case context.Iterates:
 		step.Block, step.Conditions = blockList, []Condition{{Text: "for", Value: key}}
 		if len(limit) > 0 {
-			step.Conditions = append(step.Conditions, Condition{Text: "where", Conditions: limit})
+			step.Conditions = append(step.Conditions, Condition{Text: "where", Class: lang.KeywordClassConditional, Conditions: limit})
 		}
 
 	case context.Category == lang.CategoryLink:
-		step.Block, step.Conditions = blockScope, []Condition{{Text: "in", Value: key}}
+		step.Block, step.Conditions = blockScope, []Condition{{Text: "for", Value: key}}
 
 	case key == optionKey && document.Contexts[current.Parent].Defines:
 		step.Block, step.Conditions = blockOption, []Condition{{Text: "option chosen"}}

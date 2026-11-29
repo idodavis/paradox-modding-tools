@@ -17,11 +17,11 @@ import (
 )
 
 // unshown stands in a one-line text for what only the running game can fill
-// in: a data call PMT cannot word, or a name no message holds.
+// in and no words can say: a text nested past maxTextDepth.
 const unshown = "…"
 
 // maxJoinedTexts is how many texts of a customizable localization a
-// one-line text lists before it ends in unshown. One of CK3's shows 300.
+// one-line text lists before it ends in "or another". One of CK3's shows 300.
 const maxJoinedTexts = 3
 
 // callTexts holds the data functions that show a text of what a call names,
@@ -56,8 +56,10 @@ const (
 // FlattenText returns a text of the game as the one line a player reads.
 // Nested keys are filled in, a break is a space, and formats and icons are
 // left out. A data call is the name of the concept or definition it shows,
-// or the texts of its customizable localization joined by slashes. Any other
-// call, and a key no message holds, is "…".
+// or the texts of its customizable localization joined by "or". Any other
+// call, and a key no message holds, is what the game fills in, in words
+// between brackets, as the game's files write a call: "A New [dynasty name]
+// Dynasty".
 func (s *Session) FlattenText(mods *index.Index, text string) string {
 	return strings.Join(strings.Fields(s.flattenText(mods, text, 0, nil, nil)), " ")
 }
@@ -95,7 +97,12 @@ func (s *Session) flattenText(mods *index.Index, text string, depth int, customs
 		case loc.MarkupFormat:
 			formatEnd = segment.Span.End
 		case loc.MarkupCall:
-			line.WriteString(s.describeCall(mods, segment.Call, depth, customs))
+			text := s.describeCall(mods, segment.Call, depth, customs)
+			if text == unshown && segment.Call != nil {
+				text = describeFill(s.describeWords(mods, segment.Call, depth))
+			}
+
+			line.WriteString(text)
 		case loc.MarkupKey:
 			line.WriteString(s.flattenKey(mods, segment.Text, depth, customs, values))
 		}
@@ -104,8 +111,9 @@ func (s *Session) flattenText(mods *index.Index, text string, depth int, customs
 	return line.String()
 }
 
-// flattenKey returns what a $KEY$ in a text shows, "…" where the game fills
-// it in at run time and no value is given.
+// flattenKey returns what a $KEY$ in a text shows: its message, else the
+// given value, else the key in words between brackets, which the game fills
+// in at run time.
 func (s *Session) flattenKey(mods *index.Index, key string, depth int, customs []index.Site, values map[string]string) string {
 	if value, ok := values[key]; ok {
 		return value
@@ -113,16 +121,29 @@ func (s *Session) flattenKey(mods *index.Index, key string, depth int, customs [
 
 	message, _, ok := s.LookupText(mods, key)
 	if !ok {
-		return unshown
+		return describeFill(lang.ToPhrase(key))
 	}
 
 	return s.flattenText(mods, message, depth+1, customs, nil)
 }
 
+// describeFill returns what the running game fills into a one-line text, in
+// words between brackets. It is "…" where there are no words.
+func describeFill(words string) string {
+	if words == "" {
+		return unshown
+	}
+
+	return "[" + words + "]"
+}
+
 // describeCall returns a data call as a line of text says it: "" for an
 // icon, the words a Concept call shows, the title of the concept or the
 // definition it reached, the text of the key it writes, or the texts of its
-// customizable localization. Any other call is "…".
+// customizable localization. A call that reaches none of those but is given
+// localization keys shows their texts joined by "or": CK3's
+// AddLocalizationIf shows its key's text when its condition holds, and
+// SelectLocalization one of two. Any other call is "…".
 func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, customs []index.Site) string {
 	if call == nil {
 		return unshown
@@ -168,6 +189,17 @@ func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, 
 		}
 	}
 
+	var texts []string
+	for _, argument := range last.Arguments {
+		if text, _, ok := s.LookupText(mods, argument.Text); argument.Quoted && ok {
+			texts = append(texts, strings.TrimSpace(s.flattenText(mods, text, depth+1, customs, nil)))
+		}
+	}
+
+	if len(texts) > 0 {
+		return lang.JoinList(texts, "or")
+	}
+
 	return unshown
 }
 
@@ -177,10 +209,11 @@ func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, 
 // "her/his". A function asked of something a
 // quoted argument names says that thing by its title, else by the argument
 // in words: "Hussite" for ShowReligionName('hussite'), "relation to me" for
-// Custom('RelationToMe'). Any other call is its last function without Get
-// and its endings, after what it is asked of where that is a saved scope or
-// a named thing: "host's first name" for host.GetFirstNameNoTooltip. It
-// returns "" for no call and for a function that shows an icon.
+// Custom('RelationToMe'). Any other call is its functions without Get and
+// their endings, after what it is asked of where that is a saved scope or a
+// named thing: "actor's faith adjective" for actor.GetFaith.GetAdjective, and
+// its last function alone where it is asked of nothing named. It returns ""
+// for no call and for a function that shows an icon.
 func (s *Session) ExplainCall(mods *index.Index, call *jomini.Call) string {
 	if call == nil {
 		return ""
@@ -191,6 +224,13 @@ func (s *Session) ExplainCall(mods *index.Index, call *jomini.Call) string {
 		return known
 	}
 
+	return s.describeWords(mods, call, 0)
+}
+
+// describeWords returns a data call in words, as ExplainCall does for a call
+// FlattenText cannot say. depth counts the texts the call is nested in, as
+// flattenText's does, so a title that names itself ends.
+func (s *Session) describeWords(mods *index.Index, call *jomini.Call, depth int) string {
 	last := call.Steps[len(call.Steps)-1]
 	function := lang.DropGetter(lang.TrimEndings(last.Text))
 	parts := strings.Fields(lang.ToPhrase(function))
@@ -203,52 +243,58 @@ func (s *Session) ExplainCall(mods *index.Index, call *jomini.Call) string {
 		return strings.Join(parts[:gendered], "/")
 	}
 
-	owner, isOwn := s.findCallOwner(mods, call)
-	switch {
-	case owner != "" && isOwn:
-		return owner
-	case owner != "":
-		return owner + "'s " + strings.Join(parts, " ")
+	owner, position := s.findCallOwner(mods, call, depth)
+	if owner == "" {
+		return strings.Join(parts, " ")
 	}
 
-	return strings.Join(parts, " ")
+	var words []string
+	for _, step := range call.Steps[position+1:] {
+		words = append(words, lang.ToPhrase(lang.DropGetter(lang.TrimEndings(step.Text))))
+	}
+
+	if len(words) == 0 {
+		return owner
+	}
+
+	return owner + "'s " + strings.Join(words, " ")
 }
 
 // findCallOwner returns what a data call is asked of, in words: the title of
 // the definition its first quoted argument names, else that argument in
 // words, else its first step where that is a saved scope, which the games
-// write in lower case. It reports whether the argument is the last
-// function's own. It returns "" if the call names nothing.
-func (s *Session) findCallOwner(mods *index.Index, call *jomini.Call) (owner string, isOwn bool) {
+// write in lower case. It also returns the position of the step that names
+// it. It returns "" if the call names nothing.
+func (s *Session) findCallOwner(mods *index.Index, call *jomini.Call, depth int) (string, int) {
 	for position, step := range call.Steps {
 		quoted := slices.IndexFunc(step.Arguments, func(argument jomini.Argument) bool { return argument.Quoted })
 		if quoted < 0 {
 			continue
 		}
 
-		isOwn = position == len(call.Steps)-1
 		for _, reference := range s.Schema.ListCallReferences(*call, "") {
 			if winner, ok := mods.FindKept(s.Schema, reference); ok && reference.Name == step.Arguments[quoted].Text {
-				if title := s.LookupTitle(mods, winner.Site); title != "" {
-					return title, isOwn
+				text := s.LookupDefinitionText(mods, winner.Site, lang.TitleKey)
+				if title := strings.TrimSpace(s.flattenText(mods, text, depth+1, nil, nil)); title != "" {
+					return title, position
 				}
 			}
 		}
 
-		return lang.ToPhrase(step.Arguments[quoted].Text), isOwn
+		return lang.ToPhrase(step.Arguments[quoted].Text), position
 	}
 
 	if scope := call.Steps[0].Text; len(call.Steps) > 1 && scope == strings.ToLower(scope) {
-		return lang.ToPhrase(scope), false
+		return lang.ToPhrase(scope), 0
 	}
 
-	return "", false
+	return "", 0
 }
 
 // describeCustom returns the texts a customizable localization can show,
-// each once, joined by slashes, as "daughter/son". Past maxJoinedTexts the
-// rest are "…". It returns "…" if its file cannot be read, and for one of
-// the customizable localizations already being described: CK3's
+// each once, joined by "or", as "daughter or son". Past maxJoinedTexts the
+// rest are "another". It returns "…" if its file cannot be read, and for one
+// of the customizable localizations already being described: CK3's
 // MyCharacterIntroductionNoComma shows itself for a spouse or a parent.
 func (s *Session) describeCustom(mods *index.Index, custom index.Site, depth int, customs []index.Site) string {
 	tree, statement, err := s.FindStatement(mods, custom)
@@ -261,7 +307,7 @@ func (s *Session) describeCustom(mods *index.Index, custom index.Site, depth int
 	var texts []string
 	for child := range tree.Children(statement) {
 		if len(texts) == maxJoinedTexts+1 {
-			texts[maxJoinedTexts] = unshown
+			texts[maxJoinedTexts] = "another"
 
 			break
 		}
@@ -278,7 +324,7 @@ func (s *Session) describeCustom(mods *index.Index, custom index.Site, depth int
 		}
 	}
 
-	return strings.Join(texts, "/")
+	return lang.JoinList(texts, "or")
 }
 
 // LookupTitle returns a definition's title as one line. It returns "" for a
@@ -286,11 +332,67 @@ func (s *Session) describeCustom(mods *index.Index, custom index.Site, depth int
 // running game fills in.
 func (s *Session) LookupTitle(mods *index.Index, definition index.Site) string {
 	title := s.FlattenText(mods, s.LookupDefinitionText(mods, definition, lang.TitleKey))
-	if strings.Trim(title, unshown+" /") == "" {
+	if title == "" {
+		title = s.findLevelTitle(mods, mods.ToReference(definition))
+	}
+
+	written := title
+	for {
+		before, rest, isFill := strings.Cut(written, "[")
+		_, after, isClosed := strings.Cut(rest, "]")
+		if !isFill || !isClosed {
+			break
+		}
+
+		written = before + after
+	}
+
+	if strings.Trim(written, unshown+" ") == "" {
 		return ""
 	}
 
 	return title
+}
+
+// levelTitles holds the definitions no text names, which the game names by
+// the group whose list holds them and their level, their place in that list
+// (Vic3's power_bloc_principle_groups.md: "The order of principles defines
+// each principle's Level"). The game builds the name in its code, which no
+// file shows, so it is written as the group's title and the level.
+var levelTitles = []struct{ Database, Group, List string }{
+	{Database: "power_bloc_principles", Group: "power_bloc_principle_groups", List: "levels"},
+}
+
+// findLevelTitle returns the title of a definition levelTitles names, as
+// "Freedom of Movement III". It returns "" for any other definition.
+func (s *Session) findLevelTitle(mods *index.Index, reference lang.Reference) string {
+	for _, row := range levelTitles {
+		if row.Database != reference.Database {
+			continue
+		}
+
+		for _, group := range mods.ListKept(s.Schema, row.Group) {
+			tree, statement, err := s.FindStatement(mods, group.Site)
+			if err != nil {
+				continue
+			}
+
+			list, ok := tree.FindChild(statement, row.List)
+			if !ok {
+				continue
+			}
+
+			levels := slices.Collect(tree.Children(list))
+			position := slices.IndexFunc(levels, func(level int32) bool {
+				return tree.Unquoted(tree.Statements[level].Value) == reference.Name
+			})
+			if title := s.LookupTitle(mods, group.Site); position >= 0 && title != "" {
+				return title + " " + lang.ToRoman(position+1)
+			}
+		}
+	}
+
+	return ""
 }
 
 // LookupModifierTitle returns a modifier's name in the game's words, as one

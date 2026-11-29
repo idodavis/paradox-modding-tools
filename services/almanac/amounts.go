@@ -37,9 +37,11 @@ type Fact struct {
 	// written, nil for none.
 	When []Condition `json:"when,omitempty"`
 
-	// Need is the id of the good or category whose need gives it, "" for a
-	// fact no need gives.
-	Need string `json:"need,omitempty"`
+	// Need is the id of the good or category of a CK3 need, "" for any other
+	// fact. A need's label is the game's heading for it, as "Supplied with 5
+	// Cattle", and Facts are what meeting it gives.
+	Need  string `json:"need,omitempty"`
+	Facts []Fact `json:"facts,omitempty"`
 }
 
 // Tone says whether a value is good or bad for whoever has it.
@@ -178,7 +180,7 @@ func listGives(ws *workspace.Session, mods *index.Index, definition index.Site) 
 			facts = append(facts, readModifiers(ws, mods, tree, child, linked, fact)...)
 
 		case isNeed:
-			facts = append(facts, readNeed(ws, mods, tree, child, linked, references, need)...)
+			facts = append(facts, readNeed(ws, mods, tree, child, linked, references, need))
 
 		case key == customKey && database == ck3Innovations:
 			text, _, _ := ws.LookupText(mods, tree.Unquoted(tree.Statements[child].Value))
@@ -193,29 +195,28 @@ func listGives(ws *workspace.Session, mods *index.Index, definition index.Site) 
 	return facts
 }
 
-// readNeed returns what meeting a CK3 need gives: the modifiers of the blocks
-// under it, each under the need's head, the need's conditions and its
-// block's.
+// readNeed returns a CK3 need as one fact: the game's heading for it, the
+// conditions it holds under, and what meeting it gives, each modifier with
+// what it applies to and its own block's conditions.
 func readNeed(
-	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, need int32, linked map[int32]bool,
+	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, linked map[int32]bool,
 	references map[int32]lang.Reference, link index.Link,
-) []Fact {
-	when := slices.Concat(describeGiver(ws, mods, []index.Link{link}), listBlockConditions(ws, mods, tree, need, linked, references))
-	good := mods.ToReference(link.Target).ToID()
-
-	var facts []Fact
-	for holder := range tree.Children(need) {
+) Fact {
+	need := Fact{
+		Label: describeGiver(ws, mods, []index.Link{link})[0].Text, Need: mods.ToReference(link.Target).ToID(),
+		When: listBlockConditions(ws, mods, tree, statement, linked, references),
+	}
+	for holder := range tree.Children(statement) {
 		for block := range tree.Children(holder) {
 			where, ok := findPlace(ws, mods, ck3BuildingDatabases[0], tree.Text(tree.Statements[block].Key))
 			if ok {
-				blockWhen := listBlockConditions(ws, mods, tree, block, linked, references)
-				fact := Fact{Where: where, When: slices.Concat(when, blockWhen), Need: good}
-				facts = append(facts, readModifiers(ws, mods, tree, block, linked, fact)...)
+				fact := Fact{Where: where, When: listBlockConditions(ws, mods, tree, block, linked, references)}
+				need.Facts = append(need.Facts, readModifiers(ws, mods, tree, block, linked, fact)...)
 			}
 		}
 	}
 
-	return facts
+	return need
 }
 
 // isCK3Building reports whether a database holds CK3 buildings, whose blocks

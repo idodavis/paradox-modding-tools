@@ -3,6 +3,7 @@
 
 export {
     Category,
+    KeywordClass,
     Reason,
     Type
 } from "./models.js";

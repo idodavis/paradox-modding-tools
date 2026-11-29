@@ -168,13 +168,15 @@ func findCall(text string, start int) (int, bool) {
 	return end, true
 }
 
-// parseFormat parses the format at a #, or its end #!, with the segments of
-// the calls and keys in its name. It returns nil if a . or , follows the #.
+// parseFormat parses the format at a #, or its end, #! or a # that ends the
+// text, with the segments of the calls and keys in its name. It returns nil if
+// a . or , follows the #.
 func parseFormat(text string, start, base int) []Segment {
-	if strings.HasPrefix(text[start:], "#!") {
-		end := jomini.Span{Start: base + start + 2, End: base + start + 2}
+	if strings.HasPrefix(text[start:], "#!") || start+1 == len(text) {
+		end := base + min(start+2, len(text))
+		span := jomini.Span{Start: end, End: end}
 
-		return []Segment{{Markup: MarkupFormat, Span: jomini.Span{Start: base + start, End: end.End}, TextSpan: end}}
+		return []Segment{{Markup: MarkupFormat, Span: jomini.Span{Start: base + start, End: end}, TextSpan: span}}
 	}
 
 	run := findFormat(text, start+1)

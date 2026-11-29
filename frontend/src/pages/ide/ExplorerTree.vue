@@ -212,14 +212,18 @@ function mount(): void {
   void filterRows(filter.value);
 }
 
-/** buildStyles returns the CSS of the root rows: a bar in the origin's color, and the name too if root colors on. */
+/**
+ * buildStyles returns the CSS of the root rows: a bar in the origin's color, and the name too if root colors on.
+ * Their quiet words are set as the section headers' "read only" is.
+ */
 function buildStyles(): string {
   return roots
     .map((root, index) => {
       const row = CSS.escape(`${labels.value[index]}/`);
       const color = workspace.originColor(root.origin);
       const text = settings.isOn("ide.rootColors") ? `color: ${color};` : "";
-      return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }`;
+      return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }
+        [data-item-path="${row}"] [data-item-section="decoration"] { font-size: var(--text-11); font-weight: 400; }`;
     })
     .join("\n");
 }

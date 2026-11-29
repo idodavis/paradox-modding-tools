@@ -212,7 +212,7 @@ type Filter struct {
 	Era       string            `json:"era,omitempty" jsonschema:"an era or age's id: only what is available by it, unlocked by a technology of it or an earlier one"`
 	Potential string            `json:"potential,omitempty" jsonschema:"EU5 only: which of an age's advances to draw beside those of every country: the id of one country, culture or religion; empty draws the subject's own"`
 	Picked    []string          `json:"picked,omitempty" jsonschema:"ids of production methods: each one's group of a building runs it; a group none names runs its first"`
-	Level     string            `json:"level,omitempty" jsonschema:"the id of one level of a building's line: its goods and unlocks alone are drawn; empty draws the whole line's"`
+	Level     string            `json:"level,omitempty" jsonschema:"the id of one level of a building's line: its goods and unlocks alone are drawn; empty draws the subject's own"`
 }
 
 // Column is the heading over the nodes one distance from the subject on a
@@ -253,12 +253,10 @@ type Canvas struct {
 	Audiences []Audience `json:"audiences,omitempty"`
 	Unlocks   []Node     `json:"unlocks,omitempty"`
 
-	// Requires is how many technologies the subject requires at any
-	// distance, Leads how many require it, and SharedLeads how many of those
-	// every country can have.
-	Requires    int `json:"requires,omitempty"`
-	Leads       int `json:"leads,omitempty"`
-	SharedLeads int `json:"sharedLeads,omitempty"`
+	// Requires is how many technologies the subject requires, and Leads how
+	// many require it.
+	Requires int `json:"requires,omitempty"`
+	Leads    int `json:"leads,omitempty"`
 }
 
 // The ways a node of an event's canvas is drawn.
@@ -301,7 +299,7 @@ func (s *Service) Defaults() Filter {
 	}
 
 	for _, database := range filter.Databases {
-		filter.Labels[database] = lang.DescribeDefinition(database, true)
+		filter.Labels[database] = describeKind(ws, ws.Mods.Load(), database, true)
 	}
 
 	return filter
@@ -327,7 +325,7 @@ func (s *Service) BuildCanvas(subject string, filter Filter) (Canvas, error) {
 		"event": reachFirings, "good": buildGood, "building": buildBuilding, "tree": buildTree,
 	}[findCanvas(ws.Schema, database)]
 	if !ok {
-		return Canvas{}, fmt.Errorf("nothing is drawn for a %s such as %s", lang.DescribeDefinition(database, false), subject)
+		return Canvas{}, fmt.Errorf("nothing is drawn for a %s such as %s", describeKind(ws, mods, database, false), subject)
 	}
 
 	return build(ws, mods, definition, filter), nil
@@ -421,13 +419,49 @@ func findFamily(what string) string {
 	return ""
 }
 
+// conceptPrefix starts the name of a Vic3 concept, as concept_company in
+// common/game_concepts/00_game_concepts.txt. CK3 and EU5 write company.
+const conceptPrefix = "concept_"
+
+// describeKind returns what a definition of a database is called, in the
+// game's words where one of its concepts names it: "court type" for CK3's
+// court_types, "social class" for EU5's pop_types. A concept named for the
+// thing without its type is the next choice, as men-at-arms for
+// men_at_arms_types. Several take the concept's plural text, else the English
+// plural. Any other database is named by its folder.
+func describeKind(ws *workspace.Session, mods *index.Index, database string, plural bool) string {
+	name := strings.ReplaceAll(lang.DescribeDefinition(database, false), " ", "_")
+	for _, concept := range []string{name, strings.TrimSuffix(name, "_type")} {
+		for _, spelling := range []string{concept, conceptPrefix + concept} {
+			reference := lang.Reference{Database: ws.Schema.Concepts, Name: spelling}
+			key, isText := ws.FindBuiltKey(mods, reference, lang.TitleKey)
+			if _, isConcept := mods.FindKept(ws.Schema, reference); !isConcept || !isText {
+				continue
+			}
+
+			one := strings.ToLower(ws.FillText(mods, key, nil))
+			if !plural {
+				return one
+			}
+
+			if many := ws.FillText(mods, key+"s", nil); many != "" {
+				return strings.ToLower(many)
+			}
+
+			return lang.DescribeDefinition(strings.ReplaceAll(one, " ", "_"), true)
+		}
+	}
+
+	return lang.DescribeDefinition(database, plural)
+}
+
 // makeNode returns the node of a definition as a list shows it: its names,
 // its title and picture, its place, its origin and the copy it hides.
 func makeNode(ws *workspace.Session, mods *index.Index, definition index.Site) Node {
 	reference := mods.ToReference(definition)
 	winner, _ := mods.FindKeptLocal(ws.Schema, reference, definition.File)
 	origins := listOrigins(mods, winner, definition)
-	what := lang.DescribeDefinition(reference.Database, false)
+	what := describeKind(ws, mods, reference.Database, false)
 	node := Node{
 		ID: reference.ToID(), Database: reference.Database, Name: reference.Name,
 		Type: ws.Schema.LookupType(reference.Database), What: what, Family: findFamily(what),
@@ -466,12 +500,7 @@ func describeNode(ws *workspace.Session, mods *index.Index, node *Node, definiti
 		return
 	}
 
-	lines := strings.Split(tree.FindComment(statement), "\n")
-	for position, line := range lines {
-		lines[position] = strings.TrimSpace(strings.TrimLeft(line, "#"))
-	}
-
-	node.Comment = strings.Join(lines, "\n")
+	node.Comment = tree.FindComment(statement)
 	if hidden, _ := tree.FindChildValue(statement, hiddenKey); hidden == lang.Yes && node.Display == displayWindow {
 		node.Display = displayHidden
 	}

@@ -6,7 +6,8 @@ import { createReusableTemplate } from "@vueuse/core";
 import { Tone, type Amount, type Line, type Node, type Total } from "@services/almanac/models";
 import { toRoman } from "../../lib/format";
 import OriginChip from "../../ui/OriginChip.vue";
-import ConditionChips from "./ConditionChips.vue";
+import { describeGate } from "./ConditionPhrase.vue";
+import ConditionPill from "./ConditionPill.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
 
@@ -39,8 +40,8 @@ const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: (Amount | Tot
 
 const levels = computed(() => line.levels ?? []);
 const groups = computed(() => line.groups ?? []);
-/** A building of one level that has production methods says its costs in its head, and its table has no levels row. */
-const hasLevels = computed(() => levels.value.length > 1 || !groups.value.length);
+/** A building of one level has no levels row, and one that runs production methods says its costs in its head. */
+const hasLevels = computed(() => levels.value.length > 1);
 
 /** describeUnlock returns the line under a method's name: whatever unlocks it, or that it needs nothing. */
 function describeUnlock(unlocks: Node[] | null): string {
@@ -76,10 +77,8 @@ function describeUnlock(unlocks: Node[] | null): string {
   >
     <NodePicture :node="node" class="size-12" />
     <span class="max-w-100 min-w-0 flex-1">
-      <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)" :title="labelOf(node)">{{
-        labelOf(node)
-      }}</b>
-      <small class="block truncate text-12 text-(--fg-3)" :title="node.summary">{{ node.summary }}</small>
+      <b class="line-clamp-2 text-16 leading-6 font-semibold text-(--fg-1)">{{ labelOf(node) }}</b>
+      <small class="line-clamp-2 text-12 text-(--fg-3)">{{ node.summary }}</small>
     </span>
     <span v-if="!hasLevels" class="flex shrink-0 gap-4.5 text-end">
       <span v-for="fact in node.facts ?? []" :key="fact.label" class="text-11 text-(--fg-3)">
@@ -92,7 +91,7 @@ function describeUnlock(unlocks: Node[] | null): string {
   <table v-if="line.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
     <thead v-if="hasLevels">
       <tr>
-        <th class="h-9.5 px-3 text-start font-semibold text-(--fg-2)">{{ levels.length > 1 ? "Level" : "" }}</th>
+        <th class="h-9.5 px-3 text-start font-semibold text-(--fg-2)">Level</th>
         <th
           v-for="level in levels"
           :key="level.level.id"
@@ -101,9 +100,9 @@ function describeUnlock(unlocks: Node[] | null): string {
           :title="`Select ${labelOf(level.level)}`"
           @click.stop="emit('select', level.level.id)"
         >
-          {{ levels.length > 1 ? toRoman(level.number) : "" }}
+          {{ toRoman(level.number) }}
           <small
-            v-if="levels.length > 1 && !labelOf(level.level).startsWith(labelOf(node))"
+            v-if="!labelOf(level.level).startsWith(labelOf(node))"
             class="ms-auto block max-w-26 truncate text-tiny leading-3.25 font-normal text-(--fg-3)"
             :title="labelOf(level.level)"
           >
@@ -130,18 +129,24 @@ function describeUnlock(unlocks: Node[] | null): string {
           </td>
         </tr>
         <tr v-for="(row, position) in band.rows" :key="`${row.subject?.id}|${row.label}|${position}`">
-          <td
-            :class="[CELL, row.when?.length ? 'py-1' : 'truncate']"
-            class="max-w-60 text-start font-medium text-(--fg-1)"
-          >
-            <template v-if="row.subject">
-              <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
-                labelOf(row.subject)
-              }}
-              <small v-if="row.label" class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
-            </template>
-            <template v-else>{{ row.label }}</template>
-            <ConditionChips v-if="row.when?.length" :conditions="row.when" class="ms-1.5" />
+          <td :class="[CELL, row.when?.length && 'py-1']" class="max-w-60 text-start font-medium text-(--fg-1)">
+            <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span class="min-w-0" :class="!row.when?.length && 'truncate'">
+                <template v-if="row.subject">
+                  <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
+                    labelOf(row.subject)
+                  }}
+                  <small v-if="row.label" class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
+                </template>
+                <template v-else>{{ row.label }}</template>
+              </span>
+              <ConditionPill
+                v-if="row.when?.length"
+                :word="describeGate(row.when)"
+                :negated="row.when[0]?.negated"
+                :conditions="row.when"
+              />
+            </span>
           </td>
           <td
             v-if="row.cells?.length === 1"
@@ -170,7 +175,10 @@ function describeUnlock(unlocks: Node[] | null): string {
     <div :class="METHOD" class="min-h-7 bg-(--bg-3) py-1 text-11 font-semibold text-(--fg-2)">
       <span>
         Production method
-        <small v-if="!groups[0]?.group.id" class="block text-tiny leading-3.25 font-normal text-(--fg-3)">
+        <small
+          v-if="!groups[0]?.group.id && (groups[0]?.methods?.length ?? 0) > 1"
+          class="block text-tiny leading-3.25 font-normal text-(--fg-3)"
+        >
           one runs at a time
         </small>
       </span>
@@ -180,7 +188,7 @@ function describeUnlock(unlocks: Node[] | null): string {
       <div v-if="group.group.id" :class="BAND">
         <NodePicture :node="group.group" class="size-4" />
         <b class="font-semibold text-(--fg-2)">{{ labelOf(group.group) }}</b>
-        one runs at a time
+        <template v-if="(group.methods?.length ?? 0) > 1">one runs at a time</template>
       </div>
       <button
         v-for="method in group.methods"

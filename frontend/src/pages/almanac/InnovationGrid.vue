@@ -169,11 +169,7 @@ function describeEra(era: Node): string {
                 class="h-full w-30 rounded-chip object-cover!"
               />
               <span class="flex min-w-0 flex-col gap-0.5">
-                <b
-                  class="truncate text-13 leading-4 font-medium text-highlighted"
-                  :class="!technology.title && 'font-mono'"
-                  >{{ labelOf(technology) }}</b
-                >
+                <b class="line-clamp-2 text-13 leading-4 font-medium text-highlighted">{{ labelOf(technology) }}</b>
                 <small class="line-clamp-3 text-11 leading-3.5 text-muted">{{ technology.summary }}</small>
               </span>
             </button>

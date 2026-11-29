@@ -1,8 +1,8 @@
 <!-- One node of any canvas: an event's frame, a toast, a pill, a card, a group, a fold, a technology or a building. -->
 <script lang="ts">
 import { Relation } from "@internal/index/models";
-import { Type } from "@internal/lang/models";
-import type { Fact, Node } from "@services/almanac/models";
+import { KeywordClass, Type } from "@internal/lang/models";
+import type { Condition, Fact, Node } from "@services/almanac/models";
 import { HIDDEN, labelOf, LOOKS, QUIET } from "./NodePicture.vue";
 
 /** A Kind is what a canvas is about, by its subject's type. */
@@ -77,7 +77,8 @@ import { describeCount, toSentence } from "../../lib/format";
 import { fileUrl, PICTURE_SIDES } from "../../queries";
 import OriginChip from "../../ui/OriginChip.vue";
 import AlmanacBuilding from "./AlmanacBuilding.vue";
-import { describeConditions } from "./ConditionList.vue";
+import { describeConditions, describeGate } from "./ConditionPhrase.vue";
+import ConditionPill from "./ConditionPill.vue";
 import NodePicture from "./NodePicture.vue";
 
 const {
@@ -90,7 +91,7 @@ const {
   isSubject = false,
   isSelected = false,
   isOpen = false,
-  isConditional = false,
+  when = [],
   isDown = false,
 } = defineProps<{
   node: Node;
@@ -108,8 +109,8 @@ const {
   isSelected?: boolean;
   /** Whether a group is opened. */
   isOpen?: boolean;
-  /** Whether a good's need is written under conditions, which dashes its pill. */
-  isConditional?: boolean;
+  /** The conditions a good's needs are written under, each under its need's heading. They dash its pill. */
+  when?: Condition[];
   /** Whether the canvas reads top to bottom. */
   isDown?: boolean;
 }>();
@@ -125,6 +126,10 @@ const state = computed(() => {
   if (isSelected) return "border-primary ring-3 ring-(--accent-soft)";
   return isSubject ? "border-secondary ring-3 ring-(--link-soft)" : "";
 });
+/** What a good's pill shows: one need's own conditions, since the words over the good are its heading. */
+const gates = computed(() =>
+  when.length === 1 && when[0]?.class === KeywordClass.KeywordClassConditional ? (when[0].conditions ?? []) : when,
+);
 const HATCHED = "bg-[repeating-linear-gradient(135deg,var(--bg-2)_0_6px,var(--bg-1)_6px_12px)]";
 const DASHED =
   "flex h-6.5 items-center gap-1.5 rounded-full border border-dashed border-accented px-2.5 text-12 whitespace-nowrap text-dimmed";
@@ -183,7 +188,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     :title="`Fires ${labelOf(node)} again, a loop back into its own chain. Click to select it.`"
   >
     <UIcon name="i-lucide-repeat" class="size-3 shrink-0" />
-    <span class="truncate" :class="!node.title && 'font-mono text-11'">{{ labelOf(node) }}</span>
+    <span class="truncate">{{ labelOf(node) }}</span>
   </div>
   <div
     v-else-if="shape === 'frame'"
@@ -208,11 +213,15 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         class="absolute end-1.5 top-1.5 rounded-full shadow-[0_0_0_2px_color-mix(in_srgb,var(--bg-0)_60%,transparent)]"
       />
     </div>
-    <div class="flex flex-col pt-1 pe-1.75 pb-1.25 ps-1.75 whitespace-nowrap">
-      <b class="truncate text-11.5 leading-4 font-medium" :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'">{{
-        caption
-      }}</b>
-      <code class="truncate font-mono text-[0.625rem] leading-3.5 text-(--fg-3)">{{ node.name }}</code>
+    <div class="flex flex-col pt-1 pe-1.75 pb-1.25 ps-1.75">
+      <b
+        class="line-clamp-2 h-8 text-11.5 leading-4 font-medium"
+        :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'"
+        >{{ caption }}</b
+      >
+      <code class="truncate font-mono text-[0.625rem] leading-3.5 whitespace-nowrap text-(--fg-3)">{{
+        node.name
+      }}</code>
     </div>
   </div>
   <div
@@ -236,7 +245,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <OriginChip :origin="node.origin" dot />
     <UIcon :name="look.icon" class="size-3 shrink-0" :style="{ color: look.color }" />
-    <span class="truncate" :class="!node.title && 'font-mono'">{{ labelOf(node) }}</span>
+    <span class="truncate">{{ labelOf(node) }}</span>
     <UIcon v-if="node.hardcoded" name="i-lucide-cog" class="ms-auto size-3 shrink-0 text-dimmed" />
   </div>
   <div
@@ -260,9 +269,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <NodePicture :node="node" :side="PICTURE_SIDES.picture" class="size-14" />
     <span class="min-w-0 flex-1">
-      <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)" :class="!node.title && 'font-mono'">{{
-        labelOf(node)
-      }}</b>
+      <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)">{{ labelOf(node) }}</b>
       <small :class="LINE">{{ toSentence(node.what) }}</small>
       <small v-if="node.summary" :class="LINE">{{ node.summary }}</small>
       <span v-if="node.members?.length" class="flex items-center gap-1 pt-0.5">
@@ -301,29 +308,39 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   </div>
   <div
     v-else-if="shape === 'good'"
-    :class="[state, isConditional ? 'border-dashed' : 'bg-(--bg-3)']"
-    :title="node.summary ? `${labelOf(node)}: ${node.summary}` : labelOf(node)"
-    class="flex h-8 w-max max-w-64 min-w-41 items-center gap-2 rounded-full border border-(--line-2) ps-1.5 pe-2.5 text-12"
+    :class="[
+      state,
+      when.length ? 'border-dashed' : 'bg-(--bg-3)',
+      gates.length ? 'rounded-2xl pb-1.5' : 'rounded-full',
+    ]"
+    class="w-max max-w-64 min-w-41 border border-(--line-2) ps-1.5 pe-2.5 text-12"
   >
-    <OriginChip :origin="node.origin" dot class="ms-1" />
-    <NodePicture :node="node" class="size-5.5" />
-    <b :class="NAME" class="min-w-0 flex-1">{{ labelOf(node) }}</b>
-    <span class="shrink-0 font-semibold text-(--blue) tabular-nums">{{ amount }}</span>
+    <div class="flex h-7.5 items-center gap-2">
+      <OriginChip :origin="node.origin" dot class="ms-1" />
+      <NodePicture :node="node" class="size-5.5" />
+      <b :class="NAME" class="min-w-0 flex-1" :title="[labelOf(node), node.summary].filter(Boolean).join('\n')">{{
+        labelOf(node)
+      }}</b>
+      <span class="shrink-0 font-semibold text-(--blue) tabular-nums">{{ amount }}</span>
+    </div>
+    <ConditionPill
+      v-if="gates.length"
+      :word="describeGate(gates)"
+      :negated="gates[0]?.negated"
+      :conditions="gates"
+      class="ms-12"
+    />
   </div>
   <div
     v-else-if="shape === 'technology'"
     :title="audience ? `${labelOf(node)}, for ${audience}` : labelOf(node)"
-    class="relative flex h-11 w-54 items-center gap-2.25 rounded-lg border border-(--line-2) bg-(--bg-2) px-2.25"
+    class="relative flex h-16 w-54 items-center gap-2.25 rounded-lg border border-(--line-2) bg-(--bg-2) px-2.25"
     :class="[MARKS[mark] ?? state, audience && 'border-s-3 border-s-(--purple)']"
   >
     <NodePicture :node="node" class="size-6.5" />
     <span class="min-w-0 flex-1">
-      <b
-        class="block truncate text-[0.78125rem] leading-4.25 font-medium text-(--fg-1)"
-        :class="!node.title && 'font-mono'"
-        >{{ labelOf(node) }}</b
-      >
-      <small class="block truncate text-tiny leading-3.5 text-(--fg-3)">{{ node.summary }}</small>
+      <b class="line-clamp-2 text-[0.78125rem] leading-4 font-medium text-(--fg-1)">{{ labelOf(node) }}</b>
+      <small class="line-clamp-2 text-tiny leading-3.5 text-(--fg-3)">{{ node.summary }}</small>
     </span>
     <span
       v-if="node.limit"
@@ -336,14 +353,14 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   </div>
   <div
     v-else
-    :class="[CARD, state, shape === 'member' ? 'h-14 w-69.5' : 'h-15.5 w-85']"
+    :class="[CARD, state, shape === 'member' ? 'h-17 w-69.5' : 'h-19 w-85']"
     :title="labelOf(node)"
     class="bg-(--bg-2)"
   >
     <NodePicture :node="node" class="size-7.5" />
     <span class="min-w-0 flex-1">
-      <b :class="[NAME, !node.title && 'font-mono']" class="text-13">{{ labelOf(node) }}</b>
-      <small :class="LINE">{{ node.summary }}</small>
+      <b class="line-clamp-2 text-13 leading-4.5 font-medium text-(--fg-1)">{{ labelOf(node) }}</b>
+      <small class="line-clamp-2 text-11 leading-4 text-(--fg-3)">{{ node.summary }}</small>
     </span>
     <span v-if="node.facts?.length" class="flex shrink-0 gap-1.5">
       <span

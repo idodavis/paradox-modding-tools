@@ -66,6 +66,28 @@ export enum Category {
 };
 
 /**
+ * KeywordClass is what kind of keyword one is. It is "" for a keyword of no
+ * kind.
+ */
+export enum KeywordClass {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The classes of keywords.
+     */
+    KeywordClassLogical = "logical",
+    KeywordClassConditional = "conditional",
+    KeywordClassFlow = "flow",
+    KeywordClassDisplay = "display",
+    KeywordClassSaving = "saving",
+    KeywordClassMath = "math",
+    KeywordClassList = "list",
+};
+
+/**
  * Reason is why the game keeps one copy of a name, or that no source says
  * which copy it keeps. Reasons gives each in words.
  */

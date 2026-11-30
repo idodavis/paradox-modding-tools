@@ -17,7 +17,7 @@ of it is [lsp](../../services/lsp/README.md)'s.
 **Uses** [files](../files/README.md), [game](../game/README.md), [jomini](../jomini/README.md),
 [loc](../loc/README.md) · **Used by** [schema](../schema/README.md), [index](../index/README.md),
 [workspace](../../services/workspace/README.md), [lsp](../../services/lsp/README.md),
-[draw](../../services/draw/README.md), [graph](../../services/graph/README.md),
+[almanac](../../services/almanac/README.md), [draw](../../services/draw/README.md),
 [health](../../services/health/README.md), [mcp](../../services/mcp/README.md),
 [wiki](../../services/wiki/README.md).
 
@@ -32,7 +32,7 @@ flowchart TD
   file["A parsed file"] --> walk
   walk --> contexts["A Context for each statement<br/>what its key is, its scope, what it refers to"]
   walk --> problems["The problems the file shows by itself"]
-  contexts --> readers["The index's scan, lsp's answers,<br/>draw, graph, health"]
+  contexts --> readers["The index's scan, lsp's answers,<br/>draw, almanac, health"]
 ```
 
 ## Files
@@ -64,7 +64,21 @@ flowchart TD
 - **Declaration**: what is known about a database before any file is read.
 - **Nesting**: a database whose definitions are written inside another database's definitions.
 - **Field**: one key that may be written in a definition, with what it takes.
-- **Expected**, **ValueType**: what a field's value must be.
+- **Type**: what the definitions of a database are, where the app treats them in a way of its own: an `event`, an
+  `on_action`, a `good`, a `building`, a `technology`. A `Declaration` holds it, and `Dialect.AlmanacTypes` lists the
+  types Almanac draws beside what fires.
+- **Text keys**: the localization keys the game builds from a definition's name for its title and description
+  (`DefinitionTexts`), a modifier's name among them. `Dialect.ListTextKeys` returns them in the order the game tries
+  them.
+- **Picture row**: how the definitions of one database show a picture, or the painting behind their head: the file a
+  definition names, or the file named after it (`DefinitionPictures`). A row with no database holds for every one:
+  any definition's `icon` or `texture`, a file's path or an icon's name.
+- **Icon define**: a define whose name ends in `_ICON_PATH` and names a folder of the game's icons, in the group
+  `Dialect.IconDefines` names. Its name leads to the database whose icons the folder holds, else `IconDatabases` does.
+- **Phrase**: a keyword in the words of a condition, as "any of" for `OR`. A keyword that **negates** holds when what
+  is inside its block does not.
+- **Expected**: what a field's value must be. **ValueType**: which type of value it is, as a `number` or a `reference`.
+  A type of scope is a scope type, and a type of value a value type, so a bare "type" is a `Type`.
 - **Requirement**: whether a field must be written.
 - **Vanilla**: what the game's own files write at a field, counted.
 - **Shape**: what a block holds, which decides how its keys are read.

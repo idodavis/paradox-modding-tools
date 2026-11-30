@@ -65,7 +65,12 @@ index, the mods in load order and the language.
   buffers. Any other file is parsed when asked and kept in a bounded cache.
 - **Texts.** A localization key's text comes in the workspace's language, else the base language, with the message
   the game keeps. A definition's title and description are the texts the game shows it by: the keys it writes, else
-  the keys `game.DefinitionTexts` builds from its name.
+  the keys `lang.DefinitionTexts` builds from its name. `FlattenText` gives a text as the one line a player reads: a
+  data call is the name it shows, or "…" where only the running game can fill it in.
+- **Pictures.** `FindPicture` and `FindPainting` return the file a definition shows, by `lang.DefinitionPictures`
+  and, for an event, by its game's picture chains. A row's value is a path or an icon's name (`index.FindIcon`). A
+  definition with none shows a building's earlier level's, or the picture of the definition its picture's name
+  names, as EU5's production methods name goods. A video, as Vic3's events show, is no picture.
 - **Other load orders.** `PreviewOrder` returns the mods' index as another load order would have it, for Health's
   preview. It is `index.Index.Reorder`: the same files and occurrences mounted in the other order, with no file read
   again, and it is kept nowhere.
@@ -76,26 +81,66 @@ A `Place` is where one file sits in the workspace: its root (the game or a mod),
 database, whether it is read only and whether the Visual view draws it. Every payload that names a file carries a
 place, and the page shows its fields as they are. The game's own files and an external mod's are read only.
 
+`ListReadOnlyFolders` lists the folders nothing may change, the install's and each external mod's, which the agent
+service gives an agent as deny rules. `FindReadOnlyOrigin` returns the origin of the one a text names, such as a shell
+command an agent asks to run.
+
+A place's `Language` is the editor's language for the file: the one of its format, else the one of its ending for a
+JavaScript, TypeScript or Python file (`extensionLanguages`), which the editor only colors, else plain text.
+
+## The agent folder
+
+A workspace has one folder that its agents start in and keep their instructions, plans and scripts in, and it never
+moves by itself. `Workspace.AgentFolder` gives it to the pages, and the session holds it as `AgentFolder`.
+
+- It is the folder the record names (`app.Workspace.AgentFolder`), which Settings sets. `UpdateWorkspace` refuses one
+  that is a mod's folder or inside one, where the game would load what agents write, and one under the system's Temp
+  folder, where Claude reads no instruction file. A folder that holds mods is fine: their files stay theirs.
+- A record that names none has `Documents/Paradox Modding Tools/<name>/agent_notes`, with a number after the name,
+  ` (2)`, where another workspace has recorded that folder. `Workspace.DefaultAgentFolder` gives that folder to the
+  pages, and Settings goes back to it by clearing the record's.
+- `CreateAgentFolder` makes it when an agent starts, and records it, so renaming the workspace leaves the folder where
+  it is. `CreateAgentFile` returns the place of a file under it, or under one of the user's own mods, such as
+  `AGENTS.md` or a skill's, and makes the file with a given text if it is missing; it refuses a path that leads out of
+  the folder.
+- Its files have the origin `OriginAgentFolder`. They can be changed and reviewed, the watcher reports them, and
+  `ListRoots` lists the folder first while it is on disk. A `FileChange` of the folder itself has `Root` set, so the
+  pages list the roots again: the watcher reports it deleted, and `reportAgentFolder` reports it where PMT makes,
+  trashes or restores it. The index never reads them, since the game does not: a file written as script
+  there is plain text, and one at a path the game would load in a mod has the hiding `unmounted`.
+- The explorer shows it as Agent Notes, in `app.Workspace`'s `AgentFolderColor`.
+- `DeleteWorkspace` can take the folder to PMT's trash too, with the workspace's folder around it once that is empty.
+  It keeps a folder that holds one of the workspace's mods or that another workspace's agents start in.
+- An agent's own instructions file in the user's home (`app.AgentFiles`) can be written like a workspace file.
+
 ## Reading and writing
 
-- Writes are refused outside the workspace's mods. A write is atomic and keeps the file's encoding.
+- Writes are refused outside the workspace's mods and its folder, except to a file under review. A write is atomic
+  and keeps the file's encoding.
 - `CreateCopy` copies a file of the game or of another mod to the same path in a mod, where it overrides the original.
 - `Delete` moves a file into PMT's trash, which empties at the next start, so `Restore` can bring it back.
 - `TrackEdits` starts the review of a file a coding agent edits, once. The review's baseline is the file's text on
   disk with the agent's edits undone, in the file's own line endings. A file the agent created that is not on disk
-  yet has the baseline "". It is refused if an edit's lines are not in the file once.
+  yet has the baseline "". It is refused if an edit's lines are not in the file once, and for the game's files and
+  an external mod's. A file outside the workspace is reviewed like any other: its folder is watched from then on, and
+  it can be written while its review lasts, so Keep and Undo work on it. Each call names the agent's turn by the
+  page's id for it, and the review keeps the file's text from before each turn that changed it. A file under review
+  whose edits cannot be undone keeps no text for that turn.
 - `ListReviews` lists the files under review, each a `Review`: its place and the lines its text adds and removes
   against its baseline (`files.CountLines`). `Baseline` returns a file's baseline, and `SetBaseline`
   replaces it, which is how the page keeps one change. `KeepFile` ends a review and leaves the file as it is.
-  `UndoFile` writes the baseline back, or moves a file the agent created to the trash, and ends the review. It refuses
-  while the editor holds unsaved text for the file.
+  `UndoFile` writes the baseline back, or moves a file the agent created to the trash, and ends the review. Given a
+  turn's id it writes the file's text from before that turn, which takes back the later turns' changes too, and the
+  review goes on; the review's first turn is undone as the whole review is. It refuses while the editor holds unsaved
+  text for the file.
 - A review ends on `KeepFile` (which Source control's Discard calls for each file it discards), on `UndoFile`, on
   `SetBaseline` with the file's text on disk, and when the watcher
   reports the file with lines on disk equal to its baseline's, whatever their line endings (a file the agent created:
   when it is deleted). The counts compare lines the same way. The
   reviews live in the session, so closing the workspace drops them and leaves the files as the agent wrote them.
 - `ServeHTTP` serves files to the page at `/files`. A DDS or TGA is decoded to PNG first, since the browser cannot
-  show it.
+  show it: at the `size` the page draws it, from the smallest mip level that large, else at the `level` it asks
+  for. The page keeps its copy while the file's time is unchanged.
 
 ## The watcher
 
@@ -137,8 +182,8 @@ has downloaded for an install's game, from the Workshop folder in each of Steam'
   where the game needs one, and a localization file with only its header. The folder can be any folder, except for a
   game whose launcher reads local mods only from its mod folder (`Game.FixedModFolder`). The launcher file always goes
   in the game's mod folder.
-- `ResolveFolder` gives the folder a shell or a coding agent starts in: the mod that holds the active file, else the
-  first mod whose folder exists, else the home folder.
+- `ResolveFolder` gives the folder a shell or a program that completes code starts in: the mod that holds the active
+  file, else the first mod whose folder exists, else the home folder. A chat starts in the agent folder.
 - `Launch` starts the game with its debug flag. When the game exits, `game:exited` says whether it wrote fresher dumps
   than the schema's.
 
@@ -148,6 +193,7 @@ has downloaded for an install's game, from the Workshop folder in each of Steam'
 |---|---|
 | `workspace.go` | The service: installs, workspaces, the open, Launch, reading and writing files, serving them. |
 | `session.go` | The open session: its documents, buffers, texts and rescans. |
+| `definitions.go` | What the game shows of a definition: a text as one line, its picture and painting, a modifier's name, and the number a script value stands for. |
 | `mod.go` | Mods, their descriptors, and a new mod's skeleton. |
 | `locate.go` | Places: where a file sits, and every copy of a path in load order. |
 | `review.go` | The review of a coding agent's edits, and the matching of its hunks to a file's lines. |
@@ -162,7 +208,7 @@ has downloaded for an install's game, from the Workshop folder in each of Steam'
 | `workspace:closed` | nothing | the open workspace closed |
 | `install:scanning` | a `Scanning` | an install's scan reports a stage |
 | `install:scanned` | the install's id | an install's scan finished |
-| `fs:changed` | a `FileChange` | a file of the open workspace changed on disk, and the index has it |
+| `fs:changed` | a `FileChange` | a file of the open workspace changed on disk, and the index has it; or the agent folder came or went |
 | `game:exited` | whether the dumps are fresher | the launched game exited |
 | `review:changed` | the file's path | a file's review started, its baseline or its text on disk changed, or the review ended |
 
@@ -181,7 +227,8 @@ has downloaded for an install's game, from the Workshop folder in each of Steam'
 - **Broken**: a mod whose folder is missing.
 - **External mod**: someone else's mod, which the workspace checks the user's mods against and PMT never changes or
   publishes.
-- **Watcher**: what watches the mods' folders and reports a burst of changes together.
+- **AgentFolder**: the workspace's folder that its agents start in.
+- **Watcher**: what watches the mods' folders and the agent folder, and reports a burst of changes together.
 - **State**: the open workspace as the frontend sees it.
 - **FileText**: a file's text in its encoding, with its place and the editor's draft.
 - **FileChange**: one file that changed or was deleted on disk.

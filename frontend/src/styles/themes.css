@@ -1005,6 +1005,20 @@
   --o15: oklch(calc(var(--ol) - 0.04) calc(var(--oc) * 0.82) 268);
   --o16: oklch(calc(var(--ol) - 0.18) calc(var(--oc) * 1.48) 295);
 
+  /* The families Almanac colors a kind of definition by: one hue each, at the origins' lightness and three quarters of
+     their chroma, so a kind's name reads as text and never as an origin's dot. */
+  --kind-event: oklch(var(--ol) calc(var(--oc) * 0.75) 195);
+  --kind-on-action: oklch(var(--ol) calc(var(--oc) * 0.75) 245);
+  --kind-effect: oklch(var(--ol) calc(var(--oc) * 0.75) 55);
+  --kind-trigger: oklch(var(--ol) calc(var(--oc) * 0.75) 15);
+  --kind-decision: oklch(var(--ol) calc(var(--oc) * 0.75) 320);
+  --kind-text: oklch(var(--ol) calc(var(--oc) * 0.75) 155);
+  --kind-place: oklch(var(--ol) calc(var(--oc) * 0.75) 125);
+  --kind-economy: oklch(var(--ol) calc(var(--oc) * 0.75) 30);
+  --kind-technology: oklch(var(--ol) calc(var(--oc) * 0.75) 215);
+  --kind-politics: oklch(var(--ol) calc(var(--oc) * 0.75) 340);
+  --kind-story: oklch(var(--ol) calc(var(--oc) * 0.75) 275);
+
   /* The red Windows gives its own close button, in every theme. */
   --window-close: #c42b1c;
 

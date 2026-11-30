@@ -5,7 +5,6 @@ import { useRouter } from "vue-router";
 import { useMutation, useQuery } from "@pinia/colada";
 import { createReusableTemplate, useEventBus, useEventListener } from "@vueuse/core";
 import { useSortable } from "@vueuse/integrations/useSortable";
-import { Dialogs } from "@wailsio/runtime";
 import type { SelectItem, TabsItem } from "@nuxt/ui";
 
 import { findCommand } from "../commands";
@@ -28,12 +27,12 @@ import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import AddModMenu from "../../ui/AddModMenu.vue";
 import ChoiceGallery from "../../ui/ChoiceGallery.vue";
 import ColorPicker from "../../ui/ColorPicker.vue";
-import FileSelector from "../../ui/FileSelector.vue";
+import FileSelector, { pickPath } from "../../ui/FileSelector.vue";
 import InstallPicker from "../../ui/InstallPicker.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import SettingsSection, { SETTING_HIGHLIGHT, SETTING_ROWS } from "../../ui/SettingsSection.vue";
 import TermInfo from "../../ui/TermInfo.vue";
-import AgentsSection from "./AgentsSection.vue";
+import AgentsSection, { findAgentsTab } from "./AgentsSection.vue";
 import ShortcutsSection from "./ShortcutsSection.vue";
 import WorkspaceModCard from "./WorkspaceModCard.vue";
 import * as workspace from "@services/workspace/service";
@@ -64,7 +63,8 @@ const GROUPS = [
       {
         value: "agents",
         label: "Agents and tools",
-        about: "The agents the agent pane runs, and PMT's tools for the coding agents you run yourself.",
+        about:
+          "The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself.",
       },
     ],
   },
@@ -188,20 +188,23 @@ const origin = shallowRef("");
 const preview = shallowRef<Mod[]>();
 // The row of the setting the palette opened Settings at is highlighted until the next click.
 const highlighted = shallowRef("");
+const agentsTab = shallowRef("agents");
 
 const { data: state } = useQuery(stateQuery);
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: catalog } = useQuery(settingsCatalogQuery);
 const { data: codes } = useQuery(codesQuery);
 
-// The command's target is a setting's key, a mod's id or a section. A mod's
-// id opens Mods and load order on that mod.
+// The command's target is a setting's key, a mod's id, the agent folder's
+// origin or a section. A mod's id opens Mods and load order on that mod.
 commandBus.on((command, target) => {
   if (command !== "settings.open") return;
   const setting = catalog.value?.find((row) => row.key === target);
   const mod = store.listMods().find((row) => row.id === target);
+  const tab = target ? findAgentsTab(target) : undefined;
   if (mod) origin.value = mod.id;
-  if (target) section.value = mod ? "mods" : (setting?.section ?? target);
+  if (tab) agentsTab.value = tab;
+  if (target) section.value = mod ? "mods" : tab ? "agents" : (setting?.section ?? target);
   highlighted.value = setting?.key ?? "";
   if (setting) search.value = "";
   open.value = true;
@@ -212,9 +215,10 @@ commandBus.on((command, target) => {
 useEventListener(document, "pointerdown", () => (highlighted.value = ""), { capture: true });
 
 const id = computed(() => store.activeId());
-const record = computed(() =>
-  store.isOpen() ? workspaces.value?.find((row) => row.record.id === id.value)?.record : undefined,
+const active = computed(() =>
+  store.isOpen() ? workspaces.value?.find((row) => row.record.id === id.value) : undefined,
 );
+const record = computed(() => active.value?.record);
 const { data: languages } = useQuery(() => ({
   ...languagesQuery(record.value?.install ?? ""),
   enabled: !!record.value?.install,
@@ -320,7 +324,9 @@ const shellChoices = computed<SelectItem[]>(() => {
 const { mutate: writeShell } = useMutation({
   mutation: async (choice: string) => {
     const path =
-      choice === OTHER_SHELL ? await Dialogs.OpenFile({ CanChooseFiles: true, Title: "The shell to run" }) : choice;
+      choice === OTHER_SHELL
+        ? await pickPath(settings.value("terminal.shell"), { CanChooseFiles: true, Title: "The shell to run" })
+        : choice;
     if (path) settings.write("terminal.shell", path === DEFAULT_SHELL ? "" : path);
   },
 });
@@ -673,7 +679,7 @@ async function remove(): Promise<void> {
                         </span>
                         <FileSelector
                           v-if="mod.broken"
-                          path=""
+                          :path="mod.dir"
                           folder
                           :filter="[]"
                           @update:path="updateMod({ modId: mod.id, dir: $event })"
@@ -687,8 +693,8 @@ async function remove(): Promise<void> {
                     </div>
                   </div>
                   <p class="shrink-0 border-t border-default px-3.5 py-3 text-12 text-dimmed">
-                    Health and the Event Graph follow a new order as soon as you drop it. Colors stay with the mod, not
-                    the position.
+                    Health and Almanac follow a new order as soon as you drop it. Colors stay with the mod, not the
+                    position.
                   </p>
                 </div>
               </template>
@@ -864,9 +870,9 @@ async function remove(): Promise<void> {
         <template #agents>
           <Page
             title="Agents and tools"
-            note="The agents the agent pane runs, PMT's tools for coding agents, and the agents you run yourself."
+            note="The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself."
           >
-            <AgentsSection />
+            <AgentsSection v-model:tab="agentsTab" :highlight="highlighted" @opened="open = false" />
           </Page>
         </template>
       </UTabs>

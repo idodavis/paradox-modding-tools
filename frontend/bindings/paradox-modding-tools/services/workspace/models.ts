@@ -62,6 +62,11 @@ export interface FileChange {
      * Descriptor is true for a mod's descriptor file.
      */
     "descriptor": boolean;
+
+    /**
+     * Root is true for the agent folder itself.
+     */
+    "root": boolean;
 }
 
 /**
@@ -352,4 +357,11 @@ export interface Workspace {
     "install": app$0.Install;
     "game": game$0.Game | null;
     "mods": Mod[] | null;
+
+    /**
+     * AgentFolder is the folder the workspace's agents start in.
+     * DefaultAgentFolder is the one PMT makes where the record names none.
+     */
+    "agentFolder": string;
+    "defaultAgentFolder": string;
 }

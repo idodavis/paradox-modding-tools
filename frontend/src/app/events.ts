@@ -24,7 +24,7 @@ const WORKSPACE_KEYS = [
   keys.places,
   keys.draws,
   keys.health,
-  keys.graph,
+  keys.almanac,
   keys.wiki,
   keys.patch,
   keys.gits,
@@ -32,14 +32,23 @@ const WORKSPACE_KEYS = [
   keys.reviews,
   keys.lsp,
   keys.search,
+  keys.agentFiles,
 ] as const;
 
 /** SECTIONS holds the queries each section of config.json feeds. */
 const SECTIONS: Record<string, readonly (readonly unknown[])[]> = {
   settings: [keys.settings, keys.folders],
-  workspaces: [keys.workspaces, keys.state, keys.health, keys.patch, keys.gits, keys.releases],
+  workspaces: [
+    keys.workspaces,
+    keys.state,
+    keys.roots,
+    keys.health,
+    keys.patch,
+    keys.gits,
+    keys.releases,
+    keys.agentFiles,
+  ],
   installs: [keys.installs, keys.state],
-  agents: [keys.agents],
 };
 
 /** EVENTS holds each event Go sends that makes queries stale. */
@@ -49,14 +58,17 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   "workspace:closed": { stale: () => WORKSPACE_KEYS, forgets: true },
   "install:scanned": { stale: () => [keys.installs, keys.state] },
   "fs:changed": {
-    stale: ({ path, descriptor }) => [
+    stale: ({ path, descriptor, root }) => [
       keys.file(path),
       keys.folders,
       keys.place(path),
       keys.draws,
       keys.health,
+      keys.almanac,
       keys.patch,
+      keys.agentFiles,
       ...(descriptor ? [keys.workspaces, keys.releases] : []),
+      ...(root ? [keys.roots] : []),
       ...useQueryCache()
         .getEntries({ key: keys.gits })
         .filter((entry) => isGitStatus(entry.key))

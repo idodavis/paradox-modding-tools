@@ -47,7 +47,8 @@
 //   - $key$, another message's text or a value the game fills in. A | after
 //     the key gives its format, as in $VALUE|+=0$.
 //   - [call], a data call, which may hold brackets of its own.
-//   - #format, a text format, which #! ends.
+//   - #format, a text format, which #! ends. A # that ends the text ends a
+//     format too and shows nothing: CK3 ships 6 such English texts, Vic3 2.
 //   - @icon!, an icon.
 //   - \n, a line break.
 //

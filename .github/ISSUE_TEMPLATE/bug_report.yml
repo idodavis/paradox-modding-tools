@@ -20,9 +20,9 @@ body:
         - Source control
         - Wiki pane
         - Terminal
-        - Assistant
+        - Agents
         - Save as DDS
-        - Event Graph
+        - Almanac
         - Health
         - Patch Center
         - Publish / Steam Workshop
@@ -38,7 +38,7 @@ body:
     id: area-other
     attributes:
       label: If you selected Other, specify
-      placeholder: e.g. startup crash, file watcher
+      placeholder: e.g. PMT closes when it starts
 
   - type: dropdown
     id: game
@@ -73,7 +73,7 @@ body:
     id: version
     attributes:
       label: PMT version
-      description: The footer of the app shows it.
+      description: It is in the bar at the bottom of the window.
       placeholder: e.g. 0.5.0
     validations:
       required: true
@@ -81,7 +81,8 @@ body:
   - type: dropdown
     id: build-source
     attributes:
-      label: Build source
+      label: Where did you get PMT?
+      description: If you downloaded it, pick the first one.
       options:
         - GitHub Release zip
         - task dev
@@ -103,9 +104,10 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open the app
-        2. Open a CK3 workspace
-        3. …
+        1. Open a CK3 workspace
+        2. Open common/traits/00_traits.txt in the IDE
+        3. Hover "brave"
+        4. …
     validations:
       required: true
 
@@ -113,7 +115,7 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: In the app, click Copy diagnostics (in Help, the ? in the top bar or F1, or on the notice after a crash) and paste it here.
+      description: In PMT, press F1 (Help), click Copy diagnostics and paste it here. After a crash, the notice has the same button.
       render: text
 
   - type: textarea
@@ -129,5 +131,5 @@ body:
     id: additional-context
     attributes:
       label: Additional context
-      description: Paths (relative is fine) and anything else. Do not paste secrets.
-      placeholder: Workspace game, install pin, whether the session was live…
+      description: Anything else that helps, such as the file or the script it happens on. Do not paste secrets.
+      placeholder: The mods in the workspace, a few lines of the script, a link to the mod…

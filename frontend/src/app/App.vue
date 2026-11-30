@@ -8,6 +8,7 @@ import { useSavedPixelSize } from "../lib/splitter";
 import { useAgentStore } from "../stores/agent";
 import { THIS_WINDOW } from "../stores/windows";
 import { useWorkspaceStore } from "../stores/workspace";
+import TitleTooltip from "../ui/TitleTooltip.vue";
 import AgentPane from "./agent/AgentPane.vue";
 import { registerShortcuts } from "./commands";
 import CommandPalette from "./CommandPalette.vue";
@@ -63,6 +64,7 @@ const panes = computed<SplitterItem[]>(() => [
       <StatusBar />
       <CommandPalette />
       <SettingsModal />
+      <TitleTooltip />
     </div>
   </UApp>
 </template>

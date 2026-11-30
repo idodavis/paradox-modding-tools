@@ -20,7 +20,7 @@ import (
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/internal/schema"
-	"paradox-modding-tools/services/graph"
+	"paradox-modding-tools/services/almanac"
 	"paradox-modding-tools/services/health"
 	"paradox-modding-tools/services/lsp"
 	"paradox-modding-tools/services/search"
@@ -56,14 +56,14 @@ type findingFilter struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"the most findings wanted; 50 if left out"`
 }
 
-// graphRoot is what an Event Graph is drawn from, and how.
-type graphRoot struct {
-	Root   string        `json:"root" jsonschema:"a node's id from find_roots, such as events:my_mod.0001"`
-	Filter *graph.Filter `json:"filter,omitempty" jsonschema:"what is drawn; the Event Graph's defaults if left out"`
+// canvas is the subject Almanac draws, and what is drawn of it.
+type canvas struct {
+	Subject string          `json:"subject" jsonschema:"a node's id from find_subjects, such as events:my_mod.0001 or goods:books"`
+	Filter  *almanac.Filter `json:"filter,omitempty" jsonschema:"what is drawn, every part given; Almanac's defaults if left out"`
 }
 
 type node struct {
-	ID string `json:"id" jsonschema:"the node's id, as find_roots and build_graph give it"`
+	ID string `json:"id" jsonschema:"the node's id, as find_subjects and build_canvas give it"`
 }
 
 type pageTitle struct {
@@ -128,15 +128,8 @@ func (s *Service) addEditorTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{Name: "search_text", Title: "Search the files' text", Annotations: readsOnly,
 		Description: "Searches the text of the workspace's files, the user's unsaved text included."}, s.searchText)
 	sdk.AddTool(server, &sdk.Tool{Name: "read_file", Title: "Read a file", Annotations: readsOnly,
-		Description: "Reads a file of the workspace or the game, with where it sits and the user's unsaved text of " +
-			"it as its draft."},
-		answer(func(request document) (workspace.FileText, error) {
-			if _, err := s.locateFile(request.Path); err != nil {
-				return workspace.FileText{}, err
-			}
-
-			return s.Workspace.Read(request.Path)
-		}))
+		Description: "Reads a file of the workspace or the game, with where it sits, the user's unsaved text of " +
+			"it as its draft, and a note if the game does not read this copy."}, answer(s.readFile))
 	sdk.AddTool(server, &sdk.Tool{Name: "diagnose", Title: "Check a file for problems", Annotations: readsOnly,
 		Description: "Lists a file's problems as PMT's editor shows them, or the problems of text you would write " +
 			"there."}, answer(func(request draft) ([]lsp.Diagnostic, error) {
@@ -198,31 +191,26 @@ func (s *Service) addPageTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{Name: "list_codes", Title: "List Health's checks", Annotations: readsOnly,
 		Description: "Lists Health's checks: each one's id, question, level and message."},
 		answer(func(struct{}) ([]lsp.Code, error) { return s.Health.ListCodes(), nil }))
-	sdk.AddTool(server, &sdk.Tool{Name: "find_roots", Title: "Find an event to draw", Annotations: readsOnly,
-		Description: "Finds the events, on_actions, decisions, messages and scripted effects an Event Graph can be " +
-			"drawn from, by id, namespace or number."},
-		answer(func(request textQuery) ([]graph.Node, error) {
-			return s.Graph.FindRoots(request.Query, resolveLimit(request.Limit, defaultLimit)), nil
+	sdk.AddTool(server, &sdk.Tool{Name: "find_subjects", Title: "Find what Almanac draws", Annotations: readsOnly,
+		Description: "Finds what Almanac can draw, by name or title: events, on_actions, decisions, messages and " +
+			"scripted effects, and the games' goods, buildings, production methods, technologies, innovations and " +
+			"advances."},
+		answer(func(request textQuery) ([]almanac.Node, error) {
+			return s.Almanac.FindSubjects(request.Query, resolveLimit(request.Limit, defaultLimit)), nil
 		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "build_graph", Title: "Draw an Event Graph", Annotations: readsOnly,
-		Description: "Draws the Event Graph of a root: what it fires and what fires it, step by step, each firing " +
-			"with the blocks it sits in and its delay."},
-		answer(func(request graphRoot) (graph.Graph, error) {
-			filter := s.Graph.Defaults()
-			if request.Filter != nil {
-				filter = *request.Filter
-			}
-
-			eventGraph, err := s.Graph.BuildGraph(request.Root, filter)
-			if err != nil {
-				return eventGraph, fmt.Errorf("%w; %s", err, nodeHint)
-			}
-
-			return eventGraph, nil
-		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "build_detail", Title: "Read an Event Graph node", Annotations: readsOnly,
-		Description: "Gives one Event Graph node's detail: its texts, what it fires and what fires it, the game " +
-			"rules it reads, the game's copy it replaces, and its script."}, answer(s.buildDetail))
+	sdk.AddTool(server, &sdk.Tool{Name: "build_canvas", Title: "Draw a subject as Almanac does", Annotations: readsOnly,
+		Description: "Gives what Almanac draws of a subject, as nodes and the edges between them. An event, on_action, " +
+			"decision, message or scripted effect: what fires it and what it fires, step by step, each firing with " +
+			"the blocks it sits in and its delay. A good: the building lines that produce it with what they consume, " +
+			"and the lines and needs that consume it. A building or a production method: its levels with what each " +
+			"produces, consumes, employs, costs and gives, its production methods and what the filter's picked ones " +
+			"come to. A technology, an innovation or an advance: its tree, with what each requires, gives and " +
+			"unlocks."},
+		answer(s.buildCanvas))
+	sdk.AddTool(server, &sdk.Tool{Name: "build_detail", Title: "Read an Almanac node", Annotations: readsOnly,
+		Description: "Gives one Almanac node's detail: what it is listed under and costs, its texts, what it fires and " +
+			"what fires it, every link it has to goods, buildings and technologies, the game rules it reads, the " +
+			"game's copy it replaces, and its script."}, answer(s.buildDetail))
 	sdk.AddTool(server, &sdk.Tool{Name: "search_pages", Title: "Search the game's wiki", Annotations: readsOnly,
 		Description: "Finds the game wiki's modding pages that hold a text."},
 		answer(func(request textQuery) ([]string, error) {
@@ -293,6 +281,40 @@ func resolveLimit(limit, fallback int) int {
 	return limit
 }
 
+// A fileAnswer is a file with a note where the game does not read this copy
+// of it.
+type fileAnswer struct {
+	workspace.FileText
+	Note string `json:"note,omitempty"`
+}
+
+// hidingNotes holds the note on a file the game does not read, by the reason.
+// {mod} is the mod that hides the file.
+var hidingNotes = map[files.Hiding]string{
+	files.HidingShadowed: "The game does not read this copy: {mod} has a file at the same path later in the load " +
+		"order, and the game keeps that one. list_copies lists every copy.",
+	files.HidingDropped: "The game does not read this file: {mod} names its folder in replace_path, which drops " +
+		"the folder's files of the game and of every mod before it.",
+	files.HidingUnmounted: "The game does not read this file: it is in no folder the game loads.",
+}
+
+// readFile returns a file with a note where the game does not read it. The
+// note says why and names the mod whose copy or replace_path hides it. It
+// returns an error if the path is no file of the workspace or the game.
+func (s *Service) readFile(request document) (fileAnswer, error) {
+	if _, err := s.locateFile(request.Path); err != nil {
+		return fileAnswer{}, err
+	}
+
+	text, err := s.Workspace.Read(request.Path)
+	file := fileAnswer{FileText: text}
+	if ws, wsErr := s.Workspace.Session(); wsErr == nil {
+		file.Note = strings.ReplaceAll(hidingNotes[text.Place.Hiding], "{mod}", ws.DescribeMod(text.Place.Hider))
+	}
+
+	return file, err
+}
+
 // searchText answers search_text, and stops when the agent cancels the call.
 func (s *Service) searchText(ctx context.Context, _ *sdk.CallToolRequest, request textSearch) (
 	*sdk.CallToolResult, any, error) {
@@ -361,6 +383,28 @@ func (s *Service) buildReport(filter findingFilter) (health.Report, error) {
 	}
 
 	return report, err
+}
+
+// buildCanvas returns what Almanac draws of a subject, under Almanac's
+// defaults where the filter is left out. An error about the subject says
+// where ids come from.
+func (s *Service) buildCanvas(request canvas) (almanac.Canvas, error) {
+	filter := s.Almanac.Defaults()
+	if request.Filter != nil {
+		filter = *request.Filter
+	}
+
+	drawn, err := s.Almanac.BuildCanvas(request.Subject, filter)
+
+	return drawn, hintNode(err)
+}
+
+// buildDetail returns a node's detail. An error about the node says where
+// ids come from.
+func (s *Service) buildDetail(request node) (almanac.Detail, error) {
+	detail, err := s.Almanac.BuildDetail(request.ID)
+
+	return detail, hintNode(err)
 }
 
 // buildLexicon returns the rows of a class whose name holds the filter's text.
@@ -466,11 +510,14 @@ const (
 4. Check it. diagnose the file, or your text before you write it. build_report gives Health's findings: how the ` +
 		`mods touch the same things, each mod's own problems, and each language's coverage of its localization ` +
 		`(the coverage check). Fix the problems you brought in.
-5. Show the user. show opens the file at the lines you changed, or the page that shows the result, such as the ` +
-		`Event Graph of an event you wired.
+5. Show the user. show opens the file at the lines you changed, or the page that shows the result, such as an ` +
+		`event you wired in Almanac.
 
-Events: find_roots finds an event, an on_action, a decision or a scripted effect; build_graph draws what it fires ` +
-		`and what fires it, and build_detail gives one node's texts, script and links.
+Almanac: find_subjects finds an event, an on_action, a decision, a scripted effect, a good, a building, a ` +
+		`production method or a technology. build_canvas gives what Almanac draws of one: what fires an event and ` +
+		`what it fires, who produces and who consumes a good, a building's levels and production methods, a ` +
+		`technology's tree. build_detail gives one node's texts, script, links and cost.
+
 Localization: a mod's localization files are YAML under localization/<language>/, each beginning with ` +
 		`l_<language>: and saved with a byte order mark. write_scaffold writes the keys a language lacks, with the ` +
 		`base language's text as the placeholder.`

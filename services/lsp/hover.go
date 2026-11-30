@@ -53,12 +53,18 @@ type Card struct {
 	Stale    bool `json:"stale,omitempty"`
 	Inferred bool `json:"inferred"`
 
-	// Node is the Event Graph's id of the name, "" if the graph does not draw
-	// it.
-	Node string `json:"node,omitempty"`
-
 	// Color is the CSS color the word stands for, "" for none.
 	Color string `json:"color,omitempty"`
+
+	// Picture is the file of the picture a definition shows, or of the image
+	// a file name names, "" for none. Silhouette is whether the game tints it
+	// in the color of the text.
+	Picture    string `json:"picture,omitempty"`
+	Silhouette bool   `json:"silhouette,omitempty"`
+
+	// Node is the id Almanac draws the name by, "" for a name it draws
+	// nothing of.
+	Node string `json:"node,omitempty"`
 
 	Sites []Site `json:"sites,omitempty"`
 
@@ -221,6 +227,7 @@ func (s *Service) describeHit(ws *workspace.Session, mods *index.Index, place wo
 
 	case reference.Name != "":
 		describeDefinitions(card, ws, mods, place, reference)
+		describeImage(card, ws, mods, context.Database, reference)
 		if reference.Database == lang.Constant {
 			describeNumber(card, tree, reference.Span)
 		}
@@ -239,6 +246,9 @@ func (s *Service) describeHit(ws *workspace.Session, mods *index.Index, place wo
 	case context.Category == lang.CategoryField:
 		describeField(card, cursor)
 		card.Stale = ws.Schema.Dumps.Stale
+		if ws.Schema.DeclaresModifier(card.Title) {
+			card.Quote = ws.LookupModifierTitle(mods, card.Title)
+		}
 
 	case context.Category == lang.CategoryParameter:
 		card.What = cardParameter
@@ -449,7 +459,7 @@ func describeCommand(card *Card, cursor cursor, span jomini.Span, command *lang.
 	}
 
 	if !describeTakes(card, cursor.context.Parent.FindArguments(command)) && command.Target != "" {
-		card.add(rowTakes, describeExpected(lang.Expected{Type: lang.ValueTypeTarget, Scope: command.Target}))
+		card.add(rowTakes, describeExpected(lang.Expected{ValueType: lang.ValueTypeTarget, Scope: command.Target}))
 	}
 }
 
@@ -523,8 +533,13 @@ func describeDefinitions(card *Card, ws *workspace.Session, mods *index.Index, p
 	entries := listEntries(mods, sites)
 	card.What = lang.DescribeDefinition(reference.Database, false)
 	card.Sites, card.Color = MakeSites(ws, mods, entries, winner), findDefinedColor(ws, mods, winner)
-	card.add(rowImage, describeImage(mods, reference))
-	if slices.Contains(ws.Schema.FireDatabases, reference.Database) {
+	if winner != nil {
+		card.Picture, card.Silhouette = ws.FindPicture(mods, winner.Site)
+	}
+
+	almanacTypes := lang.LookupDialect(ws.Game.ID).AlmanacTypes
+	if slices.Contains(ws.Schema.FireDatabases, reference.Database) ||
+		slices.Contains(almanacTypes, ws.Schema.LookupType(reference.Database)) {
 		card.Node = reference.ToID()
 	}
 
@@ -564,21 +579,23 @@ func findDefinedColor(ws *workspace.Session, mods *index.Index, winner *index.Wi
 	return ""
 }
 
-// describeImage returns the size, format and mip levels of the image a
-// reference names, such as "256×256 dds, BC7_UNORM, 9 mip levels", or "".
-func describeImage(mods *index.Index, reference lang.Reference) string {
+// describeImage shows the image a reference names inside a definition of a
+// database, with its size, format and mip levels, such as
+// "256×256 dds, BC7_UNORM, 9 mip levels". It shows nothing for a name of no
+// image.
+func describeImage(card *Card, ws *workspace.Session, mods *index.Index, database string, reference lang.Reference) {
 	if reference.Database != lang.File {
-		return ""
+		return
 	}
 
-	path, ok := mods.ResolveTexture(reference.Name)
+	path, ok := mods.FindIcon(ws.Schema, database, reference.Name)
 	if !ok {
-		return ""
+		return
 	}
 
 	header, err := texture.ReadHeader(path)
 	if err != nil {
-		return ""
+		return
 	}
 
 	facts := []string{fmt.Sprintf("%d×%d %s", header.Width, header.Height, header.Format)}
@@ -590,14 +607,15 @@ func describeImage(mods *index.Index, reference lang.Reference) string {
 		facts = append(facts, fmt.Sprintf("%d mip levels", header.Mipmaps))
 	}
 
-	return strings.Join(facts, ", ")
+	card.Picture = path
+	card.add(rowImage, strings.Join(facts, ", "))
 }
 
 // describeEntry fills a card with a definition's text, the comment above it
 // and, for a scripted effect or trigger, its parameters.
 func describeEntry(card *Card, ws *workspace.Session, mods *index.Index, site index.Site) {
-	card.Quote = ws.LookupDefinitionText(mods, site, lang.TitleKey)
-	card.Description = ws.LookupDefinitionText(mods, site, lang.DescriptionKey)
+	card.Quote = ws.FlattenText(mods, ws.LookupDefinitionText(mods, site, lang.TitleKey))
+	card.Description = ws.FlattenText(mods, ws.LookupDefinitionText(mods, site, lang.DescriptionKey))
 	tree, statement, err := ws.FindStatement(mods, site)
 	if err != nil {
 		return
@@ -682,7 +700,7 @@ func findNestedCall(call jomini.Call, offset int) (jomini.Call, bool) {
 // findDate returns the date a statement's value writes, if its field expects
 // one.
 func findDate(tree *jomini.Tree, statement int32, context *lang.Context) (jomini.Date, bool) {
-	if context.Field == nil || context.Field.Value.Value.Type != lang.ValueTypeDate {
+	if context.Field == nil || context.Field.Value.Value.ValueType != lang.ValueTypeDate {
 		return jomini.Date{}, false
 	}
 
@@ -727,7 +745,7 @@ func describeDate(calendar app.Calendar, date jomini.Date) string {
 func describeField(card *Card, cursor cursor) {
 	tree, context := cursor.tree, cursor.context
 	field := context.Field
-	card.What, card.Blurb = "field", field.Blurb.Value
+	card.What, card.Blurb = "key", field.Blurb.Value
 	card.add(rowRequirement, string(field.Required.Value))
 	if !describeTakes(card, field) {
 		values := slices.SortedFunc(maps.Keys(field.Vanilla.Values), func(first, second string) int {
@@ -748,29 +766,25 @@ func describeField(card *Card, cursor cursor) {
 	}
 }
 
-// blockLabels says what a card says a block holds, by block shape.
+// blockLabels says what a card says a block holds, by block shape. A block of
+// a definition's own keys says nothing.
 var blockLabels = map[lang.Shape]string{
-	lang.ShapeFields: "fields", lang.ShapeTriggers: "triggers", lang.ShapeEffects: "effects",
-	lang.ShapeParameters: "its arguments",
-	lang.ShapeArguments:  "what the command takes", lang.ShapeEffectArguments: "what the effect takes",
+	lang.ShapeTriggers: "triggers", lang.ShapeEffects: "effects", lang.ShapeParameters: "its arguments",
+	lang.ShapeArguments: "what the command takes", lang.ShapeEffectArguments: "what the effect takes",
 	lang.ShapeTriggerArguments: "what the trigger takes", lang.ShapeValue: "the steps that work out a number",
 	lang.ShapeWidget: "a widget's properties and children", lang.ShapeModifiers: "modifiers",
-	lang.ShapeDescription: "texts, each with the trigger that picks it", lang.ShapeSetup: "history fields and effects",
+	lang.ShapeDescription: "texts, each with the trigger that picks it", lang.ShapeSetup: "history keys and effects",
 }
 
 // describeBlock lists what the cursor's block holds. It lists nothing for a
 // link before the last of a chain.
 func describeBlock(card *Card, cursor cursor, span jomini.Span) {
-	current, shape := cursor.tree.Statements[cursor.statement], cursor.context.Shape
-	if !current.IsBlock() || shape == lang.ShapeUnknown {
+	current := cursor.tree.Statements[cursor.statement]
+	if !current.IsBlock() || current.Key.Contains(span.Start) && span.End < current.Key.End {
 		return
 	}
 
-	if current.Key.Contains(span.Start) && span.End < current.Key.End {
-		return
-	}
-
-	card.add(rowBlock, cmp.Or(blockLabels[shape], string(shape)))
+	card.add(rowBlock, blockLabels[cursor.context.Shape])
 }
 
 // describeMessage returns the card for a position in a localization file and

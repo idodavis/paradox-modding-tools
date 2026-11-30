@@ -87,9 +87,10 @@ export function ListRemotes(root: string): $CancellablePromise<$models.Remote[] 
 }
 
 /**
- * ListRepositories returns the repositories the open workspace's own mods are
- * in, in load order. An external mod is someone else's: its repository is
- * never listed, and git is not run in its folder.
+ * ListRepositories returns the repositories of the open workspace's roots
+ * that the user writes in: the agent folder's, then its own mods'. An
+ * external mod is someone else's: its repository is never listed, and git is
+ * not run in its folder.
  */
 export function ListRepositories(): $CancellablePromise<$models.Repository[] | null> {
     return $Call.ByID(1749972734);
@@ -136,7 +137,9 @@ export function ReadStatus(root: string): $CancellablePromise<$models.Status> {
 }
 
 /**
- * Run runs git in a folder and sends git:changed, also when git failed.
+ * Run runs git in a folder and sends git:changed, also when git failed. For a
+ * command that can take long it sends git:running with the command's words
+ * first, and with "" once no such command runs.
  */
 export function Run(dir: string, ...args: string[]): $CancellablePromise<string> {
     return $Call.ByID(2670563755, dir, args);

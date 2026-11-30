@@ -62,15 +62,23 @@ export interface Card {
     "inferred": boolean;
 
     /**
-     * Node is the Event Graph's id of the name, "" if the graph does not draw
-     * it.
-     */
-    "node"?: string;
-
-    /**
      * Color is the CSS color the word stands for, "" for none.
      */
     "color"?: string;
+
+    /**
+     * Picture is the file of the picture a definition shows, or of the image
+     * a file name names, "" for none. Silhouette is whether the game tints it
+     * in the color of the text.
+     */
+    "picture"?: string;
+    "silhouette"?: boolean;
+
+    /**
+     * Node is the id Almanac draws the name by, "" for a name it draws
+     * nothing of.
+     */
+    "node"?: string;
     "sites"?: Site[] | null;
 
     /**

@@ -115,10 +115,10 @@ func ServePublish(args []string) (exitCode int, served bool) {
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
 	// The folder is listed now, before an upload of this run can add to it.
 	cacheDir := s.Workspace.Config.Dirs.Cache
-	entries, _ := os.ReadDir(cacheDir)
+	children, _ := os.ReadDir(cacheDir)
 	go func() {
-		for _, entry := range entries {
-			if name := entry.Name(); strings.HasPrefix(name, copyPrefix) || strings.HasPrefix(name, picturesPrefix) {
+		for _, child := range children {
+			if name := child.Name(); strings.HasPrefix(name, copyPrefix) || strings.HasPrefix(name, picturesPrefix) {
 				_ = removeCacheDir(cacheDir, filepath.Join(cacheDir, name))
 			}
 		}

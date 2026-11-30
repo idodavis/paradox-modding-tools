@@ -13,6 +13,7 @@ import type { Diagnostic, Level } from "@services/lsp/models";
 import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
 
+import { step } from "../../app/commands";
 import { PAGES, useShown } from "../../app/pages";
 import { joinParts, matchQuery, plural } from "../../lib/format";
 import { useKeptPixelSize, useSavedPixelSize } from "../../lib/splitter";
@@ -27,16 +28,18 @@ import {
   rootsQuery,
 } from "../../queries";
 import { useChip } from "../../stores/toolView";
+import { toFixPrompt, useAgentStore } from "../../stores/agent";
 import { useEditorStore } from "../../stores/editor";
 import { useGitStore } from "../../stores/git";
 import { useSettingsStore } from "../../stores/settings";
 import { useTerminalStore } from "../../stores/terminal";
 import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "../../stores/windows";
-import { deleteLayouts, LAYOUT_KEY, useWorkspaceStore, VANILLA } from "../../stores/workspace";
+import { deleteLayouts, LAYOUT_KEY, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import CompareView from "../../ui/CompareView.vue";
 import AddModMenu from "../../ui/AddModMenu.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import ProblemRow from "../../ui/ProblemRow.vue";
+import SidePanel from "../../ui/SidePanel.vue";
 import { STATUS_ITEM } from "../../ui/StatusFacts.vue";
 import CoatDialog from "./draw/CoatDialog.vue";
 import SaveDdsModal from "./SaveDdsModal.vue";
@@ -68,7 +71,7 @@ const SIDEBAR: { value: string; icon: string; label: string; visual?: string }[]
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },
-  { value: "output", label: "Git output", git: true }, // shown only while a mod is in a git repository
+  { value: "output", label: "Git output", git: true }, // shown only while a folder of the workspace is in a repository
   { value: "terminal", label: "Terminal" },
 ] as const;
 const COMPARES = {
@@ -86,6 +89,7 @@ const ENCODINGS: Partial<Record<Encoding, string>> = {
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
 
+const agent = useAgentStore();
 const editor = useEditorStore();
 const git = useGitStore();
 const settings = useSettingsStore();
@@ -136,6 +140,7 @@ commandBus.on((command) => {
   if (command === "git.commit") showSidebar("git");
   if (command === "editor.toggleWiki") toggleWiki();
   if (command === "editor.togglePanel") togglePanel();
+  if (command === "editor.toggleProblems") toggleProblems();
   if (command === "draw.newCoat") void coatDialog.open();
   if (command === "image.saveDds") {
     const active = editor.activeFile();
@@ -164,11 +169,11 @@ watch(
     if (editor.activeFile()?.origin === VANILLA && settings.isOn("ide.followFile")) gameOpen.value = true;
   },
 );
-// The mouse's back and forward buttons walk the IDE's history, not the page's.
+// The mouse's back and forward buttons go where Go back and Go forward do.
 useEventListener(document, "mouseup", (event) => {
   if (!visible.value || (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD)) return;
   event.preventDefault();
-  editor.go(event.button === MOUSE_BACK ? -1 : 1);
+  step(event.button === MOUSE_BACK ? -1 : 1);
 });
 
 const part = THIS_WINDOW.split(":")[0];
@@ -184,9 +189,11 @@ const { data: folderPlace } = useQuery(() => ({
   ...placeQuery(THIS_WINDOW.slice("files:".length)),
   enabled: part === "files",
 }));
-const mods = computed(() =>
+const workspaceRoots = computed(() =>
   (roots.value ?? []).filter((root) => root.origin !== VANILLA && !workspace.isExternal(root.origin)),
 );
+// The agent folder is listed with the mods and is none of them.
+const modCount = computed(() => workspaceRoots.value.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length);
 const externals = computed(() => (roots.value ?? []).filter((root) => workspace.isExternal(root.origin)));
 const game = computed(() => (roots.value ?? []).filter((root) => root.origin === VANILLA));
 // Only the setting decides, because a pane that appears as the roots load, while the explorer is hidden, gets no room.
@@ -247,7 +254,7 @@ watch(
 // The Workspace section opens as high as its header and a row for each mod, so External mods sits right under it.
 const modsHeight = computed(() => {
   const row = FILE_TREE_DENSITY_PRESETS[settings.value("ide.density") as FileTreeDensityKeyword].itemHeight;
-  return Math.min(320, settings.toPixels(2.25) + mods.value.length * row);
+  return Math.min(320, settings.toPixels(2.25) + workspaceRoots.value.length * row);
 });
 const explorerPanes = computed<SplitterItem[]>(() => [
   {
@@ -510,28 +517,17 @@ function collapseAll(): void {
       @dragging="sidebarWidth.save"
     >
       <template #sidebar="{ collapsed, collapse }">
-        <aside
+        <SidePanel
           v-if="layout === 'full'"
-          class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted text-(length:--ide-ui-font)"
+          :tabs="tabs"
+          :shown="shownSidebar"
+          :collapsed="collapsed"
+          class="text-(length:--ide-ui-font)"
+          @choose="choose($event, collapsed, collapse)"
         >
-          <div
-            class="flex shrink-0 items-center gap-0.5"
-            :class="collapsed ? 'flex-col px-1 py-1.5' : 'h-9 border-b border-default px-1.5'"
-          >
-            <UTooltip v-for="tab in tabs" :key="tab.value" :text="tab.label" :content="{ side: 'right' }">
-              <UButton
-                :icon="tab.icon"
-                square
-                :ui="{ leadingIcon: 'size-4.5' }"
-                :aria-label="tab.label"
-                :color="!collapsed && shownSidebar === tab.value ? 'primary' : 'neutral'"
-                :variant="!collapsed && shownSidebar === tab.value ? 'soft' : 'ghost'"
-                @click="choose(tab.value, collapsed, collapse)"
-              />
-            </UTooltip>
-            <span class="grow" />
+          <template #actions>
             <span id="sidebar-actions" class="contents" />
-            <UTooltip v-if="!collapsed && shownSidebar === 'explorer'" text="Collapse all">
+            <UTooltip v-if="shownSidebar === 'explorer'" text="Collapse all">
               <UButton
                 icon="i-lucide-chevrons-down-up"
                 variant="ghost"
@@ -541,9 +537,9 @@ function collapseAll(): void {
                 @click="collapseAll"
               />
             </UTooltip>
-          </div>
+          </template>
           <!-- The explorer turns invisible, not hidden, behind another view, so its splitter keeps its height. -->
-          <div v-if="!collapsed" class="relative flex min-h-0 flex-1 flex-col">
+          <div class="relative flex min-h-0 flex-1 flex-col">
             <USplitter
               v-if="roots"
               ref="explorerSplitter"
@@ -560,7 +556,7 @@ function collapseAll(): void {
                   <div
                     class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
                   >
-                    Workspace<span class="ms-1 font-normal text-dimmed">{{ plural(mods.length, "mod") }}</span>
+                    Workspace<span class="ms-1 font-normal text-dimmed">{{ plural(modCount, "mod") }}</span>
                     <span class="grow" />
                     <FilterButton tree="mods" />
                     <AddModMenu>
@@ -569,8 +565,8 @@ function collapseAll(): void {
                       </UTooltip>
                     </AddModMenu>
                   </div>
-                  <p v-if="!mods.length" class="px-2.5 py-1 text-12 text-dimmed">No mods yet. Add one with +.</p>
-                  <ExplorerTree ref="modTree" v-model:filtering="filtering.mods" :roots="mods" @open="show" />
+                  <p v-if="!modCount" class="px-2.5 py-1 text-12 text-dimmed">No mods yet. Add one with +.</p>
+                  <ExplorerTree ref="modTree" v-model:filtering="filtering.mods" :roots="workspaceRoots" @open="show" />
                 </div>
               </template>
               <template #external>
@@ -654,7 +650,7 @@ function collapseAll(): void {
             <SourceControlView v-if="shownSidebar === 'git'" />
             <EntriesView v-if="shownSidebar === 'entries'" />
           </div>
-        </aside>
+        </SidePanel>
         <aside v-else class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted pb-1">
           <div
             class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
@@ -805,6 +801,17 @@ function collapseAll(): void {
                             size="sm"
                             class="shrink-0"
                           />
+                          <UTooltip v-if="agent.current" :text="`Fix with ${agent.current.name}`">
+                            <UButton
+                              icon="i-lucide-sparkles"
+                              variant="ghost"
+                              size="xs"
+                              square
+                              class="shrink-0"
+                              :aria-label="`Fix with ${agent.current.name}`"
+                              @click.stop="agent.ask(toFixPrompt(item.place, [item.problem]))"
+                            />
+                          </UTooltip>
                         </template>
                       </ProblemRow>
                       <template #content>

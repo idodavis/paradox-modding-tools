@@ -1,7 +1,7 @@
 // Package agent starts the coding agents PMT chats with, and the one that
-// completes code in the editor. It lists the agents PMT offers and the user's
-// own, installs the offered ones with npm on Node, and pipes each running
-// agent to the window that talks to it.
+// completes code in the editor. It lists the agents PMT offers, installs them
+// with npm on Node, and pipes each running agent to the window that talks to
+// it.
 //
 // Go holds none of the Agent Client Protocol. The window speaks it, so this
 // package only starts the program, carries its lines both ways and ends it.
@@ -9,11 +9,33 @@
 // The rules it applies:
 //
 //   - An agent PMT offers is a row of the agents table: its registry id, the
-//     text that registers PMT's tools with it outside PMT, and the
-//     instruction files and folders it reads in a mod.
-//   - GitHub Copilot's CLI drops the instructions PMT's tool server gives it,
-//     so its row carries their summary, which the pane adds to a session's
-//     first prompt.
+//     text that registers PMT's tools with it outside PMT, and the skills,
+//     commands and subagents PMT makes for it. Every agent loads a skill from
+//     .agents/skills; only Claude's commands and subagents are known.
+//     app.AgentFiles says what each agent loads in a folder.
+//   - A chat starts in the agent folder, with the folders of the user's
+//     own mods beside it. The install's folder and an external mod's are
+//     never among them, and an agent that takes deny rules of its own is
+//     given the rules that refuse its file changes there: Claude as its
+//     sessions' settings,
+//     GitHub Copilot's CLI as program arguments, as it takes its other
+//     folders. A program that completes code starts in the folder of the
+//     active file's mod, since it changes no file.
+//   - Claude asks PMT nothing in its Bypass permissions mode, so its row
+//     names that mode, and the pane has the user confirm it. Its deny rules
+//     hold there too.
+//   - Claude and Codex take a prompt sent while their turn runs into that
+//     turn, so the pane sends such a prompt at once. Copilot's CLI stops its
+//     turn for such a prompt and starts over, so the pane holds its prompt
+//     until the turn ends.
+//   - Codex has no file tool and takes no deny rules: it writes through its
+//     shell. In two of its modes its own reviewer answers in the user's
+//     place, so PMT is asked nothing. Its row names the mode its sessions
+//     start in, in which Codex asks, and those two modes, which the pane has
+//     the user confirm.
+//   - GitHub Copilot's CLI asks PMT nothing in its Autopilot mode and with
+//     its Allow All setting on, so its row names both, and the pane has the
+//     user confirm each.
 //   - Node is the system's if it is version 22 or newer, else the copy PMT
 //     downloaded into its cache folder, else none. Npm and every agent run on
 //     that Node.
@@ -53,7 +75,6 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -102,7 +123,6 @@ type Service struct {
 type Agent struct {
 	app.Agent
 
-	// Version is "" for the user's own agents.
 	Version string `json:"version"`
 
 	// Installed is "" if no version is installed.
@@ -151,23 +171,41 @@ type release struct {
 	LTS any `json:"lts"`
 }
 
+// skill is the skeleton every agent's row has, since each loads a skill from
+// .agents/skills.
+var skill = app.Skeleton{
+	Label: "skill", Path: ".agents/skills/%s/SKILL.md", Text: "---\nname: %s\ndescription: \n---\n\n", InMods: true,
+}
+
 // agents is the table of agents PMT offers. A Register text has {url} and
-// {token} to fill in. GitHub Copilot is two rows: its CLI chats, and its
-// language server answers tab completion, with the CLI kept out of it.
+// {token} to fill in, and an Env text {skills}, the .agents/skills folders of
+// the user's own mods. GitHub Copilot is two rows: its CLI chats, and its
+// language server answers tab completion, with the CLI kept out of it. The
+// CLI leaves a tool server's instructions out of its context unless it starts
+// with --allow-all-mcp-server-instructions.
 var agents = []app.Agent{
-	{ID: "claude-acp", Name: "Claude",
+	{ID: "claude-acp", Name: "Claude", Guards: true, ShellRules: true, Steers: true, Bypasses: []string{"bypassPermissions"},
 		Register: `claude mcp add --transport http pmt {url} --header "Authorization: Bearer {token}"`,
-		Files:    []string{"CLAUDE.md", "CLAUDE.local.md", ".claude"}},
-	{ID: "github-copilot-cli", Name: "GitHub Copilot",
-		Register:     `copilot mcp add --transport http pmt {url} --header "Authorization: Bearer {token}"`,
-		Files:        []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github"},
-		Instructions: mcp.Summary},
+		Skeletons: []app.Skeleton{
+			skill,
+			{Label: "command", Path: ".claude/commands/%s.md", Text: "---\ndescription: \n---\n\n"},
+			{Label: "subagent", Path: ".claude/agents/%s.md", Text: "---\nname: %s\ndescription: \n---\n\n"},
+		}},
+	{ID: "github-copilot-cli", Name: "GitHub Copilot", Guards: true, Args: []string{"--allow-all-mcp-server-instructions"},
+		DirArg: "--add-dir", DenyArg: "--deny-tool=write(%s/**)", Env: []string{"COPILOT_SKILLS_DIRS={skills}"},
+		Register:        `copilot mcp add --transport http pmt {url} --header "Authorization: Bearer {token}"`,
+		Skeletons:       []app.Skeleton{skill},
+		MissingFeatures: []string{"subagents", "background commands", "copies of a session", "session titles"},
+		Bypasses:        []string{"https://agentclientprotocol.com/protocol/session-modes#autopilot", "allow_all=on"},
+		HomePlanFolder:  ".copilot/session-state"},
 	{ID: "copilot-language-server", Name: "GitHub Copilot", Chat: "github-copilot-cli", Completion: true,
 		Package: "@github/copilot-language-server", Script: "dist/language-server.js", Args: []string{"--acp"},
 		Env: []string{"GITHUB_COPILOT_ACP_USE_CLI=0"}},
-	{ID: "codex-acp", Name: "Codex",
-		Register: "[mcp_servers.pmt]\nurl = \"{url}\"\nhttp_headers = { Authorization = \"Bearer {token}\" }",
-		Files:    []string{"AGENTS.md", "AGENTS.override.md", ".codex"}},
+	{ID: "codex-acp", Name: "Codex", Steers: true, StartMode: "workspace-write",
+		Bypasses:        []string{"agent", "agent-full-access"},
+		Register:        "[mcp_servers.pmt]\nurl = \"{url}\"\nhttp_headers = { Authorization = \"Bearer {token}\" }",
+		Skeletons:       []app.Skeleton{skill},
+		MissingFeatures: []string{"background commands"}},
 }
 
 const nodeURL = "https://nodejs.org/dist/"
@@ -179,49 +217,28 @@ const minNode = "22"
 
 const fetchTimeout = 5 * time.Minute
 
-// ListFiles returns the instruction files and folders the offered agents read
-// in a mod, each once.
-func ListFiles() []string {
-	entries := []string{}
-
-	for _, agent := range agents {
-		for _, entry := range agent.Files {
-			if !slices.Contains(entries, entry) {
-				entries = append(entries, entry)
-			}
-		}
-	}
-
-	return entries
-}
-
-// ListAgents returns the agents PMT offers, then the user's own.
+// ListAgents returns the agents PMT offers.
 func (s *Service) ListAgents() []Agent {
 	listing, _ := s.loadRegistry()
 	node := s.DescribeNode()
 	access := s.MCP.ResolveAccess()
 	replacer := strings.NewReplacer("{url}", access.URL, "{token}", access.Token)
-	records := s.Workspace.Config.Config().Agents
 
-	listed := make([]Agent, 0, len(agents)+len(records))
+	listed := make([]Agent, 0, len(agents))
 	for _, row := range agents {
 		row.Register = replacer.Replace(row.Register)
-		entry, _ := s.loadEntry(row, listing)
-		listed = append(listed, s.makeOffer(row, entry, node))
-	}
-
-	for _, record := range records {
-		listed = append(listed, Agent{Agent: record})
+		profile, _ := s.loadProfile(row, listing)
+		listed = append(listed, s.makeOffer(row, profile, node))
 	}
 
 	return listed
 }
 
-// makeOffer returns an offered agent with its registry entry and installed
-// version. An installed agent that the Node can run gets the program and
-// arguments that start it.
-func (s *Service) makeOffer(row app.Agent, entry registryAgent, node Node) Agent {
-	agent := Agent{Agent: row, Version: entry.Version, Description: entry.Description}
+// makeOffer returns an offered agent with its profile from the registry and
+// its installed version. An installed agent that the Node can run gets the
+// program and arguments that start it.
+func (s *Service) makeOffer(row app.Agent, profile registryAgent, node Node) Agent {
+	agent := Agent{Agent: row, Version: profile.Version, Description: profile.Description}
 	var script string
 	agent.Installed, script = s.findInstalled(row)
 
@@ -230,38 +247,12 @@ func (s *Service) makeOffer(row app.Agent, entry registryAgent, node Node) Agent
 
 	if script != "" && node.Path != "" {
 		agent.Program, agent.Args = node.Path, append([]string{script}, row.Args...)
-		if npx := entry.Distribution.Npx; npx != nil {
+		if npx := profile.Distribution.Npx; npx != nil {
 			agent.Args = append(agent.Args, npx.Args...)
 		}
 	}
 
 	return agent
-}
-
-// AddAgent adds an agent of the user's own and returns it with its new id. It
-// returns an error if the name or the program is empty.
-func (s *Service) AddAgent(agent app.Agent) (app.Agent, error) {
-	if agent.Name == "" || agent.Program == "" {
-		return app.Agent{}, errors.New("an agent needs a name and a program")
-	}
-
-	agent.ID, agent.Register, agent.Files = rand.Text(), "", nil
-
-	return agent, s.Workspace.Config.Update("agents", func(config *app.Config) error {
-		config.Agents = append(config.Agents, agent)
-
-		return nil
-	})
-}
-
-// RemoveAgent removes an agent of the user's own. An id that names none
-// changes nothing.
-func (s *Service) RemoveAgent(id string) error {
-	return s.Workspace.Config.Update("agents", func(config *app.Config) error {
-		config.Agents = slices.DeleteFunc(config.Agents, func(agent app.Agent) bool { return agent.ID == id })
-
-		return nil
-	})
 }
 
 // DescribeNode returns the Node the agents run on, and the system's own
@@ -362,7 +353,7 @@ func (s *Service) InstallAgent(id string) error {
 
 	row := agents[offer]
 	listing, listErr := s.loadRegistry()
-	entry, err := s.loadEntry(row, listing)
+	profile, err := s.loadProfile(row, listing)
 	if err != nil {
 		return errors.Join(listErr, err)
 	}
@@ -374,7 +365,7 @@ func (s *Service) InstallAgent(id string) error {
 
 	// Two npm runs in one folder delete each other's files.
 	if _, isRunning := s.installs.LoadOrStore(id, time.Now()); isRunning {
-		return fmt.Errorf("npm is installing %s already", entry.Distribution.Npx.Package)
+		return fmt.Errorf("npm is installing %s already", profile.Distribution.Npx.Package)
 	}
 	application.Get().Event.Emit(EventChanged, id)
 	defer func() {
@@ -382,7 +373,7 @@ func (s *Service) InstallAgent(id string) error {
 		application.Get().Event.Emit(EventChanged, id)
 	}()
 
-	dir := filepath.Join(s.resolveDir(), id+"@"+entry.Version)
+	dir := filepath.Join(s.resolveDir(), id+"@"+profile.Version)
 	modules := filepath.Join(filepath.Dir(node.Path), "node_modules")
 	if runtime.GOOS != windowsOS {
 		modules = filepath.Join(filepath.Dir(node.Path), "..", "lib", "node_modules")
@@ -393,13 +384,13 @@ func (s *Service) InstallAgent(id string) error {
 		npm = append(npm, "--omit=optional")
 	}
 
-	command := exec.Command(node.Path, append(npm, entry.Distribution.Npx.Package)...)
+	command := exec.Command(node.Path, append(npm, profile.Distribution.Npx.Package)...)
 	// Npm's install scripts run on the same Node.
 	command.Env = addToPath(os.Environ(), filepath.Dir(node.Path))
 	prepareCommand(command)
 
 	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("npm could not install %s\n%w\n%s", entry.Distribution.Npx.Package, err, output)
+		return fmt.Errorf("npm could not install %s\n%w\n%s", profile.Distribution.Npx.Package, err, output)
 	}
 
 	// A version that cannot be removed, as while it runs, waits for the next
@@ -450,29 +441,22 @@ func (s *Service) removeVersions(id, kept string) error {
 }
 
 // findAgent returns the agent with the id if it can start on the given Node,
-// else an error saying why not. For an offered agent it reads the registry's
-// saved copy, however old, and fetches nothing. An agent that names its own
-// package starts without npm's answer, which would be fetched.
+// else an error saying why not. It reads the registry's saved copy, however
+// old, and fetches nothing. An agent that names its own package starts
+// without npm's answer, which would be fetched.
 func (s *Service) findAgent(id string, node Node) (Agent, error) {
-	var agent Agent
-	own := s.Workspace.Config.Config().Agents
 	offer := slices.IndexFunc(agents, func(row app.Agent) bool { return row.ID == id })
-	record := slices.IndexFunc(own, func(other app.Agent) bool { return other.ID == id })
-	switch {
-	case offer >= 0:
-		var entry registryAgent
-		if agents[offer].Package == "" {
-			saved, _ := app.LoadJSON[registry](s.resolveRegistry())
-			entry, _ = s.loadEntry(agents[offer], saved)
-		}
-
-		agent = s.makeOffer(agents[offer], entry, node)
-	case record >= 0:
-		agent = Agent{Agent: own[record]}
-	default:
+	if offer < 0 {
 		return Agent{}, fmt.Errorf("PMT has no agent %s", id)
 	}
 
+	var profile registryAgent
+	if agents[offer].Package == "" {
+		saved, _ := app.LoadJSON[registry](s.resolveRegistry())
+		profile, _ = s.loadProfile(agents[offer], saved)
+	}
+
+	agent := s.makeOffer(agents[offer], profile, node)
 	switch {
 	case agent.Program != "":
 		return agent, nil
@@ -503,12 +487,12 @@ func (s *Service) loadRegistry() (registry, error) {
 	return listing, json.Unmarshal(content, &listing)
 }
 
-// loadEntry returns what the registry says of an offered agent. For a row that
-// names its own package it is npm's latest version of the package and its
+// loadProfile returns what the registry says of an offered agent. For a row
+// that names its own package it is npm's latest version of the package and its
 // description, as loadCopy gives them from a copy beside the registry's, with
 // the package pinned to that version. It returns an error if the registry has
 // no such agent that runs on Node, or npm's answer cannot be had.
-func (s *Service) loadEntry(row app.Agent, listing registry) (registryAgent, error) {
+func (s *Service) loadProfile(row app.Agent, listing registry) (registryAgent, error) {
 	if row.Package == "" {
 		position := slices.IndexFunc(listing.Agents, func(candidate registryAgent) bool { return candidate.ID == row.ID })
 		if position < 0 || listing.Agents[position].Distribution.Npx == nil {
@@ -523,14 +507,14 @@ func (s *Service) loadEntry(row app.Agent, listing registry) (registryAgent, err
 		return registryAgent{}, err
 	}
 
-	var entry registryAgent
-	if err := json.Unmarshal(content, &entry); err != nil {
+	var profile registryAgent
+	if err := json.Unmarshal(content, &profile); err != nil {
 		return registryAgent{}, err
 	}
 
-	entry.Distribution.Npx = &npxPackage{Package: row.Package + "@" + entry.Version}
+	profile.Distribution.Npx = &npxPackage{Package: row.Package + "@" + profile.Version}
 
-	return entry, nil
+	return profile, nil
 }
 
 // loadCopy returns a URL's content from its copy in a file while the copy is
@@ -663,7 +647,7 @@ func untar(archive []byte, dir string) error {
 			return err
 		}
 
-		// The top folder's own entry leaves an empty path, which is not local.
+		// The top folder's own header leaves an empty path, which is not local.
 		_, rest, _ := strings.Cut(filepath.ToSlash(header.Name), "/")
 		rel := filepath.FromSlash(rest)
 		if header.Typeflag != tar.TypeReg || !filepath.IsLocal(rel) {

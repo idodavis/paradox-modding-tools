@@ -158,15 +158,15 @@ func listPictureFiles(ws *workspace.Session, mods *index.Index, folder string) (
 		return nil, fmt.Errorf("%s is outside the workspace", folder)
 	}
 
-	entries, err := os.ReadDir(folder)
+	children, err := os.ReadDir(folder)
 	if err != nil {
 		return nil, err
 	}
 
 	pictures := []workspace.Place{}
-	for _, entry := range entries {
-		if !entry.IsDir() && texture.IsImage(entry.Name()) && !strings.EqualFold(filepath.Ext(entry.Name()), ".dds") {
-			pictures = append(pictures, ws.Locate(mods, filepath.Join(folder, entry.Name())))
+	for _, child := range children {
+		if !child.IsDir() && texture.IsImage(child.Name()) && !strings.EqualFold(filepath.Ext(child.Name()), ".dds") {
+			pictures = append(pictures, ws.Locate(mods, filepath.Join(folder, child.Name())))
 		}
 	}
 

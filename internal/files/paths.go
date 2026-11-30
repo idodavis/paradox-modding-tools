@@ -45,6 +45,12 @@ func IsUnder(root, path string) bool {
 	return ok
 }
 
+// IsWithin reports whether a path is a root or under it. An empty root holds
+// nothing.
+func IsWithin(root, path string) bool {
+	return root != "" && (ToKey(root) == ToKey(path) || IsUnder(root, path))
+}
+
 // ToSlug turns a text into lower-case ASCII words joined by `_`. It returns
 // "" if the text has no letter or digit.
 func ToSlug(text string) string {
@@ -114,6 +120,21 @@ func IsFolder(path string) bool {
 	stat, err := os.Stat(path)
 
 	return err == nil && stat.IsDir()
+}
+
+// FindNearestFolder returns the path itself if it is a folder on disk, else
+// the closest folder above it that is. It returns "" if there is none.
+func FindNearestFolder(path string) string {
+	for path != "" && !IsFolder(path) {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return ""
+		}
+
+		path = parent
+	}
+
+	return path
 }
 
 // IsFile reports whether a path is a file.

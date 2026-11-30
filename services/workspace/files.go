@@ -73,8 +73,10 @@ type FileText struct {
 }
 
 const (
-	plainLanguage  = "plaintext"
-	scriptLanguage = "paradox-script"
+	plainLanguage      = "plaintext"
+	scriptLanguage     = "paradox-script"
+	javascriptLanguage = "javascript"
+	typescriptLanguage = "typescript"
 )
 
 var editorLanguages = map[files.Format]string{
@@ -87,20 +89,32 @@ var editorLanguages = map[files.Format]string{
 // file's ending: a .mod file is written as script and metadata.json as JSON.
 var descriptorLanguages = map[string]string{".mod": "paradox-descriptor", ".json": "json"}
 
+// extensionLanguages are the editor languages of the scripts a modder or a
+// coding agent writes beside a mod, by the file's ending. The game reads
+// none of them, so they get colors and nothing else.
+var extensionLanguages = map[string]string{
+	".js": javascriptLanguage, ".mjs": javascriptLanguage, ".cjs": javascriptLanguage,
+	".ts": typescriptLanguage, ".mts": typescriptLanguage, ".cts": typescriptLanguage,
+	".py": "python",
+}
+
 // Locate returns the place of a file in an index of the mods. A path under no
-// root gets only its path, key and name.
+// root is placed in the agent folder if it is there, and else gets only its
+// path, key, name and language. A file whose format has no editor language
+// takes the one of its ending, else plain text.
 func (s *Session) Locate(mods *index.Index, path string) Place {
 	place := Place{
-		File: files.File{Path: path, Key: files.ToKey(path)}, Name: filepath.Base(path), Position: -1, Language: plainLanguage,
+		File: files.File{Path: path, Key: files.ToKey(path)}, Name: filepath.Base(path), Position: -1,
+		Language: cmp.Or(extensionLanguages[strings.ToLower(filepath.Ext(path))], plainLanguage),
 	}
 	root, ok := mods.FindRoot(path)
 	if !ok {
-		return place
+		return s.locateAgentFile(place)
 	}
 
 	// A root's own folder has no rel.
 	place.File, _ = files.NewFile(root, path)
-	place.Language = cmp.Or(editorLanguages[place.Format], plainLanguage)
+	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
 	if place.Format == files.FormatDescriptor {
 		place.Language = descriptorLanguages[filepath.Ext(path)]
 	}
@@ -122,6 +136,42 @@ func (s *Session) Locate(mods *index.Index, path string) Place {
 	if position, ok := mods.FindFile(path); ok {
 		hiding, hider := mods.FindHiding(position)
 		place.Position, place.Hiding, place.Hider = position, hiding, hider.Origin
+	}
+
+	return place
+}
+
+// locateAgentFile places a file of the agent folder: the folder is its root
+// and its origin is the folder's. The game reads nothing there, so a file
+// written as script or localization is plain text, and one at a path the game
+// would load in a mod is unmounted, which the pages show as a file to move. A
+// path outside the folder is returned as it came, and so is every path in a
+// session with no folder.
+func (s *Session) locateAgentFile(place Place) Place {
+	folder := s.AgentFolder.Load()
+	if folder == nil {
+		return place
+	}
+
+	rel, ok := files.ToRel(*folder, place.Path)
+	if !ok && files.ToKey(*folder) != place.Key {
+		return place
+	}
+
+	place.Rel, place.Origin, place.Root = rel, OriginAgentFolder, *folder
+	place.Format = files.Classify(rel)
+	_, hasDatabase := s.Schema.FindDatabase(place.File)
+	if hasDatabase || place.Format == files.FormatLocalization || place.Format == files.FormatGUI {
+		place.Hiding = files.HidingUnmounted
+	}
+
+	if place.Format.IsText() && place.Format != files.FormatMarkdown {
+		place.Format = files.FormatText
+	}
+
+	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
+	if parent, _, ok := strings.CutLast(rel, "/"); ok {
+		place.Folder = parent
 	}
 
 	return place
@@ -163,8 +213,8 @@ func (s *Service) ListCopies(path string) []Place {
 	return places
 }
 
-// ListRoots returns the places of the workspace's roots: the mods' in load
-// order, then the game's own folder.
+// ListRoots returns the places of the workspace's roots: the agent folder if
+// that is on disk, the mods' in load order, then the game's own folder.
 func (s *Service) ListRoots() []Place {
 	ws, err := s.Session()
 	if err != nil {
@@ -172,25 +222,33 @@ func (s *Service) ListRoots() []Place {
 	}
 
 	mods := ws.Mods.Load()
-	roots := slices.Clone(mods.Roots[len(ws.Install.Roots):])
+	dirs := []string{}
+	if folder := *ws.AgentFolder.Load(); files.IsFolder(folder) {
+		dirs = append(dirs, folder)
+	}
+
+	for _, root := range mods.Roots[len(ws.Install.Roots):] {
+		dirs = append(dirs, root.Dir)
+	}
+
 	for _, root := range ws.Install.Roots {
 		if filepath.Base(root.Dir) == game.ScriptRoot {
-			roots = append(roots, root)
+			dirs = append(dirs, root.Dir)
 
 			break
 		}
 	}
 
-	places := make([]Place, len(roots))
-	for position, root := range roots {
-		places[position] = ws.Locate(mods, root.Dir)
+	places := make([]Place, len(dirs))
+	for position, dir := range dirs {
+		places[position] = ws.Locate(mods, dir)
 		places[position].IsDir = true
 	}
 
 	return places
 }
 
-// ListFolder returns the places of a folder's entries, folders first, without
+// ListFolder returns the places of what a folder holds, folders first, without
 // what the settings hide.
 func (s *Service) ListFolder(dir string) ([]Place, error) {
 	ws, err := s.Session()
@@ -198,7 +256,7 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 		return nil, err
 	}
 
-	entries, err := os.ReadDir(dir)
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -207,11 +265,11 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 	hideDots, _ := s.Config.LookupSetting(ws.ID, "ide.hideDotFolders")
 	mods := ws.Mods.Load()
 	folders, others := []Place{}, []Place{}
-	for _, entry := range entries {
-		place := ws.Locate(mods, filepath.Join(dir, entry.Name()))
-		place.IsDir = entry.IsDir()
+	for _, child := range children {
+		place := ws.Locate(mods, filepath.Join(dir, child.Name()))
+		place.IsDir = child.IsDir()
 		switch {
-		case place.IsDir && isListed(entry.Name(), hideDots == "true"):
+		case place.IsDir && isListed(child.Name(), hideDots == "true"):
 			folders = append(folders, place)
 		case !place.IsDir && (hideBinaries != "true" || place.Format.IsText()):
 			others = append(others, place)
@@ -258,7 +316,7 @@ func (s *Service) ReadHeader(path string) (texture.Header, error) {
 		return texture.Header{}, err
 	}
 
-	if _, ok := ws.Mods.Load().FindRoot(path); !ok {
+	if ws.Locate(ws.Mods.Load(), path).Root == "" {
 		return texture.Header{}, fmt.Errorf("%s is outside the workspace", path)
 	}
 
@@ -266,7 +324,9 @@ func (s *Service) ReadHeader(path string) (texture.Header, error) {
 }
 
 // FindWritable returns the open session if every path is in one of the user's
-// own mods. It fails for the game's own files and an external mod's.
+// own mods or in the agent folder, is an agent's own instructions file in the
+// user's home, or is a file under review, which an agent the user allowed has
+// changed already. It fails for the game's own files and an external mod's.
 //
 //wails:ignore
 func (s *Service) FindWritable(paths ...string) (*Session, error) {
@@ -277,17 +337,82 @@ func (s *Service) FindWritable(paths ...string) (*Session, error) {
 
 	mods := ws.Mods.Load()
 	for _, path := range paths {
-		switch place := ws.Locate(mods, path); {
-		case place.Root == "":
+		place := ws.Locate(mods, path)
+		if _, err := ws.findReview(path); place.Root == "" && err != nil && !isAgentHome(place) {
 			return nil, fmt.Errorf("%s is outside the workspace", path)
-		case place.Origin == files.OriginVanilla:
-			return nil, errors.New("the game's own files are not changed")
-		case place.ReadOnly:
-			return nil, fmt.Errorf("%s is an external mod, which PMT does not change", ws.DescribeMod(place.Origin))
+		}
+
+		if err := ws.checkWritable(place); err != nil {
+			return nil, err
 		}
 	}
 
 	return ws, nil
+}
+
+// isAgentHome reports whether a file is an agent's own instructions file in
+// the user's home.
+func isAgentHome(place Place) bool {
+	for _, loads := range app.AgentFiles {
+		if files.ToKey(loads.ResolveHome()) == place.Key {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ListReadOnlyFolders returns the folders of the open workspace that nothing
+// may change: the install's, then each external mod's that has a folder. It
+// returns none while no workspace is open.
+//
+//wails:ignore
+func (s *Service) ListReadOnlyFolders() []files.Root {
+	ws, err := s.Session()
+	if err != nil {
+		return nil
+	}
+
+	roots := []files.Root{{Dir: ws.InstallPath, Origin: files.OriginVanilla}}
+	for _, mod := range *ws.Order.Load() {
+		if mod.External && !mod.Broken {
+			roots = append(roots, files.Root{Dir: mod.Dir, Origin: mod.ID})
+		}
+	}
+
+	return roots
+}
+
+// FindReadOnlyOrigin returns the origin of the read-only folder that a text
+// names, such as a shell command an agent asks to run, or "" if it names
+// none. A folder is found written with either slash, with a doubled one, and
+// in any letter case. What the text does in the folder is not known.
+func (s *Service) FindReadOnlyOrigin(text string) string {
+	text = strings.ToLower(strings.ReplaceAll(text, `\`, "/"))
+	for strings.Contains(text, "//") {
+		text = strings.ReplaceAll(text, "//", "/")
+	}
+
+	for _, root := range s.ListReadOnlyFolders() {
+		if strings.Contains(text, files.ToKey(root.Dir)) {
+			return root.Origin
+		}
+	}
+
+	return ""
+}
+
+// checkWritable returns why a place is never changed: it is one of the game's
+// own files, or an external mod's. It returns nil for any other place.
+func (s *Session) checkWritable(place Place) error {
+	switch {
+	case place.Origin == files.OriginVanilla:
+		return errors.New("the game's own files are not changed")
+	case place.ReadOnly:
+		return fmt.Errorf("%s is an external mod, which PMT does not change", s.DescribeMod(place.Origin))
+	}
+
+	return nil
 }
 
 // Write writes a file's text. It fails outside the workspace's mods.
@@ -350,6 +475,51 @@ func (s *Service) CreateFile(path string) error {
 	return file.Close()
 }
 
+// CreateAgentFile returns the place of a file a coding agent reads, given its
+// path, such as AGENTS.md or .agents/skills/review/SKILL.md, under the folder
+// of the given origin: the agent folder's, or one of the user's own mods'. A
+// file that is missing is made with the given text, and so is the agent
+// folder. It returns an error if no workspace is open, the origin is no own
+// mod with a folder, the path leads out of the folder, or the file cannot be
+// made.
+func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
+	folder, err := s.CreateAgentFolder()
+	if err != nil {
+		return Place{}, err
+	}
+
+	if origin != OriginAgentFolder {
+		mod, ok := s.LookupMod(origin)
+		if !ok || mod.Broken || mod.External {
+			return Place{}, fmt.Errorf("the mod %s is not one of your own with a folder", origin)
+		}
+
+		folder = mod.Dir
+	}
+
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return Place{}, fmt.Errorf("%s is not a path under %s", rel, folder)
+	}
+
+	path := files.Join(folder, rel)
+	if !files.IsFile(path) {
+		if err := s.makeParent(path); err != nil {
+			return Place{}, err
+		}
+
+		if err := files.WriteAtomic(path, []byte(text)); err != nil {
+			return Place{}, err
+		}
+	}
+
+	ws, err := s.Session()
+	if err != nil {
+		return Place{}, err
+	}
+
+	return ws.Locate(ws.Mods.Load(), path), nil
+}
+
 // CreateFolder makes a folder and the folders it goes in. It fails if the
 // folder exists.
 func (s *Service) CreateFolder(path string) error {
@@ -388,11 +558,12 @@ func (s *Service) Delete(path string) (string, error) {
 		return "", err
 	}
 
-	trashed := filepath.Join(s.Config.Dirs.Trash, strconv.FormatInt(time.Now().UnixNano(), 10), filepath.Base(path))
+	trashed := s.trashPath(path)
 	if err := ws.watcher.Move(path, trashed); err != nil {
 		return "", err
 	}
 
+	ws.reportAgentFolder(path)
 	for _, mod := range *ws.Order.Load() {
 		if files.ToKey(mod.Dir) == files.ToKey(path) {
 			return trashed, s.RemoveMod(ws.ID, mod.ID)
@@ -400,6 +571,11 @@ func (s *Service) Delete(path string) (string, error) {
 	}
 
 	return trashed, nil
+}
+
+// trashPath returns where PMT's trash keeps a file or folder moved there now.
+func (s *Service) trashPath(path string) string {
+	return filepath.Join(s.Config.Dirs.Trash, strconv.FormatInt(time.Now().UnixNano(), 10), filepath.Base(path))
 }
 
 // Restore moves a file or a folder back from PMT's trash. It fails if the
@@ -414,7 +590,13 @@ func (s *Service) Restore(trashed, path string) error {
 		return err
 	}
 
-	return ws.watcher.Move(trashed, path)
+	if err := ws.watcher.Move(trashed, path); err != nil {
+		return err
+	}
+
+	ws.reportAgentFolder(path)
+
+	return nil
 }
 
 // move moves a file or a folder, making the folder it goes into. It fails if
@@ -452,8 +634,8 @@ func move(source, target string) error {
 }
 
 // ServeHTTP serves the file a request names. A DDS or TGA, or a request for a
-// frame or a mip level, is served as PNG. A file outside the installs, mods and
-// Workshop folders is refused.
+// frame or a mip level, is served as PNG, as servePicture says. A file outside
+// the installs, mods and Workshop folders is refused.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records := s.Config.Config()
@@ -496,6 +678,30 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
+	servePicture(writer, request, path)
+}
+
+// servePicture serves a picture as PNG: the mip level a request asks for, or
+// where it asks for a size, as small as the size allows, and of a sprite sheet
+// the frame it asks for. A picture unchanged since the page last read it is
+// answered as unchanged, so the page keeps its copy.
+func servePicture(writer http.ResponseWriter, request *http.Request, path string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusNotFound)
+
+		return
+	}
+
+	writer.Header().Set("Cache-Control", "no-cache")
+	writer.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
+	since, err := http.ParseTime(request.Header.Get("If-Modified-Since"))
+	if err == nil && !info.ModTime().Truncate(time.Second).After(since) {
+		writer.WriteHeader(http.StatusNotModified)
+
+		return
+	}
+
 	bytes, err := os.ReadFile(path)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusNotFound)
@@ -503,8 +709,8 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	level, _ := strconv.Atoi(query.Get("level"))
-	picture, err := texture.Decode(bytes, level)
+	query := request.URL.Query()
+	picture, err := decodePicture(bytes, query)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 
@@ -512,7 +718,20 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	writer.Header().Set("Content-Type", "image/png")
-	_ = png.Encode(writer, cutFrame(picture, query))
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	_ = encoder.Encode(writer, cutFrame(picture, query))
+}
+
+// decodePicture decodes a picture as a query asks: at a size, else a mip
+// level, the full size where it asks neither.
+func decodePicture(data []byte, query url.Values) (image.Image, error) {
+	if size, _ := strconv.Atoi(query.Get("size")); size > 0 {
+		return texture.DecodeFitting(data, size)
+	}
+
+	level, _ := strconv.Atoi(query.Get("level"))
+
+	return texture.Decode(data, level)
 }
 
 // cutFrame returns the frame of a sprite sheet that a query names, counted from

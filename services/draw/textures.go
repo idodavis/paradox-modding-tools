@@ -5,7 +5,6 @@ package draw
 
 import (
 	"cmp"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -26,22 +25,14 @@ type library struct {
 	ws   *workspace.Session
 	mods *index.Index
 
-	// folders holds the game's icon folders by the define that names each.
-	// It is nil until first asked for.
-	folders map[string]string
-
-	// defines holds the defines looked up, by name, "" for one the game
-	// lacks.
-	defines map[string]string
+	// folders holds the folders the game's icon defines name. It is nil until
+	// first asked for.
+	folders []index.IconFolder
 
 	// firsts and colors hold, by list, the name of the first object that
 	// shows the list's picture or writes its color, "" for none.
 	firsts map[PictureList]string
 	colors map[PictureList]string
-
-	// kinds holds the icon define of each kind of object, "" for a kind no
-	// define names.
-	kinds map[string]string
 
 	// objects holds the subfolders each folder list picks among.
 	objects map[PictureList][]string
@@ -73,8 +64,7 @@ type illustrationFolder struct {
 	Folder    string
 }
 
-// pictureKeys are the keys a definition names its picture by, tried in this
-// order.
+// pictureKeys are the keys whose value is a widget's picture.
 var pictureKeys = []string{"icon", "texture"}
 
 // portraitKey is the key whose binding draws a character's portrait, and
@@ -90,16 +80,6 @@ var drawingKeys = slices.Concat(pictureKeys, []string{portraitKey, coatKey})
 // maskKeys are the keys whose image cuts a widget's picture to a shape: a
 // coat of arms' mask, and a widget's own.
 var maskKeys = []string{"coat_of_arms_mask", "mask"}
-
-// defineGroups holds, by game, the group of defines that say where the
-// game's icons and pictures are.
-var defineGroups = map[string]string{
-	game.CK3: "NGameIcons",
-	game.EU5: "NGameIcons",
-}
-
-// iconPathSuffix ends the name of a define that names a folder of icons.
-const iconPathSuffix = "_ICON_PATH"
 
 // The endings of the defines that say where a data function finds its
 // pictures, after a database and a field: the folder, how each file's name
@@ -121,17 +101,9 @@ const (
 // makeLibrary returns a library of what the files of an index show.
 func makeLibrary(ws *workspace.Session, mods *index.Index) *library {
 	return &library{
-		ws: ws, mods: mods, defines: map[string]string{}, firsts: map[PictureList]string{}, colors: map[PictureList]string{},
-		kinds: map[string]string{}, objects: map[PictureList][]string{},
+		ws: ws, mods: mods, firsts: map[PictureList]string{}, colors: map[PictureList]string{},
+		objects: map[PictureList][]string{},
 	}
-}
-
-// lookupDefineDatabase returns the database of the defines a GetDefine call
-// names.
-func lookupDefineDatabase() string {
-	targets := lang.GUICallTargets[lang.GUIDefineCall]
-
-	return targets[len(targets)-1]
 }
 
 // resolveTexture returns the image file of a texture value as a GUI or coat
@@ -140,7 +112,9 @@ func lookupDefineDatabase() string {
 func (l *library) resolveTexture(value string) string {
 	call, ok := jomini.ParseBracketed(value, 0)
 	if !ok {
-		return l.findFile(value, "")
+		file, _ := l.mods.FindIcon(l.ws.Schema, "", value)
+
+		return file
 	}
 
 	list, references := l.makePictureList("", call)
@@ -212,9 +186,8 @@ func toSnakeCase(text string) string {
 func (l *library) findKind(parts []string, object, argument string) (PictureList, bool) {
 	for end := len(parts) - 1; end > 0; end-- {
 		kind, field := strings.Join(parts[:end], " "), strings.Join(parts[end:], "_")
-		define := l.findIconDefine(kind)
-		list := PictureList{Type: kind, Field: field, Argument: argument, Folder: l.listIconFolders()[define]}
-		if define != "" && argument != "" && len(l.listFolderObjects(list)) > 0 {
+		list := PictureList{Type: kind, Field: field, Argument: argument, Folder: l.findKindFolder(kind)}
+		if list.Folder != "" && argument != "" && len(l.listFolderObjects(list)) > 0 {
 			return list, true
 		}
 
@@ -274,8 +247,9 @@ func (l *library) findLevelFolder(kind string) string {
 	}
 
 	key := toDefineWords(kind) + folderDefineSuffix
+	group := lang.LookupDialect(l.ws.Game.ID).IconDefines
 
-	return strings.TrimSuffix(l.lookupDefine(defineGroups[l.ws.Game.ID], key), "/")
+	return strings.TrimSuffix(l.mods.LookupDefine(l.ws.Schema, group, key), "/")
 }
 
 // findLevelPicture returns the first picture of a level, such as
@@ -321,9 +295,9 @@ func (l *library) listFolderObjects(list PictureList) []string {
 }
 
 // findShown returns the image file a list's binding shows of one definition
-// or folder, or "" if there is none. A definition's picture is the field the
-// binding reads, else what the defines give its kind, else its picture keys
-// or its name as an icon, else the one image it names.
+// or folder, or "" if there is none. A definition's picture is the one the
+// field the binding reads names, else what the defines give its kind, else
+// its picture, else its name as an icon, else the one image it names.
 func (l *library) findShown(list PictureList, reference lang.Reference) string {
 	if list.Folder != "" {
 		file, _ := l.mods.ResolveTexture(list.Folder + "/" + reference.Name + "/" + list.Argument)
@@ -331,15 +305,13 @@ func (l *library) findShown(list PictureList, reference lang.Reference) string {
 		return file
 	}
 
-	definition, ok := findKeptClause(l.ws, l.mods, reference)
+	kept, ok := l.mods.FindKept(l.ws.Schema, resolveReference(l.mods, reference))
 	if !ok {
 		return ""
 	}
 
-	if value, ok := definition.tree.FindChildValue(definition.statement, list.Field); ok && list.Field != "" && value != "" {
-		if file := l.findFile(value, ""); file != "" {
-			return file
-		}
+	if file := l.findFieldPicture(list, kept); file != "" {
+		return file
 	}
 
 	file, isFolder := l.findDefinedPicture(list, reference.Name)
@@ -347,20 +319,43 @@ func (l *library) findShown(list PictureList, reference lang.Reference) string {
 		return file
 	}
 
-	icon := reference.Name
-	if isFolder {
-		icon = ""
-	}
-
-	if file := l.findPicture(definition, icon, l.findIconDefine(list.Type)); file != "" {
+	if file, _ := l.ws.FindPicture(l.mods, kept.Site); file != "" {
 		return file
 	}
 
-	if images := listDefinitionImages(l.ws, l.mods, definition); len(images) == 1 {
+	if !isFolder {
+		if file, ok := l.mods.FindIcon(l.ws.Schema, list.Database, reference.Name); ok {
+			return file
+		}
+	}
+
+	if images := listDefinitionImages(l.ws, l.mods, kept.Site); len(images) == 1 {
 		return images[0]
 	}
 
 	return ""
+}
+
+// findFieldPicture returns the image file that the field a list's binding
+// reads names in a definition, or "".
+func (l *library) findFieldPicture(list PictureList, kept index.Winner) string {
+	if list.Field == "" {
+		return ""
+	}
+
+	definition, ok := makeClause(l.ws, l.mods, kept)
+	if !ok {
+		return ""
+	}
+
+	value, ok := definition.tree.FindChildValue(definition.statement, list.Field)
+	if !ok || value == "" {
+		return ""
+	}
+
+	file, _ := l.mods.FindIcon(l.ws.Schema, list.Database, value)
+
+	return file
 }
 
 // defaultPicture is the picture in a definition's picture folder drawn for a
@@ -387,7 +382,9 @@ func (l *library) findDefinedPicture(list PictureList, label string) (string, bo
 			return "", false
 		}
 
-		return l.findIcon(toFile(label), ""), false
+		file, _ := l.mods.FindIcon(l.ws.Schema, "", toFile(label))
+
+		return file, false
 	}
 
 	for _, owner := range []string{label, defaultPicture} {
@@ -414,23 +411,11 @@ func (l *library) listPictureDefines(list PictureList) (folder, prefix, suffix s
 
 	stem := toDefineWords(list.Type) + "_" + strings.ToUpper(list.Field)
 	suffixStem := cmp.Or(suffixStems[l.ws.Game.ID][stem], stem)
-	group := defineGroups[l.ws.Game.ID]
+	group := lang.LookupDialect(l.ws.Game.ID).IconDefines
 
-	return l.lookupDefine(group, stem+folderDefineSuffix),
-		l.lookupDefine(group, stem+prefixDefineSuffix),
-		l.lookupDefine(group, suffixStem+nameDefineSuffix)
-}
-
-// findPicture returns a definition's image file: the one a picture key of
-// its block names, else the one the icon's name leads to, or "".
-func (l *library) findPicture(definition clause, icon, preferred string) string {
-	for _, key := range pictureKeys {
-		if picture, ok := definition.tree.FindChildValue(definition.statement, key); ok && picture != "" {
-			return l.findFile(picture, preferred)
-		}
-	}
-
-	return l.findFile(icon, preferred)
+	return l.mods.LookupDefine(l.ws.Schema, group, stem+folderDefineSuffix),
+		l.mods.LookupDefine(l.ws.Schema, group, stem+prefixDefineSuffix),
+		l.mods.LookupDefine(l.ws.Schema, group, suffixStem+nameDefineSuffix)
 }
 
 // findFirst returns the first object a list picks among for which find gives
@@ -497,11 +482,17 @@ func (l *library) pickPicture(list PictureList, picked string) Choice {
 }
 
 // canShowMany reports whether more than the first definition of a list's
-// database may show a picture of its own.
+// database may show a picture of its own: the field its binding asks for, an
+// icon folder or the defines name each one's, or a picture row of the
+// database gives each its own.
 func (l *library) canShowMany(list PictureList) bool {
 	folder, prefix, suffix := l.listPictureDefines(list)
+	dialect := lang.LookupDialect(l.ws.Game.ID)
+	hasRow := slices.ContainsFunc(lang.DefinitionPictures, func(row lang.PictureRow) bool {
+		return row.Database == list.Database && row.Art() == lang.ArtPicture && dialect.Matches(row.Games)
+	})
 
-	return l.writesField(list) || l.findIconDefine(list.Type) != "" || folder+prefix+suffix != ""
+	return l.writesField(list) || l.findKindFolder(list.Type) != "" || folder+prefix+suffix != "" || hasRow
 }
 
 // writesField reports whether the definitions of a list's database write the
@@ -512,135 +503,23 @@ func (l *library) writesField(list PictureList) bool {
 	return database != nil && database.Field != nil && database.Field.Children[list.Field] != nil
 }
 
-// lookupDefine returns the value of a define in a group, or "" if the game
-// has no such define.
-func (l *library) lookupDefine(group, key string) string {
-	define := l.ws.Schema.JoinNested(lookupDefineDatabase(), group, key)
-	value, known := l.defines[define]
-	if !known {
-		reference := lang.Reference{Database: lookupDefineDatabase(), Name: define}
-		if definition, ok := findKeptClause(l.ws, l.mods, reference); ok {
-			value = definition.tree.Unquoted(definition.tree.Statements[definition.statement].ResolveValueSpan())
-		}
-
-		l.defines[define] = value
+// findKindFolder returns the icon folder that the defines name for a kind of
+// object, as GRAPHICAL_CULTURES_ICON_PATH names EU5's graphical cultures'.
+// It returns "" for a kind they name none for.
+func (l *library) findKindFolder(kind string) string {
+	if l.folders == nil {
+		l.folders = l.mods.ListIconFolders(l.ws.Schema)
 	}
 
-	return value
-}
-
-// findFile returns the image file a texture value names as a path or as an
-// icon's name, or "".
-func (l *library) findFile(value, preferred string) string {
-	if file, ok := l.mods.ResolveTexture(value); ok {
-		return file
-	}
-
-	if value == "" || strings.Contains(value, "[") {
-		return ""
-	}
-
-	return l.findIcon(value, preferred)
-}
-
-// findIcon returns the image file of an icon's name from the game's icon
-// folders, or from a folder's overrides file. The folder of the preferred
-// define is tried first. It returns "" if no folder has the icon.
-func (l *library) findIcon(icon, preferred string) string {
-	folders := l.listIconFolders()
-	defines := slices.Sorted(maps.Keys(folders))
-	if _, ok := folders[preferred]; ok {
-		defines = slices.Concat([]string{preferred}, slices.DeleteFunc(defines, func(define string) bool { return define == preferred }))
-	}
-
-	stem := strings.TrimSuffix(icon, path.Ext(icon))
-	for _, define := range defines {
-		if file, ok := l.mods.ResolveTexture(folders[define] + "/" + icon); ok {
-			return file
-		}
-
-		if file := l.findOverride(folders[define], stem); file != "" {
-			return file
+	phrase := lang.ToPhrase(kind)
+	for _, folder := range l.folders {
+		stem := strings.ToLower(strings.TrimSuffix(folder.Define, lang.IconPathSuffix))
+		if lang.DescribeDefinition(stem, false) == phrase {
+			return folder.Path
 		}
 	}
 
 	return ""
-}
-
-// findIconDefine returns the define that names a kind's icon folder, such as
-// GRAPHICAL_CULTURES_ICON_PATH for a graphical culture, or "".
-func (l *library) findIconDefine(kind string) string {
-	define, known := l.kinds[kind]
-	if known {
-		return define
-	}
-
-	folders := l.listIconFolders()
-	phrase := lang.ToPhrase(kind)
-	for _, key := range slices.Sorted(maps.Keys(folders)) {
-		stem := strings.ToLower(strings.TrimSuffix(key, iconPathSuffix))
-		if lang.DescribeDefinition(stem, false) == phrase {
-			define = key
-
-			break
-		}
-	}
-
-	l.kinds[kind] = define
-
-	return define
-}
-
-// listIconFolders returns the folder each icon define of the game's group
-// names, by the define's key.
-func (l *library) listIconFolders() map[string]string {
-	if l.folders != nil {
-		return l.folders
-	}
-
-	l.folders = map[string]string{}
-	database, group := lookupDefineDatabase(), defineGroups[l.ws.Game.ID]
-	for _, site := range l.mods.ListDefinitions(database) {
-		define := l.mods.ToReference(site).Name
-		key := l.ws.Schema.SplitNested(database, define)
-		_, isListed := l.folders[key]
-		if isListed || l.ws.Schema.JoinNested(database, group, key) != define || !strings.HasSuffix(key, iconPathSuffix) {
-			continue
-		}
-
-		if folder := l.lookupDefine(group, key); folder != "" {
-			l.folders[key] = strings.TrimSuffix(folder, "/")
-		}
-	}
-
-	return l.folders
-}
-
-// iconPathFile is the file in an icon folder that names the paths its icons
-// are loaded from.
-const iconPathFile = "path_overrides.txt"
-
-// findOverride returns the image file an icon folder's overrides file gives
-// an icon named without its extension, or "".
-func (l *library) findOverride(folder, stem string) string {
-	loaded, _, ok := l.mods.FindLoaded(folder + "/" + iconPathFile)
-	if !ok {
-		return ""
-	}
-
-	tree, err := l.ws.LoadTree(loaded.Path)
-	if err != nil {
-		return ""
-	}
-
-	override, ok := tree.FindChildValue(0, stem)
-	if !ok {
-		return ""
-	}
-
-	file, _ := l.mods.ResolveTexture(override)
-
-	return file
 }
 
 // findObjectType returns the data type of the object whose picture a texture
@@ -783,8 +662,12 @@ func (r *resolver) resolveListedPicture(widget *Widget, key string, call jomini.
 
 	for _, candidate := range references {
 		reference := resolveReference(mods, candidate)
-		definition, ok := findKeptClause(ws, mods, reference)
-		if images := listDefinitionImages(ws, mods, definition); ok && len(images) > 1 {
+		kept, ok := mods.FindKept(ws.Schema, reference)
+		if !ok {
+			continue
+		}
+
+		if images := listDefinitionImages(ws, mods, kept.Site); len(images) > 1 {
 			widget.Textures[key] = images[0]
 			widget.Pictures = &PictureList{Key: key, Database: reference.Database, Name: reference.Name, Shown: images[0]}
 
@@ -814,50 +697,48 @@ var illustrations = map[string]illustrationFolder{
 	game.CK3: {FolderKey: "folder", Folder: "gfx/interface/illustrations"},
 }
 
-// listDefinitionImages returns the image files a definition names, each
-// once, those it shows only on a condition last.
-func listDefinitionImages(ws *workspace.Session, mods *index.Index, definition clause) []string {
-	if definition.tree == nil {
-		return nil
-	}
+// listDefinitionImages returns the image files a definition references, each
+// once, those a trigger guards last.
+func listDefinitionImages(ws *workspace.Session, mods *index.Index, definition index.Site) []string {
+	folder := findIllustrationFolder(ws, mods, definition)
+	var images []string
+	for _, site := range mods.ListFiles(definition) {
+		name := mods.ToReference(site).Name
+		if !texture.IsImage(name) {
+			continue
+		}
 
-	rules := illustrations[ws.Game.ID]
-	folder, ok := definition.tree.FindChildValue(definition.statement, rules.FolderKey)
-	if !ok {
-		folder = rules.Folder
-	}
+		file, ok := mods.ResolveTexture(name)
+		if !ok {
+			file, ok = mods.ResolveTexture(path.Join(folder, name))
+		}
 
-	var images, conditional []string
-	for _, part := range listChildren(definition) {
-		_, isConditional := part.tree.FindChild(part.statement, lang.TriggerKey)
-		last := part.tree.Statements[part.statement].Last
-		for _, inner := range part.tree.Statements[part.statement:max(last, part.statement+1)] {
-			value := part.tree.Unquoted(inner.Value)
-			if !texture.IsImage(value) {
-				continue
-			}
-
-			file, ok := mods.ResolveTexture(value)
-			if !ok {
-				file, ok = mods.ResolveTexture(path.Join(folder, value))
-			}
-
-			switch {
-			case !ok: // no file has this image
-			case isConditional:
-				conditional = append(conditional, file)
-			default:
-				images = append(images, file)
-			}
+		if ok {
+			images = appendNew(images, file)
 		}
 	}
 
-	unique := []string{}
-	for _, file := range append(images, conditional...) {
-		unique = appendNew(unique, file)
+	return images
+}
+
+// findIllustrationFolder returns the folder below which a definition names
+// pictures by a path, "" for a game whose definitions name none so.
+func findIllustrationFolder(ws *workspace.Session, mods *index.Index, definition index.Site) string {
+	rules, ok := illustrations[ws.Game.ID]
+	if !ok {
+		return ""
 	}
 
-	return unique
+	tree, statement, err := ws.FindStatement(mods, definition)
+	if err != nil {
+		return rules.Folder
+	}
+
+	if folder, ok := tree.FindChildValue(statement, rules.FolderKey); ok {
+		return folder
+	}
+
+	return rules.Folder
 }
 
 // findColor returns the CSS color a binding of a definition's color leads

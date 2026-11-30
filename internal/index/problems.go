@@ -282,18 +282,20 @@ func classifyMissing(alternatives []lang.Reference) string {
 // isKnown reports whether the game knows a reference's name: one its own
 // files use, a customizable localization the dumps name, or a definition in
 // the document's file, in a file the game reads, or in one that only another
-// mod's file hides.
+// mod's file hides. A file is known by its path or as an icon in the game's
+// icon folders, and an icon's name no folder has may name a definition, as
+// EU5's icon = stone names a good.
 func (j *judge) isKnown(reference lang.Reference) bool {
 	if reference.Database == lang.CustomLocalization && j.schema.Customs[reference.Name] {
 		return true
 	}
 
 	if reference.Database == lang.File {
-		if _, ok := j.index.ResolveTexture(reference.Name); ok {
+		if _, ok := j.index.FindIcon(j.schema, "", reference.Name); ok {
 			return true
 		}
 
-		return j.index.isUsedByGame(reference.Database, reference.Name)
+		return len(j.index.ListDatabases(reference.Name)) > 0 || j.index.isUsedByGame(reference.Database, reference.Name)
 	}
 
 	sites := j.index.ResolveLocal(reference, j.position)
@@ -402,15 +404,16 @@ func (j *judge) judgeMessages() {
 	}
 
 	// The index holds keys of the given languages only, so a key named in
-	// another language is not judged.
+	// another language is not judged. Nor is a name the game's own files
+	// write: the game fills in a value at $VAL$ whether or not a key VAL is
+	// defined.
 	held := slices.Contains(j.languages, messages.Language)
 	for position, message := range messages.Messages {
-		references := j.document.MessageContexts[position].References
-		if !held {
-			references = slices.DeleteFunc(slices.Clone(references), func(reference lang.Reference) bool {
-				return reference.Database == lang.Localization
-			})
-		}
+		references := slices.Clone(j.document.MessageContexts[position].References)
+		references = slices.DeleteFunc(references, func(reference lang.Reference) bool {
+			return reference.Database == lang.Localization &&
+				(!held || j.index.isUsedByGame(reference.Database, reference.Name))
+		})
 
 		j.judgeMissing(references)
 		j.judgeCalls(message.Segments, "")

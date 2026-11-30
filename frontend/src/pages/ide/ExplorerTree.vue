@@ -35,11 +35,12 @@ import {
   trashFile,
 } from "../../app/commands";
 import { fileSearchQuery, folderQuery, gitStatusQuery, loadQuery, placeQuery } from "../../queries";
+import { useAgentStore } from "../../stores/agent";
 import { tabId, useEditorStore } from "../../stores/editor";
 import { useGitStore } from "../../stores/git";
 import { useSettingsStore } from "../../stores/settings";
 import { COMMAND_BUS, useWindowsStore } from "../../stores/windows";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
+import { FILE_DRAG, isUnmounted, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
@@ -87,6 +88,7 @@ const MENU_CONTENT = { onCloseAutoFocus: resume };
  */
 type Move = { oldPath: string; newPath: string; isTrash?: true };
 
+const agent = useAgentStore();
 const editor = useEditorStore();
 const git = useGitStore();
 const settings = useSettingsStore();
@@ -150,6 +152,8 @@ onBeforeUnmount(() => {
 watch(shape, mount);
 watch(buildStyles, (css) => rootSheet.replaceSync(css), { immediate: true });
 watch(() => git.repositories, markGit);
+// Setting the git marks draws the rows again, with their review marks.
+watch(() => agent.reviews, markGit);
 watch(() => editor.activeFile()?.key, follow);
 watch(() => editor.mode, dimUndrawable);
 watchDebounced(filter, (query) => void filterRows(query), { debounce: 200 });
@@ -175,7 +179,8 @@ function mount(): void {
     icons: { set: "none", spriteSheet: SPRITE },
     density: settings.value("ide.density") as FileTreeDensityKeyword,
     stickyFolders: settings.isOn("ide.stickyFolders"),
-    renderRowDecoration: ({ item }) => (isRoot(item.path) ? markRoot(roots[rootIndex(item.path)]) : null),
+    renderRowDecoration: ({ item }) =>
+      isRoot(item.path) ? markRoot(roots[rootIndex(item.path)]) : (markReview(item.path) ?? markUnmounted(item.path)),
     onSelectionChange: select,
     renaming: writable.value && {
       canRename: ({ path, isFolder }) => {
@@ -207,27 +212,69 @@ function mount(): void {
   void filterRows(filter.value);
 }
 
-/** buildStyles returns the CSS of the root rows: a bar in the origin's color, and the name too if root colors on. */
+/**
+ * buildStyles returns the CSS of the root rows: a bar in the origin's color, and the name too if root colors on.
+ * Their quiet words are set as the section headers' "read only" is.
+ */
 function buildStyles(): string {
   return roots
     .map((root, index) => {
       const row = CSS.escape(`${labels.value[index]}/`);
       const color = workspace.originColor(root.origin);
       const text = settings.isOn("ide.rootColors") ? `color: ${color};` : "";
-      return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }`;
+      return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }
+        [data-item-path="${row}"] [data-item-section="decoration"] { font-size: var(--text-11); font-weight: 400; }`;
     })
     .join("\n");
 }
 
 /**
- * markRoot returns the mark at the end of a read-only root's row: a package
- * and a lock for an external mod, a lock for the game.
+ * markRoot returns the mark at the end of a root's row: quiet words for the
+ * agent folder, a package and a lock for an external mod, a lock for the game.
  */
 function markRoot(root: Place | undefined): FileTreeRowDecoration | null {
+  if (root?.origin === ORIGIN_AGENT_FOLDER) {
+    const words = "agent folder";
+    return {
+      text: words,
+      parts: [{ text: words, color: "var(--fg-3)" }],
+      title: "Where this workspace's agents start",
+    };
+  }
   if (!root?.readOnly) return null;
   return workspace.isExternal(root.origin)
     ? { icon: EXTERNAL, title: "External mod, read only" }
     : { icon: "file-tree-icon-lock", title: "Read only" };
+}
+
+/**
+ * markReview returns the mark at the end of the row of a file under review,
+ * which an agent changed: a dot in the accent color. Any other row has none.
+ */
+function markReview(row: string): FileTreeRowDecoration | null {
+  if (!agent.findReview(findPath(row))) return null;
+
+  return {
+    text: "●",
+    parts: [{ text: "●", color: "var(--accent)" }],
+    title: "An agent changed this file. It is under review.",
+  };
+}
+
+/**
+ * markUnmounted returns the mark at the end of the row of a file in the agent
+ * folder at a path the game would load in a mod, where the game never reads it.
+ */
+function markUnmounted(row: string): FileTreeRowDecoration | null {
+  const place = places.get(row);
+  if (!place || !isUnmounted(place)) return null;
+
+  const words = "not in a mod";
+  return {
+    text: words,
+    parts: [{ text: words, color: "var(--orange)" }],
+    title: "The game won't load this file here. Move it to the same path in a mod.",
+  };
 }
 
 /** rootIndex returns the index of the root a row is under, or -1 for a row under none. */
@@ -245,6 +292,17 @@ function rowOf(path: string, isFolder: boolean): string {
 /** findPath finds a row's path on disk. It is "" for a row the tree lacks. */
 function findPath(row: string): string {
   return places.get(row)?.path ?? drafts.get(row)?.path ?? "";
+}
+
+/**
+ * tagDrag adds a dragged row's path on disk to the drag, so a drop outside
+ * the tree, such as on the agent's prompt box, knows the file. The tree
+ * itself puts only its own row in the drag, a folder's without its slash.
+ */
+function tagDrag(event: DragEvent): void {
+  const row = event.dataTransfer?.getData("text/plain") ?? "";
+  const path = findPath(row) || findPath(`${row}/`);
+  if (path) event.dataTransfer?.setData(FILE_DRAG, path);
 }
 
 /** listRows lists the rows the explorer knows: each root's, then each row a folder's listing gave. */
@@ -566,15 +624,27 @@ const { mutate: create } = useMutation({
   },
 });
 
+/** ROOT_DELETES holds the words for deleting a root's own folder: the menu's label, and what the question adds. */
+const ROOT_DELETES = {
+  agentFolder: { label: "Delete the agent folder", note: " PMT makes it again when an agent next starts." },
+  mod: { label: "Delete the mod's folder", note: " The mod also leaves this workspace." },
+};
+
+/** describeRootDelete returns the words for deleting a root's own row, or undefined for any other row. */
+function describeRootDelete(row: string): (typeof ROOT_DELETES)["mod"] | undefined {
+  if (!isRoot(row)) return undefined;
+  return roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER ? ROOT_DELETES.agentFolder : ROOT_DELETES.mod;
+}
+
 /**
  * remove moves a row to PMT's trash once the user agrees, and Ctrl Z brings it back. A new row that never got a name
- * is deleted unasked, and a mod's own folder is not in the history, since the mod left the workspace with it.
+ * is deleted unasked, and a root's own folder is not in the history: only the message's Undo brings it back.
  */
 const { mutate: remove } = useMutation({
   mutation: async (row: string) => {
     const path = findPath(row);
     if (drafts.has(row)) return service.Delete(path);
-    return trashFile(path, path, isRoot(row) ? " The mod also leaves this workspace." : "");
+    return trashFile(path, path, describeRootDelete(row)?.note);
   },
   onSuccess: (trashed, row) => {
     if (trashed && !drafts.has(row) && !isRoot(row))
@@ -607,12 +677,16 @@ const ACTIONS: Record<
   "file.rename": { writes: true, run: (row) => (deferred = () => view.value?.startRenaming(row)) },
   "file.delete": {
     writes: true,
-    label: (row) => (isRoot(row) ? "Delete the mod's folder" : undefined),
+    label: (row) => describeRootDelete(row)?.label,
     run: (row) => remove(row),
   },
   "file.copyPath": { writes: false, run: (row) => void Clipboard.SetText(findPath(row)) },
   "file.reveal": { writes: false, run: (row) => void app.ShowFolder(findPath(row)) },
-  "file.copyToMod": { writes: false, shows: (row) => canCopyToMod(places.get(row)), run: onPlace(copyToMod) },
+  "file.copyToMod": {
+    writes: false,
+    shows: (row) => canCopyToMod(listMenuFiles(row)),
+    run: (row) => copyToMod(listMenuFiles(row)),
+  },
   "image.saveDds": {
     writes: true,
     shows: (row) => !isRoot(row) && (row.endsWith("/") ? holdsPictures(row) : canSaveAsDds(places.get(row))),
@@ -627,6 +701,20 @@ const ACTIONS: Record<
  */
 function holdsPictures(row: string): boolean {
   return [...(members.get(row) ?? [])].some((child) => canSaveAsDds(places.get(child)));
+}
+
+/**
+ * listMenuFiles lists the places a row's menu acts on: every selected file
+ * when the row is one of them, else the row's own. A row the tree lacks has
+ * none.
+ */
+function listMenuFiles(row: string): Place[] {
+  const place = places.get(row);
+  if (!place) return [];
+
+  const selection = editor.listSelection();
+
+  return selection.some((file) => file.key === place.key) ? selection : [place];
 }
 
 /** onPlace returns a menu action that runs the given function on the clicked row's place. */
@@ -663,7 +751,7 @@ function buildMenu(row: string): ContextMenuItem[][] {
       ? [{ label: "New coat of arms", icon: "i-lucide-shield-plus", onSelect: () => commandBus.emit("draw.newCoat") }]
       : [];
   const init: ContextMenuItem[] =
-    git.isInstalled && isRoot(row) && git.bare.some((mod) => mod.id === roots[rootIndex(row)]?.origin)
+    git.isInstalled && isRoot(row) && git.bare.some((root) => root.origin === roots[rootIndex(row)]?.origin)
       ? [
           {
             label: "Initialize a git repository",
@@ -672,20 +760,26 @@ function buildMenu(row: string): ContextMenuItem[][] {
           },
         ]
       : [];
+  const isAgentFolder = place?.origin === ORIGIN_AGENT_FOLDER;
   const modItems: ContextMenuItem[] =
     isRoot(row) && place && place.origin !== VANILLA
       ? [
           {
-            label: "Mod settings",
+            label: isAgentFolder ? "Agent folder settings" : "Mod settings",
             icon: "i-lucide-settings",
             onSelect: () => commandBus.emit("settings.open", place.origin),
           },
           {
             label: "Remove from workspace",
             icon: "i-lucide-circle-minus",
+            disabled: isAgentFolder,
             onSelect: () => leaveWorkspace(place),
           },
         ]
+      : [];
+  const moveItems: ContextMenuItem[] =
+    file && isUnmounted(file)
+      ? [{ label: "Move to a mod", icon: "i-lucide-folder-input", children: workspace.listMoves(file.path) }]
       : [];
   const selected = findCommand("compare.selected");
   const comparisons = file
@@ -699,7 +793,7 @@ function buildMenu(row: string): ContextMenuItem[][] {
         ...(selected?.when() ? [{ label: "Compare the two selected", onSelect: selected.onSelect }] : []),
       ]
     : [];
-  return hideDisabled([buildOpenItems(file, dir), readme, coat, init, commands, modItems, comparisons]);
+  return hideDisabled([buildOpenItems(file, dir), readme, coat, init, moveItems, commands, modItems, comparisons]);
 }
 
 /** buildOpenItems builds the menu items that open a row elsewhere: beside the editor, in a window or in Visual. */
@@ -731,12 +825,18 @@ function buildOpenItems(file: Place | undefined, dir: string): ContextMenuItem[]
   return windows.listWindows().includes(folderWindow)
     ? [
         {
-          label: "Close the window",
+          label: "Close the folder's window",
           icon: "i-lucide-panel-top-close",
           onSelect: () => windows.closeOther(folderWindow),
         },
       ]
-    : [{ label: "Open in a new window", icon: "i-lucide-app-window", onSelect: () => windows.popOut(folderWindow) }];
+    : [
+        {
+          label: "Show the folder in its own window",
+          icon: "i-lucide-app-window",
+          onSelect: () => windows.popOut(folderWindow),
+        },
+      ];
 }
 
 /** findRowElement finds the element of the row under a mouse event. It is undefined off a row. */
@@ -795,6 +895,7 @@ function resume(event: Event): void {
           @contextmenu.capture="pick"
           @keydown="step"
           @dblclick="pin"
+          @dragstart="tagDrag"
         />
       </div>
     </UContextMenu>

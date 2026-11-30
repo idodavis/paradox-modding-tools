@@ -420,8 +420,8 @@ func TestFormat(t *testing.T) {
 // and how many files it read.
 func parseFiles(t *testing.T, root string) (failures []string, count int) {
 	t.Helper()
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !slices.Contains([]string{".txt", ".gui", ".gfx", ".asset"}, filepath.Ext(path)) {
+	err := filepath.WalkDir(root, func(path string, child fs.DirEntry, err error) error {
+		if err != nil || child.IsDir() || !slices.Contains([]string{".txt", ".gui", ".gfx", ".asset"}, filepath.Ext(path)) {
 			return err
 		}
 		text, err := os.ReadFile(path)

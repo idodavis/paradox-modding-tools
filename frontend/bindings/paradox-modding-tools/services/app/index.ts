@@ -7,12 +7,12 @@ export {
 };
 
 export type {
-    Agent,
     Calendar,
     Era,
     Install,
     Mod,
     Release,
     Setting,
+    Skeleton,
     Workspace
 } from "./models.js";

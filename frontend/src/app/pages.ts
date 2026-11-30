@@ -174,47 +174,47 @@ export const PAGES = {
       },
     ],
   },
-  "event-graph": {
-    title: "Event Graph",
+  almanac: {
+    title: "Almanac",
     icon: "i-lucide-git-branch",
     workspace: true,
     start: [
-      "Type an id, a namespace or a number in Root.",
-      "The graph shows what that event, on_action, decision, message or scripted effect fires, and what fires it.",
-      "With no root, the page lists the roots you drew last and the events your mods define. Back and Forward step through the roots you drew.",
+      "Pick a good, a building, a technology or an event in the list on the left, or on the start page.",
+      "Search narrows the list you are on, and a tab picks goods, buildings, technologies or events.",
+      "With nothing picked, the page offers the game's goods, building groups and technologies, the definitions your mods add or change, and the ones you opened last.",
     ],
     help: [
       {
-        heading: "Root",
-        text: "Type an id, a namespace or a number in Root to see what that event, on_action, decision, message or scripted effect fires and what fires it. With no root, the page lists the roots you drew last and the events your mods define; Back and Forward step through the roots you drew.",
+        heading: "Subject",
+        text: "The list on the left holds the game's goods, buildings, technologies and events, each tab under the game's own groups. Click a row to make it the subject; Back and Forward step through what you opened. In the IDE, Ctrl Shift G opens the name under the cursor. Every subject is drawn on one canvas: the subject in the middle, what leads to it on its left, what it leads to on its right.",
       },
       {
-        heading: "The graph",
-        text: "The graph lays the chain out left to right by step. An event shows as its scene, with its origin's dot; a hidden one is hatched, and a message is a toast. Path opens the nodes on the way from the root to the one you select into a row per firing, with the block each sits in, its weight and its delay; All opens every node that fires anything.",
+        heading: "The canvas",
+        text: "Click a node to select it and light its path to the subject; the wires that touch it say what they do. Double-click a node to make it the subject. Every node carries the dot of the mod or game that writes it, and From hides what only unchecked origins define. Fit shows the whole canvas, and the map in the corner pans and zooms it.",
       },
       {
-        heading: "What fires an event",
-        text: "Any entry that fires an event, such as a character interaction, shows before it with the rest of what fires it, whatever kinds Filters picks. An on_action the game calls from its own code is marked game.",
+        heading: "A good",
+        text: "The building lines that make a good stand on its left, each with how it makes it: produces an amount, boosts by a share, or gives it when a need is met. What those lines take stands one step further out. The buildings and needs that take the good stand on its right. A side of more than twelve is drawn as the game's own groups: click a group to open it to its first eight, and its detail lists the rest. Available by keeps only what a technology of that era or an earlier one unlocks.",
       },
       {
-        heading: "Filters",
-        text: "Filters picks the kinds drawn, the mods (and game files) shown, the depth and the node limit. Follow macros walks into scripted effects to find the events they fire.",
+        heading: "A building",
+        text: "A building is opened in the middle: its levels side by side as a table, then its production methods, with the goods it takes on its left and the goods it makes on its right. Click a production method to run it in its group, and With these methods follows your picks. An amount is for one level of the building at full employment, unless it says for the building. What holds only under a condition is in the detail.",
       },
       {
-        heading: "A node's detail",
-        text: "Click a node for its detail: an overview of how it triggers, from the game down to it, the game rule it reads, the game's copy it replaces, with Compare, and its properties; its texts; its firings both ways, a row for each, which selects that node when clicked; and its script. On the selected node's way back to the root, the rows that lead along it are lit. Double-click a node, or a row of its firings, to draw the graph from it, and click an N more group to open it.",
+        heading: "A technology",
+        text: "Whole tree draws every technology of the tree, with the chain of the selected one lit: what it needs and what it leads to. Only its chain draws that chain alone. A technology stands in the middle of what it leads to, and a second requirement is a dashed wire. The arrows turn the tree left to right or top to bottom. An EU5 age can also show the advances of one country, culture or religion. CK3's innovations have no prerequisites, so they are a grid of era by group.",
       },
       {
-        heading: "Dashed nodes",
-        text: "A dashed node is one the depth stopped at that links further: click it to add its next step. Collapse all closes every group and dashed node you opened.",
+        heading: "Detail",
+        text: "The last button of the row over the canvas opens the detail of what is selected: what it is, what it says in the game's words, its links both ways, and its script. Click anything it names to open that in Almanac. Open in IDE goes to its definition. If it replaces the game's copy, you can compare the two.",
       },
       {
-        heading: "What the graph does not work out",
+        heading: "An event",
+        text: "An event, an on_action, a decision, a message or a scripted effect is drawn as what fires it and what it fires. Show picks which of those are drawn, From which origins, Through scripted effects follows an effect to what it fires, and Reach sets how deep and how many nodes. Reset puts them back. A dashed node is one the depth stopped at, and an N more group holds the rest: click either to open it, and Collapse all closes what you opened.",
+      },
+      {
+        heading: "What Almanac does not work out",
         text: "A weight is the number written, marked ± where blocks change it, never worked out. A trigger is shown, never evaluated. A delay written as a value or a name is not put in order. A CK3 message sent without a type is not drawn.",
-      },
-      {
-        heading: "From the IDE",
-        text: "In the IDE, Ctrl Shift G opens the event under the cursor here.",
       },
     ],
   },
@@ -265,7 +265,7 @@ export const PAGES = {
     start: [
       "Your mods shows what the game's patches changed under each mod, from the version it is made for to the game's.",
       "Pick a version in the list to read what it changed. A dot marks a note with a Modding section.",
-      "Mark as made for sets a mod's version once you have carried the changes over.",
+      "Set the game version opens a mod's descriptor at its version, once you have carried the changes over.",
     ],
     help: [
       {
@@ -273,8 +273,8 @@ export const PAGES = {
         text: "Each mod's line says which versions its changes run from and to, and counts the names the game renamed or removed that the mod uses, the game files it replaces that the game changed, and the breaking changes and new features that name what it holds. Open a mod for the rows. Health lists the same findings.",
       },
       {
-        heading: "Compare from and Mark as made for",
-        text: "A mod that gives no supported version that PMT can read is compared from the version you pick in Compare from. Mark as made for writes the game's release as the mod's supported version, in its descriptor and its Publish listing.",
+        heading: "The version a mod is made for",
+        text: "A mod that gives no supported version that PMT can read is compared from the version you pick for it. Once you have carried the changes over, Set the game version opens the mod's descriptor at its version, where a quick fix writes the game's.",
       },
       {
         heading: "A version",
@@ -340,7 +340,7 @@ export const PANE_HELP: readonly HelpSection[] = [
   },
   {
     heading: "Tools and permissions",
-    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's findings and the Event Graph as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
+    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's findings and what Almanac draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
   },
   {
     heading: "Attachments and sessions",

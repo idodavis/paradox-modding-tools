@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { removeMod } from "../commands";
 import { describePicture, joinParts } from "../../lib/format";
 import { headerQuery, listingQuery, reportQuery } from "../../queries";
-import { SLOTS, useWorkspaceStore } from "../../stores/workspace";
+import { SLOT_SWATCHES, useWorkspaceStore } from "../../stores/workspace";
 import FileSelector from "../../ui/FileSelector.vue";
 import ColorPicker from "../../ui/ColorPicker.vue";
 import ModAvatar from "../../ui/ModAvatar.vue";
@@ -16,9 +16,6 @@ import * as steam from "@services/steam/service";
 import * as workspace from "@services/workspace/service";
 import type { Era, Mod as ModRecord } from "@services/app/models";
 import type { Mod } from "@services/workspace/models";
-
-/** SLOT_COLORS holds the swatches of a mod's color, one for each slot of the theme. */
-const SLOT_COLORS = SLOTS.map((slot) => ({ value: slot, background: `var(--${slot})`, label: `Color ${slot}` }));
 
 const { workspaceId, mod } = defineProps<{ workspaceId: string; mod: Mod }>();
 
@@ -130,7 +127,7 @@ function updateMonth(index: number, text: string): void {
 
         <ColorPicker
           :model-value="mod.color"
-          :items="SLOT_COLORS"
+          :items="SLOT_SWATCHES"
           note="The mod's color in the explorer, tabs and Health."
           class="border-b border-default px-5 py-4"
           @update:model-value="update({ color: $event })"

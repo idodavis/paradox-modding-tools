@@ -4,15 +4,19 @@ import Color from "colorjs.io";
 import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/features/register.all";
 import "monaco-editor/editor/contrib/semanticTokens/browser/viewportSemanticTokens";
+import "monaco-editor/languages/definitions/javascript/register";
 import "monaco-editor/languages/definitions/markdown/register";
+import "monaco-editor/languages/definitions/python/register";
+import "monaco-editor/languages/definitions/typescript/register";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { watch } from "vue";
 
 import type { editor, languages } from "monaco-editor";
+import { step } from "../../../app/commands";
 import { SYNTAX } from "../../../lib/syntax";
 import { legendQuery, loadQuery, placeQuery } from "../../../queries";
-import { useEditorStore } from "../../../stores/editor";
+import { useAgentStore } from "../../../stores/agent";
 import { useSettingsStore } from "../../../stores/settings";
 import { COMMAND_BUS } from "../../../stores/windows";
 import { registerConflicts } from "./conflicts";
@@ -88,9 +92,12 @@ export function setupMonaco(): void {
   const commandBus = useEventBus(COMMAND_BUS);
   monaco.editor.registerCommand("pmt.palette", () => commandBus.emit("palette.open"));
   monaco.editor.registerCommand("pmt.files", () => commandBus.emit("editor.goToFile"));
-  monaco.editor.registerCommand("pmt.back", () => useEditorStore().go(-1));
-  monaco.editor.registerCommand("pmt.forward", () => useEditorStore().go(1));
+  monaco.editor.registerCommand("pmt.back", () => step(-1));
+  monaco.editor.registerCommand("pmt.forward", () => step(1));
+  monaco.editor.registerCommand("pmt.ask", () => useAgentStore().ask());
   monaco.editor.addKeybindingRules([
+    // Ctrl+L asks the agent, in place of Monaco's own "select the line".
+    { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, command: "pmt.ask" },
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, command: "pmt.palette" },
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP, command: "pmt.palette" },
     { keybinding: monaco.KeyCode.F1, command: "pmt.palette" },

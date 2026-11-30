@@ -38,13 +38,18 @@ type Segment struct {
 	Span     jomini.Span `json:"span"`
 	TextSpan jomini.Span `json:"textSpan"`
 
-	// Kind is number or text for a data call whose Text was replaced by a
-	// sample of its value, and "" for any other piece.
-	Kind string `json:"kind"`
+	// Sample is number, text or date for a data call whose Text was replaced
+	// by a sample of its value, and "" for any other piece.
+	Sample string `json:"sample"`
 
 	// Call is the parsed data call of a call piece. It is nil if the text is
 	// no call, such as ['x'].
 	Call *jomini.Call `json:"-"`
+
+	// Meaning is what a data call puts in the text, in plain words, as
+	// "her/his". It is "" for any other piece, for a call nothing is known
+	// of, and until a reader of the game's definitions fills it in.
+	Meaning string `json:"meaning,omitempty"`
 }
 
 // Segments splits a message's text into pieces, in order, with spans offset by
@@ -163,13 +168,15 @@ func findCall(text string, start int) (int, bool) {
 	return end, true
 }
 
-// parseFormat parses the format at a #, or its end #!, with the segments of
-// the calls and keys in its name. It returns nil if a . or , follows the #.
+// parseFormat parses the format at a #, or its end, #! or a # that ends the
+// text, with the segments of the calls and keys in its name. It returns nil if
+// a . or , follows the #.
 func parseFormat(text string, start, base int) []Segment {
-	if strings.HasPrefix(text[start:], "#!") {
-		end := jomini.Span{Start: base + start + 2, End: base + start + 2}
+	if strings.HasPrefix(text[start:], "#!") || start+1 == len(text) {
+		end := base + min(start+2, len(text))
+		span := jomini.Span{Start: end, End: end}
 
-		return []Segment{{Markup: MarkupFormat, Span: jomini.Span{Start: base + start, End: end.End}, TextSpan: end}}
+		return []Segment{{Markup: MarkupFormat, Span: jomini.Span{Start: base + start, End: end}, TextSpan: span}}
 	}
 
 	run := findFormat(text, start+1)

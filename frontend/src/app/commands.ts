@@ -31,7 +31,7 @@ const createMod = useOverlay().create(CreateModForm);
 
 /** A Command is one command: a menu item whose id names its area, such as `editor.save`. */
 export type Command = Omit<CommandPaletteItem, "kbds"> & {
-  /** `<area>.<verb>`: editor.save, file.rename, graph.open, window.popOut … */
+  /** `<area>.<verb>`: editor.save, file.rename, editor.openAlmanac, window.popOut … */
   id: string;
   /** Whether the command applies now. One that does not is left out of the palette and its shortcut is off. */
   when: () => boolean;
@@ -69,6 +69,11 @@ const hasTab = () => !!activeTab();
 const hasFile = () => !!activeFile();
 const isOpen = () => useWorkspaceStore().isOpen();
 const isIde = () => router.currentRoute.value.name === "workspace-ide";
+/**
+ * canShowAgent reports whether this window can show the agent: the main one
+ * or the agent's own.
+ */
+const canShowAgent = () => THIS_WINDOW === "main" || THIS_WINDOW === "agent";
 
 /** COMMANDS holds every command of the app. */
 export const COMMANDS: readonly Command[] = [
@@ -146,6 +151,22 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => runAction("editor.action.formatDocument"),
   },
   {
+    id: "editor.foldAll",
+    label: "Fold all in the file",
+    prefix: "IDE:",
+    icon: "i-lucide-fold-vertical",
+    when: hasModel,
+    onSelect: () => runAction("editor.foldAll"),
+  },
+  {
+    id: "editor.unfoldAll",
+    label: "Unfold all in the file",
+    prefix: "IDE:",
+    icon: "i-lucide-unfold-vertical",
+    when: hasModel,
+    onSelect: () => runAction("editor.unfoldAll"),
+  },
+  {
     id: "editor.find",
     label: "Find in the file",
     icon: "i-lucide-search",
@@ -173,29 +194,27 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.back",
     label: "Go back",
-    prefix: "IDE:",
     icon: "i-lucide-arrow-left",
     kbds: ["alt", "arrowleft"],
-    when: isIde,
-    onSelect: () => useEditorStore().go(-1),
+    when: () => true,
+    onSelect: () => step(-1),
   },
   {
     id: "editor.forward",
     label: "Go forward",
-    prefix: "IDE:",
     icon: "i-lucide-arrow-right",
     kbds: ["alt", "arrowright"],
-    when: isIde,
-    onSelect: () => useEditorStore().go(1),
+    when: () => true,
+    onSelect: () => step(1),
   },
   {
-    id: "editor.openGraph",
-    label: "Open the event under the cursor",
-    prefix: "Event Graph:",
+    id: "editor.openAlmanac",
+    label: "Open the name under the cursor",
+    prefix: "Almanac:",
     icon: "i-lucide-git-branch",
     kbds: ["meta", "shift", "G"],
     when: hasModel,
-    onSelect: actOn(activeModel, (model) => run(() => openGraph(model))),
+    onSelect: actOn(activeModel, (model) => run(() => openAlmanac(model))),
   },
   {
     id: "editor.toggleWiki",
@@ -214,6 +233,15 @@ export const COMMANDS: readonly Command[] = [
     kbds: ["meta", "J"],
     when: isIde,
     onSelect: () => commandBus.emit("editor.togglePanel"),
+  },
+  {
+    id: "editor.toggleProblems",
+    label: "Show or hide Problems",
+    prefix: "IDE:",
+    icon: "i-lucide-circle-alert",
+    kbds: ["meta", "shift", "M"],
+    when: isIde,
+    onSelect: () => commandBus.emit("editor.toggleProblems"),
   },
   {
     id: "editor.undo",
@@ -288,8 +316,8 @@ export const COMMANDS: readonly Command[] = [
     id: "file.copyToMod",
     label: "Copy into a mod…",
     icon: "i-lucide-copy-plus",
-    when: () => canCopyToMod(useEditorStore().activeFile()),
-    onSelect: actOn(activeFile, copyToMod),
+    when: () => canCopyToMod([activeFile()].flatMap((place) => place ?? [])),
+    onSelect: actOn(activeFile, (place) => copyToMod([place])),
   },
   {
     id: "image.saveDds",
@@ -520,6 +548,49 @@ export const COMMANDS: readonly Command[] = [
     when: () => THIS_WINDOW === "main" && useWorkspaceStore().isOpen(),
     onSelect: () => useAgentStore().togglePane(),
   },
+  {
+    id: "agent.focus",
+    label: "Ask the agent",
+    icon: "i-lucide-message-circle",
+    kbds: ["meta", "L"],
+    when: () => isOpen() && !!useAgentStore().current,
+    onSelect: () => useAgentStore().ask(),
+  },
+  {
+    id: "agent.startSession",
+    label: "Start a new agent session",
+    icon: "i-lucide-plus",
+    when: () => canShowAgent() && isOpen() && !!useAgentStore().current,
+    onSelect: () => {
+      const agent = useAgentStore();
+      if (agent.current) agent.start(agent.current.id);
+      agent.ask();
+    },
+  },
+  {
+    id: "agent.stop",
+    label: "Stop the agent",
+    icon: "i-lucide-square",
+    when: () => useAgentStore().active?.state === "running",
+    onSelect: () => {
+      const agent = useAgentStore();
+      if (agent.active) agent.cancel(agent.active);
+    },
+  },
+  {
+    id: "agent.keepAll",
+    label: "Keep all the agent's changes",
+    icon: "i-lucide-check-check",
+    when: () => canShowAgent() && !!useAgentStore().reviews?.length,
+    onSelect: () => useAgentStore().keep(useAgentStore().reviews ?? []),
+  },
+  {
+    id: "agent.undoAll",
+    label: "Undo all the agent's changes",
+    icon: "i-lucide-undo-2",
+    when: () => canShowAgent() && !!useAgentStore().reviews?.length,
+    onSelect: () => run(() => useAgentStore().undo(useAgentStore().reviews ?? [])),
+  },
 ];
 
 /** registerShortcuts registers every command's keyboard shortcuts, on while the command's `when` holds. */
@@ -627,19 +698,27 @@ export function compareWithFile(place: Place): void {
   });
 }
 
-/** canCopyToMod reports whether a file, not a folder, has a mod to be copied into. */
-export function canCopyToMod(place: Place | null | undefined): boolean {
-  return !!place && !place.isDir && listCopyTargets(place).length > 0;
+/**
+ * canCopyToMod reports whether the given files, none of them a folder, have
+ * a mod they can all be copied into. No files have none.
+ */
+export function canCopyToMod(places: Place[]): boolean {
+  return places.length > 0 && places.every((place) => !place.isDir) && listCopyTargets(places).length > 0;
 }
 
-/** copyToMod copies a file of the game or of another mod into a mod and opens the copy. */
-export function copyToMod(place: Place): void {
-  chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(place), (modId) =>
-    run(async () => {
-      const target = await loadQuery(placeQuery(await workspaceApi.CreateCopy(place.path, modId)));
-      if (target) useEditorStore().show(target);
-    }),
-  );
+/**
+ * copyToMod copies files of the game or of other mods into a mod and opens
+ * the copies. A file the mod has already is reported, and the others are
+ * still copied.
+ */
+export function copyToMod(places: Place[]): void {
+  chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(places), (modId) => {
+    for (const place of places)
+      run(async () => {
+        const target = await loadQuery(placeQuery(await workspaceApi.CreateCopy(place.path, modId)));
+        if (target) useEditorStore().show(target);
+      });
+  });
 }
 
 /** chooseMod runs an action on the only mod of the given ids, or has the palette ask which when there are more. */
@@ -653,11 +732,14 @@ function chooseMod(id: string, label: string, mods: string[], act: (modId: strin
   choicesBus.emit({ id, label, items });
 }
 
-/** listCopyTargets lists the mods a file can be copied into: the user's own. */
-function listCopyTargets(place: Place): string[] {
+/**
+ * listCopyTargets lists the mods the given files can be copied into: the
+ * user's own that none of the files is in.
+ */
+function listCopyTargets(places: Place[]): string[] {
   return useWorkspaceStore()
     .listOwnMods()
-    .filter((mod) => mod.id !== place.origin)
+    .filter((mod) => places.every((place) => place.origin !== mod.id))
     .map((mod) => mod.id);
 }
 
@@ -679,7 +761,7 @@ export function overrideEntry(place: Place, line: number, column: number, text: 
     chooseMod(
       "editor.override",
       "Choose the mod to override in",
-      modId ? [modId] : listCopyTargets(place),
+      modId ? [modId] : listCopyTargets([place]),
       (target) => {
         if (overriding) {
           settle();
@@ -795,7 +877,7 @@ function chooseRepository(id: string, label: string, act: (root: string) => void
     return;
   }
   const items = repositories.map((repository) => ({
-    label: (repository.mods ?? []).map(useWorkspaceStore().originName).join(", "),
+    label: (repository.origins ?? []).map(useWorkspaceStore().originName).join(", "),
     suffix: repository.root,
     icon: "i-lucide-folder-git-2",
     onSelect: () => act(repository.root),
@@ -812,6 +894,14 @@ function showCommit(root: string): void {
       useGitStore().commitTarget = root;
       useWindowsStore().sendCommand("git.commit");
     });
+}
+
+/**
+ * step goes back or forward one place: through the editor's history in the IDE, and through the pages everywhere
+ * else and where the editor's history ends.
+ */
+export function step(steps: number): void {
+  if (!isIde() || !useEditorStore().go(steps)) router.go(steps);
 }
 
 /** moveToNextGroup moves a tab into the group after its own, if there is one. */
@@ -844,14 +934,14 @@ export function openPage(name: PageName): void {
     : router.push({ name }));
 }
 
-/** openGraph opens the Event Graph on the name under the model's caret, if the graph has it. */
-async function openGraph(model: Model): Promise<void> {
+/** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */
+async function openAlmanac(model: Model): Promise<void> {
   const card = await lsp.Hover(model.place.path, model.caret.line, model.caret.column);
   if (card?.node) {
     await router.push({
-      name: "event-graph",
+      name: "almanac",
       params: { id: useWorkspaceStore().activeId() },
-      query: { root: card.node },
+      query: { subject: card.node },
     });
   }
 }

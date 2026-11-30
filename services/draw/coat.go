@@ -973,11 +973,10 @@ func (s *Service) ListFrames() []Image {
 	}
 
 	mods := ws.Mods.Load()
-	library := makeLibrary(ws, mods)
 	for _, row := range coatFrames[ws.Game.ID] {
 		mask := row.Mask
 		if row.Define != "" {
-			frame := library.lookupDefine(coatDefineGroup, row.Define)
+			frame := mods.LookupDefine(ws.Schema, coatDefineGroup, row.Define)
 			if frame == "" {
 				continue
 			}

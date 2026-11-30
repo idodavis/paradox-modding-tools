@@ -51,13 +51,13 @@ func startWatcher(dirs []string, change func(changes []FileChange)) (*Watcher, e
 // addFolders watches a folder and the folders under it, all but the dot
 // folders the watcher skips.
 func addFolders(notifier *fsnotify.Watcher, dir string) error {
-	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	return filepath.WalkDir(dir, func(path string, child fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
-		case !entry.IsDir():
+		case !child.IsDir():
 			return nil
-		case path != dir && !isWatched(entry.Name()):
+		case path != dir && !isWatched(child.Name()):
 			return filepath.SkipDir
 		}
 
@@ -127,7 +127,7 @@ func (w *Watcher) Close() {
 // Windows refuses to move a folder while a folder inside it is watched.
 func (w *Watcher) Move(source, target string) error {
 	for _, dir := range w.notifier.WatchList() {
-		if files.ToKey(dir) == files.ToKey(source) || files.IsUnder(source, dir) {
+		if files.IsWithin(source, dir) {
 			_ = w.notifier.Remove(dir)
 		}
 	}

@@ -611,7 +611,7 @@ func checkModFolder(row *game.Game, install app.Install, dir string) error {
 	switch {
 	case !files.IsFolder(dir):
 		return fmt.Errorf("%s is not a folder", dir)
-	case files.ToKey(dir) == files.ToKey(install.Path) || files.IsUnder(install.Path, dir):
+	case files.IsWithin(install.Path, dir):
 		return fmt.Errorf("%s is the game's own folder; a mod is a folder of its own, such as one in %s",
 			dir, resolveModDir(row, install, ""))
 	case !files.IsFile(files.Join(dir, row.ModDescriptor)):

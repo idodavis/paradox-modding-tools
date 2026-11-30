@@ -61,7 +61,7 @@ func comparePixels(t *testing.T, name string, decoded image.Image, pixels [][4]u
 func TestDecodeFixtures(t *testing.T) {
 	count := 0
 
-	err := filepath.WalkDir(fixtures, func(path string, entry os.DirEntry, err error) error {
+	err := filepath.WalkDir(fixtures, func(path string, _ os.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".dds" {
 			return err
 		}
@@ -220,7 +220,7 @@ func listInstall(t *testing.T, game string, extensions ...string) []string {
 
 	var paths []string
 
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
 		if slices.Contains(extensions, strings.ToLower(filepath.Ext(path))) {
 			paths = append(paths, path)
 		}

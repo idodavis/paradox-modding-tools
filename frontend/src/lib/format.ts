@@ -12,7 +12,25 @@ import type { Part, Site } from "@services/lsp/models";
 
 const PLURALS = new Intl.PluralRules("en");
 const NUMBERS = new Intl.NumberFormat("en");
-const LISTS = new Intl.ListFormat("en-GB");
+const LISTS = {
+  conjunction: new Intl.ListFormat("en-GB"),
+  disjunction: new Intl.ListFormat("en-GB", { type: "disjunction" }),
+};
+const ROMAN_DIGITS: [number, string][] = [
+  [1000, "M"],
+  [900, "CM"],
+  [500, "D"],
+  [400, "CD"],
+  [100, "C"],
+  [90, "XC"],
+  [50, "L"],
+  [40, "XL"],
+  [10, "X"],
+  [9, "IX"],
+  [5, "V"],
+  [4, "IV"],
+  [1, "I"],
+];
 const DAYS = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -38,13 +56,17 @@ export function describeCount(count: number): string {
 
 /**
  * describeCost returns an agent's cost as the user reads it, such as "$0.42".
- * A currency that is not a three-letter ISO code, such as "credits", follows
- * the amount as given.
+ * A cost too small to show is "under $0.01". A currency that is not a
+ * three-letter ISO code, such as "credits", follows the amount as given.
  */
 export function describeCost(cost: Cost): string {
   if (!/^[A-Za-z]{3}$/.test(cost.currency)) return `${describeCount(cost.amount)} ${cost.currency}`;
 
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: cost.currency }).format(cost.amount);
+  const format = new Intl.NumberFormat(undefined, { style: "currency", currency: cost.currency });
+  const smallest = 10 ** -(format.formatToParts(0).find((part) => part.type === "fraction")?.value.length ?? 0);
+  if (cost.amount > 0 && cost.amount < smallest / 2) return `under ${format.format(smallest)}`;
+
+  return format.format(cost.amount);
 }
 
 /** plural returns a count with its noun, such as "1 file" or "1,350 files". Without a plural form it adds an s. */
@@ -63,9 +85,24 @@ export function abbreviate(name: string): string {
   return words.length > 1 ? `${words[0]?.[0]}${words[1]?.[0]}` : name.slice(0, 2);
 }
 
-/** list joins items into a phrase, such as "a, b and c". It is "" for no items. */
-export function list(items: readonly string[]): string {
-  return LISTS.format(items);
+/**
+ * list joins items into a phrase, such as "a, b and c", or "a, b or c" for a
+ * disjunction. It is "" for no items.
+ */
+export function list(items: readonly string[], type: "conjunction" | "disjunction" = "conjunction"): string {
+  return LISTS[type].format(items);
+}
+
+/** toRoman returns a whole number from 1 as a Roman numeral, such as X. */
+export function toRoman(number: number): string {
+  let rest = number;
+  let numeral = "";
+  for (const [size, digit] of ROMAN_DIGITS) {
+    numeral += digit.repeat(Math.floor(rest / size));
+    rest %= size;
+  }
+
+  return numeral;
 }
 
 /** describeRelease returns a version's release, such as 1.15 for 1.15.1. */
@@ -78,9 +115,14 @@ export function listLeftOut(mods: readonly Mod[]): string[] {
   return mods.filter((mod) => mod.leftOut).map((mod) => mod.descriptor.name);
 }
 
-/** describeError returns an error's message, or the value as text if it is not an Error. */
+/**
+ * describeError returns an error's message, or the value as text if it is not an Error. Go writes its errors starting
+ * lower-case, so a first word of letters alone is capitalized; one that is a key or a path is left as it is.
+ */
 export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+
+  return /^[a-z]+\s/.test(message) ? toSentence(message) : message;
 }
 
 /** splitError splits an error's message into its first line and up to the given count of lines after it. */
@@ -112,6 +154,18 @@ export function parseTime(time: Date | string): Date | undefined {
 export function describeAge(time: Date | string, wording: "short" | "long"): string {
   const parsed = parseTime(time);
   return parsed ? formatTimeAgo(parsed, wording === "short" ? { messages: AGO } : {}) : "";
+}
+
+/**
+ * describeDuration returns a length of time in milliseconds as "48s",
+ * "1m 12s" or "1h 5m".
+ */
+export function describeDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 /** bytes returns a size as the user reads it, such as "1.2 MB". */

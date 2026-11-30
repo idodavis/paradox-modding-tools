@@ -36,6 +36,9 @@ type Status struct {
 	// Upstream is "" when the branch follows none.
 	Upstream string `json:"upstream"`
 
+	// Initial is set while the branch has no commit yet.
+	Initial bool `json:"initial"`
+
 	Ahead   int      `json:"ahead"`
 	Behind  int      `json:"behind"`
 	Changes []Change `json:"changes"`
@@ -128,6 +131,9 @@ func splitRecords(stdout string) []string {
 func parseHeader(status *Status, record string) {
 	fields := strings.Fields(record)
 	switch fields[1] {
+	case "branch.oid":
+		status.Initial = fields[2] == "(initial)"
+
 	case "branch.head":
 		if fields[2] != "(detached)" {
 			status.Branch = fields[2]

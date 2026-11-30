@@ -66,6 +66,10 @@ func (s *Schema) DeclaresModifier(key string) bool {
 	return s.Databases[DumpModifiers].Definitions[key] != nil
 }
 
+// ModifierDatabase returns the database that formats the game's modifiers:
+// Vic3's and EU5's modifier types, else CK3's modifier formats.
+func (s *Schema) ModifierDatabase() string { return cmp.Or(s.ModifierTypes, ModifierFormats) }
+
 // FindKeyCall reads a key written with an argument in parentheses, as
 // squared_distance(root), and returns its parts and the command it calls.
 // The key's text starts at the given offset of its file.

@@ -13,8 +13,8 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/services/almanac"
 	"paradox-modding-tools/services/draw"
-	"paradox-modding-tools/services/graph"
 	"paradox-modding-tools/services/lsp"
 	"paradox-modding-tools/services/workspace"
 )
@@ -34,11 +34,14 @@ type queryKey struct {
 
 // queryKeys holds the keys show takes, in the order the guide lists them.
 var queryKeys = []queryKey{
-	{Page: "event-graph", Key: "root", Help: "a node's id from find_roots, such as events:my_mod.0001",
+	{Page: "almanac", Key: "subject", Help: "a node's id from find_subjects, such as events:my_mod.0001 or goods:books",
 		Check: (*Service).checkNode},
-	{Page: "event-graph", Key: "node", Help: "a node's id, selected with its path drawn", Check: (*Service).checkNode},
-	{Page: "event-graph", Key: "filters", Help: "an Event Graph filter as JSON, as build_graph takes it, its parts " +
-		"left out at the defaults", Check: (*Service).checkFilter},
+	{Page: "almanac", Key: "node", Help: "a node's id, selected with its detail shown", Check: (*Service).checkNode},
+	{Page: "almanac", Key: "conditions", Help: "the view's filter as JSON, as build_canvas takes it, its parts left " +
+		"out at the defaults", Check: (*Service).checkFilter},
+	{Page: "almanac", Key: "picked", Help: "the ids of production methods, joined by commas: each one's group of a " +
+		"building runs it", Check: (*Service).checkPicked},
+	{Page: "almanac", Key: "direction", Help: "a tree read left to right instead of top to bottom", Values: []string{"right"}},
 	{Page: "health", Key: "view", Help: "the view shown; left out, the first with a row for code or name",
 		Values: []string{"summary", "compatibility", "patch", "mod", "log"}},
 	{Page: "health", Key: "mod", Help: "the mod the mod view shows, by its id", Check: (*Service).checkMod},
@@ -50,8 +53,6 @@ var queryKeys = []queryKey{
 	{Page: "release", Key: "mod", Help: "the mod shown, by its id", Check: (*Service).checkMod},
 	{Page: "release", Key: "compare", Help: "the compare of the mod with its Steam item", Values: []string{"steam"}},
 }
-
-const nodeHint = "find_roots gives node ids, such as events:my_mod.0001"
 
 // checkPage returns an error if PMT has no such page, or if the query has a
 // key the page does not take or a value the key does not accept. A query needs
@@ -107,31 +108,39 @@ func (s *Service) checkPage(page string, query map[string]string) error {
 	return errors.Join(errs...)
 }
 
-func (s *Service) checkNode(id string) error {
-	_, err := s.buildDetail(node{ID: id})
+const nodeHint = "find_subjects gives node ids, such as events:my_mod.0001 or goods:books"
 
-	return err
+// checkNode returns an error, saying where ids come from, if Almanac has no
+// node of that id.
+func (s *Service) checkNode(id string) error {
+	_, err := s.Almanac.BuildDetail(id)
+
+	return hintNode(err)
 }
 
-// buildDetail returns one Event Graph node's detail. The error for a missing
-// node says where node ids come from.
-func (s *Service) buildDetail(request node) (graph.Detail, error) {
-	detail, err := s.Graph.BuildDetail(request.ID)
-	if err != nil {
-		return detail, fmt.Errorf("%w; %s", err, nodeHint)
+// checkPicked checks each id of a list joined by commas as checkNode does.
+func (s *Service) checkPicked(ids string) error {
+	var errs []error
+	for id := range strings.SplitSeq(ids, ",") {
+		errs = append(errs, s.checkNode(id))
 	}
 
-	return detail, nil
+	return errors.Join(errs...)
 }
 
-// checkFilter returns an error if the text is not an Event Graph filter in
-// JSON.
-func (s *Service) checkFilter(text string) error {
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
+// hintNode adds where node ids come from to an error about a node.
+func hintNode(err error) error {
+	if err == nil {
+		return nil
+	}
 
-	if err := decoder.Decode(&graph.Filter{}); err != nil {
-		return fmt.Errorf("filters is not an Event Graph filter as JSON: %w", err)
+	return fmt.Errorf("%w; %s", err, nodeHint)
+}
+
+// checkFilter returns an error if the text is no JSON of Almanac's filter.
+func (s *Service) checkFilter(text string) error {
+	if err := json.Unmarshal([]byte(text), &almanac.Filter{}); err != nil {
+		return fmt.Errorf("conditions is a filter as JSON, as build_canvas takes it: %w", err)
 	}
 
 	return nil

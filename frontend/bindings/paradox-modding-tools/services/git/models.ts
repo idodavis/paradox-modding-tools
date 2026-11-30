@@ -95,15 +95,16 @@ export interface Remote {
 }
 
 /**
- * Repository is one git repository among the workspace's mods.
+ * Repository is one git repository among the workspace's own folders.
  */
 export interface Repository {
     "root": string;
 
     /**
-     * Mods holds the ids of its mods, in load order.
+     * Origins holds the origins of its folders: the agent folder's first,
+     * then its mods' ids in load order.
      */
-    "mods": string[] | null;
+    "origins": string[] | null;
 }
 
 /**
@@ -119,6 +120,11 @@ export interface Status {
      * Upstream is "" when the branch follows none.
      */
     "upstream": string;
+
+    /**
+     * Initial is set while the branch has no commit yet.
+     */
+    "initial": boolean;
     "ahead": number;
     "behind": number;
     "changes": Change[] | null;

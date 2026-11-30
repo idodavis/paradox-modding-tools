@@ -193,6 +193,18 @@ export function ListLegend(): $CancellablePromise<$models.Legend> {
 }
 
 /**
+ * ListNewDiagnostics returns the diagnostics a file under review has that its
+ * baseline, its text from before an agent changed it, does not have. A
+ * diagnostic is one the baseline has too where its code and its message are
+ * the same, since a change moves the lines of the diagnostics under it. It
+ * returns an error if no workspace is open, the file has no review or it
+ * cannot be read.
+ */
+export function ListNewDiagnostics(path: string): $CancellablePromise<$models.Diagnostic[] | null> {
+    return $Call.ByID(555970785, path);
+}
+
+/**
  * ListSymbols returns a file's definitions, nested, or a localization file's
  * keys.
  */

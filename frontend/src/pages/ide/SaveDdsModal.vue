@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 
 import * as draw from "@services/draw/service";
 import type { Place } from "@services/workspace/models";
-import { plural } from "../../lib/format";
+import { describeError, plural } from "../../lib/format";
 import { ddsPicturesQuery, loadQuery, placeQuery } from "../../queries";
 import { useEditorStore } from "../../stores/editor";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
@@ -106,7 +106,7 @@ async function open(path: string): Promise<void> {
           @update:model-value="(checked) => (mipmaps = checked === true)"
         />
         <span v-if="likeness" class="text-11 text-dimmed">{{ likeness }}</span>
-        <UAlert v-if="error" color="error" variant="subtle" :description="error.message" />
+        <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" />
       </div>
     </template>
     <template #footer>

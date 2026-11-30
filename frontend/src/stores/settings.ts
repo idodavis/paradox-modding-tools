@@ -78,11 +78,12 @@ export const useSettingsStore = defineStore("settings", () => {
   /** write writes a setting. The config:changed event then refreshes the query. */
   const write = (key: string, text: string): void => mutate({ key, value: text });
 
+  /** list returns the items of a comma-separated setting. */
+  const list = (key: string): string[] => value(key).split(",").filter(Boolean);
+
   /** writeItem adds an item to a comma-separated setting, or removes it. */
   const writeItem = (key: string, item: string, listed: boolean): void => {
-    const items = value(key)
-      .split(",")
-      .filter((other) => other && other !== item);
+    const items = list(key).filter((other) => other !== item);
     write(key, (listed ? [...items, item] : items).join(","));
   };
 
@@ -107,8 +108,10 @@ export const useSettingsStore = defineStore("settings", () => {
     lineNumbersMinChars: 4,
   });
 
+  /** scale returns the app's scale, 1 at 100 percent. */
+  const scale = (): number => (Number(value("appearance.scale")) || 100) / 100;
   /** toPixels returns a length given in rem as pixels at the app's scale. */
-  const toPixels = (rem: number): number => (rem * 16 * (Number(value("appearance.scale")) || 100)) / 100;
+  const toPixels = (rem: number): number => rem * 16 * scale();
 
   // Puts the theme, the text scale and the panel text size on the page once the settings are read.
   watchEffect(() => {
@@ -121,5 +124,5 @@ export const useSettingsStore = defineStore("settings", () => {
     root.style.setProperty("--ide-ui-font", `${value("ide.panelTextSize")}px`);
   });
 
-  return { value, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, toPixels };
+  return { value, list, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, scale, toPixels };
 });

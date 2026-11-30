@@ -91,13 +91,13 @@ func (s *Service) resolveSince(ws *workspace.Session, workshopID string) time.Ti
 // findChangelogNote returns the section of a mod's changelog file for a
 // version, or false if there is none.
 func findChangelogNote(dir, version string) (ChangeNote, bool, error) {
-	entries, err := os.ReadDir(dir)
+	children, err := os.ReadDir(dir)
 	if err != nil || version == "" {
 		return ChangeNote{}, false, err
 	}
 
 	index := slices.IndexFunc(changelogFiles, func(candidate string) bool {
-		return slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == candidate })
+		return slices.ContainsFunc(children, func(child os.DirEntry) bool { return child.Name() == candidate })
 	})
 	if index < 0 {
 		return ChangeNote{}, false, nil

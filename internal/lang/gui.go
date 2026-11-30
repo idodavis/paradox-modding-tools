@@ -131,10 +131,6 @@ const (
 // leads to an object, as Get in GetPlayer.
 var GUIGetters = []string{"Get", "Access"}
 
-// GUINoTooltip is how a data function's name ends when it does the same as
-// the function without it but turns off the tooltip.
-const GUINoTooltip = "NoTooltip"
-
 // GUIStepDatabases are the databases whose definitions a data call writes
 // by name as one of its steps, though no dump lists them as functions.
 var GUIStepDatabases = []string{
@@ -148,10 +144,10 @@ var GUIStepDatabases = []string{
 const GUIDefineCall = "GetDefine"
 
 // GUICallTargets holds the data functions whose quoted arguments are names,
-// each with the database of each argument in order, "" for one that is no
-// name.
+// by their names without an ending such as NoTooltip. Each has the database
+// of each argument in order, "" for one that is no name.
 var GUICallTargets = map[string][]string{
-	GUIDefineCall: {"defines", "defines.define"},
+	GUIDefineCall: {"defines", DefineDatabase},
 	// the dumps' AddLocalizationIf expansion calls it
 	"Localize": {Localization},
 	// the dumps' expansion is AddLocalizationIf(Condition, LocKey)
@@ -164,6 +160,25 @@ var GUICallTargets = map[string][]string{
 	"GetCustom": {CustomLocalization},
 	// CK3's Character.Custom2(Arg0, Arg1) names one by its first argument
 	"Custom2": {CustomLocalization},
+	// The dumps give these functions' types no database: CK3's
+	// [GetTerrain( 'hills' ).GetName], Vic3's
+	// [GetArticleType('support_independence').GetName]
+	"GetTerrain":        {"terrain_types"},
+	"GetReligionFamily": {"religion/religion_family_types"},
+	"GetArticleType":    {"treaty_articles"},
+	// EU5's Show<type>Name functions whose type the dumps give no database,
+	// as [ShowTownRightsName('ville_franche_town_rights')]
+	"ShowHegemonyName":           {"hegemons"},
+	"ShowLocationName":           {namedLocations},
+	"ShowModifierTypeName":       {"modifier_type_definitions"},
+	"ShowMovementDefinitionName": {"movements"},
+	"ShowPaymentName":            {"international_organization_payments"},
+	"ShowProvinceDefinitionName": {"map_data/definitions.province"},
+	"ShowRelationTypeName":       {"scripted_relations"},
+	"ShowSpecialStatusName":      {"international_organization_special_statuses"},
+	"ShowTownRightsName":         {"town_rights"},
+	"ShowUnitDefinitionName":     {"unit_types"},
+	"ShowWorkOfArtTypeName":      {"artist_work"},
 }
 
 // CoatDatabase is the database of coats of arms. CoatColorsDatabase is the

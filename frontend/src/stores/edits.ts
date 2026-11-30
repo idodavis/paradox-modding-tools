@@ -6,7 +6,7 @@ import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 import { confirm } from "../lib/feedback";
 import { plural } from "../lib/format";
-import type { Entry } from "./agent";
+import type { Part } from "./agentThread";
 
 /** A FileEdit is the change one tool call makes to one file. */
 export type FileEdit = {
@@ -35,20 +35,21 @@ export type DiffContent = {
 
 /**
  * trackEdits has Go start the review of a file, given the edits one tool call
- * made to it. It rejects with Go's error.
+ * made to it and the id of the turn the call ran in. It rejects with Go's
+ * error.
  */
-export function trackEdits(edits: FileEdit[]): Promise<void> {
+export function trackEdits(edits: FileEdit[], turn: string): Promise<void> {
   const hunks = edits.map((edit) => edit.hunks);
-  return workspaceApi.TrackEdits(edits[0]?.path ?? "", hunks, !!edits[0]?.isNew);
+  return workspaceApi.TrackEdits(edits[0]?.path ?? "", hunks, !!edits[0]?.isNew, turn);
 }
 
 /**
- * listChanges returns the files the given entries' tool calls changed, each
+ * listChanges returns the files the given parts' tool calls changed, each
  * once, with the lines all its changes add and remove.
  */
-export function listChanges(entries: Entry[]): FileEdit[] {
+export function listChanges(parts: Part[]): FileEdit[] {
   const changes = new Map<string, FileEdit>();
-  for (const edit of entries.flatMap((entry) => (entry.kind === "tool" ? entry.edits : []))) {
+  for (const edit of parts.flatMap((part) => (part.kind === "tool" ? part.edits : []))) {
     const known = changes.get(edit.path);
     const sum = known && { added: known.added + edit.added, removed: known.removed + edit.removed };
     changes.set(edit.path, known ? { ...known, ...sum } : edit);
@@ -59,16 +60,20 @@ export function listChanges(entries: Entry[]): FileEdit[] {
 
 /**
  * confirmUndo asks whether to undo the agents' edits to the given files under
- * review, and reports whether the user said yes.
+ * review, all of them or those of one turn, and reports whether the user
+ * said yes.
  */
-export async function confirmUndo(places: Place[]): Promise<boolean> {
-  const subject = places.length === 1 ? (places[0]?.rel ?? "") : plural(places.length, "file");
+export async function confirmUndo(places: Place[], isTurn = false): Promise<boolean> {
+  const [first] = places;
+  const subject = first && places.length === 1 ? first.rel || first.path : plural(places.length, "file");
+  const effect = isTurn
+    ? `${subject} ${places.length === 1 ? "goes" : "go"} back to the text from before this turn. ` +
+      "What a later turn changed in the same file goes back too. "
+    : `The edits to ${subject} are taken back, except for the changes you kept. `;
   const answer = await confirm.open({
-    title: "Undo the agent's changes?",
-    body:
-      `The edits to ${subject} are taken back, except for the changes you kept. ` +
-      "A file an agent created goes to PMT's trash.",
-    confirm: "Undo all",
+    title: isTurn ? "Undo this turn's changes?" : "Undo the agent's changes?",
+    body: `${effect}A file an agent created goes to PMT's trash.`,
+    confirm: isTurn ? "Undo this turn" : "Undo all",
     destructive: true,
   });
 

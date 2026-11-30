@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,6 +88,13 @@ type Workspace struct {
 	Language string `json:"language"`
 	HomePage string `json:"homePage"`
 
+	// AgentFolder is the folder the workspace's agents start in and keep their
+	// files in. It is "" until the user picks one or an agent first starts
+	// in a folder made for the workspace.
+	AgentFolder string `json:"agentFolder"`
+
+	AgentFolderColor string `json:"agentFolderColor"`
+
 	// GameColor is a slot or a CSS color, or "" for the game's own.
 	GameColor string `json:"gameColor"`
 
@@ -99,12 +107,27 @@ type Workspace struct {
 	IgnoredPairs [][2]string `json:"ignoredPairs"`
 }
 
+// A Skeleton is the first text of one kind of file PMT makes for an agent in
+// the agent folder: a skill, a command or a subagent.
+type Skeleton struct {
+	// Label is what the file is, as its button names it.
+	Label string `json:"label"`
+
+	// Path is the file's path under the agent folder, and Text is what the
+	// new file holds. Each has %s where the name the user gives goes.
+	Path string `json:"path"`
+	Text string `json:"text"`
+
+	// InMods reports whether a mod's folder may hold the file too, since every
+	// agent loads it there.
+	InMods bool `json:"inMods,omitempty"`
+}
+
 // Agent is one coding agent PMT can start for a chat.
 type Agent struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 
-	// Program starts the user's own agent. It is "" for an agent PMT offers.
 	Program string   `json:"program,omitempty"`
 	Args    []string `json:"args,omitempty"`
 
@@ -112,13 +135,49 @@ type Agent struct {
 	// PMT.
 	Register string `json:"register,omitempty"`
 
-	// Files are the instruction files and folders the agent reads in a mod.
-	Files []string `json:"files,omitempty"`
+	// Skeletons are the kinds of file PMT makes for the agent there, none for
+	// an agent whose folders PMT does not know.
+	Skeletons []Skeleton `json:"skeletons,omitempty"`
 
-	// Instructions is what the pane adds to a session's first prompt, for an
-	// agent that drops the instructions PMT's tool server gives it. It is ""
-	// for an agent that reads them.
-	Instructions string `json:"instructions,omitempty"`
+	// Guards reports whether the agent takes the folders it must not change
+	// as deny rules of its own, which hold in every mode it runs in. It
+	// takes them as program arguments where the agent takes a deny rule as
+	// one, else as the settings of each of its sessions.
+	Guards bool `json:"guards,omitempty"`
+
+	// ShellRules reports whether the agent takes the user's shell rules as its
+	// own. Any other agent asks before each command.
+	ShellRules bool `json:"shellRules,omitempty"`
+
+	// DirArg is the program argument that comes before each folder the agent
+	// may work in beside the one it starts in, for an agent that takes none
+	// over the protocol. DenyArg is the program argument that refuses the
+	// agent's own file changes in a folder, with %s for the folder.
+	DirArg  string `json:"-"`
+	DenyArg string `json:"-"`
+
+	// Steers reports whether the agent takes a prompt sent while its turn
+	// runs into that turn. For any other agent the pane holds such a prompt
+	// until the turn ends.
+	Steers bool `json:"steers,omitempty"`
+
+	// StartMode is the mode each session of the agent starts in, by the
+	// agent's own id for it; "" leaves the agent's choice. Bypasses lists
+	// what makes the agent change files and run commands without asking PMT,
+	// so that PMT cannot keep it off read-only files: a mode by its id, and a
+	// value of any other setting as "setting=value", such as "allow_all=on".
+	StartMode string   `json:"startMode,omitempty"`
+	Bypasses  []string `json:"bypasses,omitempty"`
+
+	// HomePlanFolder is the folder where the agent keeps each session's plan
+	// files when that is outside the workspace, as a part of its path under
+	// the user's home; "" for an agent that keeps none there. A file in it
+	// is a plan, never a change to review.
+	HomePlanFolder string `json:"homePlanFolder,omitempty"`
+
+	// MissingFeatures names what the pane shows for other agents and this one
+	// never sends, as Settings words it: "subagents", "plans".
+	MissingFeatures []string `json:"missingFeatures,omitempty"`
 
 	// Chat is the id of the row that chats for this one, so Settings draws
 	// the two as one agent; "" if there is none. Each row starts on its own.
@@ -139,6 +198,68 @@ type Agent struct {
 	Env []string `json:"-"`
 }
 
+// Loads is what one coding agent loads by itself. PMT gives Claude each
+// .agents/skills folder as a plugin, and Copilot each mod's in
+// COPILOT_SKILLS_DIRS, so both load them.
+type Loads struct {
+	// StartFiles and ModFiles are groups of instruction files, for the folder
+	// the agent starts in and for a mod's. Of each group it loads the first
+	// file present.
+	StartFiles, ModFiles   [][]string
+	StartSkills, ModSkills []string
+
+	// Home is its own instructions file, from the user's home.
+	Home string
+}
+
+// ResolveHome returns the path of the agent's own instructions file.
+func (l Loads) ResolveHome() string {
+	home, _ := os.UserHomeDir()
+
+	return files.Join(home, l.Home)
+}
+
+// AgentFiles holds what each agent PMT offers for a chat loads, by its id in
+// the registry, as measured with each agent.
+var AgentFiles = map[string]Loads{
+	"claude-acp": {
+		StartFiles:  [][]string{{"CLAUDE.md", "AGENTS.md"}, {"CLAUDE.local.md"}},
+		ModFiles:    [][]string{{"CLAUDE.md"}},
+		StartSkills: []string{".claude/skills", ".agents/skills"},
+		ModSkills:   []string{".claude/skills", ".agents/skills"},
+		Home:        ".claude/CLAUDE.md",
+	},
+	"github-copilot-cli": {
+		StartFiles:  [][]string{{"AGENTS.md"}, {"CLAUDE.md"}, {"GEMINI.md"}, {".github/copilot-instructions.md"}},
+		StartSkills: []string{".github/skills", ".agents/skills", ".claude/skills"},
+		ModSkills:   []string{".agents/skills"},
+		Home:        ".copilot/copilot-instructions.md",
+	},
+	"codex-acp": {
+		StartFiles:  [][]string{{"AGENTS.override.md", "AGENTS.md"}},
+		StartSkills: []string{".agents/skills"},
+		ModSkills:   []string{".agents/skills"},
+		Home:        ".codex/AGENTS.md",
+	},
+}
+
+// ListAgentFiles returns the instruction files and skill folders the offered
+// agents load in a folder, each once, sorted.
+func ListAgentFiles() []string {
+	var paths []string
+	for _, loads := range AgentFiles {
+		for _, group := range slices.Concat(loads.StartFiles, loads.ModFiles) {
+			paths = append(paths, group...)
+		}
+
+		paths = append(paths, slices.Concat(loads.StartSkills, loads.ModSkills)...)
+	}
+
+	slices.Sort(paths)
+
+	return slices.Compact(paths)
+}
+
 // Window is how the main window was left.
 type Window struct {
 	// Width and Height are in device-independent pixels, 0 before the first
@@ -153,9 +274,7 @@ type Config struct {
 	Installs   []Install         `json:"installs"`
 	Workspaces []Workspace       `json:"workspaces"`
 	Settings   map[string]string `json:"settings"`
-
-	Agents []Agent `json:"agents"`
-	Window Window  `json:"window"`
+	Window     Window            `json:"window"`
 
 	// Skipped is the release the user went back from, which update checks
 	// pass over.
@@ -229,7 +348,7 @@ var Catalog = []Setting{
 		Help:  "The size of the whole interface, as a percentage.",
 		Words: "zoom size percent"},
 	{Key: "appearance.pages", Label: "Pages a workspace shows",
-		Section: "appearance", Type: "text", Default: "workspace-ide,event-graph,health,patch-center,release",
+		Section: "appearance", Type: "text", Default: "workspace-ide,almanac,health,patch-center,release",
 		Help:  "The pages the top bar shows, in order.",
 		Words: "sidebar navigation hide"},
 	{Key: "guidance.newModders", Label: "Guidance for new modders",
@@ -251,11 +370,24 @@ var Catalog = []Setting{
 		Help: "Suggests the next edit in the editor as you type, from GitHub Copilot's tab completion. It runs once " +
 			"Copilot's tab completion is installed above and you have signed in to it.",
 		Words: "copilot autocomplete suggestions ghost text inline predict ai"},
+	{Key: "agents.following", Label: "Show what each session follows",
+		Section: "agents", Type: "switch", Default: "true",
+		Help: "Opens each agent session with a folded line naming the instruction files and skills its agent " +
+			"follows, and the folder it started in.",
+		Words: "agents instructions skills agents.md claude.md files following"},
 	{Key: "agents.allowed", Label: "Allowed without asking",
 		Section: "agents", Type: "text", Default: "",
 		Help: "The tools an agent may use without asking, after you chose Always allow for them. Each is the agent and " +
 			"the tool, as the agent names it.",
 		Words: "permissions always allow tools agents approve prompt"},
+	{Key: "agents.shellAllowed", Label: "Shell commands allowed without asking",
+		Section: "agents", Type: "text", Default: "",
+		Help:  "A shell command of Claude's that starts with one of these runs without asking you.",
+		Words: "permissions shell bash terminal command allow rules agents"},
+	{Key: "agents.shellDenied", Label: "Shell commands refused",
+		Section: "agents", Type: "text", Default: "",
+		Help:  "A shell command of Claude's that starts with one of these is refused without asking you.",
+		Words: "permissions shell bash terminal command deny refuse block rules agents"},
 	{Key: "shortcuts.bindings", Label: "Keyboard shortcuts",
 		Section: "shortcuts", Type: "text", Default: "",
 		Help:  "The shortcuts changed from PMT's own, by command.",
@@ -524,6 +656,22 @@ func (c *ConfigFile) LookupSetting(workspaceID, key string) (string, bool) {
 	}
 
 	return c.Config().readSetting(workspaceID, Catalog[row]), true
+}
+
+// ListSetting returns the parts of a setting that holds a list, which is
+// written with a comma between them. Blank parts are left out, and a setting
+// the catalog lacks has none.
+func (c *ConfigFile) ListSetting(workspaceID, key string) []string {
+	value, _ := c.LookupSetting(workspaceID, key)
+
+	var parts []string
+	for part := range strings.SplitSeq(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+
+	return parts
 }
 
 // readSetting returns a setting's value in a workspace, or the catalog's

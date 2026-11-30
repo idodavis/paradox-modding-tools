@@ -4,6 +4,7 @@ import { computed, shallowRef } from "vue";
 import { useMutation } from "@pinia/colada";
 import { Dialogs } from "@wailsio/runtime";
 
+import { pickPath } from "../../ui/FileSelector.vue";
 import { useZip, ZIP } from "./workshop";
 import * as steam from "@services/steam/service";
 
@@ -58,7 +59,7 @@ function submit(): void {
 async function findZip(): Promise<void> {
   const path =
     mode === "create"
-      ? await Dialogs.OpenFile({ CanChooseFiles: true, Filters: ZIP })
+      ? await pickPath(zip.value, { CanChooseFiles: true, Filters: ZIP })
       : await Dialogs.SaveFile({ Filename: "workshop-item.zip", Filters: ZIP });
   if (path) zip.value = path;
 }
@@ -87,7 +88,7 @@ async function findZip(): Promise<void> {
         <UFormField :label="MODES[mode].zip">
           <div class="flex gap-2">
             <UInput :model-value="zip" readonly placeholder="No zip chosen yet" class="min-w-0 flex-1 font-mono" />
-            <UButton label="Choose…" @click="findZip" />
+            <UButton label="Browse" @click="findZip" />
           </div>
           <UButton
             v-if="mode === 'create'"

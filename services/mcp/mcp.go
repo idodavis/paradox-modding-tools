@@ -8,8 +8,8 @@
 //
 //   - It listens on this computer's loopback address, at the port of the
 //     setting agents.port, and answers a request only if it carries the token.
-//   - A tool that changes no file is marked read only, so the assistant pane
-//     can answer an agent's request to use it. rename, apply_edit and
+//   - A tool that changes no file is marked read only, so the agent pane can
+//     answer an agent's request to use it. rename, apply_edit and
 //     write_scaffold are not marked.
 //   - Those three change only the workspace's mods. Called without a token,
 //     each answers with the change it would make and a token. Called again
@@ -50,11 +50,13 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/terminal"
+	"paradox-modding-tools/services/almanac"
 	"paradox-modding-tools/services/draw"
-	"paradox-modding-tools/services/graph"
 	"paradox-modding-tools/services/health"
 	"paradox-modding-tools/services/lsp"
 	"paradox-modding-tools/services/patch"
+	"paradox-modding-tools/services/search"
+	"paradox-modding-tools/services/steam"
 	"paradox-modding-tools/services/wiki"
 	"paradox-modding-tools/services/workspace"
 )
@@ -64,10 +66,12 @@ type Service struct {
 	Workspace *workspace.Service
 	LSP       *lsp.Service
 	Health    *health.Service
-	Graph     *graph.Service
+	Almanac   *almanac.Service
 	Wiki      *wiki.Service
 	Patch     *patch.Service
 	Draw      *draw.Service
+	Search    *search.Service
+	Steam     *steam.Service
 
 	// Build is the app's version.
 	Build string
@@ -137,10 +141,15 @@ var Tasks = []Task{
 			"or renamed, and the game files it replaces that a patch changed. list_patches and read_patch say what " +
 			"each version changed and what replaced a name. Fix each one in the mod, diagnose the files you " +
 			"changed, and tell me what you could not settle."},
+	{Name: "review-changes", Title: "Review my changes", Chip: "mod", Pages: []string{"workspace-ide", "health"},
+		Text: "Review the changes I have not committed yet: in the mod of the attached file, else in every mod of " +
+			"mine in the workspace. Read them with git diff and git status in the mod's folder. Check each changed " +
+			"file with diagnose, and read build_report's findings about those files. Tell me what is wrong and " +
+			"what could break in the game, the most serious first, and change no file."},
 	{Name: "trace-event", Title: "Why does this event fire?", Chip: "event",
-		Text: "Why does this event fire? Take the attached event, or the one describe_view names. Draw its Event " +
-			"Graph with build_graph, follow what fires it back to where it starts, and tell me in plain words. " +
-			"show can open the graph for me."},
+		Text: "Why does this event fire? Take the attached event, or the one describe_view names. Ask " +
+			"Almanac what fires it with build_canvas, follow it back to where it starts, and tell me in plain " +
+			"words. show can open it in Almanac for me."},
 }
 
 // ServerName is the name PMT's server goes by in an agent's session.
@@ -245,17 +254,13 @@ func (s *Service) newHandler() http.Handler {
 	return mux
 }
 
-// Summary says what PMT is and the rules that matter most, in one paragraph.
-// It opens the instructions and stands alone, since Codex may read no more
-// of them, and the assistant pane says it to an agent that is given none.
-const Summary = `PMT (Paradox Modding Tools) is the user's IDE for modding Crusader Kings III, Victoria 3 and ` +
+// instructions is what the server tells an agent on connecting. Its first
+// paragraph stands alone, since Codex may read no more of them.
+const instructions = `PMT (Paradox Modding Tools) is the user's IDE for modding Crusader Kings III, Victoria 3 and ` +
 	`Europa Universalis V. Their workspace is open in it: one game install and the mods loaded with it. PMT's tools ` +
 	`answer from PMT's own reading of the game's script, the one behind its editor and its Health page. Find a name ` +
 	`with them and never invent one; diagnose a file before calling a change done; write only in the workspace's mods. ` +
-	`For a game update or its patch notes, read list_patches and read_patch, not the web.`
-
-// instructions is what the server tells an agent on connecting.
-const instructions = Summary + `
+	`For a game update or its patch notes, read list_patches and read_patch, not the web.
 
 Working rules:
 - Names: definition, references, find_symbols and complete say what exists and where. A name they cannot find does ` +
@@ -269,9 +274,13 @@ Working rules:
 - Updating a mod after a patch: build_report with the mod's id lists the names it uses that a patch removed or ` +
 	`renamed and the game files it replaces that a patch changed. read_patch says what replaced each. Fix them, ` +
 	`then diagnose.
-- Writing: only the workspace's mods change; the game's files are read only. rename, apply_edit and write_scaffold ` +
-	`answer with a preview and a token, and change the files when called again with that token. A file with ` +
-	`changes the user has not saved is left alone.
+- Writing: only the user's own mods change; the game's files and an external mod's are read only, and PMT refuses ` +
+	`a change there. rename, apply_edit, write_scaffold, override, fix, format and write_listing answer with a ` +
+	`preview and a token, and change the files when called again with that token. A file with changes the user ` +
+	`has not saved is left alone.
+- Your own files: keep the scripts, plans and notes you write in the folder you started in, the workspace's ` +
+	`folder, never in a mod, where the game would load them.
+- A mod's own instructions: a mod may keep an AGENTS.md or CLAUDE.md of its own. Read it before you change that mod.
 - The user's own: saving the editor's text, uploading to Steam and Settings. Never do these for them.
 - Showing: show brings a file, a page or a Wiki look-up to the front in PMT; describe_view says what the user has in ` +
 	`front of them.
@@ -289,6 +298,8 @@ func (s *Service) newServer() *sdk.Server {
 	s.addEditorTools(server)
 	s.addPageTools(server)
 	s.addAppTools(server)
+	s.addGameTools(server)
+	s.addChangeTools(server)
 
 	for _, task := range Tasks {
 		server.AddPrompt(&sdk.Prompt{Name: task.Name, Title: task.Title},

@@ -332,18 +332,18 @@ func ReadInstallUpdatedAt(installPath string) time.Time {
 	// a folder's own time is no use: replacing a file in place leaves it
 	// unchanged
 	for _, dir := range []string{filepath.Join(installPath, "binaries"), installPath} {
-		entries, err := os.ReadDir(dir)
+		children, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 
 		var newest time.Time
-		for _, entry := range entries {
-			if entry.IsDir() {
+		for _, child := range children {
+			if child.IsDir() {
 				continue
 			}
 
-			info, err := entry.Info()
+			info, err := child.Info()
 			if err != nil {
 				continue
 			}
@@ -448,10 +448,10 @@ func IsWorkshopFolder(roots []string, dir string) bool {
 func (g *Game) ListWorkshopFolders() []string {
 	var folders []string
 	for _, root := range g.ListWorkshopRoots() {
-		entries, _ := os.ReadDir(root)
-		for _, entry := range entries {
-			if entry.IsDir() {
-				folders = append(folders, filepath.Join(root, entry.Name()))
+		children, _ := os.ReadDir(root)
+		for _, child := range children {
+			if child.IsDir() {
+				folders = append(folders, filepath.Join(root, child.Name()))
 			}
 		}
 	}

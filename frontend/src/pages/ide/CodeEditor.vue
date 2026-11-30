@@ -153,6 +153,55 @@ const { mutate: undo } = useMutation({
   mutation: (change: LineChange) => undoChange(model, change),
   onSettled: () => view.value?.focus(),
 });
+// The inline ask is a one-line box at the caret. Where its box stands in the
+// window, null while it is closed.
+const askRect = shallowRef<DOMRect | null>(null);
+// The inline ask's text.
+const askText = shallowRef("");
+const askAnchor = { getBoundingClientRect: () => askRect.value ?? new DOMRect() };
+// Why the inline ask cannot be sent for this file, "" if it can: an agent
+// reads and changes the file on disk.
+const askRefusal = computed(() => {
+  if (!agent.current) return "No agent is installed";
+  if (model.place.readOnly) return "This file is read-only";
+
+  return model.unsaved ? "Save the file first: the agent changes it on disk" : "";
+});
+// Sends the box's text with the selected lines, or the caret's line, to a
+// session of its own on the agent's Quick model. The agent's edits come back
+// as the file's review.
+const { mutate: sendAsk, isLoading: isAsking } = useMutation({
+  mutation: async () => {
+    const lines = model.lines ?? { start: model.caret.line, end: model.caret.line };
+    const lineLabel = lines.start === lines.end ? `line ${lines.start}` : `lines ${lines.start} to ${lines.end}`;
+    await agent.run(
+      `In the file ${model.place.path}, at ${lineLabel}: ${askText.value}\n` +
+        "Change only that file, with your file tools, and answer in one short sentence.",
+      [model.place.path],
+    );
+  },
+  onSettled: closeAsk,
+});
+
+/** openAsk shows the inline ask's box under the caret. */
+function openAsk(): void {
+  const caret = view.value?.getPosition();
+  const spot = caret && view.value?.getScrolledVisiblePosition(caret);
+  const frame = view.value?.getDomNode()?.getBoundingClientRect();
+  if (spot && frame) askRect.value = new DOMRect(frame.left + spot.left, frame.top + spot.top, 0, spot.height);
+}
+
+/**
+ * closeAsk closes the inline ask's box, stops what it asked for if that
+ * still runs, and gives the editor the focus back.
+ */
+function closeAsk(): void {
+  if (isAsking.value) agent.cancelUnseen();
+  askRect.value = null;
+  askText.value = "";
+  view.value?.focus();
+}
+
 // Whether the first change is still to be shown: the file was opened under
 // review, at its start, with no range asked.
 let isRevealing = false;
@@ -216,6 +265,12 @@ function build(): void {
     run: () => findAll(),
   });
   codeEditor.addAction(SHOW_DETAILS);
+  codeEditor.addAction({
+    id: "pmt.inlineAsk",
+    label: "Ask the agent to change this",
+    keybindings: [KeyMod.CtrlCmd | KeyCode.KeyI],
+    run: openAsk,
+  });
   hovering.value = attachHover(codeEditor, model);
   view.value = codeEditor;
   decorate(model);
@@ -324,8 +379,8 @@ const groups = computed<ContextMenuItem[][]>(() => [
     {
       label: "Copy this file into a mod…",
       icon: "i-lucide-copy-plus",
-      disabled: !model.place.readOnly || !canCopyToMod(model.place),
-      onSelect: () => copyToMod(model.place),
+      disabled: !model.place.readOnly || !canCopyToMod([model.place]),
+      onSelect: () => copyToMod([model.place]),
     },
     ...(caretFacts.value?.fixes ?? []).map((fix) => ({
       label: fix.title,
@@ -345,10 +400,10 @@ const groups = computed<ContextMenuItem[][]>(() => [
   ],
   [
     {
-      label: "Open in Event Graph",
-      kbds: findKbds("editor.openGraph"),
+      label: "Open in Almanac",
+      kbds: findKbds("editor.openAlmanac"),
       disabled: !card.value?.node,
-      onSelect: (event) => void findCommand("editor.openGraph")?.onSelect?.(event),
+      onSelect: (event) => void findCommand("editor.openAlmanac")?.onSelect?.(event),
     },
     {
       label: "Show in Health",
@@ -364,7 +419,14 @@ const groups = computed<ContextMenuItem[][]>(() => [
     {
       label: `Ask ${agent.current?.name ?? "an agent"} about this`,
       icon: "i-lucide-sparkles",
-      onSelect: () => agent.focusPrompt(),
+      onSelect: () => agent.ask(),
+    },
+    {
+      label: "Ask the agent to change this",
+      icon: "i-lucide-sparkles",
+      kbds: ["Ctrl I"],
+      disabled: model.place.readOnly || !agent.current,
+      onSelect: openAsk,
     },
   ],
   [
@@ -460,12 +522,47 @@ const menu = computed(() => hideDisabled(groups.value));
                   <UKbd :value="key" />{{ action }}
                 </span>
                 <span v-if="hovering.hover.value.card?.node" class="flex items-center gap-1">
-                  <UKbd value="Ctrl Shift G" />graph
+                  <UKbd value="Ctrl Shift G" />Almanac
                 </span>
                 <span class="ms-auto">Right-click for more</span>
               </template>
             </HoverCard>
           </div>
+        </template>
+      </UPopover>
+      <UPopover
+        :open="!!askRect"
+        :reference="askAnchor"
+        :content="{ side: 'bottom', align: 'start', sideOffset: 4 }"
+        @update:open="(open) => open || closeAsk()"
+      >
+        <template #content>
+          <form
+            class="flex w-112 items-center gap-1.5 p-1.5"
+            @submit.prevent="askRefusal || !askText.trim() || sendAsk()"
+          >
+            <UInput
+              v-model="askText"
+              :placeholder="askRefusal || `Tell ${agent.current?.name} what to change here`"
+              :disabled="!!askRefusal || isAsking"
+              :loading="isAsking"
+              icon="i-lucide-sparkles"
+              size="sm"
+              autofocus
+              aria-label="What the agent should change here"
+              class="grow"
+            />
+            <UButton
+              v-if="isAsking"
+              label="Stop"
+              icon="i-lucide-square"
+              color="error"
+              variant="soft"
+              size="sm"
+              @click="closeAsk()"
+            />
+            <UButton v-else type="submit" label="Send" size="sm" :disabled="!!askRefusal || !askText.trim()" />
+          </form>
         </template>
       </UPopover>
     </div>

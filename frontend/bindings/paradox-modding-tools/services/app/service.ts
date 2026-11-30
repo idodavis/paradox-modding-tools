@@ -62,6 +62,23 @@ export function CrashedLastRun(): $CancellablePromise<boolean> {
 }
 
 /**
+ * FindDialogFolder returns the folder that a system dialog opens in to replace
+ * a path, or "" to leave it to the system. Windows refuses to open a dialog in
+ * a folder that is not on disk.
+ */
+export function FindDialogFolder(path: string): $CancellablePromise<string> {
+    return $Call.ByID(1034212148, path);
+}
+
+/**
+ * FlashWindow flashes a window's button in the taskbar, to say that the
+ * window wants the user. Linux has no such signal, so nothing happens there.
+ */
+export function FlashWindow(name: string): $CancellablePromise<void> {
+    return $Call.ByID(260226371, name);
+}
+
+/**
  * InstallRelease installs a release, newer or older than the running one, and
  * restarts into it. Going back skips the running version until a newer one is
  * out. It refuses a dev build and the running version.

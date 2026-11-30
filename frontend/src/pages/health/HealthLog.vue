@@ -9,6 +9,7 @@ import type { Mod } from "@services/workspace/models";
 import {
   countFindings,
   describeCount,
+  describeError,
   describeTime,
   joinParts,
   listSiteKeys,
@@ -201,7 +202,13 @@ function showGame(): void {
         @click="openFile(log.path)"
       />
     </div>
-    <UAlert v-if="error" color="error" variant="subtle" :description="error.message" class="mx-4 mb-2.5 shrink-0" />
+    <UAlert
+      v-if="error"
+      color="error"
+      variant="subtle"
+      :description="describeError(error)"
+      class="mx-4 mb-2.5 shrink-0"
+    />
     <UAlert v-if="runNote" color="warning" variant="subtle" :description="runNote" class="mx-4 mb-2.5 shrink-0" />
     <div class="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2.5">
       <UTabs v-model="scope" :items="scopes" :content="false" size="xs" variant="pill" color="neutral" />

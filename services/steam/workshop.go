@@ -22,7 +22,6 @@ import (
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/services/agent"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -50,7 +49,7 @@ var releaseNumber = regexp.MustCompile(`^\d+\.\d+`)
 // ListRules returns the rules for the files every upload leaves out.
 func (s *Service) ListRules() []Rule {
 	instructions := []string{}
-	for _, file := range agent.ListFiles() {
+	for _, file := range app.ListAgentFiles() {
 		if !strings.HasPrefix(file, ".") {
 			instructions = append(instructions, file)
 		}
@@ -99,18 +98,18 @@ const (
 
 // loadDLC returns the DLC a folder holds. Its id is "" if it has no Steam id.
 func loadDLC(ws *workspace.Session, mods *index.Index, dir string) (DLC, error) {
-	entries, err := os.ReadDir(dir)
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		return DLC{}, err
 	}
 
 	for _, ending := range []string{dlcScript, dlcJSON} {
-		position := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return strings.HasSuffix(entry.Name(), ending) })
+		position := slices.IndexFunc(children, func(child os.DirEntry) bool { return strings.HasSuffix(child.Name(), ending) })
 		if position < 0 {
 			continue
 		}
 
-		text, err := files.ReadText(filepath.Join(dir, entries[position].Name()))
+		text, err := files.ReadText(filepath.Join(dir, children[position].Name()))
 		if err != nil {
 			return DLC{}, err
 		}
@@ -261,7 +260,7 @@ func decodeTagGroups(script string) [][]string {
 	_ = json.Unmarshal([]byte(script), &page)
 
 	for _, text := range page.LoaderData {
-		var entry struct {
+		var route struct {
 			DeclaredTags struct {
 				ReadyToUse []struct {
 					Tags []struct {
@@ -271,12 +270,12 @@ func decodeTagGroups(script string) [][]string {
 				} `json:"readytouse_tags"`
 			} `json:"declaredTags"`
 		}
-		if json.Unmarshal([]byte(text), &entry) != nil || entry.DeclaredTags.ReadyToUse == nil {
+		if json.Unmarshal([]byte(text), &route) != nil || route.DeclaredTags.ReadyToUse == nil {
 			continue
 		}
 
-		groups := make([][]string, len(entry.DeclaredTags.ReadyToUse))
-		for position, group := range entry.DeclaredTags.ReadyToUse {
+		groups := make([][]string, len(route.DeclaredTags.ReadyToUse))
+		for position, group := range route.DeclaredTags.ReadyToUse {
 			for _, tag := range group.Tags {
 				if !tag.AdminOnly {
 					groups[position] = append(groups[position], tag.Name)

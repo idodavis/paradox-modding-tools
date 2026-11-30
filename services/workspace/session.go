@@ -43,6 +43,10 @@ type Session struct {
 	Mods  atomic.Pointer[index.Index]
 	Order atomic.Pointer[[]Mod]
 
+	// AgentFolder is the folder the workspace's agents start in. A change to
+	// the workspace's record replaces it.
+	AgentFolder atomic.Pointer[string]
+
 	// Edits counts the changes to the editor's open files, so a reader can
 	// tell whether what it made from them is current.
 	Edits atomic.Int64
@@ -123,7 +127,7 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 	ws.LoadPatches()
 
 	// Older caches go. One that cannot be deleted now goes at a later open.
-	_ = removeEntries(filepath.Dir(folder), filepath.Base(folder))
+	_ = removeChildren(filepath.Dir(folder), filepath.Base(folder))
 
 	// A mod with no folder is neither scanned nor watched.
 	order, workshop := make([]Mod, len(record.Mods)), row.ListWorkshopRoots()
@@ -139,6 +143,7 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 	}
 
 	ws.storeOrder(order)
+	ws.storeAgentFolder(record, s.Config.Config().Workspaces)
 
 	const stage = "Reading your mods"
 	progress(stage, 0)
@@ -160,7 +165,24 @@ func (s *Service) openSession(workspaceID string, progress func(stage string, pe
 		return nil, err
 	}
 
+	ws.watchAgentFolder()
+
 	return ws, nil
+}
+
+// storeAgentFolder stores the agent folder that a workspace's record gives
+// the workspace.
+func (s *Session) storeAgentFolder(record app.Workspace, records []app.Workspace) {
+	folder := resolveAgentFolder(record, records)
+	s.AgentFolder.Store(&folder)
+}
+
+// watchAgentFolder watches the agent folder, if it is on disk. Watching a
+// folder that a mod's watch already covers changes nothing.
+func (s *Session) watchAgentFolder() {
+	if folder := *s.AgentFolder.Load(); files.IsFolder(folder) {
+		_ = addFolders(s.watcher.notifier, folder)
+	}
 }
 
 // findRecords returns the record of a workspace, its install and the install's
@@ -398,18 +420,19 @@ func (s *Session) loadTranslation(progress func(stage string, percent int)) erro
 	return files.SaveGob(cache, s.Install.ScanTranslation(s.Schema, s.Language))
 }
 
-// removeEntries deletes every entry of a folder but the one with the given
-// name, or every entry for "". It goes on past a failure and returns them all.
-func removeEntries(dir, base string) error {
-	entries, err := os.ReadDir(dir)
+// removeChildren deletes everything a folder holds but the file or folder with
+// the given name, or everything for "". It goes on past a failure and returns
+// them all.
+func removeChildren(dir, base string) error {
+	children, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 
 	var failure error
-	for _, entry := range entries {
-		if entry.Name() != base {
-			failure = errors.Join(failure, os.RemoveAll(filepath.Join(dir, entry.Name())))
+	for _, child := range children {
+		if child.Name() != base {
+			failure = errors.Join(failure, os.RemoveAll(filepath.Join(dir, child.Name())))
 		}
 	}
 
@@ -676,14 +699,61 @@ func (s *Session) resolveText(mods *index.Index, textKey string, reference lang.
 		}
 	}
 
-	pattern, ok := lang.LookupDialect(s.Game.ID).LookupTextKey(reference.Database, key)
+	builtKey, ok := s.FindBuiltKey(mods, reference, key)
 	if !ok {
 		return ""
 	}
 
-	text, _, _ := s.LookupText(mods, fmt.Sprintf(pattern, reference.Name))
+	text, _, _ := s.LookupText(mods, builtKey)
 
 	return text
+}
+
+// FindBuiltKey returns the localization key the game builds from a
+// definition's name for its title or description, as key says. It returns
+// false if no such key has a message.
+func (s *Session) FindBuiltKey(mods *index.Index, reference lang.Reference, key string) (string, bool) {
+	for _, textKey := range lang.LookupDialect(s.Game.ID).ListTextKeys(reference, key) {
+		if _, _, ok := s.LookupText(mods, textKey); ok {
+			return textKey, true
+		}
+	}
+
+	return "", false
+}
+
+// spaceCall is the data call that writes a non-breaking space: Vic3's
+// pop_types_l_english.yml:18 writes it where line 34 writes a plain space.
+const spaceCall = "Nbsp"
+
+// maxTextDepth is how deep one message may name another.
+const maxTextDepth = 8
+
+// ExpandText returns the pieces of a text with each $key$ replaced by the
+// pieces of its message. A $key$ no message holds stays as it is.
+func (s *Session) ExpandText(mods *index.Index, text string) []loc.Segment {
+	return s.expandText(mods, text, 0)
+}
+
+func (s *Session) expandText(mods *index.Index, text string, depth int) []loc.Segment {
+	var expanded []loc.Segment
+	for _, segment := range loc.Segments(text, 0) {
+		switch {
+		case segment.Markup == loc.MarkupCall && segment.Text == spaceCall:
+			segment.Markup, segment.Text, segment.Call = loc.MarkupText, " ", nil
+
+		case segment.Markup == loc.MarkupKey && depth < maxTextDepth:
+			if message, _, ok := s.LookupText(mods, segment.Text); ok {
+				expanded = append(expanded, s.expandText(mods, message, depth+1)...)
+
+				continue
+			}
+		}
+
+		expanded = append(expanded, segment)
+	}
+
+	return expanded
 }
 
 // FindStatement returns the tree of a site's file and the statement that writes
@@ -705,8 +775,8 @@ func (s *Session) FindStatement(mods *index.Index, site index.Site) (*jomini.Tre
 }
 
 // Rescan brings the mods' index up to date with a batch of file changes, and
-// marks the changes to descriptors in it. It scans past a change it cannot read
-// and returns its error.
+// marks in it the changes to descriptors and to the agent folder itself. It
+// scans past a change it cannot read and returns its error.
 func (s *Session) Rescan(changes []FileChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -716,7 +786,15 @@ func (s *Session) Rescan(changes []FileChange) error {
 	var failure error
 	for position, change := range changes {
 		place := s.Locate(mods, change.Path)
-		if descriptor := resolveDescriptor(s.Game, place.Root); place.Root != "" && files.ToKey(descriptor) == place.Key {
+		changes[position].Root = place.Origin == OriginAgentFolder && place.Rel == ""
+
+		// The index holds no file from outside the roots, and none of the
+		// agent folder.
+		if place.Root == "" || place.Origin == OriginAgentFolder {
+			continue
+		}
+
+		if descriptor := resolveDescriptor(s.Game, place.Root); files.ToKey(descriptor) == place.Key {
 			mod, _ := findMod(*s.Order.Load(), place.Origin)
 			s.refreshMod(mod.Mod)
 			changes[position].Descriptor = true
@@ -726,7 +804,7 @@ func (s *Session) Rescan(changes []FileChange) error {
 		isHidden := slices.ContainsFunc(strings.Split(place.Rel, "/"), func(folder string) bool {
 			return slices.Contains(watchedFolders, folder)
 		})
-		if place.Root == "" || place.Origin == files.OriginVanilla || isHidden {
+		if place.Origin == files.OriginVanilla || isHidden {
 			continue
 		}
 
@@ -774,7 +852,7 @@ func (s *Session) listChanged(mods *index.Index, place Place, deleted bool) ([]f
 		var listed []files.File
 		for _, position := range mods.ListOwnFiles() {
 			file := mods.Files[position]
-			if file.Key == place.Key || files.IsUnder(place.Path, file.Path) {
+			if files.IsWithin(place.Path, file.Path) {
 				listed = append(listed, file)
 			}
 		}

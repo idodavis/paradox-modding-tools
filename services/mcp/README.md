@@ -6,14 +6,14 @@ The mcp service is PMT's tool server for coding agents. It serves PMT's tools, i
 over MCP to the agents on this computer, and passes on to the main window what an agent asks it to show.
 
 The tools hold no logic of their own. Each answers through the method of another service that answers the same
-question for a page: the editor's, Health's, the Event Graph's, the wiki's, the Patch Center's, the Visual view's,
-the search's and the workspace's. What the assistant pane says to an agent is [agent](../agent/README.md)'s.
+question for a page: the editor's, Health's, Almanac's, the wiki's, the Patch Center's, the Visual view's,
+the search's and the workspace's. What the agent pane says to an agent is [agent](../agent/README.md)'s.
 
 **Uses** [files](../../internal/files/README.md), [jomini](../../internal/jomini/README.md),
 [lang](../../internal/lang/README.md), [loc](../../internal/loc/README.md),
 [patch](../../internal/patch/README.md), [schema](../../internal/schema/README.md),
 [terminal](../../internal/terminal/README.md),
-[draw](../draw/README.md), [graph](../graph/README.md),
+[almanac](../almanac/README.md), [draw](../draw/README.md),
 [health](../health/README.md), [lsp](../lsp/README.md), [patch](../patch/README.md), [search](../search/),
 [wiki](../wiki/README.md),
 [workspace](../workspace/README.md) · **Used by** [agent](../agent/README.md), [terminal](../terminal/README.md).
@@ -22,7 +22,7 @@ the search's and the workspace's. What the assistant pane says to an agent is [a
 flowchart LR
   agentprog["A coding agent"] -->|"HTTP, with the token"| gate["Token and origin checks"]
   gate --> tools["PMT's tools"]
-  tools --> lsp & health & eventgraph["graph"] & wiki & patch & draw & search & workspace
+  tools --> lsp & health & almanac & wiki & patch & draw & search & workspace
   tools -->|show| event(["mcp:show"])
   event --> main["Main window"]
   pages["Pages"] -->|view and pages| tools
@@ -50,20 +50,37 @@ the two for the Terminal's settings.
 ## What an agent is told
 
 The instructions say what PMT is and give the working rules: find a name with PMT's tools and never invent one,
-diagnose a file before calling a change done, write only in the workspace's mods, and leave saving, uploading and
-Settings to the user. Their first paragraph, `Summary`, stands alone, since Codex may read no more. GitHub Copilot's
-CLI drops the instructions, so the assistant pane adds `Summary` to the first prompt of a session with it
-([agent](../agent/README.md)'s table says which agents). `read_guide` holds the rest, in
+diagnose a file before calling a change done, write only in the workspace's mods, read a mod's own `AGENTS.md` or
+`CLAUDE.md` before changing it, and leave saving, uploading and Settings to the user. Their first paragraph stands
+alone, since Codex may read no more. GitHub Copilot's CLI reads them only when it starts with
+`--allow-all-mcp-server-instructions`, which [agent](../agent/README.md)'s table gives it. `read_guide` holds the rest, in
 four topics: the pages and what `show` can bring to the front on each, how a change is made with PMT's tools, which
 copy the game keeps when several definitions share a name, and the open workspace's game, mods and folders.
 
-The starter tasks (`Tasks`) are served as MCP prompts, and `ListTasks` lists them for the assistant pane. Each text
+The starter tasks (`Tasks`) are served as MCP prompts, and `ListTasks` lists them for the agent pane. Each text
 works with the page's chip attached and, outside PMT, through `describe_view`. A task that changes the file it is about
 is marked `Edits`, and the page offers it only with a file the user can change open.
 
 Each tool has a short title, and a tool that changes no file is marked read only. `ListTools` lists them for the
-assistant pane, which answers an agent's request to use a read-only tool itself, in every mode. `rename`, `apply_edit`
-and `write_scaffold` are the tools not marked, and they ask.
+agent pane, which answers an agent's request to use a read-only tool itself, in every mode. `rename`, `apply_edit`,
+`write_scaffold`, `override`, `fix`, `format`, `write_listing` and `launch_game` are the tools not marked, and they ask.
+
+`read_file` adds a note to a file the game does not read: why, and the mod
+whose copy or `replace_path` hides it (`hidingNotes`, a row for each reason).
+
+Almanac's tools, in `tools.go`, give an agent what the page shows. `find_subjects` finds the events, goods,
+buildings, methods and techs whose name or title holds a query. `build_canvas` takes a node's id and gives what
+Almanac draws of it, the same answer for every subject: what an event, an on_action, a decision, a message or a
+scripted effect fires and what fires it; what produces and what consumes a good; a building's levels and
+production methods, with the methods the filter picks; the tree a technology is in. It uses the filter the page
+starts with unless the agent gives one whole. `build_detail` gives one node's texts, links, modifiers and script. `show` on the `almanac`
+page takes `subject`, `node`, `conditions` (the same filter as JSON), `picked`, `view` and `direction`.
+
+The tools past the editor are in `game.go`: the game's error log (cut to the lines that hold a query, since a log runs
+to hundreds of thousands of characters), starting the game, a picture as a PNG whose longest side is at most 1568
+pixels, a GUI window and a coat of arms as the Visual view resolves them, a file's copies, a folder's listing and a
+search of file names, the install's DLC, and a mod's Steam page with the drafts of its next change note. No tool
+publishes.
 
 ## What the tools check
 
@@ -72,7 +89,8 @@ with an empty answer that reads as "none". The checks are in `checks.go`, each t
 
 ## Changes preview first
 
-`rename`, `apply_edit` and `write_scaffold` change files, and only in the workspace's mods. Called without a token, each
+`rename`, `apply_edit`, `write_scaffold`, `override`, `fix`, `format` and `write_listing` change files, and only in the
+workspace's mods. Called without a token, each
 answers with the change it would make and a token. Called again with that token, it makes the change once. A file with
 text the user has not saved is left alone.
 
@@ -95,6 +113,7 @@ and the page catalog the main window sends once (`SetPages`).
 |---|---|
 | `mcp.go` | The service: the starter tasks, the instructions, the token, the tool list and the HTTP handler. |
 | `tools.go` | The tools' inputs and answers, the guide's texts, and the write tools' previews and tokens. |
+| `game.go` | The tools past the editor: the game, its pictures and drawn files, copies, PMT's fixes and a mod's Steam page. |
 | `app.go` | The view and pages the windows sent, and `show`. |
 | `checks.go` | The queries `show` takes, and the checks of what the tools and `show` are given. |
 

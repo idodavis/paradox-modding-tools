@@ -254,19 +254,19 @@ func loadPage(dir string, listing Listing) (Listing, error) {
 
 // listPreviews returns a listing's gallery, pictures first and then videos.
 func listPreviews(dir string) ([]Preview, error) {
-	entries, err := os.ReadDir(files.Join(dir, previewsDir))
+	children, err := os.ReadDir(files.Join(dir, previewsDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 
 	previews := []Preview{}
-	for _, entry := range entries {
-		rel := path.Join(previewsDir, entry.Name())
-		if entry.IsDir() || rel == videosFile {
+	for _, child := range children {
+		rel := path.Join(previewsDir, child.Name())
+		if child.IsDir() || rel == videosFile {
 			continue
 		}
 
-		stat, err := entry.Info()
+		stat, err := child.Info()
 		if err != nil {
 			return nil, err
 		}
@@ -414,15 +414,15 @@ func (s *Service) ListListings(modID string) ([]Listing, error) {
 		return nil, err
 	}
 
-	entries, err := os.ReadDir(files.Join(mod.Dir, workshopDir))
+	children, err := os.ReadDir(files.Join(mod.Dir, workshopDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 
 	keys := []string{}
-	for _, entry := range entries {
-		if isListing(mod.Dir, entry.Name()) {
-			keys = append(keys, entry.Name())
+	for _, child := range children {
+		if isListing(mod.Dir, child.Name()) {
+			keys = append(keys, child.Name())
 		}
 	}
 	slices.SortFunc(keys, func(first, second string) int { return game.CompareVersions(second, first) })
@@ -754,15 +754,15 @@ func (s source) list(origin string) ([]files.File, error) {
 	}
 
 	list := []files.File{}
-	err := fs.WalkDir(s.files, ".", func(rel string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(s.files, ".", func(rel string, child fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
 
-		case entry.IsDir() && rel != "." && files.IsHiddenDir(entry.Name()):
+		case child.IsDir() && rel != "." && files.IsHiddenDir(child.Name()):
 			return fs.SkipDir
 
-		case !entry.IsDir():
+		case !child.IsDir():
 			filePath := files.Join(s.root, rel)
 			list = append(list, files.File{
 				Path: filePath, Key: files.ToKey(filePath), Rel: rel, Origin: origin, Format: files.Classify(rel),
@@ -876,7 +876,7 @@ func writeArchiveFile(archive *zip.Writer, file files.File) error {
 	}
 	header.Name, header.Method = file.Rel, zip.Deflate
 
-	entry, err := archive.CreateHeader(header)
+	writer, err := archive.CreateHeader(header)
 	if err != nil {
 		return err
 	}
@@ -885,7 +885,7 @@ func writeArchiveFile(archive *zip.Writer, file files.File) error {
 	if err != nil {
 		return err
 	}
-	_, err = entry.Write(content)
+	_, err = writer.Write(content)
 
 	return err
 }

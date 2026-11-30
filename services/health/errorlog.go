@@ -122,7 +122,7 @@ func sortRunMods(ws *workspace.Session, folders []string) (read map[string]bool,
 	order := *ws.Order.Load()
 	for _, folder := range folders {
 		position := slices.IndexFunc(order, func(mod workspace.Mod) bool {
-			return files.ToKey(mod.Dir) == files.ToKey(folder) || files.IsUnder(mod.Dir, folder)
+			return files.IsWithin(mod.Dir, folder)
 		})
 		if position >= 0 {
 			read[order[position].ID] = true
@@ -324,11 +324,7 @@ func watchErrorLog(ws *workspace.Session, change func()) (stop func()) {
 	// folder above it that does.
 	watched := ""
 	follow := func() {
-		nearest := filepath.Dir(target)
-		for !files.IsFolder(nearest) && filepath.Dir(nearest) != nearest {
-			nearest = filepath.Dir(nearest)
-		}
-
+		nearest := files.FindNearestFolder(filepath.Dir(target))
 		if nearest == watched {
 			return
 		}

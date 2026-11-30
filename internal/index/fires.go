@@ -71,7 +71,7 @@ func (f *fireWalk) forward(current Site, effects []Site) {
 	f.open[current] = true
 	defer delete(f.open, current)
 
-	for _, use := range f.index.listReferences(current) {
+	for _, use := range f.index.ListReferences(current) {
 		if f.index.Occurrence(use).Firing == 0 {
 			continue
 		}
@@ -141,25 +141,42 @@ func (f *fireWalk) backward(current Site, effects []Site, use Site) {
 	}
 }
 
-// listReferences returns the references that sit directly inside a
+// ListReferences returns the references that sit directly inside a
 // definition, in source order. They follow it without a break, so the list
 // ends at the first occurrence outside it.
-func (i *Index) listReferences(definition Site) []Site {
-	var sites []Site
+func (i *Index) ListReferences(definition Site) []Site {
+	return i.listHeld(definition, RoleRefers)
+}
 
-	occurrences := i.Occurrences[definition.File]
-	for position := definition.Occurrence + 1; int(position) < len(occurrences); position++ {
-		occurrence := occurrences[position]
-		if occurrence.Parent < definition.Occurrence {
-			break
-		}
+// ListArt returns the references inside a definition that lead to the given
+// art of it, in source order, those a trigger guards after the rest.
+func (i *Index) ListArt(definition Site, art lang.Art) []Site {
+	return i.listGuardedLast(definition, func(occurrence Occurrence) bool { return occurrence.Art == art })
+}
 
-		if occurrence.Role == RoleRefers && occurrence.Parent == definition.Occurrence {
-			sites = append(sites, Site{File: definition.File, Occurrence: position})
+// ListFiles returns the references to files inside a definition, in source
+// order, those a trigger guards after the rest.
+func (i *Index) ListFiles(definition Site) []Site {
+	return i.listGuardedLast(definition, func(occurrence Occurrence) bool {
+		return i.Databases.Texts[occurrence.Database] == lang.File
+	})
+}
+
+// listGuardedLast returns the references inside a definition that pass a
+// test, in source order, those a trigger guards after the rest.
+func (i *Index) listGuardedLast(definition Site, test func(Occurrence) bool) []Site {
+	var open, guarded []Site
+	for _, site := range i.listHeld(definition, RoleRefers) {
+		switch occurrence := i.Occurrence(site); {
+		case !test(occurrence):
+		case occurrence.Conditional:
+			guarded = append(guarded, site)
+		default:
+			open = append(open, site)
 		}
 	}
 
-	return sites
+	return append(open, guarded...)
 }
 
 // ListActing returns the copies of a name that a reference in a file reaches.
@@ -242,11 +259,11 @@ func (c *collector) isFiring(context *lang.Context, reference lang.Reference) bo
 	if effect != nil && isEffect(effect, c.schema.Effects) {
 		target := c.schema.Databases[reference.Database]
 
-		return target == nil || target.Declaration.Contents != lang.ContentsDecisions ||
+		return target == nil || target.Declaration.Type != lang.TypeDecision ||
 			slices.Contains(c.index.dialect().DecisionEffects, effect.Label)
 	}
 
-	if holder := c.schema.Databases[context.Database]; holder != nil && holder.Declaration.Contents == lang.ContentsOnActions {
+	if holder := c.schema.Databases[context.Database]; holder != nil && holder.Declaration.Type == lang.TypeOnAction {
 		return true
 	}
 
@@ -255,10 +272,7 @@ func (c *collector) isFiring(context *lang.Context, reference lang.Reference) bo
 		return false
 	}
 
-	keys := context.Path
-	if context.Label != "" {
-		keys = slices.Concat(keys, []string{context.Label})
-	}
+	keys := listKeys(context)
 
 	return slices.ContainsFunc(fields, func(field lang.KeyReference) bool {
 		return c.index.dialect().Matches(field.Games) && jomini.MatchKeyPath(field.KeyPath, keys)

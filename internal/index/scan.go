@@ -43,6 +43,14 @@ type collector struct {
 	// write the keys of its title and of its description. A statement of 0
 	// is none.
 	texts map[int32][2]int32
+
+	// values holds the value each define writes, by the define's occurrence.
+	values map[int32]string
+
+	// rows holds the positions of the link rows that read the definitions
+	// of rowDatabase, the database asked about last.
+	rowDatabase string
+	rows        []uint8
 }
 
 // contextPool reuses the walk's lists of contexts across files, so a scan
@@ -295,8 +303,9 @@ func (i *Index) scanFiles(schema *lang.Schema, positions []int32, progress func(
 	_ = group.Wait()
 }
 
-// buildFile builds the occurrences of one file, and the texts of a
-// localization file's messages. A file that cannot be read gets none.
+// buildFile builds the occurrences of one file, with the texts of a
+// localization file's messages and of a defines file's values. A file that
+// cannot be read gets none.
 func (i *Index) buildFile(lock *sync.RWMutex, schema *lang.Schema, position int32) {
 	// The file is built against tables of its own so that building takes no
 	// lock; its ordinals move to the index's tables afterwards.
@@ -321,7 +330,7 @@ func (i *Index) buildFile(lock *sync.RWMutex, schema *lang.Schema, position int3
 		occurrences = tables.buildRows(schema, position, i.readSource(position).Text)
 	case format.IsScript():
 		collector := &collector{schema: schema, index: tables}
-		occurrences = collector.collect(jomini.Parse(i.readSource(position).Text), i.Files[position])
+		occurrences, texts = collector.collect(jomini.Parse(i.readSource(position).Text), i.Files[position])
 	default:
 		return
 	}
@@ -395,20 +404,31 @@ func (i *Index) buildRows(schema *lang.Schema, position int32, source string) []
 }
 
 // collect walks a file and returns its occurrences: each statement's
-// definition, then its references, in the tree's order.
-func (c *collector) collect(tree *jomini.Tree, file files.File) []Occurrence {
+// definition, then its references, in the tree's order. Beside them it
+// returns the value of each define, "" for any other occurrence, and none for
+// a file with no define.
+func (c *collector) collect(tree *jomini.Tree, file files.File) ([]Occurrence, []string) {
 	list := contextPool.Get().(*[]lang.Context)
 	defer contextPool.Put(list)
 
 	contexts, _ := c.schema.Walk(tree, file, *list)
 	*list = contexts
-	c.holders, c.texts = make([]int32, len(contexts)), map[int32][2]int32{}
+	c.holders, c.texts, c.values = make([]int32, len(contexts)), map[int32][2]int32{}, map[int32]string{}
 
 	for position := range contexts {
 		c.collectStatement(tree, int32(position), &contexts[position])
 	}
 
-	return c.occurrences
+	if len(c.values) == 0 {
+		return c.occurrences, nil
+	}
+
+	values := make([]string, len(c.occurrences))
+	for position, value := range c.values {
+		values[position] = value
+	}
+
+	return c.occurrences, values
 }
 
 func (c *collector) collectStatement(tree *jomini.Tree, statement int32, context *lang.Context) {
@@ -428,6 +448,9 @@ func (c *collector) collectStatement(tree *jomini.Tree, statement int32, context
 		occurrence.Hash = hashText(tree.Text(tree.Statements[definition.Statement].Span))
 		holder = int32(len(c.occurrences))
 		c.occurrences = append(c.occurrences, occurrence)
+		if definition.Database == lang.DefineDatabase {
+			c.values[holder] = strings.Clone(tree.Unquoted(tree.Statements[definition.Statement].ResolveValueSpan()))
+		}
 
 		title, _ := lang.FindTextKey(tree, statement, lang.TitleKey)
 		description, _ := lang.FindTextKey(tree, statement, lang.DescriptionKey)
@@ -444,12 +467,33 @@ func (c *collector) collectStatement(tree *jomini.Tree, statement int32, context
 		occurrence.Line = int32(tree.Lines.ToPosition(reference.Span.Start).Line)
 		occurrence.Parent, occurrence.Statement = holder, statement
 		occurrence.Firing = c.countFiring(tree, statement, context, reference)
+		occurrence.Link = c.findLink(context, reference)
 		if holder >= 0 && reference.Database == lang.Localization {
 			occurrence.Titles, occurrence.Describes = statement == texts[0], statement == texts[1]
 		}
 
+		if holder >= 0 && (reference.Art != lang.ArtNone || reference.Database == lang.File) {
+			occurrence.Art = reference.Art
+			occurrence.Conditional = isGuarded(tree, statement, c.occurrences[holder].Statement)
+		}
+
 		c.occurrences = append(c.occurrences, occurrence)
 	}
+
+	c.occurrences = append(c.occurrences, c.spellLinks(tree, statement, holder, context)...)
+}
+
+// isGuarded reports whether a statement sits in a block of its definition
+// that holds a trigger, which the game reads only where the trigger holds.
+// The definition's own trigger guards nothing of it.
+func isGuarded(tree *jomini.Tree, statement, definition int32) bool {
+	for block := tree.Statements[statement].Parent; block > definition; block = tree.Statements[block].Parent {
+		if _, ok := tree.FindChild(block, lang.TriggerKey); ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // The offset and the prime of the 32-bit FNV-1a hash.

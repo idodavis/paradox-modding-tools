@@ -224,7 +224,7 @@ func TestSetTextAnswersWithProblemsUntilFileCloses(t *testing.T) {
 	if want := (jomini.Range{StartLine: 3, StartColumn: 14, EndLine: 3, EndColumn: 25}); diagnostics[0].Range != want {
 		t.Errorf("the wrong value is at %+v, want %+v", diagnostics[0].Range, want)
 	}
-	if card, err := ide.Hover(target, 3, 3); err != nil || card == nil || card.Title != "diplomacy" || card.What != "field" {
+	if card, err := ide.Hover(target, 3, 3); err != nil || card == nil || card.Title != "diplomacy" || card.What != "key" {
 		t.Errorf("Hover over the open text: %+v, %v", card, err)
 	}
 	ide.CloseFile(target)
@@ -324,8 +324,8 @@ func TestHoverNamesWhatItIs(t *testing.T) {
 	if card := hover(7, 3); card == nil || card.What != "keyword" || card.Class != "logical" || card.Blurb == "" {
 		t.Errorf("a keyword: %+v", card)
 	}
-	if card := hover(4, 3); card == nil || card.What != "field" || findRow(card, rowTakes) == "" || !card.Inferred {
-		t.Errorf("a field: %+v", card)
+	if card := hover(4, 3); card == nil || card.What != "key" || findRow(card, rowTakes) == "" || !card.Inferred {
+		t.Errorf("a key: %+v", card)
 	}
 	if card := hover(15, 10); card == nil || card.What != "saved scope" || card.Title != "made" || len(card.Sites) != 0 {
 		t.Errorf("a saved scope: %+v", card)
@@ -681,14 +681,14 @@ func TestSweepMods(t *testing.T) {
 			if install == "" || folder == "" {
 				t.Skipf("PMT_TEST_INSTALL_%[1]s or PMT_TEST_MODS_%[1]s is not set", strings.ToUpper(gameID))
 			}
-			entries, err := os.ReadDir(folder)
+			children, err := os.ReadDir(folder)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var mods []app.Mod
-			for _, entry := range entries {
-				if entry.IsDir() {
-					mods = append(mods, app.Mod{ID: "sweep-" + entry.Name(), Dir: filepath.Join(folder, entry.Name())})
+			for _, child := range children {
+				if child.IsDir() {
+					mods = append(mods, app.Mod{ID: "sweep-" + child.Name(), Dir: filepath.Join(folder, child.Name())})
 				}
 			}
 			ide := openService(t, gameID, install, mods...)

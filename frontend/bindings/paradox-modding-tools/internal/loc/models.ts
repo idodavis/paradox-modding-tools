@@ -58,8 +58,15 @@ export interface Segment {
     "textSpan": jomini$0.Span;
 
     /**
-     * Kind is number or text for a data call whose Text was replaced by a
-     * sample of its value, and "" for any other piece.
+     * Sample is number, text or date for a data call whose Text was replaced
+     * by a sample of its value, and "" for any other piece.
      */
-    "kind": string;
+    "sample": string;
+
+    /**
+     * Meaning is what a data call puts in the text, in plain words, as
+     * "her/his". It is "" for any other piece, for a call nothing is known
+     * of, and until a reader of the game's definitions fills it in.
+     */
+    "meaning"?: string;
 }

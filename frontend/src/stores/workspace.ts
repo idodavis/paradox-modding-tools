@@ -93,7 +93,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
    * mods or of its agent folder, or the origin if unknown.
    */
   const originName = (origin: string): string => {
-    if (origin === ORIGIN_AGENT_FOLDER) return active()?.record.agentFolderName || "Agent Notes";
+    if (origin === ORIGIN_AGENT_FOLDER) return "Agent Notes";
     if (origin !== VANILLA) return findMod(origin)?.descriptor.name || origin;
     return active()?.game?.name ?? origin;
   };

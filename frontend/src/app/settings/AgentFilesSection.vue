@@ -106,43 +106,47 @@ function describeFile(file: File): string {
       <div class="min-w-0">
         <h2 class="text-13 font-semibold">Agent folder</h2>
         <p class="mt-0.75 text-12 leading-4.5 text-dimmed">
-          Where this workspace's agents start, and where they keep their plans, scripts and notes. It can hold your
-          mods, but never sit inside one: the game would load what agents write there.
+          Where this workspace's agents start and keep their plans, scripts and notes. The explorer lists it above your
+          mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
         </p>
       </div>
-      <div class="flex min-w-0 flex-col gap-3">
-        <div class="flex items-center gap-2">
-          <FileSelector
-            :path="active.agentFolder"
-            folder
-            :filter="[]"
-            class="min-w-0 grow"
-            @update:path="workspace.update({ ...active.record, agentFolder: $event })"
-          />
-          <UButton label="Open" variant="ghost" @click="ShowFolder(active.agentFolder)" />
+      <div class="flex min-w-0 flex-col gap-5">
+        <div class="flex min-w-0 flex-col gap-3">
+          <h3 class="flex items-baseline gap-2.5 text-13 font-semibold">
+            Location
+            <span class="text-12 font-normal text-dimmed">PMT makes the folder when an agent first starts.</span>
+          </h3>
+          <div class="flex min-w-0 items-center gap-2">
+            <FileSelector
+              :path="active.agentFolder"
+              folder
+              :filter="[]"
+              class="min-w-0 grow"
+              @update:path="workspace.update({ ...active.record, agentFolder: $event })"
+            />
+            <UTooltip v-if="active.agentFolder !== active.defaultAgentFolder" :text="active.defaultAgentFolder">
+              <UButton label="Use the default" @click="workspace.update({ ...active.record, agentFolder: '' })" />
+            </UTooltip>
+          </div>
+          <p class="text-12 text-dimmed">
+            Another folder leaves the files in this one where they are. It cannot be inside a mod, where the game would
+            load what agents write.
+          </p>
         </div>
-        <UFormField label="Name" description="How the explorer names the folder." orientation="horizontal">
-          <UInput
-            :model-value="active.record.agentFolderName"
-            placeholder="Agent Notes"
-            :model-modifiers="{ lazy: true }"
-            class="w-60"
-            @update:model-value="workspace.update({ ...active.record, agentFolderName: `${$event}`.trim() })"
-          />
-        </UFormField>
         <ColorPicker
           :model-value="active.record.agentFolderColor"
           :items="SLOT_SWATCHES"
           note="The folder's color in the explorer."
           @update:model-value="workspace.update({ ...active.record, agentFolderColor: $event })"
         />
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-12 text-dimmed">
-          <span v-for="(state, key) in FILE_STATES" :key="key" class="flex items-center gap-1.5">
-            <UBadge :label="state.label" :color="state.color" variant="subtle" size="sm" />{{ state.legend }}
-          </span>
-        </div>
       </div>
     </section>
+
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-12 text-dimmed">
+      <span v-for="(state, key) in FILE_STATES" :key="key" class="flex items-center gap-1.5">
+        <UBadge :label="state.label" :color="state.color" variant="subtle" size="sm" />{{ state.legend }}
+      </span>
+    </div>
 
     <section v-for="layer in layers" :key="layer.origin" class="rounded-md border border-default bg-muted">
       <div class="flex h-10 items-center gap-2 px-3" :class="byOrigin[layer.origin] && 'border-b border-default'">

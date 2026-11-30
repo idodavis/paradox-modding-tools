@@ -93,9 +93,6 @@ type Workspace struct {
 	// in a folder made for the workspace.
 	AgentFolder string `json:"agentFolder"`
 
-	// AgentFolderName and AgentFolderColor are how the explorer shows the
-	// agent folder: "" for the name "Agent Notes" and for no color.
-	AgentFolderName  string `json:"agentFolderName"`
 	AgentFolderColor string `json:"agentFolderColor"`
 
 	// GameColor is a slot or a CSS color, or "" for the game's own.

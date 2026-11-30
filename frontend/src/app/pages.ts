@@ -265,7 +265,7 @@ export const PAGES = {
     start: [
       "Your mods shows what the game's patches changed under each mod, from the version it is made for to the game's.",
       "Pick a version in the list to read what it changed. A dot marks a note with a Modding section.",
-      "Mark as made for sets a mod's version once you have carried the changes over.",
+      "Set the game version opens a mod's descriptor at its version, once you have carried the changes over.",
     ],
     help: [
       {
@@ -273,8 +273,8 @@ export const PAGES = {
         text: "Each mod's line says which versions its changes run from and to, and counts the names the game renamed or removed that the mod uses, the game files it replaces that the game changed, and the breaking changes and new features that name what it holds. Open a mod for the rows. Health lists the same findings.",
       },
       {
-        heading: "Compare from and Mark as made for",
-        text: "A mod that gives no supported version that PMT can read is compared from the version you pick in Compare from. Mark as made for writes the game's release as the mod's supported version, in its descriptor and its Publish listing.",
+        heading: "The version a mod is made for",
+        text: "A mod that gives no supported version that PMT can read is compared from the version you pick for it. Once you have carried the changes over, Set the game version opens the mod's descriptor at its version, where a quick fix writes the game's.",
       },
       {
         heading: "A version",

@@ -129,7 +129,7 @@ flowchart TD
 | [steam](../services/steam/README.md) | Publishing to the Steam Workshop, and the compare with Steam. |
 | [terminal](../services/terminal/README.md) | The IDE's Terminal: its shells, streamed to the window that shows them. |
 | [mcp](../services/mcp/README.md) | PMT's tool server for coding agents. |
-| [agent](../services/agent/README.md) | Installs and runs the coding agents of the assistant pane. |
+| [agent](../services/agent/README.md) | Installs and runs the coding agents of the agent pane. |
 
 ## The data
 
@@ -240,7 +240,7 @@ read that section refresh. Each package README lists the events its service send
 | Source control | `SourceControlView.vue`, `stores/git.ts` | git | |
 | Wiki pane | `pages/ide/WikiPane.vue` | wiki, lsp | |
 | Terminal | `pages/ide/terminal`, `stores/terminal.ts` | terminal | terminal |
-| Assistant | `app/agent/`, `stores/agent.ts` | agent, mcp | |
+| Agents | `app/agent/`, `stores/agent.ts` | agent, mcp | |
 | Almanac | `pages/almanac` | almanac | index, lang |
 | Health | `pages/health` | health | index, lang, loc |
 | Patch Center | `pages/patch` | patch, wiki, health, lsp, workspace | patch, schema |
@@ -270,7 +270,7 @@ flowchart LR
   arrive as JSON on its input, and its progress comes back as JSON lines. PMT ships nothing of Steam's.
 - **The MCP server.** Coding agents on this computer reach PMT's tools at `http://127.0.0.1:<port>/mcp`, with a token.
   Every shell and agent PMT starts has the address and the token in its environment.
-- **Coding agents.** The assistant pane runs Claude, Copilot or Codex through their ACP adapters, installed with npm on
+- **Coding agents.** The agent pane runs Claude, Copilot or Codex through their ACP adapters, installed with npm on
   Node. Go starts the program and pipes its lines to the page over a Wails stream; the page speaks the protocol.
 - **Shells.** The Terminal runs shells under Windows' pseudo console or a Linux pty, streamed to the page over a Wails
   stream. No port is opened.

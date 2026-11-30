@@ -8,7 +8,7 @@ import { lowerFirst } from "es-toolkit";
 
 import type { Tool } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
-import { FindReadOnlyFolder } from "@services/workspace/service";
+import { FindReadOnlyOrigin } from "@services/workspace/service";
 import { loadQuery, placeQuery } from "../queries";
 import { fileLabel } from "./edits";
 
@@ -86,18 +86,17 @@ export async function listChangedPlaces(toolCall: v2.ToolCallUpdate | undefined)
 }
 
 /**
- * findReadOnlyFolder returns the place of the read-only folder that a shell
- * command names, the game's or an external mod's, or undefined if the tool
- * call is no shell command or names none. No path rule of an agent covers its
- * shell, so the user is told.
+ * findReadOnlyOrigin returns the origin of the read-only folder that a shell
+ * command names, the game's or an external mod's, or "" if the tool call is
+ * no shell command or names none. No path rule of an agent covers its shell,
+ * so the user is told.
  */
-export async function findReadOnlyFolder(toolCall: v2.ToolCallUpdate | undefined): Promise<Place | undefined> {
-  if (toolCall?.kind !== "execute") return undefined;
+export async function findReadOnlyOrigin(toolCall: v2.ToolCallUpdate | undefined): Promise<string> {
+  if (toolCall?.kind !== "execute") return "";
   const input = toolCall.rawInput as { command?: unknown } | null | undefined;
   const command = typeof input?.command === "string" ? input.command : "";
-  const dir = await FindReadOnlyFolder(`${toolCall.title ?? ""}\n${command}`);
 
-  return dir ? ((await loadQuery(placeQuery(dir))) ?? undefined) : undefined;
+  return FindReadOnlyOrigin(`${toolCall.title ?? ""}\n${command}`);
 }
 
 /**

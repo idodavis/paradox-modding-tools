@@ -16,6 +16,8 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"paradox-modding-tools/internal/files"
 )
 
 const streamName = "agent"
@@ -208,8 +210,8 @@ func (s *Service) placeChat(agent Agent) (Start, []string, error) {
 		// A rule ends at a closing parenthesis, so the parentheses of a path
 		// such as C:/Program Files (x86) are written as ?, any one character.
 		plain := strings.NewReplacer("(", "?", ")", "?")
-		for _, dir := range readOnly {
-			args = append(args, fmt.Sprintf(agent.DenyArg, plain.Replace(filepath.ToSlash(dir))))
+		for _, root := range readOnly {
+			args = append(args, fmt.Sprintf(agent.DenyArg, plain.Replace(filepath.ToSlash(root.Dir))))
 		}
 
 	case agent.Guards:
@@ -247,11 +249,11 @@ const plansFolder = "plans"
 // A rule names a path from the system's root with two slashes, and a Windows
 // drive as a folder of its letter: Edit(//c/Games/CK3/**) for C:\Games\CK3.
 // A shell rule names the command's prefix: Bash(git status:*).
-func buildSettings(dirs, allowPrefixes, denyPrefixes, skillFolders []string) map[string]any {
-	deny := make([]string, len(dirs), len(dirs)+len(denyPrefixes))
-	for position, dir := range dirs {
-		path := filepath.ToSlash(dir)
-		if volume := filepath.VolumeName(dir); len(volume) == 2 {
+func buildSettings(readOnly []files.Root, allowPrefixes, denyPrefixes, skillFolders []string) map[string]any {
+	deny := make([]string, len(readOnly), len(readOnly)+len(denyPrefixes))
+	for position, root := range readOnly {
+		path := filepath.ToSlash(root.Dir)
+		if volume := filepath.VolumeName(root.Dir); len(volume) == 2 {
 			path = "/" + strings.ToLower(volume[:1]) + path[2:]
 		}
 

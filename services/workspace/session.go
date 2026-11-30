@@ -775,8 +775,8 @@ func (s *Session) FindStatement(mods *index.Index, site index.Site) (*jomini.Tre
 }
 
 // Rescan brings the mods' index up to date with a batch of file changes, and
-// marks the changes to descriptors in it. It scans past a change it cannot read
-// and returns its error.
+// marks in it the changes to descriptors and to the agent folder itself. It
+// scans past a change it cannot read and returns its error.
 func (s *Session) Rescan(changes []FileChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -786,6 +786,7 @@ func (s *Session) Rescan(changes []FileChange) error {
 	var failure error
 	for position, change := range changes {
 		place := s.Locate(mods, change.Path)
+		changes[position].Root = place.Origin == OriginAgentFolder && place.Rel == ""
 
 		// The index holds no file from outside the roots, and none of the
 		// agent folder.

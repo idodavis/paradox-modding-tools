@@ -1,22 +1,25 @@
 # The docs
 
-Every document about Paradox Modding Tools, by who it is for. Getting PMT and setting it up is in the
-[README](../README.md).
+New here? The [README](../README.md) says what Paradox Modding Tools (PMT) is, and how to download and start it.
 
-## Using PMT
+## For modders
 
-| Doc | What it holds |
+| Doc | Read it to |
 |---|---|
-| [FEATURES.md](FEATURES.md) | Every page and what it does, with pictures |
-| [ROADMAP.md](ROADMAP.md) | What comes next |
-| [SECURITY.md](SECURITY.md) | How to report a security problem privately |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How everyone taking part treats each other |
+| [FEATURES.md](FEATURES.md) | See everything PMT does, page by page, with pictures |
+| [Words to know](FEATURES.md#words-to-know) | Look up a modding word these docs use, such as scope, override or on_action |
+| [Agents](FEATURES.md#agents) | Use Claude, GitHub Copilot or Codex on your mod |
+| [Each game](FEATURES.md#each-game) | See how CK3, Victoria 3 and EU5 differ, such as how a mod changes vanilla |
+| [ROADMAP.md](ROADMAP.md) | See what is planned, and vote for it |
+| [SECURITY.md](SECURITY.md) | Report a security problem privately |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Know how everyone here treats each other |
 
-## Working on PMT
+## For people who work on PMT's code
 
-| Doc | What it holds |
+| Doc | Read it to |
 |---|---|
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Building from source, the tests, and a first change |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How PMT is built, and a link to every package's README |
-| [AGENTS.md](../AGENTS.md) | The code's conventions, for people and the coding agents they bring |
-| [RELEASING.md](RELEASING.md) | How a release goes out, and its checklist |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Build PMT from source, run its tests and send a first change |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Learn how PMT is built. It links every package's README |
+| [GLOSSARY.md](GLOSSARY.md) | Find the one word the code uses for each thing |
+| [AGENTS.md](../AGENTS.md) | Follow the code's conventions, yourself or with a coding agent |
+| [RELEASING.md](RELEASING.md) | Put out a release |

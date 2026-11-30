@@ -152,13 +152,13 @@ export function DetectInstalls(gameID: string): $CancellablePromise<game$0.Detec
 }
 
 /**
- * FindReadOnlyFolder returns the read-only folder that a text names, such as
- * a shell command an agent asks to run, or "" if it names none. A folder is
- * found written with either slash, with a doubled one, and in any letter
- * case. What the text does in the folder is not known.
+ * FindReadOnlyOrigin returns the origin of the read-only folder that a text
+ * names, such as a shell command an agent asks to run, or "" if it names
+ * none. A folder is found written with either slash, with a doubled one, and
+ * in any letter case. What the text does in the folder is not known.
  */
-export function FindReadOnlyFolder(text: string): $CancellablePromise<string> {
-    return $Call.ByID(455155604, text);
+export function FindReadOnlyOrigin(text: string): $CancellablePromise<string> {
+    return $Call.ByID(2675002514, text);
 }
 
 /**

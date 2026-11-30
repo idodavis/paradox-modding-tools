@@ -55,6 +55,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"paradox-modding-tools/internal/files"
 )
 
 // Service is the Wails service for the app itself.
@@ -286,6 +288,13 @@ func (s *Service) ShowFolder(path string) error {
 	}
 
 	return application.Get().Env.OpenFileManager(path, !stat.IsDir())
+}
+
+// FindDialogFolder returns the folder that a system dialog opens in to replace
+// a path, or "" to leave it to the system. Windows refuses to open a dialog in
+// a folder that is not on disk.
+func (s *Service) FindDialogFolder(path string) string {
+	return files.FindNearestFolder(path)
 }
 
 // OpenMainWindow opens the main window as it was last left. Its close waits

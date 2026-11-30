@@ -58,7 +58,7 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   "workspace:closed": { stale: () => WORKSPACE_KEYS, forgets: true },
   "install:scanned": { stale: () => [keys.installs, keys.state] },
   "fs:changed": {
-    stale: ({ path, descriptor }) => [
+    stale: ({ path, descriptor, root }) => [
       keys.file(path),
       keys.folders,
       keys.place(path),
@@ -68,6 +68,7 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
       keys.patch,
       keys.agentFiles,
       ...(descriptor ? [keys.workspaces, keys.releases] : []),
+      ...(root ? [keys.roots] : []),
       ...useQueryCache()
         .getEntries({ key: keys.gits })
         .filter((entry) => isGitStatus(entry.key))

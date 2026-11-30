@@ -175,12 +175,6 @@ export interface Workspace {
      * in a folder made for the workspace.
      */
     "agentFolder": string;
-
-    /**
-     * AgentFolderName and AgentFolderColor are how the explorer shows the
-     * agent folder: "" for the name "Agent Notes" and for no color.
-     */
-    "agentFolderName": string;
     "agentFolderColor": string;
 
     /**

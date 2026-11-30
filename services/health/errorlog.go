@@ -324,11 +324,7 @@ func watchErrorLog(ws *workspace.Session, change func()) (stop func()) {
 	// folder above it that does.
 	watched := ""
 	follow := func() {
-		nearest := filepath.Dir(target)
-		for !files.IsFolder(nearest) && filepath.Dir(nearest) != nearest {
-			nearest = filepath.Dir(nearest)
-		}
-
+		nearest := files.FindNearestFolder(filepath.Dir(target))
 		if nearest == watched {
 			return
 		}

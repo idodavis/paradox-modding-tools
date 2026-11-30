@@ -5,7 +5,6 @@ import { useRouter } from "vue-router";
 import { useMutation, useQuery } from "@pinia/colada";
 import { createReusableTemplate, useEventBus, useEventListener } from "@vueuse/core";
 import { useSortable } from "@vueuse/integrations/useSortable";
-import { Dialogs } from "@wailsio/runtime";
 import type { SelectItem, TabsItem } from "@nuxt/ui";
 
 import { findCommand } from "../commands";
@@ -28,7 +27,7 @@ import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import AddModMenu from "../../ui/AddModMenu.vue";
 import ChoiceGallery from "../../ui/ChoiceGallery.vue";
 import ColorPicker from "../../ui/ColorPicker.vue";
-import FileSelector from "../../ui/FileSelector.vue";
+import FileSelector, { pickPath } from "../../ui/FileSelector.vue";
 import InstallPicker from "../../ui/InstallPicker.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import SettingsSection, { SETTING_HIGHLIGHT, SETTING_ROWS } from "../../ui/SettingsSection.vue";
@@ -325,7 +324,9 @@ const shellChoices = computed<SelectItem[]>(() => {
 const { mutate: writeShell } = useMutation({
   mutation: async (choice: string) => {
     const path =
-      choice === OTHER_SHELL ? await Dialogs.OpenFile({ CanChooseFiles: true, Title: "The shell to run" }) : choice;
+      choice === OTHER_SHELL
+        ? await pickPath(settings.value("terminal.shell"), { CanChooseFiles: true, Title: "The shell to run" })
+        : choice;
     if (path) settings.write("terminal.shell", path === DEFAULT_SHELL ? "" : path);
   },
 });
@@ -678,7 +679,7 @@ async function remove(): Promise<void> {
                         </span>
                         <FileSelector
                           v-if="mod.broken"
-                          path=""
+                          :path="mod.dir"
                           folder
                           :filter="[]"
                           @update:path="updateMod({ modId: mod.id, dir: $event })"

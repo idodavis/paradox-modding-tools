@@ -62,6 +62,15 @@ export function CrashedLastRun(): $CancellablePromise<boolean> {
 }
 
 /**
+ * FindDialogFolder returns the folder that a system dialog opens in to replace
+ * a path, or "" to leave it to the system. Windows refuses to open a dialog in
+ * a folder that is not on disk.
+ */
+export function FindDialogFolder(path: string): $CancellablePromise<string> {
+    return $Call.ByID(1034212148, path);
+}
+
+/**
  * FlashWindow flashes a window's button in the taskbar, to say that the
  * window wants the user. Linux has no such signal, so nothing happens there.
  */

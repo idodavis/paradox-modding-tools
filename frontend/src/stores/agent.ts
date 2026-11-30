@@ -30,7 +30,7 @@ import {
   answerLink,
   describePermission,
   findOption,
-  findReadOnlyFolder,
+  findReadOnlyOrigin,
   listChangedPlaces,
   toForm,
   toLink,
@@ -603,6 +603,7 @@ export const useAgentStore = defineStore("agent", () => {
           : { sessionId: id, configId, type: "id", value }) satisfies v2.SetSessionConfigOptionRequest,
       login: "auth/login",
       endsTurnOnPrompt: false,
+      closesRequestsOnCancel: false,
       keysPrompts: true,
     },
     1: {
@@ -636,6 +637,7 @@ export const useAgentStore = defineStore("agent", () => {
           : { sessionId: id, configId, value }) satisfies v1.SetSessionConfigOptionRequest,
       login: "authenticate",
       endsTurnOnPrompt: true,
+      closesRequestsOnCancel: true,
       keysPrompts: false,
     },
   };
@@ -646,7 +648,7 @@ export const useAgentStore = defineStore("agent", () => {
     // Both versions' clients take a method by its name, with params in each version's own shape.
     const client: {
       onNotification(method: string, handler: (context: { params: unknown }) => void): unknown;
-      onRequest(method: string, handler: (context: { params: unknown }) => unknown): unknown;
+      onRequest(method: string, handler: (context: { params: unknown; signal: AbortSignal }) => unknown): unknown;
       connect(stream: unknown): {
         agent: {
           request(method: string, params: object): Promise<unknown>;
@@ -668,15 +670,15 @@ export const useAgentStore = defineStore("agent", () => {
       if (replayed) replayed.push(notification);
       else receive(notification);
     });
-    client.onRequest("session/request_permission", ({ params }) => {
+    client.onRequest("session/request_permission", ({ params, signal }) => {
       const { title, toolCall, options } = row.toPermission(params);
       // The call a subagent asks about joins that subagent's thread.
       const asker = (params as { sessionId?: string }).sessionId;
       const thread = asker && session.id && asker !== session.id ? resolveSubagent(session, asker) : session;
-      return askPermission(session, thread, replies, title, toolCall, options);
+      return askPermission(session, thread, replies, title, toolCall, options, signal);
     });
-    client.onRequest("elicitation/create", ({ params }) =>
-      elicit(session, replies, params as v2.CreateElicitationRequest),
+    client.onRequest("elicitation/create", ({ params, signal }) =>
+      elicit(session, replies, params as v2.CreateElicitationRequest, signal),
     );
     client.onNotification("elicitation/complete", ({ params }) =>
       closeRequest(session, replies, (params as v2.CompleteElicitationNotification).elicitationId, null),
@@ -746,7 +748,13 @@ export const useAgentStore = defineStore("agent", () => {
       },
       configure: async (id, configId, value) =>
         (await agent.request("session/set_config_option", row.configure(id, configId, value))) as Offers,
-      cancel: (id) => agent.notify("session/cancel", { sessionId: id }),
+      cancel: (id) => {
+        const sent = agent.notify("session/cancel", { sessionId: id });
+        if (row.closesRequestsOnCancel)
+          for (const requestId of replies.keys()) closeRequest(session, replies, requestId, null);
+
+        return sent;
+      },
       cancelTerminal: async (id, terminalId) =>
         void (await agent.request("terminal/cancel", { sessionId: id, terminalId })),
       cancelToolCall: async (id, toolCallId) =>
@@ -986,6 +994,7 @@ export const useAgentStore = defineStore("agent", () => {
     title: string,
     toolCall: v2.ToolCallUpdate | undefined,
     options: v2.PermissionOption[],
+    signal: AbortSignal,
   ): Promise<v2.RequestPermissionResponse> {
     if (toolCall) receiveToolCall(session, thread, toolCall);
     const places = await listChangedPlaces(toolCall);
@@ -1017,9 +1026,9 @@ export const useAgentStore = defineStore("agent", () => {
     const scope = toolCall?.kind && toolCall.kind in WHOLE_KINDS ? toolCall.kind : toolTitle;
     const permit = `${session.agent.id}:${scope.replaceAll(",", ";")}`;
     const foreignPlace = places.find((place) => !place.root);
-    const readOnlyFolder = await findReadOnlyFolder(toolCall);
+    const readOnlyOrigin = await findReadOnlyOrigin(toolCall);
     // Neither is ever allowed for good: each is asked again, every time.
-    const isOnce = !!foreignPlace || !!readOnlyFolder;
+    const isOnce = !!foreignPlace || !!readOnlyOrigin;
     // A request to start on a plan is always asked too, and its answer is
     // never kept: the agents offer "use auto mode" as an allow always, which
     // would approve every later plan unseen.
@@ -1040,9 +1049,9 @@ export const useAgentStore = defineStore("agent", () => {
     if (tool) permissionTitle = describePermission(session.agent.name, tool, toolCall);
     if (foreignPlace)
       permissionTitle = `${session.agent.name} wants to change a file outside the workspace: ${foreignPlace.path}`;
-    if (readOnlyFolder)
+    if (readOnlyOrigin)
       permissionTitle =
-        `${session.agent.name} wants to run a command that names ${workspace.originName(readOnlyFolder.origin)}, ` +
+        `${session.agent.name} wants to run a command that names ${workspace.originName(readOnlyOrigin)}, ` +
         `which is read-only. PMT cannot see what the command does there: ${toolTitle}`;
     const document = isPlan ? applyPlanRequest(session, toolCall) : undefined;
     if (document) document.request = id;
@@ -1056,8 +1065,8 @@ export const useAgentStore = defineStore("agent", () => {
         .map((option) => ({ id: option.optionId, name: option.name, kind: option.kind })),
       plan: document?.id,
     });
-    return new Promise((resolve) =>
-      replies.set(id, (optionId) => resolve(toPermissionResponse(typeof optionId === "string" ? optionId : null))),
+    return awaitReply(session, replies, id, signal, (optionId) =>
+      toPermissionResponse(typeof optionId === "string" ? optionId : null),
     );
   }
 
@@ -1087,22 +1096,44 @@ export const useAgentStore = defineStore("agent", () => {
     session: Session,
     replies: Replies,
     request: v2.CreateElicitationRequest,
+    signal: AbortSignal,
   ): Promise<v2.CreateElicitationResponse> {
     if (session.allowedPaths) return Promise.resolve({ action: "decline" });
 
     const link = toLink(request);
-    const form = link ? null : toForm(request, `f${session.parts.length}`);
-    if (link) session.parts.push({ kind: "link", ...link });
-    if (form) session.parts.push({ kind: "form", ...form });
+    if (link) {
+      session.parts.push({ kind: "link", ...link });
+      return awaitReply(session, replies, link.id, signal, (action) =>
+        answerLink(link.url, typeof action === "string" ? action : null),
+      );
+    }
 
+    const form = toForm(request, `f${session.parts.length}`);
+    if (!form) return Promise.resolve({ action: "decline" });
+
+    session.parts.push({ kind: "form", ...form });
+    return awaitReply(session, replies, form.id, signal, (content) =>
+      typeof content === "object" && content ? { action: "accept", content } : { action: "decline" },
+    );
+  }
+
+  /**
+   * awaitReply returns the answer made of the user's reply to an open
+   * request. An agent aborts a request it no longer needs, such as one of a
+   * turn that was stopped.
+   */
+  function awaitReply<Answer>(
+    session: Session,
+    replies: Replies,
+    id: string,
+    signal: AbortSignal,
+    toAnswer: (reply: Reply) => Answer,
+  ): Promise<Answer> {
     return new Promise((resolve) => {
-      if (link)
-        replies.set(link.id, (action) => resolve(answerLink(link.url, typeof action === "string" ? action : null)));
-      else if (form)
-        replies.set(form.id, (content) =>
-          resolve(typeof content === "object" && content ? { action: "accept", content } : { action: "decline" }),
-        );
-      else resolve({ action: "decline" });
+      replies.set(id, (reply) => resolve(toAnswer(reply)));
+      const drop = (): void => closeRequest(session, replies, id, null);
+      if (signal.aborted) drop();
+      else signal.addEventListener("abort", drop);
     });
   }
 
@@ -1110,6 +1141,8 @@ export const useAgentStore = defineStore("agent", () => {
   function closeRequest(session: Session, replies: Replies, id: string, reply: Reply): void {
     replies.get(id)?.(reply);
     replies.delete(id);
+    const document = session.documents.find((other) => other.request === id);
+    if (document) document.request = "";
     session.parts = session.parts.filter((part) => !(REQUESTS.includes(part.kind) && part.id === id));
   }
 
@@ -1128,7 +1161,7 @@ export const useAgentStore = defineStore("agent", () => {
       settings.writeItem(ALLOWED, part.permit, true);
     const document = session.documents.find((other) => other.request === id);
     const isApproved = !!option?.kind.startsWith("allow");
-    if (document) Object.assign(document, { request: "", isApproved });
+    if (document) document.isApproved = isApproved;
     // Claude ends the turn of a refused plan with an error of its own, which
     // says nothing to the user.
     if (document && !isApproved) revising.add(session.key);

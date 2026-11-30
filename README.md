@@ -7,57 +7,76 @@
 [![Downloads](https://img.shields.io/github/downloads/idodavis/paradox-modding-tools/total)](https://github.com/idodavis/paradox-modding-tools/releases)
 [![License](https://img.shields.io/github/license/idodavis/paradox-modding-tools)](LICENSE)
 
-A desktop workspace for modding **Crusader Kings III**, **Victoria 3** and **Europa Universalis V** (partial). Open a
-game install with the mods you are working on, and PMT gives you an editor that knows the game's script, an almanac that
-answers questions about your events, goods, buildings and techs, a health check of your load order, what each game patch changed under your mods and Workshop
-publishing, in one window.
+Paradox Modding Tools (PMT) is a free desktop app for making mods for **Crusader Kings III**, **Victoria 3** and
+**Europa Universalis V** (partly supported so far).
 
-**Alpha: expect bugs.** Windows and Linux. Unofficial, and not affiliated with Paradox Interactive. Tested on CK3
-1.20.1.2, Victoria 3 1.15.1 and EU5 1.4.7.
+It reads the game's files and your mods together, the way the game does. So it knows every trait, event, building and
+localization key in them, which effects and triggers work in which scope, and whose copy the game uses when a mod
+changes something vanilla has. You write, check, patch and publish your mod in one window.
+
+- **New to modding?** PMT makes the mod for you, with its folders and its descriptor. It explains how a mod changes
+  the game, and gives you a checklist for your first one.
+- **Already have a mod?** Point PMT at its folder and keep working.
+
+**This is an alpha, so expect bugs.** It runs on Windows and Linux, and is tested on CK3 1.21.0.3, Victoria 3 1.15.2
+and EU5 1.4.9. PMT is unofficial and not affiliated with Paradox Interactive.
 
 [Download](https://github.com/idodavis/paradox-modding-tools/releases) · [Features](docs/FEATURES.md) ·
 [Roadmap](docs/ROADMAP.md) · [Contributing](docs/CONTRIBUTING.md) · [All the docs](docs/README.md)
 
-![PMT's IDE](docs/images/library.png)
+![A CK3 building in PMT's Almanac](docs/images/almanac-building.png)
 
 ## What you get
 
 | | |
 |---|---|
-| [<img src="docs/images/ide.png" width="400" alt="IDE">](docs/FEATURES.md#ide) | [<img src="docs/images/event-graph.png" width="400" alt="Almanac">](docs/FEATURES.md#almanac) |
-| **[IDE](docs/FEATURES.md#ide):** an editor that knows the game's script: hover cards, completion, go to definition, checks as you type, and the game's own files beside yours. | **[Almanac](docs/FEATURES.md#almanac):** what fires an event, how a good is made, what needs it, a building's levels and a tech's tree. |
-| [<img src="docs/images/health.png" width="400" alt="Health">](docs/FEATURES.md#health) | [<img src="docs/images/visual-view-gui.png" width="400" alt="Visual view">](docs/FEATURES.md#visual-view) |
-| **[Health](docs/FEATURES.md#health):** what conflicts between your mods and the game, and what is wrong in each mod, worst first. | **[Visual view](docs/FEATURES.md#visual-view):** GUI windows and coats of arms drawn as the game draws them. |
-| [<img src="docs/images/publish.png" width="400" alt="Publish">](docs/FEATURES.md#publish) | [<img src="docs/images/patch-center.png" width="400" alt="Patch Center">](docs/FEATURES.md#patch-center) |
-| **[Publish](docs/FEATURES.md#publish):** your Workshop page, written and uploaded from PMT, and compared with Steam's copy. | **[Patch Center](docs/FEATURES.md#patch-center):** what each game patch changed under your mods: names removed, files changed, and the modding digest's breaking changes. |
+| [<img src="docs/images/ide.png" width="400" alt="IDE">](docs/FEATURES.md#ide) | [<img src="docs/images/almanac-good.png" width="400" alt="Almanac">](docs/FEATURES.md#almanac) |
+| **[IDE](docs/FEATURES.md#ide):** write script, localization and GUI files. It completes the effects, triggers and keys that fit where you type, explains any word you hover, and marks mistakes before you start the game. Vanilla's files are beside yours. | **[Almanac](docs/FEATURES.md#almanac):** what fires an event, how a good is made, what needs it, a building's levels and tech trees. |
+| [<img src="docs/images/health.png" width="400" alt="Health">](docs/FEATURES.md#health) | [<img src="docs/images/patch-center.png" width="400" alt="Patch Center">](docs/FEATURES.md#patch-center) |
+| **[Health](docs/FEATURES.md#health):** which mods conflict and whose copy wins, missing references and localization, and the lines of `error.log` that come from your mods. The worst are first. | **[Patch Center](docs/FEATURES.md#patch-center):** after a game patch, the effects, triggers and modifiers your mod uses that are gone or renamed, and the vanilla files you replace that changed. |
+| [<img src="docs/images/agent-subagents.png" width="400" alt="Agents">](docs/FEATURES.md#agents) | [<img src="docs/images/visual-view-gui.png" width="400" alt="Visual view">](docs/FEATURES.md#visual-view) |
+| **[Agents](docs/FEATURES.md#agents):** Claude, GitHub Copilot or Codex beside your mod. They look the game up in PMT instead of guessing, work in a folder of their own, show their subagents and background commands as they run, are kept off vanilla's files, and leave each edit for you to keep or undo. | **[Visual view](docs/FEATURES.md#visual-view):** GUI windows and coats of arms drawn as the game draws them, without starting the game. |
+| [<img src="docs/images/publish.png" width="400" alt="Publish">](docs/FEATURES.md#publish) | [<img src="docs/images/pop-out.png" width="400" alt="Pop-out windows">](docs/FEATURES.md#pop-out-windows) |
+| **[Publish](docs/FEATURES.md#publish):** write your Steam Workshop page, see what an upload will change, and upload it. | **[Pop-out windows](docs/FEATURES.md#pop-out-windows):** put Health, Almanac, the Terminal, the wiki or any tab on your second screen. |
 
-Source control, a terminal, the wiki beside your file, a coding assistant and pop-out windows are in
-[FEATURES.md](docs/FEATURES.md) too.
+PMT also has git, a terminal, the game's wiki beside your file, PNG and TGA to DDS, and
+[external mods](docs/FEATURES.md#external-mods), for checking your mod against other people's.
+[FEATURES.md](docs/FEATURES.md) has all of it, and explains the modding words it uses.
 
 ## Download
 
 Get the latest zip from [Releases](https://github.com/idodavis/paradox-modding-tools/releases):
-`paradox-modding-tools-windows-amd64.zip` or `paradox-modding-tools-linux-amd64.zip`.
+
+- Windows: `paradox-modding-tools-windows-amd64.zip`
+- Linux: `paradox-modding-tools-linux-amd64.zip`
 
 ## Getting started
 
-1. Unzip PMT into a folder you can write to, such as one in your home folder, not Program Files. PMT downloads its
-   updates beside itself.
-2. Run `paradox-modding-tools.exe` on Windows, or `paradox-modding-tools` on Linux.
-3. Make a workspace: pick the game and its install, then your mods in load order. PMT finds Steam's installs itself,
-   and you can add one by hand.
+1. **Unzip PMT** into a folder you can write to, such as one in your home folder. Do not use Program Files: PMT
+   downloads its updates beside itself.
+2. **Run it:** `paradox-modding-tools.exe` on Windows, `paradox-modding-tools` on Linux.
+3. **Pick how to start:**
+   - **Make a new mod**, if you have none. Pick the game and name the mod. PMT makes its folder and opens the editor.
+   - **Work on a mod I have**, if you do. Pick the game and its install, add your mod folders and put them in load
+     order. PMT finds the games Steam installed, and you can add one by hand.
+4. **Let the first scan finish.** PMT reads the game's files once, and again when the game is patched.
+5. **Get the game's script docs** when the Library says they are missing or old. They are the game's own list of its
+   effects, triggers and scopes. PMT ships a copy to start from.
+   [How to refresh them](docs/FEATURES.md#the-games-script-docs).
 
 PMT keeps itself up to date: the version in the status bar checks for a newer release.
 
 ### Windows
 
-Windows 10 or 11. The zip is not signed yet, so SmartScreen may warn about it: click **More info**, then **Run
-anyway**. PMT needs Microsoft Edge WebView2, which Windows 11 has; on Windows 10, install it from Microsoft if PMT does
-not start. Windows on ARM runs the amd64 zip under emulation.
+PMT runs on Windows 10 and 11.
+
+- The app is not signed yet, so SmartScreen may warn about it. Click **More info**, then **Run anyway**.
+- It needs Microsoft Edge WebView2. Windows 11 has it. On Windows 10, install it from Microsoft if PMT does not start.
+- Windows on ARM runs the same zip.
 
 ### Linux
 
-A desktop distro with GTK 4 and WebKitGTK 6:
+PMT needs a desktop distro with GTK 4 and WebKitGTK 6:
 
 | Distro family | Install |
 |---|---|
@@ -71,27 +90,36 @@ The Steam Deck, Flatpak and AppImage are not supported, and neither is macOS.
 
 ## What PMT changes on your disk
 
-- **Your mods:** only what you do in PMT. The files you save, create, rename or delete; a new mod's folder and files
-  when you make one; and a `.workshop` folder inside a mod you publish, which holds its Workshop page. A file you delete
+- **The game: nothing.** Vanilla's files, and the Workshop mods Steam downloaded, are read only in PMT.
+- **Your mods: only what you do.** The files you save, make, rename or delete, and the folder of a mod you make. A mod
+  you publish also gets a `.workshop` folder, which holds its Workshop page and is never uploaded. A file you delete
   goes to PMT's trash first, so Undo brings it back.
-- **The game:** nothing. The game's files, and the Workshop mods Steam downloaded, are read only in PMT.
-- **PMT's own folders:** your settings and workspaces, and the log and caches, in the two folders under
-  [Uninstall](#uninstall). The updates PMT downloads go beside the app.
-- **Source control:** git runs in a mod's folder only when you use Source control there.
+- **The agent folder:** the first time you start an agent in a workspace, PMT makes a folder for it under
+  `Documents/Paradox Modding Tools`. You can pick another in Settings.
+- **PMT's own folders:** your settings, workspaces, log and caches, in the two folders under [Uninstall](#uninstall).
+  Updates are downloaded beside the app.
+- **Git:** it runs in a mod's folder only when you use Source control there.
+
+An agent's shell commands are the one thing PMT cannot look inside. When an agent asks to run one that names the game's
+folder or an external mod's, PMT tells you and never allows it for good. An agent decides itself which commands to ask
+about, and one you put in a mode that asks nothing asks about none.
 
 ## Troubleshooting
 
-- **Report a bug.** Open Help (in the top bar's gear menu, or F1) and press **Copy diagnostics**: your version, your system, your
-  installs and the end of PMT's log. Paste them into a bug report.
-- **The log** is `pmt.log`, in `%LocalAppData%\paradox-modding-tools` on Windows and in
+- **Found a bug?** Open Help (F1) and press **Copy diagnostics**. It copies your version, your system, your installs
+  and the end of PMT's log. Paste it into a
+  [bug report](https://github.com/idodavis/paradox-modding-tools/issues/new/choose).
+- **PMT does not open?** Its log is `pmt.log`, in `%LocalAppData%\paradox-modding-tools` on Windows and in
   `~/.cache/paradox-modding-tools` on Linux.
-- **Start over.** On the Library page, **Reset all PMT data** in the status bar removes every workspace, install
-  record and cache. Your mods, the game's files and your settings stay.
-- **Publishing to the Workshop** needs Steam running and signed in.
+- **Hover or completion lacks something the game has?** The script docs may be older than the game.
+  [Refresh them](docs/FEATURES.md#the-games-script-docs).
+- **The upload to the Workshop is refused?** Steam must be running, and signed in to the account that owns the item.
+- **Want to start over?** On the Library page, **Reset all PMT data** in the status bar removes every workspace,
+  install record and cache. Your mods, the game's files and your settings stay.
 
 ## Uninstall
 
-PMT installs nothing, so Reset data is not the whole of it. To remove PMT completely:
+PMT installs nothing on your system. To remove it completely:
 
 1. Close PMT and delete the folder you unzipped it into.
 2. Delete its two data folders:
@@ -102,31 +130,29 @@ PMT installs nothing, so Reset data is not the whole of it. To remove PMT comple
    | The log and the caches | `%LocalAppData%\paradox-modding-tools` | `~/.cache/paradox-modding-tools` |
 
    On Linux, these are under `$XDG_CONFIG_HOME` and `$XDG_CACHE_HOME` instead if you set them. The second folder is
-   the large one: it holds the game's scanned files, the coding agents PMT installed for its assistant, and PMT's
-   copy of each Workshop item you compared.
-3. If you added PMT's tools to a coding agent, remove the `pmt` server from it the way you added it, such as
+   the large one: it holds what PMT read from the game, and the agents PMT installed.
+3. Delete `Documents/Paradox Modding Tools`, if you used agents and want nothing from their folders.
+4. If you added PMT's tools to a coding agent yourself, remove the `pmt` server from it the way you added it, such as
    `claude mcp remove pmt` for Claude Code.
 
-Your mods stay as they are. A mod you published through PMT keeps its Workshop page in a `.workshop` folder inside
-it, which you can delete if you no longer want it.
+Your mods stay as they are. A mod you published keeps its `.workshop` folder, which you can delete if you no longer
+want it.
 
 ## Check a download
 
-Each release has a `SHA256SUMS` file to check its zips against, and the app's updater checks every update against it.
-Each zip is also attested as built by this repository's workflow; with the [GitHub CLI](https://cli.github.com/),
+Each release has a `SHA256SUMS` file to check its zips against, and PMT checks every update against it. Each zip is
+also attested as built by this repository's workflow; with the [GitHub CLI](https://cli.github.com/),
 `gh attestation verify <zip> --repo idodavis/paradox-modding-tools` checks it.
 
 ## Community
 
-- Questions and ideas: [Discussions](https://github.com/idodavis/paradox-modding-tools/discussions).
-- Bugs and feature requests: [the issue forms](https://github.com/idodavis/paradox-modding-tools/issues/new/choose).
-- The author on Discord: [discord.com/users/168438474905616386](https://discord.com/users/168438474905616386).
-- A security problem: report it privately, as [SECURITY.md](docs/SECURITY.md) says.
+- **Questions and ideas:** [Discussions](https://github.com/idodavis/paradox-modding-tools/discussions).
+- **Bugs and feature requests:** [the issue forms](https://github.com/idodavis/paradox-modding-tools/issues/new/choose).
+- **The author on Discord:** [discord.com/users/168438474905616386](https://discord.com/users/168438474905616386).
+- **A security problem:** report it privately, as [SECURITY.md](docs/SECURITY.md) says.
 
-Everyone taking part follows the [code of conduct](docs/CODE_OF_CONDUCT.md).
-
-Building PMT from source is in [CONTRIBUTING.md](docs/CONTRIBUTING.md), and how it is made is in
-[ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Everyone taking part follows the [code of conduct](docs/CODE_OF_CONDUCT.md). To help build PMT, start at
+[CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## License
 

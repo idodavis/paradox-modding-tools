@@ -66,6 +66,9 @@ type FileChange struct {
 
 	// Descriptor is true for a mod's descriptor file.
 	Descriptor bool `json:"descriptor"`
+
+	// Root is true for the agent folder itself.
+	Root bool `json:"root"`
 }
 
 // Service is the Wails service behind installs, workspaces and their files.
@@ -118,9 +121,10 @@ type Workspace struct {
 	Game    *game.Game  `json:"game"`
 	Mods    []Mod       `json:"mods"`
 
-	// AgentFolder is the folder the workspace's agents start in: the record's,
-	// or the one a workspace has until its record names one.
-	AgentFolder string `json:"agentFolder"`
+	// AgentFolder is the folder the workspace's agents start in.
+	// DefaultAgentFolder is the one PMT makes where the record names none.
+	AgentFolder        string `json:"agentFolder"`
+	DefaultAgentFolder string `json:"defaultAgentFolder"`
 }
 
 // OriginAgentFolder is the origin of the files of the agent folder that are
@@ -382,7 +386,9 @@ func (s *Service) ListWorkspaces() []Workspace {
 	for position, record := range records.Workspaces {
 		install, row, _ := findInstall(records, record.Install)
 		workspaces[position] = Workspace{
-			Record: record, Install: install, Game: row, AgentFolder: resolveAgentFolder(record, records.Workspaces),
+			Record: record, Install: install, Game: row,
+			AgentFolder:        resolveAgentFolder(record, records.Workspaces),
+			DefaultAgentFolder: resolveDefaultFolder(record, records.Workspaces),
 		}
 		if row == nil {
 			continue
@@ -403,26 +409,40 @@ func (s *Service) ListWorkspaces() []Workspace {
 	return workspaces
 }
 
-// resolveAgentFolder returns the folder a workspace's agents start in: the
-// one its record names, else a folder in the user's Documents called after
-// the workspace, or after its id where its name has no letter or digit, with
-// a number after the name where another workspace has recorded that folder.
-func resolveAgentFolder(record app.Workspace, records []app.Workspace) string {
-	if record.AgentFolder != "" {
-		return record.AgentFolder
-	}
+// agentNotes is the agent folder PMT makes for a workspace, written like the
+// workspace's own folder. The pages show every agent folder as Agent Notes.
+const agentNotes = "agent_notes"
 
+// resolveAgentHome returns the folder in the user's Documents that holds a
+// folder for each workspace whose agent folder PMT makes.
+func resolveAgentHome() string {
 	home, _ := os.UserHomeDir()
-	base := filepath.Join(home, "Documents", "Paradox Modding Tools", cmp.Or(files.ToSlug(record.Name), record.ID))
+
+	return filepath.Join(home, "Documents", "Paradox Modding Tools")
+}
+
+// resolveAgentFolder returns the folder a workspace's agents start in: the
+// one its record names, else its default.
+func resolveAgentFolder(record app.Workspace, records []app.Workspace) string {
+	return cmp.Or(record.AgentFolder, resolveDefaultFolder(record, records))
+}
+
+// resolveDefaultFolder returns the agent folder PMT makes for a workspace
+// whose record names none: agent_notes in the workspace's own folder in the
+// user's Documents. That folder is called after the workspace, or after its
+// id where its name has no letter or digit, with a number after the name
+// where another workspace has recorded the agent_notes in it.
+func resolveDefaultFolder(record app.Workspace, records []app.Workspace) string {
+	base := filepath.Join(resolveAgentHome(), cmp.Or(files.ToSlug(record.Name), record.ID))
 	isRecorded := func(folder string) bool {
 		return slices.ContainsFunc(records, func(other app.Workspace) bool {
-			return files.ToKey(other.AgentFolder) == files.ToKey(folder)
+			return other.ID != record.ID && files.ToKey(other.AgentFolder) == files.ToKey(folder)
 		})
 	}
 
-	folder := base
+	folder := filepath.Join(base, agentNotes)
 	for number := 2; isRecorded(folder); number++ {
-		folder = fmt.Sprintf("%s (%d)", base, number)
+		folder = filepath.Join(fmt.Sprintf("%s (%d)", base, number), agentNotes)
 	}
 
 	return folder
@@ -441,11 +461,15 @@ func (s *Service) CreateAgentFolder() (string, error) {
 	}
 
 	folder := *ws.AgentFolder.Load()
+	isNew := !files.IsFolder(folder)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
 	}
 
 	ws.watchAgentFolder()
+	if isNew {
+		ws.reportAgentFolder(folder)
+	}
 
 	record, _, _, err := findRecords(s.Config.Config(), ws.ID)
 	if err != nil || record.AgentFolder != "" {
@@ -457,6 +481,20 @@ func (s *Service) CreateAgentFolder() (string, error) {
 
 		return nil
 	})
+}
+
+// reportAgentFolder tells the pages that the agent folder came or went, if
+// the given path is that folder, and watches it where it is back. No watch
+// sees PMT make or move the folder, since the folder above it is not watched.
+func (s *Session) reportAgentFolder(path string) {
+	folder := s.AgentFolder.Load()
+	if folder == nil || files.ToKey(path) != files.ToKey(*folder) {
+		return
+	}
+
+	s.watchAgentFolder()
+	change := FileChange{Path: *folder, Deleted: !files.IsFolder(*folder), Root: true}
+	application.Get().Event.Emit(EventFileChanged, change)
 }
 
 // CreateWorkspace records a workspace with no mods and returns it.
@@ -598,7 +636,8 @@ func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 // trashAgentFolder moves a workspace's agent folder to PMT's trash, which
 // empties when PMT next starts. It keeps a folder that is, holds or is inside
 // a mod of any workspace, or that another workspace starts its agents in, and
-// says why. It leaves alone a folder that is not on disk.
+// says why. It leaves alone a folder that is not on disk. The folder PMT made
+// around it for the workspace is removed too once it is empty.
 func (s *Service) trashAgentFolder(records app.Config, id string) (string, error) {
 	position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool { return record.ID == id })
 	if position < 0 {
@@ -623,7 +662,15 @@ func (s *Service) trashAgentFolder(records app.Config, id string) (string, error
 		}
 	}
 
-	return "", move(folder, s.trashPath(folder))
+	if err := move(folder, s.trashPath(folder)); err != nil {
+		return "", err
+	}
+
+	if parent := filepath.Dir(folder); files.ToKey(filepath.Dir(parent)) == files.ToKey(resolveAgentHome()) {
+		_ = os.Remove(parent)
+	}
+
+	return "", nil
 }
 
 // Open opens a workspace in the background, closing the open one first, and

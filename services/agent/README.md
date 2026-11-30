@@ -2,12 +2,12 @@
 
 [Architecture](../../docs/ARCHITECTURE.md) › [Services](../../docs/ARCHITECTURE.md#the-services) › agent
 
-The agent service starts the coding agents the assistant pane chats with and the one that completes code as you type.
+The agent service starts the coding agents the agent pane chats with and the one that completes code as you type.
 It lists them, installs them with npm on Node, from the ACP registry or from an npm package a row names, and pipes each
 running agent to the window that talks to it.
 
 Go holds none of the Agent Client Protocol (ACP). The page speaks it, so Go only starts the program, carries its lines
-both ways and ends it. The page is the assistant pane and its session view (see the
+both ways and ends it. The page is the agent pane and its session view (see the
 [frontend](../../frontend/src/README.md)). The tools an agent calls back are [mcp](../mcp/README.md)'s.
 
 **Uses** [app](../app/README.md), [files](../../internal/files/README.md), [mcp](../mcp/README.md),
@@ -15,7 +15,7 @@ both ways and ends it. The page is the assistant pane and its session view (see 
 
 ```mermaid
 sequenceDiagram
-  participant Page as Assistant pane
+  participant Page as Agent pane
   participant Go as agent service
   participant Agent as Agent program
   participant MCP as mcp service
@@ -130,7 +130,7 @@ or the error that kept the agent from starting.
   the CLI loads no skill of a folder it is given (measured with 1.0.116).
 - **Shell commands** are covered by no agent's path rule. Measured: Claude refused a `Set-Content` into a denied
   folder by itself, and Copilot's CLI wrote the denied folder with a PowerShell command it was allowed to run. So
-  the page never allows for good a shell command that names a read-only folder (`workspace.FindReadOnlyFolder`),
+  the page never allows for good a shell command that names a read-only folder (`workspace.FindReadOnlyOrigin`),
   and its card says PMT cannot see what the command does there.
 - **Tab completion** starts in the folder of the mod that holds the active file, else the first mod whose folder
   exists, else the home folder (`workspace.ResolveFolder`, the same rule the Terminal uses), with every other mod's
@@ -183,7 +183,7 @@ is on disk already.
 
 ## Terms
 
-- **Agent**: one agent as Settings and the assistant pane list it: its record, with what the registry or npm and PMT's
+- **Agent**: one agent as Settings and the agent pane list it: its record, with what the registry or npm and PMT's
   folder say of it.
 - **Chat**: the id of the row that chats for an agent. Settings draws the two as one agent; each starts on its own.
 - **Completion**: whether an agent answers tab completion only. The pane never offers it for a chat.

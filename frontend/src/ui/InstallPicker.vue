@@ -2,12 +2,11 @@
 <script setup lang="ts">
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
-import { Dialogs } from "@wailsio/runtime";
 
 import { confirm } from "../lib/feedback";
 import { describeLexicon, installLine, toSentence } from "../lib/format";
 import { detectedInstallsQuery, installsQuery, readyInstallsQuery, stateQuery } from "../queries";
-import FileSelector from "./FileSelector.vue";
+import FileSelector, { pickPath } from "./FileSelector.vue";
 import * as workspace from "@services/workspace/service";
 
 const installId = defineModel<string>({ required: true });
@@ -50,9 +49,9 @@ const { mutate: addInstall, isLoading: adding } = useMutation({
 });
 const { mutate: deleteInstall } = useMutation({ mutation: (id: string) => workspace.DeleteInstall(id) });
 const { mutate: updateInstall } = useMutation({
-  mutation: async (id: string) => {
-    const path = await Dialogs.OpenFile({ CanChooseFiles: false, CanChooseDirectories: true });
-    if (path) await workspace.UpdateInstall(id, path);
+  mutation: async (install: { value: string; description: string }) => {
+    const path = await pickPath(install.description, { CanChooseFiles: false, CanChooseDirectories: true });
+    if (path) await workspace.UpdateInstall(install.value, path);
   },
 });
 
@@ -94,7 +93,7 @@ async function removeInstall(id: string): Promise<void> {
             <span @click.prevent>
               <UDropdownMenu
                 :items="[
-                  { label: 'Change folder…', icon: 'i-lucide-folder', onSelect: () => updateInstall(item.value) },
+                  { label: 'Change folder…', icon: 'i-lucide-folder', onSelect: () => updateInstall(item) },
                   {
                     label: 'Delete install',
                     icon: 'i-lucide-trash-2',

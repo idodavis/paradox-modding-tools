@@ -29,7 +29,7 @@ jobs:
               "Source control": "area: ide",
               "Wiki pane": "area: ide",
               "Terminal": "area: ide",
-              "Assistant": "area: ide",
+              "Agents": "area: ide",
               "Save as DDS": "area: ide",
               "Language / scan / cache": "area: ide",
               "Almanac": "area: graph",

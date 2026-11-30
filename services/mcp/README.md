@@ -7,7 +7,7 @@ over MCP to the agents on this computer, and passes on to the main window what a
 
 The tools hold no logic of their own. Each answers through the method of another service that answers the same
 question for a page: the editor's, Health's, Almanac's, the wiki's, the Patch Center's, the Visual view's,
-the search's and the workspace's. What the assistant pane says to an agent is [agent](../agent/README.md)'s.
+the search's and the workspace's. What the agent pane says to an agent is [agent](../agent/README.md)'s.
 
 **Uses** [files](../../internal/files/README.md), [jomini](../../internal/jomini/README.md),
 [lang](../../internal/lang/README.md), [loc](../../internal/loc/README.md),
@@ -57,12 +57,12 @@ alone, since Codex may read no more. GitHub Copilot's CLI reads them only when i
 four topics: the pages and what `show` can bring to the front on each, how a change is made with PMT's tools, which
 copy the game keeps when several definitions share a name, and the open workspace's game, mods and folders.
 
-The starter tasks (`Tasks`) are served as MCP prompts, and `ListTasks` lists them for the assistant pane. Each text
+The starter tasks (`Tasks`) are served as MCP prompts, and `ListTasks` lists them for the agent pane. Each text
 works with the page's chip attached and, outside PMT, through `describe_view`. A task that changes the file it is about
 is marked `Edits`, and the page offers it only with a file the user can change open.
 
 Each tool has a short title, and a tool that changes no file is marked read only. `ListTools` lists them for the
-assistant pane, which answers an agent's request to use a read-only tool itself, in every mode. `rename`, `apply_edit`,
+agent pane, which answers an agent's request to use a read-only tool itself, in every mode. `rename`, `apply_edit`,
 `write_scaffold`, `override`, `fix`, `format`, `write_listing` and `launch_game` are the tools not marked, and they ask.
 
 `read_file` adds a note to a file the game does not read: why, and the mod

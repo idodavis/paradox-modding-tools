@@ -82,7 +82,7 @@ database, whether it is read only and whether the Visual view draws it. Every pa
 place, and the page shows its fields as they are. The game's own files and an external mod's are read only.
 
 `ListReadOnlyFolders` lists the folders nothing may change, the install's and each external mod's, which the agent
-service gives an agent as deny rules. `FindReadOnlyFolder` returns the one of them a text names, such as a shell
+service gives an agent as deny rules. `FindReadOnlyOrigin` returns the origin of the one a text names, such as a shell
 command an agent asks to run.
 
 A place's `Language` is the editor's language for the file: the one of its format, else the one of its ending for a
@@ -96,18 +96,21 @@ moves by itself. `Workspace.AgentFolder` gives it to the pages, and the session 
 - It is the folder the record names (`app.Workspace.AgentFolder`), which Settings sets. `UpdateWorkspace` refuses one
   that is a mod's folder or inside one, where the game would load what agents write, and one under the system's Temp
   folder, where Claude reads no instruction file. A folder that holds mods is fine: their files stay theirs.
-- A record that names none has `Documents/Paradox Modding Tools/<name>`, with a number after the name, ` (2)`, where
-  another workspace has recorded that folder.
+- A record that names none has `Documents/Paradox Modding Tools/<name>/agent_notes`, with a number after the name,
+  ` (2)`, where another workspace has recorded that folder. `Workspace.DefaultAgentFolder` gives that folder to the
+  pages, and Settings goes back to it by clearing the record's.
 - `CreateAgentFolder` makes it when an agent starts, and records it, so renaming the workspace leaves the folder where
   it is. `CreateAgentFile` returns the place of a file under it, or under one of the user's own mods, such as
   `AGENTS.md` or a skill's, and makes the file with a given text if it is missing; it refuses a path that leads out of
   the folder.
 - Its files have the origin `OriginAgentFolder`. They can be changed and reviewed, the watcher reports them, and
-  `ListRoots` lists the folder first. The index never reads them, since the game does not: a file written as script
+  `ListRoots` lists the folder first while it is on disk. A `FileChange` of the folder itself has `Root` set, so the
+  pages list the roots again: the watcher reports it deleted, and `reportAgentFolder` reports it where PMT makes,
+  trashes or restores it. The index never reads them, since the game does not: a file written as script
   there is plain text, and one at a path the game would load in a mod has the hiding `unmounted`.
-- `app.Workspace`'s `AgentFolderName` and `AgentFolderColor` are how the explorer shows it.
-- `DeleteWorkspace` can take the folder to PMT's trash too. It keeps a folder that holds one of the workspace's mods or
-  that another workspace's agents start in.
+- The explorer shows it as Agent Notes, in `app.Workspace`'s `AgentFolderColor`.
+- `DeleteWorkspace` can take the folder to PMT's trash too, with the workspace's folder around it once that is empty.
+  It keeps a folder that holds one of the workspace's mods or that another workspace's agents start in.
 - An agent's own instructions file in the user's home (`app.AgentFiles`) can be written like a workspace file.
 
 ## Reading and writing
@@ -205,7 +208,7 @@ has downloaded for an install's game, from the Workshop folder in each of Steam'
 | `workspace:closed` | nothing | the open workspace closed |
 | `install:scanning` | a `Scanning` | an install's scan reports a stage |
 | `install:scanned` | the install's id | an install's scan finished |
-| `fs:changed` | a `FileChange` | a file of the open workspace changed on disk, and the index has it |
+| `fs:changed` | a `FileChange` | a file of the open workspace changed on disk, and the index has it; or the agent folder came or went |
 | `game:exited` | whether the dumps are fresher | the launched game exited |
 | `review:changed` | the file's path | a file's review started, its baseline or its text on disk changed, or the review ended |
 

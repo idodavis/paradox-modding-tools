@@ -367,35 +367,35 @@ func isAgentHome(place Place) bool {
 // returns none while no workspace is open.
 //
 //wails:ignore
-func (s *Service) ListReadOnlyFolders() []string {
+func (s *Service) ListReadOnlyFolders() []files.Root {
 	ws, err := s.Session()
 	if err != nil {
 		return nil
 	}
 
-	dirs := []string{ws.InstallPath}
+	roots := []files.Root{{Dir: ws.InstallPath, Origin: files.OriginVanilla}}
 	for _, mod := range *ws.Order.Load() {
 		if mod.External && !mod.Broken {
-			dirs = append(dirs, mod.Dir)
+			roots = append(roots, files.Root{Dir: mod.Dir, Origin: mod.ID})
 		}
 	}
 
-	return dirs
+	return roots
 }
 
-// FindReadOnlyFolder returns the read-only folder that a text names, such as
-// a shell command an agent asks to run, or "" if it names none. A folder is
-// found written with either slash, with a doubled one, and in any letter
-// case. What the text does in the folder is not known.
-func (s *Service) FindReadOnlyFolder(text string) string {
+// FindReadOnlyOrigin returns the origin of the read-only folder that a text
+// names, such as a shell command an agent asks to run, or "" if it names
+// none. A folder is found written with either slash, with a doubled one, and
+// in any letter case. What the text does in the folder is not known.
+func (s *Service) FindReadOnlyOrigin(text string) string {
 	text = strings.ToLower(strings.ReplaceAll(text, `\`, "/"))
 	for strings.Contains(text, "//") {
 		text = strings.ReplaceAll(text, "//", "/")
 	}
 
-	for _, dir := range s.ListReadOnlyFolders() {
-		if strings.Contains(text, files.ToKey(dir)) {
-			return dir
+	for _, root := range s.ListReadOnlyFolders() {
+		if strings.Contains(text, files.ToKey(root.Dir)) {
+			return root.Origin
 		}
 	}
 
@@ -563,6 +563,7 @@ func (s *Service) Delete(path string) (string, error) {
 		return "", err
 	}
 
+	ws.reportAgentFolder(path)
 	for _, mod := range *ws.Order.Load() {
 		if files.ToKey(mod.Dir) == files.ToKey(path) {
 			return trashed, s.RemoveMod(ws.ID, mod.ID)
@@ -589,7 +590,13 @@ func (s *Service) Restore(trashed, path string) error {
 		return err
 	}
 
-	return ws.watcher.Move(trashed, path)
+	if err := ws.watcher.Move(trashed, path); err != nil {
+		return err
+	}
+
+	ws.reportAgentFolder(path)
+
+	return nil
 }
 
 // move moves a file or a folder, making the folder it goes into. It fails if

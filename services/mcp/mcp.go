@@ -8,8 +8,8 @@
 //
 //   - It listens on this computer's loopback address, at the port of the
 //     setting agents.port, and answers a request only if it carries the token.
-//   - A tool that changes no file is marked read only, so the assistant pane
-//     can answer an agent's request to use it. rename, apply_edit and
+//   - A tool that changes no file is marked read only, so the agent pane can
+//     answer an agent's request to use it. rename, apply_edit and
 //     write_scaffold are not marked.
 //   - Those three change only the workspace's mods. Called without a token,
 //     each answers with the change it would make and a token. Called again

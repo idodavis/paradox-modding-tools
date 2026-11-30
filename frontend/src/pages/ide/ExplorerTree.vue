@@ -624,15 +624,27 @@ const { mutate: create } = useMutation({
   },
 });
 
+/** ROOT_DELETES holds the words for deleting a root's own folder: the menu's label, and what the question adds. */
+const ROOT_DELETES = {
+  agentFolder: { label: "Delete the agent folder", note: " PMT makes it again when an agent next starts." },
+  mod: { label: "Delete the mod's folder", note: " The mod also leaves this workspace." },
+};
+
+/** describeRootDelete returns the words for deleting a root's own row, or undefined for any other row. */
+function describeRootDelete(row: string): (typeof ROOT_DELETES)["mod"] | undefined {
+  if (!isRoot(row)) return undefined;
+  return roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER ? ROOT_DELETES.agentFolder : ROOT_DELETES.mod;
+}
+
 /**
  * remove moves a row to PMT's trash once the user agrees, and Ctrl Z brings it back. A new row that never got a name
- * is deleted unasked, and a mod's own folder is not in the history, since the mod left the workspace with it.
+ * is deleted unasked, and a root's own folder is not in the history: only the message's Undo brings it back.
  */
 const { mutate: remove } = useMutation({
   mutation: async (row: string) => {
     const path = findPath(row);
     if (drafts.has(row)) return service.Delete(path);
-    return trashFile(path, path, isRoot(row) ? " The mod also leaves this workspace." : "");
+    return trashFile(path, path, describeRootDelete(row)?.note);
   },
   onSuccess: (trashed, row) => {
     if (trashed && !drafts.has(row) && !isRoot(row))
@@ -665,7 +677,7 @@ const ACTIONS: Record<
   "file.rename": { writes: true, run: (row) => (deferred = () => view.value?.startRenaming(row)) },
   "file.delete": {
     writes: true,
-    label: (row) => (isRoot(row) ? "Delete the mod's folder" : undefined),
+    label: (row) => describeRootDelete(row)?.label,
     run: (row) => remove(row),
   },
   "file.copyPath": { writes: false, run: (row) => void Clipboard.SetText(findPath(row)) },

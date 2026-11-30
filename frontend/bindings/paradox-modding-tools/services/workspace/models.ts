@@ -62,6 +62,11 @@ export interface FileChange {
      * Descriptor is true for a mod's descriptor file.
      */
     "descriptor": boolean;
+
+    /**
+     * Root is true for the agent folder itself.
+     */
+    "root": boolean;
 }
 
 /**
@@ -354,8 +359,9 @@ export interface Workspace {
     "mods": Mod[] | null;
 
     /**
-     * AgentFolder is the folder the workspace's agents start in: the record's,
-     * or the one a workspace has until its record names one.
+     * AgentFolder is the folder the workspace's agents start in.
+     * DefaultAgentFolder is the one PMT makes where the record names none.
      */
     "agentFolder": string;
+    "defaultAgentFolder": string;
 }

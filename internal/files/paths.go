@@ -122,6 +122,21 @@ func IsFolder(path string) bool {
 	return err == nil && stat.IsDir()
 }
 
+// FindNearestFolder returns the path itself if it is a folder on disk, else
+// the closest folder above it that is. It returns "" if there is none.
+func FindNearestFolder(path string) string {
+	for path != "" && !IsFolder(path) {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return ""
+		}
+
+		path = parent
+	}
+
+	return path
+}
+
 // IsFile reports whether a path is a file.
 func IsFile(path string) bool {
 	stat, err := os.Stat(path)

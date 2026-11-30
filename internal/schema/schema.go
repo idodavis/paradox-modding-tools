@@ -160,7 +160,7 @@ func Build(
 		UnlistedCalls:   map[string]bool{},
 	}}
 
-	schema.Setups = listSetups(dialect, listing, parse)
+	schema.Setups = lang.ListSetups(dialect, listing, parse)
 	folders := listFolders(dialect, listing)
 
 	schema.buildDatabases(dialect, folders)
@@ -185,32 +185,6 @@ func Build(
 	schema.buildDocBlurbs()
 
 	return schema.Schema, own, nil
-}
-
-// listSetups returns the folders the game's bookmarks name for their start
-// setups, sorted and each once.
-func listSetups(dialect *lang.Dialect, listing []files.File, parse func(path string) (*jomini.Tree, error)) []string {
-	var setups []string
-	for _, file := range listing {
-		if dialect.BookmarkFolder == "" || !strings.HasPrefix(file.StageRel(), dialect.BookmarkFolder+"/") {
-			continue
-		}
-
-		tree, err := parse(file.Path)
-		if err != nil {
-			continue
-		}
-
-		for bookmark := range tree.Children(0) {
-			if setup, ok := tree.FindChildValue(bookmark, dialect.SetupKey); ok && setup != "" {
-				setups = append(setups, setup)
-			}
-		}
-	}
-
-	slices.Sort(setups)
-
-	return slices.Compact(setups)
 }
 
 // listFolders returns the folder of each database the game's files make: the
@@ -263,15 +237,16 @@ func findFolder(dialect *lang.Dialect, rel string) string {
 var fireTypes = []lang.Type{lang.TypeEvent, lang.TypeOnAction, lang.TypeDecision, lang.TypeMessage}
 
 // buildDatabases makes a database for each folder and nesting, for what GUI
-// files declare, and for the events' namespaces. It then records which
-// database plays each role the schema names, where exactly one does.
+// files declare, and for the events' namespaces. The start setups' folders
+// make one database between them. It then records which database plays each
+// role the schema names, where exactly one does.
 func (b *builder) buildDatabases(dialect *lang.Dialect, folders []string) {
 	for _, folder := range folders {
-		declaration, _ := dialect.FindDeclaration(folder)
 		if slices.Contains(b.Setups, folder) {
-			declaration, _ = dialect.FindDeclaration(lang.SetupFolder)
+			folder = lang.SetupFolder
 		}
 
+		declaration, _ := dialect.FindDeclaration(folder)
 		declaration.Folder = folder
 		declaration.Nestings = dialect.ListNestings(declaration)
 		b.buildDatabase(dialect, lang.ToDatabase(folder), declaration)

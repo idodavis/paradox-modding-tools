@@ -284,7 +284,8 @@ func classifyMissing(alternatives []lang.Reference) string {
 // the document's file, in a file the game reads, or in one that only another
 // mod's file hides. A file is known by its path or as an icon in the game's
 // icon folders, and an icon's name no folder has may name a definition, as
-// EU5's icon = stone names a good.
+// EU5's icon = stone names a good. A name a start sets up is known only by a
+// copy the reference sees, never because the game's own files use it.
 func (j *judge) isKnown(reference lang.Reference) bool {
 	if reference.Database == lang.CustomLocalization && j.schema.Customs[reference.Name] {
 		return true
@@ -300,7 +301,7 @@ func (j *judge) isKnown(reference lang.Reference) bool {
 
 	sites := j.index.ResolveLocal(reference, j.position)
 	if len(sites) == 0 {
-		return j.index.isUsedByGame(reference.Database, reference.Name)
+		return !lang.IsStartDatabase(reference.Database) && j.index.isUsedByGame(reference.Database, reference.Name)
 	}
 
 	return slices.ContainsFunc(sites, func(site Site) bool {

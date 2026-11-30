@@ -405,7 +405,9 @@ func (p Precedence) findHighest(priorities []int) Winner {
 var FolderPrecedences = []FolderPrecedence{
 	// dated history entries stack (CK3 _history.info:3-13)
 	{Databases: []string{"history/*"}, Games: []string{game.CK3}, Keeps: KeepMerged},
-	// the EU5 wiki's Setup modding: its managers are additive
+	// a text save of an EU5 start shows two copies of a location, a colony or
+	// an institution merged. The game refuses a second character or dynasty
+	// in one start, which this rule leaves unreported.
 	{Databases: []string{"setup/*"}, Games: []string{game.EU5}, Keeps: KeepMerged},
 	// the Vic3 wiki's list of folders: the first plain copy stays
 	{

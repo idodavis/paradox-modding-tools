@@ -330,10 +330,11 @@ func (i *Index) CountDefinitions(file int32) map[string]int {
 
 // listDefining returns the sites that define a name in a database, in load
 // order. A local definition counts only in the given file, and none counts
-// for the file -1. A localization key is defined by its messages.
+// for the file -1; a start's copy counts only where that start is seen from.
+// A localization key is defined by its messages.
 func (i *Index) listDefining(database, name string, file int32) []Site {
 	return without(i.listPosting(toRole(database), database, name), func(site Site) bool {
-		return i.Occurrence(site).Local && site.File != file
+		return i.Occurrence(site).Local && site.File != file || !i.reaches(database, site, file)
 	})
 }
 

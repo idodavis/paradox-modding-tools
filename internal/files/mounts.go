@@ -366,20 +366,20 @@ func (m *Mounts) IsGameFolder(position int32) bool {
 	return nested && ok
 }
 
-// ListImages returns the image files the game reads below a folder. An empty
-// folder gives every image.
-func (m *Mounts) ListImages(folder string) []File {
+// ListLoaded returns the files of a format that the game reads below a
+// folder. An empty folder gives every one.
+func (m *Mounts) ListLoaded(folder string, format Format) []File {
 	folder = strings.ToLower(folder)
-	var images []File
+	var loaded []File
 
 	for position, file := range m.Files {
-		if file.Format == FormatImage && strings.HasPrefix(m.placements[position].key, folder) &&
+		if file.Format == format && strings.HasPrefix(m.placements[position].key, folder) &&
 			m.IsLoaded(int32(position)) {
-			images = append(images, file)
+			loaded = append(loaded, file)
 		}
 	}
 
-	return images
+	return loaded
 }
 
 // CompareRoots orders two files by their roots' load order.

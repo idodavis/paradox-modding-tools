@@ -78,6 +78,15 @@
 // the same path later in the load order replaces its file, and dropped where
 // a mod's replace_path names its folder.
 //
+// # Start setups
+//
+// EU5 reads one start setup per game, the folder its bookmark names, so what
+// a start sets up, as its characters, counts only within that start.
+//
+//   - A start reads the files in its folder and the files they include.
+//   - A reference in a start's file sees that start's copies. One outside
+//     every start sees the copies of each start a kept bookmark names.
+//
 // # What fires what
 //
 // A reference fires the event, on_action or decision it names only where the
@@ -143,7 +152,10 @@
 // occurrences, and the scan goes on. ScanMods returns an error only for a
 // root it cannot walk. ScanFiles refuses a file of the install. LoadIndex
 // returns false for a cache that is missing or does not decode. A lookup in
-// a database the schema does not have finds nothing.
+// a database the schema does not have finds nothing. A file a start reaches
+// only by an include, outside every start's folder, is read as plain script,
+// so its own includes go unfollowed. So is a game folder that only a mod's
+// bookmark names, since the install is read once.
 package index
 
 import (
@@ -332,6 +344,11 @@ type Index struct {
 	// winners holds the decisions FindKeptLocal has worked out, by
 	// decisionKey. A narrowed or reordered index needs its own.
 	winners *sync.Map
+
+	// starts holds the workspace's start setups, and fileStarts the starts
+	// that read each file. Only a mods' index has them.
+	starts     []Start
+	fileStarts map[int32][]string
 }
 
 // Narrow returns a copy of a mods' index whose lookups answer for the install
@@ -381,6 +398,7 @@ func (i *Index) Reorder(origins []string) *Index {
 
 	reordered.Mounts = files.NewMounts(roots, list)
 	reordered.unread = listUnread(reordered.Mounts)
+	reordered.placeStarts()
 	reordered.buildPostings()
 
 	return &reordered

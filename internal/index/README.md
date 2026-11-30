@@ -71,6 +71,7 @@ copy `FindKept` returns.
 | `lookup.go` | Lookups by name: what a reference resolves to, what uses a name, what a database defines, and every defined key by database. |
 | `icons.go` | The file a texture value names: a path, or an icon's name in the folders the game's defines name, the folder of the definition's database first and each read through its overrides file; and a define's value, which the scan keeps. |
 | `combine.go` | What the game keeps: the winning definition of a name, found by [lang](../lang/README.md)'s rule over the copies in files the game reads, and kept for each name with several copies until the next scan. |
+| `starts.go` | EU5's start setups: the files each start reads, and which copies of a start's names a reference sees. |
 | `translation.go` | The game's localization in a second language, scanned once on an install's index and cached by language, and the message the game shows for a key. |
 | `problems.go` | The problems of a walked file that need every file: a name nothing defines, a text written twice or missing, a required key no copy writes, an entry mode with nothing to act on, a priority tie and an unknown data call. `ListProblems` returns them with the ones the walk recorded. |
 | `fires.go` | What fires what, and the rule that marks a reference as firing, with the fields it lists. |
@@ -80,6 +81,7 @@ copy `FindKept` returns.
 
 - **Index**: what a scan found in one list of files, with the postings that answer lookups by name.
 - **Occurrence**: the stored form of one definition, reference or message.
+- **Start**: one of EU5's start setups, the folder a bookmark names; kept where a bookmark the game keeps names it.
 - **Site**: a handle to one occurrence: a file's position and the occurrence's position in it.
 - **Role**: what an occurrence does with its name: defines it, refers to it or localizes it.
 - **Defined key**: a name some file of the index defines in a database, or a localization key under

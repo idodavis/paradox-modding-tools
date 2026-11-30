@@ -7,6 +7,7 @@ package index
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"paradox-modding-tools/internal/lang"
 )
@@ -55,10 +56,12 @@ type decision struct {
 	kept   bool
 }
 
-// decisionKey is a database and a name in it, by their ordinals.
+// decisionKey is a database and a name in it, by their ordinals, and for a
+// name a start sets up, the starts it is seen from.
 type decisionKey struct {
 	database uint16
 	key      uint32
+	starts   string
 }
 
 // FindWinner returns the definition the game keeps among the definitions of
@@ -192,6 +195,10 @@ func (i *Index) FindKeptLocal(schema *lang.Schema, reference lang.Reference, fil
 
 	first := i.Occurrence(sites[0])
 	key := decisionKey{database: first.Database, key: first.Name}
+	if lang.IsStartDatabase(database.Name) {
+		key.starts = strings.Join(i.fileStarts[file], " ")
+	}
+
 	if stored, ok := i.winners.Load(key); ok {
 		return stored.(decision).winner, stored.(decision).kept
 	}

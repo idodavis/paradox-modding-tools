@@ -30,9 +30,10 @@
 // # Databases
 //
 //   - A database is built for each folder a script file belongs to, each
-//     folder or file a row names, each nesting, each start setup and each GUI
-//     declaration. A nested database is named by its parent's name, a dot and
-//     its own.
+//     folder or file a row names, each nesting and each GUI declaration. A
+//     nested database is named by its parent's name, a dot and its own.
+//   - The start setups, the folders EU5's bookmarks name, share one
+//     database. The index keeps each start's copies apart.
 //   - A nesting that writes a separator names its definitions by their
 //     holder's name, the separator and their own key: define X of the NAI
 //     group is NAI|X.
@@ -114,8 +115,9 @@
 //
 // # Robustness
 //
-// The walk never fails: a key no rule explains has no field. SetScripted
-// reads a file that cannot be parsed, or is gone, as declaring nothing.
+// The walk never fails: a key no rule explains has no field. SetDeclared and
+// ListSetups read a file that cannot be parsed, or is gone, as declaring
+// nothing.
 package lang
 
 import (
@@ -472,8 +474,9 @@ type ScriptedCopy struct {
 	typings []typing
 }
 
-// modScripted is what the mods' files declare for script to call by name.
-type modScripted struct {
+// modDeclared is what the workspace declares before the walk: the mods'
+// scripted definitions and the start setups.
+type modDeclared struct {
 	// byFile holds each file's declarer by file key, and sequence counts the
 	// files placed. unread holds the files the game does not read, as they
 	// were when the winners were last picked.
@@ -489,6 +492,9 @@ type modScripted struct {
 	// winners is callees plus the mods' modifier types and event namespaces.
 	// A name it lacks is the game's own.
 	winners map[string]*Definition
+
+	// starts are the folders the bookmarks the game keeps name.
+	starts []string
 }
 
 // SourceState says where one source's data came from and how fresh it is.
@@ -573,9 +579,9 @@ type Schema struct {
 	// FireDatabases are the databases whose definitions fire one another.
 	FireDatabases []string
 
-	// mods holds the mods' scripted definitions, which a call looks in after
-	// the game's. Each rescan swaps in a new table.
-	mods atomic.Pointer[modScripted]
+	// mods holds what the workspace declares. A call looks in its scripted
+	// definitions after the game's. Each rescan swaps in a new table.
+	mods atomic.Pointer[modDeclared]
 }
 
 // CanAccuse reports whether a claim from the source is firm enough to report
@@ -695,15 +701,38 @@ func (d *Database) IsCaseless() bool {
 }
 
 // FindDatabase returns the database of a file: the one whose folder is the
-// file's own, or the nearest folder above it.
+// file's own, or the nearest folder above it. A file in a start's folder gets
+// the setup database, which no folder gets by its own name.
 func (s *Schema) FindDatabase(file files.File) (*Database, bool) {
+	setup := s.Databases[ToDatabase(SetupFolder)]
 	for folder := file.StageRel(); folder != "."; folder = path.Dir(folder) {
-		if database, ok := s.Databases[ToDatabase(folder)]; ok && database.Declaration.Folder == folder {
+		if setup != nil && s.isStart(folder) {
+			return setup, true
+		}
+
+		database, ok := s.Databases[ToDatabase(folder)]
+		if ok && database != setup && database.Declaration.Folder == folder {
 			return database, true
 		}
 	}
 
 	return nil, false
+}
+
+// isStart reports whether a bookmark, the game's or the workspace's, names a
+// folder as its start.
+func (s *Schema) isStart(folder string) bool {
+	mods := s.mods.Load()
+
+	return slices.Contains(s.Setups, folder) || mods != nil && slices.Contains(mods.starts, folder)
+}
+
+// IsStartDatabase reports whether a database is the setup database or one
+// nested in it, whose names each start keeps copies of its own.
+func IsStartDatabase(database string) bool {
+	setup := ToDatabase(SetupFolder)
+
+	return database == setup || strings.HasPrefix(database, setup+".")
 }
 
 // LookupType returns the type of a database's definitions. It returns "" for a

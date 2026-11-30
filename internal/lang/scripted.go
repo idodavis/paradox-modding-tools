@@ -1,6 +1,6 @@
-// scripted.go reads what files declare for script to call by name: scripted
-// definitions with their parameters, modifier types and event namespaces. Of
-// several copies of one name it keeps the one the game keeps.
+// scripted.go reads what files declare before the walk: scripted definitions
+// with their parameters, modifier types, event namespaces and the bookmarks'
+// start setups. Of several copies of one name it keeps the one the game keeps.
 
 package lang
 
@@ -39,17 +39,19 @@ type declarer struct {
 // that declare scripted definitions, after every file of the game.
 const modSequence = 1 << 30
 
-// SetScripted reads again what the given mod files declare, and forgets what
-// they declared before. A file that cannot be parsed, is gone, or is one the
-// game does not read (unread) declares nothing. The copy the game keeps of
-// each name is picked again only where a declaring file changed or the
-// unread files are not the same.
-func (s *Schema) SetScripted(changed []files.File, unread map[string]bool, parse func(path string) (*jomini.Tree, error)) {
+// SetDeclared reads again what the given mod files declare, and forgets what
+// they declared before, and takes the workspace's start setups. A file that
+// cannot be parsed, is gone, or is one the game does not read (unread)
+// declares nothing. The copy the game keeps of each name is picked again only
+// where a declaring file changed or the unread files are not the same.
+func (s *Schema) SetDeclared(
+	changed []files.File, unread map[string]bool, starts []string, parse func(path string) (*jomini.Tree, error),
+) {
 	declaring := slices.DeleteFunc(slices.Clone(changed), func(file files.File) bool {
 		return file.Format != files.FormatScript || !s.Declares(file)
 	})
 	declarers := s.listDeclarers(declaring, parse)
-	next := &modScripted{byFile: map[string]*declarer{}, unread: unread}
+	next := &modDeclared{byFile: map[string]*declarer{}, unread: unread, starts: starts}
 
 	previous := s.mods.Load()
 	stale := previous == nil || !maps.Equal(unread, previous.unread)
@@ -89,12 +91,55 @@ func (s *Schema) SetScripted(changed []files.File, unread map[string]bool, parse
 	s.mods.Store(next)
 }
 
+// ListSetups returns the start folders the bookmarks in the files name,
+// sorted and each once. Of several copies of one bookmark, REPLACE: ones
+// included, only the copy the game keeps counts. A file that cannot be
+// parsed names none.
+func ListSetups(dialect *Dialect, listing []files.File, parse func(path string) (*jomini.Tree, error)) []string {
+	bookmarks := slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool {
+		return dialect.BookmarkFolder == "" || !strings.HasPrefix(file.StageRel(), dialect.BookmarkFolder+"/")
+	})
+	slices.SortStableFunc(bookmarks, func(first, second files.File) int {
+		return files.CompareLoadOrder(first.StageRel(), second.StageRel())
+	})
+
+	modes, folders := map[string][]string{}, map[string][]string{}
+	for _, file := range bookmarks {
+		tree, err := parse(file.Path)
+		if err != nil {
+			continue
+		}
+
+		for bookmark := range tree.Children(0) {
+			mode, name := dialect.SplitMode(tree.Unquoted(tree.Statements[bookmark].Key))
+			folder, _ := tree.FindChildValue(bookmark, dialect.SetupKey)
+			modes[name], folders[name] = append(modes[name], mode), append(folders[name], folder)
+		}
+	}
+
+	declaration, _ := dialect.FindDeclaration(dialect.BookmarkFolder)
+	declaration.Folder = dialect.BookmarkFolder
+	precedence := dialect.LookupPrecedence(declaration, ToDatabase(dialect.BookmarkFolder))
+
+	var setups []string
+	for name := range modes {
+		winner, ok := precedence.FindWinner(modes[name], make([]int, len(modes[name])))
+		if ok && folders[name][winner.Copy] != "" {
+			setups = append(setups, folders[name][winner.Copy])
+		}
+	}
+
+	slices.Sort(setups)
+
+	return slices.Compact(setups)
+}
+
 // resolveModded returns the copy the game keeps of each scripted name the
 // workspace changes, by database and name: a name a mod declares, or one the
 // game declares in a file it does not read. A name left with no copy has
 // nil. A mod's copy never replaces an effect, a trigger or a link the dumps
 // declare.
-func (s *Schema) resolveModded(mods *modScripted) map[string]*Definition {
+func (s *Schema) resolveModded(mods *modDeclared) map[string]*Definition {
 	groups := map[string][]ScriptedCopy{}
 	for key, copies := range s.ScriptedCopies {
 		if slices.ContainsFunc(copies, func(scripted ScriptedCopy) bool { return mods.unread[scripted.File] }) {

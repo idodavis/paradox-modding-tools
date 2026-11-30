@@ -260,6 +260,10 @@ type KeyReference struct {
 	// values are no such files.
 	Folder string
 
+	// Extension is what the game adds to a value to find its file, as .txt
+	// for an include. It is "" where the value names the whole file.
+	Extension string
+
 	// Literal is whether the game shows a value as written where nothing
 	// defines its name, as a GUI text = "Hello" shows Hello.
 	Literal bool
@@ -490,9 +494,9 @@ const DescriptionKey = "desc"
 // name = { trigger = { … } text = <key> }.
 const LabelKey = "text"
 
-// SetupFolder is the folder the rows for a start setup are written for. The
-// folder a bookmark names for its start setup is read as if its files were
-// in this one.
+// SetupFolder is the folder the start setup rows are written for. Every
+// folder a bookmark names is read as if its files were here; no real folder
+// of this name is a start.
 const SetupFolder = "setup/start"
 
 // The kinds of place a scripted definition is called from: a trigger block,
@@ -835,9 +839,12 @@ var Declarations = []Declaration{
 		Nestings: []Nesting{{KeyPath: "alias", Sets: true}},
 	},
 	// its top keys are the managers that hold the nestings, and each sets up
-	// the database its Target names
+	// the database its Target names. An include names a file the start reads
+	// at that point: its path below the stage, in any folder, without .txt
+	// (setup/1658/05_characters.txt:4).
 	{
 		Folder: SetupFolder, Games: []string{game.EU5}, DefinedBy: DefinedByNothing,
+		References: []KeyReference{{KeyPath: "include", Target: File, Extension: ".txt"}},
 		Nestings: []Nesting{
 			{KeyPath: "character_db", Database: "character"},
 			{KeyPath: "dynasty_manager", Database: "dynasty"},
@@ -1220,8 +1227,8 @@ var DefinitionTexts = []TextKeys{
 		"parliament_issues", "parliament_types", "peace_treaties", "pop_types", "recruitment_method", "regencies",
 		"religion_groups", "religions", "religious_aspects", "religious_factions", "religious_figures",
 		"religious_focuses", "religious_order_callings", "religious_order_types", "religious_schools", "resolutions",
-		"road_types", "scenarios", "setup/1337.building", "setup/1337.institution", "setup/1337.situation",
-		"setup/1337.work_of_art", "situations", "societal_values", "subject_military_stances", "subject_types",
+		"road_types", "scenarios", SetupFolder + ".building", SetupFolder + ".institution", SetupFolder + ".situation",
+		SetupFolder + ".work_of_art", "situations", "societal_values", "subject_military_stances", "subject_types",
 		"topography", "town_rights", "unit_abilities", "unit_categories", "unit_formation_preference", "unit_types",
 		"vegetation",
 	}},

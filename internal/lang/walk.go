@@ -606,7 +606,7 @@ func (s *Schema) newWalker(tree *jomini.Tree, file files.File, contexts []Contex
 
 	mods := s.mods.Load()
 	if mods == nil {
-		mods = &modScripted{}
+		mods = &modDeclared{}
 	}
 
 	if cap(contexts) < len(tree.Statements) {

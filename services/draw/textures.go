@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
@@ -280,7 +281,7 @@ func (l *library) listFolderObjects(list PictureList) []string {
 
 	folder := strings.ToLower(list.Folder) + "/"
 	var objects []string
-	for _, image := range l.mods.ListImages(folder) {
+	for _, image := range l.mods.ListLoaded(folder, files.FormatImage) {
 		rest := strings.ToLower(image.StageRel())
 		object, file, ok := strings.Cut(strings.TrimPrefix(rest, folder), "/")
 		if ok && strings.TrimSuffix(file, path.Ext(file)) == strings.ToLower(list.Argument) {

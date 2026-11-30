@@ -93,15 +93,15 @@ func (w *walker) listConstantArt(context *Context, level int, text string, span 
 	return []Reference{{Database: File, Name: place.nameFile(value), Span: span, Art: place.Art}}
 }
 
-// nameFile returns the file a value names at a place: the value, or where it
-// does not start at the games' gfx folder, the value in the place's folder,
-// as CK3's type_icon = "duchy_buildings/dragon_kiln.dds".
+// nameFile returns the file a value names at a place: the value with the
+// place's extension, in the place's folder where it does not start at the
+// games' gfx folder, as CK3's type_icon = "duchy_buildings/dragon_kiln.dds".
 func (k KeyReference) nameFile(value string) string {
 	if k.Folder != "" && !strings.HasPrefix(value, "gfx/") {
-		return k.Folder + "/" + value
+		value = k.Folder + "/" + value
 	}
 
-	return value
+	return value + k.Extension
 }
 
 // isSavedName reports whether the value is a name its own statement saves or

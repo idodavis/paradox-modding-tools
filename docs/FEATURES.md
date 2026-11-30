@@ -480,6 +480,8 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 - **A mod's own view** counts what the mod holds and shows how much of its text each language has. **Write the missing
   keys** adds the missing localization keys to a language, with your base language's text to translate.
 - **The game log** keeps the lines from your mods apart from vanilla's own. It can follow the log while you play.
+- **EU5 starts:** each bookmark's start is checked on its own, a mod's new start and the files it includes among them.
+  A character or a country written in two starts is two, never a clash.
 
 ## Patch Center
 

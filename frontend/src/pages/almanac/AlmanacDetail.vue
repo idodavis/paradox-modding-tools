@@ -569,7 +569,7 @@ function showText(version: Version): void {
         }}</code>
         <template v-else-if="segment.markup === Markup.MarkupText">{{ segment.text }}</template>
         <UTooltip v-else-if="segment.markup === Markup.MarkupCall">
-          <span class="fill rounded-t-sm bg-accented px-1 text-[0.94em] whitespace-nowrap text-(--syn-call)">{{
+          <span class="fill rounded-t-sm bg-accented box-decoration-clone px-1 text-[0.94em] text-(--syn-call)">{{
             segment.meaning || "…"
           }}</span>
           <template #content>

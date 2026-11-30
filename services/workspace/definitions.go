@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
@@ -37,10 +38,24 @@ var callTexts = map[string]string{
 	"ShowSpecialStatusNamePlural": "%s_plural",
 }
 
-// conceptCall is the data function that links to a concept with the words
-// it shows as its second argument: Vic3's achievements_l_english.yml:468
-// writes [Concept('concept_state', '$concept_states|q$')].
-const conceptCall = "Concept"
+// shownArgument is a data function that shows one of its two arguments as
+// written, under a tooltip the other names. No games means every game.
+type shownArgument struct {
+	Function string
+	Games    []string
+	Position int
+}
+
+// shownArguments holds those functions. CK3 and Vic3 write Glossary's two
+// arguments in opposite orders, and EU5 writes none.
+var shownArguments = []shownArgument{
+	// Vic3's [Concept('concept_state', '$concept_states|q$')]
+	{Function: "Concept", Position: 1},
+	// CK3's [Glossary('Genghis Khan', 'GENGHIS_KHAN_GLOSS')]
+	{Function: "Glossary", Games: []string{game.CK3}, Position: 0},
+	// Vic3's [Glossary('glossary_decembrists', 'Decembrists')]
+	{Function: "Glossary", Games: []string{game.Vic3}, Position: 1},
+}
 
 // iconEnding ends the name of a data function that shows an icon, as
 // GetTextIcon.
@@ -138,12 +153,12 @@ func describeFill(words string) string {
 }
 
 // describeCall returns a data call as a line of text says it: "" for an
-// icon, the words a Concept call shows, the title of the concept or the
-// definition it reached, the text of the key it writes, or the texts of its
-// customizable localization. A call that reaches none of those but is given
-// localization keys shows their texts joined by "or": CK3's
-// AddLocalizationIf shows its key's text when its condition holds, and
-// SelectLocalization one of two. Any other call is "…".
+// icon, the argument a Concept or Glossary call shows, the title of the
+// concept or the definition it reached, the text of the key it writes, or
+// the texts of its customizable localization. A call that reaches none of
+// those but is given localization keys shows their texts joined by "or":
+// CK3's AddLocalizationIf shows its key's text when its condition holds,
+// and SelectLocalization one of two. Any other call is "…".
 func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, customs []index.Site) string {
 	if call == nil {
 		return unshown
@@ -155,12 +170,15 @@ func (s *Session) describeCall(mods *index.Index, call *jomini.Call, depth int, 
 	_, isShow := lang.ParseShownType(function)
 	isTitle := isText && pattern == "" || isShow
 	isKey := pattern != "" && len(last.Arguments) == 1 && last.Arguments[0].Quoted
+	shown := slices.IndexFunc(shownArguments, func(row shownArgument) bool {
+		return row.Function == function && (len(row.Games) == 0 || slices.Contains(row.Games, s.Game.ID))
+	})
 	switch {
 	case function == spaceCall:
 		return " "
 
-	case function == conceptCall && len(last.Arguments) == 2:
-		return s.flattenText(mods, last.Arguments[1].Text, depth+1, customs, nil)
+	case shown >= 0 && len(last.Arguments) == 2:
+		return s.flattenText(mods, last.Arguments[shownArguments[shown].Position].Text, depth+1, customs, nil)
 
 	case strings.HasSuffix(function, iconEnding):
 		return ""

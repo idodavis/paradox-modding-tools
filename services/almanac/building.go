@@ -487,6 +487,16 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 		line.Bands = []LineBand{{Title: bandNeeds, Rows: rows}}
 	}
 
+	needs := map[[2]index.Site][]index.Link{}
+	for _, level := range levels {
+		for _, link := range pickLinks(ws, mods, level, index.RelationGives, true) {
+			for _, consumed := range listConsumed(ws, mods, link) {
+				pair := [2]index.Site{link.Target, consumed.Target}
+				needs[pair] = append(needs[pair], consumed)
+			}
+		}
+	}
+
 	for position, level := range levels {
 		column := LineLevel{Level: makeNode(ws, mods, level), Number: position + 1}
 		if unlocks := pickLinks(ws, mods, level, index.RelationUnlock, false); len(unlocks) > 0 {
@@ -495,7 +505,7 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 		}
 
 		line.Levels = append(line.Levels, column)
-		for _, written := range listLevelFacts(ws, mods, level) {
+		for _, written := range listLevelFacts(ws, mods, level, needs) {
 			row := findRow(line, written, len(levels))
 			row.Cells[position] = joinCell(row.Cells[position], written.fact.Text)
 		}
@@ -585,9 +595,11 @@ func findRow(line *Line, written levelFact, levels int) *LineRow {
 // employs, what it costs, then what its modifiers give, each with the
 // conditions it holds under. A row says nothing its band says, but for
 // production a met CK3 need gives, which says "gives" and holds when the need
-// is met. A CK3 need is the Needs band's, and a modifier a met need gives is
-// said by the need's node, so neither is here.
-func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) []levelFact {
+// is met. The need is said as the whole line writes it, so every level heads
+// it alike: needs holds the line's, by the good given and the good asked for.
+// A CK3 need is the Needs band's, and a modifier a met need gives is said by
+// the need's node, so neither is here.
+func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site, needs map[[2]index.Site][]index.Link) []levelFact {
 	var facts []levelFact
 	bands := map[index.Relation]string{
 		index.RelationProduces: bandProduces, index.RelationBoost: bandBoosts, index.RelationGives: bandProduces,
@@ -607,8 +619,13 @@ func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) 
 		}
 
 		if link.Relation == index.RelationGives {
+			var givers []index.Link
+			for _, consumed := range listConsumed(ws, mods, link) {
+				givers = append(givers, needs[[2]index.Site{link.Target, consumed.Target}]...)
+			}
+
 			fact.Label = relationWords[link.Relation]
-			fact.When = slices.Concat(describeGiver(ws, mods, listConsumed(ws, mods, link)), fact.When)
+			fact.When = slices.Concat(describeGiver(ws, mods, givers), fact.When)
 		}
 
 		facts = append(facts, levelFact{band: band, subject: &subject, fact: fact})

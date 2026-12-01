@@ -301,7 +301,9 @@ func (j *judge) isKnown(reference lang.Reference) bool {
 
 	sites := j.index.ResolveLocal(reference, j.position)
 	if len(sites) == 0 {
-		return !lang.IsStartDatabase(reference.Database) && j.index.isUsedByGame(reference.Database, reference.Name)
+		isSetUp := lang.IsStartDatabase(reference.Database) && len(j.index.listPosting(RoleDefines, reference.Database, reference.Name)) > 0
+
+		return !isSetUp && j.index.isUsedByGame(reference.Database, reference.Name)
 	}
 
 	return slices.ContainsFunc(sites, func(site Site) bool {

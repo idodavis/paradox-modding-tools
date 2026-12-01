@@ -86,6 +86,7 @@
 //   - A start reads the files in its folder and the files they include.
 //   - A reference in a start's file sees that start's copies. One outside
 //     every start sees the copies of each start a kept bookmark names.
+//   - A character or a dynasty an effect makes is seen everywhere.
 //
 // # What fires what
 //

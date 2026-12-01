@@ -353,7 +353,7 @@ func (b *builder) buildNested(dialect *lang.Dialect, nestings []lang.Nesting) {
 		}
 
 		label := nesting.Label()
-		declaration := lang.Declaration{Type: nesting.Type, Target: nesting.Target, Fields: nesting.Fields}
+		declaration := lang.Declaration{Type: nesting.Type, Target: nesting.Target, Prefixes: nesting.Prefixes, Fields: nesting.Fields}
 		if nesting.Precedence.Keeps != "" {
 			declaration.Precedences = []lang.Precedence{nesting.Precedence}
 		}

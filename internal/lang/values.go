@@ -15,7 +15,8 @@ import (
 
 // lookupValue records what a statement's value is and what it refers to. A
 // value that names nothing but is a chain of links is a link; yes and no
-// never are.
+// never are. A chain that names something, as location:london.owner, refers
+// to its links first and then to what it names.
 func (w *walker) lookupValue(context *Context, statement int32, level int) {
 	current := w.tree.Statements[statement]
 	if current.IsBlock() || current.Value.IsEmpty() {
@@ -69,6 +70,9 @@ func (w *walker) lookupValue(context *Context, statement int32, level int) {
 
 	case isSaved || len(context.References) > before:
 		context.ValueGroup = CategoryReference
+		if strings.Contains(text, ":") && w.schema.isChain(text) {
+			context.References = slices.Insert(context.References, before, w.schema.listLinkUses(text, span.Start)...)
+		}
 
 	case field != nil && field.Value.Value.ValueType == ValueTypeChoice && w.schema.MatchValue(field.Value.Value, text):
 		context.ValueGroup = CategoryChoice
@@ -108,8 +112,11 @@ func (k KeyReference) nameFile(value string) string {
 // reads back, as in has_character_flag = x. Such a value names nothing else,
 // even where it looks like an event's id.
 func isSavedName(context *Context, span jomini.Span) bool {
-	if context.Defines && context.Definition.Span == span && slices.Contains(Links, context.Definition.Database) {
-		return true
+	if context.Defines && context.Definition.Span == span {
+		database := context.Definition.Database
+		if slices.Contains(Links, database) || database == SetupCharacters || database == SetupDynasties {
+			return true
+		}
 	}
 
 	return slices.ContainsFunc(context.References, func(reference Reference) bool {

@@ -528,9 +528,14 @@ var ShapeRows = map[Shape]ShapeRow{
 	ShapeDescription: {Values: Localization},
 }
 
+// randomDynasty is what EU5's dynasty commands take in place of a dynasty's
+// name, for one the game makes up.
+const randomDynasty = "random"
+
 // linkMakers holds the commands that save something under a name, each with
 // the link that reads the name back: save_scope_as saves a name scope:x
-// reads. A row written command/key is the key inside the command's block
+// reads. A character or a dynasty that is made joins those the start setup
+// sets up. A row written command/key is the key inside the command's block
 // that holds the name.
 var linkMakers = map[string]string{
 	"save_scope_as": SavedScopes, "save_temporary_scope_as": SavedScopes,
@@ -563,6 +568,10 @@ var linkMakers = map[string]string{
 
 	// CK3 effects.log:2984, 3014
 	"add_character_flag": Flags, "add_character_flag/flag": Flags, "add_dead_character_flag/flag": Flags,
+
+	// EU5's effects.log:1301, 1346, 1390, 3703
+	"create_character/script": SetupCharacters, "create_dynasty_from_location": SetupDynasties,
+	"create_named_dynasty": SetupDynasties, "found_dynasty": SetupDynasties,
 }
 
 // Walk reads one parsed file. It returns a context per statement, the file's
@@ -1617,7 +1626,7 @@ func (w *walker) resolveValueName(context *Context, statement int32, level int) 
 	case isAlias:
 		definition.Database, definition.Alias = cmp.Or(alias, owner.Name), true
 
-	case isSaved:
+	case isSaved && (link != SetupDynasties || label != randomDynasty):
 		definition.Database = link
 		if link == SavedScopes {
 			w.saved = append(w.saved, Saved{Name: label, Type: scope})

@@ -210,6 +210,9 @@ type Nesting struct {
 	// up. It is "" for a nesting with no such tie.
 	Target string
 
+	// Prefixes are as a declaration's Prefixes are.
+	Prefixes []string
+
 	// Precedence says which copy of a name the game keeps. The zero value
 	// leaves it to the game's rule for the folder.
 	Precedence Precedence
@@ -498,6 +501,13 @@ const LabelKey = "text"
 // folder a bookmark names is read as if its files were here; no real folder
 // of this name is a start.
 const SetupFolder = "setup/start"
+
+// The databases of the characters and the dynasties that EU5's start setup
+// sets up and its effects make.
+const (
+	SetupCharacters = SetupFolder + ".character"
+	SetupDynasties  = SetupFolder + ".dynasty"
+)
 
 // The kinds of place a scripted definition is called from: a trigger block,
 // an effect block and a value block.
@@ -846,8 +856,8 @@ var Declarations = []Declaration{
 		Folder: SetupFolder, Games: []string{game.EU5}, DefinedBy: DefinedByNothing,
 		References: []KeyReference{{KeyPath: "include", Target: File, Extension: ".txt"}},
 		Nestings: []Nesting{
-			{KeyPath: "character_db", Database: "character"},
-			{KeyPath: "dynasty_manager", Database: "dynasty"},
+			{KeyPath: "character_db", Database: "character", Prefixes: []string{"character"}},
+			{KeyPath: "dynasty_manager", Database: "dynasty", Prefixes: []string{"dynasty"}},
 			{KeyPath: "countries/countries", Database: "country", Target: SetupCountries},
 			{KeyPath: "locations", Database: "location", Target: namedLocations},
 			{KeyPath: "road_network", Database: "road", Target: namedLocations},

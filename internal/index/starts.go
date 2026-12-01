@@ -79,13 +79,17 @@ func (i *Index) listIncluded(position int32) []int32 {
 // reaches reports whether a copy counts for a reference written in a file,
 // -1 for none. A copy a start sets up counts in the starts that read it, and
 // outside every start where a kept start reads it, since any of those may be
-// the one played.
+// the one played. A copy an event makes counts everywhere.
 func (i *Index) reaches(database string, site Site, file int32) bool {
 	if len(i.starts) == 0 || !lang.IsStartDatabase(database) {
 		return true
 	}
 
 	starts := i.fileStarts[site.File]
+	if len(starts) == 0 {
+		return i.IsLoaded(site.File)
+	}
+
 	if referring := i.fileStarts[file]; len(referring) > 0 {
 		return slices.ContainsFunc(starts, func(folder string) bool { return slices.Contains(referring, folder) })
 	}

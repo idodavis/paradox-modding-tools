@@ -594,9 +594,6 @@ workspace to check your mod against them, or to read how they do something.
 
 Health's **How the game picks a copy** has each game's rules in full.
 
-**EU5 is partly supported.** It is the newest of the three and the least tested here, so expect gaps: a hover card with
-nothing in it, a check that is wrong, a window drawn with stand-ins. Please report them.
-
 ## Windows and Linux
 
 PMT runs on Windows 10 and 11 and on desktop Linux. macOS is not supported.

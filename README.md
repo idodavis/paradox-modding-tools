@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/github/license/idodavis/paradox-modding-tools)](LICENSE)
 
 Paradox Modding Tools (PMT) is a free desktop app for making mods for **Crusader Kings III**, **Victoria 3** and
-**Europa Universalis V** (partly supported so far).
+**Europa Universalis V**.
 
 It reads the game's files and your mods together, the way the game does. So it knows every trait, event, building and
 localization key in them, which effects and triggers work in which scope, and whose copy the game uses when a mod

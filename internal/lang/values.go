@@ -15,8 +15,7 @@ import (
 
 // lookupValue records what a statement's value is and what it refers to. A
 // value that names nothing but is a chain of links is a link; yes and no
-// never are. A chain that names something, as location:london.owner, refers
-// to its links first and then to what it names.
+// never are.
 func (w *walker) lookupValue(context *Context, statement int32, level int) {
 	current := w.tree.Statements[statement]
 	if current.IsBlock() || current.Value.IsEmpty() {
@@ -70,9 +69,6 @@ func (w *walker) lookupValue(context *Context, statement int32, level int) {
 
 	case isSaved || len(context.References) > before:
 		context.ValueGroup = CategoryReference
-		if strings.Contains(text, ":") && w.schema.isChain(text) {
-			context.References = slices.Insert(context.References, before, w.schema.listLinkUses(text, span.Start)...)
-		}
 
 	case field != nil && field.Value.Value.ValueType == ValueTypeChoice && w.schema.MatchValue(field.Value.Value, text):
 		context.ValueGroup = CategoryChoice

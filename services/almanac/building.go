@@ -64,6 +64,10 @@ type LineRow struct {
 	// Cells holds one text where every level says the same, else one for
 	// each level, "" where a level does not say the fact.
 	Cells []string `json:"cells"`
+
+	// needs link to what the CK3 needs that give the fact ask for, nil where
+	// the fact does not come from a need.
+	needs []index.Link
 }
 
 // MethodGroup is a production method group of a building.
@@ -487,16 +491,6 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 		line.Bands = []LineBand{{Title: bandNeeds, Rows: rows}}
 	}
 
-	needs := map[[2]index.Site][]index.Link{}
-	for _, level := range levels {
-		for _, link := range pickLinks(ws, mods, level, index.RelationGives, true) {
-			for _, consumed := range listConsumed(ws, mods, link) {
-				pair := [2]index.Site{link.Target, consumed.Target}
-				needs[pair] = append(needs[pair], consumed)
-			}
-		}
-	}
-
 	for position, level := range levels {
 		column := LineLevel{Level: makeNode(ws, mods, level), Number: position + 1}
 		if unlocks := pickLinks(ws, mods, level, index.RelationUnlock, false); len(unlocks) > 0 {
@@ -505,7 +499,7 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 		}
 
 		line.Levels = append(line.Levels, column)
-		for _, written := range listLevelFacts(ws, mods, level, needs) {
+		for _, written := range listLevelFacts(ws, mods, level) {
 			row := findRow(line, written, len(levels))
 			row.Cells[position] = joinCell(row.Cells[position], written.fact.Text)
 		}
@@ -514,6 +508,7 @@ func buildLine(ws *workspace.Session, mods *index.Index, levels []index.Site, ru
 	for band := range line.Bands {
 		rows := line.Bands[band].Rows
 		for position, row := range rows {
+			rows[position].When = slices.Concat(describeGiver(ws, mods, row.needs), row.When)
 			if len(slices.Compact(slices.Clone(row.Cells))) == 1 {
 				rows[position].Cells = row.Cells[:1]
 			}
@@ -554,15 +549,18 @@ func makeUnlock(ws *workspace.Session, mods *index.Index, technology index.Site,
 }
 
 // levelFact is one thing a level says of itself: the band it stands under,
-// the good or pop type it is about, and the fact.
+// the good or pop type it is about, the fact, and the links to what a CK3
+// need asks for where meeting it gives the fact.
 type levelFact struct {
 	band    string
 	subject *Node
 	fact    Fact
+	needs   []index.Link
 }
 
 // findRow returns the row of a line's table that a level's fact belongs to,
-// made on its first fact, with a cell for each level.
+// made on its first fact, with a cell for each level. What two CK3 needs give
+// shares a row only where both ask for one good.
 func findRow(line *Line, written levelFact, levels int) *LineRow {
 	band := slices.IndexFunc(line.Bands, func(other LineBand) bool { return other.Title == written.band })
 	if band < 0 {
@@ -577,7 +575,9 @@ func findRow(line *Line, written levelFact, levels int) *LineRow {
 	rows := line.Bands[band].Rows
 	position := slices.IndexFunc(rows, func(row LineRow) bool {
 		isSubject := row.Subject == nil && subject == "" || row.Subject != nil && row.Subject.ID == subject
-		return row.Label == written.fact.Label && isSubject && slices.EqualFunc(row.When, written.fact.When, isSameCondition)
+		isAsked := len(row.needs) == 0 || len(written.needs) == 0 || row.needs[0].Target == written.needs[0].Target
+
+		return row.Label == written.fact.Label && isSubject && isAsked && slices.EqualFunc(row.When, written.fact.When, isSameCondition)
 	})
 	if position < 0 {
 		position = len(rows)
@@ -588,18 +588,19 @@ func findRow(line *Line, written levelFact, levels int) *LineRow {
 		line.Bands[band].Rows = append(line.Bands[band].Rows, row)
 	}
 
-	return &line.Bands[band].Rows[position]
+	row := &line.Bands[band].Rows[position]
+	row.needs = append(row.needs, written.needs...)
+
+	return row
 }
 
 // listLevelFacts returns what one level says: what it produces, consumes and
 // employs, what it costs, then what its modifiers give, each with the
 // conditions it holds under. A row says nothing its band says, but for
-// production a met CK3 need gives, which says "gives" and holds when the need
-// is met. The need is said as the whole line writes it, so every level heads
-// it alike: needs holds the line's, by the good given and the good asked for.
-// A CK3 need is the Needs band's, and a modifier a met need gives is said by
-// the need's node, so neither is here.
-func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site, needs map[[2]index.Site][]index.Link) []levelFact {
+// production a met CK3 need gives, which says "gives" and holds under the
+// need's own conditions too. A CK3 need is the Needs band's, and a modifier a
+// met need gives is said by the need's node, so neither is here.
+func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site) []levelFact {
 	var facts []levelFact
 	bands := map[index.Relation]string{
 		index.RelationProduces: bandProduces, index.RelationBoost: bandBoosts, index.RelationGives: bandProduces,
@@ -618,17 +619,16 @@ func listLevelFacts(ws *workspace.Session, mods *index.Index, level index.Site, 
 			fact.Text = describeRange([]float64{number}, link.Share)
 		}
 
+		written := levelFact{band: band, subject: &subject, fact: fact}
 		if link.Relation == index.RelationGives {
-			var givers []index.Link
-			for _, consumed := range listConsumed(ws, mods, link) {
-				givers = append(givers, needs[[2]index.Site{link.Target, consumed.Target}]...)
+			written.fact.Label = relationWords[link.Relation]
+			written.needs = listConsumed(ws, mods, link)
+			for _, need := range written.needs {
+				written.fact.When = slices.Concat(listLinkConditions(ws, mods, need), written.fact.When)
 			}
-
-			fact.Label = relationWords[link.Relation]
-			fact.When = slices.Concat(describeGiver(ws, mods, givers), fact.When)
 		}
 
-		facts = append(facts, levelFact{band: band, subject: &subject, fact: fact})
+		facts = append(facts, written)
 	}
 
 	for _, cost := range listCosts(ws, mods, level) {

@@ -480,6 +480,8 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 - **A mod's own view** counts what the mod holds and shows how much of its text each language has. **Write the missing
   keys** adds the missing localization keys to a language, with your base language's text to translate.
 - **The game log** keeps the lines from your mods apart from vanilla's own. It can follow the log while you play.
+- **EU5 starts:** each bookmark's start is checked on its own, a mod's new start and the files it includes among them.
+  A character or a country written in two starts is two, never a clash.
 
 ## Patch Center
 
@@ -591,9 +593,6 @@ workspace to check your mod against them, or to read how they do something.
 | Almanac | Events, goods, buildings, innovations | Events, goods, buildings, technologies | Events, goods, buildings, advances |
 
 Health's **How the game picks a copy** has each game's rules in full.
-
-**EU5 is partly supported.** It is the newest of the three and the least tested here, so expect gaps: a hover card with
-nothing in it, a check that is wrong, a window drawn with stand-ins. Please report them.
 
 ## Windows and Linux
 

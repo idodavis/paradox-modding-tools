@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
@@ -293,7 +294,8 @@ func listNames(
 	cut := false
 	switch reference.Database {
 	case lang.File:
-		for _, image := range mods.ListImages(reference.Name[:strings.LastIndex(reference.Name, "/")+1]) {
+		folder := reference.Name[:strings.LastIndex(reference.Name, "/")+1]
+		for _, image := range mods.ListLoaded(folder, files.FormatImage) {
 			// Script writes a path without its stage folder.
 			offer(image.StageRel(), image.Path)
 		}

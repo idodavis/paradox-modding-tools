@@ -4,7 +4,7 @@ import type { CommandPaletteGroup, CommandPaletteItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
 import { useEventBus, useLocalStorage } from "@vueuse/core";
 import { useFuse } from "@vueuse/integrations/useFuse";
-import { computed, nextTick, shallowRef } from "vue";
+import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
 
 import type { WorkspaceSymbol } from "@services/lsp/models";
 import type { Place } from "@services/workspace/models";
@@ -25,11 +25,14 @@ const FILE_HITS = 50;
 const RECENT = 5;
 // The settings that hold a list. The palette switches each item on a row of its own.
 const LISTS = ["appearance.pages", "ide.checks"];
+// The commands that open the palette, which stays open when one of them is picked in it.
+const OPENERS = ["palette.open", "editor.goToFile"];
 
 const editor = useEditorStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 const commandBus = useEventBus(COMMAND_BUS);
+const panel = useTemplateRef("panel");
 const term = shallowRef("");
 const choices = shallowRef<CommandPaletteGroup | null>(null);
 const recent = useLocalStorage<string[]>("pmt.palette.recent", []);
@@ -131,7 +134,7 @@ const groups = computed<CommandPaletteGroup[]>(() => {
 });
 
 commandBus.on((command) => {
-  if (command !== "palette.open" && command !== "editor.goToFile") return;
+  if (!OPENERS.includes(command)) return;
   choices.value = null;
   term.value = command === "palette.open" ? "> " : "";
   open.value = true;
@@ -205,12 +208,12 @@ function listValues(): CommandPaletteItem[] {
     }));
 }
 
-/** pick closes the palette after a row is picked, unless a command just handed it a list. */
+/** pick closes the palette after a row is picked, unless its command opens the palette or just handed it a list. */
 function pick(row: CommandPaletteItem): void {
-  if (typeof row.id === "string" && findCommand(row.id)) {
-    recent.value = [row.id, ...recent.value.filter((id) => id !== row.id)].slice(0, RECENT);
-  }
-  if (!choices.value || row.id !== choices.value.id) open.value = false;
+  const id = typeof row.id === "string" ? row.id : "";
+  if (findCommand(id)) recent.value = [id, ...recent.value.filter((other) => other !== id)].slice(0, RECENT);
+  if (OPENERS.includes(id) || id === choices.value?.id) void nextTick(() => focusSearch());
+  else open.value = false;
 }
 
 /** goBack returns from a command's list to the commands on Backspace in an empty search. */
@@ -219,20 +222,15 @@ function goBack(event: KeyboardEvent): void {
   event.preventDefault();
   choices.value = null;
   term.value = "> ";
-  void nextTick(() => placeCaret(event.target as HTMLInputElement));
+  void nextTick(() => focusSearch());
 }
 
-/** focusSearch focuses the search box as the palette opens, with the caret after its text and nothing selected. */
-function focusSearch(event: Event): void {
-  event.preventDefault();
-  const input = (event.target as HTMLElement).querySelector("input");
+/** focusSearch focuses the search box, with the caret after its text and nothing selected. */
+function focusSearch(opening?: Event): void {
+  opening?.preventDefault();
+  const input = panel.value?.querySelector("input");
   input?.focus();
-  if (input) placeCaret(input);
-}
-
-/** placeCaret puts the caret of a search box after its text. */
-function placeCaret(input: HTMLInputElement): void {
-  input.setSelectionRange(input.value.length, input.value.length);
+  input?.setSelectionRange(input.value.length, input.value.length);
 }
 </script>
 
@@ -244,7 +242,7 @@ function placeCaret(input: HTMLInputElement): void {
   >
     <template #content>
       <!-- The search box's keys pass through here on their way up. -->
-      <div class="contents" @keydown.backspace="goBack">
+      <div ref="panel" class="contents" @keydown.backspace="goBack">
         <UCommandPalette
           v-model:search-term="term"
           :groups="groups"

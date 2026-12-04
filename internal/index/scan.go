@@ -101,21 +101,25 @@ func ScanMods(schema *lang.Schema, install *Index, roots []files.Root, progress 
 	}
 
 	unread := listUnread(mounts)
-	schema.SetScripted(mounts.Files[len(install.Files):], unread, ParseFile)
+	kept := listKept(lang.LookupDialect(schema.Game), mounts)
+	schema.SetDeclared(mounts.Files[len(install.Files):], unread, kept, ParseFile)
 
 	index := newIndex(schema, install, mounts)
 	index.unread = unread
 	index.scanFiles(schema, index.ListOwnFiles(), progress)
+	index.setStarts(schema.Setups, kept)
 	index.buildPostings()
 
 	return index, nil
 }
 
 // ScanFiles scans changed files again from disk, and drops a file that no
-// longer exists. The schema learns the files' scripted definitions after the
-// files are listed, so it knows which ones the game reads, and before any is
-// walked, since the walk types calls by them. It returns an error, and
-// changes nothing, if a file is the install's.
+// longer exists. The schema learns the files' scripted definitions and the
+// bookmarks' starts after the files are listed, so it knows which ones the
+// game reads, and before any is walked, since the walk reads files by them.
+// A mod's file in a folder that becomes a start, or stops being one, is
+// scanned again too. It returns an error, and changes nothing, if a file is
+// the install's.
 func (i *Index) ScanFiles(schema *lang.Schema, changed []files.File) error {
 	installFiles := i.countInstallFiles()
 	for _, file := range changed {
@@ -157,7 +161,14 @@ func (i *Index) ScanFiles(schema *lang.Schema, changed []files.File) error {
 		i.unread = listUnread(i.Mounts)
 	}
 
-	schema.SetScripted(changed, i.unread, ParseFile)
+	kept := listKept(i.dialect(), i.Mounts)
+	for _, position := range i.listReread(schema.Setups, kept) {
+		if !slices.Contains(positions, position) {
+			positions = append(positions, position)
+		}
+	}
+
+	schema.SetDeclared(changed, i.unread, kept, ParseFile)
 
 	var lock sync.RWMutex
 
@@ -165,6 +176,7 @@ func (i *Index) ScanFiles(schema *lang.Schema, changed []files.File) error {
 		i.buildFile(&lock, schema, position)
 	}
 
+	i.setStarts(schema.Setups, kept)
 	i.buildPostings()
 
 	return nil
@@ -180,6 +192,11 @@ func listUnread(mounts *files.Mounts) map[string]bool {
 	}
 
 	return unread
+}
+
+// listKept returns the starts that the bookmarks the game reads name.
+func listKept(dialect *lang.Dialect, mounts *files.Mounts) []string {
+	return lang.ListSetups(dialect, mounts.ListLoaded(dialect.BookmarkFolder+"/", files.FormatScript), ParseFile)
 }
 
 // Clone returns a copy of an index that ScanFiles can change while the

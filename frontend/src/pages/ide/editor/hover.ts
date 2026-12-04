@@ -61,7 +61,7 @@ export function attachHover(
     codeEditor.onMouseMove((event) => {
       const position = event.target.type === monaco.editor.MouseTargetType.CONTENT_TEXT ? event.target.position : null;
       const word = position && codeEditor.getModel()?.getWordAtPosition(position);
-      if (position && word && shown && monaco.Range.containsPosition(shown, position)) {
+      if (position && word && hover.value && shown && monaco.Range.containsPosition(shown, position)) {
         keep();
         return;
       }

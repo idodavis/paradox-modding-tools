@@ -268,7 +268,8 @@ func (s *Service) describeHit(ws *workspace.Session, mods *index.Index, place wo
 }
 
 // findHit returns the span a cursor is on and its reference, if it names one.
-// The span is empty if the cursor is on nothing.
+// All of character:bob names bob. The span is empty if the cursor is on
+// nothing.
 func findHit(cursor cursor) (jomini.Span, lang.Reference) {
 	if cursor.statement == 0 {
 		return jomini.Span{}, lang.Reference{}
@@ -283,8 +284,10 @@ func findHit(cursor cursor) (jomini.Span, lang.Reference) {
 		return definition.Span, named
 	}
 
+	link := findLink(cursor)
 	for _, reference := range context.References {
-		if reference.Span.Contains(offset) {
+		isNamed := link.Name.Contains(reference.Span.Start) && offset < reference.Span.Start
+		if reference.Span.Contains(offset) || isNamed {
 			return reference.Span, reference
 		}
 	}
@@ -294,11 +297,7 @@ func findHit(cursor cursor) (jomini.Span, lang.Reference) {
 		return current.Value, lang.Reference{}
 
 	case current.Key.Contains(offset) && context.Category == lang.CategoryLink:
-		for _, link := range jomini.Links(cursor.tree.Text(current.Key), current.Key.Start) {
-			if link.Span.Contains(offset) {
-				return link.Span, lang.Reference{}
-			}
-		}
+		return link.Span, lang.Reference{}
 
 	case current.Key.Contains(offset):
 		return current.Key, lang.Reference{}
@@ -308,6 +307,21 @@ func findHit(cursor cursor) (jomini.Span, lang.Reference) {
 	}
 
 	return jomini.Span{}, lang.Reference{}
+}
+
+// findLink returns the link of a chain that a cursor is on, as owner in
+// location:london.owner, empty if it is on no key or value.
+func findLink(cursor cursor) jomini.Link {
+	current := cursor.tree.Statements[cursor.statement]
+	for _, span := range []jomini.Span{current.Key, cursor.tree.UnquotedSpan(current.Value)} {
+		for _, link := range jomini.Links(cursor.tree.Text(span), span.Start) {
+			if link.Span.Contains(cursor.offset) {
+				return link
+			}
+		}
+	}
+
+	return jomini.Link{}
 }
 
 // ListAncestors returns the key of the definition a position is in, then the

@@ -27,7 +27,7 @@ of it is [lsp](../../services/lsp/README.md)'s.
 flowchart TD
   rows["The rows<br/>Dialect, Declarations, Keywords, Precedences"] --> schema
   build["schema.Build<br/>the dumps, the docs, the game's files"] --> schema["Schema<br/>databases, fields, commands, data types"]
-  mods["The mods' scripted definitions<br/>SetScripted"] --> schema
+  mods["The mods' scripted definitions and the start setups<br/>SetDeclared"] --> schema
   schema --> walk["Walk"]
   file["A parsed file"] --> walk
   walk --> contexts["A Context for each statement<br/>what its key is, its scope, what it refers to"]

@@ -6,7 +6,16 @@ import { createReusableTemplate } from "@vueuse/core";
 
 import { Type } from "@internal/lang/models";
 import { Markup } from "@internal/loc/models";
-import { Tone, type Amount, type Edge, type Fact, type Line, type Node, type Version } from "@services/almanac/models";
+import {
+  Tone,
+  type Amount,
+  type Edge,
+  type Fact,
+  type Line,
+  type LineRow,
+  type Node,
+  type Version,
+} from "@services/almanac/models";
 import type { Site } from "@services/lsp/models";
 import { compare } from "../../app/commands";
 import { copyText } from "../../lib/feedback";
@@ -126,6 +135,7 @@ const SECTIONS = {
   takers: { title: "Consumed by", icon: "i-lucide-package", color: TIES },
   members: { title: "In it", icon: "i-lucide-box", color: TIES },
   methods: { title: "Production methods", icon: "i-lucide-factory", color: DOES },
+  outputs: { title: "", icon: "i-lucide-factory", color: DOES },
   needs: { title: "Needs", icon: "i-lucide-package", color: TIES },
   unlocks: { title: "Unlocks", icon: "i-lucide-lock-open", color: TIES },
   tree: { title: "In the tree", icon: "i-lucide-git-fork", color: TIES },
@@ -316,8 +326,10 @@ const methodCount = computed(() =>
 const isCard = computed(
   () => isRoot && view.value === "building" && ((line.value?.levels?.length ?? 0) > 1 || methodCount.value > 0),
 );
-const costs = computed(() =>
-  (line.value?.bands ?? []).filter((band) => band.title === "Costs").flatMap((band) => band.rows ?? []),
+const costs = computed(() => listRows("Costs"));
+/** The goods a CK3 building produces and those it boosts, what meeting its needs gives among them. */
+const outputs = computed(() =>
+  ["Produces", "Boosts"].map((title) => ({ title, rows: listRows(title) })).filter(({ rows }) => rows.length),
 );
 /** What a building's first production methods come to, as three columns; the subject's card says its picked ones. */
 const totals = computed(() => {
@@ -424,6 +436,11 @@ function describeEnding(tied: Tied, ending: Ending): string | undefined {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** listRows returns the rows the building's table holds under a title, none where it has no such title. */
+function listRows(title: string): LineRow[] {
+  return (line.value?.bands ?? []).filter((band) => band.title === title).flatMap((band) => band.rows ?? []);
 }
 
 /** cut returns the first of a list, or all of it once it is opened or one over the most. */
@@ -971,6 +988,19 @@ function showText(version: Version): void {
                     <Goods v-if="line.employing" :amounts="method.employs" :tone="STRONG" />
                   </div>
                 </div>
+              </template>
+            </section>
+            <section v-for="{ title, rows } in outputs" :key="title" :class="SECTION">
+              <Head section="outputs" :title="title" />
+              <template v-for="(row, position) in rows" :key="`${row.subject?.id}|${position}`">
+                <Row :shown="row.subject ?? undefined" :ending="row.cells?.[0]" :tone="MADE" />
+                <ConditionPill
+                  v-if="row.when?.length"
+                  :word="describeGate(row.when)"
+                  :negated="row.when[0]?.negated"
+                  :conditions="row.when"
+                  class="ms-7"
+                />
               </template>
             </section>
             <section v-if="needs.met.length || needs.rest.length" :class="SECTION">

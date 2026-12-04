@@ -18,7 +18,7 @@ changes something vanilla has. You write, check, patch and publish your mod in o
   the game, and gives you a checklist for your first one.
 - **Already have a mod?** Point PMT at its folder and keep working.
 
-**This is an alpha, so expect bugs.** It runs on Windows and Linux, and is tested on CK3 1.21.0.3, Victoria 3 1.15.2
+**This is an alpha, so expect bugs.** It runs on Windows and Linux, and is tested on CK3 1.21.1, Victoria 3 1.15.2
 and EU5 1.4.9. PMT is unofficial and not affiliated with Paradox Interactive.
 
 [Download](https://github.com/idodavis/paradox-modding-tools/releases) · [Features](docs/FEATURES.md) ·

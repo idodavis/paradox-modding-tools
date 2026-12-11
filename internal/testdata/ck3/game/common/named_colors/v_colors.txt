@@ -1,5 +1,0 @@
-colors = {
-	v_red = { 1 0 0 }
-	v_white = rgb { 255 255 255 }
-	v_blue = hsv { 0.66 1 1 }
-}

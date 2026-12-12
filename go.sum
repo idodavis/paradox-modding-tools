@@ -9,6 +9,10 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
+github.com/kaiser-chris/dds-go v1.0.0 h1:M9cP+0lnm7LsFct14p6+LXLPW6IZhvubo+ON+WjV8CM=
+github.com/kaiser-chris/dds-go v1.0.0/go.mod h1:gA7/L4ZdgEAfObsV5Ynizzgr/eIZiLknOYDOICfDqaQ=
+github.com/kaiser-chris/pdx-asset-go v0.9.0 h1:MjJpo2A+3jx5V+yBPbsb+x/lWSlmgBoiC0WRO4lGeY8=
+github.com/kaiser-chris/pdx-asset-go v0.9.0/go.mod h1:xrg5kExqDSvhQUAfxHs51sgQitrCkze8cWf6LbhLJRY=
 github.com/kr/pretty v0.1.0/go.mod h1:dAy3ld7l9f0ibDNOQOHHMYYIIbhfbHSm3C4ZsoJORNo=
 github.com/kr/pty v1.1.1/go.mod h1:pFQYn66WHrOpPYNljwOMqo10TkYh1fy3cYio2l3bCsQ=
 github.com/kr/text v0.1.0/go.mod h1:4Jbv+DJW3UT/LiOwJeYQe1efqtUx/iVham/4vfdArNI=

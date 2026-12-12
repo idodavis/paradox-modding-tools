@@ -1,0 +1,235 @@
+package files
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestReadText(t *testing.T) {
+	folder := t.TempDir()
+	content := []byte("\xEF\xBB\xBFtrait = {\r\n\tname = \"caf\xC3\xA9\"\r\n}\r\n")
+	path := filepath.Join(folder, "read.txt")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatalf("write the file: %v", err)
+	}
+
+	got, err := ReadText(path)
+	if err != nil {
+		t.Fatalf("ReadText() returned an error: %v", err)
+	}
+
+	want := Text{
+		Text:        "trait = {\r\n\tname = \"caf\xC3\xA9\"\r\n}\r\n",
+		Encoding:    EncodingUTF8BOM,
+		LineEnding:  "\r\n",
+		ContentHash: hashOf(content),
+	}
+	if got != want {
+		t.Errorf("ReadText() of a file with a byte order mark and CRLF = %+v, want %+v", got, want)
+	}
+
+	written := filepath.Join(folder, "written.txt")
+	if err := WriteText(written, got); err != nil {
+		t.Fatalf("WriteText() returned an error: %v", err)
+	}
+
+	writtenContent, err := os.ReadFile(written)
+	if err != nil {
+		t.Fatalf("read the written file: %v", err)
+	}
+	if !bytes.Equal(writtenContent, content) {
+		t.Errorf("WriteText() of the text read = %q, want the bytes read, %q", writtenContent, content)
+	}
+}
+
+func TestReadTextRefused(t *testing.T) {
+	folder := t.TempDir()
+
+	binary := filepath.Join(folder, "binary.dds")
+	if err := os.WriteFile(binary, []byte("DDS \x00\x01"), 0o644); err != nil {
+		t.Fatalf("write the binary file: %v", err)
+	}
+
+	// A sparse file is over the limit without 32 MB written.
+	large := filepath.Join(folder, "large.txt")
+	file, err := os.Create(large)
+	if err != nil {
+		t.Fatalf("make the large file: %v", err)
+	}
+	if err := errors.Join(file.Truncate(32<<20+1), file.Close()); err != nil {
+		t.Fatalf("make the large file: %v", err)
+	}
+
+	tests := []struct {
+		path string
+		want error
+	}{
+		{path: binary, want: ErrBinary},
+		{path: large, want: ErrBinary},
+		{path: filepath.Join(folder, "missing.txt"), want: fs.ErrNotExist},
+	}
+
+	for _, test := range tests {
+		if _, err := ReadText(test.path); !errors.Is(err, test.want) {
+			t.Errorf("ReadText(%q) error = %v, want %v", test.path, err, test.want)
+		}
+	}
+}
+
+func TestDecodeText(t *testing.T) {
+	tests := []struct {
+		content []byte
+		want    Text
+	}{
+		{
+			content: []byte("name = \"caf\xC3\xA9\"\r\n"),
+			want:    Text{Text: "name = \"caf\xC3\xA9\"\r\n", Encoding: EncodingUTF8, LineEnding: "\r\n"},
+		},
+		{
+			content: []byte("\xEF\xBB\xBFname = \"caf\xC3\xA9\"\n"),
+			want:    Text{Text: "name = \"caf\xC3\xA9\"\n", Encoding: EncodingUTF8BOM, LineEnding: "\n"},
+		},
+		{
+			content: []byte("name = \"caf\xE9\"\n"),
+			want:    Text{Text: "name = \"caf\xC3\xA9\"\n", Encoding: EncodingWindows1252, LineEnding: "\n"},
+		},
+		{
+			content: []byte("a\nb\r\n"),
+			want:    Text{Text: "a\nb\r\n", Encoding: EncodingUTF8, LineEnding: "\r\n"},
+		},
+		{
+			content: []byte{},
+			want:    Text{Encoding: EncodingUTF8, LineEnding: "\n"},
+		},
+	}
+
+	for _, test := range tests {
+		test.want.ContentHash = hashOf(test.content)
+
+		got := DecodeText(test.content)
+		if got != test.want {
+			t.Errorf("DecodeText(%q) = %+v, want %+v", test.content, got, test.want)
+		}
+		if encoded := got.Encode(); !bytes.Equal(encoded, test.content) {
+			t.Errorf("Encode() of DecodeText(%q) = %q, want the bytes decoded", test.content, encoded)
+		}
+	}
+}
+
+func TestText_Encode(t *testing.T) {
+	text := Text{Text: "\xE2\x82\xAC\xC4\x80", Encoding: EncodingWindows1252}
+
+	if got := text.Encode(); string(got) != "\x80?" {
+		t.Errorf("Encode() of a character Windows-1252 cannot hold = %q, want %q", got, "\x80?")
+	}
+}
+
+func TestListTableRows(t *testing.T) {
+	text := "#province;red;green\n1;10;20\n;0;0\n2;30;40\r\n"
+
+	want := []TableRow{
+		{Key: "1", Start: 20, Line: 1},
+		{Key: "2", Start: 33, Line: 3},
+	}
+	if got := ListTableRows(text); !slices.Equal(got, want) {
+		t.Errorf("ListTableRows(%q) = %+v, want %+v", text, got, want)
+	}
+}
+
+func TestListHunks(t *testing.T) {
+	tests := []struct {
+		before string
+		after  string
+		want   []Hunk
+	}{
+		{before: "a\nb\n", after: "a\nb\n"},
+		{
+			before: "a\nb\nc\n",
+			after:  "a\nB\nc\nd\n",
+			want: []Hunk{
+				{BeforeLine: 2, AfterLine: 2, Removed: []string{"b\n"}, Added: []string{"B\n"}},
+				{BeforeLine: 4, AfterLine: 4, Added: []string{"d\n"}},
+			},
+		},
+		{
+			before: "a\nb\nc\nd\n",
+			after:  "a\nd\n",
+			want:   []Hunk{{BeforeLine: 2, AfterLine: 2, Removed: []string{"b\n", "c\n"}}},
+		},
+		{
+			before: "a\n",
+			after:  "a\r\n",
+			want:   []Hunk{{BeforeLine: 1, AfterLine: 1, Removed: []string{"a\n"}, Added: []string{"a\r\n"}}},
+		},
+	}
+
+	for _, test := range tests {
+		got := ListHunks(test.before, test.after)
+		if diff := cmp.Diff(test.want, got); diff != "" {
+			t.Errorf("ListHunks(%q, %q) (-want +got):\n%s", test.before, test.after, diff)
+		}
+	}
+}
+
+func TestCountLines(t *testing.T) {
+	hunks := []Hunk{
+		{Removed: []string{"b\n"}, Added: []string{"B\n"}},
+		{Added: []string{"d\n", "e\n"}},
+	}
+
+	added, removed := CountLines(hunks)
+	if added != 3 || removed != 1 {
+		t.Errorf("CountLines(%+v) = %d, %d, want 3, 1", hunks, added, removed)
+	}
+}
+
+func TestWriteContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "folder", "a.txt")
+
+	if err := WriteContent(path, []byte("text")); err != nil {
+		t.Fatalf("WriteContent() returned an error: %v", err)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the written file: %v", err)
+	}
+	if string(got) != "text" {
+		t.Errorf("WriteContent() into a new folder wrote %q, want %q", got, "text")
+	}
+}
+
+func TestWriteContentOverFolder(t *testing.T) {
+	folder := t.TempDir()
+	target := filepath.Join(folder, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatalf("make the target folder: %v", err)
+	}
+
+	if err := WriteContent(target, []byte("text")); err == nil {
+		t.Fatal("WriteContent() over a folder returned no error")
+	}
+
+	children, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatalf("read the folder: %v", err)
+	}
+	if len(children) != 1 {
+		t.Errorf("after a failed WriteContent() the folder holds %d entries, want the target alone", len(children))
+	}
+}
+
+func hashOf(content []byte) string {
+	sum := sha256.Sum256(content)
+
+	return hex.EncodeToString(sum[:])
+}

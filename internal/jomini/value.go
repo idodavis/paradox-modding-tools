@@ -319,6 +319,11 @@ func matchPathParts(keyPath string, keys []string) bool {
 	}
 
 	if pathPart == "**" {
+		// what follows the only ** of a path fits the last keys alone, one key for each part
+		if parts := strings.Count(rest, "/") + 1; hasRest && !strings.Contains(rest, "**") {
+			return len(keys) >= parts && matchPathParts(rest, keys[len(keys)-parts:])
+		}
+
 		for skip := 0; skip <= len(keys); skip++ {
 			if fitsRest(keys[skip:]) {
 				return true
@@ -337,8 +342,11 @@ func matchPathParts(keyPath string, keys []string) bool {
 	case pathPart == NumberKey:
 		fits = Classify(keys[0]).IsNumberKey()
 	case strings.ContainsAny(pathPart, `*?[\`):
-		// A glob that is malformed fits no key, and its error says no more.
-		fits, _ = path.Match(pathPart, keys[0])
+		// Most keys do not end with the plain text a glob ends with, which is cheap to see. A
+		// glob that is malformed fits no key, and its error says no more.
+		if strings.HasSuffix(keys[0], pathPart[strings.LastIndexAny(pathPart, `*?]\`)+1:]) {
+			fits, _ = path.Match(pathPart, keys[0])
+		}
 	default:
 		fits = pathPart == keys[0]
 	}

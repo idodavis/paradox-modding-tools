@@ -191,7 +191,8 @@ type Context struct {
 	References []Reference
 
 	// Keys are the keys from the definition, or from the top of the file, down to the statement's
-	// block. Key is the statement's key, or the tag of a block written with no key.
+	// own key. A statement that makes a definition of its file's database has none. Key is the
+	// statement's key, or the tag of a block written with no key.
 	Keys []string
 	Key  string
 
@@ -313,7 +314,7 @@ func Walk(
 	contexts []Context,
 ) ([]Context, []Finding) {
 	walker := newWalker(gameSchema, tree, file, winners, contexts)
-	walker.walkChildren(0, 1)
+	walker.walkChildren(0)
 	walker.judgeCalls()
 
 	return walker.contexts, walker.findings
@@ -333,9 +334,9 @@ func walkDeclarations(
 	}
 
 	if walker.startsBody(&walker.contexts[0]) {
-		walker.walkChildren(0, 1)
+		walker.walkChildren(0)
 	} else {
-		walker.walkDeclared(0, 1)
+		walker.walkDeclared(0)
 	}
 
 	return walker.contexts
@@ -366,30 +367,15 @@ type walker struct {
 
 	winners map[string]*schema.Definition
 
-	// frames holds what is kept of the statement last walked at each depth, frames[0] for the
-	// file.
-	frames []frame
+	// key, span and tokenClass are the key of the statement being resolved, as findKey gives it.
+	key        string
+	span       jomini.Span
+	tokenClass jomini.TokenClass
 
 	// saved are the scopes the current definition has saved so far.
 	saved []schema.SavedScope
 
 	findings []Finding
-}
-
-// A frame is what the walk keeps of the statement it last walked at one depth.
-type frame struct {
-	context    *Context
-	key        string
-	span       jomini.Span
-	tokenClass jomini.TokenClass
-
-	// keys are the keys from the definition, or from the top of the file, down to the statement's
-	// own key: the Keys of the statements inside it.
-	keys []string
-
-	// holdsDefinitions is whether the statements inside it are definitions, as at the top of a
-	// file and inside a block that only holds them.
-	holdsDefinitions bool
 }
 
 // newWalker returns the walker of one file. Where the file's database names its one definition
@@ -421,8 +407,6 @@ func newWalker(
 
 	root := &contexts[0]
 	*root = Context{Shape: schema.ShapeUnknown, References: root.References[:0]}
-	walker.frames = []frame{{context: root, holdsDefinitions: true}}
-
 	if database := walker.database; database != nil {
 		if database.Declaration.DatabaseType == schema.TypeEvent {
 			walker.inlineDatabases = gameSchema.InlineDatabases
@@ -462,7 +446,7 @@ func (w *walker) declareInline() {
 	}
 
 	for _, statement := range bodies {
-		w.walkStatement(statement, 1)
+		w.walkStatement(statement)
 		resolveParameters(w.schema, w.inline[w.contexts[statement].Key], w.tree, statement, w.contexts)
 	}
 
@@ -472,9 +456,9 @@ func (w *walker) declareInline() {
 // walkChildren walks the statements inside one. A definition's are walked in the order the game
 // runs its blocks, where its database gives one, so each block sees the scopes the earlier ones
 // saved.
-func (w *walker) walkChildren(parent int32, depth int) {
+func (w *walker) walkChildren(parent int32) {
 	var order []string
-	holder := w.frames[depth-1].context
+	holder := &w.contexts[parent]
 	if database := w.schema.Databases[holder.Database]; database != nil && holder.Defines &&
 		holder.Category == CategoryDefinition {
 		order = database.Declaration.RunOrder
@@ -482,7 +466,7 @@ func (w *walker) walkChildren(parent int32, depth int) {
 
 	if len(order) == 0 {
 		for child := range w.tree.Children(parent) {
-			w.walkStatement(child, depth)
+			w.walkStatement(child)
 		}
 
 		return
@@ -501,27 +485,27 @@ func (w *walker) walkChildren(parent int32, depth int) {
 	slices.SortStableFunc(children, func(first, second int32) int { return cmp.Compare(rank(first), rank(second)) })
 
 	for _, child := range children {
-		w.walkStatement(child, depth)
+		w.walkStatement(child)
 	}
 }
 
-func (w *walker) walkStatement(statement int32, depth int) {
-	w.resolve(statement, depth)
+func (w *walker) walkStatement(statement int32) {
+	w.resolve(statement)
 	if w.tree.Statements[statement].IsBlock() {
-		w.walkChildren(statement, depth+1)
+		w.walkChildren(statement)
 	}
 }
 
 // walkDeclared walks the statements inside one as walkDeclarations does.
-func (w *walker) walkDeclared(parent int32, depth int) {
+func (w *walker) walkDeclared(parent int32) {
 	for child := range w.tree.Children(parent) {
-		context := w.resolve(child, depth)
+		context := w.resolve(child)
 		switch {
 		case !w.tree.Statements[child].IsBlock():
 		case w.startsBody(context):
-			w.walkChildren(child, depth+1)
-		case !context.Defines && depth == 1:
-			w.walkDeclared(child, depth+1)
+			w.walkChildren(child)
+		case !context.Defines && parent == 0:
+			w.walkDeclared(child)
 		}
 	}
 }
@@ -540,14 +524,9 @@ func (w *walker) startsBody(context *Context) bool {
 
 // resolve fills in and returns the context of one statement, starting from what the block around
 // it passes down, then reads and judges its value.
-func (w *walker) resolve(statement int32, depth int) *Context {
-	if len(w.frames) <= depth {
-		w.frames = append(w.frames, frame{})
-	}
-
+func (w *walker) resolve(statement int32) *Context {
 	current := w.tree.Statements[statement]
-	context := &w.contexts[statement]
-	parent := w.frames[depth-1].context
+	context, parent := &w.contexts[statement], &w.contexts[current.Parent]
 	*context = Context{
 		Scopes: w.scopesIn(parent), Parent: parent, Database: parent.Database, Copy: parent.Copy,
 		Conditional: parent.holdsConditions(), Preview: parent.Preview, BaseType: parent.BaseType,
@@ -557,30 +536,29 @@ func (w *walker) resolve(statement int32, depth int) *Context {
 		context.Cause = parent.Cause
 	}
 
-	key, span, tokenClass := w.findKey(current)
-	w.frames[depth] = frame{context: context, key: key, span: span, tokenClass: tokenClass}
-	copied, defines := w.findDefinition(statement, depth)
+	w.key, w.span, w.tokenClass = w.findKey(current)
+	copied, defines := w.findDefinition(context, statement)
 	if defines {
 		w.resolveDefinition(context, copied)
 		w.judgeEntryMode(statement, copied)
 	} else {
-		w.resolveStatement(context, statement, depth)
+		w.resolveStatement(context, statement)
 	}
 
-	context.Keys, context.Key = w.frames[depth-1].keys, key
+	context.Key = w.key
 	switch {
 	case defines && w.database != nil && copied.Database == w.database.Name:
-	case key != "":
-		w.frames[depth].keys = slices.Concat(context.Keys, []string{key})
+	case w.key != "":
+		context.Keys = slices.Concat(parent.Keys, []string{w.key})
 	default:
-		w.frames[depth].keys = context.Keys
+		context.Keys = parent.Keys
 	}
 
 	if w.file.Format == files.FormatGUI && current.IsBlock() {
 		w.resolveBaseType(context, statement, parent)
 	}
 
-	w.lookupValue(context, statement, depth)
+	w.lookupValue(context, statement)
 	judgeReferences(context.References)
 	w.judgeValue(context, statement)
 	w.judgeDate(context, statement)
@@ -677,10 +655,10 @@ func (w *walker) findRootScope(database *schema.Database, copied schema.Copy) st
 
 // resolveStatement fills in the context of a statement that defines nothing. In a database whose
 // definitions have no keys, a statement at the top of a file is read as inside its one definition.
-func (w *walker) resolveStatement(context *Context, statement int32, depth int) {
-	parent := w.frames[depth-1].context
+func (w *walker) resolveStatement(context *Context, statement int32) {
+	parent := context.Parent
 	current := w.tree.Statements[statement]
-	key, span := w.frames[depth].key, w.frames[depth].span
+	key, span := w.key, w.span
 	lead := w.findLead(statement)
 	switch {
 	// blockoverride "x" { … } names the block by its tag, and its braces hold what the widget
@@ -696,9 +674,7 @@ func (w *walker) resolveStatement(context *Context, statement int32, depth int) 
 		context.Shape, context.Field = parent.Shape, parent.Field
 
 	case key != "":
-		w.frames[depth].holdsDefinitions = w.frames[depth-1].holdsDefinitions && w.database != nil &&
-			slices.Contains(w.database.Declaration.HolderKeys, key)
-		w.resolveKey(context, statement, depth)
+		w.resolveKey(context, statement)
 		w.resolveLead(context, lead, key, span)
 
 	case current.IsBlock():
@@ -708,7 +684,7 @@ func (w *walker) resolveStatement(context *Context, statement int32, depth int) 
 		context.Field = parent.Field
 	}
 
-	if database := w.database; depth == 1 && database != nil && database.Declaration.DefinedBy == schema.DefinedByNothing {
+	if database := w.database; current.Parent == 0 && database != nil && database.Declaration.DefinedBy == schema.DefinedByNothing {
 		context.Database, context.Field, context.Shape = database.Name, database.Field, w.findDefinitionShape(database)
 	}
 
@@ -832,9 +808,9 @@ func (f keyFit) findMoveCause() schema.UnknownCause {
 // resolveKey fills in the context of a statement with a key: what the key is, what its block holds
 // and the scope the block runs in. A key with an argument in parentheses, as
 // aptitude(court_jester_court_position), is read as the definition before the parentheses.
-func (w *walker) resolveKey(context *Context, statement int32, depth int) {
-	parent := w.frames[depth-1].context
-	key, span, tokenClass := w.frames[depth].key, w.frames[depth].span, w.frames[depth].tokenClass
+func (w *walker) resolveKey(context *Context, statement int32) {
+	parent := context.Parent
+	key, span, tokenClass := w.key, w.span, w.tokenClass
 	if tokenClass == jomini.TokenParameter {
 		context.Category, context.Shape, context.Scope, context.Cause = CategoryParameter, schema.ShapeUnknown, "", schema.CauseParameterKey
 
@@ -854,7 +830,7 @@ func (w *walker) resolveKey(context *Context, statement int32, depth int) {
 	keyword := parent.Keyword
 	if keyword == nil || !keyword.Recursive || !strings.EqualFold(keyword.Key, key) {
 		keyword = nil
-		if keywordRow, ok := w.dialect.LookupKeyword(parent.findShape(), w.frames[depth-1].key, key, block); ok {
+		if keywordRow, ok := w.dialect.LookupKeyword(parent.findShape(), parent.Key, key, block); ok {
 			keyword = &keywordRow
 		}
 	}
@@ -871,7 +847,7 @@ func (w *walker) resolveKey(context *Context, statement int32, depth int) {
 
 	if keyword == nil {
 		context.References = append(context.References, fit.references...)
-		w.judgeScope(context, parent, fit, depth, isCall)
+		w.judgeScope(context, parent, fit, isCall)
 	} else {
 		w.judgeFollows(keyword, statement)
 	}
@@ -893,7 +869,7 @@ func (w *walker) resolveKey(context *Context, statement int32, depth int) {
 		}
 	}
 
-	w.resolveSavedKey(context, statement, depth)
+	w.resolveSavedKey(context, statement)
 }
 
 // findFit returns what a key is in its block: the first that has the key of what the block's
@@ -1347,7 +1323,7 @@ func (w *walker) findKeyScope(
 // judgeScope records a finding for an effect, a trigger or an event target written in a scope the
 // dumps do not allow it in, or the cause that holds the check back. It checks only keys written
 // directly in a block of effects or of triggers.
-func (w *walker) judgeScope(context, parent *Context, fit keyFit, depth int, isCall bool) {
+func (w *walker) judgeScope(context, parent *Context, fit keyFit, isCall bool) {
 	switch {
 	case fit.definition == nil:
 		return
@@ -1364,7 +1340,7 @@ func (w *walker) judgeScope(context, parent *Context, fit keyFit, depth int, isC
 	scope, isMoved := parent.Scope, len(parent.Previous) > 0
 	switch {
 	case !fit.isEventTarget():
-		context.Cause = cmp.Or(context.Cause, w.judgeDefinitionScope(w.frames[depth].span, fit.definition, scope, isMoved))
+		context.Cause = cmp.Or(context.Cause, w.judgeDefinitionScope(w.span, fit.definition, scope, isMoved))
 
 	case !isCall:
 		for _, step := range fit.chain {
@@ -1553,7 +1529,7 @@ func findSaved(databases map[keyPath]string, holder, key string) (database strin
 // becomes a definition. A saved key referred back to, as in has_variable = x, becomes a reference.
 // A saved scope keeps the type of the scope it was saved in, which is not known where a key inside
 // an effect's or a trigger's block saves it.
-func (w *walker) resolveSavedKey(context *Context, statement int32, depth int) {
+func (w *walker) resolveSavedKey(context *Context, statement int32) {
 	// what EU5's dynasty effects take in place of a dynasty's key, for one the game makes up
 	const randomDynasty = "random"
 
@@ -1564,7 +1540,8 @@ func (w *walker) resolveSavedKey(context *Context, statement int32, depth int) {
 		return
 	}
 
-	key, holder, parent := w.frames[depth].key, w.frames[depth-1].key, w.frames[depth-1].context
+	key, parent := w.key, context.Parent
+	holder := parent.Key
 	if database, _, ok := findSaved(savedKeyReferences, holder, key); ok {
 		context.References = append(context.References, Reference{Database: database, Key: value, Span: span})
 

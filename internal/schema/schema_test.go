@@ -95,10 +95,10 @@ func TestUnknownCause_Describe(t *testing.T) {
 		CauseScopeUnnamed, CauseListScope, CauseDocFileScope, CauseUnknownLine, CauseSeveralDatabases,
 		CauseDumpsVersion, CauseTypeDatabases, CauseArgumentScope, CauseVanillaKey, CauseNoScopeType,
 		CauseParameterScope, CauseStartScope, CauseUnlistedKey, CauseArgumentKey, CauseFieldFirst, CauseInferredKeys,
-		CauseSavedScopeType, CauseParameterKey, CauseParameterType, CauseParameterGiven, CauseChainScope,
+		CauseSavedScopeType, CauseParameterKey, CauseParameterGiven, CauseChainScope,
 		CauseChainStep, CauseSavedScopeMissing, CausePrefixDatabase, CausePrefixScope, CauseDataCallStep,
-		CauseUnregistered, CauseUnregisteredBefore, CauseMacroRepeated, CauseGUIEditor, CauseEventNamespaces,
-		CausePriorityTie, CauseEntryModePrefix, CauseInject, CauseReplacePath,
+		CauseUnregistered, CauseUnregisteredBefore, CauseMacroRepeated, CauseEventNamespaces,
+		CausePriorityTie, CauseEntryModePrefix, CauseInject,
 	}
 
 	for _, cause := range causes {

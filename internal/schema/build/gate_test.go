@@ -104,16 +104,15 @@ type keyPathRow struct {
 	spelledKey string
 }
 
-// fits reports whether a statement, with the keys from its definition down to its own, fits the
-// row.
-func (r keyPathRow) fits(context *walk.Context, keys []string) bool {
+// fits reports whether a statement fits the row.
+func (r keyPathRow) fits(context *walk.Context) bool {
 	if r.spelledKey != "" {
 		_, ok := schema.RelationRow{SpelledKey: r.spelledKey}.MatchSpelledKey(context.Key)
 
-		return ok && jomini.MatchKeyPath(r.keyPath, context.Keys)
+		return ok && jomini.MatchKeyPath(r.keyPath, context.Keys[:max(len(context.Keys)-1, 0)])
 	}
 
-	return jomini.MatchKeyPath(r.keyPath, keys)
+	return jomini.MatchKeyPath(r.keyPath, context.Keys)
 }
 
 // listKeyPathRows returns the rows of the game that name key paths, by their database: the keys
@@ -254,13 +253,8 @@ func (s survey) surveyFile(
 			fitting = slices.Concat(fitting, keyPathRows[""])
 		}
 
-		var keys []string
 		for _, keyPathRow := range fitting {
-			if keys == nil {
-				keys = append(slices.Clone(context.Keys), context.Key)
-			}
-
-			if !s.fitted[keyPathRow.difference] && keyPathRow.fits(context, keys) {
+			if !s.fitted[keyPathRow.difference] && keyPathRow.fits(context) {
 				s.fitted[keyPathRow.difference] = true
 			}
 		}

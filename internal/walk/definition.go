@@ -14,43 +14,43 @@ import (
 // definition.go finds what a statement defines during the walk.
 
 // findDefinition returns the copy a statement defines, if it defines one.
-func (w *walker) findDefinition(statement int32, depth int) (schema.Copy, bool) {
-	if key := w.frames[depth].key; strings.HasPrefix(key, "@") {
-		return schema.Copy{Database: schema.Constant, Key: key, Span: w.frames[depth].span, Statement: statement, Local: true}, true
+func (w *walker) findDefinition(context *Context, statement int32) (schema.Copy, bool) {
+	if strings.HasPrefix(w.key, "@") {
+		return schema.Copy{Database: schema.Constant, Key: w.key, Span: w.span, Statement: statement, Local: true}, true
 	}
 
-	if copied, ok := w.findNested(statement, depth); ok {
+	if copied, ok := w.findNested(context.Parent, statement); ok {
 		return copied, true
 	}
 
 	switch w.file.Format {
 	case files.FormatGUI:
-		return w.findGUIDefinition(statement, depth)
+		return w.findGUIDefinition(statement)
 	case files.FormatAsset, files.FormatFont:
-		return w.findAssetDefinition(statement, depth)
+		return w.findAssetDefinition(statement)
 	}
 
-	return w.findScriptDefinition(statement, depth)
+	return w.findScriptDefinition(context.Parent, statement)
 }
 
 // findNested returns the copy a statement defines inside another definition, as a policy inside an
 // EU5 law. Where the database writes a separator, the key starts with its holder's, as NAI|X. A key
 // a source lists as a field nests nothing: special_parameters = { number_of_spouses = 1 } in a CK3
 // doctrine.
-func (w *walker) findNested(statement int32, depth int) (schema.Copy, bool) {
+func (w *walker) findNested(parent *Context, statement int32) (schema.Copy, bool) {
 	current := w.tree.Statements[statement]
-	key, span := w.frames[depth].key, w.frames[depth].span
+	key, span := w.key, w.span
 	if key == "" && current.IsValueAlone() {
 		span = w.tree.UnquotedSpan(current.Value)
 		key = w.tree.TextAt(span)
 	}
 
-	keys := w.frames[depth-1].keys
+	keys := parent.Keys
 	if key == "" || w.database == nil || w.database.Declares(keys, key) {
 		return schema.Copy{}, false
 	}
 
-	holder := w.frames[depth-1].context.Copy
+	holder := parent.Copy
 	for _, nesting := range w.database.Declaration.Nestings {
 		isOwn := nesting.Database == ""
 		hasHolder := holder != nil || w.database.Declaration.DefinedBy == schema.DefinedByNothing
@@ -109,9 +109,9 @@ var guiKeyFields = map[guiKey]string{"texticon": "icon", "format": "name"}
 // findGUIDefinition returns the copy a statement of a GUI file defines: a declared type, template
 // or block, as type my_button = button { }, a text format or icon named inside its block, or a top
 // window.
-func (w *walker) findGUIDefinition(statement int32, depth int) (schema.Copy, bool) {
+func (w *walker) findGUIDefinition(statement int32) (schema.Copy, bool) {
 	current := w.tree.Statements[statement]
-	key, span := w.frames[depth].key, w.frames[depth].span
+	key, span := w.key, w.span
 	lead := w.findLead(statement)
 
 	switch keyField := guiKeyFields[guiKey(key)]; {
@@ -126,7 +126,7 @@ func (w *walker) findGUIDefinition(statement int32, depth int) (schema.Copy, boo
 
 		return w.makeGUICopy(schema.GUIDatabasePrefix+key, w.tree.TextAt(keySpan), keySpan, statement)
 
-	case depth == 1 && !current.Key.IsEmpty() && current.IsBlock():
+	case current.Parent == 0 && !current.Key.IsEmpty() && current.IsBlock():
 		return w.makeGUICopy(schema.GUIWidgetDatabase, w.findWindowKey(statement), span, statement)
 	}
 
@@ -165,10 +165,10 @@ func (w *walker) findWindowKey(statement int32) string {
 // findAssetDefinition returns the copy a top block of an asset or a font file defines. Its database
 // is the extension and the block's key, as asset.entity, and its key the value of the key the file
 // type names.
-func (w *walker) findAssetDefinition(statement int32, depth int) (schema.Copy, bool) {
+func (w *walker) findAssetDefinition(statement int32) (schema.Copy, bool) {
 	current := w.tree.Statements[statement]
-	key, span := w.frames[depth].key, w.frames[depth].span
-	if depth != 1 || key == "" || !current.IsBlock() {
+	key, span := w.key, w.span
+	if current.Parent != 0 || key == "" || !current.IsBlock() {
 		return schema.Copy{}, false
 	}
 
@@ -185,14 +185,14 @@ func (w *walker) findAssetDefinition(statement int32, depth int) (schema.Copy, b
 // findScriptDefinition returns the copy a statement of a script file defines: one declared inline
 // in an events file, as scripted_effect x = { }, or a top block of the file's database. An entry
 // mode before the key, as in REPLACE:x, is split off.
-func (w *walker) findScriptDefinition(statement int32, depth int) (schema.Copy, bool) {
-	key, span := w.frames[depth].key, w.frames[depth].span
+func (w *walker) findScriptDefinition(parent *Context, statement int32) (schema.Copy, bool) {
+	key, span := w.key, w.span
 	if owner := w.schema.Databases[w.inlineDatabases[w.findLead(statement)]]; owner != nil && key != "" {
 		return schema.Copy{Database: owner.Name, Key: key, Span: span, Statement: statement, Local: true}, true
 	}
 
 	database := w.database
-	if database == nil || !w.frames[depth-1].holdsDefinitions {
+	if database == nil || !holdsDefinitions(database, parent) {
 		return schema.Copy{}, false
 	}
 
@@ -232,10 +232,22 @@ func (w *walker) findScriptDefinition(statement int32, depth int) (schema.Copy, 
 	}, true
 }
 
+// holdsDefinitions reports whether the statements inside a block are definitions of the file's
+// database, as at the top of a file and inside a block that only holds them.
+func holdsDefinitions(database *schema.Database, block *Context) bool {
+	for ; block.Parent != nil; block = block.Parent {
+		if block.Defines || !slices.Contains(database.Declaration.HolderKeys, block.Key) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // isEvent reports whether a top key is an event's: a namespace the file declares above it, a dot
 // and an id, as my_events.1. A namespace another file declares is not read.
 func (w *walker) isEvent(key string, statement int32) bool {
-	return slices.ContainsFunc(w.frames[0].context.Namespaces, func(declaring int32) bool {
+	return slices.ContainsFunc(w.contexts[0].Namespaces, func(declaring int32) bool {
 		namespace := w.tree.Unquoted(w.tree.Statements[declaring].Value)
 
 		return declaring < statement && strings.HasPrefix(key, namespace+".") && len(key) > len(namespace)+1

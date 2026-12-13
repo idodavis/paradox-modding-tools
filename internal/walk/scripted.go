@@ -33,8 +33,9 @@ type parameterFact struct {
 
 // DefineVanilla puts what the game's own files define into the schema, in place of what was
 // there. Each called database's definitions become the copies the game keeps, and the modifier
-// types, the event namespaces and the widget types the files define are added. The mounts are the
-// game's alone. Parse must be safe to call from several goroutines at once.
+// types, the event namespaces and the widget types the files define are added. A file the game
+// does not read, as one that another file at its path replaces, gives nothing. The mounts are
+// the game's alone. Parse must be safe to call from several goroutines at once.
 func DefineVanilla(gameSchema *schema.Schema, mounts *files.Mounts, parse func(path string) (*jomini.Tree, error)) {
 	for _, database := range gameSchema.Databases {
 		if len(database.Declaration.Callers) > 0 || database.Name == gameSchema.ModifierTypes ||
@@ -46,17 +47,19 @@ func DefineVanilla(gameSchema *schema.Schema, mounts *files.Mounts, parse func(p
 	gameSchema.VanillaDefinitions = DefineFiles(gameSchema, mounts.Files, parse)
 	copies := map[string][]fileCopy{}
 	for _, defined := range gameSchema.VanillaDefinitions {
+		file, isLoaded := findLoaded(mounts, defined.File)
+		if !isLoaded {
+			continue
+		}
+
 		for _, definition := range defined.Definitions {
 			gameSchema.Databases[definition.Database].Definitions[definition.Key] = definition
 		}
 
 		gameSchema.DeclareWidgets(defined.Widgets)
-		file, isLoaded := findLoaded(mounts, defined.File)
 		for _, scripted := range defined.Copies {
-			if isLoaded {
-				key := gameSchema.ToWinnerKey(scripted.Copy.Database, scripted.Copy.Key)
-				copies[key] = append(copies[key], fileCopy{file: file, ScriptedCopy: scripted})
-			}
+			key := gameSchema.ToWinnerKey(scripted.Copy.Database, scripted.Copy.Key)
+			copies[key] = append(copies[key], fileCopy{file: file, ScriptedCopy: scripted})
 		}
 	}
 

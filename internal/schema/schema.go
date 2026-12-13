@@ -180,7 +180,6 @@ const (
 	CauseDataContext     UnknownCause = "data-context"
 	CauseUnsupportedGame UnknownCause = "unsupported-game"
 
-	CauseParameterType      UnknownCause = "parameter-type"
 	CauseParameterGiven     UnknownCause = "parameter-given"
 	CauseHolderParameters   UnknownCause = "holder-parameters"
 	CauseChainScope         UnknownCause = "chain-scope"
@@ -192,13 +191,11 @@ const (
 	CauseUnregistered       UnknownCause = "unregistered"
 	CauseUnregisteredBefore UnknownCause = "unregistered-before"
 	CauseMacroRepeated      UnknownCause = "macro-repeated"
-	CauseGUIEditor          UnknownCause = "gui-editor"
 	CauseEventNamespaces    UnknownCause = "event-namespaces"
 
 	CausePriorityTie     UnknownCause = "priority-tie"
 	CauseEntryModePrefix UnknownCause = "entry-mode-prefix"
 	CauseInject          UnknownCause = "inject"
-	CauseReplacePath     UnknownCause = "replace-path"
 )
 
 // causes holds the sentence of each cause, as Health shows it to a modder. Each says what the
@@ -276,8 +273,6 @@ var causes = map[UnknownCause]string{
 	CauseUnsupportedGame: "PMT does not read this file by any game's rules, because the schema is " +
 		"of a game PMT does not support.",
 
-	CauseParameterType: "PMT does not check what this parameter is given, because the key it is " +
-		"written at takes a number or a choice, which need not fit every call.",
 	CauseParameterGiven: "PMT does not report a missing parameter here, because the scripted " +
 		"definition around this call has a parameter of the same name, which its own caller may " +
 		"give.",
@@ -301,8 +296,6 @@ var causes = map[UnknownCause]string{
 		"mark a data function before it [unregistered], so the data type it returns is not known.",
 	CauseMacroRepeated: "PMT does not follow this data call, because the data binding it calls leads " +
 		"back to itself.",
-	CauseGUIEditor: "PMT does not check the files of the game's own GUI editor, because they call " +
-		"data functions no dump lists.",
 	CauseEventNamespaces: "PMT does not check this event's namespace against other files, because " +
 		"it reads only the namespaces declared above the event in its own file.",
 
@@ -312,9 +305,6 @@ var causes = map[UnknownCause]string{
 		"a word the game may read as an entry mode, in a folder whose definitions take none.",
 	CauseInject: "PMT does not know which copy the game keeps, because no source says what " +
 		"INJECT: does in this folder.",
-	CauseReplacePath: "PMT does not know which copy the game keeps, because a mod later in the " +
-		"load order has a replace_path for this folder, and no source says whether it skips " +
-		"another mod's files.",
 }
 
 // Describe returns the cause's sentence, and "" for a cause PMT does not know.

@@ -142,6 +142,10 @@ type fieldCount struct {
 	// proof is the shapes of block every scripted definition called in the field's blocks may be
 	// called from.
 	proof proof
+
+	// eventTargets is how often the field's key is written as a bare event target, which the
+	// field keeps only where its block turns out to hold fields.
+	eventTargets int
 }
 
 // A proof is the shapes of block a set of scripted definitions may all be called from. isSet is
@@ -471,7 +475,13 @@ func (c *counter) isUnexplained(key string, context *walk.Context) bool {
 func (c *counter) countField(parent keyHolder, tree *jomini.Tree, statement int32, context *walk.Context) *schema.Field {
 	current := tree.Statements[statement]
 	key := tree.Unquoted(current.Key)
-	if parent.field == nil || current.Key.IsEmpty() || isOwnDefinition(context) || !c.isUnexplained(key, context) {
+
+	// The walk reads a bare key given a plain value as an event target where nothing says what its
+	// block holds. The count shows whether the block holds fields: EU5's define_pop = { type =
+	// nobles culture = swedish } writes two such keys.
+	isEventTarget := context.Category == walk.CategoryEventTarget && !current.IsBlock() && !strings.ContainsAny(key, ":.") &&
+		cmp.Or(c.contexts[current.Parent].Shape, schema.ShapeUnknown) == schema.ShapeUnknown
+	if parent.field == nil || current.Key.IsEmpty() || isOwnDefinition(context) || !isEventTarget && !c.isUnexplained(key, context) {
 		return nil
 	}
 
@@ -482,6 +492,10 @@ func (c *counter) countField(parent keyHolder, tree *jomini.Tree, statement int3
 
 	field := parent.field.BuildChild(key, schema.SourceNone)
 	field.Vanilla.Count++
+	if isEventTarget {
+		makeAt(c.counts, field).eventTargets++
+	}
+
 	if parent.keys != nil && !parent.keys[key] {
 		parent.keys[key] = true
 		makeAt(c.counts, field).definitions++
@@ -611,6 +625,7 @@ func addVanilla(vanilla *schema.Vanilla, counted schema.Vanilla) {
 func (f *fieldCount) add(counted *fieldCount) {
 	f.colors += counted.colors
 	f.definitions += counted.definitions
+	f.eventTargets += counted.eventTargets
 	f.shapes = addCounts(f.shapes, counted.shapes)
 	if counted.proof.isSet {
 		f.proof.narrow(counted.proof.shapes)
@@ -765,6 +780,12 @@ func (c *counter) resolveFacts(field *schema.Field, isArgument bool) {
 		c.resolveKeys(field)
 	}
 
+	// a key only ever written as a bare event target is a field only in a block of fields whose
+	// keys name nothing: in a block of script it stays an event target
+	if field.Shape.Value != schema.ShapeFields || field.Children[schema.AnyKey] != nil {
+		maps.DeleteFunc(field.Children, func(_ string, child *schema.Field) bool { return c.isEventTargetOnly(child) })
+	}
+
 	c.resolveValueFact(field)
 }
 
@@ -827,7 +848,7 @@ func (c *counter) resolveKeys(field *schema.Field) {
 
 		isDefined := c.defined[field.Keys.Value][key]
 		child.Plain = isStated && !isDefined
-		if child.Source == schema.SourceVanilla && (!isStated || isDefined) {
+		if child.Source == schema.SourceVanilla && (!isStated || isDefined) && !c.isEventTargetOnly(child) {
 			keys[key] = child.Vanilla.Count
 		}
 	}
@@ -853,6 +874,14 @@ func (c *counter) resolveKeys(field *schema.Field) {
 	}
 
 	field.Keys.Resolve(referenced.Database, schema.SourceVanilla)
+}
+
+// isEventTargetOnly reports whether every writing of a field's key that the count saw was a bare
+// event target.
+func (c *counter) isEventTargetOnly(field *schema.Field) bool {
+	eventTargets := c.lookupCount(field).eventTargets
+
+	return eventTargets > 0 && eventTargets == field.Vanilla.Count
 }
 
 // valueTypes are the types of value the counts can show a field takes, in the order they are

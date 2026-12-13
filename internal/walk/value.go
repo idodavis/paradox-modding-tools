@@ -16,7 +16,7 @@ import (
 
 // lookupValue sets what a statement's value is and what it refers to. A value that names nothing
 // but is a chain of event targets is an event target; yes and no never are.
-func (w *walker) lookupValue(context *Context, statement int32, depth int) {
+func (w *walker) lookupValue(context *Context, statement int32) {
 	current := w.tree.Statements[statement]
 	if current.IsBlock() || current.Value.IsEmpty() {
 		return
@@ -35,7 +35,7 @@ func (w *walker) lookupValue(context *Context, statement int32, depth int) {
 	case jomini.TokenConstant, jomini.TokenExpression:
 		context.ValueCategory = CategoryConstant
 		context.References = append(context.References,
-			w.listConstantReferences(context, depth, current.ValueClass, value, span)...)
+			w.listConstantReferences(context, current.ValueClass, value, span)...)
 
 		return
 	}
@@ -55,7 +55,7 @@ func (w *walker) lookupValue(context *Context, statement int32, depth int) {
 	case strings.Contains(value, "$"):
 		context.Cause = cmp.Or(context.Cause, schema.CauseParameterValue)
 	default:
-		context.References = append(context.References, w.listValueReferences(context, statement, depth, span)...)
+		context.References = append(context.References, w.listValueReferences(context, statement, span)...)
 	}
 
 	field := context.Field
@@ -82,12 +82,12 @@ func (w *walker) lookupValue(context *Context, statement int32, depth int) {
 // where it is written at a key that leads to its definition's picture, as CK3's innovations write
 // icon = @maa_icon. A file writes its constants among its first statements.
 func (w *walker) listConstantReferences(
-	context *Context, depth int, tokenClass jomini.TokenClass, value string, span jomini.Span,
+	context *Context, tokenClass jomini.TokenClass, value string, span jomini.Span,
 ) []Reference {
 	var references []Reference
 	if tokenClass == jomini.TokenConstant {
 		references = append(references, Reference{Database: schema.Constant, Key: value, Span: span})
-		keyReference, isPicture := w.schema.FindPictureReference(context.Database, w.listDefinitionKeys(depth), value)
+		keyReference, isPicture := w.schema.FindPictureReference(context.Database, listDefinitionKeys(context), value)
 		file, isWritten := w.tree.FindChildValue(0, value)
 		if isPicture && keyReference.Target == schema.File && isWritten {
 			references = append(references, Reference{
@@ -122,7 +122,7 @@ func isSavedKey(context *Context, span jomini.Span) bool {
 // listValueReferences returns the references a plain value makes: one in each database that its
 // field, its keyword, where it is written or its block's shape says it may name, then a script
 // value and the keys after an event target's colon.
-func (w *walker) listValueReferences(context *Context, statement int32, depth int, span jomini.Span) []Reference {
+func (w *walker) listValueReferences(context *Context, statement int32, span jomini.Span) []Reference {
 	current := w.tree.Statements[statement]
 	value, tokenClass := w.tree.TextAt(span), current.ValueClass
 
@@ -134,7 +134,7 @@ func (w *walker) listValueReferences(context *Context, statement int32, depth in
 	}
 
 	fieldDatabase, databases := w.listFieldDatabases(context, value, definition)
-	keyReference, hasKeyReference := w.findKeyReference(context, statement, depth, value)
+	keyReference, hasKeyReference := w.findKeyReference(context, statement, value)
 
 	// a row of this package outranks what only the game's own files suggest
 	if hasKeyReference && context.Field != nil && context.Field.Value.Source == schema.SourceVanilla {
@@ -338,8 +338,8 @@ func (w *walker) listFieldDatabases(context *Context, value string, definition *
 // findKeyReference returns the row of the database a value names because of where it is written:
 // its target, the folder of a file it names without one, and whether the game shows it as
 // written. It returns false where the place names no database.
-func (w *walker) findKeyReference(context *Context, statement int32, depth int, value string) (schema.KeyReference, bool) {
-	key, keys := w.frames[depth].key, w.listDefinitionKeys(depth)
+func (w *walker) findKeyReference(context *Context, statement int32, value string) (schema.KeyReference, bool) {
+	key, keys := w.key, listDefinitionKeys(context)
 
 	// a GUI file's widgets name definitions by one key at any depth
 	if widgets := w.schema.Databases[schema.GUIWidgetDatabase]; w.file.Format == files.FormatGUI && widgets != nil {
@@ -373,7 +373,7 @@ func (w *walker) findKeyReference(context *Context, statement int32, depth int, 
 		}
 	}
 
-	coat, folder, ok := w.findCoatDatabase(statement, depth, value)
+	coat, folder, ok := w.findCoatDatabase(statement, context.Parent.Key, value)
 
 	return schema.KeyReference{Target: coat, Folder: folder}, ok
 }
@@ -382,25 +382,24 @@ func (w *walker) findKeyReference(context *Context, statement int32, depth int, 
 // the statement's own key, the keys its database's rows are written with, or from the top of the
 // file outside any. A nested definition, as one of EU5's unique production methods, starts keys of
 // its own.
-func (w *walker) listDefinitionKeys(depth int) []string {
-	keys, copied := w.frames[depth].keys, w.frames[depth].context.Copy
-	for outer := depth; outer > 0; outer-- {
-		if frame := w.frames[outer]; frame.context.Defines && frame.context.Copy == copied {
-			return keys[len(frame.keys):]
+func listDefinitionKeys(context *Context) []string {
+	for holder := context; holder.Parent != nil; holder = holder.Parent {
+		if holder.Defines && holder.Copy == context.Copy {
+			return context.Keys[len(holder.Keys):]
 		}
 	}
 
-	return keys
+	return context.Keys
 }
 
 // findCoatDatabase returns the database a value names inside a coat of arms, and the folder of a
-// texture it names.
-func (w *walker) findCoatDatabase(statement int32, depth int, value string) (string, string, bool) {
+// texture it names. The holder is the key of the block the statement is written in.
+func (w *walker) findCoatDatabase(statement int32, holder, value string) (string, string, bool) {
 	if w.database == nil || w.database.Name != schema.CoatDatabase {
 		return "", "", false
 	}
 
-	key, holder := w.frames[depth].key, w.frames[depth-1].key
+	key := w.key
 	folder, holdsTexture := schema.LookupCoatTextureFolder(holder)
 
 	switch {

@@ -2,7 +2,8 @@
 // one is, and decides which of them the game reads. It reads a file's content once, as a text with
 // the encoding and line ending it came with, and writes it back the same. It says what two texts
 // differ by, reads ignore rules with the file and line each was written on, reads and writes zips,
-// and watches folders for what changes in them.
+// and watches folders for what changes in them. Each runs a pass over many files on several
+// goroutines.
 //
 // It knows no game: it names a file by its place below a root and by its extension, never by its
 // contents. A root carries what the game mounts below it: its stage folders, and a mod's
@@ -90,9 +91,11 @@ package files
 import (
 	"io/fs"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/charlievieth/fastwalk"
 )
@@ -330,6 +333,27 @@ func Walk(root Root) ([]File, error) {
 	slices.SortFunc(list, compareRelativePaths)
 
 	return list, nil
+}
+
+// Workers is how many goroutines Each runs: two fewer than the computer's cores, which are left to
+// the rest of the app, and at least one.
+var Workers = max(runtime.NumCPU()-2, 1)
+
+// Each calls a function once for each position from 0 up to a count, on Workers goroutines, and
+// returns when every call has returned. The calls run at once and in no set order. Each is given
+// the worker that runs it, from 0 up to Workers, so that a caller can keep a buffer for each.
+func Each(count int, visit func(worker, position int)) {
+	var next atomic.Int64
+	var running sync.WaitGroup
+	for worker := range min(Workers, count) {
+		running.Go(func() {
+			for position := int(next.Add(1) - 1); position < count; position = int(next.Add(1) - 1) {
+				visit(worker, position)
+			}
+		})
+	}
+
+	running.Wait()
 }
 
 // IsHiddenFolder reports whether a walk of a root passes over a folder of the given name: a dot

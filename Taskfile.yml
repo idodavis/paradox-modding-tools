@@ -135,6 +135,6 @@ tasks:
       still to make in the game.
       A .env beside this file, kept out of git, can set the variables.
     dotenv: ["{{.TASKFILE_DIR}}/.env"]
-    dir: internal/schema
+    dir: internal/schema/build
     cmds:
       - go run ./gen ck3 vic3 eu5

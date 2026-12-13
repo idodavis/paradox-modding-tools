@@ -170,14 +170,36 @@ func SplitChain(text string, base int) []ChainStep {
 	steps := make([]ChainStep, 0, strings.Count(text, ".")+1)
 	start := 0
 	for {
-		end := start + countStep(text[start:])
-		steps = append(steps, parseChainStep(text[start:end], base+start))
+		step := ParseChainStep(text[start:], base+start)
+		steps = append(steps, step)
+		end := step.Span.End - base
 		if end == len(text) {
 			return steps
 		}
 
 		start = end + 1
 	}
+}
+
+// ParseChainStep returns the first step of a chain, as root of root.father, as SplitChain splits
+// it. The base is where the text starts in its file, and the spans are the file's.
+func ParseChainStep(text string, base int) ChainStep {
+	text = text[:countStep(text)]
+	step := ChainStep{Span: Span{Start: base, End: base + len(text)}}
+
+	// A colon inside the parentheses is the argument's own.
+	head := text
+	if open := strings.IndexByte(text, '('); open > 0 && strings.HasSuffix(text, ")") {
+		step.Argument = Span{Start: base + open + 1, End: step.Span.End - 1}
+		head = text[:open]
+	}
+
+	if prefix, key, ok := strings.Cut(head, ":"); ok && prefix != "" && key != "" {
+		step.Prefix = Span{Start: base, End: base + len(prefix)}
+		step.Key = Span{Start: step.Prefix.End + 1, End: step.Span.End}
+	}
+
+	return step
 }
 
 // countStep returns the length of the first step of a chain: to its first dot outside brackets and
@@ -200,24 +222,6 @@ func countStep(text string) int {
 	}
 
 	return len(text)
-}
-
-func parseChainStep(text string, start int) ChainStep {
-	step := ChainStep{Span: Span{Start: start, End: start + len(text)}}
-
-	// A colon inside the parentheses is the argument's own.
-	head := text
-	if open := strings.IndexByte(text, '('); open > 0 && strings.HasSuffix(text, ")") {
-		step.Argument = Span{Start: start + open + 1, End: step.Span.End - 1}
-		head = text[:open]
-	}
-
-	if prefix, key, ok := strings.Cut(head, ":"); ok && prefix != "" && key != "" {
-		step.Prefix = Span{Start: start, End: start + len(prefix)}
-		step.Key = Span{Start: step.Prefix.End + 1, End: step.Span.End}
-	}
-
-	return step
 }
 
 // A Parameter is one parameter written in a text, as $AMOUNT$ or $AMOUNT|1$.
@@ -299,17 +303,24 @@ func MatchKeyPath(keyPath string, keys []string) bool {
 		return len(keys) == 0
 	}
 
-	return matchPathParts(strings.Split(keyPath, "/"), keys)
+	return matchPathParts(keyPath, keys)
 }
 
-func matchPathParts(pathParts, keys []string) bool {
-	if len(pathParts) == 0 {
-		return len(keys) == 0
+// matchPathParts reports whether the keys fit a key path of one part or more. A key path is matched
+// at every value a file writes, so it is read in place, and a part with no glob is compared whole.
+func matchPathParts(keyPath string, keys []string) bool {
+	pathPart, rest, hasRest := strings.Cut(keyPath, "/")
+	fitsRest := func(keys []string) bool {
+		if !hasRest {
+			return len(keys) == 0
+		}
+
+		return matchPathParts(rest, keys)
 	}
 
-	if pathParts[0] == "**" {
+	if pathPart == "**" {
 		for skip := 0; skip <= len(keys); skip++ {
-			if matchPathParts(pathParts[1:], keys[skip:]) {
+			if fitsRest(keys[skip:]) {
 				return true
 			}
 		}
@@ -321,13 +332,18 @@ func matchPathParts(pathParts, keys []string) bool {
 		return false
 	}
 
-	// A glob that is malformed fits no key, and its error says no more.
-	fits, _ := path.Match(pathParts[0], keys[0])
-	if pathParts[0] == NumberKey {
+	var fits bool
+	switch {
+	case pathPart == NumberKey:
 		fits = Classify(keys[0]).IsNumberKey()
+	case strings.ContainsAny(pathPart, `*?[\`):
+		// A glob that is malformed fits no key, and its error says no more.
+		fits, _ = path.Match(pathPart, keys[0])
+	default:
+		fits = pathPart == keys[0]
 	}
 
-	return fits && matchPathParts(pathParts[1:], keys[1:])
+	return fits && fitsRest(keys[1:])
 }
 
 // ResolveNumber returns the number a span's text stands for: a number, a constant declared before

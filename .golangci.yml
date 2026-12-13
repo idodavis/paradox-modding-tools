@@ -37,7 +37,7 @@ linters:
       - frontend
     rules:
       # the registry's rows repeat a word as data: two rows naming one database are two facts
-      - path: internal/(lang/(declarations|keywords|keep|gui|model)|schema/(dumps|docs|commands)|index/(fires|links))\.go
+      - path: internal/(schema/((schema|keyword|declaration|winner|gui|relation|datacall)(_test)?|scope_test|build/(dumps|docfile|fact|build)(_test)?)|walk/((definition|condition|text)(_test)?|(scripted|walk|value)_test)|index/(fires|links))\.go
         linters: [goconst]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
@@ -47,7 +47,7 @@ linters:
         linters: [goconst]
         text: 'string `(pattern|colored_emblem|scale|texture|color|pair|portrait texture|flag)`'
       # each problem the engine reports names its own facts
-      - path: internal/(index/problems|lang/walk)\.go
+      - path: internal/(index/problems|walk/walk)\.go
         linters: [goconst]
       # the databases' role and precedence words are plain words the rows and their readers share
       - linters: [goconst]

@@ -124,7 +124,13 @@ func listSegmentErrors(segments []Segment) []jomini.ParseError {
 			continue
 		}
 
-		for offset := range len(segment.Text) {
+		for offset := 0; offset < len(segment.Text); offset++ {
+			marker := strings.IndexAny(segment.Text[offset:], "[#")
+			if marker < 0 {
+				break
+			}
+
+			offset += marker
 			start, rest := segment.Span.Start+offset, segment.Text[offset:]
 			switch {
 			case rest[0] == '[' && isDataCallStart(rest[1:]):

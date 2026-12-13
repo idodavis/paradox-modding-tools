@@ -3,6 +3,7 @@ package files
 import (
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -141,6 +142,37 @@ func TestWalk(t *testing.T) {
 func TestWalkMissingRoot(t *testing.T) {
 	if _, err := Walk(Root{Folder: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Error("Walk() of a root that is not there returned no error")
+	}
+}
+
+func TestEach(t *testing.T) {
+	tests := []struct {
+		count int
+	}{
+		{count: 0},
+		{count: 1},
+		{count: 1000},
+	}
+
+	for _, test := range tests {
+		calls := make([]atomic.Int32, test.count)
+		var outside atomic.Bool
+		Each(test.count, func(worker, position int) {
+			calls[position].Add(1)
+			if worker < 0 || worker >= Workers {
+				outside.Store(true)
+			}
+		})
+
+		for position := range calls {
+			if got := calls[position].Load(); got != 1 {
+				t.Errorf("Each(%d) called position %d %d times, want 1", test.count, position, got)
+			}
+		}
+
+		if outside.Load() {
+			t.Errorf("Each(%d) gave a worker outside 0 to %d", test.count, Workers)
+		}
 	}
 }
 

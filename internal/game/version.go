@@ -9,8 +9,8 @@ import (
 
 // A Version is a game's version, as 1.14.4, read once into its parts. An open beta's ends in
 // -openbeta, as 1.14.4-openbeta. Any text is one: a version that is not numbers, as a build, is
-// ordered by its text and is not judged. It marshals to and from its text, so JSON and config.json
-// hold a string and nothing outside this package works a version out. The zero Version is the
+// ordered by its text and is not judged. It marshals to and from its text, so JSON, config.json and
+// gob hold a string and nothing outside this package works a version out. The zero Version is the
 // empty text.
 //
 // Versions are not comparable with ==. Two are written the same where their String is.
@@ -150,6 +150,16 @@ func (v *Version) UnmarshalText(text []byte) error {
 	*v = ParseVersion(string(text))
 
 	return nil
+}
+
+// GobEncode returns the version's text. Gob reads no MarshalText of its own.
+func (v Version) GobEncode() ([]byte, error) {
+	return v.MarshalText()
+}
+
+// GobDecode reads a version from its text.
+func (v *Version) GobDecode(text []byte) error {
+	return v.UnmarshalText(text)
 }
 
 // listVersionParts returns the version's parts. The empty text has one part, which is empty.

@@ -1,0 +1,48 @@
+# Crusader Kings III: what PMT knows of the game by hand.
+#
+# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
+# its Workshop folder, and the program and the copy of Steam's shared library in its install's
+# folder. A fact of the schema cites the file of the game's folder it was read in, by its path from
+# there.
+
+game:
+  name: Crusader Kings III
+  short_name: CK3
+  descriptor: descriptor.mod
+  steam_app_id: 1158310
+  steam_shared_library:
+    windows: binaries/steam_api64.dll
+    linux: binaries/libsteam_api.so
+  mod_folders: [common, events, localization]
+  executables:
+    windows: binaries/ck3.exe
+  debug_args: ["-debug_mode", "-develop"]
+
+schema:
+  databases:
+    # logs/effects.log lists the keys of each as lines of text, not as an example of its block, so
+    # nothing else says the block holds its own keys and no effects.
+    effects:
+      definitions:
+        create_artifact: {value: fields}
+        create_character: {value: fields}
+
+    # a rule's block is triggers, as common/scripted_rules/00_rules.txt writes it
+    common/scripted_rules: {value: triggers}
+
+    # Counting gives each a localization key that every definition has and that is no title.
+    # game_concept_%s is the game concept of the same key
+    # (localization/english/game_concepts_l_english.yml:1571), and %s_request is what a contract
+    # asks of its taker
+    # (localization/english/contracts/laamp_base_learning_contract_events_l_english.yml).
+    common/character_backgrounds: {title_key: none}
+    common/task_contracts: {title_key: none}
+
+    # Each keeps its files in folders below it too, as common/buildings/holding_buildings and
+    # history/characters/han.
+    common/buildings:
+    common/decisions:
+    common/on_action:
+    common/opinion_modifiers:
+    history/characters:
+    history/titles:

@@ -1,0 +1,50 @@
+# What PMT knows by hand of the script language the three games share. A game's own file stands
+# over this one where both write a member.
+#
+# A row is written only where the game says nothing or says it wrong: the dumps and the doc files
+# come first, and what every writing in the game's files agrees on is counted.
+
+schema:
+  # The keys a definition writes its title's localization key, its description's and its texture
+  # under, the first that is written.
+  title_fields: [title, name]
+  description_fields: [desc]
+  icon_fields: [icon, texture]
+
+  # NGameIcons and the like name the folders of a database's icons there.
+  defines_folder: common/defines
+
+  # A folder or a file written here is one database, with every folder below it. Any other folder
+  # that holds script files is a database of its own.
+  databases:
+    # The logic words, which no dump lists. Each holds triggers wherever it is written, and its
+    # phrase is how a condition says it.
+    #
+    # switch: effects.log and triggers.log write its cases as case_1 to case_n, so a case's key is
+    # no field of its own. A case's block holds what the switch is written in.
+    triggers:
+      definitions:
+        AND: {value: triggers, phrase: all of}
+        OR: {value: triggers, phrase: any of}
+        NOT: {value: triggers, phrase: not all of}
+        NOR: {value: triggers, phrase: none of}
+        NAND: {value: triggers, phrase: not all of}
+        switch: {value: triggers}
+    effects:
+      definitions:
+        limit: {value: triggers, phrase: when}
+        switch: {value: effects}
+
+    # A scripted definition's own block is script, and its key is written where that script is. A
+    # script value's block works out a number.
+    common/scripted_triggers: {value: triggers}
+    common/scripted_effects: {value: effects}
+    common/script_values: {value: number}
+
+    # the one file the games keep in common itself
+    common/achievement_groups.txt:
+
+    # a group of defines is opened in several folders
+    common/defines:
+
+    events:

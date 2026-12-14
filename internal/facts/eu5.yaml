@@ -1,0 +1,45 @@
+# Europa Universalis V: what PMT knows of the game by hand.
+#
+# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
+# its Workshop folder, the stages, the program and the copy of Steam's shared library in its
+# install's folder, and the digests on GitHub. A fact of the schema cites the file of the game's
+# folder it was read in, by its path from there.
+
+game:
+  name: Europa Universalis V
+  short_name: EU5
+  stages: [loading_screen, main_menu, in_game]
+  descriptor: .metadata/metadata.json
+  fixed_mod_folder: true
+  thumbnail_folder: .metadata
+  steam_app_id: 3450310
+  digests: Europa-Universalis-5-Modding-Co-op/modding-digests
+  steam_shared_library:
+    windows: binaries/steam_api64.dll # on Linux it runs under Proton
+  mod_folders: [in_game/common, in_game/events, main_menu/localization]
+  executables:
+    windows: binaries/eu5.exe
+  debug_args: ["-debug_mode"]
+
+schema:
+  databases:
+    # docs/effects.log lists create_character's keys as lines of text and none of
+    # create_holy_site's, so nothing else says the block of each holds its own keys and no effects.
+    effects:
+      definitions:
+        create_character: {value: fields}
+        create_holy_site: {value: fields}
+
+    # Counting gives each a localization key that every definition has and that is no title.
+    # STATIC_MODIFIER_NAME_to_the_%s is a modifier's name that ends in the folder's one key, colors
+    # (main_menu/localization/english/events/government/societal_values_l_english.yml:117), %s_desc
+    # a scenario's description (main_menu/localization/english/player_profiling_l_english.yml:73),
+    # and ordinal_numeral.welsh_dialect.%s the ending of a Welsh ordinal number
+    # (main_menu/localization/english/ordinals_l_english.yml:116).
+    common/named_colors: {title_key: none}
+    common/scenarios: {title_key: none}
+    gfx/papermap_entities: {title_key: none}
+
+    # a modifier's block is the modifiers it gives, as
+    # main_menu/common/static_modifiers/country.txt writes it
+    common/static_modifiers: {value: modifiers}

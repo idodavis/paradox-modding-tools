@@ -1,0 +1,53 @@
+# Victoria 3: what PMT knows of the game by hand.
+#
+# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
+# its Workshop folder, the program and the copy of Steam's shared library in its install's folder,
+# and the digests on GitHub. A fact of the schema cites the file of the game's folder it was read
+# in, by its path from there.
+
+game:
+  name: Victoria 3
+  short_name: Vic3
+  descriptor: .metadata/metadata.json
+  fixed_mod_folder: true
+  steam_app_id: 529340
+  digests: Victoria-3-Modding-Co-op/Modding-Digests
+  steam_shared_library:
+    windows: binaries/steam_api64.dll
+    linux: binaries/libsteam_api.so
+  mod_folders: [common, events, localization]
+  executables:
+    windows: binaries/victoria3.exe
+  debug_args: ["-debug_mode"]
+
+schema:
+  databases:
+    # docs/triggers.log and docs/effects.log write the two scope types of each the wrong way round:
+    # each goes through the provinces of a state, as its own text says.
+    triggers:
+      definitions:
+        any_province: {scopes: [state], output_scopes: [province]}
+    effects:
+      definitions:
+        every_province: {scopes: [state], output_scopes: [province]}
+        ordered_province: {scopes: [state], output_scopes: [province]}
+        random_province: {scopes: [state], output_scopes: [province]}
+
+    # Counting gives each a localization key that every definition has and that is no title.
+    # %s_icon is a category's icon as text
+    # (localization/english/political_movements_l_english.yml:125), %s_desc a principle's
+    # description (localization/english/power_blocs_l_english.yml), and JAP_%s Japan's own name of
+    # an era (localization/english/ep2_04_l_english.yml:519).
+    common/political_movement_categories: {title_key: none}
+    common/power_bloc_principles: {title_key: none}
+    common/technology/eras: {title_key: none}
+
+    # a rule's block is triggers, as common/scripted_rules/00_scripted_rules.txt writes it
+    common/scripted_rules: {value: triggers}
+
+    # a modifier's block is the modifiers it gives, as common/static_modifiers/00_code_static_modifiers.txt
+    common/static_modifiers: {value: modifiers}
+
+    # A history file's blocks are effects run at the start, in every folder below, as
+    # common/history/global/00_global.txt.
+    common/history: {value: effects}

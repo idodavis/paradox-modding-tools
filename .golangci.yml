@@ -36,8 +36,8 @@ linters:
     paths:
       - frontend
     rules:
-      # the registry's rows repeat a word as data: two rows naming one database are two facts
-      - path: internal/(schema/((schema|keyword|declaration|winner|gui|relation|datacall)(_test)?|scope_test|build/(dumps|docfile|fact|build)(_test)?)|walk/((definition|condition|text)(_test)?|(scripted|walk|value)_test)|index/(fires|links))\.go
+      # the schema's tests write a database, a key and a scope type again in each case, as data
+      - path: internal/schema/\w+_test\.go
         linters: [goconst]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
@@ -55,9 +55,13 @@ linters:
       # the format table's rows repeat a word as data
       - path: internal/files/files\.go
         linters: [goconst]
-      # the registry's rows and the OS words repeat as data
-      - path: internal/game/(game|install)\.go
+      # the stores' rows and the OS words repeat as data
+      - path: internal/install/install\.go
         linters: [goconst]
+      # the dictionary lets no name hold "state" bare, so the type keeps "Install" before it
+      - path: internal/install/install\.go
+        linters: [revive]
+        text: 'install\.InstallState'
       # the settings catalog's rows repeat their section, type and choice words as data
       - path: services/app/config\.go
         linters: [goconst]

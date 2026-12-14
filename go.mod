@@ -10,6 +10,7 @@ require (
 	github.com/kaiser-chris/dds-go v1.0.0
 	github.com/kaiser-chris/pdx-asset-go v0.9.0
 	github.com/sergi/go-diff v1.4.5
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 )

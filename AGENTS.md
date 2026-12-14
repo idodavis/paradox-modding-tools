@@ -28,10 +28,9 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 
 ## Conventions
 
-- Parser and semantics logic is game-agnostic and shared. A game fact is a row of a table, never code. The table
-  lives in the lowest package whose topic it is: a rule of the script language in
-  [internal/lang](internal/lang/README.md), a game's identity and installs in
-  [internal/game](internal/game/README.md), and a fact one feature reads beside the function that reads it.
+- Parser and semantics logic is game-agnostic and shared. A game fact is data, never code: what the game itself
+  declares, in its dumps, its doc files and its own files, is read from there, and what PMT has to know by hand is
+  a row of a YAML file in `internal/facts`. No Go table holds a game fact, and no game file is kept or shipped.
 - Display fields (relative paths, origin) are on Go payloads (`workspace.Place`). Pages render a payload's fields as
   they are: no path helper, no view-model re-derived from what Go computed. Where client-side path math is
   unavoidable, use the standard library (`filepath.Rel`, Node `node:path`).

@@ -552,7 +552,7 @@ func operatorWeight(text string) int {
 
 func isIdentifierRune(letter rune) bool {
 	return letter >= utf8.RuneSelf || unicode.IsLetter(letter) || unicode.IsDigit(letter) ||
-		strings.ContainsRune("_-.':", letter)
+		strings.ContainsRune("_-.':|", letter)
 }
 
 func isDigits(text string) bool {

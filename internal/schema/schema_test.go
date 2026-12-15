@@ -15,7 +15,8 @@ func TestBuild(t *testing.T) {
 	game, _ := install.LookupGame(install.CK3)
 	dumps := map[string][]byte{
 		"effects.log": []byte("Effect Documentation:\n\n--------------------\n\n" +
-			"add_gold - Adds gold\nSupported Scopes: character\n"),
+			"add_gold - Adds gold\nSupported Scopes: character\n\n--------------------\n\n" +
+			"if - Runs its effects where its limit holds\nSupported Scopes: none\n"),
 		"triggers.log": []byte("Trigger Documentation:\n\n--------------------\n\n" +
 			"is_adult - Is the character an adult\nTraits: yes/no\nSupported Scopes: character\n"),
 	}
@@ -27,10 +28,18 @@ brave = {
 	category = personality
 	potential = { is_adult = yes }
 	on_gain = { add_gold = 5 }
+	cost = 10
 }
 craven = {
 	category = personality
 	potential = { is_adult = no }
+	cost = {
+		value = 10
+		if = {
+			limit = { is_adult = yes }
+			add = 5
+		}
+	}
 }
 `)
 	writeFile(t, folder, "localization/english/traits_l_english.yml",
@@ -44,19 +53,72 @@ craven = {
 	}
 
 	want := &Database{
-		Key: "common/traits",
+		Key:   "traits",
+		Value: ValueModifiers,
 		Fields: map[string]*Field{
-			"category":  {Key: "category", Value: "common/categories", Source: SourceVanilla},
+			"category":  {Key: "category", Value: "categories", Source: SourceVanilla},
 			"potential": {Key: "potential", OutputScopes: []string{"character"}, Value: ValueTriggers, Source: SourceVanilla},
 			"on_gain":   {Key: "on_gain", OutputScopes: []string{"character"}, Value: ValueEffects, Source: SourceVanilla},
+			"cost": {
+				Key:    "cost",
+				Value:  ValueNumber,
+				Fields: map[string]*Field{"value": {Key: "value", Value: ValueNumber, Source: SourceVanilla}},
+				Source: SourceVanilla,
+			},
 		},
-		Folder:   "common/traits",
-		TitleKey: "trait_%s",
-		Icon:     "gfx/interface/icons/traits/%s.dds",
+		Source:     SourcePMT,
+		Folder:     "common/traits",
+		TakenAs:    "tracks",
+		TitleKey:   "trait_%s",
+		Icon:       "gfx/interface/icons/traits/%s.dds",
+		WinnerRule: "last",
 	}
-	if diff := cmp.Diff(want, got.Databases["common/traits"]); diff != "" {
-		t.Errorf("Build() of two traits, their titles and their icons gave the database common/traits "+
-			"(-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, got.Databases["traits"]); diff != "" {
+		t.Errorf("Build() of two traits, their titles, their icons and a cost written as a number and as a "+
+			"block gave the database traits (-want +got):\n%s", diff)
+	}
+}
+
+func TestSchema_FindFileDefinition(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		"event_window_widgets": {Key: "event_window_widgets", Folder: "gui/event_window_widgets", KeyedBy: KeyedByFile},
+		"gui_types":            {Key: "gui_types", Folder: "gui", Subfolders: true},
+	}}
+
+	database, key, ok := gameSchema.FindFileDefinition("gui/event_window_widgets/feast.gui")
+	if !ok || database.Key != "event_window_widgets" || key != "feast" {
+		t.Errorf("FindFileDefinition() of a widget's file = %+v, %q, %t, want event_window_widgets, \"feast\", true", database, key, ok)
+	}
+
+	if database, key, ok := gameSchema.FindFileDefinition("gui/hud.gui"); ok {
+		t.Errorf("FindFileDefinition(\"gui/hud.gui\") = %+v, %q, true, want false", database, key)
+	}
+}
+
+func TestSchema_IsScope(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		EventTargets: {Key: EventTargets, Definitions: map[string]*Field{
+			"capital": {Key: "capital", OutputScopes: []string{"province"}},
+			"liege":   {Key: "liege", OutputScopes: []string{"character"}},
+			"prev":    {Key: "prev"},
+		}},
+	}}
+	field := &Field{Key: "any_vassal", OutputScopes: []string{"character"}}
+
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{value: "liege", want: true},
+		{value: "PREV", want: true},
+		{value: "capital"},
+		{value: "brave"},
+	}
+
+	for _, test := range tests {
+		if got := gameSchema.IsScope(field, test.value); got != test.want {
+			t.Errorf("IsScope(%+v, %q) = %t, want %t", *field, test.value, got, test.want)
+		}
 	}
 }
 

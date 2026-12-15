@@ -10,8 +10,16 @@
 package schema
 
 import (
+	"cmp"
+	"iter"
+	"math"
+	"path"
+	"slices"
+	"strings"
+
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
+	"paradox-modding-tools/internal/jomini"
 )
 
 // A Schema is the language of one game version.
@@ -19,8 +27,8 @@ type Schema struct {
 	Game    install.ID `json:"game" yaml:"-"`
 	Version string     `json:"version" yaml:"-"`
 
-	// Databases holds each database by its key: its folder below a stage, as common/traits, or
-	// the name of the list the dumps declare it in, as effects.
+	// Databases holds each database by its key, which is its name: the game's own word for it, as
+	// traits, or the name of the list the dumps declare it in, as effects.
 	Databases map[string]*Database `json:"databases"`
 
 	// TitleFields, DescriptionFields and IconFields are the keys a definition writes its title's
@@ -29,11 +37,42 @@ type Schema struct {
 	DescriptionFields []string `json:"descriptionFields" yaml:"description_fields"`
 	IconFields        []string `json:"iconFields" yaml:"icon_fields"`
 
-	// WinnerRule is the winner rule of a database that has none of its own.
-	WinnerRule string `json:"winnerRule" yaml:"winner_rule"`
+	// WinnerRule is the winner rule of a database whose row writes none, and
+	// LocalizationWinnerRule that of a localization key, where it is not WinnerRule.
+	WinnerRule             string `json:"winnerRule" yaml:"winner_rule"`
+	LocalizationWinnerRule string `json:"localizationWinnerRule,omitempty" yaml:"localization_winner_rule"`
+
+	// EntryModes are the game's entry modes, in the order it applies them. It is empty for a game
+	// that reads none.
+	EntryModes []EntryMode `json:"entryModes,omitempty" yaml:"-"`
+
+	// EntryModesFolder is the folder whose databases take every entry mode, and
+	// EntryModesWinnerRule the winner rule of a database that takes them, where the game has one.
+	EntryModesFolder     string `json:"entryModesFolder,omitempty" yaml:"entry_modes_folder"`
+	EntryModesWinnerRule string `json:"entryModesWinnerRule,omitempty" yaml:"entry_modes_winner_rule"`
+
+	// EmptyValues are the values that say a key names no definition, as none in holding = none.
+	EmptyValues []string `json:"emptyValues" yaml:"empty_values"`
 
 	// DefinesFolder is the folder of the game's defines, below a stage.
 	DefinesFolder string `json:"definesFolder" yaml:"defines_folder"`
+
+	// NamespaceKey is the key a file declares a namespace under, above the events it defines.
+	NamespaceKey string `json:"namespaceKey" yaml:"namespace_key"`
+
+	// Leads holds what a statement defines where a lead stands before it, by the lead, as template
+	// in template x { }.
+	Leads map[string]Lead `json:"leads"`
+
+	// Placeholders holds the key of the database each placeholder of the dumps' modifiers stands
+	// for, by the placeholder, as TERRAIN_TYPE in $TERRAIN_TYPE$_advantage.
+	Placeholders map[string]string `json:"placeholders,omitempty"`
+
+	// Checks holds each check PMT makes, by its id.
+	Checks map[string]*Check `json:"checks"`
+
+	// UnknownCauses holds, by its id, the words for each cause a scope or a key is not known by.
+	UnknownCauses map[string]string `json:"unknownCauses" yaml:"unknown_causes"`
 
 	// StaleFacts are the rows of PMT's facts that no longer hold for this version, each in words.
 	StaleFacts []string `json:"staleFacts,omitempty" yaml:"-"`
@@ -51,30 +90,141 @@ const (
 	CustomLocalization = "custom_localization"
 )
 
+// Words the dumps write that stand for more than one key.
+const (
+	// CaseKey is the key the dumps write for a case of a switch. A key written in a switch's
+	// block that is none of the block's own is a case, and takes what CaseKey takes.
+	CaseKey = "case_n"
+
+	// NumberScopeType is the scope type the dumps give an event target that leads to a number.
+	NumberScopeType = "value"
+
+	// GlobalDataType is the data type a data function belongs to where it is called on nothing.
+	GlobalDataType = "Global"
+)
+
+// KeyPlace is where a definition's key stands in a star key, in a localization key and in a
+// texture's path that name it, as in trait_%s.
+const KeyPlace = "%s"
+
+// An EntryMode is one word the game reads before a definition's key and a colon, as REPLACE in
+// REPLACE:brave, with what it does.
+type EntryMode struct {
+	Key string `json:"key" yaml:"-"`
+
+	// Found is what it does to a definition that exists: added, its contents put at the end of the
+	// definition, or replaced. Missing is what comes of it where none exists: created, ignored or
+	// error.
+	Found   string `json:"found"`
+	Missing string `json:"missing"`
+}
+
+// A Lead is what a statement defines where one word stands before it.
+type Lead struct {
+	Database string `json:"database"`
+
+	// Local is whether the definition is known in its own file alone.
+	Local bool `json:"local,omitempty"`
+}
+
 // A Database is one list of named things the game keeps by key, and what a definition of it holds.
 type Database struct {
-	// Field is its key, and in Fields the keys a definition's block holds.
+	// Field is its key, which is its name, and in Fields the keys a definition's block holds.
 	Field `yaml:",inline"`
 
-	// Folder is where its files are below a stage, and "" for a list of the dumps.
-	Folder string `json:"folder,omitempty" yaml:"-"`
+	// Folder is where its files are below a stage, with the folders below it where Subfolders is
+	// set. File is the one file that is the database, in place of Folder: a script file, or a
+	// table file whose every row defines its first column. A list of the dumps has neither.
+	Folder     string `json:"folder,omitempty"`
+	Subfolders bool   `json:"subfolders,omitempty"`
+	File       string `json:"file,omitempty"`
+
+	// NestedIn are the blocks its definitions are written in, each a path of the blocks' keys from
+	// the file's top, as colors and */dialects are. A * is any one key, "" the file's top, and **
+	// the file's top and the block of every definition written there, at any depth. Where it is
+	// empty, a database with files of its own is written at the file's top.
+	NestedIn []string `json:"nestedIn,omitempty" yaml:"nested_in"`
+
+	// KeyedBy is what gives a definition its key where its statement's key does not: the key of
+	// the field that holds it, or one of the constants below.
+	KeyedBy string `json:"keyedBy,omitempty" yaml:"keyed_by"`
+
+	// SetsUp is the key of the database whose definitions these hold the history or the setup of,
+	// each that of its own key, as titles does for landed_titles.
+	SetsUp string `json:"setsUp,omitempty" yaml:"sets_up"`
+
+	// TakenAs is the key of the database in whose place a definition of this one may be named, as
+	// a trait group is where a trait is.
+	TakenAs string `json:"takenAs,omitempty" yaml:"taken_as"`
+
+	// TextOnly is whether the game's texts alone name its definitions, as they do a game concept:
+	// a value of script that is the key of one is a word of its own.
+	TextOnly bool `json:"textOnly,omitempty" yaml:"text_only"`
+
+	// PriorityField is the key a definition writes its override priority under.
+	PriorityField string `json:"priorityField,omitempty" yaml:"priority_field"`
+
+	// ScopeField is the key a definition writes the scope its script starts in under, and
+	// ScopeValues the scope type each value of that key gives, where the value is not the scope
+	// type itself. A definition that writes none starts in the database's OutputScopes.
+	ScopeField  string            `json:"scopeField,omitempty" yaml:"scope_field"`
+	ScopeValues map[string]string `json:"scopeValues,omitempty" yaml:"scope_values"`
 
 	// TitleKey and DescriptionKey are the localization keys of a definition's title and
-	// description, with %s where the definition's key stands, as trait_%s. Each is set only where
-	// the definition's own fields and its own key do not name them.
+	// description, with KeyPlace where the definition's key stands, as trait_%s. Each is set only
+	// where the definition's own fields and its own key do not name them.
 	TitleKey       string `json:"titleKey,omitempty" yaml:"title_key"`
 	DescriptionKey string `json:"descriptionKey,omitempty" yaml:"description_key"`
 
-	// Icon is the path of a definition's texture, with %s where the definition's key stands.
+	// Icon is the path of a definition's texture, with KeyPlace where the definition's key stands.
 	Icon string `json:"icon,omitempty"`
 
-	// WinnerRule says which copy of a key the game keeps.
+	// WinnerRule says which copy of a key the game uses. It is "" for a list of the dumps, and
+	// for a database that sets up another's definitions, whose own have no winner.
 	WinnerRule string `json:"winnerRule,omitempty" yaml:"winner_rule"`
+
+	// TakesEntryModes says which entry modes it takes: EntryModesAll, EntryModesReplace where
+	// every entry mode replaces a definition whole, and "" for none.
+	TakesEntryModes string `json:"takesEntryModes,omitempty" yaml:"takes_entry_modes"`
+
+	// Triggers, Effects, Numbers and Modifiers are the star keys of the words each definition
+	// makes for script, by what the word is, with KeyPlace where the definition's key stands:
+	// has_relation_%s is a trigger of each scripted relation.
+	Triggers  []string `json:"triggers,omitempty"`
+	Effects   []string `json:"effects,omitempty"`
+	Numbers   []string `json:"numbers,omitempty"`
+	Modifiers []string `json:"modifiers,omitempty"`
 
 	// Definitions are the definitions the dumps declare, by key: an effect with the scope types it
 	// is written in, an on action with the scope type it starts in.
 	Definitions map[string]*Field `json:"definitions,omitempty"`
 }
+
+// What a database's KeyedBy says keys a definition, where it is not the key of a field.
+const (
+	// KeyedByFile is a file that is one definition, keyed by its name without the extension.
+	KeyedByFile = "file"
+
+	// KeyedByNone is a database whose own files' top statements define nothing: each is a field
+	// of the database.
+	KeyedByNone = "none"
+
+	// KeyedByBlock is the key of the block the definition is written in, then its own, as
+	// NGame|START_DATE is for a define.
+	KeyedByBlock = "block"
+)
+
+// What a database's TakesEntryModes says, where it takes any. PMT's facts write none for a
+// database in the game's folder of entry modes that takes none.
+const (
+	EntryModesAll     = "all"
+	EntryModesReplace = "replace"
+	entryModesNone    = "none"
+)
+
+// anyDepth is the path of a database's NestedIn that is the file's top and the block of every
+// definition written there, at any depth.
+const anyDepth = "**"
 
 // A Field is what one key takes where it is written.
 type Field struct {
@@ -90,18 +240,39 @@ type Field struct {
 	// definitions it names. It is "" where no source says.
 	Value string `json:"value,omitempty"`
 
-	// Choices are the words the key takes one of, where it takes no other value.
+	// PlainValue is what the key is given where it is written with no block, and Value says what
+	// its block holds: custom_tooltip takes a localization key, or a block of effects.
+	PlainValue string `json:"plainValue,omitempty" yaml:"-"`
+
+	// Choices are the words the key takes one of. Where Value says what the key is given they stand
+	// beside that, as low does in tax_level = low, and elsewhere it takes no other value.
 	Choices []string `json:"choices,omitempty"`
 
 	// Required is whether a block that may hold the key must write it.
 	Required bool `json:"required,omitempty"`
 
-	// Fields are the keys its block holds, by key.
+	// Fields are the keys its block holds, by key. Keys is the key of the database whose
+	// definitions every key of its block is, as traits is for random_traits_list, and every value
+	// alone in it, as named_locations is for a province's locations.
 	Fields map[string]*Field `json:"fields,omitempty"`
+	Keys   string            `json:"keys,omitempty"`
+
+	// Once is whether the key may be written in one copy alone of a definition whose copies the
+	// game joins.
+	Once bool `json:"once,omitempty"`
+
+	// ReadFirst is whether the definition the key names must be read before the one that writes
+	// it.
+	ReadFirst bool `json:"readFirst,omitempty" yaml:"read_first"`
 
 	// Source is the source that says what the key takes, and the one that first named the key
 	// where none does.
 	Source string `json:"source,omitempty" yaml:"-"`
+
+	// Made is whether a definition makes the key and no source lists it: a key of a list of the
+	// dumps, as a scripted list makes every_princely_state, and a key of a block whose keys are a
+	// database's definitions, as brave is in random_traits_list.
+	Made bool `json:"made,omitempty" yaml:"-"`
 
 	// Relation is what the holder of the key does with the definition it names: RelationFires
 	// and the constants beside it.
@@ -130,6 +301,11 @@ const (
 	// ValueLocalization is a localization key, and ValueFile a file's path from its root.
 	ValueLocalization = "localization"
 	ValueFile         = "file"
+
+	// ValueSavedScope is the key a scope is saved under, and ValueTemporaryScope the key of one
+	// saved for the evaluation it is written in alone.
+	ValueSavedScope     = "saved scope"
+	ValueTemporaryScope = "temporary saved scope"
 )
 
 // The sources of a field, in the order one is taken over the next.
@@ -141,12 +317,31 @@ const (
 )
 
 // What a field's Relation says the holder of the key does with the definition the key names.
+// RelationParent is a definition that gives the holder every value it does not write.
 const (
 	RelationFires    = "fires"
 	RelationProduces = "produces"
 	RelationNeeds    = "needs"
 	RelationUnlocks  = "unlocks"
+	RelationParent   = "parent"
 )
+
+// A Check is one row of the table of checks: one thing PMT looks for in a mod's files.
+type Check struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Severity    string `json:"severity"`
+	Topic       string `json:"topic"`
+
+	// Sentence says what one finding found. A fact of the finding stands in braces, as the style
+	// the page draws it in: {code}, {path}, {language}, or {} for plain words.
+	Sentence string `json:"sentence"`
+	Advice   string `json:"advice"`
+
+	// ParseErrors holds the id of each parse error the check is found by, with the words that
+	// fill its sentence's fact.
+	ParseErrors map[string]string `json:"parseErrors,omitempty" yaml:"parse_errors"`
+}
 
 // Build returns the schema of one game version. The dumps are the dump files as the game wrote
 // them, by name, and vanilla the files of the game's own roots; a version that is not installed is
@@ -159,13 +354,418 @@ func Build(game *install.Game, version string, dumps map[string][]byte, vanilla 
 	}
 
 	gameSchema := &Schema{Game: game.ID, Version: version, Databases: map[string]*Database{}}
+	for _, key := range []string{Effects, Triggers, EventTargets, Modifiers, OnActions, ScopeTypes, DataTypes, CustomLocalization} {
+		gameSchema.buildDatabase(key)
+	}
+
 	parseDumps(gameSchema, dumps)
-	read := readVanilla(gameSchema, facts, vanilla)
 	gameSchema.merge(facts)
+	read := readVanilla(gameSchema, vanilla)
+	gameSchema.fillDefaults()
 	readDocFiles(gameSchema, vanilla)
 	countVanilla(gameSchema, facts, read)
 
 	return gameSchema, nil
+}
+
+// ListDefinitions yields each statement of a script file that defines a key, in the order
+// written, with the database it defines in. relativePath is the file's path below its stage. A
+// file that is one definition yields statement 0, the file. So does a file whose top statements
+// define nothing: it is its database's block, with no key, and may hold another's definitions.
+//
+// A database's definitions are written where its NestedIn says. At the file's top and in a block
+// that is no definition's, every statement with a key defines, but an @constant and a namespace's
+// declaration. In a definition's block only a block does, whose key is none of the definition's
+// own fields. A block that a path of NestedIn names by its own key, as colors, is where
+// definitions are written: it defines nothing, and a value alone in it is a definition too. A
+// lead before a top statement names its database over the file's, as scripted_trigger does in
+// scripted_trigger x = { }.
+//
+// A database keyed by a field defines the statement whose block writes the field, as a macro of
+// data_binding. Where another database defines that statement, each writing of the field in its
+// block is the definition, as a trait's group is.
+func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Seq2[int32, *Database] {
+	databases := s.listFileDatabases(relativePath)
+	depth := countDepth(databases, tree)
+
+	return func(yield func(int32, *Database) bool) {
+		if position := slices.IndexFunc(databases, (*Database).definesFile); position >= 0 {
+			if file := databases[position]; !yield(0, file) || file.KeyedBy == KeyedByFile {
+				return
+			}
+		}
+
+		// list yields the definitions of one block, and of each block in it in turn. keys are the
+		// keys of the blocks it is written in, and holder the database it is a definition of.
+		// written are the databases a writing of whose keying field in this block defines.
+		var list func(block int32, keys []string, holder *Database, written []*Database) bool
+		list = func(block int32, keys []string, holder *Database, written []*Database) bool {
+			keyed, byField := listBlockDatabases(databases, keys, holder != nil)
+			for child := range tree.Children(block) {
+				statement := tree.Statements[child]
+				key := tree.TextAt(statement.Key)
+				isNamespace := block == 0 && !statement.IsBlock() && key == s.NamespaceKey
+				if statement.KeyClass == jomini.TokenConstant || isNamespace {
+					continue
+				}
+
+				if statement.Key.IsEmpty() {
+					isDefined := statement.IsValueAlone() && keyed != nil && keyed.hasBlock(keys)
+					if isDefined && !yield(child, keyed) {
+						return false
+					}
+
+					continue
+				}
+
+				isKeying := func(database *Database) bool { return database.KeyedBy == key }
+				if position := slices.IndexFunc(written, isKeying); position >= 0 && !statement.IsBlock() {
+					if !yield(child, written[position]) {
+						return false
+					}
+
+					continue
+				}
+
+				defined := s.resolveDefined(tree, child, keyed, byField)
+				childKeys := append(slices.Clip(keys), key)
+				isField := holder != nil && (!statement.IsBlock() || holder.Fields[key] != nil)
+				hasBlock := func(database *Database) bool { return database.hasBlock(childKeys) }
+				switch {
+				case defined == nil:
+				case isField || statement.IsBlock() && slices.ContainsFunc(databases, hasBlock):
+					defined = nil
+				case !yield(child, defined):
+					return false
+				}
+
+				var inside []*Database
+				if defined != nil && defined == keyed {
+					inside = byField
+				}
+
+				hasNested := len(childKeys) <= depth || len(inside) > 0
+				if statement.IsBlock() && hasNested && !list(child, childKeys, defined, inside) {
+					return false
+				}
+			}
+
+			return true
+		}
+
+		list(0, nil, nil, nil)
+	}
+}
+
+// countDepth returns how many blocks down the deepest definition of a file's databases is written:
+// every block of the file where one is written at any depth.
+func countDepth(databases []*Database, tree *jomini.Tree) int {
+	depth := 0
+	for _, database := range databases {
+		for _, nesting := range database.NestedIn {
+			depth = max(depth, strings.Count(nesting, "/")+1)
+			if nesting == anyDepth {
+				depth = len(tree.Statements)
+			}
+		}
+	}
+
+	return depth
+}
+
+// listBlockDatabases returns, of a file's databases, those the statements of one block define in:
+// keyed, the one they define in by their own keys, and byField, those they define in by a field
+// their block writes. keys and inDefinition are as isWrittenIn takes them.
+func listBlockDatabases(databases []*Database, keys []string, inDefinition bool) (keyed *Database, byField []*Database) {
+	for _, database := range databases {
+		switch {
+		case !database.isWrittenIn(keys, inDefinition) || database.definesFile():
+		case database.KeyedBy == "" || database.KeyedBy == KeyedByBlock:
+			keyed = cmp.Or(keyed, database)
+		default:
+			byField = append(byField, database)
+		}
+	}
+
+	return keyed, byField
+}
+
+// resolveDefined returns the database a statement with a key defines in, and nil where it defines
+// in none: the one its lead names, at the file's top, else keyed, else the first of byField whose
+// keying field its block writes.
+func (s *Schema) resolveDefined(tree *jomini.Tree, statement int32, keyed *Database, byField []*Database) *Database {
+	defined := keyed
+	if found, ok := s.FindLead(tree, statement); ok && tree.Statements[statement].Parent == 0 {
+		defined = cmp.Or(s.Databases[found.Database], defined)
+	}
+
+	writesKey := func(database *Database) bool {
+		_, ok := tree.FindChild(statement, database.KeyedBy)
+
+		return ok
+	}
+	if position := slices.IndexFunc(byField, writesKey); position >= 0 && defined == nil {
+		defined = byField[position]
+	}
+
+	return defined
+}
+
+// ReadKey returns the key a statement defines in a database, where the key is written, and the
+// entry mode written before it, as REPLACE in REPLACE:brave. A file that is one definition has an
+// empty span, and a file whose top statements define nothing an empty key too. A value alone is
+// its own key.
+func (s *Schema) ReadKey(
+	tree *jomini.Tree, statement int32, database *Database, relativePath string,
+) (key string, span jomini.Span, entryMode string) {
+	// blockSeparator stands between the block's key and the definition's own, as the dumps write
+	// a define after define:.
+	const blockSeparator = "|"
+
+	current := tree.Statements[statement]
+	switch database.KeyedBy {
+	case KeyedByNone:
+		return "", jomini.Span{}, ""
+	case KeyedByFile:
+		return toFileKey(relativePath), jomini.Span{}, ""
+	case KeyedByBlock:
+		blockKey := tree.TextAt(tree.Statements[current.Parent].Key)
+
+		return blockKey + blockSeparator + tree.TextAt(current.Key), current.Key, ""
+	case "":
+		if current.Key.IsEmpty() {
+			span = tree.UnquotedSpan(current.Value)
+
+			return tree.TextAt(span), span, ""
+		}
+
+		span = current.Key
+		mode, _, hasSeparator := strings.Cut(tree.TextAt(span), ":")
+		isEntryMode := func(entryMode EntryMode) bool { return entryMode.Key == mode }
+		if hasSeparator && slices.ContainsFunc(s.EntryModes, isEntryMode) {
+			span.Start += len(mode) + 1
+			entryMode = mode
+		}
+
+		return tree.TextAt(span), span, entryMode
+	}
+
+	// A writing of the keying field in another database's definition is the definition itself.
+	field := statement
+	if current.IsBlock() || tree.TextAt(current.Key) != database.KeyedBy {
+		field, _ = tree.FindChild(statement, database.KeyedBy)
+	}
+
+	span = tree.UnquotedSpan(tree.Statements[field].Value)
+
+	return tree.TextAt(span), span, ""
+}
+
+// FindLead returns what a statement defines by the lead written before it, as scripted_trigger is
+// in scripted_trigger x = { }, and false where no lead PMT knows stands there.
+func (s *Schema) FindLead(tree *jomini.Tree, statement int32) (Lead, bool) {
+	position, ok := tree.FindLead(statement)
+	if !ok {
+		return Lead{}, false
+	}
+
+	lead, ok := s.Leads[tree.TextAt(tree.Statements[position].Value)]
+
+	return lead, ok
+}
+
+// FindFileDatabase returns a database whose one file is the given one, and false for a file that
+// is no database. A table file is one database, each row a definition keyed by its first column.
+func (s *Schema) FindFileDatabase(relativePath string) (*Database, bool) {
+	for _, database := range s.Databases {
+		if database.File == relativePath {
+			return database, true
+		}
+	}
+
+	return nil, false
+}
+
+// FindFileDefinition returns the database a file is one definition of, keyed by the file's name,
+// with that key, and false for a file that is none. A GUI file is one as a script file is: a
+// widget of an event's window is its file.
+func (s *Schema) FindFileDefinition(relativePath string) (database *Database, key string, ok bool) {
+	databases := s.listFileDatabases(relativePath)
+	isKeyedByFile := func(database *Database) bool { return database.KeyedBy == KeyedByFile }
+	position := slices.IndexFunc(databases, isKeyedByFile)
+	if position < 0 {
+		return nil, "", false
+	}
+
+	return databases[position], toFileKey(relativePath), true
+}
+
+// FindScriptValues returns the database whose definitions' keys are written where a number stands,
+// and an empty one where PMT's facts name none.
+func (s *Schema) FindScriptValues() *Database {
+	for _, database := range s.Databases {
+		if slices.Contains(database.Numbers, KeyPlace) {
+			return database
+		}
+	}
+
+	return &Database{}
+}
+
+// IsScope reports whether a plain value given to a field is a scope and names no definition: an
+// event target that leads to a scope type the field's key leads to, or to one that depends on where
+// it is written, as prev does in has_trait = prev.
+func (s *Schema) IsScope(field *Field, value string) bool {
+	target := s.Databases[EventTargets].Definitions[strings.ToLower(value)]
+	isTaken := func(scopeType string) bool { return slices.Contains(field.OutputScopes, scopeType) }
+
+	return target != nil && (len(target.OutputScopes) == 0 || slices.ContainsFunc(target.OutputScopes, isTaken))
+}
+
+// toFileKey returns the key of a file that is one definition: its name without its extension.
+func toFileKey(relativePath string) string {
+	return strings.TrimSuffix(path.Base(relativePath), path.Ext(relativePath))
+}
+
+// ListPrefixedNames yields each name a chain writes after a prefix the dumps list, as k_france in
+// title:k_france, with the prefix's event target. base is where the chain starts in its file,
+// and the spans are the file's. A name that is no plain word or number names no definition, as a
+// parameter does not, and neither does an event target, as root is in ai_state_value:root: both
+// are passed over.
+func (s *Schema) ListPrefixedNames(chain string, base int) iter.Seq2[*Field, jomini.Span] {
+	eventTargets := s.Databases[EventTargets].Definitions
+
+	return func(yield func(*Field, jomini.Span) bool) {
+		for _, step := range jomini.SplitChain(chain, base) {
+			if step.Prefix.IsEmpty() {
+				continue
+			}
+
+			prefix, name := chain[step.Prefix.Start-base:step.Prefix.End-base], chain[step.Key.Start-base:step.Key.End-base]
+			target := eventTargets[strings.ToLower(prefix)+":"]
+			nameClass := jomini.Classify(name)
+			isName := nameClass == jomini.TokenIdentifier && eventTargets[strings.ToLower(name)] == nil ||
+				nameClass == jomini.TokenNumber
+			if target != nil && isName && !yield(target, step.Key) {
+				return
+			}
+		}
+	}
+}
+
+// ListUnknownDataFunctions yields each data function of a data call that the data type before it
+// does not have, with that data type: the first of the call, and of each data call among its
+// arguments. A data call is followed only from a data function called on nothing, since what any
+// other first step is depends on where the text is shown.
+func (s *Schema) ListUnknownDataFunctions(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.DataCallStep] {
+	return func(yield func(*Field, jomini.DataCallStep) bool) {
+		s.followDataCall(dataCall, yield)
+	}
+}
+
+// followDataCall follows a data call from data type to data type, and reports false once yield
+// has.
+func (s *Schema) followDataCall(dataCall jomini.DataCall, yield func(*Field, jomini.DataCallStep) bool) bool {
+	dataTypes := s.Databases[DataTypes].Definitions
+	dataType := dataTypes[GlobalDataType]
+	for position, step := range dataCall.Steps {
+		for _, argument := range step.Arguments {
+			if argument.DataCall != nil && !s.followDataCall(*argument.DataCall, yield) {
+				return false
+			}
+		}
+
+		if dataType == nil {
+			continue
+		}
+
+		function := dataType.Fields[step.Text]
+		switch {
+		case function == nil && position > 0:
+			if !yield(dataType, step) {
+				return false
+			}
+
+			dataType = nil
+		case function == nil || len(function.OutputScopes) == 0:
+			dataType = nil
+		default:
+			dataType = dataTypes[function.OutputScopes[0]]
+		}
+	}
+
+	return true
+}
+
+// listFileDatabases returns the databases a file's statements may define in, in the order of
+// their keys: those with files of their own that are nearest up the file's path, which may be the
+// file itself, and every other database of a folder on that path, whose definitions are written
+// in another's files.
+func (s *Schema) listFileDatabases(relativePath string) []*Database {
+	var databases []*Database
+	ownDepth := -1
+	for _, database := range s.Databases {
+		depth, ok := database.findDepth(relativePath)
+		if !ok {
+			continue
+		}
+
+		databases = append(databases, database)
+		if database.hasOwnFiles() {
+			ownDepth = max(ownDepth, depth)
+		}
+	}
+
+	databases = slices.DeleteFunc(databases, func(database *Database) bool {
+		depth, _ := database.findDepth(relativePath)
+
+		return database.hasOwnFiles() && depth < ownDepth
+	})
+	slices.SortFunc(databases, func(a, b *Database) int { return cmp.Compare(a.Key, b.Key) })
+
+	return databases
+}
+
+// findFolderDatabase returns the database a folder is the own folder of, and nil where it is
+// none's.
+func (s *Schema) findFolderDatabase(folder string) *Database {
+	for _, database := range s.Databases {
+		if database.Folder == folder && database.hasOwnFiles() {
+			return database
+		}
+	}
+
+	return nil
+}
+
+// fillDefaults gives each database with files what the game's own rows say of one whose row says
+// nothing else: every entry mode where its files are in the game's folder of them, and its winner
+// rule. A database that sets up another's definitions has no winner.
+func (s *Schema) fillDefaults() {
+	for _, database := range s.Databases {
+		filesPath := cmp.Or(database.Folder, database.File)
+		if filesPath == "" {
+			continue
+		}
+
+		isInFolder := s.EntryModesFolder != "" && strings.HasPrefix(filesPath, s.EntryModesFolder+"/")
+		switch {
+		case database.TakesEntryModes == "" && isInFolder:
+			database.TakesEntryModes = EntryModesAll
+		case database.TakesEntryModes == entryModesNone:
+			database.TakesEntryModes = ""
+		}
+
+		switch {
+		case database.SetsUp != "":
+			database.WinnerRule = ""
+		case database.WinnerRule != "":
+		case database.TakesEntryModes != "":
+			database.WinnerRule = cmp.Or(s.EntryModesWinnerRule, s.WinnerRule)
+		default:
+			database.WinnerRule = s.WinnerRule
+		}
+	}
 }
 
 // buildDatabase returns the schema's database of a key, made where the schema has none.
@@ -177,6 +777,66 @@ func (s *Schema) buildDatabase(key string) *Database {
 	}
 
 	return database
+}
+
+// HasFiles reports whether files define the database's definitions, in its folder or its one
+// file. A list of the dumps has neither.
+func (d *Database) HasFiles() bool {
+	return d.Folder != "" || d.File != ""
+}
+
+// hasOwnFiles reports whether the database has files of its own: its one file, or a folder it is
+// named for, alone or with the folder above in front. Any other database is written in the files
+// of another, as a law's policies are.
+func (d *Database) hasOwnFiles() bool {
+	name, above := path.Base(d.Folder), path.Base(path.Dir(d.Folder))
+
+	return d.File != "" || d.Folder != "" && (d.Key == name || d.Key == above+"_"+name)
+}
+
+// definesFile reports whether a file of the database is one block: one definition, or the
+// database's own block, whose top statements define nothing by their keys.
+func (d *Database) definesFile() bool {
+	return d.KeyedBy == KeyedByFile || d.KeyedBy == KeyedByNone
+}
+
+// findDepth returns how far down a file's path the database's file or folder is, and false for a
+// file that is none of the database's. Its one file is the furthest down.
+func (d *Database) findDepth(relativePath string) (int, bool) {
+	folder := path.Dir(relativePath)
+	switch {
+	case d.File != "":
+		return math.MaxInt, d.File == relativePath
+	case d.Folder == "":
+		return 0, false
+	}
+
+	return len(d.Folder), d.Folder == folder || d.Subfolders && strings.HasPrefix(folder, d.Folder+"/")
+}
+
+// isWrittenIn reports whether the database's definitions are written in the blocks of the given
+// keys. The path ** goes through the blocks of definitions alone, and inDefinition says the
+// innermost block is one's. A database with no NestedIn is written at the file's top, where it
+// has files of its own or is keyed by a field: any other is defined by its lead alone.
+func (d *Database) isWrittenIn(keys []string, inDefinition bool) bool {
+	if len(d.NestedIn) == 0 {
+		return len(keys) == 0 && (d.hasOwnFiles() || d.KeyedBy != "")
+	}
+
+	return slices.ContainsFunc(d.NestedIn, func(nesting string) bool {
+		return (nesting != anyDepth || len(keys) == 0 || inDefinition) && jomini.MatchKeyPath(nesting, keys)
+	})
+}
+
+// hasBlock reports whether the blocks of the given keys end at one that a path of NestedIn names
+// by its own key, as colors and */parameters do. Such a block holds the database's definitions
+// and nothing else.
+func (d *Database) hasBlock(keys []string) bool {
+	return slices.ContainsFunc(d.NestedIn, func(nesting string) bool {
+		isKey := nesting != "" && !strings.Contains(path.Base(nesting), "*")
+
+		return isKey && jomini.MatchKeyPath(nesting, keys)
+	})
 }
 
 // buildField returns the field of a key in a map of fields, which is made where it is nil. A field
@@ -195,6 +855,20 @@ func buildField(fields *map[string]*Field, key, source string) *Field {
 	return field
 }
 
+// ListRequired returns the keys the field's block must write, in the order of the keys.
+func (f *Field) ListRequired() []string {
+	var required []string
+	for key, own := range f.Fields {
+		if own.Required {
+			required = append(required, key)
+		}
+	}
+
+	slices.Sort(required)
+
+	return required
+}
+
 // resolveValue says what a field's key is given, as the given source has it, where no source has
 // said so yet.
 func (f *Field) resolveValue(value, source string) {
@@ -203,7 +877,8 @@ func (f *Field) resolveValue(value, source string) {
 	}
 }
 
-// isBoolean reports whether a value is one of the two a key of ValueBoolean is given.
-func isBoolean(value string) bool {
-	return value == "yes" || value == "no"
+// IsBoolean reports whether a value is one of the two a key of ValueBoolean is given, yes or no.
+// The games' own files write them in capitals too, as YES.
+func IsBoolean(value string) bool {
+	return strings.EqualFold(value, "yes") || strings.EqualFold(value, "no")
 }

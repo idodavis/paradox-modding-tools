@@ -1,0 +1,115 @@
+package document
+
+import (
+	"slices"
+	"testing"
+
+	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/schema"
+)
+
+func TestWalkLocalizations(t *testing.T) {
+	gameSchema := buildSchema(t)
+	text := "l_english:\n bold: \"Bold as $brave$, says [GetPlayer.GetName]\"\n"
+
+	want := []string{"localizes localization bold", "refers localization brave"}
+	walked := walkText(gameSchema, localizationPath, text)
+	if got := listOccurrences(walked); !slices.Equal(got, want) {
+		t.Errorf("Walk() of a localization file, %q gave the occurrences %q, want %q", text, got, want)
+	}
+
+	if got := listFindings(walked); len(got) != 0 {
+		t.Errorf("Walk() of a localization file, %q found %q, want nothing", text, got)
+	}
+}
+
+func TestWalkLocalizationsFindings(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		name         string
+		relativePath string
+		text         files.Text
+		want         []string
+	}{
+		{
+			name:         "no_byte_order_mark",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_english:\n bold: \"Bold\"\n", Encoding: files.EncodingUTF8},
+			want:         []string{"missing-byte-order-mark 1: The game reads a localization file only with a UTF-8 byte order mark."},
+		},
+		{
+			name:         "folder_the_game_does_not_read",
+			relativePath: "localisation/english/mod_l_english.yml",
+			text:         files.Text{Text: "l_english:\n bold: \"Bold\"\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"wrong-localization-folder 1: The game reads the folder localization, not localisation."},
+		},
+		{
+			name:         "header_of_another_language",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_french:\n bold: \"Bold\"\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"header-of-another-language 1: The file is named for english, but its header says french."},
+		},
+		{
+			name:         "line_above_the_header",
+			relativePath: localizationPath,
+			text:         files.Text{Text: " bold: \"Bold\"\nl_english:\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"line-above-header 1: This line is above the localization header, so the game does not read it."},
+		},
+		{
+			name:         "line_that_is_no_key_and_text",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_english:\n what is this\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"malformed-line 2: The game cannot read this line as a localization key and its text."},
+		},
+		{
+			name:         "string_never_closed",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_english:\n bold: \"Bold\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"unclosed-string 2: This string is opened and never closed."},
+		},
+		{
+			name:         "data_call_never_closed",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_english:\n bold: \"Bold [GetPlayer\"\n", Encoding: files.EncodingUTF8BOM},
+			want: []string{
+				"unknown-text-markup 2: This is not text markup the game reads: the [ of a data call has no ] after it on its line.",
+			},
+		},
+		{
+			name:         "data_function_its_data_type_lacks",
+			relativePath: localizationPath,
+			text:         files.Text{Text: "l_english:\n bold: \"Bold [GetPlayer.Bogus]\"\n", Encoding: files.EncodingUTF8BOM},
+			want:         []string{"unknown-data-function 2: Character has no data function Bogus."},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := listFindings(Walk(gameSchema, toFile(test.relativePath), test.text))
+			if !slices.Equal(got, test.want) {
+				t.Errorf("Walk() of %s, %q found %q, want %q", test.relativePath, test.text.Text, got, test.want)
+			}
+		})
+	}
+}
+
+func TestWalkTableRows(t *testing.T) {
+	gameSchema := buildSchema(t)
+	gameSchema.Databases["province"] = &schema.Database{Key: "province", File: "map_data/definition.csv"}
+
+	tests := []struct {
+		relativePath string
+		want         []string
+	}{
+		{relativePath: "map_data/definition.csv", want: []string{"defines province 1", "defines province 2"}},
+		{relativePath: "map_data/adjacencies.csv"},
+	}
+
+	for _, test := range tests {
+		const text = "#id;red;green;blue\n1;0;0;1\n2;0;0;2\n"
+		got := listOccurrences(walkText(gameSchema, test.relativePath, text))
+		if !slices.Equal(got, test.want) {
+			t.Errorf("Walk() of %s, %q gave the occurrences %q, want %q", test.relativePath, text, got, test.want)
+		}
+	}
+}

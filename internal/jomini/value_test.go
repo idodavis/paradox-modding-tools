@@ -16,6 +16,7 @@ func TestClassify(t *testing.T) {
 		{text: "k_x", want: TokenIdentifier},
 		{text: "x0974E5", want: TokenIdentifier},
 		{text: "d'Este", want: TokenIdentifier},
+		{text: "NGame|START_DATE", want: TokenIdentifier},
 		{text: "été", want: TokenIdentifier},
 		{text: "-x", want: TokenIdentifier},
 		{text: "-", want: TokenIdentifier},

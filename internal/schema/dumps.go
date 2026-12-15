@@ -24,8 +24,14 @@ var definitionFiles = map[string]string{
 }
 
 // parseDumps gives the schema the databases the dump files declare. The files are read in the
-// order of their names, so the same files give the same schema.
+// order of their names, so the same files give the same schema. An effect or a trigger that goes
+// through a list, as every_in_list does, leads to every scope type: the dumps give it no
+// "Supported Targets", since a list's members are of any.
 func parseDumps(gameSchema *Schema, dumps map[string][]byte) {
+	// iterateOpening is how the dumps open the sentence of each effect and trigger that goes
+	// through a list of things, one at a time.
+	const iterateOpening = "Iterate through"
+
 	for _, name := range slices.Sorted(maps.Keys(dumps)) {
 		text, file := string(dumps[name]), path.Base(name)
 		switch {
@@ -41,6 +47,15 @@ func parseDumps(gameSchema *Schema, dumps map[string][]byte) {
 			parseScopeTypes(gameSchema.buildDatabase(ScopeTypes), text)
 		case strings.HasPrefix(file, "data_types"):
 			parseDataTypes(gameSchema.buildDatabase(DataTypes), text)
+		}
+	}
+
+	scopeTypes := slices.Sorted(maps.Keys(gameSchema.Databases[ScopeTypes].Definitions))
+	for _, key := range []string{Effects, Triggers} {
+		for _, definition := range gameSchema.Databases[key].Definitions {
+			if len(definition.OutputScopes) == 0 && strings.HasPrefix(definition.Description, iterateOpening) {
+				definition.OutputScopes = scopeTypes
+			}
 		}
 	}
 }
@@ -177,9 +192,16 @@ func parseTraits(text string) string {
 }
 
 // parseExample reads the examples an entry writes of its key with a block, as "add_opinion = {
-// modifier = X target = Z }", into what the block holds.
+// modifier = X target = Z }", into what the block holds. The entry of a list's effect writes the
+// keys that narrow the list under the key of its trigger, as every_trait_in_category's does in
+// "any_trait_in_category = { category = fame/health/etc }".
 func parseExample(definition *Field, text string) {
-	opening := regexp.MustCompile(`(?m)\b` + regexp.QuoteMeta(strings.TrimSuffix(definition.Key, ":")) + `\s*=\s*\{`)
+	keys := regexp.QuoteMeta(strings.TrimSuffix(definition.Key, ":"))
+	if list := listEffect.FindStringSubmatch(definition.Key); list != nil {
+		keys += "|any_" + list[1]
+	}
+
+	opening := regexp.MustCompile(`\b(?:` + keys + `)\s*=\s*\{`)
 	for _, start := range opening.FindAllStringIndex(text, -1) {
 		tree := jomini.Parse(text[start[0]:])
 		if len(tree.Statements) > 1 {
@@ -188,11 +210,16 @@ func parseExample(definition *Field, text string) {
 	}
 }
 
+// listEffect is the key of an effect that runs through a list, as random_vassal.
+var listEffect = regexp.MustCompile(`^(?:every|ordered|random)_(\w+)$`)
+
 // What an example writes in a block that holds script, as "every_vassal = { limit = { <triggers> }
-// <effects> }", "random = { chance = X effects... }" and "... triggers ..." do.
+// <effects> }", "random = { chance = X effects... }" and "... triggers ..." do. exampleField is a
+// key the block may leave out, with what it takes, as <count=num/all> and <desc = string>.
 var (
 	exampleEffects  = regexp.MustCompile(`<[a-z ]*effects?>|\.\.\. ?effects|effects ?\.\.\.`)
 	exampleTriggers = regexp.MustCompile(`<[a-z ]*triggers?>|\.\.\. ?triggers|some triggers`)
+	exampleField    = regexp.MustCompile(`<(\w+) ?= ?([\w/]+)>`)
 )
 
 // takeExample gives a field what one block of an example holds: script where the example writes
@@ -224,6 +251,10 @@ func takeExample(field *Field, tree *jomini.Tree, block int32) {
 	}
 
 	written += tree.Text[last:tree.Statements[block].Block.End]
+	for _, stated := range exampleField.FindAllStringSubmatch(written, -1) {
+		takeExampleValue(buildField(&field.Fields, stated[1], SourceDumps), stated[2])
+	}
+
 	holds := ValueFields
 	switch {
 	case exampleEffects.MatchString(written):
@@ -239,6 +270,28 @@ func takeExample(field *Field, tree *jomini.Tree, block int32) {
 	}
 
 	field.resolveValue(holds, SourceDumps)
+}
+
+// takeExampleValue gives a field what an example says it takes: yes/no, or a number with the words
+// that may stand in its place, as num/all. Any other text, as string or x, only stands for a value
+// and says nothing.
+func takeExampleValue(field *Field, text string) {
+	// numberTerms are what the dumps write for a number.
+	numberTerms := []string{"num", "fixed_point"}
+
+	terms := strings.Split(text, "/")
+	isNumber := func(term string) bool { return slices.Contains(numberTerms, term) }
+	switch {
+	case text == ValueBoolean:
+		field.resolveValue(ValueBoolean, SourceDumps)
+	case field.Value == "" && slices.ContainsFunc(terms, isNumber):
+		field.resolveValue(ValueNumber, SourceDumps)
+		for _, term := range terms {
+			if !isNumber(term) {
+				field.Choices = append(field.Choices, term)
+			}
+		}
+	}
 }
 
 // noScopes are the words the dumps write where an entry has no scope type: none in every game's
@@ -333,9 +386,6 @@ func parseScopeTypes(database *Database, text string) {
 // arguments, as "Character.GetName( Arg0 )".
 var dataFunctionLine = regexp.MustCompile(`^(\S+?)\s*(?:\(\s*(.*?)\s*\))?$`)
 
-// globalDataType is the data type a data function belongs to where it is called on nothing.
-const globalDataType = "Global"
-
 // selfDataFunctions return the object they are called on. The dumps give their return type as
 // [unregistered], so the data type they belong to is taken.
 var selfDataFunctions = []string{"Self", "AccessSelf"}
@@ -353,7 +403,7 @@ func parseDataTypes(database *Database, text string) {
 
 		pairs := parsePairs(body)
 		definitionType := pairs["Definition type"]
-		owner, key := globalDataType, declared[1]
+		owner, key := GlobalDataType, declared[1]
 		if !strings.HasPrefix(definitionType, "Global ") {
 			owner, key, _ = strings.Cut(declared[1], ".")
 		}
@@ -364,7 +414,7 @@ func parseDataTypes(database *Database, text string) {
 		}
 
 		returns := pairs["Return type"]
-		if slices.Contains(selfDataFunctions, key) && owner != globalDataType {
+		if slices.Contains(selfDataFunctions, key) && owner != GlobalDataType {
 			returns = owner
 		}
 

@@ -1,10 +1,10 @@
-# Europa Universalis V: what PMT knows of the game by hand.
+# Europa Universalis V: what the game leaves out or gets wrong. README.md explains every section and
+# member.
 #
-# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
-# its Workshop folder, the stages, the program and the copy of Steam's shared library in its
-# install's folder, and the digests on GitHub. A fact of the schema cites the file of the game's
-# folder it was read in, by its path from there.
+# A file named in a comment is in the game's folder. A database's folder is below one of the game's
+# three stages, in_game, main_menu or loading_screen.
 
+# From Steam's manifest of the game, the install's folder, the mods of the Workshop and GitHub.
 game:
   name: Europa Universalis V
   short_name: EU5
@@ -22,24 +22,208 @@ game:
   debug_args: ["-debug_mode"]
 
 schema:
+  # The copy read last wins, but of a localization key the first. From the game's wiki.
+  winner_rule: last
+  localization_winner_rule: first
+
+  # The words written before a key, as INJECT:my_law, in the order the game applies them. They run
+  # after every plain copy. From the game's wiki.
+  #   found      what it does to a definition that exists
+  #   missing    what happens where there is none
+  entry_modes:
+    INJECT_OR_CREATE: {found: added, missing: created}
+    REPLACE_OR_CREATE: {found: replaced, missing: created}
+    TRY_INJECT: {found: added, missing: ignored}
+    TRY_REPLACE: {found: replaced, missing: ignored}
+    INJECT: {found: added, missing: error}
+    REPLACE: {found: replaced, missing: error}
+
+  # Everything in common takes them.
+  entry_modes_folder: common
+
+  # desc names a line of the breakdown a player sees. PMT cannot tell by itself: a few write the
+  # text itself. See in_game/common/script_values/building_caps.txt.
+  scripted_databases:
+    script_values:
+      folder: common/script_values
+      fields:
+        desc: {value: localization}
+
   databases:
-    # docs/effects.log lists create_character's keys as lines of text and none of
-    # create_holy_site's, so nothing else says the block of each holds its own keys and no effects.
+    # Its block runs effects on the new organization, beside its own keys.
     effects:
       definitions:
-        create_character: {value: fields}
-        create_holy_site: {value: fields}
+        create_international_organization: {value: effects}
 
-    # Counting gives each a localization key that every definition has and that is no title.
-    # STATIC_MODIFIER_NAME_to_the_%s is a modifier's name that ends in the folder's one key, colors
-    # (main_menu/localization/english/events/government/societal_values_l_english.yml:117), %s_desc
-    # a scenario's description (main_menu/localization/english/player_profiling_l_english.yml:73),
-    # and ordinal_numeral.welsh_dialect.%s the ending of a Welsh ordinal number
-    # (main_menu/localization/english/ordinals_l_english.yml:116).
-    common/named_colors: {title_key: none}
-    common/scenarios: {title_key: none}
-    gfx/papermap_entities: {title_key: none}
+    # What tag, c:, character: and dynasty: name. PMT cannot tell by itself: vanilla also names
+    # countries that form later, as GBR, and characters an event makes, as character:adam_smith.
+    triggers:
+      definitions:
+        tag: {value: countries}
+        has_or_had_tag: {value: countries}
+    event_targets:
+      definitions:
+        "c:": {value: countries}
+        "character:": {value: character_db}
+        "dynasty:": {value: dynasty_manager}
 
-    # a modifier's block is the modifiers it gives, as
-    # main_menu/common/static_modifiers/country.txt writes it
-    common/static_modifiers: {value: modifiers}
+        # An estate's key is also that of a custom localization, and a unit category's that of its
+        # pictures, so PMT cannot tell which of the two is meant.
+        "estate_satisfaction:": {value: estates}
+        "estate_tax_base:": {value: estates}
+        "num_estate_privileges:": {value: estates}
+        "num_possible_estate_privileges:": {value: estates}
+        "total_sub_unit_category_in_unit:": {value: unit_categories}
+
+    # PMT would take %s_desc for the title, which is the description.
+    scenarios: {folder: common/scenarios, title_key: none}
+
+    # PMT would take the ending of a Welsh number for the title.
+    papermap_entities: {folder: gfx/papermap_entities, title_key: none}
+
+    # These blocks hold modifiers, an auto modifier's beside its own keys.
+    # See in_game/common/auto_modifiers/readme.txt.
+    static_modifiers: {folder: common/static_modifiers, value: modifiers}
+    auto_modifiers: {folder: common/auto_modifiers, value: modifiers}
+
+    # The icon of a modifier, under the modifier's own key. It defines no modifier.
+    modifier_icons: {folder: common/modifier_icons, sets_up: modifier_type_definitions}
+
+    # An event's type says the scope it starts in. The copy read first wins. From the game's wiki,
+    # which says no scope for age_event and omens_event.
+    events:
+      folder: events
+      subfolders: yes
+      winner_rule: first
+      scope_field: type
+      scope_values:
+        country_event: country
+        location_event: location
+        exploration_event: exploration
+        unit_event: unit
+
+    # The game joins all copies of an on action. On actions and defines take no entry modes. From
+    # the game's wiki.
+    on_action: {folder: common/on_action, winner_rule: merged, takes_entry_modes: none}
+    defines: {folder: common/defines, takes_entry_modes: none}
+
+    # The copy of the last mod in the load order wins, whatever its file is called. From the game's
+    # wiki.
+    gui_types: {folder: gui, subfolders: yes, winner_rule: last_in_load_order}
+    gui_templates: {folder: gui, subfolders: yes, winner_rule: last_in_load_order}
+
+    # It takes entry modes though it is not in common: one of the game's DLCs writes INJECT:beards.
+    portrait_modifiers: {folder: gfx/portraits/portrait_modifiers, takes_entry_modes: all}
+
+    # A law's policies are the blocks inside it. custom_tags is a list of words and no policy.
+    policy: {folder: common/laws, nested_in: ["*"], fields: {estate_preferences: {keys: estates}}}
+    laws: {folder: common/laws, fields: {custom_tags: {value: fields}}}
+
+    # A language's dialects are inside it. A language with none is named as a dialect itself:
+    # dialect:basque_language.
+    languages: {folder: common/languages, taken_as: dialects}
+    dialects: {folder: common/languages, nested_in: ["*/dialects"]}
+
+    # A god's omens are inside it.
+    omens: {folder: common/gods, nested_in: ["*/omens"]}
+
+    # A building type may define its own production methods. Other building types can use them too.
+    unique_production_methods:
+      folder: common/building_types
+      nested_in: ["*/unique_production_methods"]
+      taken_as: production_methods
+
+    # tags lists the countries a decision is for.
+    decisions: {folder: common/decisions, fields: {tags: {keys: countries}}}
+
+    # read_first: the game must read what the key names before the definition that names it. From
+    # the game's wiki.
+    #
+    # An advance's block also holds modifiers. See in_game/common/advances/readme.txt. A unit type
+    # takes from copy_from what it does not write itself.
+    advances: {folder: common/advances, value: modifiers, fields: {requires: {read_first: yes}}}
+    building_types: {folder: common/building_types, fields: {obsolete: {read_first: yes}}}
+    unit_types:
+      folder: common/unit_types
+      fields:
+        copy_from: {relation: parent, read_first: yes}
+
+    # The defines of the graphics, written as the game's own are.
+    gfx_defines: {folder: gfx/defines, nested_in: ["*"], keyed_by: block}
+
+    # Every block is called culture_data, curve, impostor_settings or mesh_list, and its name is its
+    # key.
+    city_data: {folder: gfx/map/city_data, keyed_by: name}
+
+    # One file holds them all, each inside the one above it.
+    continent: {file: map_data/definitions.txt}
+    sub_continent: {file: map_data/definitions.txt, nested_in: ["*"]}
+    region: {file: map_data/definitions.txt, nested_in: ["*/*"]}
+    area: {file: map_data/definitions.txt, nested_in: ["*/*/*"]}
+    province_definition: {file: map_data/definitions.txt, nested_in: ["*/*/*/*"]}
+
+    # What a location is like when the game begins. The location itself is in named_locations.
+    location_templates: {file: map_data/location_templates.txt, sets_up: named_locations}
+
+    # Objects of the map, which have no key. They define nothing.
+    generated_locators_port: {file: map_data/generated_locators_port.txt, keyed_by: none}
+    map_objects: {folder: gfx/map/map_objects, subfolders: yes, keyed_by: none}
+
+    # The setup of a bookmark is one folder of main_menu/setup, as 1337. The top blocks of its files
+    # define nothing. The databases below are what is inside those blocks.
+    setup: {folder: setup, subfolders: yes, keyed_by: none}
+
+    # Characters and dynasties are defined here and nowhere else.
+    character_db:
+      folder: setup
+      subfolders: yes
+      nested_in: [character_db]
+      fields:
+        dynasty: {read_first: yes}
+        father: {read_first: yes}
+        first_name: {fields: {name: {value: localization, choices: [random]}}}
+        spouse: {value: character_db, choices: [random]}
+    dynasty_manager: {folder: setup, subfolders: yes, nested_in: [dynasty_manager]}
+
+    # The rest say what a definition of another folder is like when the game begins. Both have the
+    # same key.
+    #
+    # A country takes from the template in its include what it does not write itself.
+    setup_countries:
+      folder: setup
+      subfolders: yes
+      nested_in: [countries/countries]
+      sets_up: countries
+      fields:
+        include: {relation: parent}
+        government: {fields: {ruler: {value: character_db, choices: [random]}}}
+
+    # A pop type's key is also that of a map mode, so PMT cannot tell which of the two type names.
+    locations:
+      folder: setup
+      subfolders: yes
+      nested_in: [locations]
+      sets_up: named_locations
+      fields:
+        define_pop: {fields: {type: {value: pop_types}}}
+    institutions:
+      folder: setup
+      subfolders: yes
+      nested_in: [institution_manager/institutions]
+      sets_up: institution
+    situation_manager:
+      folder: setup
+      subfolders: yes
+      nested_in: [situation_manager]
+      sets_up: situations
+    colony_manager:
+      folder: setup
+      subfolders: yes
+      nested_in: [colony_manager]
+      sets_up: province_definition
+
+    # The countries themselves, by their tags.
+    countries: {folder: setup/countries}
+
+    # One template a file. The file's name is its key.
+    templates: {folder: setup/templates, keyed_by: file}

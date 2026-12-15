@@ -41,6 +41,8 @@ func TestClassify(t *testing.T) {
 		{relativePath: "common/traits/_traits.info", want: FormatReadme},
 		{relativePath: "common/advances/readme.txt", want: FormatReadme},
 		{relativePath: "fonts/license.txt", want: FormatText},
+		{relativePath: "licenses/software/zlib.txt", want: FormatText},
+		{relativePath: "sound/banks/windows/sb_music.txt", want: FormatText},
 		{relativePath: "README.md", want: FormatMarkdown},
 		{relativePath: "fonts/LICENSE", want: FormatText},
 	}

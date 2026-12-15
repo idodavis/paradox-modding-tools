@@ -17,7 +17,8 @@
 //   - A .mod file is a descriptor only at the root, and metadata.json only in .metadata, where
 //     Victoria 3 and Europa Universalis V keep it.
 //   - A .txt file whose name starts with readme is a readme: the games' are comments only.
-//   - A .txt file below a fonts folder is text: a font's license.
+//   - A .txt file below a fonts, a licenses or a banks folder is text: a license, or the listing of
+//     a sound bank that stands beside it.
 //   - Script written directly at a root is text, since the games never read it.
 //   - An extension the table of formats does not know is text.
 //
@@ -182,15 +183,19 @@ var formats = map[fileExtension]Format{
 
 // Classify returns the format of a file from its relative path.
 func Classify(relativePath string) Format {
+	// textFolders are the folders whose .txt files are no script.
+	textFolders := []string{"fonts", "licenses", "banks"}
+
 	folder, base := path.Split(strings.ToLower(relativePath))
 	extension, folders := fileExtension(path.Ext(base)), strings.Split(folder, "/")
+	isInTextFolder := slices.ContainsFunc(folders, func(folder string) bool { return slices.Contains(textFolders, folder) })
 
 	switch {
 	case extension == ".yml" && slices.Contains(folders, "localization"):
 		return FormatLocalization
 	case extension == ".txt" && strings.HasPrefix(base, "readme"):
 		return FormatReadme
-	case extension == ".txt" && slices.Contains(folders, "fonts"):
+	case extension == ".txt" && isInTextFolder:
 		return FormatText
 	case extension == ".mod" && folder == "", base == "metadata.json" && path.Base(folder) == ".metadata":
 		return FormatDescriptor

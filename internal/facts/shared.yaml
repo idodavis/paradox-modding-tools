@@ -1,27 +1,56 @@
-# What PMT knows by hand of the script language the three games share. A game's own file stands
-# over this one where both write a member.
+# What is the same in all three games. Where a game's own file says otherwise, that file wins.
 #
-# A row is written only where the game says nothing or says it wrong: the dumps and the doc files
-# come first, and what every writing in the game's files agrees on is counted.
+# PMT reads most of a game's language from the game itself. A row is written only for what the game
+# leaves out or gets wrong. README.md explains every section and member.
 
 schema:
-  # The keys a definition writes its title's localization key, its description's and its texture
-  # under, the first that is written.
+  # Where a definition names its title, its description and its texture.
   title_fields: [title, name]
   description_fields: [desc]
   icon_fields: [icon, texture]
 
-  # NGameIcons and the like name the folders of a database's icons there.
+  # Values that mean "nothing" and link to no definition:
+  #   holding = none    an empty holding
+  #   dynasty = none    a lowborn
+  #   holder = 0        no holder
+  #   100 = 0           no event, in an on action's list of random events
+  empty_values: [none, "0"]
+
   defines_folder: common/defines
 
-  # A folder or a file written here is one database, with every folder below it. Any other folder
-  # that holds script files is a database of its own.
+  # namespace = feast, above the events of a file. It defines nothing itself.
+  namespace_key: namespace
+
+  # Folders whose definitions become words of script. %s is the definition's key.
+  scripted_databases:
+    scripted_triggers: {folder: common/scripted_triggers, triggers: ["%s"]}
+    scripted_effects: {folder: common/scripted_effects, effects: ["%s"]}
+    script_values: {folder: common/script_values, numbers: ["%s"]}
+
+    # The list princely_state makes any_princely_state, every_princely_state and two more. Its base
+    # is the list it picks from: base = country.
+    scripted_lists:
+      folder: common/scripted_lists
+      triggers: [any_%s]
+      effects: [every_%s, ordered_%s, random_%s]
+      fields:
+        base: {relation: parent}
+
+  # The word before a definition that says what it is: template my_template { }.
+  # local: only its own file can use it.
+  leads:
+    # in GUI files
+    type: {database: gui_types}
+    template: {database: gui_templates}
+    local_template: {database: gui_templates, local: yes}
+
+    # in event files
+    scripted_trigger: {database: scripted_triggers, local: yes}
+    scripted_effect: {database: scripted_effects, local: yes}
+
   databases:
-    # The logic words, which no dump lists. Each holds triggers wherever it is written, and its
-    # phrase is how a condition says it.
-    #
-    # switch: effects.log and triggers.log write its cases as case_1 to case_n, so a case's key is
-    # no field of its own. A case's block holds what the switch is written in.
+    # Words no game's dumps list, or whose block or value the dumps do not explain. A phrase is how
+    # PMT says the word in a condition.
     triggers:
       definitions:
         AND: {value: triggers, phrase: all of}
@@ -29,22 +58,68 @@ schema:
         NOT: {value: triggers, phrase: not all of}
         NOR: {value: triggers, phrase: none of}
         NAND: {value: triggers, phrase: not all of}
-        switch: {value: triggers}
+
+        # The saved scope is gone when this check ends.
+        save_temporary_scope_as: {value: temporary saved scope}
     effects:
       definitions:
         limit: {value: triggers, phrase: when}
-        switch: {value: effects}
+        save_scope_as: {value: saved scope}
 
-    # A scripted definition's own block is script, and its key is written where that script is. A
-    # script value's block works out a number.
-    common/scripted_triggers: {value: triggers}
-    common/scripted_effects: {value: effects}
-    common/script_values: {value: number}
+        # The saved scope is gone when this effect ends.
+        save_temporary_scope_as: {value: temporary saved scope}
 
-    # the one file the games keep in common itself
-    common/achievement_groups.txt:
+    # Steps every game reads in a chain. Only Crusader Kings III's dumps list them.
+    event_targets:
+      definitions:
+        root: {description: "The scope the script started in, as the receiver of an event is."}
+        prev: {description: The scope before the last change of scope.}
+        this: {description: The scope the script is in.}
+        "scope:": {description: "A scope saved under a key, as scope:target."}
 
-    # a group of defines is opened in several folders
-    common/defines:
+    # Every block is called group. Its name is its key.
+    achievement_groups: {file: common/achievement_groups.txt, keyed_by: name}
 
-    events:
+    # A define's key is its group and its own key: NGame|START_DATE.
+    defines: {folder: common/defines, subfolders: yes, nested_in: ["*"], keyed_by: block}
+
+    # These are written inside another block: a color in colors, a gene in the block of its sort.
+    named_colors: {folder: common/named_colors, nested_in: [colors]}
+    genes:
+      folder: common/genes
+      nested_in: ["*", special_genes/accessory_genes, special_genes/morph_genes]
+    template_lists: {folder: common/coat_of_arms/template_lists, nested_in: ["*"]}
+
+    # A list of colors can be used as a color: color1 = list "normal_colors".
+    color_lists:
+      folder: common/coat_of_arms/template_lists
+      nested_in: [color_lists]
+      taken_as: named_colors
+
+    # Coats of arms are at the top of a file, and their templates inside template. An emblem's color
+    # is a named color, or one of the coat's own: color1 = color2.
+    coat_of_arms:
+      folder: common/coat_of_arms/coat_of_arms
+      nested_in: ["", template]
+      fields:
+        colored_emblem:
+          fields:
+            color1: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
+            color2: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
+            color3: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
+
+    # The settings of a game rule are the blocks inside it.
+    setting: {folder: common/game_rules, nested_in: ["*"]}
+
+    # Every block is called variation, pattern_textures or pattern_layout. Its name is its key.
+    accessory_variations: {folder: gfx/portraits/accessory_variations, keyed_by: name}
+
+    # These files hold settings and define nothing.
+    options: {folder: common/coat_of_arms/options, keyed_by: none}
+    portraits: {folder: gfx/portraits, keyed_by: none}
+
+    # Only texts link to a game concept: [culture|E]. The same word in script means something else.
+    game_concepts: {folder: common/game_concepts, text_only: yes}
+
+    # Only mods define these, so the game has no file here to read them from.
+    scripted_widgets: {folder: gui/scripted_widgets}

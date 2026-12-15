@@ -1,0 +1,189 @@
+# Writing a fact of the games
+
+A fact is something PMT knows of a game by hand, written as a row of a YAML file in this folder. A
+person writes one where the game says nothing of it or says it wrong, and reads the rows again after
+a game patch. This page says how a row is written and what each section and member means.
+
+## Steps to write a fact
+
+1.  Look for what the game itself says first: its dumps, the note beside the files (`_traits.info`),
+    the definition's own line. A fact the game declares gets no row.
+
+2.  Look for what every writing in the game's files agrees on. The build counts that, and it gets no
+    row either. A row is for what is left: what no source says, and what a source says wrong.
+
+3.  Write the row in the file of its game, or in `shared.yaml` where it is the same in all three.
+    Give the row a comment of a sentence or two, in plain words: what the row says of the game, or
+    why the game does not tell it. Name the game's file that shows it, where one does, by its path
+    and not its line, which the next patch moves.
+
+4.  Run the checks. A member this page does not name fails there, with the name of its file:
+
+    ```sh
+    task check
+    ```
+
+## The files
+
+| File | Holds | Read by |
+|---|---|---|
+| `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` | `install` reads `game`, `schema` reads `schema` |
+| `shared.yaml` | the part of `schema` the three games share | `schema` |
+| `pmt.yaml` | what PMT says of its own work: the checks and the unknown causes | `schema` |
+
+A game's file stands over `shared.yaml` where both write one member of one row. Every row that names
+a database gives its `folder` or its `file`, in whichever file it is written.
+
+## The sections of `schema`
+
+| Section | Says | Written as |
+|---|---|---|
+| `winner_rule` | which copy of a definition the game uses where no row says | one word of `winner_rule` below |
+| `localization_winner_rule` | the same for a localization key, where it is not the default | `first` |
+| `entry_modes` | the game's entry modes, in the order it applies them | a row for each, keyed by its word |
+| `entry_modes_folder` | the folder whose databases take every entry mode | a folder |
+| `entry_modes_winner_rule` | which plain copy is kept in a database that takes entry modes | `first` |
+| `title_fields`, `description_fields`, `icon_fields` | the keys a definition writes its title, description and texture under | a list of keys, the first written wins |
+| `empty_values` | the values that mean nothing, as `none` in `holding = none`, and link to no definition | a list of values |
+| `defines_folder` | the folder of the defines | a folder |
+| `namespace_key` | the key a file of events declares a namespace under | a key |
+| `scripted_databases` | the folders whose definitions make words for script | a row for each, keyed by its name |
+| `leads` | what a statement defines, by the word written before it | a row for each lead |
+| `placeholders` | the database each placeholder of CK3's `modifiers.log` stands for | the placeholder, then a database |
+| `databases` | the databases | a row for each, keyed by its name |
+| `checks` | the table of checks | a row for each, keyed by its ID |
+| `unknown_causes` | why a scope or a key is not known, in a hover card's words | the cause's ID, then its sentence |
+
+```yaml
+winner_rule: last
+localization_winner_rule: first
+entry_modes:
+  INJECT: {found: added, missing: error}
+entry_modes_folder: common
+entry_modes_winner_rule: first
+empty_values: [none, "0"]
+scripted_databases:
+  scripted_lists: {folder: common/scripted_lists, triggers: [any_%s], effects: [every_%s]}
+leads:
+  local_template: {database: gui_templates, local: yes}
+placeholders:
+  TERRAIN_TYPE: terrain_types
+```
+
+An entry mode's row says what it does to a definition that exists, under `found` (`added` or
+`replaced`), and what comes of it where none exists, under `missing` (`created`, `ignored` or
+`error`).
+
+A scripted database's row gives its `folder` and the words one definition makes, by what each word
+is: `triggers`, `effects` or `numbers`, with `%s` where the definition's key stands.
+
+A lead's row gives the `database` of what it defines, and `local: yes` where its own file alone
+takes the definition.
+
+## A database's row
+
+A database is keyed by its name, the game's own word for it: its folder's name, else the key of the
+block its definitions are written in, else the scope type the dumps list. Two folders of one name
+take the folder above in front (`artifacts_types`), but the one directly in `common` keeps the plain
+name (`buildings` beside `domiciles_buildings`). Where a folder and a block share a name, the
+block's database takes the folder of its files in front (`setup_countries`).
+
+| Member | Says | Written as |
+|---|---|---|
+| `folder` | the folder its files are in, below a root, and in EU5 below a stage | a folder |
+| `subfolders` | the folders below hold its files too | `yes` |
+| `file` | the one file that is the database, in place of `folder` | a file |
+| `nested_in` | the blocks its definitions are written in | paths of keys: `*` any key, `**` any depth, `""` the file's top |
+| `keyed_by` | what keys a definition where its statement's key does not | a field's key, `file`, `block` or `none` |
+| `sets_up` | the database whose definitions these hold the history or the setup of | a database |
+| `taken_as` | the database in whose place a definition of this one may be named | a database |
+| `text_only` | only the game's texts link to its definitions, and the same word in script is no link | `yes` |
+| `priority_field` | the key a definition writes its override priority under | a key |
+| `scope_field` | the key a definition writes the scope its script starts in under | a key |
+| `scope_values` | the scope each value of that key gives, where the value is not the scope type itself | the value, then a scope type |
+| `output_scopes` | the scope its script starts in where the definition writes none | a list of scope types |
+| `winner_rule` | which copy the game uses, where it is not the game's default | `last`, `first`, `last_in_load_order` or `merged` |
+| `takes_entry_modes` | which entry modes it takes, where it differs from `entry_modes_folder` | `all`, `replace` or `none` |
+| `title_key`, `description_key` | the localization key of a definition's title and description | a key with `%s` where the definition's stands, or `none` |
+| `icon` | the texture of a definition | a path with `%s` where the definition's key stands |
+| `modifiers` | the modifiers each definition makes | a list of keys with `%s` where the definition's stands |
+| `value` | what a definition's block holds | as a field's `value` below |
+| `fields` | the keys a definition's block holds | a field's row for each |
+| `definitions` | the definitions of a list the dumps declare | a field's row for each |
+
+```yaml
+decisions:        {folder: common/decisions, subfolders: yes}                        # ck3.yaml
+province:         {file: map_data/definition.csv}                                    # ck3.yaml
+dialects:         {folder: common/languages, nested_in: ["*/dialects"]}              # eu5.yaml
+data_binding:     {folder: data_binding, keyed_by: definition}                       # ck3.yaml
+titles:           {folder: history/titles, subfolders: yes, sets_up: landed_titles}  # ck3.yaml
+trait_groups:     {folder: common/traits, keyed_by: group, taken_as: traits}         # ck3.yaml
+scripted_guis:    {folder: common/scripted_guis, scope_field: scope}                 # vic3.yaml
+gui_types:        {folder: gui, subfolders: yes, winner_rule: last_in_load_order}    # eu5.yaml
+scripted_rules:   {folder: common/scripted_rules, takes_entry_modes: replace}        # vic3.yaml
+task_contracts:   {folder: common/task_contracts, title_key: none}                   # ck3.yaml
+static_modifiers: {folder: common/static_modifiers, value: modifiers}                # eu5.yaml
+flavorization:    {folder: common/flavorization, text_only: yes}                     # ck3.yaml
+```
+
+A row has `folder` or `file`, never both. A list the dumps declare (`triggers`, `effects`,
+`event_targets`) has neither: its row corrects what the dump says of a definition.
+
+A history or setup database, one whose row says `sets_up`, has no `winner_rule`: its entries are the
+beginning state of definitions written elsewhere, and none wins over another.
+
+## A field's row
+
+A field is one key of a definition's block, or one definition of a list the dumps declare.
+
+| Member | Says | Written as |
+|---|---|---|
+| `value` | what the key is given | `triggers`, `effects`, `modifiers`, `fields`, `number`, `text`, `localization`, `saved scope`, `temporary saved scope`, or a database |
+| `fields` | the keys its block holds | a field's row for each |
+| `keys` | the database whose definitions its block lists, as a decision's `tags` lists countries | a database |
+| `scopes` | the scope types it is written in | a list of scope types |
+| `output_scopes` | the scope types it leads to | a list of scope types |
+| `description` | what it does, where no dump says | a sentence |
+| `phrase` | how a keyword is said in a condition | words |
+| `relation` | what the definition does with the one this key names | `fires`, `produces`, `needs`, `unlocks` or `parent` |
+| `once` | it may be written once over the copies of a merged definition | `yes` |
+| `read_first` | what it names must be read before the definition that writes it | `yes` |
+| `choices` | the words it takes: beside its `value` where the row gives one, and else no others | a list of words |
+| `required` | a block that may hold it must write it | `yes` |
+
+```yaml
+# ck3.yaml
+landed_titles:   {folder: common/landed_titles, fields: {can_create: {value: triggers}}}
+on_action:       {folder: common/on_action, fields: {trigger: {once: yes}}}
+# vic3.yaml
+building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}
+triggers:        {definitions: {any_province: {scopes: [state], output_scopes: [province]}}}
+# eu5.yaml
+advances:        {folder: common/advances, fields: {requires: {read_first: yes}}}
+decisions:       {folder: common/decisions, fields: {tags: {keys: countries}}}
+```
+
+## The members of `game`
+
+| Member | Says | Written as |
+|---|---|---|
+| `name` | the game's full name, which is also its folder under `Documents/Paradox Interactive` | a name |
+| `short_name` | the short name the app shows | a name |
+| `stages` | the folders the game mounts in turn below each root | a list of folders |
+| `descriptor` | the file that describes a mod | a path from the mod's folder |
+| `fixed_mod_folder` | the launcher loads local mods only from its own mod folder | `true` |
+| `thumbnail_folder` | where a new mod's thumbnail is written | a path from the mod's folder |
+| `steam_app_id` | the game's Steam app ID | a number |
+| `digests` | the GitHub repository of the game's Modding Co-op digests | `owner/name` |
+| `steam_shared_library` | the game's own copy of Steam's shared library, by system | a path from the install's folder |
+| `mod_folders` | the folders a new mod is made with | a list of folders |
+| `executables` | the game's program, by system | a path from the install's folder |
+| `debug_args` | what starts the game in debug mode | a list of arguments |
+
+```yaml
+game:
+  name: Europa Universalis V
+  short_name: EU5
+  stages: [loading_screen, main_menu, in_game]
+  descriptor: .metadata/metadata.json
+```

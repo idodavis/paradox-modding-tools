@@ -20,17 +20,22 @@ brave = {
 	group = <trait_group> # the group of traits it is in
 	ruler_designer_cost = 20
 	valid_sex = all/male/female
+	days/months = 5
+	opposite = <trait id>
+
+	# scope:owner = the character who gains it
+	on_gain = { }
 }
 `)
 
 	gameSchema := &Schema{Databases: map[string]*Database{
-		"common/traits":       {Key: "common/traits", Folder: "common/traits"},
-		"common/trait_groups": {Key: "common/trait_groups", Folder: "common/trait_groups"},
+		"traits":       {Key: "traits", Folder: "common/traits"},
+		"trait_groups": {Key: "trait_groups", Folder: "common/trait_groups"},
 	}}
 	readDocFiles(gameSchema, listFiles(t, folder))
 
 	want := &Database{
-		Key:         "common/traits",
+		Key:         "traits",
 		Description: "A trait is something a character has.",
 		Fields: map[string]*Field{
 			"potential": {Key: "potential", Description: "Who may have the trait.", Source: SourceDocFile},
@@ -44,7 +49,7 @@ brave = {
 			"group": {
 				Key:         "group",
 				Description: "the group of traits it is in",
-				Value:       "common/trait_groups",
+				Value:       "trait_groups",
 				Source:      SourceDocFile,
 			},
 			"ruler_designer_cost": {Key: "ruler_designer_cost", Value: ValueNumber, Source: SourceDocFile},
@@ -53,11 +58,19 @@ brave = {
 				Choices: []string{"all", "male", "female"},
 				Source:  SourceDocFile,
 			},
+			"days":     {Key: "days", Value: ValueNumber, Source: SourceDocFile},
+			"months":   {Key: "months", Value: ValueNumber, Source: SourceDocFile},
+			"opposite": {Key: "opposite", Value: "traits", Source: SourceDocFile},
+			"on_gain": {
+				Key:         "on_gain",
+				Description: "scope:owner = the character who gains it",
+				Source:      SourceDocFile,
+			},
 		},
 		Source: SourceDocFile,
 		Folder: "common/traits",
 	}
-	if diff := cmp.Diff(want, gameSchema.Databases["common/traits"]); diff != "" {
-		t.Errorf("readDocFiles() of _traits.info gave the database common/traits (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, gameSchema.Databases["traits"]); diff != "" {
+		t.Errorf("readDocFiles() of _traits.info gave the database traits (-want +got):\n%s", diff)
 	}
 }

@@ -2,6 +2,7 @@ package schema
 
 import (
 	"cmp"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -80,7 +81,7 @@ var docValues = map[string]string{
 	"effect group": "",
 
 	// the doc files say a path, but the files write an animation's key
-	"path to animation": "gfx/portraits/portrait_animations",
+	"path to animation": "portrait_animations",
 }
 
 // lookupDocValue returns what a type a doc file writes says a key is given, in any casing, as
@@ -136,15 +137,9 @@ func readDocFiles(gameSchema *Schema, list []files.File) {
 			read.Description = strings.Join(reader.description, " ")
 		}
 
-		// The keys under a key that holds script are an example of script, and so are all of
-		// them where a definition of the database is script itself.
-		removeExamples(read)
-		if slices.Contains(scriptValues, database.Value) {
-			read.Fields = nil
-		}
-
 		read.Key = database.Key
 		read.merge(&database.Field)
+		removeExamples(read)
 		database.Field = *read
 	}
 
@@ -174,7 +169,7 @@ func findDocDatabase(gameSchema *Schema, relativePath string) (database *Databas
 
 	// the doc file's own folder, each folder above it, then the folder named as the file is
 	for position, folder := range append(above, path.Dir(relativePath)+"/"+strings.TrimLeft(stem, "_")) {
-		if database := gameSchema.Databases[folder]; database != nil && database.Folder != "" {
+		if database := gameSchema.findFolderDatabase(folder); database != nil {
 			return database, position > 0 && position < len(above), true
 		}
 	}
@@ -182,13 +177,14 @@ func findDocDatabase(gameSchema *Schema, relativePath string) (database *Databas
 	return nil, false, false
 }
 
-// removeExamples takes the fields away from each field whose block holds script, at any depth.
+// removeExamples takes away each field a doc file writes in a block that holds script, at any
+// depth: the keys there are an example of script. It takes the same from the field itself.
 func removeExamples(field *Field) {
-	for _, child := range field.Fields {
-		if slices.Contains(scriptValues, child.Value) {
-			child.Fields = nil
-		}
+	if slices.Contains(scriptValues, field.Value) {
+		maps.DeleteFunc(field.Fields, func(_ string, child *Field) bool { return child.Source == SourceDocFile })
+	}
 
+	for _, child := range field.Fields {
 		removeExamples(child)
 	}
 }
@@ -348,7 +344,7 @@ func splitComment(line string) (script, comment string) {
 // isSentence reports whether a line written as a statement is a sentence about one, as
 // scope:actor = the actor is.
 func isSentence(key, value string) bool {
-	return strings.ContainsAny(key, ":/$") && !strings.HasPrefix(value, "{")
+	return strings.ContainsAny(key, ":$") && !strings.HasPrefix(value, "{")
 }
 
 // countLine counts a line as script or as a sentence. A line that starts with # is a sentence.
@@ -416,9 +412,8 @@ func splitValue(text string) (value, rest string) {
 
 // readStatement reads a line of script as a field of its block, described by the sentences before
 // it. opens is how many more blocks the line opens than it closes. A block opened at the doc
-// file's top is the definition itself and makes no field, and nor does a key that stands for keys.
-// A key written as a number or a date, and the key date the doc files write for one, are the one
-// field of every such key.
+// file's top is the definition itself and makes no field, and nor does a placeholder. A key written
+// as several between slashes, as days/months/years, is each.
 func (d *docReader) readStatement(key, value, text string, opens int) {
 	d.hasFields = true
 	holder := d.root
@@ -426,27 +421,16 @@ func (d *docReader) readStatement(key, value, text string, opens int) {
 		holder = d.blocks[len(d.blocks)-1]
 	}
 
-	isDefinition := len(d.blocks) == 0 && (opens > 0 || strings.HasPrefix(value, "{"))
+	isBlock := opens > 0 || strings.HasPrefix(value, "{")
+	isDefinition := len(d.blocks) == 0 && isBlock
 	field := holder
-	if key != "" && !isDefinition && !isStandIn(key) {
-		childKey := key
-		if jomini.Classify(childKey).IsNumberKey() || childKey == "date" {
-			childKey = jomini.NumberKey
+	if key != "" && !isDefinition && !isPlaceholderKey(key, isBlock) {
+		for childKey := range strings.SplitSeq(key, "/") {
+			field = d.readKey(holder, childKey)
+			d.resolveText(field, append(d.comments, text)...)
+			d.resolveValue(field, value)
+			d.current, d.list = field, 0
 		}
-
-		if d.header != key {
-			d.closeHeader()
-		}
-
-		field = buildField(&holder.Fields, childKey, SourceDocFile)
-		if d.header == key {
-			takeHeader(field, d.current)
-			d.header = ""
-		}
-
-		d.resolveText(field, append(d.comments, text)...)
-		d.resolveValue(field, value)
-		d.current, d.list = field, 0
 	}
 
 	for range max(opens, 0) {
@@ -457,10 +441,32 @@ func (d *docReader) readStatement(key, value, text string, opens int) {
 	d.comments, d.isHeader = nil, false
 }
 
-// isStandIn reports whether a key stands for keys, as <key>, scope:actor, trigger/effect and
-// $target$ do.
-func isStandIn(key string) bool {
-	return strings.HasPrefix(key, "<") || strings.ContainsAny(key, ":/$")
+// isPlaceholderKey reports whether a key stands for keys, as <key>, scope:actor and $target$ do,
+// and as random/every/any_holder does before a block, where only its last part is written whole.
+func isPlaceholderKey(key string, isBlock bool) bool {
+	return strings.HasPrefix(key, "<") || strings.ContainsAny(key, ":$") || isBlock && strings.Contains(key, "/")
+}
+
+// readKey returns the field of a key in the field that holds it, with what the last header said
+// of the key. A key written as a number or a date, and the key date the doc files write for one,
+// are the one field of every such key.
+func (d *docReader) readKey(holder *Field, key string) *Field {
+	if d.header != key {
+		d.closeHeader()
+	}
+
+	fieldKey := key
+	if jomini.Classify(key).IsNumberKey() || key == "date" {
+		fieldKey = jomini.NumberKey
+	}
+
+	field := buildField(&holder.Fields, fieldKey, SourceDocFile)
+	if d.header == key {
+		takeHeader(field, d.current)
+		d.header = ""
+	}
+
+	return field
 }
 
 // readSentence reads a sentence. Before the first field it is one of the doc file's opening
@@ -618,11 +624,14 @@ func resolveDocType(field *Field, term string) {
 // and "required if" do.
 var conditionPhrase = regexp.MustCompile(`(?i)\b(?:only (?:used|needed|valid|applies|relevant) (?:when|if|for)|required (?:if|when)|ignored (?:if|when|unless)|needed (?:if|when))\b`)
 
+// requiredOpening is how a sentence, or a piece of a type, says a field must be written: as its
+// first word. The word further on says something else, as in "points required for construction".
+var requiredOpening = regexp.MustCompile(`(?i)^\s*(required|mandatory)\b`)
+
 // resolveRequired reads from a sentence whether a field must be written. One needed only in some
 // cases is not required.
 func resolveRequired(field *Field, text string) {
-	term := strings.ToLower(requirementTerm.FindString(text))
-	if term != "" && term != "optional" && !conditionPhrase.MatchString(text) {
+	if requiredOpening.MatchString(text) && !conditionPhrase.MatchString(text) {
 		field.Required = true
 	}
 }
@@ -632,8 +641,8 @@ var alternatives = regexp.MustCompile(`^([A-Za-z0-9_.+-]+(?:[/|][A-Za-z0-9_.+-]+
 
 // resolveValue reads what a field is given from the value a doc file writes for it: a placeholder,
 // a list such as a/b, or a sample value. What a placeholder writes in parentheses is passed over.
-// A placeholder that names a database, as <pop type>, names its definitions; a doc file never
-// means a GUI or graphics database by it.
+// A placeholder that names a database, as <pop type> and <character id>, names its definitions; a
+// doc file never means a GUI or graphics database by it.
 func (d *docReader) resolveValue(field *Field, value string) {
 	inner, isPlaceholder := strings.CutPrefix(value, "<")
 	inner = strings.ToLower(strings.TrimSuffix(inner, ">"))
@@ -645,11 +654,11 @@ func (d *docReader) resolveValue(field *Field, value string) {
 	_, isType := lookupDocValue(inner)
 	_, isDate := jomini.ParseGameDate(value)
 	stem, isKey := strings.CutSuffix(strings.ReplaceAll(inner, " ", "_"), "_key")
-	database, isShared := findNamedDatabase(d.named, stem)
-	if database == nil {
-		database, isShared = findNamedDatabase(d.named, strings.TrimSuffix(stem, "_type"))
+	if isPlaceholder {
+		stem = strings.TrimSuffix(stem, "_id")
 	}
 
+	database, isShared := findNamedDatabase(d.named, stem)
 	isDrawn := database != nil && (strings.HasPrefix(database.Folder, "gui") || strings.HasPrefix(database.Folder, "gfx/"))
 	namesDatabase := database != nil && !isShared && !isType && (isKey || isPlaceholder && !isDrawn)
 	switch {
@@ -672,7 +681,7 @@ func (d *docReader) resolveValue(field *Field, value string) {
 	case jomini.Classify(value) == jomini.TokenNumber:
 		resolveDocType(field, "number")
 
-	case isBoolean(value):
+	case IsBoolean(value):
 		resolveDocType(field, "bool")
 
 	case isDate:

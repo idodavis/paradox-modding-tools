@@ -36,8 +36,8 @@ linters:
     paths:
       - frontend
     rules:
-      # the schema's tests write a database, a key and a scope type again in each case, as data
-      - path: internal/schema/\w+_test\.go
+      # the schema's and the walk's tests write a database, a key and a scope type again in each case, as data
+      - path: internal/(schema|document)/\w+_test\.go
         linters: [goconst]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go

@@ -59,9 +59,10 @@
 //     hexadecimal value. A fraction may end in the f of a C float, as in 3.0f.
 //   - A date is year.month.day, as in 1066.9.15. A year and a month alone, as in 1066.9, are a
 //     number.
-//   - A text of letters, digits, characters outside ASCII and the characters _ - . ' : is an event
-//     id where it is a namespace, a dot and a number, as feast.1001 is, else a chain where it holds
-//     a dot or a colon, as root.father and scope:x are, else an identifier, as brave is.
+//   - A text of letters, digits, characters outside ASCII and the characters _ - . ' : | is an
+//     event id where it is a namespace, a dot and a number, as feast.1001 is, else a chain where it
+//     holds a dot or a colon, as root.father, scope:x and define:NGame|START_DATE are, else an
+//     identifier, as brave is.
 //   - An identifier with one argument in parentheses that end it is parenthesized, as
 //     opinion(scope:ruler) is.
 //   - Anything else is text, such as a quoted text with spaces.
@@ -123,6 +124,7 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // A Tree is the parse of one text, with the text itself. It is not changed once Parse returns
@@ -341,6 +343,12 @@ func (s Statement) ResolveValueSpan() Span {
 	return Span{}
 }
 
+// IsComparison reports whether an operator compares a key with a value, as >= does, and does not
+// give it one, as = and ?= do. It is false for an empty text.
+func IsComparison(operator string) bool {
+	return operator != "" && operator != "=" && operator != "?="
+}
+
 // A StatementDifference is one top statement that two trees of a file write differently. Before
 // and After are its statement in each tree, 0 where that tree has none: an added statement has no
 // Before, and a removed one no After.
@@ -443,6 +451,12 @@ type TextPosition struct {
 type Lines struct {
 	starts []int
 	ends   []int // where each line's line ending starts
+
+	// isASCII says of each line that every character of it is one byte, so that a column of it
+	// counts the same in bytes and in UTF-16 code units. A game writes a list of a hundred thousand
+	// numbers on one line, and a column there is never counted from the line's start.
+	isASCII []bool
+
 	length int
 	ending string
 }
@@ -450,22 +464,25 @@ type Lines struct {
 // NewLines returns the lines of a text.
 func NewLines(text string) Lines {
 	lines := Lines{starts: []int{0}, length: len(text), ending: "\n"}
+	isASCII := true
 	for i := 0; i < len(text); i++ {
 		length := countLineBreak(text, i)
 		if length == 0 {
+			isASCII = isASCII && text[i] < utf8.RuneSelf
+
 			continue
 		}
 
-		lines.ends = append(lines.ends, i)
+		lines.ends, lines.isASCII = append(lines.ends, i), append(lines.isASCII, isASCII)
 		if length == 2 {
 			lines.ending = "\r\n"
 		}
 
 		i += length - 1
-		lines.starts = append(lines.starts, i+1)
+		lines.starts, isASCII = append(lines.starts, i+1), true
 	}
 
-	lines.ends = append(lines.ends, len(text))
+	lines.ends, lines.isASCII = append(lines.ends, len(text)), append(lines.isASCII, isASCII)
 
 	return lines
 }
@@ -548,6 +565,10 @@ func CountUnits(text string) int {
 }
 
 func countColumn(text string, lines Lines, position TextPosition) int {
+	if lines.isASCII[position.Line] {
+		return position.Column
+	}
+
 	start := lines.Span(position.Line).Start
 
 	return CountUnits(text[start : start+position.Column])

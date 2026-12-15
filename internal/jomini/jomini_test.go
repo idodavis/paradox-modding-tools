@@ -94,6 +94,26 @@ func TestTree_HashStatement(t *testing.T) {
 	}
 }
 
+func TestIsComparison(t *testing.T) {
+	tests := []struct {
+		operator string
+		want     bool
+	}{
+		{operator: ">=", want: true},
+		{operator: "!=", want: true},
+		{operator: "==", want: true},
+		{operator: "="},
+		{operator: "?="},
+		{operator: ""},
+	}
+
+	for _, test := range tests {
+		if got := IsComparison(test.operator); got != test.want {
+			t.Errorf("IsComparison(%q) = %t, want %t", test.operator, got, test.want)
+		}
+	}
+}
+
 func TestCompare(t *testing.T) {
 	tests := []struct {
 		before, after string
@@ -192,6 +212,25 @@ func TestLines_Span(t *testing.T) {
 	for _, test := range tests {
 		if got := lines.Span(test.line); got != test.want {
 			t.Errorf("Span(%d) = %+v, want %+v", test.line, got, test.want)
+		}
+	}
+}
+
+func TestToRange(t *testing.T) {
+	text := "été = 1\nk = 2"
+	lines := NewLines(text)
+
+	tests := []struct {
+		span Span
+		want Range
+	}{
+		{span: Span{Start: 8, End: 9}, want: Range{StartLine: 1, StartColumn: 7, EndLine: 1, EndColumn: 8}},
+		{span: Span{Start: 14, End: 15}, want: Range{StartLine: 2, StartColumn: 5, EndLine: 2, EndColumn: 6}},
+	}
+
+	for _, test := range tests {
+		if got := ToRange(text, lines, test.span); got != test.want {
+			t.Errorf("ToRange(%q, lines, %+v) = %+v, want %+v", text, test.span, got, test.want)
 		}
 	}
 }

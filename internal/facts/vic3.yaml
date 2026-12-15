@@ -1,10 +1,9 @@
-# Victoria 3: what PMT knows of the game by hand.
+# Victoria 3: what the game leaves out or gets wrong. README.md explains every section and member.
 #
-# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
-# its Workshop folder, the program and the copy of Steam's shared library in its install's folder,
-# and the digests on GitHub. A fact of the schema cites the file of the game's folder it was read
-# in, by its path from there.
+# A file named in a comment is in the game's folder, but for docs, which is in the user's game data
+# folder.
 
+# From Steam's manifest of the game, the install's folder, the mods of the Workshop and GitHub.
 game:
   name: Victoria 3
   short_name: Vic3
@@ -21,9 +20,40 @@ game:
   debug_args: ["-debug_mode"]
 
 schema:
+  # The copy read last wins, but of a localization key the first. From the game's wiki.
+  winner_rule: last
+  localization_winner_rule: first
+
+  # The words written before a key, as INJECT:my_law, in the order the game applies them. They run
+  # after every plain copy. From the wiki's Modding page.
+  #   found      what it does to a definition that exists
+  #   missing    what happens where there is none
+  entry_modes:
+    INJECT_OR_CREATE: {found: added, missing: created}
+    REPLACE_OR_CREATE: {found: replaced, missing: created}
+    TRY_INJECT: {found: added, missing: ignored}
+    TRY_REPLACE: {found: replaced, missing: ignored}
+    INJECT: {found: added, missing: error}
+    REPLACE: {found: replaced, missing: error}
+
+  # Everything in common takes them. Of two plain copies there, the first wins.
+  entry_modes_folder: common
+  entry_modes_winner_rule: first
+
+  # takes_entry_modes: replace means any of the six replaces the whole definition.
+  scripted_databases:
+    # progress_condition works like an if inside a number, and may hold an else.
+    # See common/scripted_progress_bars/scripted_progress_bars.md.
+    script_values:
+      folder: common/script_values
+      takes_entry_modes: replace
+      fields:
+        progress_condition: {value: number, fields: {else: {value: number}}}
+    scripted_effects: {folder: common/scripted_effects, takes_entry_modes: replace}
+    scripted_triggers: {folder: common/scripted_triggers, takes_entry_modes: replace}
+
   databases:
-    # docs/triggers.log and docs/effects.log write the two scope types of each the wrong way round:
-    # each goes through the provinces of a state, as its own text says.
+    # These go from a state to its provinces. The dumps have the two the wrong way round.
     triggers:
       definitions:
         any_province: {scopes: [state], output_scopes: [province]}
@@ -33,21 +63,97 @@ schema:
         ordered_province: {scopes: [state], output_scopes: [province]}
         random_province: {scopes: [state], output_scopes: [province]}
 
-    # Counting gives each a localization key that every definition has and that is no title.
-    # %s_icon is a category's icon as text
-    # (localization/english/political_movements_l_english.yml:125), %s_desc a principle's
-    # description (localization/english/power_blocs_l_english.yml), and JAP_%s Japan's own name of
-    # an era (localization/english/ep2_04_l_english.yml:519).
-    common/political_movement_categories: {title_key: none}
-    common/power_bloc_principles: {title_key: none}
-    common/technology/eras: {title_key: none}
+        # The limit a list tries next when nothing passed the one before.
+        # See common/journal_entries/00_german_unification.txt.
+        alternative_limit: {value: triggers, phrase: "if none, when"}
 
-    # a rule's block is triggers, as common/scripted_rules/00_scripted_rules.txt writes it
-    common/scripted_rules: {value: triggers}
+    # A province's key is its color, in map_data/province_terrains.txt. PMT cannot tell by itself:
+    # vanilla writes a few in lower case, as p:x90a080.
+    event_targets: {definitions: {"p:": {value: map_data}}}
 
-    # a modifier's block is the modifiers it gives, as common/static_modifiers/00_code_static_modifiers.txt
-    common/static_modifiers: {value: modifiers}
+    # PMT would take %s_icon for the title, which is the icon.
+    political_movement_categories: {folder: common/political_movement_categories, title_key: none}
 
-    # A history file's blocks are effects run at the start, in every folder below, as
-    # common/history/global/00_global.txt.
-    common/history: {value: effects}
+    # PMT would take %s_desc for the title, which is the description.
+    power_bloc_principles: {folder: common/power_bloc_principles, title_key: none}
+
+    # PMT would take JAP_%s for the title, which is Japan's own name of the era.
+    eras: {folder: common/technology/eras, title_key: none}
+
+    # A rule's block holds triggers.
+    scripted_rules: {folder: common/scripted_rules, value: triggers, takes_entry_modes: replace}
+
+    # A modifier's block holds modifiers.
+    static_modifiers: {folder: common/static_modifiers, value: modifiers}
+
+    # A template may write a word in place of a key: first_name = culture, dna = random.
+    # See common/character_templates/00_default_template.txt.
+    character_templates:
+      folder: common/character_templates
+      fields:
+        first_name: {value: localization, choices: [culture]}
+        last_name: {value: localization, choices: [culture]}
+        dna: {value: dna_data, choices: [random]}
+        interest_group: {value: interest_groups, choices: [random]}
+        home_region: {value: state_regions, choices: [random]}
+        role:
+          value: character_roles
+          choices: [ruler, heir, agitator, politician, executive, general, admiral, other]
+
+    # A history block holds effects, run when a new game begins. Every copy is run.
+    history: {folder: common/history, subfolders: yes, value: effects, winner_rule: merged}
+
+    # An event's type says the scope it starts in. The copy read first wins. From the game's wiki.
+    events:
+      folder: events
+      subfolders: yes
+      winner_rule: first
+      scope_field: type
+      scope_values: {country_event: country, state_event: state, character_event: character}
+
+    # The game joins all copies of an on action. Only one copy may write trigger, and one effect.
+    # See common/on_actions/_on_actions.md.
+    on_actions:
+      folder: common/on_actions
+      winner_rule: merged
+      fields:
+        trigger: {once: yes}
+        effect: {once: yes}
+
+    # A scripted GUI starts in the scope it writes under scope.
+    scripted_guis: {folder: common/scripted_guis, scope_field: scope}
+
+    # The copy read first wins. From the game's wiki.
+    gui_types: {folder: gui, subfolders: yes, winner_rule: first}
+    gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
+
+    # A building group takes from its parent_group what it does not write itself.
+    building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}
+
+    # Every block has the same word, macro or category. Its key is in the block.
+    data_binding: {folder: data_binding, keyed_by: definition}
+    music_player_categories: {folder: music/music_player_categories, keyed_by: id}
+
+    # Objects of the map, which have no key. They define nothing.
+    map_object_data: {folder: gfx/map/map_object_data, subfolders: yes, keyed_by: none}
+
+    # An effect's name is its key. Some are inside the block posteffect_volumes.
+    post_effects:
+      folder: gfx/map/post_effects
+      nested_in: ["", posteffect_volumes]
+      keyed_by: name
+
+    # A test is written inside the block tests.
+    scripted_tests: {folder: tools/scripted_tests, nested_in: [tests]}
+
+    # The folders outside common that take entry modes. From the wiki's Modding page.
+    army_dioramas: {folder: gfx/map/army_dioramas, takes_entry_modes: all}
+    city_building_vfx: {folder: gfx/map/city_data/city_building_vfx, takes_entry_modes: all}
+    city_types: {folder: gfx/map/city_data/city_types, takes_entry_modes: all}
+    fleet_dioramas: {folder: gfx/map/fleet_dioramas, takes_entry_modes: all}
+    fleet_entities: {folder: gfx/map/fleet_entities, takes_entry_modes: all}
+    front_entities: {folder: gfx/map/front_entities, takes_entry_modes: all}
+    portraits_accessories: {folder: gfx/portraits/accessories, takes_entry_modes: all}
+    portrait_modifiers: {folder: gfx/portraits/portrait_modifiers, takes_entry_modes: all}
+    music: {folder: music, takes_entry_modes: all}
+    notifications: {folder: notifications, takes_entry_modes: all}

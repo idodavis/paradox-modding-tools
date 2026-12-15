@@ -16,41 +16,15 @@ func TestParseDefinitions(t *testing.T) {
 		want map[string]*Field
 	}{
 		{
-			name: "example_of_its_own_fields",
-			text: title + "add_opinion - Adds an opinion, add_opinion = { modifier = X days/months = Y }\n" +
-				"Supported Scopes: character\n",
+			name: "effect_with_an_example",
+			text: title + "add_opinion - Adds an opinion, add_opinion = { modifier = X }\nSupported Scopes: character\n",
 			want: map[string]*Field{"add_opinion": {
 				Key:         "add_opinion",
-				Description: "Adds an opinion, add_opinion = { modifier = X days/months = Y }",
+				Description: "Adds an opinion, add_opinion = { modifier = X }",
 				Scopes:      []string{"character"},
 				Value:       ValueFields,
-				Fields: map[string]*Field{
-					"modifier": {Key: "modifier", Source: SourceDumps},
-					"days":     {Key: "days", Source: SourceDumps},
-					"months":   {Key: "months", Source: SourceDumps},
-				},
-				Source: SourceDumps,
-			}},
-		},
-		{
-			name: "example_of_script_after_one_of_a_filter",
-			text: title + "any_vassal - Iterate through all vassals\n" +
-				"any_vassal = { vassal_stance = parochial }\n" +
-				"any_vassal = { <count=num/all> / <percent=fixed_point> <triggers> }\n" +
-				"Supported Scopes: character\nSupported Targets: character\n",
-			want: map[string]*Field{"any_vassal": {
-				Key: "any_vassal",
-				Description: "Iterate through all vassals\nany_vassal = { vassal_stance = parochial }\n" +
-					"any_vassal = { <count=num/all> / <percent=fixed_point> <triggers> }",
-				Scopes:       []string{"character"},
-				OutputScopes: []string{"character"},
-				Value:        ValueTriggers,
-				Fields: map[string]*Field{
-					"vassal_stance": {Key: "vassal_stance", Source: SourceDumps},
-					"count":         {Key: "count", Source: SourceDumps},
-					"percent":       {Key: "percent", Source: SourceDumps},
-				},
-				Source: SourceDumps,
+				Fields:      map[string]*Field{"modifier": {Key: "modifier", Source: SourceDumps}},
+				Source:      SourceDumps,
 			}},
 		},
 		{
@@ -89,6 +63,66 @@ func TestParseDefinitions(t *testing.T) {
 	}
 }
 
+func TestParseExample(t *testing.T) {
+	tests := []struct {
+		key  string
+		text string
+		want *Field
+	}{
+		{
+			key:  "add_opinion",
+			text: "add_opinion = { modifier = X days/months = Y }",
+			want: &Field{
+				Key:   "add_opinion",
+				Value: ValueFields,
+				Fields: map[string]*Field{
+					"modifier": {Key: "modifier", Source: SourceDumps},
+					"days":     {Key: "days", Source: SourceDumps},
+					"months":   {Key: "months", Source: SourceDumps},
+				},
+				Source: SourceDumps,
+			},
+		},
+		{
+			key: "any_vassal",
+			text: "any_vassal = { vassal_stance = parochial }\n" +
+				"any_vassal = { <count=num/all> / <percent=fixed_point> <triggers> }",
+			want: &Field{
+				Key:   "any_vassal",
+				Value: ValueTriggers,
+				Fields: map[string]*Field{
+					"vassal_stance": {Key: "vassal_stance", Source: SourceDumps},
+					"count":         {Key: "count", Value: ValueNumber, Choices: []string{"all"}, Source: SourceDumps},
+					"percent":       {Key: "percent", Value: ValueNumber, Source: SourceDumps},
+				},
+				Source: SourceDumps,
+			},
+		},
+		{
+			key: "every_trait_in_category",
+			text: "any_trait_in_category = { category = fame/health }\n" +
+				"every_trait_in_category = { limit = { <triggers> } <effects> }",
+			want: &Field{
+				Key:   "every_trait_in_category",
+				Value: ValueEffects,
+				Fields: map[string]*Field{
+					"category": {Key: "category", Source: SourceDumps},
+					"limit":    {Key: "limit", Value: ValueTriggers, Source: SourceDumps},
+				},
+				Source: SourceDumps,
+			},
+		},
+	}
+
+	for _, test := range tests {
+		got := &Field{Key: test.key}
+		parseExample(got, test.text)
+		if diff := cmp.Diff(test.want, got); diff != "" {
+			t.Errorf("parseExample(%s, %q) gave the field (-want +got):\n%s", test.key, test.text, diff)
+		}
+	}
+}
+
 func TestParseDataTypes(t *testing.T) {
 	text := "Character.GetName\nDefinition type: Function\nReturn type: CString\n\n" +
 		"-----------------------\n\n" +
@@ -105,8 +139,8 @@ func TestParseDataTypes(t *testing.T) {
 			},
 			Source: SourceDumps,
 		},
-		globalDataType: {
-			Key: globalDataType,
+		GlobalDataType: {
+			Key: GlobalDataType,
 			Fields: map[string]*Field{
 				"GetPlayer": {
 					Key:          "GetPlayer",

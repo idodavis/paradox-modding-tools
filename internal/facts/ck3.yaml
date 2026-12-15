@@ -1,10 +1,10 @@
-# Crusader Kings III: what PMT knows of the game by hand.
+# Crusader Kings III: what the game leaves out or gets wrong. README.md explains every section and
+# member.
 #
-# The names and the Steam app ID are in Steam's manifest of the game, the descriptor in the mods of
-# its Workshop folder, and the program and the copy of Steam's shared library in its install's
-# folder. A fact of the schema cites the file of the game's folder it was read in, by its path from
-# there.
+# A file named in a comment is in the game's folder, but for logs, which is in the user's game data
+# folder.
 
+# From Steam's manifest of the game, the install's folder and the mods of the Workshop.
 game:
   name: Crusader Kings III
   short_name: CK3
@@ -19,30 +19,198 @@ game:
   debug_args: ["-debug_mode", "-develop"]
 
 schema:
+  # The copy read last wins. From the game's wiki.
+  winner_rule: last
+
+  # What each placeholder of logs/modifiers.log stands for. $TERRAIN_TYPE$_advantage is written
+  # plains_advantage, with the key of a terrain type.
+  #
+  # $MEN_AT_ARMS_TYPE$ and $SUBJECT_SALARY$ have no row, since neither stands for a definition.
+  placeholders:
+    CULTURE: culture_cultures
+    DISTRICT_TYPE: districts
+    FAITH: faith_types
+    GEOGRAPHICAL_REGION: geographical_regions
+    GOVERNMENT_TYPE: governments
+    HOLDING_TYPE: holdings
+    LIFESTYLE: lifestyles
+    RELIGIOUS: religion_types
+    RELIGIOUS_FAMILY: religion_family_types
+    SCHEME_TYPE: scheme_types
+    SCRIPTED_RELATION: scripted_relations
+    SITUATION_TYPE: situation_situations
+    TAX_SLOT_TYPE: tax_slots_types
+    TERRAIN_TYPE: terrain_types
+    TRADE_GOOD_CATEGORY: trade_good_categories
+    TRADE_GOOD_TYPE: trade_good_types
+    TRAIT_TRACK: tracks
+    VASSAL_STANCE: vassal_stances
+
+  # desc names a line of the breakdown a player sees, and format how the line is written.
+  # See common/script_values/_script_values.info.
+  scripted_databases:
+    script_values:
+      folder: common/script_values
+      fields:
+        desc: {value: localization}
+        format: {value: localization}
+
   databases:
-    # logs/effects.log lists the keys of each as lines of text, not as an example of its block, so
-    # nothing else says the block holds its own keys and no effects.
     effects:
       definitions:
-        create_artifact: {value: fields}
+        # Its block runs effects beside its own keys.
+        # See common/scripted_effects/00_hunt_effects.txt.
+        add_activity_log_entry: {value: effects}
+
+        # Its block holds its own keys only, though age and health are triggers too.
         create_character: {value: fields}
 
-    # a rule's block is triggers, as common/scripted_rules/00_rules.txt writes it
-    common/scripted_rules: {value: triggers}
+        # The limit a list tries next when nothing passed the one before.
+        # See common/scripted_effects/00_hunt_effects.txt.
+        alternative_limit: {value: triggers, phrase: "if none, when"}
 
-    # Counting gives each a localization key that every definition has and that is no title.
-    # game_concept_%s is the game concept of the same key
-    # (localization/english/game_concepts_l_english.yml:1571), and %s_request is what a contract
-    # asks of its taker
-    # (localization/english/contracts/laamp_base_learning_contract_events_l_english.yml).
-    common/character_backgrounds: {title_key: none}
-    common/task_contracts: {title_key: none}
+    # PMT cannot tell by itself: vanilla also names dynasties that are gone, as dynasty:du_675C_6.
+    event_targets: {definitions: {"dynasty:": {value: dynasties}}}
 
-    # Each keeps its files in folders below it too, as common/buildings/holding_buildings and
-    # history/characters/han.
-    common/buildings:
-    common/decisions:
-    common/on_action:
-    common/opinion_modifiers:
-    history/characters:
-    history/titles:
+    # A rule's block holds triggers.
+    scripted_rules: {folder: common/scripted_rules, value: triggers}
+
+    # PMT would take game_concept_%s for the title, which is a game concept's.
+    character_backgrounds: {folder: common/character_backgrounds, title_key: none}
+
+    # PMT would take %s_request for the title, which is what the contract asks for.
+    task_contracts: {folder: common/task_contracts, title_key: none}
+
+    # Script writes duchy and county for a tier, and never for a flavorization.
+    flavorization: {folder: common/flavorization, text_only: yes}
+
+    # These have files in folders below too.
+    buildings: {folder: common/buildings, subfolders: yes}
+    decisions: {folder: common/decisions, subfolders: yes}
+    opinion_modifiers: {folder: common/opinion_modifiers, subfolders: yes}
+
+    # The game joins all copies of an on action. Only one copy may write trigger, and one effect.
+    # See common/on_action/_on_actions.info.
+    on_action:
+      folder: common/on_action
+      subfolders: yes
+      winner_rule: merged
+      fields:
+        trigger: {once: yes}
+        effect: {once: yes}
+
+    # An event starts in the scope it writes under scope, or in a character. The copy with the
+    # highest id_override_priority wins. See events/_events.info.
+    events:
+      folder: events
+      subfolders: yes
+      priority_field: id_override_priority
+      scope_field: scope
+      output_scopes: [character]
+      fields:
+        left_portrait: {fields: {animation: {value: portrait_animations}}}
+        right_portrait: {fields: {animation: {value: portrait_animations}}}
+        widget: {fields: {gui: {value: event_window_widgets}}}
+        widgets: {fields: {widget: {fields: {gui: {value: event_window_widgets}}}}}
+
+    # One widget a file. The file's name is its key.
+    event_window_widgets: {folder: gui/event_window_widgets, keyed_by: file}
+
+    # A scripted GUI starts in the scope it writes under scope.
+    scripted_guis: {folder: common/scripted_guis, scope_field: scope}
+
+    # The copy read first wins. From the game's wiki.
+    gui_types: {folder: gui, subfolders: yes, winner_rule: first}
+    gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
+
+    # A title is written inside the title above it: c_venaissin in d_provence. The first four fields
+    # are blocks in a title that are no titles, and the doc file does not list them.
+    landed_titles:
+      folder: common/landed_titles
+      nested_in: ["**"]
+      fields:
+        ai_primary_priority: {value: number}
+        can_create: {value: triggers}
+        cultural_names: {value: fields}
+        personal_relation_entry: {value: fields}
+
+        # A barony's province. The doc file only says it is a number.
+        province: {value: province}
+
+    # History: what a definition of another folder is like when a game begins. Both have the same
+    # key.
+    #
+    # PMT cannot tell by itself what holder, father and mother name: vanilla also names characters
+    # that are gone, as holder = 142182.
+    titles:
+      folder: history/titles
+      subfolders: yes
+      sets_up: landed_titles
+      fields:
+        <number>: {value: fields, fields: {holder: {value: characters}}}
+    faiths: {folder: history/faiths, sets_up: faith_types}
+    provinces: {folder: history/provinces, sets_up: province}
+    province_terrain: {folder: common/province_terrain, sets_up: province}
+
+    # One culture a file. The file's name is the culture's key.
+    history_cultures: {folder: history/cultures, keyed_by: file, sets_up: culture_cultures}
+
+    # The copy with the highest history_override_priority wins. See history/_characters.info.
+    characters:
+      folder: history/characters
+      subfolders: yes
+      priority_field: history_override_priority
+      fields:
+        father: {value: characters}
+        mother: {value: characters}
+
+    # One province a row. The first column is its key.
+    province: {file: map_data/definition.csv}
+
+    # These are written inside an activity type or a struggle.
+    phases: {folder: common/activities/activity_types, nested_in: ["*/phases"]}
+    activity_types_options: {folder: common/activities/activity_types, nested_in: ["*/options"]}
+    phase_list: {folder: common/struggle/struggles, nested_in: ["*/phase_list"]}
+
+    # A track is written inside its trait.
+    tracks: {folder: common/traits, nested_in: ["*/tracks"]}
+
+    # A trait's block holds modifiers beside its own keys. A trait with one track is named in the
+    # track's place: lifestyle_reveler_xp_gain_mult. See common/traits/_traits.info.
+    traits: {folder: common/traits, value: modifiers, taken_as: tracks}
+
+    # A trait makes a group by naming it: group = education_martial. Many traits name the same one,
+    # so every copy counts. A group can be named in a trait's place, as has_trait does.
+    trait_groups: {folder: common/traits, keyed_by: group, winner_rule: merged, taken_as: traits}
+    trait_group_equivalences:
+      folder: common/traits
+      keyed_by: group_equivalence
+      winner_rule: merged
+      taken_as: traits
+
+    # A tradition, an innovation or a pillar makes a parameter by writing it in its parameters. Many
+    # write the same one, so every copy counts.
+    culture_parameters:
+      folder: common/culture
+      subfolders: yes
+      nested_in: ["*/parameters"]
+      winner_rule: merged
+
+    # A modifier's block holds modifiers beside its icon and its scale.
+    common_modifiers: {folder: common/modifiers, value: modifiers}
+
+    # How the game shows each of its modifiers. The key is the modifier's own.
+    modifier_definition_formats: {folder: common/modifier_definition_formats, modifiers: ["%s"]}
+
+    # Every block has the same word, macro or category. Its key is in the block.
+    data_binding: {folder: data_binding, keyed_by: definition}
+    music_player_categories: {folder: music/music_player_categories, keyed_by: id}
+
+    # One scene or environment a file. The file's name is its key.
+    scene_environment: {folder: gfx/court_scene/scene_environment, keyed_by: file}
+    scene_settings: {folder: gfx/court_scene/scene_settings, subfolders: yes, keyed_by: file}
+    environment: {folder: gfx/map/environment, keyed_by: file}
+
+    # Every block has a plain word, as object or war, and no key. These define nothing.
+    map_object_data: {folder: gfx/map/map_object_data, subfolders: yes, keyed_by: none}
+    wars: {folder: history/wars, keyed_by: none}

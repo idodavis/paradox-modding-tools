@@ -1,0 +1,161 @@
+# What PMT says about its own work, the same for all three games. README.md explains every section
+# and member.
+
+schema:
+  # The checks PMT makes.
+  #   sentence        what one finding says. Its braces are filled in order. The word in them says
+  #                   how the page draws that part: {code}, {path}, {language}, or {} for plain text
+  #   parse_errors    the parser's errors this check reports, each with the text that fills the {}
+  checks:
+    unclosed-block:
+      title: Unclosed block
+      description: A block that is opened and never closed.
+      severity: warning
+      topic: syntax
+      sentence: This block is opened and never closed.
+      advice: Add the closing brace where the block ends.
+      parse_errors: {block-not-closed: ""}
+    unexpected-brace:
+      title: Unexpected brace
+      description: A closing brace with no block to close.
+      severity: critical
+      topic: syntax
+      sentence: This closing brace has no block to close.
+      advice: Delete this brace, or add the opening brace it belongs to.
+      parse_errors: {block-not-opened: ""}
+    unclosed-string:
+      title: Unclosed string
+      description: A string that is opened and never closed.
+      severity: critical
+      topic: syntax
+      sentence: This string is opened and never closed.
+      advice: Add the closing quote.
+      parse_errors: {text-not-closed: "", loc-quote-not-closed: ""}
+    missing-value:
+      title: Missing value
+      description: A key with an operator and no value after it.
+      severity: error
+      topic: syntax
+      sentence: This key has an operator and no value.
+      advice: Write the value after the operator, or delete the key.
+      parse_errors: {missing-value: ""}
+    malformed-line:
+      title: Malformed line
+      description: A localization line the game cannot read as a key and its text.
+      severity: error
+      topic: localization
+      sentence: The game cannot read this line as a localization key and its text.
+      advice: Write the line as the key, a colon and the text in quotes.
+      parse_errors: {loc-unknown-line: ""}
+    line-above-header:
+      title: Line above the header
+      description: A localization line written above the language header.
+      severity: error
+      topic: localization
+      sentence: This line is above the localization header, so the game does not read it.
+      advice: Move the line below the header, or delete it.
+      parse_errors: {loc-line-above-header: ""}
+    missing-byte-order-mark:
+      title: Missing byte order mark
+      description: A localization file saved without a UTF-8 byte order mark.
+      severity: critical
+      topic: localization
+      sentence: The game reads a localization file only with a UTF-8 byte order mark.
+      advice: Save the file again as UTF-8 with a byte order mark.
+    header-of-another-language:
+      title: Header of another language
+      description: A localization file whose name and header name different languages.
+      severity: warning
+      topic: localization
+      sentence: The file is named for {language}, but its header says {language}.
+      advice: Make the file name and the header use the same language.
+    wrong-localization-folder:
+      title: Wrong localization folder
+      description: A localization file in a folder the game does not read.
+      severity: critical
+      topic: localization
+      sentence: The game reads the folder {path}, not {path}.
+      advice: Move the file into the folder the game reads.
+    else-without-if:
+      title: An else with no if before it
+      description: An else that does not come right after an if.
+      severity: error
+      topic: syntax
+      sentence: "{code} must come right after {code} or {code}."
+      advice: Move it right after the block it belongs to, or delete it.
+    wrong-scope:
+      title: Wrong scope
+      description: A key used in a scope where it does not work.
+      severity: error
+      topic: values
+      sentence: "{code} runs in {}, not in {code}."
+      advice: Move the line to a scope where it works, or switch to a scope that allows it first.
+    wrong-value:
+      title: Wrong value
+      description: A value of another sort than its key takes, or a date that does not exist.
+      severity: error
+      topic: values
+      sentence: "{code} takes {}, not {code}."
+      advice: Write a value of the sort the key takes. A date is year.month.day, its month 1 to 12 and its day 1 to 31.
+    unknown-key:
+      title: Unknown key
+      description: A key that the block it is written in does not take.
+      severity: warning
+      topic: values
+      sentence: "{code} is not a key that {code} takes."
+      advice: Fix the spelling, or delete the key.
+    parameter-not-used-or-not-set:
+      title: Parameter not used or not set
+      description: A scripted trigger or effect and the place it is used disagree about a parameter.
+      severity: warning
+      topic: values
+      sentence: "{} parameter {code} for {code}."
+      advice: Fix the parameter's spelling, or add or remove it so both places match.
+    wrong-namespace:
+      title: Wrong namespace
+      description: An event whose key is not in a namespace its file declares.
+      severity: critical
+      topic: definitions
+      sentence: "The event {code} is not in a namespace this file declares above it: {}."
+      advice: Declare the namespace at the top of the file, or rename the event to start with one the file declares.
+    misplaced-entry-mode:
+      title: Misplaced entry mode
+      description: An entry mode, such as REPLACE, where the game does not take one.
+      severity: critical
+      topic: definitions
+      sentence: "{code} cannot be written with {code} here."
+      advice: Delete the mode.
+    missing-key:
+      title: Missing key
+      description: A block that leaves out a key it must write.
+      severity: error
+      topic: values
+      sentence: "{code} does not write {code}, which it must."
+      advice: Add the key.
+    unknown-text-markup:
+      title: Unknown text markup
+      description: Text markup in a localization text that the game does not read.
+      severity: warning
+      topic: localization
+      sentence: "This is not text markup the game reads: {}."
+      advice: Fix the spelling of the markup, or take it out.
+      parse_errors:
+        loc-data-call-not-closed: the [ of a data call has no ] after it on its line
+        loc-wrong-format-end: a format ends with #!
+    unknown-data-function:
+      title: Unknown data function
+      description: A data function that its data type does not have.
+      severity: warning
+      topic: references
+      sentence: "{code} has no data function {code}."
+      advice: Fix the spelling, or use a function the data type has.
+
+  # Why PMT does not know a scope or a key. A hover card shows the sentence.
+  unknown_causes:
+    unknown-start: Nothing tells the scope this script starts in.
+    saved-elsewhere: This scope is saved outside this definition.
+    saved-unknown: This definition saves this scope in more than one scope type, or in one that is not known.
+    several-targets: This event target leads to more than one scope type.
+    prev-in-prev: What prev means inside the block of another prev differs between the games.
+    unknown-key: No source says what this key takes.
+    unknown-block: Nothing tells what this block holds.

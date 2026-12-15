@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -14,65 +13,107 @@ import (
 )
 
 // PMT's own facts are a piece of the schema written by hand, in the schema's own structure: the key
-// schema of a game's file in facts, and of shared.yaml for the three games. A fact stands over what
-// the game says of the same member, so a row is written only where the game says nothing or says it
-// wrong.
+// schema of a game's file in facts, of shared.yaml for the three games, and of pmt.yaml for what
+// PMT says of its own checks. A fact stands over what the game says of the same member, so a row is
+// written only where the game says nothing or says it wrong.
 
 // decodeFacts returns PMT's facts of one game: its own file's over those the three games share. It
-// returns an error for a file that is not YAML and for a key that the schema's structures do not
-// name.
+// returns an error for a file that is not YAML, for a key that the schema's structures do not
+// name, and for a row that says nothing.
 func decodeFacts(id install.ID) (*Schema, error) {
 	decoded := &Schema{Databases: map[string]*Database{}}
-	for _, name := range []string{"shared.yaml", string(id) + ".yaml"} {
+	for _, name := range []string{"pmt.yaml", "shared.yaml", string(id) + ".yaml"} {
 		content, err := facts.Files.ReadFile(name)
 		if err != nil {
 			return nil, err
 		}
 
-		// Game is the part of the file that install decodes.
-		var file struct {
-			Game   yaml.Node
-			Schema *Schema
-		}
-
-		decoder := yaml.NewDecoder(bytes.NewReader(content))
-		decoder.KnownFields(true)
-		if err := decoder.Decode(&file); err != nil {
+		stated, err := decodeFactsFile(content)
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 
-		if file.Schema != nil {
-			decoded.merge(file.Schema)
-		}
+		decoded.merge(stated)
 	}
 
 	return decoded, nil
 }
 
-// merge gives a schema each member another states, over its own, and each of the other's databases
-// in turn.
-func (s *Schema) merge(stated *Schema) {
-	s.WinnerRule = cmp.Or(stated.WinnerRule, s.WinnerRule)
-	s.DefinesFolder = cmp.Or(stated.DefinesFolder, s.DefinesFolder)
-	if stated.TitleFields != nil {
-		s.TitleFields = stated.TitleFields
+// decodeFactsFile returns the schema one file of facts writes. Two of its sections are written
+// another way than the schema keeps them. The entry modes are rows keyed by the entry mode, in
+// the order the game applies them, which only a node keeps. The scripted databases stand apart
+// from the databases, and each is one: a definition of one whose own key is a word of script
+// holds what that word is, as a scripted trigger's block is triggers.
+func decodeFactsFile(content []byte) (*Schema, error) {
+	// Game is the part of the file that install decodes.
+	var file struct {
+		Game   yaml.Node
+		Schema struct {
+			Schema            `yaml:",inline"`
+			EntryModes        yaml.Node            `yaml:"entry_modes"`
+			ScriptedDatabases map[string]*Database `yaml:"scripted_databases"`
+		}
 	}
 
-	if stated.DescriptionFields != nil {
-		s.DescriptionFields = stated.DescriptionFields
+	if err := yaml.Load(content, &file, yaml.WithKnownFields()); err != nil {
+		return nil, err
 	}
 
-	if stated.IconFields != nil {
-		s.IconFields = stated.IconFields
-	}
-
-	for key, database := range stated.Databases {
-		// A row with nothing after its key is decoded as no database: it says only that the
-		// folder is one.
-		if database == nil {
-			database = &Database{}
+	stated := &file.Schema.Schema
+	rows := file.Schema.EntryModes.Content
+	for position := 0; position+1 < len(rows); position += 2 {
+		entryMode := EntryMode{Key: rows[position].Value}
+		if err := rows[position+1].Load(&entryMode, yaml.WithKnownFields()); err != nil {
+			return nil, err
 		}
 
+		stated.EntryModes = append(stated.EntryModes, entryMode)
+	}
+
+	if stated.Databases == nil {
+		stated.Databases = map[string]*Database{}
+	}
+
+	maps.Copy(stated.Databases, file.Schema.ScriptedDatabases)
+	for key, database := range stated.Databases {
+		if database == nil {
+			return nil, fmt.Errorf("the row of %s says nothing", key)
+		}
+	}
+
+	for _, scripted := range file.Schema.ScriptedDatabases {
+		switch {
+		case slices.Contains(scripted.Triggers, KeyPlace):
+			scripted.Value = ValueTriggers
+		case slices.Contains(scripted.Effects, KeyPlace):
+			scripted.Value = ValueEffects
+		case slices.Contains(scripted.Numbers, KeyPlace):
+			scripted.Value = ValueNumber
+		}
+	}
+
+	return stated, nil
+}
+
+// merge gives a schema each member another states, over its own, and each of the other's rows
+// and databases in turn.
+func (s *Schema) merge(stated *Schema) {
+	s.WinnerRule = cmp.Or(stated.WinnerRule, s.WinnerRule)
+	s.LocalizationWinnerRule = cmp.Or(stated.LocalizationWinnerRule, s.LocalizationWinnerRule)
+	s.EntryModesFolder = cmp.Or(stated.EntryModesFolder, s.EntryModesFolder)
+	s.EntryModesWinnerRule = cmp.Or(stated.EntryModesWinnerRule, s.EntryModesWinnerRule)
+	s.DefinesFolder = cmp.Or(stated.DefinesFolder, s.DefinesFolder)
+	s.NamespaceKey = cmp.Or(stated.NamespaceKey, s.NamespaceKey)
+	s.EntryModes = pickList(stated.EntryModes, s.EntryModes)
+	s.TitleFields = pickList(stated.TitleFields, s.TitleFields)
+	s.DescriptionFields = pickList(stated.DescriptionFields, s.DescriptionFields)
+	s.IconFields = pickList(stated.IconFields, s.IconFields)
+	s.EmptyValues = pickList(stated.EmptyValues, s.EmptyValues)
+	mergeFacts(&s.Leads, stated.Leads)
+	mergeFacts(&s.Placeholders, stated.Placeholders)
+	mergeFacts(&s.Checks, stated.Checks)
+	mergeFacts(&s.UnknownCauses, stated.UnknownCauses)
+	for key, database := range stated.Databases {
 		s.buildDatabase(key).merge(database)
 	}
 }
@@ -81,10 +122,26 @@ func (s *Schema) merge(stated *Schema) {
 // and definitions in turn.
 func (d *Database) merge(stated *Database) {
 	d.Field.merge(&stated.Field)
+	d.Folder = cmp.Or(stated.Folder, d.Folder)
+	d.Subfolders = d.Subfolders || stated.Subfolders
+	d.File = cmp.Or(stated.File, d.File)
+	d.NestedIn = pickList(stated.NestedIn, d.NestedIn)
+	d.KeyedBy = cmp.Or(stated.KeyedBy, d.KeyedBy)
+	d.SetsUp = cmp.Or(stated.SetsUp, d.SetsUp)
+	d.TakenAs = cmp.Or(stated.TakenAs, d.TakenAs)
+	d.TextOnly = d.TextOnly || stated.TextOnly
+	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
+	d.ScopeField = cmp.Or(stated.ScopeField, d.ScopeField)
+	mergeFacts(&d.ScopeValues, stated.ScopeValues)
 	d.TitleKey = cmp.Or(stated.TitleKey, d.TitleKey)
 	d.DescriptionKey = cmp.Or(stated.DescriptionKey, d.DescriptionKey)
 	d.Icon = cmp.Or(stated.Icon, d.Icon)
 	d.WinnerRule = cmp.Or(stated.WinnerRule, d.WinnerRule)
+	d.TakesEntryModes = cmp.Or(stated.TakesEntryModes, d.TakesEntryModes)
+	d.Triggers = pickList(stated.Triggers, d.Triggers)
+	d.Effects = pickList(stated.Effects, d.Effects)
+	d.Numbers = pickList(stated.Numbers, d.Numbers)
+	d.Modifiers = pickList(stated.Modifiers, d.Modifiers)
 	for key, definition := range stated.Definitions {
 		buildField(&d.Definitions, key, cmp.Or(definition.Source, SourcePMT)).merge(definition)
 	}
@@ -100,60 +157,108 @@ func (f *Field) merge(stated *Field) {
 	f.Description = cmp.Or(stated.Description, f.Description)
 	f.Relation = cmp.Or(stated.Relation, f.Relation)
 	f.Phrase = cmp.Or(stated.Phrase, f.Phrase)
+	f.Keys = cmp.Or(stated.Keys, f.Keys)
 	f.Required = f.Required || stated.Required
-	if stated.Scopes != nil {
-		f.Scopes = stated.Scopes
-	}
-
-	if stated.OutputScopes != nil {
-		f.OutputScopes = stated.OutputScopes
-	}
-
-	if stated.Choices != nil {
-		f.Choices = stated.Choices
-	}
-
+	f.Once = f.Once || stated.Once
+	f.ReadFirst = f.ReadFirst || stated.ReadFirst
+	f.Scopes = pickList(stated.Scopes, f.Scopes)
+	f.OutputScopes = pickList(stated.OutputScopes, f.OutputScopes)
+	f.Choices = pickList(stated.Choices, f.Choices)
 	for key, field := range stated.Fields {
 		buildField(&f.Fields, key, cmp.Or(field.Source, SourcePMT)).merge(field)
 	}
 }
 
+// pickList returns the list a member states, and its own where it states none.
+func pickList[T any](stated, own []T) []T {
+	if stated != nil {
+		return stated
+	}
+
+	return own
+}
+
+// mergeFacts gives a map each row another states, over its own. The map is made where it is nil
+// and a row is stated.
+func mergeFacts[K comparable, V any](facts *map[K]V, stated map[K]V) {
+	if *facts == nil && len(stated) > 0 {
+		*facts = map[K]V{}
+	}
+
+	maps.Copy(*facts, stated)
+}
+
 // listStaleFacts returns, in words, each row of PMT's facts that no longer holds for the files
-// counted: a folder with no file, and a definition or a field the game no longer names, which no
-// dump or doc file describes and no file writes. The rows stand in the order of their databases
-// and keys.
-func listStaleFacts(gameSchema, stated *Schema, isWritten func(field *Field) bool) []string {
+// read: a folder or a file the game lacks; a database no file defines in where the row says its
+// definitions are written, or that sets up none of another's; a row or a lead that names a
+// database the schema lacks; a priority field or a scope field no source names; and a definition
+// or a field the game no longer names, which no dump or doc file describes and no file writes.
+// The rows stand in the order of their databases and keys, and the leads after them.
+func listStaleFacts(gameSchema, stated *Schema, read *vanilla, isWritten func(field *Field) bool) []string {
 	var stale []string
 	for _, key := range slices.Sorted(maps.Keys(stated.Databases)) {
 		database, fact := gameSchema.Databases[key], stated.Databases[key]
-		if database.Folder == "" && len(database.Definitions) == 0 {
-			stale = append(stale, key+": no file of the game is in this folder")
+		if fact.Folder != "" && !read.paths[fact.Folder] {
+			stale = append(stale, key+": no file of the game is in its folder, "+fact.Folder)
 
 			continue
 		}
 
-		if fact == nil {
+		if fact.File != "" && !read.paths[fact.File] {
+			stale = append(stale, key+": the game has no file "+fact.File)
+
 			continue
+		}
+
+		isPlaced := len(fact.NestedIn) > 0 || fact.KeyedBy != "" && fact.KeyedBy != KeyedByNone
+		if isPlaced && len(read.definitions[key]) == 0 {
+			stale = append(stale, key+": no file defines where its row says its definitions are written")
+		}
+
+		for _, named := range []string{fact.SetsUp, fact.TakenAs} {
+			if named != "" && gameSchema.Databases[named] == nil {
+				stale = append(stale, key+": its row names no database, "+named)
+			}
+		}
+
+		isSetUp := func(definition string) bool { return read.definitions[fact.SetsUp][definition] }
+		hasSetUp := slices.ContainsFunc(slices.Collect(maps.Keys(read.definitions[key])), isSetUp)
+		if gameSchema.Databases[fact.SetsUp] != nil && !hasSetUp {
+			stale = append(stale, key+": it sets up no definition of "+fact.SetsUp)
+		}
+
+		if fact.PriorityField != "" && database.Fields[fact.PriorityField] == nil {
+			stale = append(stale, key+": no source names its priority field, "+fact.PriorityField)
+		}
+
+		if fact.ScopeField != "" && database.Fields[fact.ScopeField] == nil {
+			stale = append(stale, key+": no definition writes its scope field, "+fact.ScopeField)
 		}
 
 		stale = append(stale, listStaleFields(key+" definition", database.Definitions, fact.Definitions, isWritten)...)
 		stale = append(stale, listStaleFields(key+" field", database.Fields, fact.Fields, isWritten)...)
 	}
 
+	for _, key := range slices.Sorted(maps.Keys(stated.Leads)) {
+		if named := stated.Leads[key].Database; gameSchema.Databases[named] == nil {
+			stale = append(stale, "lead "+key+": it names no database, "+named)
+		}
+	}
+
 	return stale
 }
 
 // listStaleFields returns the stale rows among the fields PMT's facts state, and among the fields
-// of each in turn. The words name each by what it is and its key.
-func listStaleFields(words string, fields, stated map[string]*Field, isWritten func(field *Field) bool) []string {
+// of each in turn. The prefix says what each is, before its key.
+func listStaleFields(prefix string, fields, stated map[string]*Field, isWritten func(field *Field) bool) []string {
 	var stale []string
 	for _, key := range slices.Sorted(maps.Keys(stated)) {
 		field := fields[key]
 		if field.Source == SourcePMT && field.Description == "" && !isWritten(field) {
-			stale = append(stale, fmt.Sprintf("%s %s: the game no longer names it", words, key))
+			stale = append(stale, fmt.Sprintf("%s %s: the game no longer names it", prefix, key))
 		}
 
-		stale = append(stale, listStaleFields(words+" "+key+" field", field.Fields, stated[key].Fields, isWritten)...)
+		stale = append(stale, listStaleFields(prefix+" "+key+" field", field.Fields, stated[key].Fields, isWritten)...)
 	}
 
 	return stale

@@ -154,7 +154,7 @@ func (r *resolvedFiles) listTypeRecords(typeKey, askedFrom string, depth int) []
 	}
 
 	var written []writtenRecord
-	if found.Value != typeKey {
+	if types := r.Schema.Databases[schema.GUITypes]; types.FoldKey(found.Value) != types.FoldKey(typeKey) {
 		written = r.listTypeRecords(found.Value, found.Site.Path, depth+1)
 	}
 

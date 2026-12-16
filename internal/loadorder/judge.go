@@ -183,6 +183,10 @@ func (j *judge) judgeReference(
 		return j.makeMissing("missing-title-localization", occurrence, occurrence.Key, occurrences[occurrence.Holder].Key), true
 	case isLocalization:
 		return j.makeMissing("unknown-localization-key", occurrence, occurrence.Key), true
+	case occurrence.Database == schema.TextFormatting:
+		return j.makeMissing("unknown-text-markup", occurrence, "no file defines the format "+occurrence.Key), true
+	case occurrence.Database == schema.TextIcons:
+		return j.makeMissing("unknown-text-markup", occurrence, "no file defines the icon "+occurrence.Key), true
 	}
 
 	return j.makeMissing("unresolved-reference", occurrence, describeDatabase(occurrence.Database), occurrence.Key), true

@@ -60,8 +60,9 @@ func (l *LoadOrder) judgeDefinitions(database *schema.Database) []ReportFinding 
 	shared := map[string][]Copy{}
 	for _, rootIndex := range l.listModIndexes() {
 		for _, occurrence := range rootIndex.ListDefinitions(database.Key) {
-			if _, ok := shared[occurrence.Key]; !ok && !occurrence.Local {
-				shared[occurrence.Key] = l.listShared(database.Key, occurrence.Key, "")
+			foldedKey := database.FoldKey(occurrence.Key)
+			if _, ok := shared[foldedKey]; !ok && !occurrence.Local {
+				shared[foldedKey] = l.listShared(database.Key, foldedKey, "")
 			}
 		}
 	}

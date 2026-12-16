@@ -163,14 +163,16 @@ schema:
       fix: {label: "Add {}"}
     unknown-text-markup:
       title: Unknown text markup
-      description: Text markup in a localization text that the game does not read.
+      description: Text markup in a localization text that the game does not read, or a format or an icon that nothing defines.
       severity: warning
       topic: localization
       sentence: "This is not text markup the game reads: {}."
-      advice: Fix the spelling of the markup, or take it out.
+      elsewhere_sentence: Only {mod} has {code}, and this mod does not depend on it.
+      advice: Fix the spelling of the markup, or take it out. If another mod defines it, make that mod a dependency.
       parse_errors:
         loc-data-call-not-closed: the [ of a data call has no ] after it on its line
-        loc-wrong-format-end: a format ends with #!
+        loc-wrong-format-end: "a format ends with #!"
+      fix: {label: "Change to {}", is_guess: yes}
     unknown-data-function:
       title: Unknown data function
       description: A data function that its data type does not have.

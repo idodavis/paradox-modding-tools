@@ -39,17 +39,43 @@ func (w *walk) walkLocalizations(encoding files.Encoding) {
 		}).Position
 
 		for _, segment := range localization.Segments {
-			if segment.DataCall != nil {
-				w.findDataFunctions(*segment.DataCall)
-			}
-
-			if segment.SegmentClass == loc.SegmentKey {
-				w.addReference(schema.ValueLocalization, segment.TextSpan, localization.Key)
-			}
+			w.walkSegment(segment, localization.Key)
 		}
 	}
 
 	w.holder = noHolder
+}
+
+// segmentDatabases holds the database a key that a text writes is of, by the class of its segment.
+var segmentDatabases = map[loc.SegmentClass]string{
+	loc.SegmentKey:    schema.ValueLocalization,
+	loc.SegmentFormat: schema.TextFormatting,
+	loc.SegmentIcon:   schema.TextIcons,
+}
+
+// walkSegment adds a reference for each key a segment of a localization's text names. A data call
+// that is one key alone names a game concept, as [culture|E] does. One without the E may be the
+// game's own word, as a saved scope's is, but where the key begins as every concept's does.
+func (w *walk) walkSegment(segment loc.Segment, localizationKey string) {
+	for _, key := range loc.ListKeys(segment) {
+		w.addReference(segmentDatabases[key.SegmentClass], key.TextSpan, localizationKey)
+	}
+
+	if segment.DataCall == nil {
+		return
+	}
+
+	w.walkDataCall(*segment.DataCall, localizationKey)
+	database, ok := w.schema.Databases["game_concepts"]
+	step := segment.DataCall.Steps[0]
+	if !ok || len(segment.DataCall.Steps) > 1 || len(step.Arguments) > 0 {
+		return
+	}
+
+	hasPrefix := database.KeyPrefix != "" && strings.HasPrefix(step.Text, database.KeyPrefix)
+	w.isOptional = !hasPrefix && !strings.ContainsAny(segment.DataCall.Suffix, "Ee")
+	w.addReference(database.Key, step.Span, localizationKey)
+	w.isOptional = false
 }
 
 // walkTableRows adds the occurrence that defines each row of a table file that is a database, at
@@ -87,10 +113,15 @@ func (w *walk) findMisspelledFolder() {
 	}
 }
 
-// findDataFunctions adds a finding for each data function of a data call that its data type does
-// not have.
-func (w *walk) findDataFunctions(dataCall jomini.DataCall) {
+// walkDataCall adds a reference for each definition a data call names by its key, and a finding for
+// each data function that its data type does not have. fieldKey is the key the data call is given
+// to.
+func (w *walk) walkDataCall(dataCall jomini.DataCall, fieldKey string) {
 	for dataType, step := range w.schema.ListUnknownDataFunctions(dataCall) {
 		w.find("unknown-data-function", step.Span, dataType.Key, step.Text)
+	}
+
+	for function, key := range w.schema.ListDataCallKeys(dataCall) {
+		w.addReference(function.Value, key, fieldKey)
 	}
 }

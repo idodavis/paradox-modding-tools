@@ -59,10 +59,10 @@ type vanilla struct {
 
 // A vanillaFile is what the read takes from one file of vanilla.
 type vanillaFile struct {
-	// tree is the parse of a script file, and localizationKeys the keys a localization file of the
-	// base language localizes.
-	tree             *jomini.Tree
-	localizationKeys []string
+	// tree is the parse of a script file, whose definitions are listed once every folder has its
+	// database. definitions holds the keys any other file defines, as vanilla's does.
+	tree        *jomini.Tree
+	definitions map[string][]string
 
 	// called holds the data functions a GUI file or a text of the base language calls that the
 	// dumps do not list, by data type.
@@ -116,15 +116,10 @@ func readVanilla(gameSchema *Schema, list []files.File) *vanilla {
 			read.defineTableRows(gameSchema, file)
 		}
 
-		// A script file that is one definition is defined with the scripts.
-		if file.Format == files.FormatGUI {
-			if database, key, ok := gameSchema.FindFileDefinition(relativePath); ok {
-				read.define(database.Key, key)
+		for database, keys := range readFiles[position].definitions {
+			for _, key := range keys {
+				read.define(database, key)
 			}
-		}
-
-		for _, key := range readFiles[position].localizationKeys {
-			read.define(ValueLocalization, key)
 		}
 
 		if tree := readFiles[position].tree; tree != nil && len(gameSchema.listFileDatabases(relativePath)) > 0 {
@@ -153,7 +148,7 @@ func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 		return vanillaFile{tree: jomini.Parse(text.Text)}
 	}
 
-	read := vanillaFile{called: map[*Field][]string{}}
+	read := vanillaFile{called: map[*Field][]string{}, definitions: map[string][]string{}}
 	addDataCall := func(dataCall jomini.DataCall) {
 		for dataType, step := range gameSchema.ListUnknownDataFunctions(dataCall) {
 			read.called[dataType] = append(read.called[dataType], step.Text)
@@ -163,6 +158,11 @@ func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 	if file.Format == files.FormatGUI {
 		widgets := jomini.Parse(text.Text)
 		read.listWidgetKeys(gameSchema, widgets)
+		for statement, database := range gameSchema.ListDefinitions(widgets, file.PathBelowStage()) {
+			key, _, _ := gameSchema.ReadKey(widgets, statement, database, file.PathBelowStage())
+			read.definitions[database.Key] = append(read.definitions[database.Key], key)
+		}
+
 		for _, statement := range widgets.Statements {
 			if dataCall, ok := widgets.ParseBracketed(statement.Value); ok {
 				addDataCall(dataCall)
@@ -174,7 +174,7 @@ func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 
 	_, localizations, _ := loc.Parse(text.Text, file.Path)
 	for _, localization := range localizations {
-		read.localizationKeys = append(read.localizationKeys, localization.Key)
+		read.definitions[ValueLocalization] = append(read.definitions[ValueLocalization], localization.Key)
 		for _, segment := range localization.Segments {
 			if segment.DataCall != nil {
 				addDataCall(*segment.DataCall)

@@ -124,10 +124,11 @@ schema:
     defines: {folder: common/defines, takes_entry_modes: none}
 
     # The copy of the last mod in the load order wins, whatever its file is called. From the game's
-    # wiki.
+    # wiki. Vanilla writes the type dropdown as dropDown too, as in main_menu/gui/pdx_account.
     gui_types:
       folder: gui
       subfolders: yes
+      any_case: yes
       winner_rule: last_in_load_order
       fields:
         title: {value: localization}
@@ -136,6 +137,19 @@ schema:
         lowpriotextcontext: {value: localization}
         click_modifier_description: {value: localization}
     gui_templates: {folder: gui, subfolders: yes, winner_rule: last_in_load_order}
+
+    # A text links to the concept policy as [Policy|e] too. Each concept can be written with its icon
+    # before it, as [policy_with_icon|e], or as its icon alone, as [policy_icon].
+    game_concepts: {any_case: yes, texts: ["%s_with_icon", "%s_icon"]}
+
+    # A concept's other names, written inside it: policies for policy. A text links to either.
+    alias:
+      folder: common/game_concepts
+      nested_in: ["*/alias"]
+      taken_as: game_concepts
+      text_only: yes
+      any_case: yes
+      texts: ["%s_with_icon", "%s_icon"]
 
     # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
     coat_of_arms:

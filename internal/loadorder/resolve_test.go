@@ -75,6 +75,19 @@ types shared {
 	}
 }
 
+func TestLoadOrder_ResolveAnyCase(t *testing.T) {
+	const relativePath, text = "in_game/gui/b.gui", "dropDown = { size = 2 }"
+	l := makeLoadOrder(t, install.EU5,
+		map[string]string{"in_game/gui/a.gui": "types shared {\n\ttype dropdown = dropDown { size = 1 }\n}"},
+		map[string]string{relativePath: text},
+	)
+
+	walked := walkText(l, findFirst(t, l, relativePath), text)
+	if got, want := joinRecord(l.Resolve(walked.Records[0])), "dropDown{size=1 size=2}"; got != want {
+		t.Errorf("Resolve() of %s = %s, want %s", text, got, want)
+	}
+}
+
 func TestLoadOrder_ResolveCoat(t *testing.T) {
 	const coatPath = "common/coat_of_arms/coat_of_arms/a.txt"
 	vanilla := map[string]string{"common/coat_of_arms/coat_of_arms/00.txt": `

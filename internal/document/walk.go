@@ -14,6 +14,7 @@ package document
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -198,8 +199,9 @@ type walk struct {
 	// asked.
 	required map[*schema.Field][]string
 
-	// defined holds the database each statement of a script file that defines its key defines in,
-	// by the statement, and namespaces the namespaces the file has declared so far.
+	// defined holds the database each statement that defines its key defines in, by the statement,
+	// as the schema's ListDefinitions gives them, and namespaces the namespaces the file has
+	// declared so far.
 	defined    map[int32]*schema.Database
 	namespaces []string
 
@@ -264,6 +266,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 	case files.FormatScript, files.FormatGUI:
 		w.tree = jomini.Parse(text.Text)
 		w.lines = w.tree.Lines
+		w.defined = maps.Collect(gameSchema.ListDefinitions(w.tree, file.PathBelowStage()))
 		w.findParseErrors(w.tree.Errors)
 	}
 

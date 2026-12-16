@@ -53,6 +53,7 @@ func TestListStaleFacts(t *testing.T) {
 		Effects: {Key: Effects, Definitions: map[string]*Field{
 			"switch": {Key: "switch", Description: "Switch on a trigger", Value: ValueEffects, Source: SourcePMT},
 			"gone":   {Key: "gone", Value: ValueFields, Source: SourcePMT},
+			"add":    {Key: "add", Arguments: []string{"Arg0"}, Source: SourcePMT},
 		}},
 		"events":        {Key: "events", Folder: "events"},
 		"landed_titles": {Key: "landed_titles", Folder: "common/landed_titles"},
@@ -63,8 +64,10 @@ func TestListStaleFacts(t *testing.T) {
 	}}
 	stated := &Schema{
 		Databases: map[string]*Database{
-			"buildings":    {Folder: "common/buildings"},
-			Effects:        {Definitions: map[string]*Field{"switch": {Value: ValueEffects}, "gone": {Value: ValueFields}}},
+			"buildings": {Folder: "common/buildings"},
+			Effects: {Definitions: map[string]*Field{
+				"switch": {Value: ValueEffects}, "gone": {Value: ValueFields}, "add": {Value: "traits"},
+			}},
 			"events":       {Folder: "events", PriorityField: "id_override_priority", ScopeField: "scope"},
 			"policy":       {Folder: "common/laws", NestedIn: []string{"*"}},
 			"province":     {File: "map_data/definition.csv"},

@@ -101,8 +101,8 @@ func decodeFactsFile(content []byte) (*Schema, error) {
 	return stated, nil
 }
 
-// merge gives a schema each member another states, over its own, and each of the other's rows
-// and databases in turn.
+// merge writes the facts of another schema over this one's, as ck3.yaml's over shared.yaml's. What
+// the other says replaces what stands here, and what it leaves out stays.
 func (s *Schema) merge(stated *Schema) {
 	s.WinnerRule = cmp.Or(stated.WinnerRule, s.WinnerRule)
 	s.LocalizationWinnerRule = cmp.Or(stated.LocalizationWinnerRule, s.LocalizationWinnerRule)
@@ -130,8 +130,7 @@ func (s *Schema) merge(stated *Schema) {
 	}
 }
 
-// merge gives a database each member another states, over its own, and each of the other's fields
-// and definitions in turn.
+// merge writes another row of the same database over this one, as a schema's merge does.
 func (d *Database) merge(stated *Database) {
 	d.Field.merge(&stated.Field)
 	d.Folder = cmp.Or(stated.Folder, d.Folder)
@@ -143,6 +142,7 @@ func (d *Database) merge(stated *Database) {
 	d.ReadBy = cmp.Or(stated.ReadBy, d.ReadBy)
 	d.TakenAs = cmp.Or(stated.TakenAs, d.TakenAs)
 	d.TextOnly = d.TextOnly || stated.TextOnly
+	d.AnyCase = d.AnyCase || stated.AnyCase
 	d.NeedsNamespace = d.NeedsNamespace || stated.NeedsNamespace
 	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
 	d.ScopeField = cmp.Or(stated.ScopeField, d.ScopeField)
@@ -156,14 +156,15 @@ func (d *Database) merge(stated *Database) {
 	d.Effects = pickList(stated.Effects, d.Effects)
 	d.Numbers = pickList(stated.Numbers, d.Numbers)
 	d.Modifiers = pickList(stated.Modifiers, d.Modifiers)
+	d.Texts = pickList(stated.Texts, d.Texts)
 	d.KeyPrefix = cmp.Or(stated.KeyPrefix, d.KeyPrefix)
 	for key, definition := range stated.Definitions {
 		buildField(&d.Definitions, key, cmp.Or(definition.Source, SourcePMT)).merge(definition)
 	}
 }
 
-// merge gives a field each member another states, over its own, and each of the other's fields in
-// turn. A member with no source is PMT's.
+// merge writes another row of the same field over this one, as a schema's merge does. A value
+// whose row names no source is PMT's own fact.
 func (f *Field) merge(stated *Field) {
 	if stated.Value != "" {
 		f.Value, f.Source = stated.Value, cmp.Or(stated.Source, SourcePMT)
@@ -184,7 +185,8 @@ func (f *Field) merge(stated *Field) {
 	}
 }
 
-// pickList returns the list a member states, and its own where it states none.
+// pickList returns the stated list whole, and the own one where none is stated. The two are never
+// joined.
 func pickList[T any](stated, own []T) []T {
 	if stated != nil {
 		return stated
@@ -193,8 +195,7 @@ func pickList[T any](stated, own []T) []T {
 	return own
 }
 
-// mergeFacts gives a map each row another states, over its own. The map is made where it is nil
-// and a row is stated.
+// mergeFacts adds the stated rows to the facts. A stated row replaces the one with its key.
 func mergeFacts[K comparable, V any](facts *map[K]V, stated map[K]V) {
 	if *facts == nil && len(stated) > 0 {
 		*facts = map[K]V{}
@@ -269,7 +270,10 @@ func listStaleFields(prefix string, fields, stated map[string]*Field, isWritten 
 	var stale []string
 	for _, key := range slices.Sorted(maps.Keys(stated)) {
 		field := fields[key]
-		if field.Source == SourcePMT && field.Description == "" && !isWritten(field) {
+
+		// The dumps alone give a description or arguments.
+		isListed := field.Description != "" || len(field.Arguments) > 0
+		if field.Source == SourcePMT && !isListed && !isWritten(field) {
 			stale = append(stale, fmt.Sprintf("%s %s: the game no longer names it", prefix, key))
 		}
 

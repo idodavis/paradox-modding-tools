@@ -68,18 +68,27 @@ func ParseSegments(text string, base int) []Segment {
 	return segments
 }
 
-// ListKeys returns the keys a segment writes, each as a segment of its own: a key's or an icon's,
-// each name of a format such as #bold;italic, and the keys inside a data call.
+// ListKeys returns the keys a segment writes, each as a segment of its own: a key's, each name of
+// a format such as #bold;italic, the keys inside a data call, and an icon's where no parameter
+// makes part of it. An icon may take a value after its key, @aptitude:4!. A format that takes one
+// is the game's own and has no key: #size:20.
 func ListKeys(segment Segment) []Segment {
 	switch segment.SegmentClass {
-	case SegmentKey, SegmentIcon:
+	case SegmentKey:
 		return []Segment{segment}
+
+	case SegmentIcon:
+		segment.Text, _, _ = strings.Cut(segment.Text, ":")
+		segment.TextSpan.End = segment.TextSpan.Start + len(segment.Text)
+		if jomini.Classify(segment.Text).IsIdentifier() {
+			return []Segment{segment}
+		}
 
 	case SegmentFormat:
 		var keys []Segment
 		start := segment.TextSpan.Start
 		for key := range strings.SplitSeq(segment.Text, ";") {
-			if jomini.Classify(key).IsIdentifier() {
+			if !strings.Contains(key, ":") && jomini.Classify(key).IsIdentifier() {
 				span := jomini.Span{Start: start, End: start + len(key)}
 				keys = append(keys, Segment{SegmentClass: SegmentFormat, Text: key, Span: span, TextSpan: span})
 			}

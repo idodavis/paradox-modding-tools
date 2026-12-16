@@ -189,6 +189,37 @@ func TestWalkWidget(t *testing.T) {
 	}
 }
 
+func TestDefineWidget(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{
+			name: "format_of_a_text", text: "textformatting = { format = { name = \"weak\" format = \"color:red\" } }",
+			want: []string{"refers gui_types textformatting", "defines textformatting weak"},
+		},
+		{
+			name: "icon_of_a_text", text: "texticon = { icon = gold iconsize = { texture = \"gfx/gold.dds\" } }",
+			want: []string{"defines texticon gold", "refers gui_types iconsize", "refers file gfx/gold.dds"},
+		},
+		{
+			name: "widget_named_icon", text: "button = { icon = { } }",
+			want: []string{"refers gui_types button", "refers gui_types icon"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := listOccurrences(walkText(gameSchema, guiPath, test.text))
+			if !slices.Equal(got, test.want) {
+				t.Errorf("Walk() of %s, %q gave the occurrences %q, want %q", guiPath, test.text, got, test.want)
+			}
+		})
+	}
+}
+
 func TestWalkWidgetsKeywords(t *testing.T) {
 	text := "template red {\n\tblockoverride \"size\" { size = { 10 10 } }\n}\n"
 	records := walkText(buildSchema(t), guiPath, text).Records

@@ -23,6 +23,7 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
+	"paradox-modding-tools/internal/schema"
 )
 
 // An Index is what a scan found in one root. Nothing changes it once it is made, so it is safe for
@@ -37,13 +38,18 @@ type Index struct {
 	// the walk gives them. Those of a file Filter left out are there still, and in no answer.
 	Occurrences []keptOccurrence
 
-	// Texts holds once each text the occurrences are written with. The first is "".
+	// Texts holds once each text the occurrences are written with, and the folded keys of the
+	// databases in anyCase. The first is "".
 	Texts []string
 
 	// textPositions holds where each text is in Texts.
 	textPositions map[string]uint32
 
-	// byKey holds the positions of the occurrences in the order of their keys' positions in
+	// anyCase holds the databases whose keys are written in any letter case, by their position in
+	// Texts.
+	anyCase map[uint32]*schema.Database
+
+	// byKey holds the positions of the occurrences in the order of their folded keys' positions in
 	// Texts, and keyStarts where those of each key start in it, with its length last.
 	byKey, keyStarts []int32
 
@@ -113,10 +119,15 @@ func (i *Index) Filter(fits func(file File) bool) *Index {
 }
 
 // ListOccurrences returns each occurrence of a key of a database that has one of the given roles,
-// and each of any role where none is given, in the order of the files.
+// and each of any role where none is given, in the order of the files. Where the database takes its
+// keys in any letter case, so does it.
 func (i *Index) ListOccurrences(database, key string, roles ...string) []document.Occurrence {
-	keyText, hasKey := i.textPositions[key]
 	databaseText, hasDatabase := i.textPositions[database]
+	if folding, ok := i.anyCase[databaseText]; ok {
+		key = folding.FoldKey(key)
+	}
+
+	keyText, hasKey := i.textPositions[key]
 	if !hasKey || !hasDatabase {
 		return nil
 	}
@@ -296,9 +307,9 @@ func (i *Index) intern(text string) uint32 {
 	return position
 }
 
-// sortOccurrences fills what the index is asked by from its texts and its occurrences, none of
-// which a cache holds.
-func (i *Index) sortOccurrences() {
+// sortOccurrences fills what the index is asked by from its texts, its occurrences and the schema,
+// none of which a cache holds.
+func (i *Index) sortOccurrences(gameSchema *schema.Schema) {
 	if i.textPositions == nil {
 		i.textPositions = make(map[string]uint32, len(i.Texts))
 		for position, text := range i.Texts {
@@ -306,9 +317,20 @@ func (i *Index) sortOccurrences() {
 		}
 	}
 
+	folded := i.foldKeys(gameSchema)
+	findKeyText := func(kept *keptOccurrence) uint32 {
+		// A key of one of those databases may be a key of another too, which is not folded there.
+		keyText := kept.Texts[textKey]
+		if folded[keyText] != 0 && i.anyCase[kept.Texts[textDatabase]] != nil {
+			return folded[keyText]
+		}
+
+		return keyText
+	}
+
 	i.keyStarts = make([]int32, len(i.Texts)+1)
-	for _, kept := range i.Occurrences {
-		i.keyStarts[kept.Texts[textKey]+1]++
+	for position := range i.Occurrences {
+		i.keyStarts[findKeyText(&i.Occurrences[position])+1]++
 	}
 
 	for text := range i.Texts {
@@ -319,8 +341,9 @@ func (i *Index) sortOccurrences() {
 	next := slices.Clone(i.keyStarts)
 	i.byKey, i.byDatabase = make([]int32, len(i.Occurrences)), map[uint32][]int32{}
 	defines := i.textPositions[document.RoleDefines]
-	for position, kept := range i.Occurrences {
-		keyText, databaseText := kept.Texts[textKey], kept.Texts[textDatabase]
+	for position := range i.Occurrences {
+		kept := &i.Occurrences[position]
+		keyText, databaseText := findKeyText(kept), kept.Texts[textDatabase]
 		i.byKey[next[keyText]] = int32(position)
 		next[keyText]++
 
@@ -328,4 +351,27 @@ func (i *Index) sortOccurrences() {
 			i.byDatabase[databaseText] = append(i.byDatabase[databaseText], int32(position))
 		}
 	}
+}
+
+// foldKeys fills anyCase, and returns the position in Texts of the folded form of each key of those
+// databases, by the key's own position, with 0 for any other text.
+func (i *Index) foldKeys(gameSchema *schema.Schema) []uint32 {
+	i.anyCase = map[uint32]*schema.Database{}
+	folded := make([]uint32, len(i.Texts))
+	for key, database := range gameSchema.Databases {
+		databaseText, ok := i.textPositions[key]
+		if !ok || !database.AnyCase {
+			continue
+		}
+
+		i.anyCase[databaseText] = database
+		for position := range i.Occurrences {
+			kept := &i.Occurrences[position]
+			if keyText := kept.Texts[textKey]; kept.Texts[textDatabase] == databaseText && folded[keyText] == 0 {
+				folded[keyText] = i.intern(database.FoldKey(i.Texts[keyText]))
+			}
+		}
+	}
+
+	return folded
 }

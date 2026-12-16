@@ -62,9 +62,14 @@ schema:
   databases:
     # A list of characters leaves the dead out but where its block says otherwise. custom is the
     # text shown for the list an effect runs through: every_vassal = { custom = all_vassals }.
+    # message_filter_type is for send_interface_message, send_interface_toast and
+    # send_interface_popup. See common/messages/_messages.info.
     triggers: {fields: {even_if_dead: {value: yes/no}}}
     effects:
-      fields: {even_if_dead: {value: yes/no}, custom: {value: localization}}
+      fields:
+        even_if_dead: {value: yes/no}
+        custom: {value: localization}
+        message_filter_type: {value: message_filter_types}
       definitions:
         # Its block runs effects beside its own keys.
         # See common/scripted_effects/00_hunt_effects.txt.
@@ -83,6 +88,9 @@ schema:
     # A rule's block holds triggers.
     scripted_rules: {folder: common/scripted_rules, value: triggers}
 
+    # PMT would take the word effect in _messages.info for what the key is given.
+    messages: {folder: common/messages, fields: {message_filter_type: {value: message_filter_types}}}
+
     # PMT would take game_concept_%s for the title, which is a game concept's.
     character_backgrounds: {folder: common/character_backgrounds, title_key: none}
 
@@ -91,6 +99,14 @@ schema:
 
     # Script writes duchy and county for a tier, and never for a flavorization.
     flavorization: {folder: common/flavorization, text_only: yes}
+
+    # A concept's other names, written inside it: counties for county. A text links to either.
+    # See common/game_concepts/_game_concepts.info.
+    alias:
+      folder: common/game_concepts
+      nested_in: ["*/alias"]
+      taken_as: game_concepts
+      text_only: yes
 
     # These have files in folders below too.
     buildings: {folder: common/buildings, subfolders: yes}

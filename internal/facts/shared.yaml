@@ -38,7 +38,8 @@ schema:
   #   dynasty = none    a lowborn
   #   holder = 0        no holder
   #   100 = 0           no event, in an on action's list of random events
-  empty_values: [none, "0"]
+  #   1 = empty         no accessory, in a gene
+  empty_values: [none, "0", empty]
 
   defines_folder: common/defines
 
@@ -94,10 +95,13 @@ schema:
     # Words no game's dumps list, or whose block or value the dumps do not explain. A phrase is how
     # PMT says the word in a condition.
     triggers:
-      # What a block of triggers may hold beside them: any_vassal = { count >= 3 is_adult = yes }.
+      # What a block of triggers may hold beside them: any_vassal = { count >= 3 is_adult = yes }, and
+      # in a weight modifier = { factor = 0 is_adult = no }.
       fields:
         count: {value: number, choices: [all]}
         percent: {value: number}
+        add: {value: number}
+        factor: {value: number}
       definitions:
         AND: {value: triggers, phrase: all of}
         OR: {value: triggers, phrase: any of}
@@ -142,6 +146,17 @@ schema:
         noprogresstexture: {value: file}
         mask: {value: file}
 
+    # What a text is written in: #weak names a format and @gold_icon! an icon. A format may be
+    # written in any letter case, as the games' own texts do: #WEAK. Both are blocks of GUI files.
+    textformatting:
+      folder: gui
+      subfolders: yes
+      nested_in: [textformatting]
+      keyed_by: name
+      text_only: yes
+      any_case: yes
+    texticon: {folder: gui, subfolders: yes, keyed_by: icon, text_only: yes}
+
     # Every block is called group. Its name is its key.
     achievement_groups: {file: common/achievement_groups.txt, keyed_by: name}
 
@@ -185,6 +200,9 @@ schema:
 
     # Only texts link to a game concept: [culture|E]. The same word in script means something else.
     game_concepts: {folder: common/game_concepts, text_only: yes}
+
+    # [Concept('culture', 'people')] links to the concept culture too, and shows the word people.
+    data_types: {definitions: {Global: {fields: {Concept: {value: game_concepts}}}}}
 
     # Only mods define these, so the game has no file here to read them from.
     scripted_widgets: {folder: gui/scripted_widgets}

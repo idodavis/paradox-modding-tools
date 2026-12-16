@@ -11,6 +11,7 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
+	"paradox-modding-tools/internal/jomini"
 )
 
 func TestBuild(t *testing.T) {
@@ -142,22 +143,6 @@ func TestSchema_FindOwnDatabase(t *testing.T) {
 	}
 }
 
-func TestSchema_FindFileDefinition(t *testing.T) {
-	gameSchema := &Schema{Databases: map[string]*Database{
-		"event_window_widgets": {Key: "event_window_widgets", Folder: "gui/event_window_widgets", KeyedBy: KeyedByFile},
-		"gui_types":            {Key: "gui_types", Folder: "gui", Subfolders: true},
-	}}
-
-	database, key, ok := gameSchema.FindFileDefinition("gui/event_window_widgets/feast.gui")
-	if !ok || database.Key != "event_window_widgets" || key != "feast" {
-		t.Errorf("FindFileDefinition() of a widget's file = %+v, %q, %t, want event_window_widgets, \"feast\", true", database, key, ok)
-	}
-
-	if database, key, ok := gameSchema.FindFileDefinition("gui/hud.gui"); ok {
-		t.Errorf("FindFileDefinition(\"gui/hud.gui\") = %+v, %q, true, want false", database, key)
-	}
-}
-
 func TestSchema_FindSetupDatabase(t *testing.T) {
 	gameSchema := &Schema{Databases: map[string]*Database{
 		"setup":     {Key: "setup", Folder: "setup", Subfolders: true, ReadBy: "bookmarks"},
@@ -207,8 +192,49 @@ func TestSchema_IsScope(t *testing.T) {
 	}
 }
 
+func TestSchema_ListDataCallKeys(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		DataTypes: {Key: DataTypes, Definitions: map[string]*Field{
+			GlobalDataType: {Key: GlobalDataType, Fields: map[string]*Field{
+				"Concept": {Key: "Concept", Value: "game_concepts"},
+				"Concat":  {Key: "Concat"},
+			}},
+		}},
+		"game_concepts": {Key: "game_concepts"},
+	}}
+
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{text: "Concept('culture', 'people')", want: []string{"culture"}},
+		{text: "Concat(Concept('culture', 'people'), 'faith')", want: []string{"culture"}},
+		{text: "Concept('a culture', 'people')"},
+		{text: "Concept(GetName, 'people')"},
+		{text: "Concept"},
+	}
+
+	for _, test := range tests {
+		dataCall, ok := jomini.ParseDataCall(test.text, 0)
+		if !ok {
+			t.Fatalf("ParseDataCall(%q) parsed nothing", test.text)
+		}
+
+		var got []string
+		for _, key := range gameSchema.ListDataCallKeys(dataCall) {
+			got = append(got, test.text[key.Start:key.End])
+		}
+
+		if !slices.Equal(got, test.want) {
+			t.Errorf("ListDataCallKeys(%q) = %q, want %q", test.text, got, test.want)
+		}
+	}
+}
+
 func TestSchema_ListStarKeyMatches(t *testing.T) {
 	gameSchema := &Schema{Databases: map[string]*Database{
+		"alias":         {Key: "alias", TakenAs: "game_concepts", Texts: []string{"%s_icon"}},
+		"game_concepts": {Key: "game_concepts", Texts: []string{"%s_icon"}},
 		"geographic_regions": {
 			Key: "geographic_regions", KeyPrefix: "geographic_region_", Triggers: []string{"any_state_in_%s"},
 		},
@@ -231,6 +257,13 @@ func TestSchema_ListStarKeyMatches(t *testing.T) {
 		},
 		{list: Triggers, key: "any_", want: []StarKeyMatch{{StarKey: KeyPlace, Database: "scripted_triggers", Key: "any_"}}},
 		{list: Modifiers, key: "any_state_in_europe"},
+		{
+			list: "game_concepts", key: "policies_icon",
+			want: []StarKeyMatch{
+				{StarKey: "%s_icon", Database: "alias", Key: "policies"},
+				{StarKey: "%s_icon", Database: "game_concepts", Key: "policies"},
+			},
+		},
 	}
 
 	for _, test := range tests {

@@ -256,6 +256,16 @@ func TestParseExample(t *testing.T) {
 				Source: SourceDumps,
 			},
 		},
+		{
+			key:  "any_ruler",
+			text: "Can optionally filter by:\n* tier:\t\ttier_filter = kingdom (no baronies)\nany_ruler = { <triggers> }",
+			want: &Field{
+				Key:    "any_ruler",
+				Value:  ValueTriggers,
+				Fields: map[string]*Field{"tier_filter": {Key: "tier_filter", Source: SourceDumps}},
+				Source: SourceDumps,
+			},
+		},
 	}
 
 	for _, test := range tests {

@@ -132,6 +132,31 @@ func TestParseSegmentsDataCall(t *testing.T) {
 	}
 }
 
+func TestListKeys(t *testing.T) {
+	tests := []struct {
+		text string
+		want []Segment
+	}{
+		{text: "$VALUE|+=0$", want: []Segment{makeWant(SegmentKey, "VALUE", 0, 11, 1, 6)}},
+		{text: "#bold;italic Words", want: []Segment{
+			makeWant(SegmentFormat, "bold", 1, 5, 1, 5),
+			makeWant(SegmentFormat, "italic", 6, 12, 6, 12),
+		}},
+		{text: "#size:20;bold Words", want: []Segment{makeWant(SegmentFormat, "bold", 9, 13, 9, 13)}},
+		{text: "@gold!", want: []Segment{makeWant(SegmentIcon, "gold", 0, 6, 1, 5)}},
+		{text: "@aptitude:4!", want: []Segment{makeWant(SegmentIcon, "aptitude", 0, 12, 1, 9)}},
+		{text: "@$ICON$_small!"},
+		{text: "[GetName('$KEY$')]", want: []Segment{makeWant(SegmentKey, "KEY", 10, 15, 11, 14)}},
+		{text: "just text"},
+	}
+
+	for _, test := range tests {
+		if diff := cmp.Diff(test.want, ListKeys(ParseSegments(test.text, 0)[0])); diff != "" {
+			t.Errorf("ListKeys() of the first segment of %q (-want +got):\n%s", test.text, diff)
+		}
+	}
+}
+
 func TestToPlain(t *testing.T) {
 	tests := []struct {
 		text string

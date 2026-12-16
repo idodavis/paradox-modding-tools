@@ -108,7 +108,8 @@ func (l *LoadOrder) List(database string) []Definition {
 	for _, rootIndex := range l.Indexes {
 		for _, occurrence := range rootIndex.ListDefinitions(database) {
 			if found, ok := l.makeCopy(rootIndex, occurrence); ok && !found.Local {
-				copies[found.Key] = append(copies[found.Key], found)
+				foldedKey := listed.FoldKey(found.Key)
+				copies[foldedKey] = append(copies[foldedKey], found)
 			}
 		}
 	}
@@ -188,7 +189,8 @@ func (l *LoadOrder) ListReferences(database, key, askedFrom string) []Reference 
 		references = append(references, l.listWritten(defining.TakenAs, definition.Key)...)
 	}
 
-	for _, list := range []string{schema.Triggers, schema.Effects, schema.Modifiers} {
+	textList := cmp.Or(defining.TakenAs, defining.Key)
+	for _, list := range []string{schema.Triggers, schema.Effects, schema.Modifiers, textList} {
 		for _, starKey := range defining.ListStarKeys(list) {
 			references = append(references, l.listWritten(list, defining.FillStarKey(starKey, definition.Key))...)
 		}
@@ -309,11 +311,15 @@ func filterLanguage(copies []Copy, language loc.Language) []Copy {
 }
 
 // resolveDefinitions returns the definitions of a database that the given copies are of, by key, in
-// the order of their keys.
+// the order of their keys. Each has the key its first copy writes.
 func (l *LoadOrder) resolveDefinitions(database *schema.Database, copies map[string][]Copy) []Definition {
 	var definitions []Definition
 	for _, key := range slices.Sorted(maps.Keys(copies)) {
 		definition := Definition{Database: database.Key, Key: key, Copies: l.resolveCopies(database, copies[key])}
+		if len(definition.Copies) > 0 {
+			definition.Key = definition.Copies[0].Key
+		}
+
 		if database.SetsUp == "" && len(definition.Copies) > 0 {
 			definition.KeyState = resolveKeyState(definition.Copies)
 			definition.WinnerReason = l.describeWinner(database, definition.Copies)

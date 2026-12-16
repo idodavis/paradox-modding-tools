@@ -118,6 +118,11 @@ const (
 const (
 	GUITypes     = "gui_types"
 	GUITemplates = "gui_templates"
+
+	// TextFormatting holds the formats a text is written in, as #weak, and TextIcons the icons
+	// written in one, as @gold_icon!.
+	TextFormatting = "textformatting"
+	TextIcons      = "texticon"
 )
 
 // Words the dumps write that stand for more than one key.
@@ -195,6 +200,10 @@ type Database struct {
 	// a value of script that is the key of one is a word of its own.
 	TextOnly bool `json:"textOnly,omitempty" yaml:"text_only"`
 
+	// AnyCase is whether a definition's key may be written in any letter case, as Victoria 3's
+	// province x90A080 is in p:x90a080.
+	AnyCase bool `json:"anyCase,omitempty" yaml:"any_case"`
+
 	// NeedsNamespace is whether a file of it declares a namespace above its definitions, whose keys
 	// each begin with it, as an event's does.
 	NeedsNamespace bool `json:"needsNamespace,omitempty" yaml:"needs_namespace"`
@@ -232,6 +241,10 @@ type Database struct {
 	Effects   []string `json:"effects,omitempty"`
 	Numbers   []string `json:"numbers,omitempty"`
 	Modifiers []string `json:"modifiers,omitempty"`
+
+	// Texts are the star keys of the words each definition makes for texts, where the game's texts
+	// name one: %s_with_icon is a game concept with its icon before it.
+	Texts []string `json:"texts,omitempty"`
 
 	// KeyPrefix is what every definition's key has before it and the words it makes leave out:
 	// geographic_region_europe makes any_state_in_europe.
@@ -504,7 +517,8 @@ func hashSources(id install.ID, version string, dumps map[string][]byte, vanilla
 }
 
 // ListDefinitions yields each statement of a script file that defines a key, in the order
-// written, with the database it defines in. relativePath is the file's path below its stage. A
+// written, with the database it defines in. It does the same of a GUI file but for its types and
+// templates, which their leads alone tell. relativePath is the file's path below its stage. A
 // file that is one definition yields statement 0, the file. So does a file whose top statements
 // define nothing: it is its database's block, with no key, and may hold another's definitions.
 //
@@ -634,10 +648,11 @@ func (s *Schema) resolveDefined(tree *jomini.Tree, statement int32, keyed *Datab
 		defined = cmp.Or(s.Databases[found.Database], defined)
 	}
 
+	// A widget's icon = { } is a widget in it, and no key.
 	writesKey := func(database *Database) bool {
-		_, ok := tree.FindChild(statement, database.KeyedBy)
+		child, ok := tree.FindChild(statement, database.KeyedBy)
 
-		return ok
+		return ok && !tree.Statements[child].IsBlock()
 	}
 	if position := slices.IndexFunc(byField, writesKey); position >= 0 && defined == nil {
 		defined = byField[position]
@@ -734,20 +749,6 @@ func (s *Schema) FindOwnDatabase(relativePath string) (*Database, bool) {
 	return databases[position], true
 }
 
-// FindFileDefinition returns the database a file is one definition of, keyed by the file's name,
-// with that key, and false for a file that is none. A GUI file is one as a script file is: a
-// widget of an event's window is its file.
-func (s *Schema) FindFileDefinition(relativePath string) (database *Database, key string, ok bool) {
-	databases := s.listFileDatabases(relativePath)
-	isKeyedByFile := func(database *Database) bool { return database.KeyedBy == KeyedByFile }
-	position := slices.IndexFunc(databases, isKeyedByFile)
-	if position < 0 {
-		return nil, "", false
-	}
-
-	return databases[position], toFileKey(relativePath), true
-}
-
 // FindSetupDatabase returns the database a file is the game's setup of, where the definitions of
 // another database each name the folder of the files the game reads for them. It returns false for
 // a file the game reads wherever it stands.
@@ -820,16 +821,40 @@ func (s *Schema) ListPrefixedNames(chain string, base int) iter.Seq2[*Field, jom
 // other first step is depends on where the text is shown.
 func (s *Schema) ListUnknownDataFunctions(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.DataCallStep] {
 	return func(yield func(*Field, jomini.DataCallStep) bool) {
-		s.followDataCall(dataCall, yield)
+		s.followDataCall(dataCall, func(dataType *Field, step jomini.DataCallStep) bool {
+			isKnown := dataType.Key == GlobalDataType || dataType.Fields[step.Text] != nil
+
+			return isKnown || yield(dataType, step)
+		})
 	}
 }
 
-// followDataCall follows a data call from data type to data type, and reports false once yield
-// has.
+// ListDataCallKeys yields each key a data call names a definition by, as culture in
+// Concept('culture', 'people'), with the data function it is given to. It is the first argument
+// of one whose Value is a database.
+func (s *Schema) ListDataCallKeys(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.Span] {
+	return func(yield func(*Field, jomini.Span) bool) {
+		s.followDataCall(dataCall, func(dataType *Field, step jomini.DataCallStep) bool {
+			function := dataType.Fields[step.Text]
+			if function == nil || s.Databases[function.Value] == nil || len(step.Arguments) == 0 {
+				return true
+			}
+
+			argument := step.Arguments[0]
+			isKey := argument.Quoted && jomini.Classify(argument.Text).IsIdentifier()
+
+			return !isKey || yield(function, argument.Span)
+		})
+	}
+}
+
+// followDataCall yields each step of a data call with the data type it is called on, as far as the
+// data types are known, and those of each data call among its arguments. It reports false once
+// yield has.
 func (s *Schema) followDataCall(dataCall jomini.DataCall, yield func(*Field, jomini.DataCallStep) bool) bool {
 	dataTypes := s.Databases[DataTypes].Definitions
 	dataType := dataTypes[GlobalDataType]
-	for position, step := range dataCall.Steps {
+	for _, step := range dataCall.Steps {
 		for _, argument := range step.Arguments {
 			if argument.DataCall != nil && !s.followDataCall(*argument.DataCall, yield) {
 				return false
@@ -840,17 +865,13 @@ func (s *Schema) followDataCall(dataCall jomini.DataCall, yield func(*Field, jom
 			continue
 		}
 
-		function := dataType.Fields[step.Text]
-		switch {
-		case function == nil && position > 0:
-			if !yield(dataType, step) {
-				return false
-			}
+		if !yield(dataType, step) {
+			return false
+		}
 
-			dataType = nil
-		case function == nil || len(function.OutputScopes) == 0:
-			dataType = nil
-		default:
+		function := dataType.Fields[step.Text]
+		dataType = nil
+		if function != nil && len(function.OutputScopes) > 0 {
 			dataType = dataTypes[function.OutputScopes[0]]
 		}
 	}
@@ -983,7 +1004,8 @@ func (d *Database) HasFiles() bool {
 }
 
 // ListStarKeys returns the star keys of the words the database's definitions make in a list of the
-// dumps: Triggers, Effects or Modifiers.
+// dumps: Triggers, Effects or Modifiers. The words they make for texts are in their own database,
+// or in the one this is taken for.
 func (d *Database) ListStarKeys(list string) []string {
 	switch list {
 	case Triggers:
@@ -992,6 +1014,8 @@ func (d *Database) ListStarKeys(list string) []string {
 		return d.Effects
 	case Modifiers:
 		return d.Modifiers
+	case cmp.Or(d.TakenAs, d.Key):
+		return d.Texts
 	}
 
 	return nil
@@ -1000,6 +1024,16 @@ func (d *Database) ListStarKeys(list string) []string {
 // FillStarKey returns the word that a definition of the database makes by one of its star keys.
 func (d *Database) FillStarKey(starKey, key string) string {
 	return strings.Replace(starKey, KeyPlace, strings.TrimPrefix(key, d.KeyPrefix), 1)
+}
+
+// FoldKey returns a key in the one form that all the ways to write it in the database share: in
+// lower case where AnyCase is set, and as it is where it is not.
+func (d *Database) FoldKey(key string) string {
+	if d.AnyCase {
+		return strings.ToLower(key)
+	}
+
+	return key
 }
 
 // hasOwnFiles reports whether the database has files of its own: its one file, or a folder it is

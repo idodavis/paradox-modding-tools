@@ -88,8 +88,17 @@ schema:
         alternative_limit: {value: triggers, phrase: "if none, when"}
 
     # A province's key is its color, in map_data/province_terrains.txt. PMT cannot tell by itself:
-    # vanilla writes a few in lower case, as p:x90a080.
+    # vanilla writes a few in lower case, as p:x90a080 for x90A080.
     event_targets: {definitions: {"p:": {value: map_data}}}
+    map_data: {folder: map_data, any_case: yes}
+
+    # A text links to a concept with no |E: [concept_market]. The beginning of the key tells it from
+    # the game's other words.
+    game_concepts: {key_prefix: concept_}
+
+    # A text links to a glossary entry as it does to a concept: [glossary_zaibatsu].
+    # See common/glossary/glossary.md.
+    glossary: {folder: common/glossary, taken_as: game_concepts, text_only: yes}
 
     # The region geographic_region_europe makes any_state_in_europe, every_country_in_europe and the
     # rest of these. See the short_key of each in common/geographic_regions.

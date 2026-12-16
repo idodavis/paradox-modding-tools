@@ -109,6 +109,24 @@ func TestLoadOrder_JudgeFile(t *testing.T) {
 		{
 			name: "another_language", relativePath: "localization/french/a_l_french.yml", text: "l_french:\n calm: \"$gone$\"\n",
 		},
+		{
+			name: "known_text_markup", relativePath: "localization/english/a_l_english.yml",
+			text: "l_english:\n calm: \"#WEAK Calm#! @gold:2! [county|E] [counties|E] [Nbsp]\"\n",
+			other: map[string]string{
+				"common/game_concepts/a.txt": "county = { alias = { counties } }",
+				"gui/formats.gui":            "textformatting = { format = { name = \"weak\" } }\ntexticon = { icon = gold }",
+			},
+			dependencies: []string{lastMod},
+		},
+		{
+			name: "unknown_text_markup", relativePath: "localization/english/a_l_english.yml",
+			text: "l_english:\n calm: \"#gone Calm#!\"\n cold: \"@gone!\"\n warm: \"[gone|E]\"\n",
+			want: []string{
+				"2 unknown-text-markup: This is not text markup the game reads: no file defines the format gone.",
+				"3 unknown-text-markup: This is not text markup the game reads: no file defines the icon gone.",
+				"4 unresolved-reference: Nothing in game concepts is named gone.",
+			},
+		},
 	}
 
 	for _, test := range tests {

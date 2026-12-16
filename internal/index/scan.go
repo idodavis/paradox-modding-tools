@@ -58,13 +58,13 @@ func Scan(gameSchema *schema.Schema, mounts *files.Mounts, root int, options Sca
 
 		// gob leaves room for more at a list's end, which an index never fills.
 		cached.Occurrences = slices.Clone(cached.Occurrences)
-		cached.sortOccurrences()
+		cached.sortOccurrences(gameSchema)
 
 		return cached
 	}
 
 	// The index is whole where its cache cannot be written. The next scan walks the files again.
-	index := joinFiles(mounts.Roots[root], scanned)
+	index := joinFiles(gameSchema, mounts.Roots[root], scanned)
 	_ = files.WriteGob(cachePath, index)
 
 	return index
@@ -87,7 +87,7 @@ func ScanFiles(
 		}
 	})
 
-	return joinFiles(root, scanned)
+	return joinFiles(gameSchema, root, scanned)
 }
 
 // A scannedFile is a file with the index its occurrences are in.
@@ -145,7 +145,7 @@ func keepDocument(file files.File, walked *document.Document) scannedFile {
 }
 
 // joinFiles returns the index of a root that has the given files, each with its occurrences.
-func joinFiles(root files.Root, scanned []scannedFile) *Index {
+func joinFiles(gameSchema *schema.Schema, root files.Root, scanned []scannedFile) *Index {
 	slices.SortFunc(scanned, func(file, other scannedFile) int {
 		return strings.Compare(file.file.RelativePath, other.file.RelativePath)
 	})
@@ -180,7 +180,7 @@ func joinFiles(root files.Root, scanned []scannedFile) *Index {
 		joined.Files = append(joined.Files, file)
 	}
 
-	joined.sortOccurrences()
+	joined.sortOccurrences(gameSchema)
 
 	return joined
 }

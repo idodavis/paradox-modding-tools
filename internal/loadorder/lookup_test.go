@@ -66,6 +66,54 @@ func TestLoadOrder_LookupMade(t *testing.T) {
 	}
 }
 
+func TestLoadOrder_LookupTexts(t *testing.T) {
+	const database, want = "alias", "policies"
+	l := makeLoadOrder(t, install.EU5, map[string]string{
+		"main_menu/common/game_concepts/a.txt":           "policy = { alias = { policies } }",
+		"main_menu/localization/english/a_l_english.yml": "l_english:\n a: \"[Policies_with_icon|e]\"\n b: \"[policies|e]\"\n",
+	})
+
+	for _, key := range []string{want, "Policies_with_icon"} {
+		definition, ok := l.Lookup("game_concepts", key, "")
+		if !ok || definition.Database != database || definition.Key != want {
+			t.Errorf("Lookup(%q) = %s %s, %t, want %s %s", key, definition.Database, definition.Key, ok, database, want)
+		}
+	}
+
+	if references := l.ListReferences(database, want, ""); len(references) != 2 {
+		t.Errorf("ListReferences(%q) = %+v, want the two texts", want, references)
+	}
+}
+
+func TestLoadOrder_LookupAnyCase(t *testing.T) {
+	const relativePath, written = "events/a.txt", "x90a080"
+	l := makeLoadOrder(t, install.Vic3,
+		map[string]string{"map_data/province_terrains.txt": "x90A080 = \"plains\"\nxB031E0 = \"hills\"\n"},
+		map[string]string{
+			"map_data/province_terrains.txt": "x90a080 = \"desert\"\nxB031E0 = \"hills\"\n",
+			relativePath:                     "namespace = a\na.1 = { immediate = { p:x90A080 = { } p:xb031e0 = { } } }",
+		},
+	)
+
+	definition, ok := l.Lookup("map_data", "X90A080", "")
+	if !ok || definition.Key != written || len(definition.Copies) != 2 {
+		t.Errorf("Lookup(%q) = %s with %d copies, %t, want %s with two",
+			"X90A080", definition.Key, len(definition.Copies), ok, written)
+	}
+	if references := l.ListReferences("map_data", written, ""); len(references) != 1 {
+		t.Errorf("ListReferences(%q) = %+v, want the one in the event", written, references)
+	}
+	if list := l.List("map_data"); len(list) != 2 {
+		t.Errorf("List(%q) = %+v, want two provinces", "map_data", list)
+	}
+
+	for _, finding := range l.JudgeFile(findFirst(t, l, relativePath).Path) {
+		if finding.Check == "unresolved-reference" {
+			t.Errorf("JudgeFile(%q) finds %+v, want each province known", relativePath, finding)
+		}
+	}
+}
+
 func TestLoadOrder_LookupRepeatedKey(t *testing.T) {
 	vanilla := map[string]string{"common/on_action/a.txt": "on_birth = { effect = { } }\non_death = { effect = { } }"}
 	mod := map[string]string{"common/on_action/b.txt": "on_birth = { effect = { } }\non_death = { events = { a.1 } }"}

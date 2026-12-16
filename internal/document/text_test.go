@@ -10,16 +10,51 @@ import (
 
 func TestWalkLocalizations(t *testing.T) {
 	gameSchema := buildSchema(t)
-	text := "l_english:\n bold: \"Bold as $brave$, says [GetPlayer.GetName]\"\n"
-
-	want := []string{"localizes localization bold", "refers localization brave"}
-	walked := walkText(gameSchema, localizationPath, text)
-	if got := listOccurrences(walked); !slices.Equal(got, want) {
-		t.Errorf("Walk() of a localization file, %q gave the occurrences %q, want %q", text, got, want)
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{text: "Bold as $brave$, says [GetPlayer.GetName]", want: []string{"refers localization brave"}},
+		{text: "#WEAK;italic Bold#! @gold:2!", want: []string{
+			"refers textformatting WEAK", "refers textformatting italic", "refers texticon gold",
+		}},
+		{text: "A [culture|E] of [Concept('faith', '$brave$')]", want: []string{
+			"refers game_concepts culture", "refers localization brave", "refers game_concepts faith",
+		}},
 	}
 
-	if got := listFindings(walked); len(got) != 0 {
-		t.Errorf("Walk() of a localization file, %q found %q, want nothing", text, got)
+	for _, test := range tests {
+		walked := walkText(gameSchema, localizationPath, "l_english:\n bold: \""+test.text+"\"\n")
+		want := append([]string{"localizes localization bold"}, test.want...)
+		if got := listOccurrences(walked); !slices.Equal(got, want) {
+			t.Errorf("Walk() of a localization, %q gave the occurrences %q, want %q", test.text, got, want)
+		}
+
+		if got := listFindings(walked); len(got) != 0 {
+			t.Errorf("Walk() of a localization, %q found %q, want nothing", test.text, got)
+		}
+	}
+}
+
+func TestWalkSegmentOptional(t *testing.T) {
+	gameSchema := buildSchema(t)
+	gameSchema.Databases["game_concepts"].KeyPrefix = "concept_"
+	tests := []struct {
+		text string
+		want bool
+	}{
+		{text: "[culture|E]"},
+		{text: "[culture|Ul]", want: true},
+		{text: "[culture]", want: true},
+		{text: "[concept_culture]"},
+	}
+
+	for _, test := range tests {
+		occurrences := walkText(gameSchema, localizationPath, "l_english:\n bold: \""+test.text+"\"\n").Occurrences
+		if len(occurrences) != 2 || occurrences[1].Optional != test.want {
+			t.Errorf("Walk() of a localization, %q gave the occurrences %+v, want the second with Optional = %t",
+				test.text, occurrences, test.want)
+		}
 	}
 }
 

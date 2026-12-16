@@ -2,7 +2,6 @@ package document
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,14 +10,13 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// walkDefinitions walks a script file into the document's records, with the statements that
-// define their keys listed first: a top statement, or one written inside a block where its
-// database's definitions are. A file that is one definition is walked as that definition's block,
+// walkDefinitions walks a script file into the document's records. A statement that defines its
+// key is a top statement, or one written inside a block where its database's definitions are. A
+// file that is one definition is walked as that definition's block,
 // and so is a file whose top statements define nothing, as its database's. A namespace's
 // declaration is a record with nothing to look up, and any other top statement that defines
 // nothing is walked with nothing known of it.
 func (w *walk) walkDefinitions() {
-	w.defined = maps.Collect(w.schema.ListDefinitions(w.tree, w.file.PathBelowStage()))
 	if database, ok := w.defined[0]; ok {
 		w.document.Records = w.walkDefinition(0, database).Records
 
@@ -182,11 +180,12 @@ func (w *walk) startScript(statement int32, inside block) block {
 // as a widget of an event's window is, and makes it the holder of what the file writes. A file
 // that is none adds nothing.
 func (w *walk) defineFile() {
-	database, key, ok := w.schema.FindFileDefinition(w.file.PathBelowStage())
+	database, ok := w.defined[0]
 	if !ok {
 		return
 	}
 
+	key, _, _ := w.schema.ReadKey(w.tree, 0, database, w.file.PathBelowStage())
 	w.holder, w.definition = w.addOccurrence(Occurrence{
 		Database: database.Key, Key: key, Role: RoleDefines, Site: w.makeSite(jomini.Span{}), Holder: noHolder,
 		Hash: w.tree.HashStatement(0),
@@ -221,9 +220,8 @@ func (w *walk) findKeyword(statement int32) string {
 }
 
 // walkWidget returns the record of one statement of a GUI file, with the records of the statements
-// its block holds. A statement whose keyword the schema knows defines its key: a type, or a
-// template. Any other has the field the schema's GUI types have for its key. No record of a GUI
-// file has a cause.
+// its block holds. One that defines nothing has the field the schema's GUI types have for its key.
+// No record of a GUI file has a cause.
 func (w *walk) walkWidget(statement int32) Record {
 	current := w.tree.Statements[statement]
 	w.isOwn = w.holder != noHolder && current.Parent == w.definition
@@ -232,7 +230,7 @@ func (w *walk) walkWidget(statement int32) Record {
 		Value: w.tree.Unquoted(cmp.Or(current.Value, current.Tag)), Site: w.makeSite(current.Span),
 	}
 	if dataCall, ok := w.tree.ParseBracketed(current.Value); ok {
-		w.findDataFunctions(dataCall)
+		w.walkDataCall(dataCall, record.Key)
 	}
 
 	holder, definition := w.holder, w.definition
@@ -248,14 +246,20 @@ func (w *walk) walkWidget(statement int32) Record {
 	return record
 }
 
-// defineWidget adds the occurrence of a type or a template that a statement of a GUI file defines,
-// makes it the holder of what its block writes, and adds the reference a type makes to its base. It
-// returns nil for a statement that defines neither. A type's key is its statement's, as in
-// type x = button { }, and a template's the tag of its block, as in template x { }.
+// defineWidget adds the occurrence of what a statement of a GUI file defines, makes it the holder
+// of what its block writes, and adds the reference a type makes to its base. It returns nil for a
+// statement that defines nothing. A type or a template is told by its lead. A type's key is its
+// statement's, as in type x = button { }, and a template's the tag of its block, as in
+// template x { }. Any other, as a text's format, has the key its database's row says.
 func (w *walk) defineWidget(statement int32, keyword string) *Occurrence {
 	current := w.tree.Statements[statement]
 	key := cmp.Or(current.Key, current.Tag)
 	found, ok := w.schema.FindLead(w.tree, statement)
+	if database := w.defined[statement]; !ok && database != nil {
+		_, key, _ = w.schema.ReadKey(w.tree, statement, database, w.file.PathBelowStage())
+		found.Database, ok = database.Key, true
+	}
+
 	if !ok || key.IsEmpty() {
 		return nil
 	}

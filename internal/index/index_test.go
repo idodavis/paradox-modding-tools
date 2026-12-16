@@ -72,6 +72,30 @@ func TestIndex_ListOccurrences(t *testing.T) {
 	}
 }
 
+func TestIndex_ListOccurrencesAnyCase(t *testing.T) {
+	gameSchema, folder := makeMod(t)
+	gameSchema.Databases["traits"].AnyCase = true
+	writeFile(t, folder, traitsPath, "Brave = { }\ncraven = { opposites = { BRAVE } }\n")
+	writeFile(t, folder, localizationPath, "\xEF\xBB\xBFl_english:\n Brave: \"Brave\"\n")
+	options := ScanOptions{CacheFolder: t.TempDir()}
+
+	// The second scan reads the first one's cache.
+	for range 2 {
+		index := Scan(gameSchema, mountMod(t, folder), 0, options)
+		want := []string{"defines traits Brave 1", "refers traits BRAVE 2"}
+		if got := listWritten(index.ListOccurrences("traits", "brave")); !slices.Equal(got, want) {
+			t.Errorf("ListOccurrences(%q, %q) = %q, want %q", "traits", "brave", got, want)
+		}
+
+		if got := index.ListOccurrences(schema.ValueLocalization, "brave"); got != nil {
+			t.Errorf("ListOccurrences(%q, %q) = %+v, want none", schema.ValueLocalization, "brave", got)
+		}
+		if got := index.ListOccurrences(schema.ValueLocalization, "Brave"); len(got) != 1 {
+			t.Errorf("ListOccurrences(%q, %q) = %+v, want one", schema.ValueLocalization, "Brave", got)
+		}
+	}
+}
+
 func TestIndex_ListDefinitions(t *testing.T) {
 	gameSchema, folder := makeMod(t)
 	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})

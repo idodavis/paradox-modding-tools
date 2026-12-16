@@ -316,11 +316,19 @@ func parseExample(definition *Field, text string) {
 		buildField(&definition.Fields, own[1], SourceDumps)
 		buildField(&definition.Fields, own[2], SourceDumps)
 	}
+
+	for _, filter := range exampleFilter.FindAllStringSubmatch(text, -1) {
+		buildField(&definition.Fields, filter[1], SourceDumps)
+	}
 }
 
 // exampleListKeys is what the entry of any_in_list and those like it says of the list run through,
 // as "list = name or variable = name".
 var exampleListKeys = regexp.MustCompile(`\b(\w+) = name or (\w+) = name\b`)
+
+// exampleFilter is a line of every_ruler's entry, and of those like it, for a key that narrows the
+// list, as "* tier: tier_filter = kingdom".
+var exampleFilter = regexp.MustCompile(`(?m)^\* \w+:\s+(\w+) = `)
 
 // listEffect is the key of an effect that runs through a list, as random_vassal.
 var listEffect = regexp.MustCompile(`^(?:every|ordered|random)_(\w+)$`)

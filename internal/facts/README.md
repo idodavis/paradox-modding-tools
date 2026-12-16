@@ -153,6 +153,7 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `read_by` | the database whose definitions each name the folder of these files the game reads for them, as an EU5 bookmark names `setup/1337` | a database |
 | `taken_as` | the database in whose place a definition of this one may be named, as a script value is among triggers | a database |
 | `text_only` | only the game's texts link to its definitions, and the same word in script is no link | `yes` |
+| `any_case` | a key may be written in any letter case, as `p:x90a080` for the province `x90A080` | `yes` |
 | `needs_namespace` | its files declare a namespace above their definitions, under `namespace_key` | `yes` |
 | `priority_field` | the key a definition writes its override priority under | a key |
 | `scope_field` | the key a definition writes the scope its script starts in under | a key |
@@ -163,7 +164,8 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `title_key`, `description_key` | the localization key of a definition's title and description | a key with `%s` where the definition's stands, or `none` |
 | `icon` | the texture of a definition | a path with `%s` where the definition's key stands |
 | `triggers`, `effects`, `numbers`, `modifiers` | the words each definition makes for script | a list of keys with `%s` where the definition's stands |
-| `key_prefix` | what every key has before it and those words leave out, as `geographic_region_` | the beginning of a key |
+| `texts` | the same for the game's texts, as EU5's `[policy_with_icon\|e]` for the concept `policy` | a list of keys with `%s` where the definition's stands |
+| `key_prefix` | what every key has before it, as `concept_`. The words of the rows above leave it out | the beginning of a key |
 | `value` | what a definition's block holds | as a field's `value` below |
 | `fields` | the keys a definition's block holds | a field's row for each |
 | `definitions` | the definitions of a list the dumps declare | a field's row for each |
@@ -186,7 +188,9 @@ flavorization:    {folder: common/flavorization, text_only: yes}                
 A row has `folder` or `file`, never both. A list the dumps declare (`triggers`, `effects`,
 `event_targets`) has neither: its row corrects what the dump says of a definition. The `fields` of
 `triggers` and of `effects` are what any block of them may hold beside them, as `count` in
-`any_vassal = { count >= 3 }`.
+`any_vassal = { count >= 3 }`. A data function of `data_types` whose `value` is a database names a
+definition of it by its first argument, as `Concept('culture', 'people')` names the concept
+`culture`.
 
 A history or setup database, one whose row says `sets_up`, has no `winner_rule`: its entries are the
 beginning state of definitions written elsewhere, and none wins over another.

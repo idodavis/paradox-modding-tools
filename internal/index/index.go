@@ -19,6 +19,7 @@ import (
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/loc"
 )
 
 // An Index is what a scan found in one root. Nothing changes it once it is made, so it is safe for
@@ -54,6 +55,13 @@ type File struct {
 
 	Findings []document.Finding
 
+	// Language is the language a localization file is for, and "" for any other file.
+	Language loc.Language
+
+	// UnknownCounts holds how many of the file's records have each cause of not being known, by
+	// the cause's id.
+	UnknownCounts map[string]int
+
 	// Start and End are where the file's occurrences are in the index's, the end left out.
 	Start, End int32
 }
@@ -67,7 +75,8 @@ type keptOccurrence struct {
 
 	Holder, Priority int32
 	Hash             uint64
-	Local            bool
+
+	Own, Optional, Local bool
 }
 
 // Where each text of an occurrence is in a keptOccurrence's Texts.
@@ -86,8 +95,9 @@ func newIndex(root files.Root) *Index {
 	return &Index{Root: root, Texts: []string{""}, textPositions: map[string]uint32{"": 0}}
 }
 
-// ListOccurrences returns each occurrence of a key of a database, in the order of the files.
-func (i *Index) ListOccurrences(database, key string) []document.Occurrence {
+// ListOccurrences returns each occurrence of a key of a database that has one of the given roles,
+// and each of any role where none is given, in the order of the files.
+func (i *Index) ListOccurrences(database, key string, roles ...string) []document.Occurrence {
 	keyText, hasKey := i.textPositions[key]
 	databaseText, hasDatabase := i.textPositions[database]
 	if !hasKey || !hasDatabase {
@@ -96,7 +106,9 @@ func (i *Index) ListOccurrences(database, key string) []document.Occurrence {
 
 	var list []document.Occurrence
 	for _, position := range i.byKey[i.keyStarts[keyText]:i.keyStarts[keyText+1]] {
-		if i.Occurrences[position].Texts[textDatabase] == databaseText {
+		kept := i.Occurrences[position]
+		isRole := len(roles) == 0 || slices.Contains(roles, i.Texts[kept.Texts[textRole]])
+		if kept.Texts[textDatabase] == databaseText && isRole {
 			list = append(list, i.makeOccurrence(position))
 		}
 	}
@@ -131,16 +143,46 @@ func (i *Index) ListFileOccurrences(file File) []document.Occurrence {
 	return list
 }
 
+// ListHeld returns each occurrence written in the definition that an occurrence of the index
+// defines, at any depth, in the order the walk gives them.
+func (i *Index) ListHeld(defining document.Occurrence) []document.Occurrence {
+	file, ok := i.FindOccurrenceFile(defining)
+	if !ok {
+		return nil
+	}
+
+	var list []document.Occurrence
+	for position := file.Start + defining.Position + 1; position < file.End; position++ {
+		if i.Occurrences[position].Holder < defining.Position {
+			break
+		}
+
+		list = append(list, i.makeOccurrence(position))
+	}
+
+	return list
+}
+
 // FindHolder returns the occurrence that defines the definition an occurrence of the index is
 // written in, and false for one written in none.
 func (i *Index) FindHolder(occurrence document.Occurrence) (document.Occurrence, bool) {
-	relativePath, _ := files.ToRelativePath(i.Root.Folder, occurrence.Site.Path)
-	file, ok := i.FindFile(relativePath)
+	file, ok := i.FindOccurrenceFile(occurrence)
 	if !ok || occurrence.Holder < 0 {
 		return document.Occurrence{}, false
 	}
 
 	return i.makeOccurrence(file.Start + occurrence.Holder), true
+}
+
+// FindOccurrenceFile returns the file of the index an occurrence is written in, and false for one
+// of another index.
+func (i *Index) FindOccurrenceFile(occurrence document.Occurrence) (File, bool) {
+	relativePath, ok := files.ToRelativePath(i.Root.Folder, occurrence.Site.Path)
+	if !ok {
+		return File{}, false
+	}
+
+	return i.FindFile(relativePath)
 }
 
 // FindFile returns the index's file at a relative path, and false where the scan read none there.
@@ -171,8 +213,11 @@ func (i *Index) makeOccurrence(position int32) document.Occurrence {
 			StartLine: int(kept.StartLine), StartColumn: int(kept.StartColumn),
 			EndLine: int(kept.EndLine), EndColumn: int(kept.EndColumn),
 		}},
+		Position:  position - file.Start,
 		Holder:    kept.Holder,
 		Field:     i.Texts[kept.Texts[textField]],
+		Own:       kept.Own,
+		Optional:  kept.Optional,
 		EntryMode: i.Texts[kept.Texts[textEntryMode]],
 		Priority:  kept.Priority,
 		Hash:      kept.Hash,
@@ -200,7 +245,8 @@ func (i *Index) keepOccurrence(occurrence document.Occurrence) {
 		},
 		StartLine: int32(written.StartLine), StartColumn: int32(written.StartColumn),
 		EndLine: int32(written.EndLine), EndColumn: int32(written.EndColumn),
-		Holder: occurrence.Holder, Priority: occurrence.Priority, Hash: occurrence.Hash, Local: occurrence.Local,
+		Holder: occurrence.Holder, Priority: occurrence.Priority, Hash: occurrence.Hash,
+		Own: occurrence.Own, Optional: occurrence.Optional, Local: occurrence.Local,
 	})
 }
 

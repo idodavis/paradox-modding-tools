@@ -45,6 +45,46 @@ func TestLookupKey(t *testing.T) {
 	}
 }
 
+func TestLookupScript(t *testing.T) {
+	gameSchema := buildSchema(t)
+	text := `bold = {
+	level = 3
+	potential = {
+		IS_ADULT = yes
+		any_trait_in_category = {
+			category = fame
+			count >= 2
+		}
+	}
+	on_gain = {
+		random = {
+			chance = 20
+			add = 5
+		}
+		add = 5
+	}
+}
+`
+
+	want := []string{
+		"1 traits - -",
+		"2 level - -",
+		"3 potential character -",
+		"4 is_adult character -",
+		"5 any_trait_in_category trait -",
+		"6 category trait -",
+		"7 count trait -",
+		"10 on_gain character -",
+		"11 random character -",
+		"12 chance character -",
+		"13 add character -",
+		"15 - character -",
+	}
+	if got := listRecords(walkText(gameSchema, traitsPath, text).Records); !slices.Equal(got, want) {
+		t.Errorf("Walk() of common/traits/mod.txt, %q gave the records %q, want %q", text, got, want)
+	}
+}
+
 func TestLookupKeyFindings(t *testing.T) {
 	gameSchema := buildSchema(t)
 	tests := []struct {
@@ -62,9 +102,8 @@ func TestLookupKeyFindings(t *testing.T) {
 			text: "bold = {\n\tlevel = 3\n\ton_gain = {\n\t\tif = {\n\t\t\tif = { add_gold = 2 }\n\t\t\telse = { add_gold = 1 }\n\t\t}\n\t}\n}\n",
 		},
 		{
-			name: "key_the_dumps_do_not_give_an_effect",
+			name: "key_an_example_of_the_dumps_leaves_out",
 			text: "bold = {\n\tlevel = 3\n\ton_gain = {\n\t\tadd_trait_xp = { trait = brave bogus = 1 }\n\t}\n}\n",
-			want: []string{"unknown-key 4: bogus is not a key that add_trait_xp takes."},
 		},
 		{
 			name: "key_a_doc_file_says_must_be_written",
@@ -80,6 +119,14 @@ func TestLookupKeyFindings(t *testing.T) {
 				t.Errorf("Walk() of common/traits/mod.txt, %q found %q, want %q", test.text, got, test.want)
 			}
 		})
+	}
+}
+
+func TestFindUnknownKey(t *testing.T) {
+	text := "learned = {\n\tsize = 1\n\tbogus = 1\n}\n"
+	want := []string{"unknown-key 3: bogus is not a key that groups takes."}
+	if got := listFindings(walkText(buildSchema(t), "common/groups/mod.txt", text)); !slices.Equal(got, want) {
+		t.Errorf("Walk() of common/groups/mod.txt, %q found %q, want %q", text, got, want)
 	}
 }
 
@@ -105,6 +152,11 @@ func TestFindKeyDatabase(t *testing.T) {
 			text: "bold = {\n\tlevel = 3\n\tpotential = { liege.gold > { value = wage } }\n}\n",
 			want: []string{"defines traits bold", "refers script_values wage"},
 		},
+		{
+			name: "scripted_modifier_in_a_block_that_works_a_number_out",
+			text: "bold = {\n\tlevel = { value = 2 likely = yes }\n}\n",
+			want: []string{"defines traits bold", "refers effects likely"},
+		},
 	}
 
 	for _, test := range tests {
@@ -114,5 +166,28 @@ func TestFindKeyDatabase(t *testing.T) {
 				t.Errorf("Walk() of common/traits/mod.txt, %q gave the occurrences %q, want %q", test.text, got, test.want)
 			}
 		})
+	}
+}
+
+func TestAddReferenceOptional(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		text string
+		want bool
+	}{
+		{text: "bold = { level = 3 on_gain = { group_leader:gone = { add_gold = 1 } } }"},
+		{text: "bold = { level = 3 on_gain = { group_leader:gone ?= { add_gold = 1 } } }", want: true},
+		{text: "bold = { level = 3 potential = { exists = group_leader:gone } }", want: true},
+		{text: "bold = { level = 3 on_gain = { gone = yes } }"},
+		{text: "bold = { level = 3 on_gain = { $EFFECT$ = { gone = yes } } }", want: true},
+		{text: "bold = { level = { value = 2 gone = yes } }", want: true},
+	}
+
+	for _, test := range tests {
+		occurrences := walkText(gameSchema, traitsPath, test.text).Occurrences
+		position := slices.IndexFunc(occurrences, func(occurrence Occurrence) bool { return occurrence.Key == "gone" })
+		if position < 0 || occurrences[position].Optional != test.want {
+			t.Errorf("Walk() of common/traits/mod.txt, %q gave the occurrences %+v, want gone with Optional = %t", test.text, occurrences, test.want)
+		}
 	}
 }

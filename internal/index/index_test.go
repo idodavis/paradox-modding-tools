@@ -30,9 +30,11 @@ func TestIndex_ListOccurrences(t *testing.T) {
 	tests := []struct {
 		database string
 		key      string
+		roles    []string
 		want     []string
 	}{
 		{database: "traits", key: "brave", want: []string{"defines traits brave 1", "refers traits brave 5"}},
+		{database: "traits", key: "brave", roles: []string{document.RoleRefers}, want: []string{"refers traits brave 5"}},
 		{database: "events", key: "feast.1", want: []string{"defines events feast.1 2"}},
 		{database: "events", key: "brave"},
 		{database: "traits", key: "missing"},
@@ -40,8 +42,8 @@ func TestIndex_ListOccurrences(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		if got := listWritten(index.ListOccurrences(test.database, test.key)); !slices.Equal(got, test.want) {
-			t.Errorf("ListOccurrences(%q, %q) = %q, want %q", test.database, test.key, got, test.want)
+		if got := listWritten(index.ListOccurrences(test.database, test.key, test.roles...)); !slices.Equal(got, test.want) {
+			t.Errorf("ListOccurrences(%q, %q, %q) = %q, want %q", test.database, test.key, test.roles, got, test.want)
 		}
 	}
 }
@@ -73,6 +75,22 @@ func TestIndex_ListFileOccurrences(t *testing.T) {
 		if diff := cmp.Diff(want, index.ListFileOccurrences(file)); diff != "" {
 			t.Errorf("ListFileOccurrences() of %s against the walk's (-want +got):\n%s", file.RelativePath, diff)
 		}
+	}
+}
+
+func TestIndex_ListHeld(t *testing.T) {
+	gameSchema, folder := makeMod(t)
+	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})
+	defining := index.ListDefinitions("traits")[0]
+
+	want := []string{"refers traits craven 2"}
+	if got := listWritten(index.ListHeld(defining)); !slices.Equal(got, want) {
+		t.Errorf("ListHeld() of brave = %q, want %q", got, want)
+	}
+
+	defining.Site.Path = filepath.Join(t.TempDir(), "elsewhere.txt")
+	if got := index.ListHeld(defining); got != nil {
+		t.Errorf("ListHeld() of a definition in another root = %+v, want none", got)
 	}
 }
 

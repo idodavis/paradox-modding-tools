@@ -3,6 +3,7 @@ package document
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 const (
 	traitsPath       = "common/traits/mod.txt"
 	localizationPath = "localization/english/mod_l_english.yml"
+	guiPath          = "gui/mod.gui"
 )
 
 func TestWalk(t *testing.T) {
@@ -69,14 +71,23 @@ func TestWalk(t *testing.T) {
 	}
 }
 
+func TestDocument_CountUnknown(t *testing.T) {
+	text := "bold = {\n\tlevel = 2\n\tunheard = 1\n\tunheard = { other = 1 }\n}\n"
+
+	want := map[string]int{causeUnknownKey: 3}
+	if got := walkText(buildSchema(t), traitsPath, text).CountUnknown(); !maps.Equal(got, want) {
+		t.Errorf("CountUnknown() of common/traits/mod.txt, %q = %v, want %v", text, got, want)
+	}
+}
+
 func TestFillSentence(t *testing.T) {
-	got := fillSentence("{code} runs in {}, not in {code}.", []string{"is_adult", "character"})
+	got := FillSentence("{code} runs in {}, not in {code}.", "is_adult", "character")
 	want := []SentencePart{
 		{Text: "is_adult", Style: "code"}, {Text: " runs in "}, {Text: "character"}, {Text: ", not in "},
 		{Style: "code"}, {Text: "."},
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("fillSentence() with two facts for three places = %+v, want %+v", got, want)
+		t.Errorf("FillSentence() with two facts for three places = %+v, want %+v", got, want)
 	}
 }
 
@@ -98,7 +109,9 @@ func buildSchema(t *testing.T) *schema.Schema {
 			"Supported Scopes: character\nSupported Targets: character\n" + dashes +
 			"every_in_list - Iterate through all items in list\nevery_in_list = { limit = { <triggers> } <effects> }\n" +
 			"Supported Scopes: none\n" + dashes +
-			"add_trait_xp - Adds experience of a trait, add_trait_xp = { trait = X value = Y }\nSupported Scopes: character\n"),
+			"random - Runs its effects by chance\nrandom = { chance = 20 modifier = { <triggers> } <effects> }\n" +
+			"Supported Scopes: none\n" + dashes +
+			"add_trait_xp -Adds experience of a trait, add_trait_xp = { trait = X value = Y }\nSupported Scopes: character\n"),
 		"triggers.log": []byte(title +
 			"is_adult - Is the character an adult\nTraits: yes/no\nSupported Scopes: character\n" + dashes +
 			"is_capital - Is the province a capital\nTraits: yes/no\nSupported Scopes: province\n" + dashes +
@@ -120,6 +133,7 @@ func buildSchema(t *testing.T) *schema.Schema {
 	folder := t.TempDir()
 	vanilla := map[string]string{
 		"common/traits/_traits.info": "brave = {\n\t# How brave the character is (int, required)\n\tlevel = 2\n}\n",
+		"common/groups/_groups.info": "martial = {\n\t# How many traits the group has (int)\n\tsize = 2\n}\n",
 		"common/traits/00_traits.txt": "brave = {\n\tlevel = 2\n\tgroup = martial\n\tdesc = brave_desc\n" +
 			"\tpotential = { is_adult = yes }\n\ton_gain = { add_gold = 5 }\n\tmixed = { is_adult = yes add_gold = 1 }\n" +
 			"\topposites = { craven }\n}\n" +
@@ -136,6 +150,7 @@ func buildSchema(t *testing.T) *schema.Schema {
 		"common/defines/00_defines.txt":     "NGame = { END_DATE = 9 }\n",
 		"setup/templates/tribe.txt":         "starting_technology_level = 0\n",
 		"setup/1337/05_characters.txt":      "character_db = { old_one = { } }\n",
+		"gui/00_base.gui":                   "types Base {\n\ttype widget = widget {\n\t\tsize = { 10 10 }\n\t}\n\ttype button = button { }\n}\n",
 		"localization/english/traits_l_english.yml": "l_english:\n brave: \"Brave\"\n craven: \"Craven\"\n" +
 			" brave_desc: \"Fears nothing\"\n craven_desc: \"Fears much\"\n",
 	}

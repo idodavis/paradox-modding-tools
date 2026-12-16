@@ -146,7 +146,10 @@ func scanFile(gameSchema *schema.Schema, file files.File, cached *Index) scanned
 
 	own.textPositions = nil
 
-	return scannedFile{index: own, file: File{File: file, Findings: walked.Findings, End: int32(len(own.Occurrences))}}
+	return scannedFile{index: own, file: File{
+		File: file, Findings: walked.Findings, Language: walked.Language, UnknownCounts: walked.CountUnknown(),
+		End: int32(len(own.Occurrences)),
+	}}
 }
 
 // joinFiles returns the index of a root that has the given files, each with its occurrences.

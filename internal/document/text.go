@@ -1,6 +1,8 @@
 package document
 
 import (
+	"hash/fnv"
+	"io"
 	"slices"
 	"strings"
 
@@ -15,6 +17,7 @@ import (
 // and the data functions its texts call.
 func (w *walk) walkLocalizations(encoding files.Encoding) {
 	language, localizations, parseErrors := loc.Parse(w.text, w.file.Path)
+	w.document.Language = language
 	w.findParseErrors(parseErrors)
 
 	// What is wrong with the whole file is found at its first line.
@@ -30,11 +33,10 @@ func (w *walk) walkLocalizations(encoding files.Encoding) {
 	}
 
 	for _, localization := range localizations {
-		w.holder = int32(len(w.document.Occurrences))
-		w.document.Occurrences = append(w.document.Occurrences, Occurrence{
+		w.holder = w.addOccurrence(Occurrence{
 			Database: schema.ValueLocalization, Key: localization.Key, Role: RoleLocalizes,
-			Site: w.makeSite(localization.KeySpan), Holder: noHolder,
-		})
+			Site: w.makeSite(localization.KeySpan), Holder: noHolder, Hash: hashText(localization.Text),
+		}).Position
 
 		for _, segment := range localization.Segments {
 			if segment.DataCall != nil {
@@ -60,10 +62,19 @@ func (w *walk) walkTableRows() {
 
 	for _, tableRow := range files.ListTableRows(w.text) {
 		span := jomini.Span{Start: tableRow.Start, End: tableRow.Start + len(tableRow.Key)}
-		w.document.Occurrences = append(w.document.Occurrences, Occurrence{
+		w.addOccurrence(Occurrence{
 			Database: database.Key, Key: tableRow.Key, Role: RoleDefines, Site: w.makeSite(span), Holder: noHolder,
+			Hash: hashText(w.text[span.End:w.lines.Span(tableRow.Line).End]),
 		})
 	}
+}
+
+// hashText returns the hash of what a localization or a table row says after its key.
+func hashText(text string) uint64 {
+	hash := fnv.New64a()
+	_, _ = io.WriteString(hash, text) // a hash's Write never returns an error
+
+	return hash.Sum64()
 }
 
 // findMisspelledFolder adds a finding for a file below a localisation folder, spelled the British

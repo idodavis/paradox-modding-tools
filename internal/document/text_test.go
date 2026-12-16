@@ -93,6 +93,18 @@ func TestWalkLocalizationsFindings(t *testing.T) {
 	}
 }
 
+func TestHashText(t *testing.T) {
+	gameSchema := buildSchema(t)
+	const before, after = "l_english:\n bold: \"Bold\"\n", "l_english:\n bold:1 \"Bolder\"\n"
+
+	hash := walkText(gameSchema, localizationPath, before).Occurrences[0].Hash
+	otherHash := walkText(gameSchema, localizationPath, after).Occurrences[0].Hash
+	if hash == 0 || hash == otherHash {
+		t.Errorf("Walk() of %q and of %q gave the hashes %d and %d, want two that differ and are not 0",
+			before, after, hash, otherHash)
+	}
+}
+
 func TestWalkTableRows(t *testing.T) {
 	gameSchema := buildSchema(t)
 	gameSchema.Databases["province"] = &schema.Database{Key: "province", File: "map_data/definition.csv"}

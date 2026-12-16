@@ -27,8 +27,7 @@ type Snapshot struct {
 	FileHashes map[string]string
 
 	// DefinitionHashes holds, by database and key, the sum of the hashes of a key's copies, which
-	// is the same in whatever order they are read. A localization key's is 0, and so is a table
-	// row's.
+	// is the same in whatever order they are read. A localization key's is 0.
 	DefinitionHashes map[string]map[string]uint64
 }
 
@@ -62,6 +61,11 @@ func ToSnapshot(
 				if hashes == nil {
 					hashes = map[string]uint64{}
 					snapshot.DefinitionHashes[occurrence.Database] = hashes
+				}
+
+				// A text the game words anew is no difference a mod has to follow.
+				if occurrence.Role == document.RoleLocalizes {
+					occurrence.Hash = 0
 				}
 
 				hashes[occurrence.Key] += occurrence.Hash
@@ -265,33 +269,13 @@ func listDumpFields(
 func findStarKey(
 	gameSchema *schema.Schema, list, key string, isDefined func(database, key string) bool,
 ) (string, bool) {
-	found := ""
-	for holder, database := range gameSchema.Databases {
-		var starKeys []string
-		switch list {
-		case schema.Triggers:
-			starKeys = database.Triggers
-		case schema.Effects:
-			starKeys = database.Effects
-		case schema.Modifiers:
-			starKeys = database.Modifiers
-		}
-
-		for _, starKey := range starKeys {
-			prefix, suffix, _ := strings.Cut(starKey, schema.KeyPlace)
-			rest, hasPrefix := strings.CutPrefix(key, prefix)
-			rest, hasSuffix := strings.CutSuffix(rest, suffix)
-			if starKey == schema.KeyPlace || !hasPrefix || !hasSuffix || !isDefined(holder, rest) {
-				continue
-			}
-
-			if len(starKey) > len(found) || len(starKey) == len(found) && starKey < found {
-				found = starKey
-			}
+	for _, match := range gameSchema.ListStarKeyMatches(list, key) {
+		if match.StarKey != schema.KeyPlace && isDefined(match.Database, match.Key) {
+			return match.StarKey, true
 		}
 	}
 
-	return found, found != ""
+	return "", false
 }
 
 // hasPlaceholder reports whether a list of modifiers writes one with a placeholder, as

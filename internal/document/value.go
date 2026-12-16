@@ -42,25 +42,50 @@ func (w *walk) walkValue(statement int32, field *schema.Field, in block) *Occurr
 		// as this is in c:FRA = this.
 	case slices.Contains(field.Choices, value) || w.schema.IsScope(field, value):
 		// A word of the field's own and a scope name no definition.
+	case w.namesFile(current, field, value):
+		return w.addReference(schema.ValueFile, span, field.Key)
 	case w.namesDefinition(current, takes):
 		return w.addReference(takes, span, field.Key)
+	case w.namesIcon(current, field, value):
+		return w.addReference(schema.ValueFile, span, field.Key)
 	case current.ValueClass != jomini.TokenIdentifier || w.scriptValues.Key == "":
 	case takes == schema.ValueNumber && w.triggers[value] == nil && w.eventTargets[strings.ToLower(value)] == nil:
+		// A key that takes words of its own beside a number may take one vanilla never writes.
+		w.isOptional = w.isOptional || len(field.Choices) > 0
+
 		return w.addReference(w.scriptValues.Key, span, field.Key)
 	}
 
 	return nil
 }
 
+// namesFile reports whether a statement's plain value is the path of a file: one its field takes,
+// or one with a folder in it that is written for the definition's icon.
+func (w *walk) namesFile(current jomini.Statement, field *schema.Field, value string) bool {
+	isPlain := current.ValueClass == jomini.TokenIdentifier || current.ValueClass == jomini.TokenText
+
+	return isPlain && value != "" && field.Value == schema.ValueFile ||
+		w.namesIcon(current, field, value) && strings.Contains(value, "/")
+}
+
+// namesIcon reports whether a statement's plain value is written for the definition's icon: a
+// path, or the name of a file alone, which stands in a folder the statement does not tell.
+func (w *walk) namesIcon(current jomini.Statement, field *schema.Field, value string) bool {
+	isPlain := current.ValueClass == jomini.TokenIdentifier || current.ValueClass == jomini.TokenText
+
+	return isPlain && value != "" && slices.Contains(w.schema.IconFields, field.Key) &&
+		!slices.Contains(w.schema.EmptyValues, value)
+}
+
 // namesDefinition reports whether a statement's plain value names a definition of a database, or a
-// localization key where that is what the key given says. A value that stands for no definition, as
-// none in holding = none, names none. A number names one where a database's keys are numbers, as a
-// character's in the games' history.
+// localization key where that is what the key given says, which may have dots, as feast.1.t has. A
+// value that stands for no definition, as none in holding = none, names none. A number names one
+// where a database's keys are numbers, as a character's in the games' history.
 func (w *walk) namesDefinition(current jomini.Statement, key string) bool {
 	database := w.schema.Databases[key]
 	isKey := current.ValueClass == jomini.TokenIdentifier || current.ValueClass == jomini.TokenEventID
 	if key == schema.ValueLocalization {
-		return isKey
+		return isKey || current.ValueClass == jomini.TokenChain && !strings.Contains(w.tree.TextAt(current.Value), ":")
 	}
 
 	isDefinition := database != nil && database.HasFiles() && (isKey || current.ValueClass == jomini.TokenNumber)

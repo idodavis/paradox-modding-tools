@@ -1,0 +1,238 @@
+package loadorder
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"paradox-modding-tools/internal/document"
+	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/install"
+	"paradox-modding-tools/internal/patch"
+)
+
+func TestLoadOrder_JudgeDocument(t *testing.T) {
+	vanilla := map[string]string{
+		traitsPath: "brave = { opposites = { craven } icon = \"gfx/brave.dds\" }\n" +
+			"craven = { opposites = { brave } icon = \"gfx/brave.dds\" }\n",
+		"common/scripted_relations/a.txt": "rival = { opposites = { friend } }\nfriend = { opposites = { rival made_by_game } }\n",
+		"gfx/brave.dds":                   "",
+		"gfx/traits/brave.dds":            "",
+		"gui/widgets.gui":                 "widget = { using = frame }\ntemplate frame { }\n",
+		eventsPath:                        "namespace = feast\nfeast.1 = { title = trait_brave desc = trait_craven }",
+		localizationPath:                  "l_english:\n trait_brave: \"Brave\"\n trait_craven: \"Craven\"\n",
+	}
+
+	tests := []struct {
+		name         string
+		relativePath string
+		text         string
+		other        map[string]string
+		dependencies []string
+		want         []string
+	}{
+		{
+			name: "known", relativePath: "common/traits/a.txt",
+			text:         "calm = { opposites = { brave calm cold } icon = \"gfx/brave.png\" }\ncold = { }",
+			other:        map[string]string{"localization/english/a_l_english.yml": "l_english:\n trait_calm: \"Calm\"\n trait_cold: \"Cold\"\n"},
+			dependencies: []string{lastMod},
+		},
+		{
+			name: "unresolved", relativePath: "common/traits/a.txt", text: "brave = {\n\topposites = { gone }\n}",
+			want: []string{"2 unresolved-reference: Nothing in traits is named gone."},
+		},
+		{
+			name: "only_in_another_mod", relativePath: "common/traits/a.txt", text: "brave = { opposites = { calm } }",
+			other: map[string]string{"common/traits/z.txt": "calm = { }"},
+			want: []string{
+				"1 unresolved-reference: Only The last mod has calm, and this mod does not depend on it.",
+			},
+		},
+		{
+			name: "missing_file", relativePath: "common/traits/a.txt", text: "brave = { icon = \"gfx/gone.dds\" }",
+			want: []string{"1 unresolved-reference: Nothing in the files the game reads is named gfx/gone.dds."},
+		},
+		{
+			name: "file_by_the_end_of_its_path", relativePath: "common/traits/a.txt",
+			text: "brave = { icon = \"traits/brave\" }\ncraven = { icon = \"file:/gfx/traits/brave.dds\" }",
+		},
+		{
+			name: "local_template", relativePath: "gui/a.gui", text: "local_template own { }\nwidget = { using = own }",
+		},
+		{
+			name: "local_template_of_another_file", relativePath: "gui/a.gui", text: "widget = { using = own }",
+			other: map[string]string{"gui/b.gui": "local_template own { }"},
+			want:  []string{"1 unresolved-reference: Nothing in gui templates is named own."},
+		},
+		{
+			name: "made_by_the_game", relativePath: "common/scripted_relations/a.txt",
+			text: "rival = { opposites = { made_by_game } }",
+		},
+		{
+			name: "renamed", relativePath: "common/traits/a.txt", text: "brave = { opposites = { bold } }",
+			want: []string{"1 renamed-by-a-game-patch: The game renamed bold to brave in version 1.1."},
+		},
+		{
+			name: "removed", relativePath: "common/traits/a.txt", text: "brave = { opposites = { shy } }",
+			want: []string{"1 removed-by-a-game-patch: The game removed shy in version 1.1."},
+		},
+		{
+			name: "missing_title", relativePath: "common/traits/a.txt", text: "brave = { }\ncalm = { }",
+			want: []string{
+				"2 missing-title-localization: The title trait_calm of calm has no text, in the workspace's language or in English.",
+			},
+		},
+		{
+			name: "missing_event_texts", relativePath: "events/a.txt",
+			text: "namespace = a\na.1 = {\n\ttitle = a.1.t\n\tdesc = a.1.desc\n}",
+			want: []string{
+				"3 missing-title-localization: The title a.1.t of a.1 has no text, in the workspace's language or in English.",
+				"4 unknown-localization-key: Nothing defines the localization key a.1.desc.",
+			},
+		},
+		{
+			name: "same_priority", relativePath: "events/a.txt", text: "namespace = a\na.1 = { }\na.1 = { }",
+			want: []string{
+				"2 conflicting-priority: a.1 is defined more than once with the same id_override_priority. " +
+					"No source says which copy the game uses.",
+			},
+		},
+		{
+			name: "repeated_localization", relativePath: "localization/english/a_l_english.yml",
+			text: "l_english:\n calm: \"Calm\"\n calm: \"$gone$\"\n",
+			want: []string{
+				"2 duplicate-localization-key: The localization key calm is written 2 times in English.",
+				"3 unknown-localization-key: Nothing defines the localization key gone.",
+			},
+		},
+		{
+			name: "another_language", relativePath: "localization/french/a_l_french.yml", text: "l_french:\n calm: \"$gone$\"\n",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			l := makeLoadOrder(t, install.CK3, vanilla, map[string]string{test.relativePath: test.text}, test.other)
+			l.InstallVersion, l.Mods[0].GameVersion = install.ParseVersion("1.1"), install.ParseVersion("1.0")
+			l.Patches = patch.Patches{{
+				Base: install.ParseVersion("1.0"), Version: install.ParseVersion("1.1"),
+				KeyDifferences: map[string][]patch.KeyDifference{"traits": {
+					{Key: "bold", Difference: patch.DifferenceRenamed, Replacement: "brave"},
+					{Key: "shy", Difference: patch.DifferenceRemoved},
+				}},
+			}}
+
+			l.Mods[0].Dependencies = test.dependencies
+			file, walked := walkFirst(t, l, test.relativePath, test.text)
+			if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
+				t.Errorf("JudgeDocument() of %s = %q, want %q", test.relativePath, got, test.want)
+			}
+		})
+	}
+}
+
+func TestLoadOrder_JudgeDocumentUnsaved(t *testing.T) {
+	const relativePath = "common/traits/a.txt"
+	l := makeLoadOrder(t, install.CK3,
+		map[string]string{traitsPath: "brave = { opposites = { craven } }\ncraven = { opposites = { brave } }"},
+		map[string]string{relativePath: "calm = { opposites = { cold } }\ncold = { opposites = { calm } }"},
+	)
+
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{text: "warm = { opposites = { warm } }"},
+		{
+			text: "warm = { opposites = { cold } }",
+			want: []string{"1 unresolved-reference: Nothing in traits is named cold."},
+		},
+	}
+
+	for _, test := range tests {
+		file, walked := walkFirst(t, l, relativePath, test.text)
+		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeDocument() of the text %q = %q, want %q", test.text, got, test.want)
+		}
+	}
+}
+
+func TestLoadOrder_JudgeDocumentEntryMode(t *testing.T) {
+	const relativePath = "in_game/common/laws/b.txt"
+	vanilla := map[string]string{"in_game/common/laws/a.txt": "harvest = { a = 1 }"}
+
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{text: "INJECT:harvest = { b = 1 }"},
+		{text: "TRY_INJECT:sowing = { b = 1 }"},
+		{
+			text: "INJECT:sowing = { b = 1 }",
+			want: []string{
+				"1 entry-mode-with-nothing-to-change: INJECT needs a definition to change, and nothing defines sowing.",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		l := makeLoadOrder(t, install.EU5, vanilla, map[string]string{relativePath: test.text})
+		file, walked := walkFirst(t, l, relativePath, test.text)
+		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeDocument() of %q = %q, want %q", test.text, got, test.want)
+		}
+	}
+}
+
+func TestLoadOrder_JudgeDocumentReadFirst(t *testing.T) {
+	const relativePath = "main_menu/setup/mod/b.txt"
+	tests := []struct {
+		text  string
+		other string
+		want  []string
+	}{
+		{text: "character_db = { son = { father = king } }", other: "main_menu/setup/mod/a.txt"},
+		{
+			text: "character_db = { son = { father = king } }", other: "main_menu/setup/mod/c.txt",
+			want: []string{
+				"1 reference-read-before-its-definition: The game reads king in main_menu/setup/mod/c.txt, " +
+					"after this line, which needs it.",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		l := makeLoadOrder(t, install.EU5, map[string]string{"main_menu/setup/1337/a.txt": "character_db = { old = { } queen = { father = old } }"},
+			map[string]string{relativePath: test.text, test.other: "character_db = { king = { } }"})
+		file, walked := walkFirst(t, l, relativePath, test.text)
+		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeDocument() beside %s = %q, want %q", test.other, got, test.want)
+		}
+	}
+}
+
+// walkFirst returns the first mod's file at a relative path with the document of a text for it.
+func walkFirst(t *testing.T, l *LoadOrder, relativePath, text string) (files.File, *document.Document) {
+	t.Helper()
+
+	position, ok := l.Mounts.FindFile(filepath.Join(l.Mounts.Roots[1].Folder, relativePath))
+	if !ok {
+		t.Fatalf("find the mod's file %s: none", relativePath)
+	}
+
+	file := l.Mounts.Files[position]
+
+	return file, document.Walk(l.Schema, file, files.Text{Text: text, Encoding: file.Format.DefaultEncoding()})
+}
+
+// listFindings returns each finding as its line, its check and its sentence.
+func listFindings(findings []document.Finding) []string {
+	var list []string
+	for _, finding := range findings {
+		line := finding.Sites[0].Range.StartLine
+		list = append(list, fmt.Sprintf("%d %s: %s", line, finding.Check, joinSentence(finding.Sentence)))
+	}
+
+	return list
+}

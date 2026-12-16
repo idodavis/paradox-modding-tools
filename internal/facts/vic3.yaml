@@ -36,7 +36,7 @@ schema:
     INJECT: {found: added, missing: error}
     REPLACE: {found: replaced, missing: error}
 
-  # Everything in common takes them. Of two plain copies there, the first wins.
+  # Everything at the top of a file in common takes them. Of two plain copies there, the first wins.
   entry_modes_folder: common
   entry_modes_winner_rule: first
 
@@ -55,9 +55,14 @@ schema:
   databases:
     # These go from a state to its provinces. The dumps have the two the wrong way round.
     triggers:
+      # any_state = { filter = { } percent >= 0.5 } counts only the states that pass the filter.
+      fields:
+        filter: {value: triggers}
       definitions:
         any_province: {scopes: [state], output_scopes: [province]}
     effects:
+      # The text shown for the list an effect runs through: every_scope_character = { custom = x }.
+      fields: {custom: {value: localization}}
       definitions:
         every_province: {scopes: [state], output_scopes: [province]}
         ordered_province: {scopes: [state], output_scopes: [province]}
@@ -71,6 +76,39 @@ schema:
     # vanilla writes a few in lower case, as p:x90a080.
     event_targets: {definitions: {"p:": {value: map_data}}}
 
+    # The region geographic_region_europe makes any_state_in_europe, every_country_in_europe and the
+    # rest of these. See the short_key of each in common/geographic_regions.
+    geographic_regions:
+      folder: common/geographic_regions
+      key_prefix: geographic_region_
+      triggers:
+        - any_country_in_%s
+        - any_province_in_%s
+        - any_state_in_%s
+        - any_state_region_in_%s
+        - any_strategic_region_in_%s
+      effects:
+        - every_country_in_%s
+        - every_province_in_%s
+        - every_state_in_%s
+        - every_state_region_in_%s
+        - every_strategic_region_in_%s
+        - ordered_country_in_%s
+        - ordered_province_in_%s
+        - ordered_state_in_%s
+        - ordered_state_region_in_%s
+        - ordered_strategic_region_in_%s
+        - random_country_in_%s
+        - random_province_in_%s
+        - random_state_in_%s
+        - random_state_region_in_%s
+        - random_strategic_region_in_%s
+
+    # Two war goals have the name of an effect, so PMT takes the block for effects.
+    ai_strategies:
+      folder: common/ai_strategies
+      fields: {wargoal_weights: {value: fields, keys: war_goal_types}}
+
     # PMT would take %s_icon for the title, which is the icon.
     political_movement_categories: {folder: common/political_movement_categories, title_key: none}
 
@@ -82,6 +120,9 @@ schema:
 
     # A rule's block holds triggers.
     scripted_rules: {folder: common/scripted_rules, value: triggers, takes_entry_modes: replace}
+
+    # A gene takes entry modes inside the block of its sort. From the wiki's Mod compatibility page.
+    genes: {folder: common/genes, takes_entry_modes: all}
 
     # A modifier's block holds modifiers.
     static_modifiers: {folder: common/static_modifiers, value: modifiers}
@@ -103,11 +144,13 @@ schema:
     # A history block holds effects, run when a new game begins. Every copy is run.
     history: {folder: common/history, subfolders: yes, value: effects, winner_rule: merged}
 
-    # An event's type says the scope it starts in. The copy read first wins. From the game's wiki.
+    # An event's type says the scope it starts in. The copy read first wins, and events take no
+    # entry modes. From the game's wiki.
     events:
       folder: events
       subfolders: yes
       winner_rule: first
+      takes_entry_modes: none
       scope_field: type
       scope_values: {country_event: country, state_event: state, character_event: character}
 
@@ -126,6 +169,11 @@ schema:
     # The copy read first wins. From the game's wiki.
     gui_types: {folder: gui, subfolders: yes, winner_rule: first}
     gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
+
+    # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
+    coat_of_arms:
+      folder: common/coat_of_arms/coat_of_arms
+      fields: {sub: {fields: {parent: {value: coat_of_arms, relation: parent}}}}
 
     # A building group takes from its parent_group what it does not write itself.
     building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}

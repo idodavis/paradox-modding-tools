@@ -178,6 +178,33 @@ func TestParseExample(t *testing.T) {
 			},
 		},
 		{
+			key:  "every_in_list",
+			text: "Iterate. list = name or variable = name\nevery_in_list = { limit = { <triggers> } <effects> }",
+			want: &Field{
+				Key:   "every_in_list",
+				Value: ValueEffects,
+				Fields: map[string]*Field{
+					"list":     {Key: "list", Source: SourceDumps},
+					"variable": {Key: "variable", Source: SourceDumps},
+					"limit":    {Key: "limit", Value: ValueTriggers, Source: SourceDumps},
+				},
+				Source: SourceDumps,
+			},
+		},
+		{
+			key:  "random_vassal",
+			text: "random_vassal = { count >= 3 weight = { mtth } <effects> }",
+			want: &Field{
+				Key:   "random_vassal",
+				Value: ValueEffects,
+				Fields: map[string]*Field{
+					"count":  {Key: "count", Source: SourceDumps},
+					"weight": {Key: "weight", Value: ValueNumber, Source: SourceDumps},
+				},
+				Source: SourceDumps,
+			},
+		},
+		{
 			key: "every_trait_in_category",
 			text: "any_trait_in_category = { category = fame/health }\n" +
 				"every_trait_in_category = { limit = { <triggers> } <effects> }",

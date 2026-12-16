@@ -75,8 +75,16 @@ type Schema struct {
 	// for, by the placeholder, as TERRAIN_TYPE in $TERRAIN_TYPE$_advantage.
 	Placeholders map[string]string `json:"placeholders,omitempty"`
 
-	// Checks holds each check PMT makes, by its id.
-	Checks map[string]*Check `json:"checks"`
+	// Severities are the severities of a finding, the worst first, and Checks holds each check PMT
+	// makes, by its id.
+	Severities []Label           `json:"severities"`
+	Checks     map[string]*Check `json:"checks"`
+
+	// CopyStates and KeyStates hold the words for each state of a copy and of a key in a load
+	// order, and WinnerReasons those for why the winner wins, by its id.
+	CopyStates    map[string]Label `json:"copyStates" yaml:"copy_states"`
+	KeyStates     map[string]Label `json:"keyStates" yaml:"key_states"`
+	WinnerReasons map[string]Label `json:"winnerReasons" yaml:"winner_reasons"`
 
 	// UnknownCauses holds, by its id, the words for each cause a scope or a key is not known by.
 	UnknownCauses map[string]string `json:"unknownCauses" yaml:"unknown_causes"`
@@ -99,6 +107,14 @@ const (
 	ScopeTypes         = "scope_types"
 	DataTypes          = "data_types"
 	CustomLocalization = "custom_localization"
+)
+
+// The databases a GUI file defines in. The fields of GUITypes are what a widget writes: those
+// PMT's facts say the value of, and each key vanilla writes before a block that is no type's. Any
+// other key before a block is a type.
+const (
+	GUITypes     = "gui_types"
+	GUITemplates = "gui_templates"
 )
 
 // Words the dumps write that stand for more than one key.
@@ -164,6 +180,10 @@ type Database struct {
 	// each that of its own key, as titles does for landed_titles.
 	SetsUp string `json:"setsUp,omitempty" yaml:"sets_up"`
 
+	// ReadBy is the key of the database whose definitions each name the folder of these files the
+	// game reads for them, as a bookmark of Europa Universalis V names its setup's.
+	ReadBy string `json:"readBy,omitempty" yaml:"read_by"`
+
 	// TakenAs is the key of the database in whose place a definition of this one may be named, as
 	// a trait group is where a trait is.
 	TakenAs string `json:"takenAs,omitempty" yaml:"taken_as"`
@@ -195,7 +215,7 @@ type Database struct {
 	WinnerRule string `json:"winnerRule,omitempty" yaml:"winner_rule"`
 
 	// TakesEntryModes says which entry modes it takes: EntryModesAll, EntryModesReplace where
-	// every entry mode replaces a definition whole, and "" for none.
+	// every entry mode replaces a definition whole, EntryModesNone, and "" where no source says.
 	TakesEntryModes string `json:"takesEntryModes,omitempty" yaml:"takes_entry_modes"`
 
 	// Triggers, Effects, Numbers and Modifiers are the star keys of the words each definition
@@ -205,6 +225,10 @@ type Database struct {
 	Effects   []string `json:"effects,omitempty"`
 	Numbers   []string `json:"numbers,omitempty"`
 	Modifiers []string `json:"modifiers,omitempty"`
+
+	// KeyPrefix is what every definition's key has before it and the words it makes leave out:
+	// geographic_region_europe makes any_state_in_europe.
+	KeyPrefix string `json:"keyPrefix,omitempty" yaml:"key_prefix"`
 
 	// Definitions are the definitions the dumps declare, by key: an effect with the scope types it
 	// is written in, an on action with the scope type it starts in.
@@ -225,12 +249,11 @@ const (
 	KeyedByBlock = "block"
 )
 
-// What a database's TakesEntryModes says, where it takes any. PMT's facts write none for a
-// database in the game's folder of entry modes that takes none.
+// What a database's TakesEntryModes says.
 const (
 	EntryModesAll     = "all"
 	EntryModesReplace = "replace"
-	entryModesNone    = "none"
+	EntryModesNone    = "none"
 )
 
 // anyDepth is the path of a database's NestedIn that is the file's top and the block of every
@@ -347,14 +370,41 @@ type Check struct {
 	Severity    string `json:"severity"`
 	Topic       string `json:"topic"`
 
+	// Question is what the check answers: QuestionConflicts, QuestionPatch, or "" for a check
+	// of a mod's own files.
+	Question string `json:"question,omitempty"`
+
+	// DependencySeverity is the severity where the winning mod depends on the other, and "" where
+	// that changes nothing.
+	DependencySeverity string `json:"dependencySeverity,omitempty" yaml:"dependency_severity"`
+
 	// Sentence says what one finding found. A fact of the finding stands in braces, as the style
-	// the page draws it in: {code}, {path}, {language}, or {} for plain words.
-	Sentence string `json:"sentence"`
-	Advice   string `json:"advice"`
+	// the page draws it in: {code}, {path}, {language}, {mod}, {count}, or {} for plain words.
+	// ElsewhereSentence says it where a mod that this one does not depend on has what is missing,
+	// and MergedSentence where the game joins the copies and two write a key that one alone may.
+	Sentence          string `json:"sentence"`
+	ElsewhereSentence string `json:"elsewhereSentence,omitempty" yaml:"elsewhere_sentence"`
+	MergedSentence    string `json:"mergedSentence,omitempty" yaml:"merged_sentence"`
+	Advice            string `json:"advice"`
 
 	// ParseErrors holds the id of each parse error the check is found by, with the words that
 	// fill its sentence's fact.
 	ParseErrors map[string]string `json:"parseErrors,omitempty" yaml:"parse_errors"`
+}
+
+// What a check's Question says it answers: what the mods do to each other, and what the game's
+// patches did under them.
+const (
+	QuestionConflicts = "conflicts"
+	QuestionPatch     = "patch"
+)
+
+// A Label is the words for one value of PMT's own: the short ones, and the sentence that says what
+// the value means. Key is the value, and "" where a map holds the label by it.
+type Label struct {
+	Key      string `json:"key,omitempty"`
+	Label    string `json:"label"`
+	Sentence string `json:"sentence"`
 }
 
 // Build returns the schema of one game version. The dumps are the dump files as the game wrote
@@ -666,6 +716,19 @@ func (s *Schema) FindFileDefinition(relativePath string) (database *Database, ke
 	return databases[position], toFileKey(relativePath), true
 }
 
+// FindSetupDatabase returns the database a file is the game's setup of, where the definitions of
+// another database each name the folder of the files the game reads for them. It returns false for
+// a file the game reads wherever it stands.
+func (s *Schema) FindSetupDatabase(relativePath string) (*Database, bool) {
+	databases := s.listFileDatabases(relativePath)
+	position := slices.IndexFunc(databases, func(database *Database) bool { return database.ReadBy != "" })
+	if position < 0 {
+		return nil, false
+	}
+
+	return databases[position], true
+}
+
 // FindScriptValues returns the database whose definitions' keys are written where a number stands,
 // and an empty one where PMT's facts name none.
 func (s *Schema) FindScriptValues() *Database {
@@ -763,6 +826,40 @@ func (s *Schema) followDataCall(dataCall jomini.DataCall, yield func(*Field, jom
 	return true
 }
 
+// A StarKeyMatch is a definition that makes a key of one of the dumps' lists, by the star key of
+// its database that the key fits.
+type StarKeyMatch struct {
+	StarKey  string
+	Database string
+	Key      string
+}
+
+// ListStarKeyMatches returns the definitions that would make a key of a list of the dumps, one for
+// each star key that fits it, the longest star key first. Whether a file defines one is for the
+// caller to look up.
+func (s *Schema) ListStarKeyMatches(list, key string) []StarKeyMatch {
+	var matches []StarKeyMatch
+	for _, database := range s.Databases {
+		for _, starKey := range database.ListStarKeys(list) {
+			prefix, suffix, _ := strings.Cut(starKey, KeyPlace)
+			rest, hasPrefix := strings.CutPrefix(key, prefix)
+			rest, hasSuffix := strings.CutSuffix(rest, suffix)
+			if hasPrefix && hasSuffix && rest != "" {
+				matches = append(matches, StarKeyMatch{StarKey: starKey, Database: database.Key, Key: database.KeyPrefix + rest})
+			}
+		}
+	}
+
+	slices.SortFunc(matches, func(match, other StarKeyMatch) int {
+		return cmp.Or(
+			cmp.Compare(len(other.StarKey), len(match.StarKey)),
+			cmp.Compare(match.StarKey, other.StarKey), cmp.Compare(match.Database, other.Database),
+		)
+	})
+
+	return matches
+}
+
 // listFileDatabases returns the databases a file's statements may define in, in the order of
 // their keys: those with files of their own that are nearest up the file's path, which may be the
 // file itself, and every other database of a folder on that path, whose definitions are written
@@ -805,8 +902,9 @@ func (s *Schema) findFolderDatabase(folder string) *Database {
 }
 
 // fillDefaults gives each database with files what the game's own rows say of one whose row says
-// nothing else: every entry mode where its files are in the game's folder of them, and its winner
-// rule. A database that sets up another's definitions has no winner.
+// nothing else: its winner rule, and every entry mode where its files are in the game's folder of
+// them. The game takes an entry mode at a file's top alone, so a database whose definitions are
+// written inside a block takes none. A database that sets up another's definitions has no winner.
 func (s *Schema) fillDefaults() {
 	for _, database := range s.Databases {
 		filesPath := cmp.Or(database.Folder, database.File)
@@ -814,22 +912,23 @@ func (s *Schema) fillDefaults() {
 			continue
 		}
 
-		isInFolder := s.EntryModesFolder != "" && strings.HasPrefix(filesPath, s.EntryModesFolder+"/")
-		switch {
-		case database.TakesEntryModes == "" && isInFolder:
-			database.TakesEntryModes = EntryModesAll
-		case database.TakesEntryModes == entryModesNone:
-			database.TakesEntryModes = ""
-		}
-
+		isDefault := database.TakesEntryModes == "" && s.EntryModesFolder != "" &&
+			strings.HasPrefix(filesPath, s.EntryModesFolder+"/")
 		switch {
 		case database.SetsUp != "":
 			database.WinnerRule = ""
 		case database.WinnerRule != "":
-		case database.TakesEntryModes != "":
+		case isDefault || database.TakesEntryModes != "" && database.TakesEntryModes != EntryModesNone:
 			database.WinnerRule = cmp.Or(s.EntryModesWinnerRule, s.WinnerRule)
 		default:
 			database.WinnerRule = s.WinnerRule
+		}
+
+		switch {
+		case isDefault && database.isWrittenIn(nil, false):
+			database.TakesEntryModes = EntryModesAll
+		case isDefault:
+			database.TakesEntryModes = EntryModesNone
 		}
 	}
 }
@@ -849,6 +948,26 @@ func (s *Schema) buildDatabase(key string) *Database {
 // file. A list of the dumps has neither.
 func (d *Database) HasFiles() bool {
 	return d.Folder != "" || d.File != ""
+}
+
+// ListStarKeys returns the star keys of the words the database's definitions make in a list of the
+// dumps: Triggers, Effects or Modifiers.
+func (d *Database) ListStarKeys(list string) []string {
+	switch list {
+	case Triggers:
+		return d.Triggers
+	case Effects:
+		return d.Effects
+	case Modifiers:
+		return d.Modifiers
+	}
+
+	return nil
+}
+
+// FillStarKey returns the word that a definition of the database makes by one of its star keys.
+func (d *Database) FillStarKey(starKey, key string) string {
+	return strings.Replace(starKey, KeyPlace, strings.TrimPrefix(key, d.KeyPrefix), 1)
 }
 
 // hasOwnFiles reports whether the database has files of its own: its one file, or a folder it is

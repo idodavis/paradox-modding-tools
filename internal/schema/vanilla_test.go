@@ -58,6 +58,36 @@ func TestNameFolders(t *testing.T) {
 	}
 }
 
+func TestDeclareWidgetKeys(t *testing.T) {
+	gameSchema := &Schema{
+		Databases: map[string]*Database{GUITypes: {
+			Key: GUITypes, Folder: "gui", Fields: map[string]*Field{"text": {Key: "text", Value: ValueLocalization, Source: SourcePMT}},
+		}},
+		Leads: map[string]Lead{"type": {Database: GUITypes}, "template": {Database: GUITemplates}},
+	}
+	texts := []string{
+		"types Mod { type big_button = button { text = \"BIG\" } }\ntemplate red { color = red }\n",
+		"window = { big_button = { size = { 10 10 } } }\n",
+	}
+	read, readFiles := &vanilla{widgetKeys: map[string]bool{}}, make([]vanillaFile, len(texts))
+	for position, text := range texts {
+		readFiles[position].listWidgetKeys(gameSchema, jomini.Parse(text))
+	}
+
+	declareWidgetKeys(gameSchema, read, readFiles)
+
+	got := slices.Sorted(maps.Keys(gameSchema.Databases[GUITypes].Fields))
+	want := []string{"button", "color", "size", "template", "text", "type", "window"}
+	if !slices.Equal(got, want) {
+		t.Errorf("declareWidgetKeys() of %q gave the GUI types the fields %q, want %q", texts, got, want)
+	}
+
+	gotWritten, wantWritten := slices.Sorted(maps.Keys(read.widgetKeys)), append([]string{"big_button"}, want...)
+	if !slices.Equal(gotWritten, wantWritten) {
+		t.Errorf("declareWidgetKeys() of %q gave the keys written %q, want %q", texts, gotWritten, wantWritten)
+	}
+}
+
 func TestCountVanilla(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -89,6 +119,17 @@ func TestCountVanilla(t *testing.T) {
 					"multiply": {Key: "multiply", Value: ValueNumber, Source: SourceVanilla},
 				},
 				Source: SourceVanilla,
+			}},
+		},
+		{
+			name: "block_that_works_a_number_out_beside_a_word",
+			text: "mill = { cost = { add = 5 } }\nfarm = { cost = free }\n",
+			want: map[string]*Field{"cost": {
+				Key:        "cost",
+				Value:      ValueNumber,
+				PlainValue: ValueKey,
+				Fields:     map[string]*Field{"add": {Key: "add", Value: ValueNumber, Source: SourceVanilla}},
+				Source:     SourceVanilla,
 			}},
 		},
 		{
@@ -134,24 +175,20 @@ func TestCountVanilla(t *testing.T) {
 	}
 }
 
-func TestIsNumberBlockKey(t *testing.T) {
-	cost := &Field{Value: ValueNumber, Fields: map[string]*Field{"add": {Key: "add"}}}
-	needs := &Field{Value: ValueFields, Fields: map[string]*Field{"gold": {Key: "gold"}}}
-	c := &counter{tallies: map[*Field]*tally{cost: {}, needs: {}}}
-
-	tests := []struct {
-		key  string
-		want bool
-	}{
-		{key: "add", want: true},
-		{key: "gold"},
-		{key: "wood"},
+func TestListWrittenShared(t *testing.T) {
+	count, custom, add := &Field{Key: "count"}, &Field{Key: "custom"}, &Field{Key: "add"}
+	c := &counter{
+		gameSchema: &Schema{Databases: map[string]*Database{
+			Triggers: {Fields: map[string]*Field{"count": count}},
+			Effects:  {Fields: map[string]*Field{"custom": custom}},
+		}},
+		scriptValues: &Database{Fields: map[string]*Field{"add": add}},
+		tallies:      map[*Field]*tally{{Key: "count"}: {}, {Key: "add"}: {}, {Key: "gold"}: {}},
 	}
 
-	for _, test := range tests {
-		if got := c.isNumberBlockKey(test.key); got != test.want {
-			t.Errorf("isNumberBlockKey(%q) = %t, want %t", test.key, got, test.want)
-		}
+	want := map[*Field]bool{count: true, custom: false, add: true}
+	if got := c.listWrittenShared(); !maps.Equal(got, want) {
+		t.Errorf("listWrittenShared() = %v, want %v", got, want)
 	}
 }
 

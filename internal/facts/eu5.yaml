@@ -38,7 +38,7 @@ schema:
     INJECT: {found: added, missing: error}
     REPLACE: {found: replaced, missing: error}
 
-  # Everything in common takes them.
+  # Everything at the top of a file in common takes them.
   entry_modes_folder: common
 
   # desc names a line of the breakdown a player sees. PMT cannot tell by itself: a few write the
@@ -89,12 +89,13 @@ schema:
     # The icon of a modifier, under the modifier's own key. It defines no modifier.
     modifier_icons: {folder: common/modifier_icons, sets_up: modifier_type_definitions}
 
-    # An event's type says the scope it starts in. The copy read first wins. From the game's wiki,
-    # which says no scope for age_event and omens_event.
+    # An event's type says the scope it starts in. The copy read first wins, and events take no
+    # entry modes. From the game's wiki, which says no scope for age_event and omens_event.
     events:
       folder: events
       subfolders: yes
       winner_rule: first
+      takes_entry_modes: none
       scope_field: type
       scope_values:
         country_event: country
@@ -109,11 +110,28 @@ schema:
 
     # The copy of the last mod in the load order wins, whatever its file is called. From the game's
     # wiki.
-    gui_types: {folder: gui, subfolders: yes, winner_rule: last_in_load_order}
+    gui_types:
+      folder: gui
+      subfolders: yes
+      winner_rule: last_in_load_order
+      fields:
+        title: {value: localization}
+        description: {value: localization}
+        textcontext: {value: localization}
+        lowpriotextcontext: {value: localization}
+        click_modifier_description: {value: localization}
     gui_templates: {folder: gui, subfolders: yes, winner_rule: last_in_load_order}
+
+    # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
+    coat_of_arms:
+      folder: common/coat_of_arms/coat_of_arms
+      fields: {sub: {fields: {parent: {value: coat_of_arms, relation: parent}}}}
 
     # It takes entry modes though it is not in common: one of the game's DLCs writes INJECT:beards.
     portrait_modifiers: {folder: gfx/portraits/portrait_modifiers, takes_entry_modes: all}
+
+    # A gene takes entry modes inside the block of its sort, where the game's DLCs write them.
+    genes: {folder: common/genes, takes_entry_modes: all}
 
     # A law's policies are the blocks inside it. custom_tags is a list of words and no policy.
     policy: {folder: common/laws, nested_in: ["*"], fields: {estate_preferences: {keys: estates}}}
@@ -169,9 +187,17 @@ schema:
     generated_locators_port: {file: map_data/generated_locators_port.txt, keyed_by: none}
     map_objects: {folder: gfx/map/map_objects, subfolders: yes, keyed_by: none}
 
-    # The setup of a bookmark is one folder of main_menu/setup, as 1337. The top blocks of its files
+    # The setup of a bookmark is one folder of main_menu/setup, as 1337, which the bookmark names. A
+    # file there can take in another bookmark's file: include = "setup/1337/02_core". The top blocks
     # define nothing. The databases below are what is inside those blocks.
-    setup: {folder: setup, subfolders: yes, keyed_by: none}
+    bookmarks: {folder: common/bookmarks, fields: {setup_folder: {value: file}}}
+    setup:
+      folder: setup
+      subfolders: yes
+      keyed_by: none
+      read_by: bookmarks
+      fields:
+        include: {value: file}
 
     # Characters and dynasties are defined here and nowhere else.
     character_db:
@@ -196,7 +222,12 @@ schema:
       sets_up: countries
       fields:
         include: {relation: parent}
-        government: {fields: {ruler: {value: character_db, choices: [random]}}}
+        government:
+          fields:
+            ruler: {value: character_db, choices: [random]}
+
+            # Vanilla also writes has_dlc among the laws, so PMT takes them for triggers.
+            laws: {value: fields, keys: laws}
 
     # A pop type's key is also that of a map mode, so PMT cannot tell which of the two type names.
     locations:

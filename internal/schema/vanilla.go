@@ -52,6 +52,26 @@ type vanilla struct {
 	// images holds the extension of each image, by its folder below a stage and its name without
 	// the extension, all in lower case.
 	images map[string]map[string]string
+
+	// widgetKeys holds each key the GUI files write, as a vanillaFile does.
+	widgetKeys map[string]bool
+}
+
+// A vanillaFile is what the read takes from one file of vanilla.
+type vanillaFile struct {
+	// tree is the parse of a script file, and localizationKeys the keys a localization file of the
+	// base language localizes.
+	tree             *jomini.Tree
+	localizationKeys []string
+
+	// called holds the data functions a GUI file or a text of the base language calls that the
+	// dumps do not list, by data type.
+	called map[*Field][]string
+
+	// widgetKeys holds each key a GUI file writes, a lead and a type's base too, and typeKeys the
+	// keys of the types it defines.
+	widgetKeys map[string]bool
+	typeKeys   []string
 }
 
 // readVanilla reads the game's own files, and gives the schema the database of each folder that
@@ -59,24 +79,24 @@ type vanilla struct {
 // language calls that the dumps leave out of its data type. A file that cannot be read is passed
 // over.
 func readVanilla(gameSchema *Schema, list []files.File) *vanilla {
-	trees, keys := make([]*jomini.Tree, len(list)), make([][]string, len(list))
-	called := make([]map[*Field][]string, len(list))
+	readFiles := make([]vanillaFile, len(list))
 	files.Each(len(list), func(_, position int) {
-		trees[position], keys[position], called[position] = readVanillaFile(gameSchema, list[position])
+		readFiles[position] = readVanillaFile(gameSchema, list[position])
 	})
 
 	nameFolders(gameSchema, list)
 	read := &vanilla{
 		definitions: map[string]map[string]bool{}, owners: map[string][]string{}, untitled: map[string]bool{},
-		images: map[string]map[string]string{}, paths: map[string]bool{},
+		images: map[string]map[string]string{}, paths: map[string]bool{}, widgetKeys: map[string]bool{},
 	}
+	declareWidgetKeys(gameSchema, read, readFiles)
 	for position, file := range list {
 		relativePath := file.PathBelowStage()
 		for above := relativePath; above != "." && !read.paths[above]; above = path.Dir(above) {
 			read.paths[above] = true
 		}
 
-		for dataType, functions := range called[position] {
+		for dataType, functions := range readFiles[position].called {
 			for _, function := range functions {
 				buildField(&dataType.Fields, function, SourceVanilla)
 			}
@@ -103,11 +123,11 @@ func readVanilla(gameSchema *Schema, list []files.File) *vanilla {
 			}
 		}
 
-		for _, key := range keys[position] {
+		for _, key := range readFiles[position].localizationKeys {
 			read.define(ValueLocalization, key)
 		}
 
-		if tree := trees[position]; tree != nil && len(gameSchema.listFileDatabases(relativePath)) > 0 {
+		if tree := readFiles[position].tree; tree != nil && len(gameSchema.listFileDatabases(relativePath)) > 0 {
 			read.scripts = append(read.scripts, script{tree: tree, relativePath: relativePath})
 		}
 	}
@@ -115,52 +135,101 @@ func readVanilla(gameSchema *Schema, list []files.File) *vanilla {
 	return read
 }
 
-// readVanillaFile reads one file of vanilla: the parse of a script file, the keys a localization
-// file of the base language localizes, and the data functions a GUI file or a text of the base
-// language calls that the dumps do not list, by data type. A file of any other format, and one
-// that cannot be read, gives nothing.
-func readVanillaFile(gameSchema *Schema, file files.File) (tree *jomini.Tree, keys []string, called map[*Field][]string) {
+// readVanillaFile reads one file of vanilla. A file that is no script, no GUI and no localization
+// of the base language, and one that cannot be read, gives nothing.
+func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 	language, _ := loc.FindSuffixLanguage(file.Path)
 	isBase := file.Format == files.FormatLocalization && language == loc.BaseLanguage
 	if file.Format != files.FormatScript && file.Format != files.FormatGUI && !isBase {
-		return nil, nil, nil
+		return vanillaFile{}
 	}
 
 	text, err := files.ReadText(file.Path)
 	if err != nil {
-		return nil, nil, nil
+		return vanillaFile{}
 	}
 
-	called = map[*Field][]string{}
+	if file.Format == files.FormatScript {
+		return vanillaFile{tree: jomini.Parse(text.Text)}
+	}
+
+	read := vanillaFile{called: map[*Field][]string{}}
 	addDataCall := func(dataCall jomini.DataCall) {
 		for dataType, step := range gameSchema.ListUnknownDataFunctions(dataCall) {
-			called[dataType] = append(called[dataType], step.Text)
+			read.called[dataType] = append(read.called[dataType], step.Text)
 		}
 	}
 
-	switch file.Format {
-	case files.FormatScript:
-		return jomini.Parse(text.Text), nil, nil
-	case files.FormatGUI:
+	if file.Format == files.FormatGUI {
 		widgets := jomini.Parse(text.Text)
+		read.listWidgetKeys(gameSchema, widgets)
 		for _, statement := range widgets.Statements {
 			if dataCall, ok := widgets.ParseBracketed(statement.Value); ok {
 				addDataCall(dataCall)
 			}
 		}
-	default:
-		_, localizations, _ := loc.Parse(text.Text, file.Path)
-		for _, localization := range localizations {
-			keys = append(keys, localization.Key)
-			for _, segment := range localization.Segments {
-				if segment.DataCall != nil {
-					addDataCall(*segment.DataCall)
-				}
+
+		return read
+	}
+
+	_, localizations, _ := loc.Parse(text.Text, file.Path)
+	for _, localization := range localizations {
+		read.localizationKeys = append(read.localizationKeys, localization.Key)
+		for _, segment := range localization.Segments {
+			if segment.DataCall != nil {
+				addDataCall(*segment.DataCall)
 			}
 		}
 	}
 
-	return nil, keys, called
+	return read
+}
+
+// listWidgetKeys gives the read of a GUI file the keys it writes and the types it defines.
+func (f *vanillaFile) listWidgetKeys(gameSchema *Schema, widgets *jomini.Tree) {
+	f.widgetKeys = map[string]bool{}
+	for position, statement := range widgets.Statements {
+		if position == 0 {
+			continue
+		}
+
+		found, isDefined := gameSchema.FindLead(widgets, int32(position))
+		if isDefined {
+			// The word before a type or a template is taken for a key, since a fact may be its.
+			before, _ := widgets.FindLead(int32(position))
+			f.widgetKeys[widgets.TextAt(widgets.Statements[before].Value)] = true
+		}
+
+		key := widgets.TextAt(statement.Key)
+		switch {
+		case key == "":
+		case isDefined && found.Database == GUITypes:
+			f.typeKeys = append(f.typeKeys, key)
+			f.widgetKeys[widgets.TextAt(statement.Tag)] = true
+		case !isDefined:
+			f.widgetKeys[key] = true
+		}
+	}
+}
+
+// declareWidgetKeys gives the read each key the GUI files write, and the schema's GUI types a
+// field for each of them that is the game's own, which is every one that no file defines as a
+// type.
+func declareWidgetKeys(gameSchema *Schema, read *vanilla, readFiles []vanillaFile) {
+	defined := map[string]bool{}
+	for _, file := range readFiles {
+		for _, key := range file.typeKeys {
+			defined[key] = true
+		}
+
+		maps.Copy(read.widgetKeys, file.widgetKeys)
+	}
+
+	for key := range read.widgetKeys {
+		if key != "" && !defined[key] {
+			buildField(&gameSchema.buildDatabase(GUITypes).Fields, key, SourceVanilla)
+		}
+	}
 }
 
 // nameFolders gives the schema the database of each folder that holds script files and has none
@@ -334,8 +403,10 @@ func countVanilla(gameSchema, facts *Schema, read *vanilla) {
 	c.countStarts()
 	countTitles(gameSchema, read)
 	countIcons(gameSchema, facts, read)
+	widgetFields := gameSchema.buildDatabase(GUITypes).Fields
+	isShared := c.listWrittenShared()
 	isWritten := func(field *Field) bool {
-		return c.tallies[field] != nil || field.Value == ValueNumber && c.isNumberBlockKey(field.Key)
+		return c.tallies[field] != nil || isShared[field] || read.widgetKeys[field.Key] && widgetFields[field.Key] == field
 	}
 	gameSchema.StaleFacts = append(gameSchema.StaleFacts, listStaleFacts(gameSchema, facts, read, isWritten)...)
 }
@@ -356,7 +427,7 @@ func listMade(gameSchema *Schema, read *vanilla) map[string]string {
 		for definition := range read.definitions[key] {
 			for position, starKeys := range lists {
 				for _, starKey := range starKeys {
-					made[strings.Replace(starKey, KeyPlace, definition, 1)] = values[position]
+					made[database.FillStarKey(starKey, definition)] = values[position]
 				}
 			}
 		}
@@ -577,7 +648,7 @@ func (c *counter) isOnlyIn(list map[string]*Field, field *Field) bool {
 func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, statement int32, holds string) *Field {
 	current := tree.Statements[statement]
 	key := tree.TextAt(current.Key)
-	effect, trigger := c.effects[key], c.triggers[key]
+	effect, trigger, shared := c.effects[key], c.triggers[key], c.gameSchema.Databases[Triggers].Fields[key]
 	isSaving := effect != nil && (effect.Value == ValueSavedScope || effect.Value == ValueTemporaryScope)
 	switch {
 	case holds == ValueModifiers && !current.IsBlock() && c.isModifier(key):
@@ -601,6 +672,8 @@ func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, stat
 		return buildField(&field.Fields, key, SourceVanilla)
 	case isLogic(trigger) || isLogic(effect):
 		return cmp.Or(effect, trigger)
+	case holds == ValueTriggers && shared != nil && (field.Fields[key] == nil || field.Fields[key].Source == SourceVanilla):
+		return shared
 	case effect != nil && trigger != nil && holds == ValueTriggers:
 		return trigger
 	case effect != nil && trigger != nil:
@@ -609,7 +682,7 @@ func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, stat
 		// A key of the field's own that is none of what the block holds, as category is in
 		// every_trait_in_category.
 		return field.Fields[key]
-	case trigger != nil || c.made[key] == ValueTriggers || c.made[key] == ValueNumber:
+	case trigger != nil || c.made[key] == ValueTriggers || c.made[key] == ValueNumber && !current.IsBlock():
 		counted.triggers++
 
 		return trigger
@@ -670,12 +743,14 @@ func isLogic(definition *Field) bool {
 }
 
 // countValue counts the value one statement gives a field. A chain, a parameter and a text name
-// no definition and are not counted. A word the game's files give a field that takes a number, and
+// no definition and are not counted, but for a chain that is a localization key, as an event's
+// title is in title = feast.1.t. A word the game's files give a field that takes a number, and
 // that names no number, is one the field takes too, as low is in tax_level = low.
 func (c *counter) countValue(field *Field, tree *jomini.Tree, statement jomini.Statement) {
 	value := tree.Unquoted(statement.Value)
 	counted := c.buildTally(field)
-	isKey := statement.ValueClass == jomini.TokenIdentifier || statement.ValueClass == jomini.TokenEventID
+	isKey := statement.ValueClass == jomini.TokenIdentifier || statement.ValueClass == jomini.TokenEventID ||
+		statement.ValueClass == jomini.TokenChain && c.read.definitions[ValueLocalization][value]
 	isNumber, isBoolean := c.isNumber(statement, value), IsBoolean(value)
 
 	// What a doc file says a key takes is an example where a file of the game writes another: its
@@ -802,8 +877,12 @@ func (c *counter) resolveValues() {
 		}
 
 		field.resolveValue(value, SourceVanilla)
-		if slices.Contains([]string{ValueTriggers, ValueEffects, ValueModifiers}, field.Value) {
+		switch {
+		case slices.Contains([]string{ValueTriggers, ValueEffects, ValueModifiers}, field.Value):
 			field.PlainValue = c.resolvePlainValue(field, counted)
+		case field.Value == ValueNumber && field.Source == SourceVanilla && counted.values > counted.numbers:
+			// Its blocks work a number out, and a word given to it names no script value.
+			field.PlainValue = cmp.Or(c.resolvePlainValue(field, counted), ValueKey)
 		}
 	}
 
@@ -820,11 +899,11 @@ func (c *counter) resolveValues() {
 // resolveValue returns what a field's tally shows it is given, and "" where its writings disagree.
 // A field whose every plain value is a number takes a number whatever its blocks hold: a block
 // written for it works the number out, and the if written in one is no effect. So does a field
-// given blocks alone that each work a number out.
+// whose blocks each work a number out, as a variable's value is, whatever its plain values are.
 func (c *counter) resolveValue(field *Field, counted *tally) string {
 	plainValue := c.resolvePlainValue(field, counted)
 	switch {
-	case plainValue == ValueNumber || counted.values == 0 && counted.triggers == 0 && c.isNumberBlock(field):
+	case plainValue == ValueNumber || counted.triggers == 0 && c.isNumberBlock(field):
 		return ValueNumber
 	case counted.triggers > 0 && counted.effects == 0:
 		return ValueTriggers
@@ -866,15 +945,15 @@ func (t *tally) hasNumbers() bool {
 }
 
 // isNumberBlock reports whether the keys of a field's own are those of a script value's block, one
-// at least of them one that takes a number there, as add and multiply do. An every_vassal may stand
-// among them, and in such a block adds for each.
+// at least of them one that takes a number there, as add and multiply do, and none of those given
+// other values alone. An every_vassal may stand among them, and in such a block adds for each.
 func (c *counter) isNumberBlock(field *Field) bool {
 	hasNumber := false
 	for key, own := range field.Fields {
 		known := c.scriptValues.Fields[key]
 		isNumber := c.tallies[known].hasNumbers()
 		counted := c.tallies[own]
-		if known == nil || isNumber && counted != nil && counted.numbers < counted.values {
+		if known == nil || isNumber && counted != nil && counted.numbers == 0 && counted.values > 0 {
 			return false
 		}
 
@@ -884,17 +963,19 @@ func (c *counter) isNumberBlock(field *Field) bool {
 	return hasNumber
 }
 
-// isNumberBlockKey reports whether vanilla writes a key in a block that works a number out. A
-// script value's key is written in any of them, and is counted at the field the block is written
-// for.
-func (c *counter) isNumberBlockKey(key string) bool {
+// listWrittenShared returns the fields that any block of triggers, of effects or of a script value
+// may hold whose key vanilla writes, whatever block's field it is counted at.
+func (c *counter) listWrittenShared() map[*Field]bool {
+	writtenKeys, shared := map[string]bool{}, map[*Field]bool{}
 	for field := range c.tallies {
-		if field.Value == ValueNumber && field.Fields[key] != nil {
-			return true
-		}
+		writtenKeys[field.Key] = true
 	}
 
-	return false
+	for _, database := range []*Database{c.gameSchema.Databases[Triggers], c.gameSchema.Databases[Effects], c.scriptValues} {
+		walkFields(database.Fields, func(field *Field) { shared[field] = writtenKeys[field.Key] })
+	}
+
+	return shared
 }
 
 // isModifierBlock reports whether a field no source has spoken of is given blocks of modifiers. One
@@ -1158,11 +1239,11 @@ func declareMade(gameSchema *Schema, read *vanilla) {
 			parent, _ := script.tree.FindChildValue(statement, parentKey)
 			key, _, _ := gameSchema.ReadKey(script.tree, statement, database, script.relativePath)
 			for _, starKey := range database.Triggers {
-				declareKey(triggers, strings.Replace(starKey, KeyPlace, key, 1), triggers[strings.Replace(starKey, KeyPlace, parent, 1)])
+				declareKey(triggers, database.FillStarKey(starKey, key), triggers[database.FillStarKey(starKey, parent)])
 			}
 
 			for _, starKey := range database.Effects {
-				declareKey(effects, strings.Replace(starKey, KeyPlace, key, 1), effects[strings.Replace(starKey, KeyPlace, parent, 1)])
+				declareKey(effects, database.FillStarKey(starKey, key), effects[database.FillStarKey(starKey, parent)])
 			}
 		}
 	}

@@ -1,8 +1,10 @@
 package schema
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -129,6 +131,28 @@ func TestSchema_FindFileDefinition(t *testing.T) {
 	}
 }
 
+func TestSchema_FindSetupDatabase(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		"setup":     {Key: "setup", Folder: "setup", Subfolders: true, ReadBy: "bookmarks"},
+		"countries": {Key: "countries", Folder: "setup/countries"},
+	}}
+
+	tests := []struct {
+		relativePath string
+		want         bool
+	}{
+		{relativePath: "setup/1337/02_core.txt", want: true},
+		{relativePath: "setup/countries/france.txt"},
+		{relativePath: "common/bookmarks/00_bookmarks.txt"},
+	}
+
+	for _, test := range tests {
+		if database, got := gameSchema.FindSetupDatabase(test.relativePath); got != test.want {
+			t.Errorf("FindSetupDatabase(%q) = %+v, %t, want %t", test.relativePath, database, got, test.want)
+		}
+	}
+}
+
 func TestSchema_IsScope(t *testing.T) {
 	gameSchema := &Schema{Databases: map[string]*Database{
 		EventTargets: {Key: EventTargets, Definitions: map[string]*Field{
@@ -152,6 +176,90 @@ func TestSchema_IsScope(t *testing.T) {
 	for _, test := range tests {
 		if got := gameSchema.IsScope(field, test.value); got != test.want {
 			t.Errorf("IsScope(%+v, %q) = %t, want %t", *field, test.value, got, test.want)
+		}
+	}
+}
+
+func TestSchema_ListStarKeyMatches(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		"geographic_regions": {
+			Key: "geographic_regions", KeyPrefix: "geographic_region_", Triggers: []string{"any_state_in_%s"},
+		},
+		"scripted_lists":    {Key: "scripted_lists", Triggers: []string{"any_%s"}},
+		"scripted_triggers": {Key: "scripted_triggers", Triggers: []string{KeyPlace}, Effects: []string{"%s_effect"}},
+	}}
+
+	tests := []struct {
+		list string
+		key  string
+		want []StarKeyMatch
+	}{
+		{
+			list: Triggers, key: "any_state_in_europe",
+			want: []StarKeyMatch{
+				{StarKey: "any_state_in_%s", Database: "geographic_regions", Key: "geographic_region_europe"},
+				{StarKey: "any_%s", Database: "scripted_lists", Key: "state_in_europe"},
+				{StarKey: KeyPlace, Database: "scripted_triggers", Key: "any_state_in_europe"},
+			},
+		},
+		{list: Triggers, key: "any_", want: []StarKeyMatch{{StarKey: KeyPlace, Database: "scripted_triggers", Key: "any_"}}},
+		{list: Modifiers, key: "any_state_in_europe"},
+	}
+
+	for _, test := range tests {
+		if got := gameSchema.ListStarKeyMatches(test.list, test.key); !slices.Equal(got, test.want) {
+			t.Errorf("ListStarKeyMatches(%q, %q) = %+v, want %+v", test.list, test.key, got, test.want)
+		}
+	}
+}
+
+func TestSchema_fillDefaults(t *testing.T) {
+	gameSchema := &Schema{
+		EntryModesFolder: "common", EntryModesWinnerRule: "first", WinnerRule: "last",
+		Databases: map[string]*Database{
+			"characters": {Key: "characters", Folder: "common/characters", SetsUp: "people"},
+			"events":     {Key: "events", Folder: "events"},
+			"genes":      {Key: "genes", Folder: "common/genes", NestedIn: []string{"*"}, TakesEntryModes: EntryModesAll},
+			"laws":       {Key: "laws", Folder: "common/laws"},
+			"policies":   {Key: "policies", Folder: "common/laws", NestedIn: []string{"*"}},
+			"sounds":     {Key: "sounds", Folder: "common/sounds", TakesEntryModes: EntryModesNone},
+		},
+	}
+
+	gameSchema.fillDefaults()
+
+	got := map[string][2]string{}
+	for key, database := range gameSchema.Databases {
+		got[key] = [2]string{database.TakesEntryModes, database.WinnerRule}
+	}
+
+	want := map[string][2]string{
+		"characters": {EntryModesAll, ""},
+		"events":     {"", "last"},
+		"genes":      {EntryModesAll, "first"},
+		"laws":       {EntryModesAll, "first"},
+		"policies":   {EntryModesNone, "first"},
+		"sounds":     {EntryModesNone, "last"},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("fillDefaults() gave each database the entry modes and the winner rule %q, want %q", got, want)
+	}
+}
+
+func TestDatabase_FillStarKey(t *testing.T) {
+	database := &Database{KeyPrefix: "geographic_region_"}
+	tests := []struct {
+		starKey string
+		key     string
+		want    string
+	}{
+		{starKey: "any_state_in_%s", key: "geographic_region_europe", want: "any_state_in_europe"},
+		{starKey: "any_state_in_%s", key: "europe", want: "any_state_in_europe"},
+	}
+
+	for _, test := range tests {
+		if got := database.FillStarKey(test.starKey, test.key); got != test.want {
+			t.Errorf("FillStarKey(%q, %q) = %q, want %q", test.starKey, test.key, got, test.want)
 		}
 	}
 }

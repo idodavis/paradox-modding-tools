@@ -130,6 +130,24 @@ func TestToText(t *testing.T) {
 	}
 }
 
+func TestIsReplacing(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{path: "localization/english/replace/a_l_english.yml", want: true},
+		{path: "in_game/localization/replace/english/a_l_english.yml", want: true},
+		{path: "localization/english/replace_l_english.yml"},
+		{path: "replace/localization/english/a_l_english.yml"},
+	}
+
+	for _, test := range tests {
+		if got := IsReplacing(test.path); got != test.want {
+			t.Errorf("IsReplacing(%q) = %t, want %t", test.path, got, test.want)
+		}
+	}
+}
+
 func TestResolveLanguage(t *testing.T) {
 	tests := []struct {
 		header Language

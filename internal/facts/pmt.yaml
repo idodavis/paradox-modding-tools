@@ -2,10 +2,35 @@
 # and member.
 
 schema:
+  # How much the game loses by a finding, the worst first.
+  severities:
+    - key: critical
+      label: Critical
+      sentence: The game may fail to read the rest of the file.
+    - key: error
+      label: Error
+      sentence: The game skips this line and keeps running, so the mod plays without it.
+    - key: warning
+      label: Warning
+      sentence: The game reads it, but it may not do what you meant.
+    - key: info
+      label: Info
+      sentence: Nothing breaks.
+
   # The checks PMT makes.
-  #   sentence        what one finding says. Its braces are filled in order. The word in them says
-  #                   how the page draws that part: {code}, {path}, {language}, or {} for plain text
-  #   parse_errors    the parser's errors this check reports, each with the text that fills the {}
+  #   sentence              what one finding says. Its braces are filled in order. The word in them
+  #                         says how the page draws that part: {code}, {path}, {language}, {mod},
+  #                         {count}, or {} for plain text
+  #   elsewhere_sentence    what it says where another mod, which this one does not depend on, has
+  #                         what is missing
+  #   question              what the check answers: conflicts, for what the mods do to each
+  #                         other, or patch, for what the game's patches did under them. A check with
+  #                         none is about the mod's own files
+  #   merged_sentence       what it says of copies the game joins, where one of them alone may write
+  #                         a key and two do
+  #   dependency_severity   the severity where the winning mod depends on the other
+  #   parse_errors          the parser's errors this check reports, each with the text that fills
+  #                         the {}
   checks:
     unclosed-block:
       title: Unclosed block
@@ -149,6 +174,211 @@ schema:
       topic: references
       sentence: "{code} has no data function {code}."
       advice: Fix the spelling, or use a function the data type has.
+
+    # These need the whole load order.
+    unknown-localization-key:
+      title: Unknown localization key
+      description: A localization key that nothing defines.
+      severity: warning
+      topic: localization
+      sentence: Nothing defines the localization key {code}.
+      elsewhere_sentence: Only {mod} defines the localization key {code}, and this mod does not depend on it.
+      advice: Add the key and its text to your mod's localization, or fix the spelling here. If another mod defines it, make that mod a dependency.
+    missing-title-localization:
+      title: Missing title localization
+      description: A definition whose title key has no text, in the workspace's language or in English.
+      severity: warning
+      topic: localization
+      sentence: The title {code} of {code} has no text, in the workspace's language or in English.
+      elsewhere_sentence: Only {mod} has a text for the title {code}, and this mod does not depend on it.
+      advice: Add the key and its text to your mod's localization.
+    unresolved-reference:
+      title: Unresolved reference
+      description: A key that nothing defines.
+      severity: error
+      topic: references
+      sentence: Nothing in {} is named {code}.
+      elsewhere_sentence: Only {mod} has {code}, and this mod does not depend on it.
+      advice: Fix the spelling, or add the missing definition to your mod. If another mod defines it, make that mod a dependency.
+    reference-read-before-its-definition:
+      title: Reference read before its definition
+      description: A key whose definition the game reads only after it needs it.
+      severity: error
+      topic: references
+      sentence: "The game reads {code} in {path}, after this line, which needs it."
+      advice: Move the definition to a file whose name comes before this one's, or above this line.
+    entry-mode-with-nothing-to-change:
+      title: Entry mode with nothing to change
+      description: An entry mode written for a definition that does not exist.
+      severity: critical
+      topic: definitions
+      sentence: "{code} needs a definition to change, and nothing defines {code}."
+      advice: Fix the key, or load the mod that defines it.
+    conflicting-priority:
+      title: Conflicting priority
+      description: Two copies of one definition with the same override priority.
+      severity: critical
+      topic: definitions
+      sentence: "{code} is defined more than once with the same {code}. No source says which copy the game uses."
+      advice: Decide which copy should win, and give it a higher number.
+    conflict:
+      title: Conflict
+      description: A definition that two or more mods write, of which the game uses one.
+      severity: critical
+      dependency_severity: info
+      topic: definitions
+      question: conflicts
+      sentence: "{mod} and {mod} both define {code}. The game uses {mod}'s."
+      merged_sentence: "{mod} and {mod} both write {code} in {code}. The game takes it from one copy alone, and no source says which."
+      advice: Rename one of the two, or delete the one you do not want.
+    file-conflict:
+      title: File conflict
+      description: A file that two or more mods ship at one path.
+      severity: critical
+      dependency_severity: info
+      topic: definitions
+      question: conflicts
+      sentence: "{mod} and {mod} both have the file {path}. The game reads {mod}'s, which is later in the load order."
+      advice: Rename your file, or delete the one you do not want.
+    duplicate-localization-key:
+      title: Duplicate localization key
+      description: A localization key that one mod writes more than once in one language.
+      severity: warning
+      topic: localization
+      sentence: "The localization key {code} is written {count} times in {language}."
+      advice: Delete the extra lines, or give each its own key.
+    localization-key-in-several-mods:
+      title: Localization key in several mods
+      description: A localization key that two or more mods write in one language, with different texts.
+      severity: warning
+      dependency_severity: info
+      topic: localization
+      question: conflicts
+      sentence: "{mod} and {mod} both write the localization key {code} in {language}. The game shows {mod}'s."
+      advice: Give each mod its own key. A key in a replace folder stands over every other.
+    override-of-the-game:
+      title: Override of the game
+      description: A definition or a file of the game that a mod has its own copy of.
+      severity: info
+      topic: definitions
+      question: conflicts
+      sentence: "{mod} has its own copy of the game's {}."
+      advice: Nothing to fix. After a game patch, compare the copy with the game's.
+    copy-never-used:
+      title: Copy never used
+      description: A mod's copy of a definition that the game never uses, because it keeps its own.
+      severity: critical
+      topic: definitions
+      question: conflicts
+      sentence: "The game uses its own {code} and never {mod}'s."
+      advice: Delete the copy, or give it a new key if it should be a definition of its own.
+    folder-the-game-never-reads:
+      title: Folder the game never reads
+      description: Files in a folder the game never reads.
+      severity: warning
+      topic: definitions
+      sentence: "The game never reads the folder {path}. Files in it: {count}."
+      advice: Move the files into a folder the game reads.
+    missing-dependency:
+      title: Missing dependency
+      description: A mod that another mod depends on and the workspace does not have.
+      severity: critical
+      topic: descriptor
+      question: conflicts
+      sentence: "{mod} depends on {mod}, which the workspace does not have."
+      advice: Add that mod to the workspace, or delete it from the descriptor.
+
+    # These come from what the game's patches changed since the version a mod is made for.
+    made-for-another-game-version:
+      title: Made for another game version
+      description: A mod made for another version of the game than the installed one.
+      severity: warning
+      topic: descriptor
+      question: patch
+      sentence: "{mod} is made for game version {}, and the installed one is {}."
+      advice: Test the mod in this version, then set the version it supports to match.
+    removed-by-a-game-patch:
+      title: Removed by a game patch
+      description: A key the game removed after the version the mod is made for.
+      severity: error
+      topic: patch
+      question: patch
+      sentence: "The game removed {code} in version {}."
+      advice: Use what the game has in its place. The Patch Center shows what that version changed.
+    renamed-by-a-game-patch:
+      title: Renamed by a game patch
+      description: A key the game gave a new name after the version the mod is made for.
+      severity: error
+      topic: patch
+      question: patch
+      sentence: "The game renamed {code} to {code} in version {}."
+      advice: Write the new name.
+    game-file-changed-under-the-copy:
+      title: Game file changed under the mod's copy
+      description: A file of the game that the mod replaces with its own, and that the game changed after the version the mod is made for.
+      severity: warning
+      topic: patch
+      question: patch
+      sentence: "The game's own copy of this file was {} in version {}."
+      advice: Compare the copy with the game's file in the Patch Center, and carry the game's changes over.
+    game-definition-changed-under-the-copy:
+      title: Game definition changed under the mod's copy
+      description: A definition of the game that the mod has its own copy of, and that the game changed after the version the mod is made for.
+      severity: warning
+      topic: patch
+      question: patch
+      sentence: "The game's own {code} was {} in version {}."
+      advice: Compare the copy with the game's, and carry over what the mod needs. If it needs nothing, set the version the mod supports to the game's.
+
+  # What one copy of a definition is in the load order.
+  copy_states:
+    winner: {label: Used, sentence: The game uses this copy.}
+    merged: {label: Merged, sentence: The game joins this copy to the one it uses.}
+    not-taken: {label: Not used, sentence: The game uses another copy.}
+    not-loaded: {label: Not read, sentence: This copy is in a file the game does not read.}
+    same: {label: Unchanged, sentence: This copy is the same as the game's.}
+    same-winner:
+      label: Used, unchanged
+      sentence: This copy is the same as the game's, and stands over another mod's changed one.
+    ignored: {label: Does nothing, sentence: Its entry mode finds no definition to change.}
+    unknown:
+      label: Not known
+      sentence: Another copy has the same priority. No source says which of them the game uses.
+
+  # What a key is over all its copies in the load order.
+  key_states:
+    plain: {label: One copy, sentence: "The game or one mod defines it, or every mod's copy is the same."}
+    override: {label: Override, sentence: A mod and the game both define it.}
+    conflict: {label: Conflict, sentence: "Two or more mods define it, and the game uses one copy."}
+    merged: {label: Merged, sentence: The game joins every copy into one.}
+
+  # Why the game uses the winning copy. The braces are the folder, the winner's file and the file of
+  # the copy it beats, in that order.
+  winner_reasons:
+    last:
+      label: Read last
+      sentence: The game reads the files of {path} in the order of their names and uses the copy it reads last. {path} comes after {path}.
+    first:
+      label: Read first
+      sentence: The game reads the files of {path} in the order of their names and uses the copy it reads first. {path} comes before {path}.
+    last_in_load_order:
+      label: Last in the load order
+      sentence: In {path} the game uses the copy of the mod that is last in the load order. {path} is of a later mod than {path}.
+    merged:
+      label: Merged
+      sentence: The game joins the copies in {path} into one, in the order it reads them. {path} is read before {path}.
+    priority:
+      label: Higher priority
+      sentence: In {path} the game uses the copy with the highest override priority. {path} has a higher one than {path}.
+    entry-mode:
+      label: Entry mode
+      sentence: In {path} the game applies entry modes after every plain copy. The one in {path} acts after {path}.
+    replace-folder:
+      label: In a replace folder
+      sentence: In {path} a key in a replace folder stands over every other. {path} is in one, and {path} is not.
+    only-read:
+      label: The only copy read
+      sentence: Of the copies in {path} the game reads only {path}. It does not read {path}.
 
   # Why PMT does not know a scope or a key. A hover card shows the sentence.
   unknown_causes:

@@ -2,6 +2,7 @@ package document
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"paradox-modding-tools/internal/schema"
@@ -114,6 +115,38 @@ func TestFindWrongNamespace(t *testing.T) {
 	}
 }
 
+func TestWalkDefinitionEntryMode(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		relativePath string
+		text         string
+		want         []string
+	}{
+		{relativePath: traitsPath, text: "REPLACE:brave = { level = 3 }\n"},
+		{
+			relativePath: "events/mod.txt", text: "namespace = feast\nREPLACE:feast.1 = { }\n",
+			want: []string{"misplaced-entry-mode 2: feast.1 cannot be written with REPLACE here."},
+		},
+		{
+			relativePath: "common/laws/mod.txt", text: "marriage = {\n\tINJECT:monogamy = { }\n}\n",
+			want: []string{"misplaced-entry-mode 2: monogamy cannot be written with INJECT here."},
+		},
+	}
+
+	for _, test := range tests {
+		walked := walkText(gameSchema, test.relativePath, test.text)
+		if got := listFindings(walked); !slices.Equal(got, test.want) {
+			t.Errorf("Walk() of %s, %q found %q, want %q", test.relativePath, test.text, got, test.want)
+		}
+
+		for _, finding := range walked.Findings {
+			if written := test.text[finding.Fix.Span.Start:finding.Fix.Span.End]; !strings.HasSuffix(written, ":") {
+				t.Errorf("Walk() of %s, %q fixes it by deleting %q, want the entry mode and its colon", test.relativePath, test.text, written)
+			}
+		}
+	}
+}
+
 func TestDefineFile(t *testing.T) {
 	gameSchema := buildSchema(t)
 	gameSchema.Databases["event_window_widgets"] = &schema.Database{
@@ -124,8 +157,11 @@ func TestDefineFile(t *testing.T) {
 		relativePath string
 		want         []string
 	}{
-		{relativePath: "gui/event_window_widgets/feast.gui", want: []string{"defines event_window_widgets feast"}},
-		{relativePath: "gui/mod.gui"},
+		{
+			relativePath: "gui/event_window_widgets/feast.gui",
+			want:         []string{"defines event_window_widgets feast", "refers gui_types widget"},
+		},
+		{relativePath: guiPath, want: []string{"refers gui_types widget"}},
 	}
 
 	for _, test := range tests {
@@ -140,15 +176,57 @@ func TestDefineFile(t *testing.T) {
 func TestWalkWidget(t *testing.T) {
 	gameSchema := buildSchema(t)
 	text := "types Mod {\n\ttype big_button = button {\n\t\ttext = \"[GetPlayer.Bogus]\"\n\t}\n}\ntemplate red {\n\tcolor = red\n}\n"
-	walked := walkText(gameSchema, "gui/mod.gui", text)
+	walked := walkText(gameSchema, guiPath, text)
 
-	want := []string{"defines gui_types big_button", "defines gui_templates red"}
+	want := []string{"defines gui_types big_button", "refers gui_types button", "defines gui_templates red"}
 	if got := listOccurrences(walked); !slices.Equal(got, want) {
-		t.Errorf("Walk() of gui/mod.gui, %q gave the occurrences %q, want %q", text, got, want)
+		t.Errorf("Walk() of %s, %q gave the occurrences %q, want %q", guiPath, text, got, want)
 	}
 
 	wantFindings := []string{"unknown-data-function 3: Character has no data function Bogus."}
 	if got := listFindings(walked); !slices.Equal(got, wantFindings) {
-		t.Errorf("Walk() of gui/mod.gui, %q found %q, want %q", text, got, wantFindings)
+		t.Errorf("Walk() of %s, %q found %q, want %q", guiPath, text, got, wantFindings)
+	}
+}
+
+func TestWalkWidgetsKeywords(t *testing.T) {
+	text := "template red {\n\tblockoverride \"size\" { size = { 10 10 } }\n}\n"
+	records := walkText(buildSchema(t), guiPath, text).Records
+
+	var got []string
+	for len(records) > 0 {
+		record := records[0]
+		got = append(got, strings.TrimSpace(strings.Join([]string{record.Keyword, record.Key, record.Value}, " ")))
+		records = record.Records
+	}
+
+	want := []string{"template  red", "blockoverride  size", "size", "10"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Walk() of %s, %q gave the first record of each block as %q, want %q", guiPath, text, got, want)
+	}
+}
+
+func TestAddWidgetReference(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "template_a_widget_uses", text: "using = red", want: []string{"refers gui_templates red"}},
+		{name: "file_of_a_texture", text: "texture = \"gfx/brave.dds\"", want: []string{"refers file gfx/brave.dds"}},
+		{name: "text_that_is_a_key", text: "text = \"brave_desc\"", want: []string{"refers localization brave_desc"}},
+		{name: "text_shown_as_written", text: "text = \"Brave\""},
+		{name: "text_that_is_a_data_call", text: "text = \"[GetPlayer.GetName]\""},
+		{name: "block_of_the_games_own", text: "size = { 10 10 }"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := listOccurrences(walkText(gameSchema, guiPath, test.text))
+			if !slices.Equal(got, test.want) {
+				t.Errorf("Walk() of %s, %q gave the occurrences %q, want %q", guiPath, test.text, got, test.want)
+			}
+		})
 	}
 }

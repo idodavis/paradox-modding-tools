@@ -26,6 +26,10 @@ type block struct {
 
 	// inScript says script has started at this block or above it.
 	inScript bool
+
+	// hasParameterKey says a parameter stands in the block's own key, as in $EFFECT$ = { }, so
+	// that a key in it may be one given to the scripted definition the parameter names.
+	hasParameterKey bool
 }
 
 func (b block) holdsScript() bool {
@@ -123,6 +127,8 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 			inside.holds = schema.ValueNumber
 		}
 
+		inside.hasParameterKey = current.KeyClass == jomini.TokenParameter
+
 		return field, inside
 	case !in.holdsScript():
 		field = own
@@ -142,7 +148,7 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 // out, which no key changes the scope for.
 func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isListed bool, in block) block {
 	inside := in
-	inside.field = field
+	inside.field, inside.hasParameterKey = field, false
 	inside.holds, inside.source = in.resolveHolds(field, isListed)
 	switch {
 	case field == nil && jomini.IsComparison(w.tree.TextAt(current.Operator)):
@@ -189,7 +195,7 @@ func (w *walk) isChain(current jomini.Statement, key string) bool {
 		return true
 	}
 
-	isListed := w.effects[key] != nil || w.triggers[key] != nil
+	isListed := findListed(w.effects, key) != nil || findListed(w.triggers, key) != nil
 
 	return current.IsBlock() && !isListed && w.eventTargets[strings.ToLower(key)] != nil
 }
@@ -201,12 +207,21 @@ func (w *walk) isChain(current jomini.Statement, key string) bool {
 // trigger or an effect, the one the block holds first. Then a key of the block's own field, which
 // stands before a trigger written among effects and before one the scope does not support, as
 // category does in every_trait_in_category, and last an event target, which a plain statement
-// compares. One of what the block holds is judged by the scope it is written in and by what stands
-// before it, unless the block's own field holds the key too.
+// compares. A block of effects that a choice is weighed in, as random's, changes its weight by a
+// script value's keys. One of what the block holds is judged by the scope it is written in and by
+// what stands before it, unless the block's own field holds the key too. A key that every block of
+// triggers or of effects may hold is the block's own where no other source says it is.
 func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isListed bool) {
+	// weightKey is the key that changes a weight, which a block holds where it has one.
+	const weightKey = "modifier"
+
 	current := w.tree.Statements[statement]
 	key := w.tree.TextAt(current.Key)
 	own := in.findOwn(key)
+	if shared := w.sharedFields[in.holds][key]; shared != nil && (own == nil || own.Source == schema.SourceVanilla) {
+		own = shared
+	}
+
 	if in.holds == schema.ValueNumber {
 		number := w.scriptValues.Fields[key]
 		if number != nil && number.Value != "" || own == nil {
@@ -218,7 +233,7 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 		}
 	}
 
-	held, other := w.effects[key], w.triggers[key]
+	held, other := findListed(w.effects, key), findListed(w.triggers, key)
 	switch in.holds {
 	case schema.ValueTriggers:
 		held, other = other, held
@@ -227,16 +242,34 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	}
 
 	isOwn := own != nil && (held == nil || !fitsScope(held, in.scope))
-	if isOwn || held == nil && other == nil {
-		return cmp.Or(own, w.eventTargets[strings.ToLower(key)]), false
+	switch {
+	case isOwn:
+		return own, false
+	case held == nil && other == nil && in.holds == schema.ValueEffects && in.findOwn(weightKey) != nil:
+		return cmp.Or(w.scriptValues.Fields[key], w.eventTargets[strings.ToLower(key)]), false
+	case held == nil && other == nil:
+		return w.eventTargets[strings.ToLower(key)], false
+	}
+
+	if held != nil {
+		w.findElseWithoutIf(statement, key)
 	}
 
 	if held != nil && own == nil && in.isDeclared() {
-		w.findElseWithoutIf(statement, key)
 		w.findWrongScope(current.Key, held, in.scope)
 	}
 
 	return cmp.Or(held, other), true
+}
+
+// findListed returns what the dumps list under a key written in any casing, as NOt, which the
+// games' own files write for NOT, and nil where they list none.
+func findListed(list map[string]*schema.Field, key string) *schema.Field {
+	if listed := list[key]; listed != nil {
+		return listed
+	}
+
+	return cmp.Or(list[strings.ToLower(key)], list[strings.ToUpper(key)])
 }
 
 // findKeyDatabase returns the key of the database a statement's key, or its value written alone,
@@ -259,7 +292,8 @@ func (w *walk) findKeyDatabase(current jomini.Statement, field *schema.Field, in
 // those the dumps list too. The key names the list's definition, as effects and my_effect: several
 // databases' star keys may fit one key, so which database's definition makes it takes every
 // definition to tell. Among triggers, a key no source knows that is compared or given a number is a
-// script value's.
+// script value's. Where a number is worked out it is looked for among the effects, in whose place a
+// scripted modifier is named.
 func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in block) string {
 	if current.KeyClass != jomini.TokenIdentifier || in.source == "" {
 		return ""
@@ -269,9 +303,9 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 	list, listed := "", (*schema.Field)(nil)
 	switch {
 	case in.holds == schema.ValueTriggers:
-		list, listed = schema.Triggers, w.triggers[key]
-	case in.holds == schema.ValueEffects:
-		list, listed = schema.Effects, w.effects[key]
+		list, listed = schema.Triggers, findListed(w.triggers, key)
+	case in.holds == schema.ValueEffects || in.holds == schema.ValueNumber:
+		list, listed = schema.Effects, findListed(w.effects, key)
 	case in.holds == schema.ValueModifiers && !current.IsBlock():
 		list, listed = schema.Modifiers, w.modifiers[key]
 	}
@@ -327,13 +361,10 @@ func (w *walk) holdsDefinition(statement int32) bool {
 // addReference adds the occurrence of a reference to a definition of a database, written at a
 // span, and returns it. fieldKey is the key the reference is given to.
 func (w *walk) addReference(database string, span jomini.Span, fieldKey string) *Occurrence {
-	reference := Occurrence{
+	return w.addOccurrence(Occurrence{
 		Database: database, Key: w.text[span.Start:span.End], Role: RoleRefers,
-		Site: w.makeSite(span), Holder: w.holder, Field: fieldKey, Date: w.date,
-	}
-	w.document.Occurrences = append(w.document.Occurrences, reference)
-
-	return &reference
+		Site: w.makeSite(span), Holder: w.holder, Field: fieldKey, Own: w.isOwn, Optional: w.isOptional, Date: w.date,
+	})
 }
 
 // findElseWithoutIf adds a finding for an else or an else_if that no if and no else_if stands
@@ -372,15 +403,16 @@ func (w *walk) findElseWithoutIf(statement int32, key string) {
 }
 
 // findUnknownKey adds a finding for a plain key that the field of its block does not hold. It
-// finds one only where the dumps or a doc file declare every key the field holds, so that no file
-// of the game writes another.
+// finds one only where a doc file or PMT's facts declare every key the field holds, so that no file
+// of the game writes another. An example of the dumps shows some of the keys alone: that of
+// change_variable writes operation where script writes add.
 func (w *walk) findUnknownKey(current jomini.Statement, field *schema.Field, in block) {
 	if field != nil || in.field == nil || len(in.field.Fields) == 0 {
 		return
 	}
 
 	for _, own := range in.field.Fields {
-		if own.Source == schema.SourceVanilla {
+		if own.Source == schema.SourceVanilla || own.Source == schema.SourceDumps {
 			return
 		}
 	}

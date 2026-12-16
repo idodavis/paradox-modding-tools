@@ -30,7 +30,9 @@ func (w *walk) walkDefinitions() {
 		if !current.IsBlock() && w.tree.TextAt(current.Key) == w.schema.NamespaceKey {
 			namespace := w.tree.Unquoted(current.Value)
 			w.namespaces = append(w.namespaces, namespace)
-			w.document.Records = append(w.document.Records, Record{Value: namespace, Site: w.makeSite(current.Span)})
+			w.document.Records = append(w.document.Records, Record{
+				Key: w.schema.NamespaceKey, Value: namespace, Site: w.makeSite(current.Span),
+			})
 
 			continue
 		}
@@ -47,7 +49,7 @@ func (w *walk) walkDefinitions() {
 // second knows each saved scope wherever the definition writes it.
 func (w *walk) walkDefinition(statement int32, database *schema.Database) Record {
 	key, span, entryMode := w.schema.ReadKey(w.tree, statement, database, w.file.PathBelowStage())
-	defining := Occurrence{
+	defining := &Occurrence{
 		Database: database.Key, Key: key, Role: RoleDefines, Site: w.makeSite(span), Holder: w.holder,
 		EntryMode: entryMode, Hash: w.tree.HashStatement(statement), Date: w.date,
 	}
@@ -62,17 +64,22 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 		defining.Local = found.Local && w.tree.Statements[statement].Parent == 0
 	}
 
+	if entryMode != "" && database.TakesEntryModes == schema.EntryModesNone {
+		modeSpan := jomini.Span{Start: span.Start - len(entryMode) - 1, End: span.Start}
+		w.find("misplaced-entry-mode", modeSpan, key, entryMode).Fix = &jomini.Edit{Span: modeSpan}
+	}
+
 	if w.tree.Statements[statement].KeyClass == jomini.TokenEventID && len(w.namespaces) > 0 {
 		w.findWrongNamespace(span)
 	}
 
 	// A file whose top statements define nothing has no key, and is walked as its database's block.
-	holder, declared, ownScope := w.holder, w.declared, w.ownScope
+	holder, definition, declared, ownScope := w.holder, w.definition, w.declared, w.ownScope
 	savedScopes, saving, temporaryScopes, countedScopes := w.savedScopes, w.saving, w.temporaryScopes, w.countedScopes
 	w.declared, w.ownScope = database.Definitions[key], w.readOwnScope(statement, database)
 	if key != "" {
-		w.holder = int32(len(w.document.Occurrences))
-		w.document.Occurrences = append(w.document.Occurrences, defining)
+		defining = w.addOccurrence(*defining)
+		w.holder, w.definition = defining.Position, statement
 	}
 
 	inside := block{
@@ -95,8 +102,8 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 		record = w.makeRecord(statement, &database.Field, block{}, inside)
 	}
 
-	record.Reference = &defining
-	w.holder, w.declared, w.ownScope = holder, declared, ownScope
+	record.Reference = defining
+	w.holder, w.definition, w.declared, w.ownScope = holder, definition, declared, ownScope
 	w.savedScopes, w.saving, w.temporaryScopes, w.countedScopes = savedScopes, saving, temporaryScopes, countedScopes
 
 	return record
@@ -180,45 +187,110 @@ func (w *walk) defineFile() {
 		return
 	}
 
-	w.holder = int32(len(w.document.Occurrences))
-	w.document.Occurrences = append(w.document.Occurrences, Occurrence{
+	w.holder, w.definition = w.addOccurrence(Occurrence{
 		Database: database.Key, Key: key, Role: RoleDefines, Site: w.makeSite(jomini.Span{}), Holder: noHolder,
 		Hash: w.tree.HashStatement(0),
-	})
+	}).Position, 0
+}
+
+// walkWidgets returns the records of the statements in one block of a GUI file. A word before a
+// statement, as template in template x { }, is that statement's keyword and has no record.
+func (w *walk) walkWidgets(block int32) []Record {
+	var records []Record
+	for child := range w.tree.Children(block) {
+		after := w.tree.Statements[child].Last
+		isKeyword := after < w.tree.Statements[block].Last && w.findKeyword(after) != "" &&
+			w.tree.Statements[child].IsValueAlone()
+		if !isKeyword {
+			records = append(records, w.walkWidget(child))
+		}
+	}
+
+	return records
+}
+
+// findKeyword returns the word written before a statement of a GUI file, and "" where there is
+// none: a value after another, as in size = { 10 10 }, is the next of a list.
+func (w *walk) findKeyword(statement int32) string {
+	before, ok := w.tree.FindLead(statement)
+	if !ok || w.tree.Statements[statement].IsValueAlone() {
+		return ""
+	}
+
+	return w.tree.Unquoted(w.tree.Statements[before].Value)
 }
 
 // walkWidget returns the record of one statement of a GUI file, with the records of the statements
-// its block holds. A statement with a lead the schema knows defines its key: a type, or a
-// template. No key of a GUI file is looked up, so its records hold no field and no cause.
+// its block holds. A statement whose keyword the schema knows defines its key: a type, or a
+// template. Any other has the field the schema's GUI types have for its key. No record of a GUI
+// file has a cause.
 func (w *walk) walkWidget(statement int32) Record {
 	current := w.tree.Statements[statement]
-	record := Record{Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span)}
+	w.isOwn = w.holder != noHolder && current.Parent == w.definition
+	record := Record{
+		Key: w.tree.TextAt(current.Key), Keyword: w.findKeyword(statement),
+		Value: w.tree.Unquoted(cmp.Or(current.Value, current.Tag)), Site: w.makeSite(current.Span),
+	}
 	if dataCall, ok := w.tree.ParseBracketed(current.Value); ok {
 		w.findDataFunctions(dataCall)
 	}
 
-	// A type's key is its statement's, as in type x = button { }, and a template's the tag of its
-	// block, as in template x { }.
-	key := current.Key
-	if key.IsEmpty() {
-		key = current.Tag
+	holder, definition := w.holder, w.definition
+	record.Reference = w.defineWidget(statement, record.Keyword)
+	if record.Reference == nil {
+		record.Field = w.widgetFields[record.Key]
+		record.Reference = w.addWidgetReference(current, record)
 	}
 
-	holder := w.holder
-	if found, ok := w.schema.FindLead(w.tree, statement); ok && !key.IsEmpty() {
-		record.Reference = &Occurrence{
-			Database: found.Database, Key: w.tree.Unquoted(key), Role: RoleDefines, Site: w.makeSite(key),
-			Holder: noHolder, Hash: w.tree.HashStatement(statement), Local: found.Local,
-		}
-		w.holder = int32(len(w.document.Occurrences))
-		w.document.Occurrences = append(w.document.Occurrences, *record.Reference)
-	}
-
-	for child := range w.tree.Children(statement) {
-		record.Records = append(record.Records, w.walkWidget(child))
-	}
-
-	w.holder = holder
+	record.Records = w.walkWidgets(statement)
+	w.holder, w.definition = holder, definition
 
 	return record
+}
+
+// defineWidget adds the occurrence of a type or a template that a statement of a GUI file defines,
+// makes it the holder of what its block writes, and adds the reference a type makes to its base. It
+// returns nil for a statement that defines neither. A type's key is its statement's, as in
+// type x = button { }, and a template's the tag of its block, as in template x { }.
+func (w *walk) defineWidget(statement int32, keyword string) *Occurrence {
+	current := w.tree.Statements[statement]
+	key := cmp.Or(current.Key, current.Tag)
+	found, ok := w.schema.FindLead(w.tree, statement)
+	if !ok || key.IsEmpty() {
+		return nil
+	}
+
+	defining := w.addOccurrence(Occurrence{
+		Database: found.Database, Key: w.tree.Unquoted(key), Role: RoleDefines, Site: w.makeSite(key),
+		Holder: noHolder, Hash: w.tree.HashStatement(statement), Local: found.Local,
+	})
+	w.holder, w.definition, w.isOwn = defining.Position, statement, true
+	if base := w.widgetFields[keyword]; base != nil && key == current.Key && !current.Tag.IsEmpty() {
+		w.addReference(base.Value, w.tree.UnquotedSpan(current.Tag), keyword)
+	}
+
+	return defining
+}
+
+// addWidgetReference adds the reference a statement of a GUI file makes, and returns it: a key
+// before a block that is no field of a widget names a type, and a plain value what its field takes.
+// It returns nil for a statement that makes none, as for a value that is a data call. A text is
+// taken for a localization key only where it is one word with an underscore, since any other is
+// shown as it is written.
+func (w *walk) addWidgetReference(current jomini.Statement, record Record) *Occurrence {
+	isKey := current.ValueClass.IsIdentifier() && strings.Contains(record.Value, "_")
+	switch {
+	case current.KeyClass != jomini.TokenIdentifier:
+		return nil
+	case current.IsBlock() && record.Field == nil:
+		return w.addReference(schema.GUITypes, current.Key, "")
+	case current.IsBlock() || record.Field == nil || record.Field.Value == "":
+		return nil
+	case record.Value == "" || current.ValueClass == jomini.TokenDataCall:
+		return nil
+	case record.Field.Value == schema.ValueLocalization && !isKey:
+		return nil
+	}
+
+	return w.addReference(record.Field.Value, w.tree.UnquotedSpan(current.Value), record.Key)
 }

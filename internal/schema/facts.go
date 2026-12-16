@@ -117,7 +117,11 @@ func (s *Schema) merge(stated *Schema) {
 	s.EmptyValues = pickList(stated.EmptyValues, s.EmptyValues)
 	mergeFacts(&s.Leads, stated.Leads)
 	mergeFacts(&s.Placeholders, stated.Placeholders)
+	s.Severities = pickList(stated.Severities, s.Severities)
 	mergeFacts(&s.Checks, stated.Checks)
+	mergeFacts(&s.CopyStates, stated.CopyStates)
+	mergeFacts(&s.KeyStates, stated.KeyStates)
+	mergeFacts(&s.WinnerReasons, stated.WinnerReasons)
 	mergeFacts(&s.UnknownCauses, stated.UnknownCauses)
 	mergeFacts(&s.Differences, stated.Differences)
 	for key, database := range stated.Databases {
@@ -135,6 +139,7 @@ func (d *Database) merge(stated *Database) {
 	d.NestedIn = pickList(stated.NestedIn, d.NestedIn)
 	d.KeyedBy = cmp.Or(stated.KeyedBy, d.KeyedBy)
 	d.SetsUp = cmp.Or(stated.SetsUp, d.SetsUp)
+	d.ReadBy = cmp.Or(stated.ReadBy, d.ReadBy)
 	d.TakenAs = cmp.Or(stated.TakenAs, d.TakenAs)
 	d.TextOnly = d.TextOnly || stated.TextOnly
 	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
@@ -149,6 +154,7 @@ func (d *Database) merge(stated *Database) {
 	d.Effects = pickList(stated.Effects, d.Effects)
 	d.Numbers = pickList(stated.Numbers, d.Numbers)
 	d.Modifiers = pickList(stated.Modifiers, d.Modifiers)
+	d.KeyPrefix = cmp.Or(stated.KeyPrefix, d.KeyPrefix)
 	for key, definition := range stated.Definitions {
 		buildField(&d.Definitions, key, cmp.Or(definition.Source, SourcePMT)).merge(definition)
 	}
@@ -222,7 +228,7 @@ func listStaleFacts(gameSchema, stated *Schema, read *vanilla, isWritten func(fi
 			stale = append(stale, key+": no file defines where its row says its definitions are written")
 		}
 
-		for _, named := range []string{fact.SetsUp, fact.TakenAs} {
+		for _, named := range []string{fact.SetsUp, fact.TakenAs, fact.ReadBy} {
 			if named != "" && gameSchema.Databases[named] == nil {
 				stale = append(stale, key+": its row names no database, "+named)
 			}

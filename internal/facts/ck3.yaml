@@ -47,16 +47,23 @@ schema:
     VASSAL_STANCE: vassal_stances
 
   # desc names a line of the breakdown a player sees, and format how the line is written.
-  # See common/script_values/_script_values.info.
+  # See common/script_values/_script_values.info. The other two change a weight: modifier where its
+  # triggers pass, and ai_value_modifier by the personality of who. See common/scripted_modifiers.
   scripted_databases:
     script_values:
       folder: common/script_values
       fields:
         desc: {value: localization}
         format: {value: localization}
+        modifier: {value: triggers, fields: {add: {value: number}, factor: {value: number}}}
+        ai_value_modifier: {value: triggers, fields: {who: {}}}
 
   databases:
+    # A list of characters leaves the dead out but where its block says otherwise. custom is the
+    # text shown for the list an effect runs through: every_vassal = { custom = all_vassals }.
+    triggers: {fields: {even_if_dead: {value: yes/no}}}
     effects:
+      fields: {even_if_dead: {value: yes/no}, custom: {value: localization}}
       definitions:
         # Its block runs effects beside its own keys.
         # See common/scripted_effects/00_hunt_effects.txt.
@@ -120,7 +127,15 @@ schema:
     scripted_guis: {folder: common/scripted_guis, scope_field: scope}
 
     # The copy read first wins. From the game's wiki.
-    gui_types: {folder: gui, subfolders: yes, winner_rule: first}
+    gui_types:
+      folder: gui
+      subfolders: yes
+      winner_rule: first
+      fields:
+        tooltipwidget: {value: gui_templates}
+        tooltip_when_disabled: {value: localization}
+        coat_of_arms_mask: {value: file}
+        intersectionmask_texture: {value: file}
     gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
 
     # A title is written inside the title above it: c_venaissin in d_provence. The first four fields

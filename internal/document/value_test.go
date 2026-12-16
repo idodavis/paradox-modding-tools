@@ -3,6 +3,10 @@ package document
 import (
 	"slices"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"paradox-modding-tools/internal/schema"
 )
 
 func TestWalkValue(t *testing.T) {
@@ -20,6 +24,34 @@ func TestWalkValue(t *testing.T) {
 	}
 	if got := listOccurrences(walkText(gameSchema, traitsPath, text)); !slices.Equal(got, want) {
 		t.Errorf("Walk() of common/traits/mod.txt, %q gave the occurrences %q, want %q", text, got, want)
+	}
+}
+
+func TestWalkValueOwn(t *testing.T) {
+	text := "bold = {\n\tlevel = 2\n\tdesc = feast.1.desc\n\ticon = \"gfx/bold.dds\"\n\ttexture = bold_picture\n" +
+		"\tinside = { group = martial }\n}\n"
+	gameSchema := buildSchema(t)
+	gameSchema.Databases["traits"].Fields["icon"] = &schema.Field{Key: "icon"}
+	gameSchema.Databases["traits"].Fields["texture"] = &schema.Field{Key: "texture"}
+	gameSchema.Databases["traits"].Fields["inside"] = &schema.Field{
+		Key: "inside", Value: schema.ValueFields, Fields: map[string]*schema.Field{"group": {Key: "group", Value: "groups"}},
+	}
+
+	var got []Occurrence
+	for _, occurrence := range walkText(gameSchema, traitsPath, text).Occurrences {
+		occurrence.Site, occurrence.Hash = Site{}, 0
+		got = append(got, occurrence)
+	}
+
+	want := []Occurrence{
+		{Database: "traits", Key: "bold", Role: RoleDefines, Holder: noHolder},
+		{Database: schema.ValueLocalization, Key: "feast.1.desc", Role: RoleRefers, Position: 1, Field: "desc", Own: true},
+		{Database: schema.ValueFile, Key: "gfx/bold.dds", Role: RoleRefers, Position: 2, Field: "icon", Own: true},
+		{Database: schema.ValueFile, Key: "bold_picture", Role: RoleRefers, Position: 3, Field: "texture", Own: true},
+		{Database: "groups", Key: "martial", Role: RoleRefers, Position: 4, Field: "group"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Walk() of common/traits/mod.txt, %q gave the occurrences (-want +got):\n%s", text, diff)
 	}
 }
 

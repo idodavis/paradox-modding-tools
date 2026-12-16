@@ -270,7 +270,16 @@ func parseExample(definition *Field, text string) {
 			takeExample(definition, tree, 1)
 		}
 	}
+
+	if own := exampleListKeys.FindStringSubmatch(text); own != nil {
+		buildField(&definition.Fields, own[1], SourceDumps)
+		buildField(&definition.Fields, own[2], SourceDumps)
+	}
 }
+
+// exampleListKeys is what the entry of any_in_list and those like it says of the list run through,
+// as "list = name or variable = name".
+var exampleListKeys = regexp.MustCompile(`\b(\w+) = name or (\w+) = name\b`)
 
 // listEffect is the key of an effect that runs through a list, as random_vassal.
 var listEffect = regexp.MustCompile(`^(?:every|ordered|random)_(\w+)$`)
@@ -290,6 +299,10 @@ var (
 // between slashes, as days/months/years, is each. An entry may write its key twice, once with a
 // filter alone, as "any_vassal = { vassal_stance = parochial }": the script of the other stands.
 func takeExample(field *Field, tree *jomini.Tree, block int32) {
+	// exampleWeight is what an example writes for a block that works a weight out, as
+	// "weight = { mtth }".
+	const exampleWeight = "mtth"
+
 	// Script written in a block inside this one is that block's, so written leaves those out.
 	written, last := "", tree.Statements[block].Block.Start
 	for child := range tree.Children(block) {
@@ -300,7 +313,9 @@ func takeExample(field *Field, tree *jomini.Tree, block int32) {
 			last = statement.Block.End
 		}
 
-		if tree.TextAt(statement.Operator) != "=" || !jomini.Classify(strings.ReplaceAll(keys, "/", "")).IsIdentifier() {
+		operator := tree.TextAt(statement.Operator)
+		isKey := operator == "=" || jomini.IsComparison(operator)
+		if !isKey || !jomini.Classify(strings.ReplaceAll(keys, "/", "")).IsIdentifier() {
 			continue
 		}
 
@@ -323,6 +338,8 @@ func takeExample(field *Field, tree *jomini.Tree, block int32) {
 		holds = ValueEffects
 	case exampleTriggers.MatchString(written):
 		holds = ValueTriggers
+	case strings.Contains(written, exampleWeight):
+		holds = ValueNumber
 	case len(field.Fields) == 0:
 		return
 	}

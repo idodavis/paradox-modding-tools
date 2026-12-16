@@ -19,11 +19,15 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/schema"
 )
 
 // A Document is one file parsed and walked.
 type Document struct {
+	// Language is the language a localization file is for, and "" for any other file.
+	Language loc.Language `json:"language,omitempty"`
+
 	// Records holds the record of each top statement, in the order written. A localization file
 	// has none.
 	Records     []Record     `json:"records"`
@@ -31,8 +35,33 @@ type Document struct {
 	Findings    []Finding    `json:"findings"`
 }
 
+// CountUnknown returns how many of the document's records have each cause of not being known, by
+// the cause's id.
+func (d *Document) CountUnknown() map[string]int {
+	counts := map[string]int{}
+	var count func(records []Record)
+	count = func(records []Record) {
+		for _, record := range records {
+			if record.UnknownCause != "" {
+				counts[record.UnknownCause]++
+			}
+
+			count(record.Records)
+		}
+	}
+
+	count(d.Records)
+
+	return counts
+}
+
 // A Record is what the walk decided at one statement.
 type Record struct {
+	// Key is the statement's key as written, and "" for a value alone. Keyword is the word a
+	// statement of a GUI file has before it, as template in template x { }.
+	Key     string `json:"key,omitempty"`
+	Keyword string `json:"keyword,omitempty"`
+
 	// Field is what the schema says of the statement's key, and nil where no source says.
 	Field *schema.Field `json:"field,omitempty"`
 
@@ -44,6 +73,8 @@ type Record struct {
 	// are not. The schema's UnknownCauses holds its words.
 	UnknownCause string `json:"unknownCause,omitempty"`
 
+	// Value is the statement's plain value, without its quotes, and for a block the word before its
+	// brace: rgb in color = rgb { }, and button in type x = button { }.
 	Value string `json:"value,omitempty"`
 
 	// Reference is the occurrence the statement makes where its key or its value names a
@@ -62,19 +93,29 @@ type Occurrence struct {
 	Role     string `json:"role"`
 	Site     Site   `json:"site"`
 
+	// Position is the occurrence's place among those of its file.
+	Position int32 `json:"position"`
+
 	// Holder is the position, among the file's occurrences, of the one that defines the definition
 	// this one is written in, and noHolder for one written in none.
 	Holder int32 `json:"holder"`
 
-	// Field is the key a reference is given to, as add_trait.
+	// Field is the key a reference is given to, as add_trait. Own is whether that key is written
+	// straight in its definition's block, as an event's title is and the name of its option is not.
 	Field string `json:"field,omitempty"`
+	Own   bool   `json:"own,omitempty"`
+
+	// Optional is whether nothing is wrong where no definition has a reference's key: one that
+	// script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
+	Optional bool `json:"optional,omitempty"`
 
 	// EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
 	// Priority the override priority its definition writes, 0 where it writes none.
 	EntryMode string `json:"entryMode,omitempty"`
 	Priority  int32  `json:"priority,omitempty"`
 
-	// Hash is the hash of the block a defining occurrence defines.
+	// Hash is the hash of what is written after the key: a definition's block, a table row's other
+	// columns or a localization's text. It is 0 for a reference.
 	Hash uint64 `json:"hash,omitempty"`
 
 	// Local is whether a defining occurrence is known in its own file alone, as a scripted trigger
@@ -109,7 +150,8 @@ type Finding struct {
 type SentencePart struct {
 	Text string `json:"text"`
 
-	// Style is how the page draws a fact apart: code, path or language. It is "" for plain words.
+	// Style is how the page draws a fact apart: code, path, language, mod or count. It is "" for
+	// plain words.
 	Style string `json:"style,omitempty"`
 }
 
@@ -131,6 +173,13 @@ type walk struct {
 
 	effects, triggers, modifiers, eventTargets map[string]*schema.Field
 
+	// sharedFields holds the fields any block of triggers may hold, as count, and those any block
+	// of effects may, as custom, by what the block holds.
+	sharedFields map[string]map[string]*schema.Field
+
+	// widgetFields are the fields of the schema's GUI types.
+	widgetFields map[string]*schema.Field
+
 	// scriptValues is the database whose definitions' keys are written where a number stands. The
 	// keys its own block holds, every block that works a number out holds too.
 	scriptValues *schema.Database
@@ -148,6 +197,14 @@ type walk struct {
 	// date the date of the block it is in, the zero date in none.
 	holder int32
 	date   jomini.GameDate
+
+	// definition is the statement of the definition the walk is in, and isOwn whether the
+	// statement it is at is written straight in that definition's block.
+	definition int32
+	isOwn      bool
+
+	// isOptional is whether the reference the walk is at is optional.
+	isOptional bool
 
 	// declared is what the dumps declare of the definition the walk is in, and nil where they
 	// declare nothing. ownScope is the scope the definition's own line or its database's row gives
@@ -168,13 +225,20 @@ type walk struct {
 // a file in a localisation folder.
 func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document {
 	w := &walk{
-		schema: gameSchema, file: file, text: text.Text, document: &Document{}, holder: noHolder,
+		schema: gameSchema, file: file, text: text.Text, document: &Document{}, holder: noHolder, definition: noHolder,
 		scriptValues: gameSchema.FindScriptValues(),
 		effects:      gameSchema.Databases[schema.Effects].Definitions,
 		triggers:     gameSchema.Databases[schema.Triggers].Definitions,
 		modifiers:    gameSchema.Databases[schema.Modifiers].Definitions,
 		eventTargets: gameSchema.Databases[schema.EventTargets].Definitions,
-		required:     map[*schema.Field][]string{},
+		sharedFields: map[string]map[string]*schema.Field{
+			schema.ValueTriggers: gameSchema.Databases[schema.Triggers].Fields,
+			schema.ValueEffects:  gameSchema.Databases[schema.Effects].Fields,
+		},
+		required: map[*schema.Field][]string{},
+	}
+	if widgets, ok := gameSchema.Databases[schema.GUITypes]; ok {
+		w.widgetFields = widgets.Fields
 	}
 
 	switch file.Format {
@@ -198,9 +262,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 		w.walkDefinitions()
 	case files.FormatGUI:
 		w.defineFile()
-		for top := range w.tree.Children(0) {
-			w.document.Records = append(w.document.Records, w.walkWidget(top))
-		}
+		w.document.Records = w.walkWidgets(0)
 	}
 
 	return w.document
@@ -225,12 +287,19 @@ func (w *walk) walkStatement(statement int32, in block) Record {
 // whose key is a date has that date.
 func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block) Record {
 	current := w.tree.Statements[statement]
-	record := Record{Field: field, Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span)}
+	w.isOwn = w.holder != noHolder && current.Parent == w.definition
+	record := Record{
+		Key: w.tree.TextAt(current.Key), Field: field, Value: w.tree.Unquoted(cmp.Or(current.Value, current.Tag)),
+		Site: w.makeSite(current.Span),
+	}
 	if database, fieldKey := w.findKeyDatabase(current, field, in); database != "" {
+		w.isOptional = in.hasParameterKey || in.holds == schema.ValueNumber
 		record.Reference = w.addReference(database, cmp.Or(current.Key, w.tree.UnquotedSpan(current.Value)), fieldKey)
 	}
 
+	w.isOptional = w.tree.TextAt(current.Operator) == "?="
 	record.Reference = cmp.Or(w.addChainReferences(current.KeyClass, current.Key), record.Reference)
+	w.isOptional = record.Key == "exists"
 	if !current.IsBlock() && statement != 0 {
 		valueSpan := w.tree.UnquotedSpan(current.Value)
 		record.Reference = cmp.Or(w.addChainReferences(current.ValueClass, valueSpan), record.Reference)
@@ -272,6 +341,14 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	return record
 }
 
+// addOccurrence adds an occurrence to the document's, and returns it with its position.
+func (w *walk) addOccurrence(occurrence Occurrence) *Occurrence {
+	occurrence.Position = int32(len(w.document.Occurrences))
+	w.document.Occurrences = append(w.document.Occurrences, occurrence)
+
+	return &occurrence
+}
+
 // findParseErrors adds a finding for each parse error that a check is found by.
 func (w *walk) findParseErrors(parseErrors []jomini.ParseError) {
 	for _, parseError := range parseErrors {
@@ -292,7 +369,7 @@ func (w *walk) find(id string, span jomini.Span, facts ...string) *Finding {
 	}
 
 	w.document.Findings = append(w.document.Findings, Finding{
-		Check: id, Sentence: fillSentence(check.Sentence, facts), Sites: []Site{w.makeSite(span)},
+		Check: id, Sentence: FillSentence(check.Sentence, facts...), Sites: []Site{w.makeSite(span)},
 	})
 
 	return &w.document.Findings[len(w.document.Findings)-1]
@@ -302,9 +379,9 @@ func (w *walk) find(id string, span jomini.Span, facts ...string) *Finding {
 // braces.
 var factPlace = regexp.MustCompile(`\{(\w*)\}`)
 
-// fillSentence returns a check's sentence in parts, with each fact where the sentence has its
+// FillSentence returns a sentence of the schema in parts, with each fact where the sentence has its
 // place, in the order given. A place with no fact left is empty.
-func fillSentence(sentence string, facts []string) []SentencePart {
+func FillSentence(sentence string, facts ...string) []SentencePart {
 	var parts []SentencePart
 	last := 0
 	for position, place := range factPlace.FindAllStringSubmatchIndex(sentence, -1) {

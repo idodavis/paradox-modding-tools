@@ -77,6 +77,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -173,7 +174,7 @@ func Parse(text, path string) (Language, []Localization, []jomini.ParseError) {
 			continue
 		}
 
-		localization, ok := parseLocalization(line, span.Start)
+		localization, ok := ParseLocalization(line, span.Start)
 		switch {
 		case header == "":
 			errors = append(errors, jomini.ParseError{ID: LineAboveHeader, Damage: jomini.DamageUnexpected, Span: span})
@@ -219,10 +220,10 @@ func parseHeader(line string) (Language, bool) {
 	return Language(language), true
 }
 
-// parseLocalization parses one line of a file as a localization, with its segments. The base is
+// ParseLocalization parses one line of a file as a localization, with its segments. The base is
 // where the line starts in its file, and the spans are the file's. It returns false where the line
 // is no localization.
-func parseLocalization(line string, base int) (Localization, bool) {
+func ParseLocalization(line string, base int) (Localization, bool) {
 	start := skip(line, 0, isBlank)
 	colon := skip(line, start, isKeyRune)
 	if colon == start || !strings.HasPrefix(line[colon:], ":") {
@@ -283,11 +284,21 @@ func joinLocalizations(localizations []Localization, ending string) string {
 }
 
 // LocalizationFolder is the folder the games read localization files below, and MisspelledFolder
-// the same spelled the British way, which they never read.
+// the same spelled the British way, which they never read. A key of a file below replaceFolder
+// stands over every other copy of the key.
 const (
 	LocalizationFolder = "localization"
 	MisspelledFolder   = "localisation"
+	replaceFolder      = "replace"
 )
+
+// IsReplacing reports whether a localization file is below a replace folder, as
+// localization/english/replace/events.yml and localization/replace/english/events.yml are.
+func IsReplacing(path string) bool {
+	_, below, isBelow := strings.Cut(strings.ToLower(filepath.ToSlash(path)), LocalizationFolder+"/")
+
+	return isBelow && slices.Contains(strings.Split(filepath.ToSlash(filepath.Dir(below)), "/"), replaceFolder)
+}
 
 // languageSuffix holds a file name that ends in _l_<language>.yml, in any case.
 var languageSuffix = regexp.MustCompile(`(?i)^(.*_l_)([a-z_]+)(\.yml)$`)
@@ -367,7 +378,7 @@ func findLanguageFolder(folders []string) (int, bool) {
 	}
 
 	for i := root + 1; root >= 0 && i < len(folders); i++ {
-		if !strings.EqualFold(folders[i], "replace") {
+		if !strings.EqualFold(folders[i], replaceFolder) {
 			return i, true
 		}
 	}

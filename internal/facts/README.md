@@ -48,7 +48,7 @@ a game patch. This page says how a row is written and what each section and memb
 |---|---|---|
 | `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` | `install` reads `game`, `schema` reads `schema` |
 | `shared.yaml` | the part of `schema` the three games share | `schema` |
-| `pmt.yaml` | what PMT says of its own work: the checks, the unknown causes and the differences | `schema` |
+| `pmt.yaml` | what PMT says of its own work: the severities, the checks and the words for what it works out | `schema` |
 
 A game's file stands over `shared.yaml` where both write one member of one row. Every row that names
 a database gives its `folder` or its `file`, in whichever file it is written.
@@ -60,7 +60,7 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `winner_rule` | which copy of a definition the game uses where no row says | one word of `winner_rule` below |
 | `localization_winner_rule` | the same for a localization key, where it is not the default | `first` |
 | `entry_modes` | the game's entry modes, in the order it applies them | a row for each, keyed by its word |
-| `entry_modes_folder` | the folder whose databases take every entry mode | a folder |
+| `entry_modes_folder` | the folder whose databases take every entry mode, for a definition at the top of a file | a folder |
 | `entry_modes_winner_rule` | which plain copy is kept in a database that takes entry modes | `first` |
 | `title_fields`, `description_fields`, `icon_fields` | the keys a definition writes its title, description and texture under | a list of keys, the first written wins |
 | `empty_values` | the values that mean nothing, as `none` in `holding = none`, and link to no definition | a list of values |
@@ -70,7 +70,11 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `leads` | what a statement defines, by the word written before it | a row for each lead |
 | `placeholders` | the database each placeholder of CK3's `modifiers.log` stands for | the placeholder, then a database |
 | `databases` | the databases | a row for each, keyed by its name |
+| `severities` | how much the game loses by a finding | a list of rows, the worst first |
 | `checks` | the table of checks | a row for each, keyed by its ID |
+| `copy_states` | what one copy of a definition is in the load order | the state's ID, then its label and its sentence |
+| `key_states` | what a key is over all its copies | the state's ID, then its label and its sentence |
+| `winner_reasons` | why the game uses the winning copy | the reason's ID, then its label and its sentence |
 | `unknown_causes` | why a scope or a key is not known, in a hover card's words | the cause's ID, then its sentence |
 | `differences` | what a game version did to a key or a file | `added`, `removed`, `changed` or `renamed`, then its sentence |
 
@@ -100,6 +104,34 @@ is: `triggers`, `effects` or `numbers`, with `%s` where the definition's key sta
 A lead's row gives the `database` of what it defines, and `local: yes` where its own file alone
 takes the definition.
 
+## A check's row
+
+| Member | Says | Written as |
+|---|---|---|
+| `title`, `description`, `advice` | what the check is called, what it finds and what to do about it | words |
+| `severity` | how much the game loses by it | the `key` of a severity |
+| `dependency_severity` | the same where the winning mod depends on the other, so that the conflict is meant | the `key` of a severity |
+| `topic` | what it is about | a word |
+| `question` | what it answers, where it is not about a mod's own files | `conflicts` or `patch` |
+| `sentence` | what one finding says | a sentence with braces |
+| `elsewhere_sentence` | the same where a mod that this one does not depend on has what is missing | a sentence with braces |
+| `merged_sentence` | the same of copies the game joins, where two write a key that one alone may | a sentence with braces |
+| `parse_errors` | the parser's errors it is found by | the error's ID, then the text that fills the braces |
+
+The braces of a sentence are filled in order. The word in them says how the page draws that part:
+`{code}`, `{path}`, `{language}`, `{mod}` or `{count}`, and `{}` is plain text.
+
+```yaml
+removed-by-a-game-patch:
+  title: Removed by a game patch
+  description: A key the game removed after the version the mod is made for.
+  severity: error
+  topic: patch
+  question: patch
+  sentence: "The game removed {code} in version {}."
+  advice: Use what the game has in its place. The Patch Center shows what that version changed.
+```
+
 ## A database's row
 
 A database is keyed by its name, the game's own word for it: its folder's name, else the key of the
@@ -116,7 +148,8 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `nested_in` | the blocks its definitions are written in | paths of keys: `*` any key, `**` any depth, `""` the file's top |
 | `keyed_by` | what keys a definition where its statement's key does not | a field's key, `file`, `block` or `none` |
 | `sets_up` | the database whose definitions these hold the history or the setup of | a database |
-| `taken_as` | the database in whose place a definition of this one may be named | a database |
+| `read_by` | the database whose definitions each name the folder of these files the game reads for them, as an EU5 bookmark names `setup/1337` | a database |
+| `taken_as` | the database in whose place a definition of this one may be named, as a script value is among triggers | a database |
 | `text_only` | only the game's texts link to its definitions, and the same word in script is no link | `yes` |
 | `priority_field` | the key a definition writes its override priority under | a key |
 | `scope_field` | the key a definition writes the scope its script starts in under | a key |
@@ -126,7 +159,8 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `takes_entry_modes` | which entry modes it takes, where it differs from `entry_modes_folder` | `all`, `replace` or `none` |
 | `title_key`, `description_key` | the localization key of a definition's title and description | a key with `%s` where the definition's stands, or `none` |
 | `icon` | the texture of a definition | a path with `%s` where the definition's key stands |
-| `modifiers` | the modifiers each definition makes | a list of keys with `%s` where the definition's stands |
+| `triggers`, `effects`, `numbers`, `modifiers` | the words each definition makes for script | a list of keys with `%s` where the definition's stands |
+| `key_prefix` | what every key has before it and those words leave out, as `geographic_region_` | the beginning of a key |
 | `value` | what a definition's block holds | as a field's `value` below |
 | `fields` | the keys a definition's block holds | a field's row for each |
 | `definitions` | the definitions of a list the dumps declare | a field's row for each |
@@ -147,7 +181,9 @@ flavorization:    {folder: common/flavorization, text_only: yes}                
 ```
 
 A row has `folder` or `file`, never both. A list the dumps declare (`triggers`, `effects`,
-`event_targets`) has neither: its row corrects what the dump says of a definition.
+`event_targets`) has neither: its row corrects what the dump says of a definition. The `fields` of
+`triggers` and of `effects` are what any block of them may hold beside them, as `count` in
+`any_vassal = { count >= 3 }`.
 
 A history or setup database, one whose row says `sets_up`, has no `winner_rule`: its entries are the
 beginning state of definitions written elsewhere, and none wins over another.
@@ -158,7 +194,7 @@ A field is one key of a definition's block, or one definition of a list the dump
 
 | Member | Says | Written as |
 |---|---|---|
-| `value` | what the key is given | `triggers`, `effects`, `modifiers`, `fields`, `number`, `text`, `localization`, `saved scope`, `temporary saved scope`, or a database |
+| `value` | what the key is given | `triggers`, `effects`, `modifiers`, `fields`, `yes/no`, `number`, `text`, `localization`, `file`, `saved scope`, `temporary saved scope`, or a database |
 | `fields` | the keys its block holds | a field's row for each |
 | `keys` | the database whose definitions its block lists, as a decision's `tags` lists countries | a database |
 | `scopes` | the scope types it is written in | a list of scope types |
@@ -166,7 +202,7 @@ A field is one key of a definition's block, or one definition of a list the dump
 | `description` | what it does, where no dump says | a sentence |
 | `phrase` | how a keyword is said in a condition | words |
 | `relation` | what the definition does with the one this key names | `fires`, `produces`, `needs`, `unlocks` or `parent` |
-| `once` | it may be written once over the copies of a merged definition | `yes` |
+| `once` | where the game joins the copies of a definition, one copy alone may write it | `yes` |
 | `read_first` | what it names must be read before the definition that writes it | `yes` |
 | `choices` | the words it takes: beside its `value` where the row gives one, and else no others | a list of words |
 | `required` | a block that may hold it must write it | `yes` |

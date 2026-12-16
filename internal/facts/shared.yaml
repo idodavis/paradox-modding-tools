@@ -25,7 +25,25 @@ schema:
   scripted_databases:
     scripted_triggers: {folder: common/scripted_triggers, triggers: ["%s"]}
     scripted_effects: {folder: common/scripted_effects, effects: ["%s"]}
-    script_values: {folder: common/script_values, numbers: ["%s"]}
+
+    # A condition can compare one, as a trigger does: my_value = scope:other.my_value.
+    # Its block works a number out, and so does any other block that writes these keys.
+    script_values:
+      folder: common/script_values
+      numbers: ["%s"]
+      taken_as: triggers
+      fields:
+        abs: {value: yes/no}
+        ceiling: {value: yes/no}
+        floor: {value: yes/no}
+        round: {value: yes/no}
+        modulo: {value: number}
+        integer_range: {value: number}
+        fixed_range: {value: number}
+
+    # The weight of a random choice can be changed by one, so script writes it among effects:
+    # random = { chance = 20 marriage_ai_accept_modifier = yes }.
+    scripted_modifiers: {folder: common/scripted_modifiers, taken_as: effects}
 
     # The list princely_state makes any_princely_state, every_princely_state and two more. Its base
     # is the list it picks from: base = country.
@@ -52,6 +70,10 @@ schema:
     # Words no game's dumps list, or whose block or value the dumps do not explain. A phrase is how
     # PMT says the word in a condition.
     triggers:
+      # What a block of triggers may hold beside them: any_vassal = { count >= 3 is_adult = yes }.
+      fields:
+        count: {value: number, choices: [all]}
+        percent: {value: number}
       definitions:
         AND: {value: triggers, phrase: all of}
         OR: {value: triggers, phrase: any of}
@@ -76,6 +98,21 @@ schema:
         prev: {description: The scope before the last change of scope.}
         this: {description: The scope the script is in.}
         "scope:": {description: "A scope saved under a key, as scope:target."}
+
+    # What a widget of a GUI file writes. It takes from its type, and from each template it uses, all
+    # it does not write itself. A text is a localization key, or words shown as they are written.
+    gui_types:
+      folder: gui
+      fields:
+        type: {value: gui_types, relation: parent}
+        using: {value: gui_templates, relation: parent}
+        text: {value: localization}
+        tooltip: {value: localization}
+        texture: {value: file}
+        background_texture: {value: file}
+        progresstexture: {value: file}
+        noprogresstexture: {value: file}
+        mask: {value: file}
 
     # Every block is called group. Its name is its key.
     achievement_groups: {file: common/achievement_groups.txt, keyed_by: name}

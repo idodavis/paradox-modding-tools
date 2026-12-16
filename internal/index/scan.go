@@ -32,7 +32,7 @@ type ScanOptions struct {
 // that changed after they were made may be missed, and is for Rescan.
 func Scan(gameSchema *schema.Schema, mounts *files.Mounts, root int, options ScanOptions) *Index {
 	list := slices.DeleteFunc(mounts.ListRootFiles(root), func(file files.File) bool {
-		return !isScanned(file, options.Languages)
+		return !IsScanned(file, options.Languages)
 	})
 
 	// A cache is of one root by one schema, so what either changes has another cache.
@@ -190,9 +190,10 @@ func joinFiles(root files.Root, scanned []scannedFile) *Index {
 	return joined
 }
 
-// isScanned reports whether a scan reads a file: one of script, a table, or a localization file in
-// one of the languages. A localization file whose path names no language is read with any.
-func isScanned(file files.File, languages []loc.Language) bool {
+// IsScanned reports whether a scan in the given languages reads a file: one of script, a table, or
+// a localization file in one of the languages, or in any where none is given. A localization file
+// whose path names no language is read with any.
+func IsScanned(file files.File, languages []loc.Language) bool {
 	switch file.Format {
 	case files.FormatLocalization:
 		language, ok := loc.ResolveLanguage("", file.RelativePath)
@@ -220,7 +221,7 @@ func listFilesAt(root files.Root, changedPath string) []files.File {
 
 	var list []files.File
 	for _, filePath := range paths {
-		if file, ok := files.ToFile(root, filePath); ok && files.IsFile(filePath) && isScanned(file, nil) {
+		if file, ok := files.ToFile(root, filePath); ok && files.IsFile(filePath) && IsScanned(file, nil) {
 			list = append(list, file)
 		}
 	}

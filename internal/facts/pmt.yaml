@@ -159,3 +159,11 @@ schema:
     prev-in-prev: What prev means inside the block of another prev differs between the games.
     unknown-key: No source says what this key takes.
     unknown-block: Nothing tells what this block holds.
+
+  # What a game version did to a key or a file. The braces are the key it was renamed to and the
+  # version, as a check's sentence has them.
+  differences:
+    added: Added in {}.
+    removed: Removed in {}.
+    changed: Changed in {}.
+    renamed: Renamed {code} in {}.

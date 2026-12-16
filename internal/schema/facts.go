@@ -119,6 +119,7 @@ func (s *Schema) merge(stated *Schema) {
 	mergeFacts(&s.Placeholders, stated.Placeholders)
 	mergeFacts(&s.Checks, stated.Checks)
 	mergeFacts(&s.UnknownCauses, stated.UnknownCauses)
+	mergeFacts(&s.Differences, stated.Differences)
 	for key, database := range stated.Databases {
 		s.buildDatabase(key).merge(database)
 	}

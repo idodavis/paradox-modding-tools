@@ -23,13 +23,32 @@ a game patch. This page says how a row is written and what each section and memb
     task check
     ```
 
+## Steps after a game patch
+
+1.  Run the generator of the patches, which builds the schema of the new version and prints each row
+    that no longer holds, with its game and the reason. `internal/patch/README.md` says what else it
+    does:
+
+    ```sh
+    go generate ./internal/patch
+    ```
+
+2.  Look for what the row named in the game's files. Where the game renamed it, write the new name
+    in the row. Where the game took it out, delete the row.
+
+3.  For a placeholder with no row, find the database whose definitions stand in its place and write
+    its row under `placeholders`. Where no database's do, leave it: it is printed again each time,
+    and nothing else comes of it.
+
+4.  Run the generator again, until it prints only the rows you left.
+
 ## The files
 
 | File | Holds | Read by |
 |---|---|---|
 | `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` | `install` reads `game`, `schema` reads `schema` |
 | `shared.yaml` | the part of `schema` the three games share | `schema` |
-| `pmt.yaml` | what PMT says of its own work: the checks and the unknown causes | `schema` |
+| `pmt.yaml` | what PMT says of its own work: the checks, the unknown causes and the differences | `schema` |
 
 A game's file stands over `shared.yaml` where both write one member of one row. Every row that names
 a database gives its `folder` or its `file`, in whichever file it is written.
@@ -53,6 +72,7 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `databases` | the databases | a row for each, keyed by its name |
 | `checks` | the table of checks | a row for each, keyed by its ID |
 | `unknown_causes` | why a scope or a key is not known, in a hover card's words | the cause's ID, then its sentence |
+| `differences` | what a game version did to a key or a file | `added`, `removed`, `changed` or `renamed`, then its sentence |
 
 ```yaml
 winner_rule: last

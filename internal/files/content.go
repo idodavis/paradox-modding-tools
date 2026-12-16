@@ -246,12 +246,17 @@ func ReadGob(path string, value any) error {
 	// A file that is only read loses nothing where it fails to close.
 	defer func() { _ = file.Close() }()
 
-	content, err := gzip.NewReader(file)
+	return DecodeGob(file, value)
+}
+
+// DecodeGob fills a value from the content of a file that WriteGob wrote, as ReadGob does.
+func DecodeGob(content io.Reader, value any) error {
+	reader, err := gzip.NewReader(content)
 	if err != nil {
 		return err
 	}
 
-	return gob.NewDecoder(content).Decode(value)
+	return gob.NewDecoder(reader).Decode(value)
 }
 
 // WriteGob writes a value to a file as gob through gzip, making the file's folder first. It

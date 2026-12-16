@@ -124,17 +124,3 @@ tasks:
     cmds:
       - task: test:gate
       - task: check:types
-
-  schema:shipped:
-    summary: >
-      Brings the shipped backup of each game's dumps up to date: for each game
-      whose install PMT_TEST_INSTALL_{CK3,VIC3,EU5} names, a backup older than
-      the install's dumps, or of another version, is written again from them,
-      and the patch of the new version is added to the game's shipped history.
-      It prints one line per game: up to date, rebuilt, skipped, or the dumps
-      still to make in the game.
-      A .env beside this file, kept out of git, can set the variables.
-    dotenv: ["{{.TASKFILE_DIR}}/.env"]
-    dir: internal/schema/build
-    cmds:
-      - go run ./gen ck3 vic3 eu5

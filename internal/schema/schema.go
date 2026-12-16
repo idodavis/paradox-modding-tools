@@ -81,6 +81,10 @@ type Schema struct {
 	// UnknownCauses holds, by its id, the words for each cause a scope or a key is not known by.
 	UnknownCauses map[string]string `json:"unknownCauses" yaml:"unknown_causes"`
 
+	// Differences holds the sentence for each thing a game version does to a key or a file, as
+	// added, with braces as a check's has.
+	Differences map[string]string `json:"differences"`
+
 	// StaleFacts are the rows of PMT's facts that no longer hold for this version, each in words.
 	StaleFacts []string `json:"staleFacts,omitempty" yaml:"-"`
 }
@@ -243,6 +247,9 @@ type Field struct {
 	Scopes       []string `json:"scopes,omitempty"`
 	OutputScopes []string `json:"outputScopes,omitempty" yaml:"output_scopes"`
 
+	// Arguments are the arguments a data function takes, as the dumps name them.
+	Arguments []string `json:"arguments,omitempty" yaml:"-"`
+
 	// Value is what the key is given: one of the values below, or the key of the database whose
 	// definitions it names. It is "" where no source says.
 	Value string `json:"value,omitempty"`
@@ -374,12 +381,8 @@ func Build(
 		return nil, err
 	}
 
-	gameSchema := &Schema{Game: game.ID, Version: version, Hash: hash, Databases: map[string]*Database{}}
-	for _, key := range []string{Effects, Triggers, EventTargets, Modifiers, OnActions, ScopeTypes, DataTypes, CustomLocalization} {
-		gameSchema.buildDatabase(key)
-	}
-
-	parseDumps(gameSchema, dumps)
+	gameSchema := &Schema{Game: game.ID, Version: version, Hash: hash, Databases: ParseDumps(dumps)}
+	fillListScopes(gameSchema.Databases)
 	gameSchema.merge(facts)
 	read := readVanilla(gameSchema, vanilla)
 	gameSchema.fillDefaults()

@@ -3,10 +3,11 @@ package schema
 import (
 	"iter"
 	"maps"
-	"path"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"paradox-modding-tools/internal/files"
@@ -16,43 +17,104 @@ import (
 // The dump files are what a game writes of its own documentation when its console runs script_docs
 // and dump_data_types. Each is read a line at a time into the definitions of one database.
 
-// definitionFiles holds the database each dump file of effects, triggers and event targets fills.
-var definitionFiles = map[string]string{
-	"effects.log":       Effects,
-	"triggers.log":      Triggers,
-	"event_targets.log": EventTargets,
+// dataTypesFile is how the name of each data types file begins, and the key of their row.
+const dataTypesFile = "data_types"
+
+// A dumpFile is one dump file: the database it fills, and what reads it.
+type dumpFile struct {
+	database string
+	parse    func(database *Database, text string)
 }
 
-// parseDumps gives the schema the databases the dump files declare. The files are read in the
-// order of their names, so the same files give the same schema. An effect or a trigger that goes
-// through a list, as every_in_list does, leads to every scope type: the dumps give it no
-// "Supported Targets", since a list's members are of any.
-func parseDumps(gameSchema *Schema, dumps map[string][]byte) {
+// dumpFiles holds each dump file PMT reads, by its name. The names are those the three games write.
+var dumpFiles = map[string]dumpFile{
+	"custom_localization.log": {database: CustomLocalization, parse: func(database *Database, text string) {
+		parseStartScopes(database, text, "Scope")
+	}},
+	dataTypesFile:       {database: DataTypes, parse: parseDataTypes},
+	"effects.log":       {database: Effects, parse: parseDefinitions},
+	"event_scopes.log":  {database: ScopeTypes, parse: parseScopeTypes},
+	"event_targets.log": {database: EventTargets, parse: parseDefinitions},
+	"modifiers.log":     {database: Modifiers, parse: parseModifiers},
+	"on_actions.log": {database: OnActions, parse: func(database *Database, text string) {
+		parseStartScopes(database, text, "Expected Scope")
+	}},
+	"triggers.log": {database: Triggers, parse: parseDefinitions},
+}
+
+// lookupDumpFile returns the dump file of a name, and false for any other file.
+func lookupDumpFile(name string) (dumpFile, bool) {
+	if strings.HasPrefix(name, dataTypesFile) {
+		name = dataTypesFile
+	}
+
+	file, ok := dumpFiles[name]
+
+	return file, ok
+}
+
+// ReadDumps returns the dump files in the folders a game writes them to, by name, and when the
+// oldest of them was written: dumps older than the install's last update are not its version's. Of
+// a file in several folders it takes the newest, and it leaves out one it cannot read. The time is
+// zero where there is none.
+func ReadDumps(folders []string) (dumps map[string][]byte, writtenAt time.Time) {
+	dumps = map[string][]byte{}
+	times := map[string]time.Time{}
+	for _, folder := range folders {
+		// A folder the game has not made yet has no dumps.
+		children, _ := os.ReadDir(folder)
+		for _, child := range children {
+			name := child.Name()
+			onDisk, err := child.Info()
+			_, isDump := lookupDumpFile(name)
+			if err != nil || child.IsDir() || !isDump || !onDisk.ModTime().After(times[name]) {
+				continue
+			}
+
+			if content, err := os.ReadFile(files.Join(folder, name)); err == nil {
+				dumps[name], times[name] = content, onDisk.ModTime()
+			}
+		}
+	}
+
+	for _, fileTime := range times {
+		if writtenAt.IsZero() || fileTime.Before(writtenAt) {
+			writtenAt = fileTime
+		}
+	}
+
+	return dumps, writtenAt
+}
+
+// ParseDumps returns the databases the dumps declare, by their keys, with the definitions the dump
+// files list and nothing PMT adds. A database whose file is missing has none. The files are read in
+// the order of their names, so the same files give the same definitions.
+func ParseDumps(dumps map[string][]byte) map[string]*Database {
+	databases := map[string]*Database{}
+	for _, file := range dumpFiles {
+		databases[file.database] = &Database{Key: file.database}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(dumps)) {
+		if file, ok := lookupDumpFile(name); ok {
+			file.parse(databases[file.database], string(dumps[name]))
+		}
+	}
+
+	return databases
+}
+
+// fillListScopes gives each effect and trigger that goes through a list, as every_in_list does,
+// every scope type to lead to: the dumps give it no "Supported Targets", since a list's members are
+// of any.
+func fillListScopes(databases map[string]*Database) {
 	// iterateOpening is how the dumps open the sentence of each effect and trigger that goes
 	// through a list of things, one at a time.
 	const iterateOpening = "Iterate through"
 
-	for _, name := range slices.Sorted(maps.Keys(dumps)) {
-		text, file := string(dumps[name]), path.Base(name)
-		switch {
-		case definitionFiles[file] != "":
-			parseDefinitions(gameSchema.buildDatabase(definitionFiles[file]), text)
-		case file == "modifiers.log":
-			parseModifiers(gameSchema.buildDatabase(Modifiers), text)
-		case file == "on_actions.log":
-			parseStartScopes(gameSchema.buildDatabase(OnActions), text, "Expected Scope")
-		case file == "custom_localization.log":
-			parseStartScopes(gameSchema.buildDatabase(CustomLocalization), text, "Scope")
-		case file == "event_scopes.log":
-			parseScopeTypes(gameSchema.buildDatabase(ScopeTypes), text)
-		case strings.HasPrefix(file, "data_types"):
-			parseDataTypes(gameSchema.buildDatabase(DataTypes), text)
-		}
-	}
-
-	scopeTypes := slices.Sorted(maps.Keys(gameSchema.Databases[ScopeTypes].Definitions))
+	scopeTypes := slices.Sorted(maps.Keys(databases[ScopeTypes].Definitions))
 	for _, key := range []string{Effects, Triggers} {
-		for _, definition := range gameSchema.Databases[key].Definitions {
+		for _, definition := range databases[key].Definitions {
 			if len(definition.OutputScopes) == 0 && strings.HasPrefix(definition.Description, iterateOpening) {
 				definition.OutputScopes = scopeTypes
 			}
@@ -420,5 +482,6 @@ func parseDataTypes(database *Database, text string) {
 
 		function := buildField(&dataType.Fields, key, SourceDumps)
 		function.Description, function.OutputScopes = pairs["Description"], []string{returns}
+		function.Arguments = splitList(declared[2])
 	}
 }

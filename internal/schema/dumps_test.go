@@ -1,10 +1,89 @@
 package schema
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 )
+
+func TestReadDumps(t *testing.T) {
+	const effectsFile, dataFile = "effects.log", "data_types_gui.txt"
+	firstTime := time.Unix(1_000_000_000, 0)
+	folder, otherFolder := t.TempDir(), t.TempDir()
+	written := []struct {
+		folder string
+		name   string
+		text   string
+		at     time.Time
+	}{
+		{folder: folder, name: effectsFile, text: "old effects", at: firstTime},
+		{folder: otherFolder, name: effectsFile, text: "new effects", at: firstTime.Add(2 * time.Hour)},
+		{folder: otherFolder, name: dataFile, text: "data types", at: firstTime.Add(time.Hour)},
+		{folder: folder, name: "error.log", text: "errors", at: firstTime},
+	}
+	for _, file := range written {
+		writeFile(t, file.folder, file.name, file.text)
+		if err := os.Chtimes(filepath.Join(file.folder, file.name), file.at, file.at); err != nil {
+			t.Fatalf("set the time of %s: %v", file.name, err)
+		}
+	}
+
+	dumps, writtenAt := ReadDumps([]string{folder, otherFolder, filepath.Join(folder, "missing")})
+
+	want := map[string][]byte{effectsFile: []byte("new effects"), dataFile: []byte("data types")}
+	if diff := cmp.Diff(want, dumps); diff != "" {
+		t.Errorf("ReadDumps() gave the files (-want +got):\n%s", diff)
+	}
+	if wantTime := firstTime.Add(time.Hour); !writtenAt.Equal(wantTime) {
+		t.Errorf("ReadDumps() gave the time %s, want the oldest kept file's, %s", writtenAt, wantTime)
+	}
+
+	if dumps, writtenAt := ReadDumps(nil); len(dumps) > 0 || !writtenAt.IsZero() {
+		t.Errorf("ReadDumps() of no folders = %v, %s, want none and the zero time", dumps, writtenAt)
+	}
+}
+
+func TestParseDumps(t *testing.T) {
+	const title = "Documentation:\n\n--------------------\n\n"
+	databases := ParseDumps(map[string][]byte{
+		"custom_localization.log": []byte(title + "GetHeir:\nScope: character\n"),
+		"data_types_common.txt":   []byte("Character.GetName\nDefinition type: Function\nReturn type: CString\n"),
+		"data_types_gui.txt":      []byte("Window.Close\nDefinition type: Function\nReturn type: void\n"),
+		"effects.log":             []byte(title + "every_vassal - Iterate through all vassals\nSupported Scopes: character\n"),
+		"error.log":               []byte(title + "not_read - Not read\n"),
+		"event_scopes.log":        []byte("character:\nTriggers can be checked\n"),
+		"event_targets.log":       []byte(title + "liege - Scope to the liege\nOutput Scopes: character\n"),
+		"modifiers.log":           []byte("Tag: tax, Categories: county\n"),
+		"on_actions.log":          []byte(title + "on_birth:\nExpected Scope: character\n"),
+	})
+
+	got := map[string][]string{}
+	for key, database := range databases {
+		got[key] = slices.Sorted(maps.Keys(database.Definitions))
+	}
+	want := map[string][]string{
+		CustomLocalization: {"GetHeir"},
+		DataTypes:          {"Character", "Window"},
+		Effects:            {"every_vassal"},
+		EventTargets:       {"liege"},
+		Modifiers:          {"tax"},
+		OnActions:          {"on_birth"},
+		ScopeTypes:         {"character"},
+		Triggers:           nil,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ParseDumps() gave each database the definitions (-want +got):\n%s", diff)
+	}
+
+	if scopes := databases[Effects].Definitions["every_vassal"].OutputScopes; scopes != nil {
+		t.Errorf("ParseDumps() gave every_vassal the output scopes %q, which the dumps do not say", scopes)
+	}
+}
 
 func TestParseDefinitions(t *testing.T) {
 	// a dump file's own title, and the line of dashes its first entry follows
@@ -124,7 +203,7 @@ func TestParseExample(t *testing.T) {
 }
 
 func TestParseDataTypes(t *testing.T) {
-	text := "Character.GetName\nDefinition type: Function\nReturn type: CString\n\n" +
+	text := "Character.GetName( Arg0, Arg1 )\nDefinition type: Function\nReturn type: CString\n\n" +
 		"-----------------------\n\n" +
 		"GetPlayer\nDescription: The player's character\nDefinition type: Global promote\nReturn type: Character\n"
 
@@ -135,7 +214,12 @@ func TestParseDataTypes(t *testing.T) {
 		"Character": {
 			Key: "Character",
 			Fields: map[string]*Field{
-				"GetName": {Key: "GetName", OutputScopes: []string{"CString"}, Source: SourceDumps},
+				"GetName": {
+					Key:          "GetName",
+					OutputScopes: []string{"CString"},
+					Arguments:    []string{"Arg0", "Arg1"},
+					Source:       SourceDumps,
+				},
 			},
 			Source: SourceDumps,
 		},

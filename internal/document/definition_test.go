@@ -140,7 +140,7 @@ func TestWalkDefinitionEntryMode(t *testing.T) {
 		}
 
 		for _, finding := range walked.Findings {
-			if written := test.text[finding.Fix.Span.Start:finding.Fix.Span.End]; !strings.HasSuffix(written, ":") {
+			if written := test.text[finding.Edit.Span.Start:finding.Edit.Span.End]; !strings.HasSuffix(written, ":") {
 				t.Errorf("Walk() of %s, %q fixes it by deleting %q, want the entry mode and its colon", test.relativePath, test.text, written)
 			}
 		}

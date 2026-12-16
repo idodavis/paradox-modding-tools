@@ -78,22 +78,33 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 
 	for _, modFolder := range game.ModFolders {
 		newMod.Folders = append(newMod.Folders, files.Join(folder, modFolder))
-		if path.Base(modFolder) == loc.LocalizationFolder {
-			language := cmp.Or(options.Language, loc.BaseLanguage)
-			relativePath := path.Join(modFolder, string(language), loc.ToLanguageFile(name, language))
-			newMod.Texts[files.Join(folder, relativePath)] = files.NewText(relativePath, loc.ToText(language, nil))
-		}
 	}
+
+	language := cmp.Or(options.Language, loc.BaseLanguage)
+	relativePath := ToLocalizationPath(game, name, language)
+	newMod.Texts[files.Join(folder, relativePath)] = files.NewText(relativePath, loc.ToText(language, nil))
 
 	return newMod, nil
 }
 
-// makeNewDescriptor returns the text of a new mod's descriptor, made for every version that starts
-// with the first two numbers of the game's, and for none where the install tells no such number.
+// ToLocalizationPath returns the relative path of the localization file a mod of the game is made
+// with in a language, given the name of the mod's folder.
+func ToLocalizationPath(game *Game, name string, language loc.Language) string {
+	folder := loc.LocalizationFolder
+	for _, modFolder := range game.ModFolders {
+		if path.Base(modFolder) == loc.LocalizationFolder {
+			folder = modFolder
+		}
+	}
+
+	return path.Join(folder, string(language), loc.ToLanguageFile(name, language))
+}
+
+// makeNewDescriptor returns the text of a new mod's descriptor, made for a version of the game.
 func makeNewDescriptor(game *Game, gameVersion Version, id string, options NewModOptions) (string, error) {
-	descriptor := Descriptor{ID: id, Name: options.Name, Version: "1.0", Description: options.Description}
-	if numbers := gameVersion.FirstTwoNumbers(); numbers != "" {
-		descriptor.GameVersion = ParseVersion(numbers + ".*")
+	descriptor := Descriptor{
+		ID: id, Name: options.Name, Version: "1.0", Description: options.Description,
+		GameVersion: gameVersion.ToDescriptorVersion(),
 	}
 
 	edits, err := EditDescriptor(game.Descriptor, game.NewDescriptor, descriptor)

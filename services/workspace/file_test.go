@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/loadorder"
 	"paradox-modding-tools/services/app"
 )
 
@@ -180,36 +181,36 @@ func TestService_ApplyEdit(t *testing.T) {
 	path, newPath := files.Join(folder, traitsPath), files.Join(folder, "common/traits/more.txt")
 	tests := []struct {
 		name  string
-		parts []EditPart
+		parts []loadorder.EditPart
 		want  map[string]string
 	}{
 		{
 			name: "edit_two_files",
-			parts: []EditPart{
-				{Work: WorkEdit, Path: path, Edits: makeEdits("calm = { }\n", 0, 4, "warm")},
-				{Work: WorkEdit, Path: files.Join(folder, otherPath), Edits: makeEdits("cold = { }\n", 0, 4, "just")},
+			parts: []loadorder.EditPart{
+				{Work: loadorder.WorkEdit, Path: path, Edits: makeEdits("calm = { }\n", 0, 4, "warm")},
+				{Work: loadorder.WorkEdit, Path: files.Join(folder, otherPath), Edits: makeEdits("cold = { }\n", 0, 4, "just")},
 			},
 			want: makeWant(map[string]string{traitsPath: "warm = { }\n", otherPath: "just = { }\n"}),
 		},
 		{
-			name: "create", parts: []EditPart{{Work: WorkCreate, Path: newPath, Text: &files.Text{Text: "x"}}},
+			name: "create", parts: []loadorder.EditPart{{Work: loadorder.WorkCreate, Path: newPath, Text: &files.Text{Text: "x"}}},
 			want: makeWant(map[string]string{"common/traits/more.txt": "x"}),
 		},
 		{
 			name: "copy_from_the_game",
-			parts: []EditPart{{
-				Work: WorkCopy, Path: files.Join(open.Install.Folder, "game/events/feast.txt"),
+			parts: []loadorder.EditPart{{
+				Work: loadorder.WorkCopy, Path: files.Join(open.Install.Folder, "game/events/feast.txt"),
 				NewPath: files.Join(folder, "events/feast.txt"),
 			}},
 			want: makeWant(map[string]string{"events/feast.txt": "namespace = feast\n"}),
 		},
 		{
-			name: "move", parts: []EditPart{{Work: WorkMove, Path: path, NewPath: newPath}},
+			name: "move", parts: []loadorder.EditPart{{Work: loadorder.WorkMove, Path: path, NewPath: newPath}},
 			want: makeWant(map[string]string{traitsPath: "-", "common/traits/more.txt": "calm = { }\n"}),
 		},
 		{
-			name: "move_folder", parts: []EditPart{{
-				Work: WorkMove, Path: files.Join(folder, "common/traits"), NewPath: files.Join(folder, "common/perks"),
+			name: "move_folder", parts: []loadorder.EditPart{{
+				Work: loadorder.WorkMove, Path: files.Join(folder, "common/traits"), NewPath: files.Join(folder, "common/perks"),
 			}},
 			want: makeWant(map[string]string{
 				traitsPath: "-", otherPath: "-",
@@ -217,14 +218,14 @@ func TestService_ApplyEdit(t *testing.T) {
 			}),
 		},
 		{
-			name: "delete_folder", parts: []EditPart{{Work: WorkDelete, Path: files.Join(folder, "common")}},
+			name: "delete_folder", parts: []loadorder.EditPart{{Work: loadorder.WorkDelete, Path: files.Join(folder, "common")}},
 			want: makeWant(map[string]string{traitsPath: "-", otherPath: "-"}),
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			edit := FileEdit{Label: test.name, Parts: test.parts}
+			edit := loadorder.FileEdit{Label: test.name, Parts: test.parts}
 
 			// Done, undone, done again and undone again, each by what the one before returned.
 			for _, want := range []map[string]string{test.want, before, test.want, before} {
@@ -253,7 +254,7 @@ func TestService_ApplyEditCreateFolder(t *testing.T) {
 	service := makeService(t, nil, nil)
 	folder := findModFile(openWorkspace(t, service), 0, "gfx/interface")
 
-	undo, err := service.ApplyEdit(FileEdit{Parts: []EditPart{{Work: WorkCreateFolder, Path: folder}}})
+	undo, err := service.ApplyEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{{Work: loadorder.WorkCreateFolder, Path: folder}}})
 	if err != nil || !files.IsFolder(folder) {
 		t.Fatalf("ApplyEdit() of a new folder = %v, want %s on disk", err, folder)
 	}
@@ -274,25 +275,25 @@ func TestService_ApplyEditError(t *testing.T) {
 
 	tests := []struct {
 		name string
-		last EditPart
+		last loadorder.EditPart
 	}{
-		{name: "create_over_a_file", last: EditPart{Work: WorkCreate, Path: path}},
-		{name: "move_over_a_file", last: EditPart{Work: WorkMove, Path: files.Join(folder, "events/a.txt"), NewPath: path}},
-		{name: "edit_of_another_text", last: EditPart{Work: WorkEdit, Path: path, Edits: makeEdits("cold\n", 0, 1, "x")}},
-		{name: "delete_from_the_game", last: EditPart{Work: WorkDelete, Path: vanilla}},
-		{name: "move_out_of_the_game", last: EditPart{Work: WorkMove, Path: vanilla, NewPath: files.Join(folder, "a.txt")}},
-		{name: "move_into_the_game", last: EditPart{Work: WorkMove, Path: path, NewPath: vanilla + ".txt"}},
-		{name: "path_out_of_the_mod", last: EditPart{Work: WorkCreate, Path: folder + "/../a.txt"}},
-		{name: "unknown_work", last: EditPart{Work: "burn", Path: path}},
+		{name: "create_over_a_file", last: loadorder.EditPart{Work: loadorder.WorkCreate, Path: path}},
+		{name: "move_over_a_file", last: loadorder.EditPart{Work: loadorder.WorkMove, Path: files.Join(folder, "events/a.txt"), NewPath: path}},
+		{name: "edit_of_another_text", last: loadorder.EditPart{Work: loadorder.WorkEdit, Path: path, Edits: makeEdits("cold\n", 0, 1, "x")}},
+		{name: "delete_from_the_game", last: loadorder.EditPart{Work: loadorder.WorkDelete, Path: vanilla}},
+		{name: "move_out_of_the_game", last: loadorder.EditPart{Work: loadorder.WorkMove, Path: vanilla, NewPath: files.Join(folder, "a.txt")}},
+		{name: "move_into_the_game", last: loadorder.EditPart{Work: loadorder.WorkMove, Path: path, NewPath: vanilla + ".txt"}},
+		{name: "path_out_of_the_mod", last: loadorder.EditPart{Work: loadorder.WorkCreate, Path: folder + "/../a.txt"}},
+		{name: "unknown_work", last: loadorder.EditPart{Work: "burn", Path: path}},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			// The first two parts can be done, so they have to be undone.
-			undo, err := service.ApplyEdit(FileEdit{Parts: []EditPart{
-				{Work: WorkCreate, Path: files.Join(folder, "common/new.txt")},
-				{Work: WorkMove, Path: files.Join(folder, "events"), NewPath: files.Join(folder, "moved")},
-				{Work: WorkMove, Path: files.Join(folder, "moved"), NewPath: files.Join(folder, "events")},
+			undo, err := service.ApplyEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{
+				{Work: loadorder.WorkCreate, Path: files.Join(folder, "common/new.txt")},
+				{Work: loadorder.WorkMove, Path: files.Join(folder, "events"), NewPath: files.Join(folder, "moved")},
+				{Work: loadorder.WorkMove, Path: files.Join(folder, "moved"), NewPath: files.Join(folder, "events")},
 				test.last,
 			}})
 			if err == nil || len(undo.Parts) != 0 {
@@ -313,10 +314,10 @@ func TestService_ApplyEditOpenText(t *testing.T) {
 	typeText(t, service, path, "x")
 
 	moved := findModFile(open, 0, "common/perks/00_traits.txt")
-	undo, err := service.ApplyEdit(FileEdit{Parts: []EditPart{
-		{Work: WorkEdit, Path: path, Edits: makeEdits("xcalm = { }\n", 0, 1, "")},
-		{Work: WorkEdit, Path: path, Edits: makeEdits("calm = { }\n", 0, 4, "warm")},
-		{Work: WorkMove, Path: findModFile(open, 0, "common/traits"), NewPath: findModFile(open, 0, "common/perks")},
+	undo, err := service.ApplyEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{
+		{Work: loadorder.WorkEdit, Path: path, Edits: makeEdits("xcalm = { }\n", 0, 1, "")},
+		{Work: loadorder.WorkEdit, Path: path, Edits: makeEdits("calm = { }\n", 0, 4, "warm")},
+		{Work: loadorder.WorkMove, Path: findModFile(open, 0, "common/traits"), NewPath: findModFile(open, 0, "common/perks")},
 	}})
 	if err != nil {
 		t.Fatalf("ApplyEdit() returned an error: %v", err)
@@ -340,7 +341,7 @@ func TestService_ApplyEditDeleteMod(t *testing.T) {
 	service := makeService(t, nil, map[string]string{traitsPath: "calm = { }\n"})
 	folder := openWorkspace(t, service).Mods[0].Folder
 
-	undo, err := service.ApplyEdit(FileEdit{Parts: []EditPart{{Work: WorkDelete, Path: folder}}})
+	undo, err := service.ApplyEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{{Work: loadorder.WorkDelete, Path: folder}}})
 	if err != nil {
 		t.Fatalf("ApplyEdit() returned an error: %v", err)
 	}

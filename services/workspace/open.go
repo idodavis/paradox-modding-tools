@@ -182,7 +182,7 @@ func (s *Service) readGame(ctx context.Context, workspace app.Workspace, report 
 	open := &OpenWorkspace{
 		game: game, cacheFolder: s.resolveCacheFolder(kept.ID), DefinitionCounts: map[string]int{},
 		vanilla: loadorder.BuildOptions{
-			Mounts: mounts, InstallVersion: version,
+			Game: game, Mounts: mounts, InstallVersion: version,
 			Languages: slices.Compact([]loc.Language{readLanguage(workspace), loc.BaseLanguage}),
 		},
 	}

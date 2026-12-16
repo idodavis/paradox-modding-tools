@@ -397,6 +397,18 @@ type Check struct {
 	// ParseErrors holds the id of each parse error the check is found by, with the words that
 	// fill its sentence's fact.
 	ParseErrors map[string]string `json:"parseErrors,omitempty" yaml:"parse_errors"`
+
+	// Fix is what its row says of the fix of a finding, and nil where PMT offers none.
+	Fix *CheckFix `json:"fix,omitempty"`
+}
+
+// A CheckFix is the fix a check offers for what it finds.
+type CheckFix struct {
+	// Label is what the fix is called, with {} for each fact of the finding in it.
+	Label string `json:"label"`
+
+	// IsGuess is whether the fix may not be what was meant, as the nearest key may not.
+	IsGuess bool `json:"isGuess,omitempty" yaml:"is_guess"`
 }
 
 // What a check's Question says it answers: what the mods do to each other, and what the game's

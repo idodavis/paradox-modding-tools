@@ -36,10 +36,10 @@ linters:
     paths:
       - frontend
     rules:
-      # the tests of the files, the install, the schema, the walk, the index, the load order and the open workspace
-      # write a path, a database, a key and a scope type again in each case, as data, and a table of cases is as
-      # long as its cases
-      - path: (internal/(files|install|schema|document|index|loadorder)|services/workspace)/\w+_test\.go
+      # the tests of the files, the install, the schema, the walk, the index, the matching, the load order and the
+      # open workspace write a path, a database, a key and a scope type again in each case, as data, and a table
+      # of cases is as long as its cases
+      - path: (internal/(files|install|schema|document|index|match|loadorder)|services/workspace)/\w+_test\.go
         linters: [goconst, funlen]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go

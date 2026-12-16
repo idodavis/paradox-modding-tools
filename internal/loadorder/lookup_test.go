@@ -160,6 +160,44 @@ func TestLoadOrder_List(t *testing.T) {
 	}
 }
 
+func TestLoadOrder_ListKeys(t *testing.T) {
+	l := makeLoadOrder(t, install.CK3,
+		map[string]string{
+			"common/scripted_lists/a.txt":    "princely_state = { base = country }",
+			"common/scripted_triggers/a.txt": "is_brave = { always = yes }",
+			traitsPath:                       "brave = { }",
+			eventsPath:                       "scripted_trigger is_ready = { always = yes }",
+		},
+		map[string]string{traitsPath: "calm = { group = courage }"},
+	)
+	events, _, _ := l.Mounts.FindLoaded(eventsPath)
+
+	tests := []struct {
+		database  string
+		askedFrom string
+		want      []string
+	}{
+		{database: "traits", want: []string{"calm", "courage"}},
+		{database: "scripted_triggers", want: []string{"is_brave"}},
+		{database: "scripted_triggers", askedFrom: events.Path, want: []string{"is_brave", "is_ready"}},
+		{database: ""},
+	}
+
+	for _, test := range tests {
+		if got := l.ListKeys(test.database, test.askedFrom); !slices.Equal(got, test.want) {
+			t.Errorf("ListKeys(%q, %q) = %q, want %q", test.database, test.askedFrom, got, test.want)
+		}
+	}
+
+	// One the facts name, one a trigger is named by, and one a list makes.
+	triggers := l.ListKeys(schema.Triggers, "")
+	for _, key := range []string{"AND", "is_brave", "any_princely_state"} {
+		if !slices.Contains(triggers, key) {
+			t.Errorf("ListKeys(%q) has no %q", schema.Triggers, key)
+		}
+	}
+}
+
 func TestLoadOrder_ListReferences(t *testing.T) {
 	l := makeLoadOrder(t, install.CK3,
 		map[string]string{

@@ -31,6 +31,8 @@ schema:
   #   dependency_severity   the severity where the winning mod depends on the other
   #   parse_errors          the parser's errors this check reports, each with the text that fills
   #                         the {}
+  #   fix                   the fix PMT offers: its label, whose braces are filled in order, and
+  #                         is_guess where it may not be what was meant
   checks:
     unclosed-block:
       title: Unclosed block
@@ -150,6 +152,7 @@ schema:
       topic: definitions
       sentence: "{code} cannot be written with {code} here."
       advice: Delete the mode.
+      fix: {label: Delete the mode}
     missing-key:
       title: Missing key
       description: A block that leaves out a key it must write.
@@ -157,6 +160,7 @@ schema:
       topic: values
       sentence: "{code} does not write {code}, which it must."
       advice: Add the key.
+      fix: {label: "Add {}"}
     unknown-text-markup:
       title: Unknown text markup
       description: Text markup in a localization text that the game does not read.
@@ -184,6 +188,7 @@ schema:
       sentence: Nothing defines the localization key {code}.
       elsewhere_sentence: Only {mod} defines the localization key {code}, and this mod does not depend on it.
       advice: Add the key and its text to your mod's localization, or fix the spelling here. If another mod defines it, make that mod a dependency.
+      fix: {label: "Add {} to {}"}
     missing-title-localization:
       title: Missing title localization
       description: A definition whose title key has no text, in the workspace's language or in English.
@@ -192,6 +197,7 @@ schema:
       sentence: The title {code} of {code} has no text, in the workspace's language or in English.
       elsewhere_sentence: Only {mod} has a text for the title {code}, and this mod does not depend on it.
       advice: Add the key and its text to your mod's localization.
+      fix: {label: "Add {} to {}"}
     unresolved-reference:
       title: Unresolved reference
       description: A key that nothing defines.
@@ -200,6 +206,7 @@ schema:
       sentence: Nothing in {} is named {code}.
       elsewhere_sentence: Only {mod} has {code}, and this mod does not depend on it.
       advice: Fix the spelling, or add the missing definition to your mod. If another mod defines it, make that mod a dependency.
+      fix: {label: "Change to {}", is_guess: yes}
     reference-read-before-its-definition:
       title: Reference read before its definition
       description: A key whose definition the game reads only after it needs it.
@@ -297,6 +304,7 @@ schema:
       question: patch
       sentence: "{mod} is made for game version {}, and the installed one is {}."
       advice: Test the mod in this version, then set the version it supports to match.
+      fix: {label: "Set to {}"}
     removed-by-a-game-patch:
       title: Removed by a game patch
       description: A key the game removed after the version the mod is made for.

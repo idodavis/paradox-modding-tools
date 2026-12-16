@@ -128,6 +128,51 @@ func (l *LoadOrder) List(database string) []Definition {
 	return definitions
 }
 
+// ListKeys returns the keys that name a definition where one of a database is asked for, in their
+// order: those the dumps list, those of its definitions, those that the definitions of others make,
+// and those of a database taken for it. askedFrom is as Lookup takes it. It lists no localization
+// key, and nothing for a database the schema does not have.
+func (l *LoadOrder) ListKeys(database, askedFrom string) []string {
+	listed, ok := l.Schema.Databases[database]
+	if !ok {
+		return nil
+	}
+
+	keys := map[string]bool{}
+	for key, field := range listed.Definitions {
+		// A key that a definition makes is listed with that definition, which may be gone.
+		if !field.Made {
+			keys[key] = true
+		}
+	}
+
+	for other, defining := range l.Schema.Databases {
+		starKeys := defining.ListStarKeys(database)
+		if other == database || defining.TakenAs == database {
+			starKeys = append([]string{schema.KeyPlace}, starKeys...)
+		}
+
+		if len(starKeys) == 0 {
+			continue
+		}
+
+		for _, rootIndex := range l.Indexes {
+			for _, occurrence := range rootIndex.ListDefinitions(other) {
+				found, ok := l.makeCopy(rootIndex, occurrence)
+				if !ok || !l.Mounts.IsLoaded(found.file) || found.Local && found.Site.Path != askedFrom {
+					continue
+				}
+
+				for _, starKey := range starKeys {
+					keys[placeKey(starKey, found.Key)] = true
+				}
+			}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(keys))
+}
+
 // ListReferences returns each occurrence that refers to the definition a key names in a database,
 // and to a key it makes, in the order of the roots and of their files. askedFrom is as Lookup takes
 // it.

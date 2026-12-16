@@ -66,7 +66,7 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 
 	if entryMode != "" && database.TakesEntryModes == schema.EntryModesNone {
 		modeSpan := jomini.Span{Start: span.Start - len(entryMode) - 1, End: span.Start}
-		w.find("misplaced-entry-mode", modeSpan, key, entryMode).Fix = &jomini.Edit{Span: modeSpan}
+		w.find("misplaced-entry-mode", modeSpan, key, entryMode).Edit = &jomini.Edit{Span: modeSpan}
 	}
 
 	if w.tree.Statements[statement].KeyClass == jomini.TokenEventID && len(w.namespaces) > 0 {

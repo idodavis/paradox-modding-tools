@@ -435,9 +435,10 @@ func (w *walk) findMissingKeys(statement int32, field *schema.Field) {
 		}
 
 		finding := w.find("missing-key", w.tree.Statements[statement].Key, field.Key, key)
+		finding.Key = key
 		request := jomini.EditRequest{Act: jomini.AddLast, Statement: statement, Lines: []string{key + " = "}}
 		if edits, err := w.tree.Edit(request); err == nil && len(edits.Edits) == 1 {
-			finding.Fix = &edits.Edits[0]
+			finding.Edit = &edits.Edits[0]
 		}
 	}
 }

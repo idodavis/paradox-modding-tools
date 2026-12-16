@@ -118,6 +118,7 @@ takes the definition.
 | `elsewhere_sentence` | the same where a mod that this one does not depend on has what is missing | a sentence with braces |
 | `merged_sentence` | the same of copies the game joins, where two write a key that one alone may | a sentence with braces |
 | `parse_errors` | the parser's errors it is found by | the error's ID, then the text that fills the braces |
+| `fix` | the fix PMT offers for what it finds | a `label`, whose `{}` are filled in order, and `is_guess: yes` where the fix may not be what was meant |
 
 The braces of a sentence are filled in order. The word in them says how the page draws that part:
 `{code}`, `{path}`, `{language}`, `{mod}` or `{count}`, and `{}` is plain text.

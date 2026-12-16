@@ -92,6 +92,18 @@ func (v Version) FirstTwoNumbers() string {
 	return versionParts[0].text + "." + versionParts[1].text
 }
 
+// ToDescriptorVersion returns the version that a descriptor gives for a mod made for v and for
+// every other version with its first two numbers: 1.15.* for 1.15.1. It returns the zero Version
+// for a version with no first two numbers.
+func (v Version) ToDescriptorVersion() Version {
+	numbers := v.FirstTwoNumbers()
+	if numbers == "" {
+		return Version{}
+	}
+
+	return ParseVersion(numbers + ".*")
+}
+
 // IsHotfix reports whether a part after the version's first two numbers is other than 0, as in
 // 1.15.1 and 1.15.X, which the wiki writes up on its page for 1.15.X. It is false for a version
 // with no first two numbers.

@@ -66,6 +66,24 @@ func TestVersion_FirstTwoNumbers(t *testing.T) {
 	}
 }
 
+func TestVersion_ToDescriptorVersion(t *testing.T) {
+	tests := []struct {
+		version string
+		want    string
+	}{
+		{version: "1.15.1", want: "1.15.*"},
+		{version: "1.14.4-openbeta", want: "1.14.*"},
+		{version: "1", want: ""},
+		{version: "", want: ""},
+	}
+
+	for _, test := range tests {
+		if got := ParseVersion(test.version).ToDescriptorVersion().String(); got != test.want {
+			t.Errorf("ParseVersion(%q).ToDescriptorVersion() = %q, want %q", test.version, got, test.want)
+		}
+	}
+}
+
 func TestVersion_IsHotfix(t *testing.T) {
 	tests := []struct {
 		version string

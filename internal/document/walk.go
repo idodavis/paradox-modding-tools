@@ -146,7 +146,14 @@ type Finding struct {
 	Check    string         `json:"check"`
 	Sentence []SentencePart `json:"sentence"`
 	Sites    []Site         `json:"sites"`
-	Fix      *jomini.Edit   `json:"fix,omitempty"`
+
+	// Database and Key are the key it found missing: one that nothing defines, with its database,
+	// or one that a block must write, with none. Both are "" for any other.
+	Database string `json:"-"`
+	Key      string `json:"-"`
+
+	// Edit is the edit that fixes it, where the file alone tells it.
+	Edit *jomini.Edit `json:"-"`
 }
 
 // A SentencePart is one piece of a finding's sentence.

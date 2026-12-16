@@ -172,30 +172,30 @@ func (s *Service) SaveMods(workspaceID string, mods []app.Mod) error {
 // SaveDescriptor writes what a mod of the open workspace says of itself, and leaves every other
 // line of its descriptor as it is. It returns the edit that undoes it. Where the descriptor is an
 // open text, the text is changed and not saved.
-func (s *Service) SaveDescriptor(modID string, descriptor install.Descriptor) (FileEdit, error) {
+func (s *Service) SaveDescriptor(modID string, descriptor install.Descriptor) (loadorder.FileEdit, error) {
 	open, err := s.verifyOpen()
 	if err != nil {
-		return FileEdit{}, err
+		return loadorder.FileEdit{}, err
 	}
 
 	mod, ok := open.LoadOrder.FindMod(modID)
 	if !ok {
-		return FileEdit{}, fmt.Errorf("the workspace has no mod %q", modID)
+		return loadorder.FileEdit{}, fmt.Errorf("the workspace has no mod %q", modID)
 	}
 
 	text, err := open.LoadOrder.ReadText(mod.DescriptorPath)
 	if err != nil {
-		return FileEdit{}, err
+		return loadorder.FileEdit{}, err
 	}
 
 	edits, err := install.EditDescriptor(mod.DescriptorPath, text.Text, descriptor)
 	if err != nil {
-		return FileEdit{}, err
+		return loadorder.FileEdit{}, err
 	}
 
-	return s.ApplyEdit(FileEdit{
+	return s.ApplyEdit(loadorder.FileEdit{
 		Label: "Change " + filepath.Base(mod.DescriptorPath),
-		Parts: []EditPart{{Work: WorkEdit, Path: mod.DescriptorPath, Edits: edits}},
+		Parts: []loadorder.EditPart{{Work: loadorder.WorkEdit, Path: mod.DescriptorPath, Edits: edits}},
 	})
 }
 

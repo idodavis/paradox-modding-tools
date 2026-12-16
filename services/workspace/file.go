@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/loadorder"
 )
 
 // OriginAgentFolder is the origin of a file in the agent folder, which the game never reads.
@@ -123,74 +123,29 @@ func (s *Service) DescribeNewFile(folder string) (string, error) {
 	return open.LoadOrder.BuildNewPath(folder), nil
 }
 
-// A FileEdit is one act of the user on any number of files.
-type FileEdit struct {
-	// Label is what the act is called where it can be undone.
-	Label string     `json:"label"`
-	Parts []EditPart `json:"parts"`
-}
-
-// An EditPart is what a FileEdit does to one file or folder.
-type EditPart struct {
-	Work EditWork `json:"work"`
-	Path string   `json:"path"`
-
-	// NewPath is the path WorkMove moves to and WorkCopy copies to.
-	NewPath string `json:"newPath"`
-
-	// Edits are the edits of WorkEdit, worked out for the text as it is now.
-	Edits jomini.Edits `json:"edits"`
-
-	// Text is the text of WorkCreate, and nil for the one a new file at its path opens with.
-	Text *files.Text `json:"text"`
-}
-
-// An EditWork is what an EditPart does. None of them writes over a file.
-type EditWork string
-
-const (
-	// WorkEdit changes a text: an open one, which stays unsaved, and any other on disk.
-	WorkEdit EditWork = "edit"
-
-	// WorkCreate makes a file with the folders it goes in.
-	WorkCreate EditWork = "create"
-
-	// WorkCreateFolder makes a folder with the folders it goes in.
-	WorkCreateFolder EditWork = "createFolder"
-
-	// WorkMove moves or renames a file or a folder.
-	WorkMove EditWork = "move"
-
-	// WorkCopy copies a file or a folder, of the game or of an external mod too.
-	WorkCopy EditWork = "copy"
-
-	// WorkDelete moves a file or a folder to PMT's trash.
-	WorkDelete EditWork = "delete"
-)
-
 // ApplyEdit does what a FileEdit says, and returns the one that undoes it, which can be undone
 // the same way to do it again. Where one part cannot be done, those before it are undone and the
 // error says why.
-func (s *Service) ApplyEdit(edit FileEdit) (FileEdit, error) {
+func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	open, err := s.verifyOpen()
 	if err != nil {
-		return FileEdit{}, err
+		return loadorder.FileEdit{}, err
 	}
 
 	for _, editPart := range edit.Parts {
 		if err := s.verifyPart(open, editPart); err != nil {
-			return FileEdit{}, err
+			return loadorder.FileEdit{}, err
 		}
 	}
 
 	edited := *open
 	running := &runningEdit{open: &edited, makeTrashPath: s.makeTrashPath}
-	undo := FileEdit{Label: edit.Label}
+	undo := loadorder.FileEdit{Label: edit.Label}
 	for _, editPart := range edit.Parts {
-		var undoPart EditPart
+		var undoPart loadorder.EditPart
 		undoPart, err = running.apply(editPart)
 		if err != nil {
 			break
@@ -204,7 +159,7 @@ func (s *Service) ApplyEdit(edit FileEdit) (FileEdit, error) {
 			_, undoErr := running.apply(undoPart)
 			err = errors.Join(err, undoErr)
 		}
-		undo = FileEdit{}
+		undo = loadorder.FileEdit{}
 	}
 
 	s.followDisk(&edited, running.fileChanges, running.textChanges)
@@ -214,12 +169,12 @@ func (s *Service) ApplyEdit(edit FileEdit) (FileEdit, error) {
 
 // verifyPart returns an error where a part changes a path that may not be changed. A move may go
 // into PMT's trash and out of it, as that of a delete that is undone and done again does.
-func (s *Service) verifyPart(open *OpenWorkspace, editPart EditPart) error {
+func (s *Service) verifyPart(open *OpenWorkspace, editPart loadorder.EditPart) error {
 	paths := []string{editPart.Path}
 	switch editPart.Work {
-	case WorkCopy:
+	case loadorder.WorkCopy:
 		paths = []string{editPart.NewPath}
-	case WorkMove:
+	case loadorder.WorkMove:
 		paths = slices.DeleteFunc([]string{editPart.Path, editPart.NewPath}, func(path string) bool {
 			return files.IsUnder(s.folders.Trash, path)
 		})
@@ -244,35 +199,35 @@ type runningEdit struct {
 }
 
 // apply does one part and returns the one that undoes it.
-func (r *runningEdit) apply(editPart EditPart) (EditPart, error) {
+func (r *runningEdit) apply(editPart loadorder.EditPart) (loadorder.EditPart, error) {
 	path, newPath := editPart.Path, editPart.NewPath
 	switch editPart.Work {
-	case WorkEdit:
+	case loadorder.WorkEdit:
 		return r.applyEdits(editPart)
 
-	case WorkCreate, WorkCreateFolder:
-		return EditPart{Work: WorkDelete, Path: path}, r.create(editPart)
+	case loadorder.WorkCreate, loadorder.WorkCreateFolder:
+		return loadorder.EditPart{Work: loadorder.WorkDelete, Path: path}, r.create(editPart)
 
-	case WorkCopy:
+	case loadorder.WorkCopy:
 		err := files.Copy(path, newPath)
 		r.addFileChange(newPath)
 
-		return EditPart{Work: WorkDelete, Path: newPath}, err
+		return loadorder.EditPart{Work: loadorder.WorkDelete, Path: newPath}, err
 
-	case WorkMove:
-		return EditPart{Work: WorkMove, Path: newPath, NewPath: path}, r.move(path, newPath)
+	case loadorder.WorkMove:
+		return loadorder.EditPart{Work: loadorder.WorkMove, Path: newPath, NewPath: path}, r.move(path, newPath)
 
-	case WorkDelete:
+	case loadorder.WorkDelete:
 		newPath = r.makeTrashPath(path)
 
-		return EditPart{Work: WorkMove, Path: newPath, NewPath: path}, r.move(path, newPath)
+		return loadorder.EditPart{Work: loadorder.WorkMove, Path: newPath, NewPath: path}, r.move(path, newPath)
 	}
 
-	return EditPart{}, fmt.Errorf("PMT cannot %q a file", editPart.Work)
+	return loadorder.EditPart{}, fmt.Errorf("PMT cannot %q a file", editPart.Work)
 }
 
 // applyEdits changes a text, in the open texts where it is one and else on disk.
-func (r *runningEdit) applyEdits(editPart EditPart) (EditPart, error) {
+func (r *runningEdit) applyEdits(editPart loadorder.EditPart) (loadorder.EditPart, error) {
 	open, isOpen := r.open.texts[files.FoldPath(editPart.Path)]
 
 	var text files.Text
@@ -281,16 +236,18 @@ func (r *runningEdit) applyEdits(editPart EditPart) (EditPart, error) {
 	} else {
 		var err error
 		if text, err = files.ReadText(editPart.Path); err != nil {
-			return EditPart{}, err
+			return loadorder.EditPart{}, err
 		}
 	}
 
 	applied, err := editPart.Edits.Apply(text.Text)
 	if err != nil {
-		return EditPart{}, fmt.Errorf("%s: %w", editPart.Path, err)
+		return loadorder.EditPart{}, fmt.Errorf("%s: %w", editPart.Path, err)
 	}
 
-	undo := EditPart{Work: WorkEdit, Path: editPart.Path, Edits: editPart.Edits.ToUndo(text.Text, applied)}
+	undo := loadorder.EditPart{
+		Work: loadorder.WorkEdit, Path: editPart.Path, Edits: editPart.Edits.ToUndo(text.Text, applied),
+	}
 	if isOpen {
 		changed, textChange := r.open.changeText(open, applied, editPart.Edits.Edits)
 		r.open.texts = withText(r.open.texts, changed)
@@ -307,14 +264,14 @@ func (r *runningEdit) applyEdits(editPart EditPart) (EditPart, error) {
 }
 
 // create makes a file or a folder.
-func (r *runningEdit) create(editPart EditPart) error {
+func (r *runningEdit) create(editPart loadorder.EditPart) error {
 	if _, err := os.Lstat(editPart.Path); err == nil {
 		return fmt.Errorf("%s: %w", editPart.Path, fs.ErrExist)
 	}
 
 	var err error
 	switch {
-	case editPart.Work == WorkCreateFolder:
+	case editPart.Work == loadorder.WorkCreateFolder:
 		err = os.MkdirAll(editPart.Path, 0o755)
 	case editPart.Text != nil:
 		err = files.WriteText(editPart.Path, *editPart.Text)

@@ -171,7 +171,7 @@ func makeLoadOrder(t *testing.T, id install.ID, vanilla map[string]string, mods 
 
 	game, _ := install.LookupGame(id)
 	vanillaRoot := files.Root{Folder: writeFiles(t, vanilla), Origin: files.OriginVanilla, Stages: game.Stages}
-	options := BuildOptions{}
+	options := BuildOptions{Game: game}
 	mounts, err := files.Mount([]files.Root{vanillaRoot})
 	if err != nil {
 		t.Fatalf("mount the game: %v", err)

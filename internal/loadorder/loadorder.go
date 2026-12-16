@@ -1,8 +1,8 @@
 // Package loadorder answers for a game and a list of mods read together: what a definition is,
-// which of its copies the game uses and why, where it is referred to, what is wrong with the mods,
-// and what a GUI window or a coat of arms comes to with all it is made from applied. It works every
-// answer out from the indexes of the roots, and no package above it reads the rules of a game
-// again.
+// which of its copies the game uses and why, where it is referred to, what is wrong with the mods
+// and which edit fixes it, and what a GUI window or a coat of arms comes to with all it is made
+// from applied. It works every answer out from the indexes of the roots, and no package above it
+// reads the rules of a game again. It writes no file: an edit is for its caller to apply.
 //
 // A LoadOrder changes none of what it is built from, so another order of the same mods is another
 // LoadOrder over the same indexes, with nothing scanned. Refresh gives the one that holds after
@@ -28,6 +28,7 @@ import (
 
 // BuildOptions are what a LoadOrder is built from.
 type BuildOptions struct {
+	Game   *install.Game
 	Schema *schema.Schema
 
 	// Mounts are the game's roots and then the mods', in load order, and Indexes the indexes of

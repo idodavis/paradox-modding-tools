@@ -199,7 +199,10 @@ func (j *judge) makeMissing(check string, occurrence document.Occurrence, facts 
 		return document.Finding{Check: check, Sentence: document.FillSentence(sentence, facts...), Sites: sites}
 	}
 
-	return j.makeFinding(check, sites, facts...)
+	finding := j.makeFinding(check, sites, facts...)
+	finding.Database, finding.Key = occurrence.Database, occurrence.Key
+
+	return finding
 }
 
 // makeFinding returns a finding of a check, whose sentence the given facts fill.

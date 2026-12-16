@@ -92,8 +92,7 @@ func NewText(relativePath, text string) Text {
 // DecodeText decodes a file's content: as UTF-8 with its byte order mark where it opens with one,
 // as UTF-8 where it is valid, and as Windows-1252 where it is not.
 func DecodeText(content []byte) Text {
-	sum := sha256.Sum256(content)
-	text := Text{ContentHash: hex.EncodeToString(sum[:])}
+	text := Text{ContentHash: hashContent(content)}
 
 	switch {
 	case bytes.HasPrefix(content, []byte(bom)):
@@ -138,6 +137,16 @@ func (t Text) Encode() []byte {
 	}
 
 	return []byte(t.Text)
+}
+
+// Hash returns the hash of the text's content in its encoding. It is the ContentHash for as long as
+// the text is the one that was decoded.
+func (t Text) Hash() string { return hashContent(t.Encode()) }
+
+func hashContent(content []byte) string {
+	hash := sha256.Sum256(content)
+
+	return hex.EncodeToString(hash[:])
 }
 
 // A TableRow is one row of a table file.

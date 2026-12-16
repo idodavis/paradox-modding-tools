@@ -44,6 +44,10 @@ type Watcher struct {
 	queue  []string
 	queued chan struct{}
 
+	// moving is held while a queued path is watched and while Move moves one, so that neither
+	// happens during the other.
+	moving sync.Mutex
+
 	// stop is closed by Close, and watching once the goroutine that watches has returned.
 	stop     chan struct{}
 	watching chan struct{}
@@ -53,8 +57,8 @@ type Watcher struct {
 }
 
 // NewWatcher watches paths, and calls report with what changed below them each time the disk has
-// been still for 200 ms. It calls report from one goroutine, one call at a time. Since Close waits
-// for report to return, report calls neither Close nor Unwatch. The caller closes the Watcher.
+// been still for 200 ms. It makes one call at a time: what changes during one is in the next. Since
+// Close waits for report to return, report does not call it. The caller closes the Watcher.
 func NewWatcher(paths, dotFolders []string, report func(changes []FileChange)) (*Watcher, error) {
 	notifier, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -85,19 +89,37 @@ func NewWatcher(paths, dotFolders []string, report func(changes []FileChange)) (
 	return w, nil
 }
 
-// Unwatch stops watching a folder and the folders below it, since Windows refuses to move a folder
-// while a folder below it is watched. A folder moved elsewhere below a watched path is watched
-// there through the file event that tells of it. The function it returns watches the folder again,
-// for a move that failed.
-func (w *Watcher) Unwatch(folder string) (undo func() error) {
+// Move moves a file or a folder as the function Move does. Windows refuses to move a folder while
+// one below it is watched, so none is until the move is done. A folder moved elsewhere below a
+// watched path is watched there through the file event that tells of it.
+func (w *Watcher) Move(path, newPath string) error {
+	w.moving.Lock()
+	defer w.moving.Unlock()
+
+	var removed []string
 	for _, watched := range w.notifier.WatchList() {
-		if IsWithin(folder, watched) {
-			// A watch the notifier no longer has needs no stopping.
-			_ = w.notifier.Remove(watched)
+		// One the notifier no longer has is gone, and needs no watching after either.
+		if IsWithin(path, watched) && w.notifier.Remove(watched) == nil {
+			removed = append(removed, watched)
 		}
 	}
 
-	return func() error { return w.watchFolders(folder) }
+	if err := Move(path, newPath); err != nil {
+		for _, watched := range removed {
+			err = errors.Join(err, w.notifier.Add(watched))
+		}
+
+		return err
+	}
+
+	// No file event tells that a watched path itself is gone, now that it is not watched.
+	for _, watched := range w.paths {
+		if IsWithin(path, watched) {
+			w.queueWatch(watched)
+		}
+	}
+
+	return nil
 }
 
 // Close stops the watcher, once. It returns when every goroutine of the Watcher has, a report
@@ -171,7 +193,9 @@ func (w *Watcher) watchQueued() {
 			case <-w.stop:
 				return
 			default:
+				w.moving.Lock()
 				_ = w.watch(path)
+				w.moving.Unlock()
 			}
 		}
 	}
@@ -294,7 +318,11 @@ func findWatched(paths []string, path string) (string, bool) {
 }
 
 // gather merges the file events it receives until none has come for 200 ms, and reports them. It
-// returns once fileEvents is closed, and drops what it holds then.
+// returns once fileEvents is closed and a report under way has returned, and drops what it holds
+// then.
+//
+// It receives during a report too. The notifier answers no call while a file event of its own waits
+// to be received, and a report may be waiting for whoever made that call.
 func gather(fileEvents <-chan fileEvent, report func(changes []FileChange)) {
 	const stillDelay = 200 * time.Millisecond
 
@@ -302,11 +330,13 @@ func gather(fileEvents <-chan fileEvent, report func(changes []FileChange)) {
 	timer.Stop()
 
 	var held []fileEvent
+	var reporting sync.Mutex
 	for {
 		select {
 		case received, ok := <-fileEvents:
 			if !ok {
 				timer.Stop()
+				reporting.Lock() // once the report has returned
 
 				return
 			}
@@ -315,11 +345,20 @@ func gather(fileEvents <-chan fileEvent, report func(changes []FileChange)) {
 			timer.Reset(stillDelay)
 
 		case <-timer.C:
-			if changes := merge(held); len(changes) > 0 {
-				report(changes)
+			if !reporting.TryLock() {
+				timer.Reset(stillDelay)
+
+				continue
 			}
 
+			changes := merge(held)
 			held = nil
+			go func() {
+				defer reporting.Unlock()
+				if len(changes) > 0 {
+					report(changes)
+				}
+			}()
 		}
 	}
 }

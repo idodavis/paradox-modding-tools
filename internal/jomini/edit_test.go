@@ -40,6 +40,25 @@ func TestEdits_Apply(t *testing.T) {
 	}
 }
 
+func TestEdits_ToUndo(t *testing.T) {
+	text := "hello world"
+	edits := Edits{Hash: HashText(text), Edits: []Edit{
+		{Span: Span{Start: 0, End: 0}, Text: "oh, "},
+		{Span: Span{Start: 5, End: 6}},
+		{Span: Span{Start: 6, End: 11}, Text: "there"},
+	}}
+
+	applied, err := edits.Apply(text)
+	if err != nil {
+		t.Fatalf("Apply(%q) returned an error: %v", text, err)
+	}
+
+	got, err := edits.ToUndo(text, applied).Apply(applied)
+	if err != nil || got != text {
+		t.Errorf("ToUndo(%q, %q) applied = %q, %v, want %q", text, applied, got, err, text)
+	}
+}
+
 func TestEdits_ApplyStale(t *testing.T) {
 	edits := Edits{Hash: HashText("old text"), Edits: []Edit{{Span: Span{Start: 0, End: 3}, Text: "new"}}}
 

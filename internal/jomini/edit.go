@@ -55,6 +55,22 @@ func (e Edits) Apply(text string) (string, error) {
 	return applied.String(), nil
 }
 
+// ToUndo returns the edits that take the edits back, given the text they were made for and the
+// one Apply returned.
+func (e Edits) ToUndo(text, applied string) Edits {
+	undo := Edits{Hash: HashText(applied)}
+	offset := 0
+	for _, edit := range e.Edits {
+		start := edit.Span.Start + offset
+		undo.Edits = append(undo.Edits, Edit{
+			Span: Span{Start: start, End: start + len(edit.Text)}, Text: text[edit.Span.Start:edit.Span.End],
+		})
+		offset += len(edit.Text) - (edit.Span.End - edit.Span.Start)
+	}
+
+	return undo
+}
+
 // An EditRequest is one change to a tree's text made without typing, which Tree.Edit works out.
 type EditRequest struct {
 	Act EditAct

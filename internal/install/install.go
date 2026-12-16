@@ -120,6 +120,9 @@ var games = func() map[ID]*Game {
 	return decoded
 }()
 
+// ListGames returns the games PMT supports, in the order PMT shows them.
+func ListGames() []*Game { return []*Game{games[CK3], games[Vic3], games[EU5]} }
+
 // LookupGame returns the game of an ID, and whether PMT supports one.
 func LookupGame(id ID) (*Game, bool) {
 	game, ok := games[id]

@@ -31,32 +31,72 @@ func TestNewWatcher(t *testing.T) {
 	}
 }
 
-func TestWatcher_Unwatch(t *testing.T) {
+func TestWatcher_Move(t *testing.T) {
 	folder := t.TempDir()
 	writeFiles(t, folder, "mod/common/traits/a.txt", "mod/events/e.txt")
 
 	watcher := newWatcher(t, []string{Join(folder, "mod")}, nil)
-	undo := watcher.Unwatch(Join(folder, "mod/common"))
+	path, newPath := Join(folder, "mod/common"), Join(folder, "mod/moved")
 
-	got := foldPaths(watcher.notifier.WatchList())
-	want := foldPaths([]string{Join(folder, "mod"), Join(folder, "mod/events")})
-	if !slices.Equal(got, want) {
-		t.Errorf("after Unwatch() of a folder the watcher watches %q, want %q", got, want)
+	// The file events of one move are met during the next.
+	for range 50 {
+		if err := watcher.Move(path, newPath); err != nil {
+			t.Fatalf("Move() returned an error: %v", err)
+		}
+		if err := watcher.Move(newPath, path); err != nil {
+			t.Fatalf("Move() back returned an error: %v", err)
+		}
 	}
+}
 
-	if err := undo(); err != nil {
-		t.Fatalf("the undo of Unwatch() returned an error: %v", err)
+func TestWatcher_MoveError(t *testing.T) {
+	folder := t.TempDir()
+	writeFiles(t, folder, "mod/common/traits/a.txt", "mod/events/e.txt")
+
+	watcher := newWatcher(t, []string{Join(folder, "mod")}, nil)
+	want := foldPaths(watcher.notifier.WatchList())
+	if err := watcher.Move(Join(folder, "mod/common"), Join(folder, "mod/events")); err == nil {
+		t.Error("Move() over a folder returned no error, want one")
 	}
+	if got := foldPaths(watcher.notifier.WatchList()); !slices.Equal(got, want) {
+		t.Errorf("after an error of Move() the watcher watches %q, want %q", got, want)
+	}
+}
 
-	got = foldPaths(watcher.notifier.WatchList())
-	want = foldPaths([]string{
-		Join(folder, "mod"),
-		Join(folder, "mod/common"),
-		Join(folder, "mod/common/traits"),
-		Join(folder, "mod/events"),
+func TestWatcher_MoveWatchedPath(t *testing.T) {
+	folder := t.TempDir()
+	writeFiles(t, folder, "mod/common/a.txt")
+
+	reports := make(chan []FileChange, 100)
+	watch, err := NewWatcher([]string{Join(folder, "mod")}, nil, func(changes []FileChange) { reports <- changes })
+	if err != nil {
+		t.Fatalf("NewWatcher() returned an error: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := watch.Close(); err != nil {
+			t.Errorf("Close() returned an error: %v", err)
+		}
 	})
-	if !slices.Equal(got, want) {
-		t.Errorf("after the undo of Unwatch() the watcher watches %q, want %q", got, want)
+
+	if err := watch.Move(Join(folder, "mod"), Join(folder, "moved")); err != nil {
+		t.Fatalf("Move() returned an error: %v", err)
+	}
+
+	// The folder above the watched path is watched in its place, in the background.
+	for start := time.Now(); len(watch.notifier.WatchList()) == 0 && time.Since(start) < 10*time.Second; {
+		time.Sleep(time.Millisecond)
+	}
+	if err := watch.Move(Join(folder, "moved"), Join(folder, "mod")); err != nil {
+		t.Fatalf("Move() back returned an error: %v", err)
+	}
+
+	select {
+	case got := <-reports:
+		if want := []FileChange{{Path: Join(folder, "mod"), Rescan: true}}; !slices.Equal(got, want) {
+			t.Errorf("after the watched path came back the report is %+v, want %+v", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("after the watched path came back nothing was reported in 10 seconds")
 	}
 }
 
@@ -177,6 +217,44 @@ func TestGather(t *testing.T) {
 			}
 		default:
 			t.Errorf("200 ms after the last file event, gather reported nothing, want %+v", want)
+		}
+
+		close(fileEvents)
+	})
+}
+
+func TestGatherAtReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fileEvents := make(chan fileEvent)
+		reports := make(chan []FileChange, 4)
+		answer := make(chan struct{})
+		go gather(fileEvents, func(changes []FileChange) {
+			reports <- changes
+			<-answer
+		})
+
+		fileEvents <- makeFileEvent("mod/first.txt", fsnotify.Write)
+		time.Sleep(time.Second)
+
+		// Received while the first report waits, which the send would wait for else.
+		fileEvents <- makeFileEvent("mod/second.txt", fsnotify.Write)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(reports) != 1 {
+			t.Errorf("during a report gather made %d, want that one alone", len(reports))
+		}
+
+		close(answer)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		<-reports
+		want := []FileChange{{Path: "mod/second.txt"}}
+		if len(reports) != 1 {
+			t.Fatalf("after a report gather made %d more, want 1", len(reports))
+		}
+		if got := <-reports; !slices.Equal(got, want) {
+			t.Errorf("after a report gather reported %+v, want %+v", got, want)
 		}
 
 		close(fileEvents)

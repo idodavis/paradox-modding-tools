@@ -36,9 +36,10 @@ linters:
     paths:
       - frontend
     rules:
-      # the tests of the files, the install, the schema, the walk, the index and the load order write a path, a
-      # database, a key and a scope type again in each case, as data, and a table of cases is as long as its cases
-      - path: internal/(files|install|schema|document|index|loadorder)/\w+_test\.go
+      # the tests of the files, the install, the schema, the walk, the index, the load order and the open workspace
+      # write a path, a database, a key and a scope type again in each case, as data, and a table of cases is as
+      # long as its cases
+      - path: (internal/(files|install|schema|document|index|loadorder)|services/workspace)/\w+_test\.go
         linters: [goconst, funlen]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
@@ -63,16 +64,9 @@ linters:
       - path: internal/install/install\.go
         linters: [revive]
         text: 'install\.InstallState'
-      # the settings catalog's rows repeat their section, type and choice words as data
-      - path: services/app/config\.go
-        linters: [goconst]
       # the code table spells each code, and each report names its own
       - path: services/lsp/diagnostics\.go
         linters: [goconst]
-      # the descriptor's key table repeats the keys its reader and its writer spell
-      - path: services/workspace/mod\.go
-        linters: [goconst]
-        text: 'string `(name|version|supported_version|tags|picture|remote_file_id|replace_path)`'
       # show's query table and the starter tasks repeat a page's id, a key and a chip's kind as data
       - path: services/mcp/(checks|mcp)\.go
         linters: [goconst]

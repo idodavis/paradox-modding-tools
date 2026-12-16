@@ -9,8 +9,8 @@ vars:
   # host OS unless `wails3 build GOOS=...` or the GOOS env var sets it for cross-compilation.
   GOOS: "{{.GOOS | default OS}}"
   # the app's Go packages; ./... would also take the Go that npm packages ship in frontend/node_modules.
-  # The rebuild adds a root as it writes one: ./services/... with the open workspace, and . with main.go
-  PACKAGES: "./internal/..."
+  # The rebuild adds . as it writes main.go
+  PACKAGES: "./internal/... ./services/..."
 
 includes:
   common: ./build/Taskfile.yml
@@ -60,7 +60,7 @@ tasks:
   check:go:
     summary: gofmt, the three vets, staticcheck, golangci-lint and the short tests.
     cmds:
-      - test -z "$(gofmt -l internal)"
+      - test -z "$(gofmt -l internal services)"
       # plain vet skips the files of other systems; the other two cover them. The engine knows no Wails, so
       # its files for other systems need no cgo
       - go vet {{.PACKAGES}}

@@ -152,6 +152,22 @@ func TestText_Encode(t *testing.T) {
 	}
 }
 
+func TestText_Hash(t *testing.T) {
+	tests := []string{"", "a = b", "\xEF\xBB\xBFa = b", "caf\xE9"}
+
+	for _, content := range tests {
+		text := DecodeText([]byte(content))
+		if got := text.Hash(); got != text.ContentHash {
+			t.Errorf("Hash() of %q as it was decoded = %s, want its ContentHash %s", content, got, text.ContentHash)
+		}
+
+		text.Text += "c"
+		if got := text.Hash(); got == text.ContentHash {
+			t.Errorf("Hash() of %q with a letter added is still its ContentHash", content)
+		}
+	}
+}
+
 func TestListTableRows(t *testing.T) {
 	text := "#province;red;green\n1;10;20\n;0;0\n2;30;40\r\n"
 

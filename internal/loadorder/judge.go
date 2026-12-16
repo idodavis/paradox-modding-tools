@@ -17,25 +17,17 @@ import (
 	"paradox-modding-tools/internal/texture"
 )
 
-// JudgeDocument returns the findings of one file of a mod by the text it was walked from, saved or
-// not: those of the walk, and those that take the load order to tell, in the order of their sites.
-// A file is judged as its mod is played with the mods it depends on and no other. A file of the
-// game has no findings.
-func (l *LoadOrder) JudgeDocument(file files.File, walked *document.Document) []document.Finding {
-	judged, ok := l.newJudge(file.Origin)
-	if !ok {
+// JudgeFile returns the findings of the file of a mod at a path: those of the walk, and those that
+// take the load order to tell, in the order of their sites. A file is judged as its mod is played
+// with the mods it depends on and no other. A file of the game has no findings.
+func (l *LoadOrder) JudgeFile(filePath string) []document.Finding {
+	file, ok := l.findScanned(filePath)
+	judged, isMod := l.newJudge(file.Origin)
+	if !ok || !isMod {
 		return nil
 	}
 
-	judged.openPath, judged.openLanguage = file.Path, walked.Language
-	for _, occurrence := range walked.Occurrences {
-		if occurrence.Role != document.RoleRefers {
-			name := definitionName{database: occurrence.Database, key: occurrence.Key}
-			judged.openOccurrences[name] = append(judged.openOccurrences[name], occurrence)
-		}
-	}
-
-	return judged.judgeFile(file, walked.Language, walked.Findings, walked.Occurrences)
+	return judged.judgeFile(file)
 }
 
 // A judge judges the files of one mod. It keeps what it has found of each name, so it is for one
@@ -49,12 +41,6 @@ type judge struct {
 
 	// versionRange holds the patches after the version the mod is made for.
 	versionRange patch.Patches
-
-	// openPath is the path of a file whose text may not be saved, with its language and what its
-	// text defines, which stands in place of what the index has of it. It is "" for none.
-	openPath        string
-	openLanguage    loc.Language
-	openOccurrences map[definitionName][]document.Occurrence
 
 	named map[definitionName]namedDefinition
 }
@@ -82,24 +68,21 @@ func (l *LoadOrder) newJudge(origin string) (*judge, bool) {
 
 	return &judge{
 		LoadOrder: l.Filter(append(l.ListDependencies(origin), origin)), whole: l, mod: mod,
-		versionRange: versionRange, openOccurrences: map[definitionName][]document.Occurrence{},
-		named: map[definitionName]namedDefinition{},
+		versionRange: versionRange, named: map[definitionName]namedDefinition{},
 	}, true
 }
 
 // judgeFile returns the findings a file was given by its walk with those its occurrences make in
 // the load order, in the order of their sites.
-func (j *judge) judgeFile(
-	file files.File, language loc.Language, findings []document.Finding, occurrences []document.Occurrence,
-) []document.Finding {
-	findings = slices.Clone(findings)
+func (j *judge) judgeFile(file scannedFile) []document.Finding {
+	findings, occurrences := slices.Clone(file.Findings), file.index.ListFileOccurrences(file.File)
 	add := func(finding document.Finding, ok bool) {
 		if ok {
 			findings = append(findings, finding)
 		}
 	}
 
-	changed, isFileChanged := j.judgeChangedFile(file)
+	changed, isFileChanged := j.judgeChangedFile(file.File.File)
 	add(changed, isFileChanged)
 	for _, occurrence := range occurrences {
 		// What is found of a whole file is not told of each definition in it again.
@@ -113,9 +96,9 @@ func (j *judge) judgeFile(
 			add(j.judgePriority(occurrence))
 			add(j.judgeTitle(occurrence, occurrences))
 		case occurrence.Role == document.RoleLocalizes:
-			add(j.judgeRepeated(occurrence, language))
-		case language == "" || slices.Contains(j.Languages, language):
-			add(j.judgeReference(file, occurrence, occurrences))
+			add(j.judgeRepeated(occurrence, file.Language))
+		case file.Language == "" || slices.Contains(j.Languages, file.Language):
+			add(j.judgeReference(occurrence, occurrences))
 		}
 	}
 
@@ -139,7 +122,9 @@ func (j *judge) judgeChangedFile(file files.File) (document.Finding, bool) {
 	}
 
 	_, hidden, _ := j.Mounts.FindLoaded(file.RelativePath)
-	isSame := func(other files.File) bool { return other.Origin == files.OriginVanilla && hasSameContent(file, other) }
+	isSame := func(other files.File) bool {
+		return other.Origin == files.OriginVanilla && j.hasSameContent(file, other)
+	}
 	if slices.ContainsFunc(hidden, isSame) {
 		return document.Finding{}, false
 	}
@@ -178,14 +163,14 @@ func (j *judge) judgeChangedCopy(occurrence document.Occurrence) (document.Findi
 // that, and the title of a definition as its missing title. An optional one is not judged, and nor
 // is the name of a file alone, which is in a folder no source tells.
 func (j *judge) judgeReference(
-	file files.File, occurrence document.Occurrence, occurrences []document.Occurrence,
+	occurrence document.Occurrence, occurrences []document.Occurrence,
 ) (document.Finding, bool) {
 	isLocalization := occurrence.Database == schema.ValueLocalization
 	isTitle := isLocalization && occurrence.Own && slices.Contains(j.Schema.TitleFields, occurrence.Field)
 	switch {
 	case occurrence.Optional || occurrence.Database == schema.ValueFile && !strings.Contains(occurrence.Key, "/"):
 		return document.Finding{}, false
-	case isTitle && j.hasText(occurrence.Key), !isTitle && j.isDefined(file.Path, occurrence):
+	case isTitle && j.hasText(occurrence.Key), !isTitle && j.isDefined(occurrence):
 		return j.judgeReadFirst(occurrence, occurrences)
 	}
 
@@ -268,11 +253,11 @@ func (l *LoadOrder) findFileOrigin(scriptPath string) (string, bool) {
 	return "", false
 }
 
-// isDefined reports whether what an occurrence in the file at a path refers to is defined.
-func (j *judge) isDefined(filePath string, occurrence document.Occurrence) bool {
+// isDefined reports whether what an occurrence refers to is defined for its file.
+func (j *judge) isDefined(occurrence document.Occurrence) bool {
 	named := j.resolveName(occurrence.Database, occurrence.Key)
 
-	return named.isDefined || slices.Contains(named.localPaths, filePath)
+	return named.isDefined || slices.Contains(named.localPaths, occurrence.Site.Path)
 }
 
 // resolveName returns what the load order has under a database's key, found the first time it is
@@ -339,30 +324,6 @@ func (j *judge) hasText(key string) bool {
 	return slices.ContainsFunc(j.listCopies(schema.ValueLocalization, key), func(current Copy) bool {
 		return slices.Contains(j.Languages, current.Language)
 	})
-}
-
-// listCopies returns the copies of a key as the load order does, with what the open text has in
-// place of what its file had when it was scanned.
-func (j *judge) listCopies(database, key string) []Copy {
-	copies := j.LoadOrder.listCopies(database, key)
-	if j.openPath == "" {
-		return copies
-	}
-
-	copies = slices.DeleteFunc(copies, func(current Copy) bool { return current.Site.Path == j.openPath })
-	position, ok := j.Mounts.FindFile(j.openPath)
-	if !ok {
-		return copies
-	}
-
-	for _, occurrence := range j.openOccurrences[definitionName{database: database, key: key}] {
-		copies = append(copies, Copy{
-			Occurrence: occurrence, Origin: j.mod.Origin, Language: j.openLanguage, file: position,
-			isReplacing: loc.IsReplacing(j.Mounts.Files[position].RelativePath),
-		})
-	}
-
-	return copies
 }
 
 // judgeReadFirst returns the finding of a reference whose definition must be read before it and is

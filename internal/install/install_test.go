@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/loc"
 )
 
 func TestListInstalls(t *testing.T) {
@@ -173,6 +174,40 @@ func TestListInstallRoots(t *testing.T) {
 
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ListInstallRoots() of an install with no jomini folder (-want +got):\n%s", diff)
+	}
+}
+
+func TestListLanguages(t *testing.T) {
+	const (
+		baseFile = "clausewitz/loading_screen/localization/languages.yml"
+		gameFile = "game/main_menu/localization/languages.yml"
+	)
+
+	tests := []struct {
+		name    string
+		written map[string]string
+		want    []loc.Language
+	}{
+		{name: "base", written: map[string]string{baseFile: "l_english:\nl_turkish:\n"}, want: []loc.Language{"english", "turkish"}},
+		{
+			name:    "game_over_base",
+			written: map[string]string{baseFile: "l_english:\nl_turkish:\n", gameFile: "l_english:\nl_french:\n"},
+			want:    []loc.Language{"english", "french"},
+		},
+		{name: "none", want: []loc.Language{loc.BaseLanguage}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			installFolder := t.TempDir()
+			for relativePath, text := range test.written {
+				writeFile(t, installFolder, relativePath, text)
+			}
+
+			if got := ListLanguages(games[EU5], installFolder); !slices.Equal(got, test.want) {
+				t.Errorf("ListLanguages() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

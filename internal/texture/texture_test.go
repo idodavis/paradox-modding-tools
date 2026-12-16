@@ -219,6 +219,44 @@ func TestDecodeFitting(t *testing.T) {
 	}
 }
 
+func TestDecodeFrame(t *testing.T) {
+	// A sheet of three columns and two rows, each pixel of which is red by its frame.
+	sheet := image.NewNRGBA(image.Rect(0, 0, 6, 4))
+	for y := range 4 {
+		for x := range 6 {
+			sheet.SetNRGBA(x, y, color.NRGBA{R: uint8(y/2*3 + x/2 + 1), A: 255})
+		}
+	}
+
+	tests := []struct {
+		size     image.Point
+		frame    int
+		want     uint8
+		wantSize image.Point
+	}{
+		{size: image.Pt(2, 2), frame: 1, want: 1, wantSize: image.Pt(2, 2)},
+		{size: image.Pt(2, 2), frame: 5, want: 5, wantSize: image.Pt(2, 2)},
+		{size: image.Pt(2, 2), frame: 0, want: 1, wantSize: image.Pt(2, 2)},
+		{size: image.Pt(2, 2), frame: 9, want: 6, wantSize: image.Pt(2, 2)},
+		{size: image.Pt(2, 4), frame: 3, want: 3, wantSize: image.Pt(2, 4)},
+		{size: image.Pt(8, 8), frame: 2, want: 1, wantSize: image.Pt(6, 4)},
+		{size: image.Pt(0, 2), frame: 2, want: 1, wantSize: image.Pt(6, 4)},
+	}
+
+	for _, test := range tests {
+		picture, err := DecodeFrame(encodePNG(t, sheet), test.size, test.frame)
+		if err != nil {
+			t.Fatalf("DecodeFrame(%v, %d) returned an error: %v", test.size, test.frame, err)
+		}
+
+		got, gotSize := toNRGBA(picture).NRGBAAt(0, 0).R, picture.Bounds().Size()
+		if got != test.want || gotSize != test.wantSize {
+			t.Errorf("DecodeFrame(%v, %d) is frame %d of size %v, want %d of %v",
+				test.size, test.frame, got, gotSize, test.want, test.wantSize)
+		}
+	}
+}
+
 func TestEncodeDDSPastSideLimit(t *testing.T) {
 	if _, err := EncodeDDS(makePicture(16385, 1, opaqueRed), 0, false); err == nil {
 		t.Error("EncodeDDS() of a picture 16,385 pixels wide returned no error, want one")

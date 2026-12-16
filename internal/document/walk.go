@@ -25,6 +25,9 @@ import (
 
 // A Document is one file parsed and walked.
 type Document struct {
+	// Text is the text the file was walked from, which an editor may not have saved yet.
+	Text files.Text `json:"-"`
+
 	// Language is the language a localization file is for, and "" for any other file.
 	Language loc.Language `json:"language,omitempty"`
 
@@ -225,8 +228,8 @@ type walk struct {
 // a file in a localisation folder.
 func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document {
 	w := &walk{
-		schema: gameSchema, file: file, text: text.Text, document: &Document{}, holder: noHolder, definition: noHolder,
-		scriptValues: gameSchema.FindScriptValues(),
+		schema: gameSchema, file: file, text: text.Text, document: &Document{Text: text}, holder: noHolder,
+		definition: noHolder, scriptValues: gameSchema.FindScriptValues(),
 		effects:      gameSchema.Databases[schema.Effects].Definitions,
 		triggers:     gameSchema.Databases[schema.Triggers].Definitions,
 		modifiers:    gameSchema.Databases[schema.Modifiers].Definitions,

@@ -397,3 +397,22 @@ schema:
     removed: Removed in {}.
     changed: Changed in {}.
     renamed: Renamed {code} in {}.
+
+  # Where PMT's knowledge of the game's effects, triggers and scopes comes from. The game writes the
+  # documentation itself, when its console is told to.
+  dumps_states:
+    own:
+      label: The game's own documentation
+      sentence: The game wrote it since its last update, so it is of the version you have.
+    older:
+      label: The game's documentation, older than the game
+      sentence: The game was updated after it wrote this, so what the update added is missing.
+    digest:
+      label: The Modding Co-op's copy of the game's documentation
+      sentence: The game has not written its own since its last update. PMT uses the Modding Co-op's.
+    snapshot:
+      label: PMT's copy of the game's documentation
+      sentence: The game has not written its own since its last update. PMT uses the copy it keeps.
+    none:
+      label: No documentation of the game
+      sentence: PMT knows only what the game's own files show.

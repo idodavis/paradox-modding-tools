@@ -1,6 +1,7 @@
 package files
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -215,6 +216,54 @@ func TestMounts_Filter(t *testing.T) {
 	}
 }
 
+func TestMounts_Refresh(t *testing.T) {
+	const changedPath = "mod1/common/traits/a.txt"
+	mounts, folder := mountWorkspace(t)
+	before := listPaths(mounts)
+
+	writeFiles(t, folder,
+		changedPath, "mod1/common/new/n.txt", "mod1/.git/config.txt", "mod1/common/.cache/c.txt",
+		"game/dlc/d1/events/d.txt", "elsewhere/e.txt",
+	)
+	if err := os.RemoveAll(Join(folder, "mod1/events")); err != nil {
+		t.Fatalf("delete a folder of the mod: %v", err)
+	}
+
+	var changes []FileChange
+	for _, relativePath := range []string{
+		changedPath, "mod1/common", "mod1/.git/config.txt", "mod1/common/.cache", "mod1/events",
+		"game/dlc", "elsewhere/e.txt",
+	} {
+		changes = append(changes, FileChange{Path: Join(folder, relativePath)})
+	}
+
+	refreshed, changed := mounts.Refresh(changes)
+	want, err := Mount(mounts.Roots)
+	if err != nil {
+		t.Fatalf("mount the changed roots: %v", err)
+	}
+
+	if got := listPaths(refreshed); !slices.Equal(got, listPaths(want)) {
+		t.Errorf("Refresh() lists %q, want what Mount() does, %q", got, listPaths(want))
+	}
+	if got := listPaths(mounts); !slices.Equal(got, before) {
+		t.Errorf("Refresh() left the mounts it was called on with %q, want %q", got, before)
+	}
+
+	var got []string
+	for _, file := range changed {
+		got = append(got, file.Origin+" "+file.RelativePath)
+	}
+
+	wantChanged := []string{
+		"mod1 events/g.txt", "vanilla common/traits/c.txt", "vanilla events/d.txt",
+		"mod1 common/new/n.txt", "mod1 common/traits/a.txt",
+	}
+	if !slices.Equal(got, wantChanged) {
+		t.Errorf("Refresh() says %q changed, want %q", got, wantChanged)
+	}
+}
+
 func TestMounts_Copy(t *testing.T) {
 	mounts, folder := mountWorkspace(t)
 	copied := mounts.Copy()
@@ -256,6 +305,20 @@ func TestCompareLoadOrder(t *testing.T) {
 			t.Errorf("CompareLoadOrder(%q, %q) = %d, want %d", test.first, test.second, got, test.want)
 		}
 	}
+}
+
+// listPaths returns the paths of the files the mounts list, in their order.
+func listPaths(mounts *Mounts) []string {
+	var paths []string
+	for position, file := range mounts.Files {
+		if mounts.IsListed(int32(position)) {
+			paths = append(paths, file.Path)
+		}
+	}
+
+	slices.Sort(paths)
+
+	return paths
 }
 
 // mountWorkspace mounts a game with a DLC inside its folder and two mods, the second of which

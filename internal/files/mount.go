@@ -3,6 +3,7 @@ package files
 import (
 	"cmp"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -270,14 +271,47 @@ func (m *Mounts) Filter(origins []string) *Mounts {
 	return &filtered
 }
 
-// Add lists a file and returns its position in Files. A path listed before and taken out since
-// takes its old position again, and any other goes at the end.
+// Refresh returns the mounts after changes on disk, and each file at and below the paths that
+// changed: first those that are gone, which the returned mounts do not list, then those on disk, as
+// they are now. The mounts it is called on stay as they are.
+func (m *Mounts) Refresh(changes []FileChange) (refreshed *Mounts, changed []File) {
+	changedPaths, onDisk := map[string]bool{}, map[string]File{}
+	for _, fileChange := range changes {
+		changedPaths[FoldPath(fileChange.Path)] = true
+		for _, file := range m.walkChanged(fileChange.Path) {
+			onDisk[file.FoldedPath] = file
+		}
+	}
+
+	refreshed = m.Copy()
+	for position, file := range m.Files {
+		_, isOnDisk := onDisk[file.FoldedPath]
+		if !isOnDisk && m.IsListed(int32(position)) && isBelowAny(changedPaths, file.FoldedPath) {
+			refreshed.Remove(file.FoldedPath)
+			changed = append(changed, file)
+		}
+	}
+
+	for _, foldedPath := range slices.Sorted(maps.Keys(onDisk)) {
+		refreshed.Add(onDisk[foldedPath])
+		changed = append(changed, onDisk[foldedPath])
+	}
+
+	return refreshed, changed
+}
+
+// Add lists a file and returns its position in Files. A path that is listed, or was before Remove
+// took it out, keeps its position, and any other goes at the end.
 func (m *Mounts) Add(file File) int32 {
-	position := int32(slices.IndexFunc(m.Files, func(other File) bool { return other.FoldedPath == file.FoldedPath }))
-	if position < 0 {
+	atPath := m.atPath[strings.ToLower(file.PathBelowStage())]
+	isSame := func(position int32) bool { return m.Files[position].FoldedPath == file.FoldedPath }
+	position := int32(len(m.Files))
+	if same := slices.IndexFunc(atPath, isSame); same >= 0 {
+		position = atPath[same]
+		m.Files[position] = file
+	} else {
 		m.Files = append(m.Files, file)
 		m.places = append(m.places, place{})
-		position = int32(len(m.Files) - 1)
 		m.addPlace(position)
 	}
 
@@ -300,6 +334,45 @@ func (m *Mounts) Copy() *Mounts {
 	copied.atPath = maps.Clone(m.atPath)
 
 	return &copied
+}
+
+// walkChanged returns the files on disk at and below a path that changed, each as a file of the
+// innermost root that holds it. It returns none where no root holds the path, or a walk of the root
+// passes over it.
+func (m *Mounts) walkChanged(path string) []File {
+	root, ok := m.FindRoot(path)
+	onDisk, err := os.Stat(path)
+	if !ok || err != nil {
+		return nil
+	}
+
+	relativePath, _ := ToRelativePath(root.Folder, path)
+	folders := strings.Split(relativePath, "/")
+	if !onDisk.IsDir() {
+		folders = folders[:len(folders)-1]
+	}
+
+	if slices.ContainsFunc(folders, IsHiddenFolder) {
+		return nil
+	}
+
+	if !onDisk.IsDir() {
+		file, _ := ToFile(root, path)
+		file.Size, file.ChangedAt = onDisk.Size(), onDisk.ModTime().UnixNano()
+
+		return []File{file}
+	}
+
+	// A folder that went since it changed has no files.
+	walked, _ := Walk(Root{Folder: path})
+	for position, below := range walked {
+		fileRoot, _ := m.FindRoot(below.Path)
+		file, _ := ToFile(fileRoot, below.Path)
+		file.Size, file.ChangedAt = below.Size, below.ChangedAt
+		walked[position] = file
+	}
+
+	return walked
 }
 
 // addPlace places one file and adds it to the files at its path. That list is replaced, not
@@ -472,6 +545,20 @@ func findRoot(rootPaths []string, foldedPath string) (int, bool) {
 	}
 
 	return position, ok
+}
+
+// isBelowAny reports whether a folded path is one of the given ones, or is below one.
+func isBelowAny(foldedPaths map[string]bool, foldedPath string) bool {
+	for !foldedPaths[foldedPath] {
+		folderEnd := strings.LastIndexByte(foldedPath, '/')
+		if folderEnd < 0 {
+			return false
+		}
+
+		foldedPath = foldedPath[:folderEnd]
+	}
+
+	return true
 }
 
 // isUnmounted reports whether the game never mounts a file: a mod's file outside every stage of a

@@ -1,6 +1,6 @@
 // Package texture reads the images a game ships and writes pictures as DDS files. It reads an
-// image's header without its pixels, decodes one mip level of it, scales a picture down, and finds
-// the image file that a path written in script names.
+// image's header without its pixels, decodes one mip level of it or one frame of a sheet, scales a
+// picture down, and finds the image file that a path written in script names.
 //
 // An image's format is told from its bytes, whatever its extension:
 //
@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	_ "image/jpeg" // registers JPEG with image.DecodeConfig
 	"image/png"
 	"io"
@@ -130,6 +131,30 @@ func DecodeFitting(content []byte, side int) (image.Image, error) {
 	if decoded := max(bounds.Dx(), bounds.Dy()); decoded > side {
 		return Shrink(picture, float64(side)/float64(decoded)), nil
 	}
+
+	return picture, nil
+}
+
+// DecodeFrame decodes one frame of a sheet, an image of several pictures of the given size in
+// pixels. The frames are counted from 1, across and then down, as a GUI file's frame counts them.
+// A number below 1 is the first and one past the end the last. An image that holds no frame of that
+// size is returned whole, as the game draws it.
+func DecodeFrame(content []byte, size image.Point, frame int) (image.Image, error) {
+	sheet, err := Decode(content, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	whole := sheet.Bounds()
+	if size.X < 1 || size.Y < 1 || size.X > whole.Dx() || size.Y > whole.Dy() {
+		return sheet, nil
+	}
+
+	columns, rows := whole.Dx()/size.X, whole.Dy()/size.Y
+	position := min(max(frame, 1), columns*rows) - 1
+	start := whole.Min.Add(image.Pt(position%columns*size.X, position/columns*size.Y))
+	picture := image.NewNRGBA(image.Rectangle{Max: size})
+	draw.Draw(picture, picture.Bounds(), sheet, start, draw.Src)
 
 	return picture, nil
 }

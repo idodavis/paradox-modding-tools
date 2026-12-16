@@ -9,6 +9,7 @@ game:
   name: Crusader Kings III
   short_name: CK3
   descriptor: descriptor.mod
+  launcher_descriptor: true
   steam_app_id: 1158310
   steam_shared_library:
     windows: binaries/steam_api64.dll

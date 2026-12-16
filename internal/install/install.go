@@ -1,8 +1,11 @@
 // Package install finds a game on this computer: its installs in the stores that keep them, each
-// install's version and state, the folders an install mounts, its user data and dump folders, its
-// Workshop folders and the program that starts it. It reads a game's version once into its parts,
-// which give its order and whether a mod made for one version runs on another. A game itself, as
-// its Steam app ID and its program, is a Game, decoded from the game's file in facts.
+// install's version and state, the folders an install mounts, its languages, its user data and dump
+// folders, its Workshop folders and the program that starts it. It reads a game's version once into
+// its parts, which give its order and whether a mod made for one version runs on another. A game
+// itself, as its Steam app ID and its program, is a Game, decoded from the game's file in facts.
+//
+// It knows what a game and its launcher ask of a mod too: the descriptor, read and edited as the
+// game writes it, and the folders and files a new mod is made of. It writes none of them to disk.
 //
 // # Robustness
 //
@@ -13,7 +16,6 @@
 package install
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +32,7 @@ import (
 
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/loc"
 )
 
 // An ID is PMT's own name for a game, and the name of the game's file in facts.
@@ -67,6 +70,17 @@ type Game struct {
 
 	// Descriptor is the file that describes a mod, as a relative path from the mod's folder.
 	Descriptor string `json:"descriptor,omitempty"`
+
+	// DescriptorKeys holds what each key of a descriptor means, in a sentence.
+	DescriptorKeys map[string]string `json:"-" yaml:"descriptor_keys"`
+
+	// NewDescriptor is the text of a new mod's descriptor before its name and version are filled
+	// in, and "" for a game whose descriptor needs nothing else.
+	NewDescriptor string `json:"-" yaml:"new_descriptor"`
+
+	// LauncherDescriptor is whether the launcher finds a mod by a second descriptor in its own mod
+	// folder, which names the mod's folder.
+	LauncherDescriptor bool `json:"-" yaml:"launcher_descriptor"`
 
 	// FixedModFolder is whether the launcher loads local mods only from its own mod folder.
 	FixedModFolder bool `json:"fixedModFolder" yaml:"fixed_mod_folder"`
@@ -113,30 +127,31 @@ func LookupGame(id ID) (*Game, bool) {
 	return game, ok
 }
 
-// decodeGames returns each game as the key game of its file in facts says it. It returns an error
-// for a file that is not YAML and for a key of a game that Game does not name.
+// decodeGames returns each game as the key game of its file in facts says it, over that of
+// shared.yaml. It returns an error for a file that is not YAML and for a key of a game that Game
+// does not name.
 func decodeGames() (map[ID]*Game, error) {
 	decoded := map[ID]*Game{}
 	for _, id := range []ID{CK3, Vic3, EU5} {
-		content, err := facts.Files.ReadFile(string(id) + ".yaml")
-		if err != nil {
-			return nil, err
+		game := &Game{ID: id}
+		for _, name := range []string{"shared.yaml", string(id) + ".yaml"} {
+			content, err := facts.Files.ReadFile(name)
+			if err != nil {
+				return nil, err
+			}
+
+			// Schema is the part of the file the schema decodes.
+			file := struct {
+				Game   *Game
+				Schema yaml.Node
+			}{Game: game}
+
+			if err := yaml.Load(content, &file, yaml.WithKnownFields()); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
 		}
 
-		// Schema is the part of the file the schema decodes.
-		var file struct {
-			Game   *Game
-			Schema yaml.Node
-		}
-
-		decoder := yaml.NewDecoder(bytes.NewReader(content))
-		decoder.KnownFields(true)
-		if err := decoder.Decode(&file); err != nil {
-			return nil, fmt.Errorf("%s.yaml: %w", id, err)
-		}
-
-		file.Game.ID = id
-		decoded[id] = file.Game
+		decoded[id] = game
 	}
 
 	return decoded, nil
@@ -300,6 +315,25 @@ func ListInstallRoots(game *Game, installFolder string) ([]files.Root, error) {
 	}
 
 	return roots, nil
+}
+
+// ListLanguages returns the languages an install's game is localized in, in the order the game
+// lists them: its own list stands over the engine's, as it is mounted after it. It returns the base
+// language alone where neither can be read.
+func ListLanguages(game *Game, installFolder string) []loc.Language {
+	// A DLC folder that cannot be read leaves no roots, and so no list.
+	roots, _ := ListInstallRoots(game, installFolder)
+	for _, root := range slices.Backward(roots) {
+		for _, stage := range append([]string{""}, root.Stages...) {
+			path := filepath.Join(root.Folder, stage, loc.LocalizationFolder, loc.LanguagesFile)
+			text, err := files.ReadText(path)
+			if languages := loc.ListLanguages(text.Text); err == nil && len(languages) > 0 {
+				return languages
+			}
+		}
+	}
+
+	return []loc.Language{loc.BaseLanguage}
 }
 
 // ListDumpFolders returns the folders the game writes its dump files to for an install, or none

@@ -269,27 +269,24 @@ func (l *LoadOrder) resolveFixingOrder() []string {
 	return order
 }
 
-// judgeModFiles returns the findings of every file of the mods, as JudgeDocument gives those of
-// one.
+// judgeModFiles returns the findings of every file of the mods, as JudgeFile gives those of one.
 func (l *LoadOrder) judgeModFiles() []ReportFinding {
 	var findings []ReportFinding
-	for _, rootIndex := range l.listModIndexes() {
+	for _, mod := range l.Mods {
 		// Each goroutine has a judge of its own.
-		origin := rootIndex.Root.Origin
 		judges := make([]*judge, files.Workers)
-		found := make([][]document.Finding, len(rootIndex.Files))
-		files.Each(len(rootIndex.Files), func(running, position int) {
+		scanned := l.listScanned(mod.Origin)
+		found := make([][]document.Finding, len(scanned))
+		files.Each(len(scanned), func(running, position int) {
 			if judges[running] == nil {
-				judges[running], _ = l.newJudge(origin)
+				judges[running], _ = l.newJudge(mod.Origin)
 			}
 
-			file := rootIndex.Files[position]
-			found[position] = judges[running].judgeFile(
-				file.File, file.Language, file.Findings, rootIndex.ListFileOccurrences(file))
+			found[position] = judges[running].judgeFile(scanned[position])
 		})
 
 		for _, finding := range slices.Concat(found...) {
-			findings = append(findings, l.makeReportFinding(finding, origin))
+			findings = append(findings, l.makeReportFinding(finding, mod.Origin))
 		}
 	}
 

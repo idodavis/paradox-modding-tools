@@ -1,10 +1,12 @@
 package loadorder
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/install"
@@ -43,6 +45,71 @@ func TestBuild(t *testing.T) {
 	want := []string{"common/traits/a.txt", "common/traits/b.txt", "common/traits/below/a.txt"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Build() ranks the files as %q, want %q", got, want)
+	}
+}
+
+func TestLoadOrder_Refresh(t *testing.T) {
+	l := makeLoadOrder(t, install.CK3,
+		map[string]string{traitsPath: "brave = { }\ncraven = { opposites = { brave } }\n"},
+		map[string]string{"common/traits/a.txt": "calm = { opposites = { brave } }\n", "common/traits/b.txt": "cold = { }\n"},
+	)
+	folder := l.Mounts.Roots[1].Folder
+	file := findFirst(t, l, "common/traits/a.txt")
+
+	typed := map[string]*document.Document{file.FoldedPath: walkText(l, file, "warm = { opposites = { brave } }\n")}
+	writeFile(t, folder, "common/traits/a.txt", "saved = { }\n")
+	writeFile(t, folder, "common/traits/c.txt", "just = { opposites = { brave } }\n")
+	if err := os.Remove(filepath.Join(folder, "common/traits/b.txt")); err != nil {
+		t.Fatalf("delete a file of the mod: %v", err)
+	}
+
+	changes := []files.FileChange{{Path: folder}}
+	tests := []struct {
+		name           string
+		refreshed      *LoadOrder
+		wantKeys       []string
+		wantReferences []string
+	}{
+		{
+			name: "nothing", refreshed: l.Refresh(nil, nil),
+			wantKeys: []string{"brave", "calm", "cold", "craven"}, wantReferences: []string{"craven", "calm"},
+		},
+		{
+			name: "typed", refreshed: l.Refresh(nil, typed),
+			wantKeys: []string{"brave", "cold", "craven", "warm"}, wantReferences: []string{"craven", "warm"},
+		},
+		{
+			name: "on_disk", refreshed: l.Refresh(changes, nil),
+			wantKeys: []string{"brave", "craven", "just", "saved"}, wantReferences: []string{"craven", "just"},
+		},
+		{
+			name: "typed_over_the_disk", refreshed: l.Refresh(changes, typed),
+			wantKeys: []string{"brave", "craven", "just", "warm"}, wantReferences: []string{"craven", "warm", "just"},
+		},
+		{
+			name: "closed", refreshed: l.Refresh(changes, typed).Refresh(nil, nil),
+			wantKeys: []string{"brave", "craven", "just", "saved"}, wantReferences: []string{"craven", "just"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var keys, references []string
+			for _, definition := range test.refreshed.List("traits") {
+				keys = append(keys, definition.Key)
+			}
+
+			for _, reference := range test.refreshed.ListReferences("traits", "brave", "") {
+				references = append(references, reference.Definition.Key)
+			}
+
+			if !slices.Equal(keys, test.wantKeys) {
+				t.Errorf("Refresh() gives the traits %q, want %q", keys, test.wantKeys)
+			}
+			if !slices.Equal(references, test.wantReferences) {
+				t.Errorf("Refresh() has brave referred to in %q, want %q", references, test.wantReferences)
+			}
+		})
 	}
 }
 
@@ -146,10 +213,16 @@ func writeFiles(t *testing.T, written map[string]string) string {
 			text = "\xEF\xBB\xBF" + text
 		}
 
-		if err := files.WriteContent(filepath.Join(folder, relativePath), []byte(text)); err != nil {
-			t.Fatalf("write %s: %v", relativePath, err)
-		}
+		writeFile(t, folder, relativePath, text)
 	}
 
 	return folder
+}
+
+func writeFile(t *testing.T, folder, relativePath, text string) {
+	t.Helper()
+
+	if err := files.WriteContent(filepath.Join(folder, relativePath), []byte(text)); err != nil {
+		t.Fatalf("write %s: %v", relativePath, err)
+	}
 }

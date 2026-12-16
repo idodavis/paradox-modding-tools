@@ -124,6 +124,7 @@ func (s *Schema) merge(stated *Schema) {
 	mergeFacts(&s.WinnerReasons, stated.WinnerReasons)
 	mergeFacts(&s.UnknownCauses, stated.UnknownCauses)
 	mergeFacts(&s.Differences, stated.Differences)
+	mergeFacts(&s.DumpsStates, stated.DumpsStates)
 	for key, database := range stated.Databases {
 		s.buildDatabase(key).merge(database)
 	}
@@ -142,6 +143,7 @@ func (d *Database) merge(stated *Database) {
 	d.ReadBy = cmp.Or(stated.ReadBy, d.ReadBy)
 	d.TakenAs = cmp.Or(stated.TakenAs, d.TakenAs)
 	d.TextOnly = d.TextOnly || stated.TextOnly
+	d.NeedsNamespace = d.NeedsNamespace || stated.NeedsNamespace
 	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
 	d.ScopeField = cmp.Or(stated.ScopeField, d.ScopeField)
 	mergeFacts(&d.ScopeValues, stated.ScopeValues)

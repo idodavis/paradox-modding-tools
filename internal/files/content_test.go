@@ -85,6 +85,25 @@ func TestReadTextRefused(t *testing.T) {
 	}
 }
 
+func TestNewText(t *testing.T) {
+	tests := []struct {
+		relativePath string
+		want         Encoding
+	}{
+		{relativePath: "events/feast.txt", want: EncodingUTF8BOM},
+		{relativePath: "localization/english/feast_l_english.yml", want: EncodingUTF8BOM},
+		{relativePath: "descriptor.mod", want: EncodingUTF8},
+		{relativePath: ".metadata/metadata.json", want: EncodingUTF8},
+	}
+
+	for _, test := range tests {
+		want := Text{Text: "a text", Encoding: test.want, LineEnding: "\n"}
+		if got := NewText(test.relativePath, "a text"); got != want {
+			t.Errorf("NewText(%q) = %+v, want %+v", test.relativePath, got, want)
+		}
+	}
+}
+
 func TestDecodeText(t *testing.T) {
 	tests := []struct {
 		content []byte
@@ -228,6 +247,63 @@ func TestWriteContentOverFolder(t *testing.T) {
 	}
 }
 
+func TestMove(t *testing.T) {
+	tests := []struct {
+		path    string
+		newPath string
+		want    []string
+		wantErr bool
+	}{
+		{path: "a.txt", newPath: "new/b.txt", want: []string{"folder/c.txt", "folder/d.txt", "new/b.txt"}},
+		{path: "folder", newPath: "new/other", want: []string{"a.txt", "new/other/c.txt", "new/other/d.txt"}},
+		{path: "a.txt", newPath: "A.txt", want: []string{"A.txt", "folder/c.txt", "folder/d.txt"}},
+		{path: "a.txt", newPath: "folder/c.txt", want: []string{"a.txt", "folder/c.txt", "folder/d.txt"}, wantErr: true},
+		{path: "a.txt", newPath: "folder", want: []string{"a.txt", "folder/c.txt", "folder/d.txt"}, wantErr: true},
+	}
+
+	for _, test := range tests {
+		folder := t.TempDir()
+		writeFiles(t, folder, "a.txt", "folder/c.txt", "folder/d.txt")
+
+		err := Move(Join(folder, test.path), Join(folder, test.newPath))
+		if gotErr := errors.Is(err, fs.ErrExist); gotErr != test.wantErr || !gotErr && err != nil {
+			t.Errorf("Move(%q, %q) returned the error %v, want fs.ErrExist presence = %t",
+				test.path, test.newPath, err, test.wantErr)
+		}
+		if got := listBelow(t, folder); !slices.Equal(got, test.want) {
+			t.Errorf("Move(%q, %q) leaves %q, want %q", test.path, test.newPath, got, test.want)
+		}
+	}
+}
+
+func TestCopy(t *testing.T) {
+	tests := []struct {
+		path    string
+		newPath string
+		want    []string
+		wantErr bool
+	}{
+		{path: "a.txt", newPath: "new/b.txt", want: []string{"a.txt", "folder/c.txt", "new/b.txt"}},
+		{path: "folder", newPath: "new/other", want: []string{"a.txt", "folder/c.txt", "new/other/c.txt"}},
+		{path: "a.txt", newPath: "folder/c.txt", want: []string{"a.txt", "folder/c.txt"}, wantErr: true},
+		{path: "folder", newPath: "a.txt", want: []string{"a.txt", "folder/c.txt"}, wantErr: true},
+	}
+
+	for _, test := range tests {
+		folder := t.TempDir()
+		writeFiles(t, folder, "a.txt", "folder/c.txt")
+
+		err := Copy(Join(folder, test.path), Join(folder, test.newPath))
+		if gotErr := errors.Is(err, fs.ErrExist); gotErr != test.wantErr || !gotErr && err != nil {
+			t.Errorf("Copy(%q, %q) returned the error %v, want fs.ErrExist presence = %t",
+				test.path, test.newPath, err, test.wantErr)
+		}
+		if got := listBelow(t, folder); !slices.Equal(got, test.want) {
+			t.Errorf("Copy(%q, %q) leaves %q, want %q", test.path, test.newPath, got, test.want)
+		}
+	}
+}
+
 func TestReadGob(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new", "cache.gob")
 	want := map[string][]int{"brave": {1, 2}, "craven": {3}}
@@ -268,6 +344,23 @@ func TestReadGobBroken(t *testing.T) {
 			t.Errorf("ReadGob(%q) returned no error", name)
 		}
 	}
+}
+
+// listBelow returns the relative path of each file below a folder, in their order.
+func listBelow(t *testing.T, folder string) []string {
+	t.Helper()
+
+	walked, err := Walk(Root{Folder: folder})
+	if err != nil {
+		t.Fatalf("walk the folder: %v", err)
+	}
+
+	var relativePaths []string
+	for _, file := range walked {
+		relativePaths = append(relativePaths, file.RelativePath)
+	}
+
+	return relativePaths
 }
 
 func hashOf(content []byte) string {

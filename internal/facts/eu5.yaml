@@ -10,6 +10,21 @@ game:
   short_name: EU5
   stages: [loading_screen, main_menu, in_game]
   descriptor: .metadata/metadata.json
+  # Every mod of the Workshop writes these keys but game_id, which most do.
+  new_descriptor: |
+    {
+    	"name": "",
+    	"id": "",
+    	"version": "",
+    	"game_id": "eu5",
+    	"supported_game_version": "",
+    	"short_description": "",
+    	"tags": [],
+    	"relationships": [],
+    	"game_custom_data": {
+    		"replace_paths": []
+    	}
+    }
   fixed_mod_folder: true
   thumbnail_folder: .metadata
   steam_app_id: 3450310

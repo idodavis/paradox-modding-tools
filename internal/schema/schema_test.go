@@ -115,6 +115,33 @@ func TestBuild_ReadCache(t *testing.T) {
 	}
 }
 
+func TestSchema_FindOwnDatabase(t *testing.T) {
+	gameSchema := &Schema{Databases: map[string]*Database{
+		"events":       {Key: "events", Folder: "events", Subfolders: true},
+		"traits":       {Key: "traits", Folder: "common/traits"},
+		"trait_groups": {Key: "trait_groups", Folder: "common/traits", KeyedBy: "group"},
+		"province":     {Key: "province", File: "map_data/definition.csv"},
+	}}
+
+	tests := []struct {
+		relativePath string
+		want         string
+	}{
+		{relativePath: "common/traits/00_traits.txt", want: "traits"},
+		{relativePath: "events/feasts/feast.txt", want: "events"},
+		{relativePath: "map_data/definition.csv", want: "province"},
+		{relativePath: "common/traits/below/00_traits.txt"},
+		{relativePath: "map_data/default.map"},
+	}
+
+	for _, test := range tests {
+		got, ok := gameSchema.FindOwnDatabase(test.relativePath)
+		if ok != (test.want != "") || ok && got.Key != test.want {
+			t.Errorf("FindOwnDatabase(%q) = %+v, %t, want %q", test.relativePath, got, ok, test.want)
+		}
+	}
+}
+
 func TestSchema_FindFileDefinition(t *testing.T) {
 	gameSchema := &Schema{Databases: map[string]*Database{
 		"event_window_widgets": {Key: "event_window_widgets", Folder: "gui/event_window_widgets", KeyedBy: KeyedByFile},

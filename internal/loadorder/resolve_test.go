@@ -67,7 +67,7 @@ types shared {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			l := makeLoadOrder(t, install.CK3, vanilla, map[string]string{guiPath: test.text})
-			_, walked := walkFirst(t, l, guiPath, test.text)
+			walked := walkText(l, findFirst(t, l, guiPath), test.text)
 			if got := joinRecord(l.Resolve(walked.Records[0])); got != test.want {
 				t.Errorf("Resolve() of %s = %s, want %s", test.text, got, test.want)
 			}
@@ -99,7 +99,7 @@ plain = { pattern = solid }`}
 
 	for _, test := range tests {
 		l := makeLoadOrder(t, install.Vic3, vanilla, map[string]string{coatPath: test.text})
-		_, walked := walkFirst(t, l, coatPath, test.text)
+		walked := walkText(l, findFirst(t, l, coatPath), test.text)
 		if got := joinRecord(l.Resolve(walked.Records[0])); got != test.want {
 			t.Errorf("Resolve() of %s = %s, want %s", test.text, got, test.want)
 		}

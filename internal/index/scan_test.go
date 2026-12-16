@@ -109,30 +109,34 @@ func TestScan_ReadChangedOnly(t *testing.T) {
 	}
 }
 
-func TestIndex_Rescan(t *testing.T) {
+func TestScanFiles(t *testing.T) {
 	gameSchema, folder := makeMod(t)
-	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})
-	before := listByFile(index)
+	mounts := mountMod(t, folder)
+	list := slices.DeleteFunc(slices.Clone(mounts.Files), func(file files.File) bool {
+		return file.RelativePath != traitsPath && file.RelativePath != eventsPath
+	})
+	slices.Reverse(list)
 
-	writeFile(t, folder, traitsPath, "brave = { }\nshy = { opposites = { brave } }\n")
-	writeFile(t, folder, "common/new/traits.txt", "calm = { }\n")
-	writeFile(t, folder, "events/feast/more.txt", "namespace = more\nmore.1 = { }\n")
-	deletePath(t, folder, "localization/french")
-	deletePath(t, folder, eventsPath)
+	typed := files.Text{Text: "shy = { }\n", ContentHash: "typed"}
+	open := list[slices.IndexFunc(list, func(file files.File) bool { return file.RelativePath == traitsPath })]
+	documents := map[string]*document.Document{open.FoldedPath: document.Walk(gameSchema, open, typed)}
 
-	var changes []files.FileChange
-	for _, relativePath := range []string{traitsPath, "common/new", "events", "events/feast", "localization/french"} {
-		changes = append(changes, files.FileChange{Path: files.Join(folder, relativePath)})
+	index := ScanFiles(gameSchema, mounts.Roots[0], list, documents)
+	want := map[string][]string{
+		traitsPath: {"defines traits shy 1"},
+		eventsPath: {"defines events feast.1 2"},
 	}
 
-	changes = append(changes, files.FileChange{Path: files.Join(t.TempDir(), "elsewhere.txt")})
-	got := listByFile(index.Rescan(gameSchema, changes))
-	want := listByFile(Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()}))
+	got := map[string][]string{}
+	for relativePath, occurrences := range listByFile(index) {
+		got[relativePath] = listWritten(occurrences)
+	}
+
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Rescan() against a scan of the changed mod (-want +got):\n%s", diff)
+		t.Errorf("ScanFiles() of an open file and one that is not (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(before, listByFile(index)); diff != "" {
-		t.Errorf("Rescan() changed the index it was called on (-want +got):\n%s", diff)
+	if file, _ := index.FindFile(traitsPath); file.Hash != typed.ContentHash {
+		t.Errorf("ScanFiles() gives the open file the hash %q, want its document's, %q", file.Hash, typed.ContentHash)
 	}
 }
 

@@ -153,6 +153,24 @@ func (l Language) Describe() string {
 	return string(l)
 }
 
+// LanguagesFile is the file a game lists its languages in, in its localization folder.
+const LanguagesFile = "languages.yml"
+
+// ListLanguages returns the languages the text of a game's LanguagesFile lists, in its order: each
+// has a header there, with the languages' names in it below.
+func ListLanguages(text string) []Language {
+	var languages []Language
+	lines := jomini.NewLines(text)
+	for number := range lines.Count() {
+		span := lines.Span(number)
+		if language, ok := parseHeader(text[span.Start:span.End]); ok && !slices.Contains(languages, language) {
+			languages = append(languages, language)
+		}
+	}
+
+	return languages
+}
+
 // Parse parses a localization file's text, given its path. It returns the file's language, "" where
 // neither the header nor the path names one, the localizations it could read, and each place where
 // the text breaks the format.

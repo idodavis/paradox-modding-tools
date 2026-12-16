@@ -33,18 +33,56 @@ func TestReadDumps(t *testing.T) {
 		}
 	}
 
-	dumps, writtenAt := ReadDumps([]string{folder, otherFolder, filepath.Join(folder, "missing")})
-
-	want := map[string][]byte{effectsFile: []byte("new effects"), dataFile: []byte("data types")}
-	if diff := cmp.Diff(want, dumps); diff != "" {
-		t.Errorf("ReadDumps() gave the files (-want +got):\n%s", diff)
+	folders := []string{folder, otherFolder, filepath.Join(folder, "missing")}
+	found := map[string][]byte{effectsFile: []byte("new effects"), dataFile: []byte("data types")}
+	tests := []struct {
+		name      string
+		folders   []string
+		updatedAt time.Time
+		want      Dumps
+	}{
+		{
+			name: "written_after_update", folders: folders, updatedAt: firstTime.Add(time.Hour),
+			want: Dumps{Files: found, DumpsState: DumpsOwn, IsCurrent: true},
+		},
+		{
+			name: "one_written_before_update", folders: folders, updatedAt: firstTime.Add(90 * time.Minute),
+			want: Dumps{Files: found, DumpsState: DumpsOlder},
+		},
+		{name: "no_folders", want: Dumps{DumpsState: DumpsNone}},
 	}
-	if wantTime := firstTime.Add(time.Hour); !writtenAt.Equal(wantTime) {
-		t.Errorf("ReadDumps() gave the time %s, want the oldest kept file's, %s", writtenAt, wantTime)
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if diff := cmp.Diff(test.want, ReadDumps(test.folders, test.updatedAt)); diff != "" {
+				t.Errorf("ReadDumps() of an install updated at %s (-want +got):\n%s", test.updatedAt, diff)
+			}
+		})
+	}
+}
+
+func TestResolveDumps(t *testing.T) {
+	dumpFiles := map[string][]byte{"effects.log": []byte("effects")}
+	own := Dumps{Files: dumpFiles, DumpsState: DumpsOwn, IsCurrent: true}
+	older := Dumps{Files: dumpFiles, DumpsState: DumpsOlder}
+	snapshot := Dumps{Files: dumpFiles, DumpsState: DumpsSnapshot, IsCurrent: true}
+	oldSnapshot := Dumps{Files: dumpFiles, DumpsState: DumpsSnapshot}
+
+	tests := []struct {
+		ranked []Dumps
+		want   DumpsState
+	}{
+		{ranked: []Dumps{own, snapshot}, want: DumpsOwn},
+		{ranked: []Dumps{older, snapshot}, want: DumpsSnapshot},
+		{ranked: []Dumps{older, oldSnapshot}, want: DumpsOlder},
+		{ranked: []Dumps{{DumpsState: DumpsNone}, oldSnapshot}, want: DumpsSnapshot},
+		{ranked: []Dumps{{DumpsState: DumpsDigest, IsCurrent: true}}, want: DumpsNone},
 	}
 
-	if dumps, writtenAt := ReadDumps(nil); len(dumps) > 0 || !writtenAt.IsZero() {
-		t.Errorf("ReadDumps() of no folders = %v, %s, want none and the zero time", dumps, writtenAt)
+	for _, test := range tests {
+		if got := ResolveDumps(test.ranked...); got.DumpsState != test.want {
+			t.Errorf("ResolveDumps(%+v) = %q, want %q", test.ranked, got.DumpsState, test.want)
+		}
 	}
 }
 

@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -79,6 +81,12 @@ func ReadText(path string) (Text, error) {
 	}
 
 	return DecodeText(content), nil
+}
+
+// NewText returns the text of a file not on disk yet, in the encoding the format of its relative
+// path is written in.
+func NewText(relativePath, text string) Text {
+	return Text{Text: text, Encoding: Classify(relativePath).DefaultEncoding(), LineEnding: "\n"}
 }
 
 // DecodeText decodes a file's content: as UTF-8 with its byte order mark where it opens with one,
@@ -234,6 +242,80 @@ func WriteContent(path string, content []byte) error {
 
 		return err
 	})
+}
+
+// Move moves a file or a folder to a new path, making the folder it goes in first. It returns an
+// error that wraps fs.ErrExist where something else is at the new path. Another spelling of the
+// path in letter case is the path itself where the disk takes both for one. From one disk to
+// another it copies and then deletes, and where the delete fails the copy stays.
+func Move(path, newPath string) error {
+	onDisk, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+
+	if other, err := os.Stat(newPath); err == nil && os.SameFile(onDisk, other) {
+		return os.Rename(path, newPath)
+	}
+
+	if err := verifyMissing(newPath); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return err
+	}
+
+	err = os.Rename(path, newPath)
+	isOtherDisk := !strings.EqualFold(filepath.VolumeName(path), filepath.VolumeName(newPath))
+	if !isOtherDisk && !errors.Is(err, syscall.EXDEV) {
+		return err
+	}
+
+	if err := Copy(path, newPath); err != nil {
+		return err
+	}
+
+	return os.RemoveAll(path)
+}
+
+// Copy copies a file, or a folder with all below it, to a new path, making the folder it goes in
+// first. It returns an error that wraps fs.ErrExist where something is at the new path. A copy
+// that fails leaves nothing there.
+func Copy(path, newPath string) error {
+	if err := verifyMissing(newPath); err != nil {
+		return err
+	}
+
+	if IsFolder(path) {
+		if err := os.CopyFS(newPath, os.DirFS(path)); err != nil {
+			return errors.Join(err, os.RemoveAll(newPath))
+		}
+
+		return nil
+	}
+
+	copied, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	// A file that is only read loses nothing where it fails to close.
+	defer func() { _ = copied.Close() }()
+
+	return writeWhole(newPath, func(file io.Writer) error {
+		_, err := io.Copy(file, copied)
+
+		return err
+	})
+}
+
+// verifyMissing returns an error that wraps fs.ErrExist where something is at a path.
+func verifyMissing(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("%s: %w", path, fs.ErrExist)
+	}
+
+	return nil
 }
 
 // ReadGob fills a value from a file that WriteGob wrote. It returns an error where the file cannot

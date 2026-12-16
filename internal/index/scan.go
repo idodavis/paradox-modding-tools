@@ -29,7 +29,7 @@ type ScanOptions struct {
 // Scan returns the index of the root at a position among the mounts' roots, by one game version's
 // schema. It reads only the files whose size or time of change is not what the root's cache has,
 // and walks those whose content is not either. The size and the time are the mounts', so a file
-// that changed after they were made may be missed, and is for Rescan.
+// that changed after they were made may be missed, and is for ScanFiles.
 func Scan(gameSchema *schema.Schema, mounts *files.Mounts, root int, options ScanOptions) *Index {
 	list := slices.DeleteFunc(mounts.ListRootFiles(root), func(file files.File) bool {
 		return !IsScanned(file, options.Languages)
@@ -43,7 +43,15 @@ func Scan(gameSchema *schema.Schema, mounts *files.Mounts, root int, options Sca
 		cached = &Index{}
 	}
 
-	scanned := scanFiles(gameSchema, list, cached, options.Progress)
+	scanned := make([]scannedFile, len(list))
+	var done atomic.Int64
+	files.Each(len(list), func(_, position int) {
+		scanned[position] = scanFile(gameSchema, list[position], cached)
+		if options.Progress != nil {
+			options.Progress(int(done.Add(1)), len(list))
+		}
+	})
+
 	isCached := func(file scannedFile, kept File) bool { return file.index == cached && file.file.File == kept.File }
 	if slices.EqualFunc(scanned, cached.Files, isCached) {
 		cached.Root = mounts.Roots[root]
@@ -62,31 +70,24 @@ func Scan(gameSchema *schema.Schema, mounts *files.Mounts, root int, options Sca
 	return index
 }
 
-// Rescan returns the index of the same root after changes on disk: the files at and below each
-// path that changed are read again, and the rest are taken as they are. A file whose content is
-// what it was is not walked again. It reads localization in every language, and writes no cache,
-// which the next scan does.
-func (i *Index) Rescan(gameSchema *schema.Schema, changes []files.FileChange) *Index {
-	changed := map[string]bool{}
-	var list []files.File
-	for _, fileChange := range changes {
-		if files.IsWithin(i.Root.Folder, fileChange.Path) {
-			changed[files.FoldPath(fileChange.Path)] = true
-			list = append(list, listFilesAt(i.Root, fileChange.Path)...)
+// ScanFiles returns the index of the given files of a root alone, as those that changed since the
+// root was scanned. A file that is open has its document in documents, by its folded path, and any
+// other is read and walked. It takes localization in every language, and neither reads nor writes
+// a cache.
+func ScanFiles(
+	gameSchema *schema.Schema, root files.Root, list []files.File, documents map[string]*document.Document,
+) *Index {
+	scanned := make([]scannedFile, len(list))
+	files.Each(len(list), func(_, position int) {
+		file := list[position]
+		if open, ok := documents[file.FoldedPath]; ok {
+			scanned[position] = keepDocument(file, open)
+		} else {
+			scanned[position] = scanFile(gameSchema, file, &Index{})
 		}
-	}
+	})
 
-	slices.SortFunc(list, func(file, other files.File) int { return strings.Compare(file.RelativePath, other.RelativePath) })
-	list = slices.Compact(list)
-
-	scanned := scanFiles(gameSchema, list, i, nil)
-	for _, file := range i.Files {
-		if !isBelowAny(changed, file.FoldedPath) {
-			scanned = append(scanned, scannedFile{index: i, file: file})
-		}
-	}
-
-	return joinFiles(i.Root, scanned)
+	return joinFiles(root, scanned)
 }
 
 // A scannedFile is a file with the index its occurrences are in.
@@ -95,25 +96,12 @@ type scannedFile struct {
 	file  File
 }
 
-// scanFiles takes each file's occurrences from the cached index where that has the file as it is
-// now, and by a walk where it does not.
-func scanFiles(gameSchema *schema.Schema, list []files.File, cached *Index, progress func(done, total int)) []scannedFile {
-	scanned := make([]scannedFile, len(list))
-	var done atomic.Int64
-	files.Each(len(list), func(_, position int) {
-		scanned[position] = scanFile(gameSchema, list[position], cached)
-		if progress != nil {
-			progress(int(done.Add(1)), len(list))
-		}
-	})
-
-	return scanned
-}
-
+// scanFile takes a file's occurrences from the cached index where that has the file as it is now,
+// and by a walk where it does not.
 func scanFile(gameSchema *schema.Schema, file files.File, cached *Index) scannedFile {
-	// A file no walk listed has no time, and one that could not be read has no hash. Both are read.
+	// One that could not be read has no hash, and is read again.
 	kept, isKept := cached.FindFile(file.RelativePath)
-	if isKept && kept.Hash != "" && file.ChangedAt != 0 && kept.ChangedAt == file.ChangedAt && kept.Size == file.Size {
+	if isKept && kept.Hash != "" && kept.ChangedAt == file.ChangedAt && kept.Size == file.Size {
 		file.Hash = kept.Hash
 		kept.File = file
 
@@ -132,9 +120,13 @@ func scanFile(gameSchema *schema.Schema, file files.File, cached *Index) scanned
 		return scannedFile{index: newIndex(files.Root{}), file: File{File: file}}
 	}
 
-	// The walk's records go with the document, and its texts are copied, so that nothing of the
-	// file's text stays in memory.
-	walked := document.Walk(gameSchema, file, text)
+	return keepDocument(file, document.Walk(gameSchema, file, text))
+}
+
+// keepDocument returns what an index keeps of a file's document. Its records are left out and its
+// texts are copied, so that nothing of the file's text stays in memory.
+func keepDocument(file files.File, walked *document.Document) scannedFile {
+	file.Hash = walked.Text.ContentHash
 	own := newIndex(files.Root{})
 	for _, occurrence := range walked.Occurrences {
 		own.keepOccurrence(occurrence)
@@ -208,40 +200,4 @@ func IsScanned(file files.File, languages []loc.Language) bool {
 	}
 
 	return file.Format.IsScript() || file.Format == files.FormatTable
-}
-
-// listFilesAt returns the files on disk at and below a path of a root that a scan reads.
-func listFilesAt(root files.Root, changedPath string) []files.File {
-	paths := []string{changedPath}
-	if files.IsFolder(changedPath) {
-		// A folder that went since it changed has no files.
-		walked, _ := files.Walk(files.Root{Folder: changedPath})
-		paths = nil
-		for _, file := range walked {
-			paths = append(paths, file.Path)
-		}
-	}
-
-	var list []files.File
-	for _, filePath := range paths {
-		if file, ok := files.ToFile(root, filePath); ok && files.IsFile(filePath) && IsScanned(file, nil) {
-			list = append(list, file)
-		}
-	}
-
-	return list
-}
-
-// isBelowAny reports whether a folded path is one of the given ones, or is below one.
-func isBelowAny(foldedPaths map[string]bool, foldedPath string) bool {
-	for !foldedPaths[foldedPath] {
-		above := path.Dir(foldedPath)
-		if above == foldedPath {
-			return false
-		}
-
-		foldedPath = above
-	}
-
-	return true
 }

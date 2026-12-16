@@ -122,6 +122,15 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestListLanguages(t *testing.T) {
+	const text = "l_english:\n l_english:0 \"English\"\n l_chinese:0 \"中文\"\nl_polish:\n l_english:0 \"English\"\n"
+
+	want := []Language{"english", "polish"}
+	if got := ListLanguages(text); !slices.Equal(got, want) {
+		t.Errorf("ListLanguages(%q) = %q, want the languages with a header, %q", text, got, want)
+	}
+}
+
 func TestToText(t *testing.T) {
 	localizations := []Localization{{Key: "a", Version: 1, Text: "One"}, {Key: "b", Text: `Two "2"`}}
 	got := ToText(BaseLanguage, localizations)

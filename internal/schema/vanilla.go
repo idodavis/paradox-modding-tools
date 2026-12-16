@@ -253,14 +253,13 @@ func nameFolders(gameSchema *Schema, list []files.File) {
 			continue
 		}
 
-		databases := gameSchema.listFileDatabases(relativePath)
-		position := slices.IndexFunc(databases, (*Database).hasOwnFiles)
-		if position >= 0 && databases[position].File != "" {
+		database, ok := gameSchema.FindOwnDatabase(relativePath)
+		if ok && database.File != "" {
 			continue
 		}
 
 		judged[folder] = true
-		if position < 0 || databases[position].Folder == folder {
+		if !ok || database.Folder == folder {
 			folders[path.Base(folder)] = append(folders[path.Base(folder)], folder)
 		}
 	}

@@ -93,6 +93,9 @@ type Schema struct {
 	// added, with braces as a check's has.
 	Differences map[string]string `json:"differences"`
 
+	// DumpsStates holds the words for each state of the dumps a schema is built from.
+	DumpsStates map[DumpsState]Label `json:"dumpsStates" yaml:"dumps_states"`
+
 	// StaleFacts are the rows of PMT's facts that no longer hold for this version, each in words.
 	StaleFacts []string `json:"staleFacts,omitempty" yaml:"-"`
 }
@@ -191,6 +194,10 @@ type Database struct {
 	// TextOnly is whether the game's texts alone name its definitions, as they do a game concept:
 	// a value of script that is the key of one is a word of its own.
 	TextOnly bool `json:"textOnly,omitempty" yaml:"text_only"`
+
+	// NeedsNamespace is whether a file of it declares a namespace above its definitions, whose keys
+	// each begin with it, as an event's does.
+	NeedsNamespace bool `json:"needsNamespace,omitempty" yaml:"needs_namespace"`
 
 	// PriorityField is the key a definition writes its override priority under.
 	PriorityField string `json:"priorityField,omitempty" yaml:"priority_field"`
@@ -700,6 +707,19 @@ func (s *Schema) FindFileDatabase(relativePath string) (*Database, bool) {
 	}
 
 	return nil, false
+}
+
+// FindOwnDatabase returns the database a file is one of the own files of: the one it is the whole
+// of, else the one whose folder it is in. It returns false for a file of none, where only
+// definitions of another database's blocks may be written.
+func (s *Schema) FindOwnDatabase(relativePath string) (*Database, bool) {
+	databases := s.listFileDatabases(relativePath)
+	position := slices.IndexFunc(databases, (*Database).hasOwnFiles)
+	if position < 0 {
+		return nil, false
+	}
+
+	return databases[position], true
 }
 
 // FindFileDefinition returns the database a file is one definition of, keyed by the file's name,

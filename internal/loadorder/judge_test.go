@@ -12,7 +12,7 @@ import (
 	"paradox-modding-tools/internal/patch"
 )
 
-func TestLoadOrder_JudgeDocument(t *testing.T) {
+func TestLoadOrder_JudgeFile(t *testing.T) {
 	vanilla := map[string]string{
 		traitsPath: "brave = { opposites = { craven } icon = \"gfx/brave.dds\" }\n" +
 			"craven = { opposites = { brave } icon = \"gfx/brave.dds\" }\n",
@@ -124,15 +124,14 @@ func TestLoadOrder_JudgeDocument(t *testing.T) {
 			}}
 
 			l.Mods[0].Dependencies = test.dependencies
-			file, walked := walkFirst(t, l, test.relativePath, test.text)
-			if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
-				t.Errorf("JudgeDocument() of %s = %q, want %q", test.relativePath, got, test.want)
+			if got := listFindings(l.JudgeFile(findFirst(t, l, test.relativePath).Path)); !slices.Equal(got, test.want) {
+				t.Errorf("JudgeFile() of %s = %q, want %q", test.relativePath, got, test.want)
 			}
 		})
 	}
 }
 
-func TestLoadOrder_JudgeDocumentUnsaved(t *testing.T) {
+func TestLoadOrder_JudgeFileUnsaved(t *testing.T) {
 	const relativePath = "common/traits/a.txt"
 	l := makeLoadOrder(t, install.CK3,
 		map[string]string{traitsPath: "brave = { opposites = { craven } }\ncraven = { opposites = { brave } }"},
@@ -150,15 +149,16 @@ func TestLoadOrder_JudgeDocumentUnsaved(t *testing.T) {
 		},
 	}
 
+	file := findFirst(t, l, relativePath)
 	for _, test := range tests {
-		file, walked := walkFirst(t, l, relativePath, test.text)
-		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
-			t.Errorf("JudgeDocument() of the text %q = %q, want %q", test.text, got, test.want)
+		typed := l.Refresh(nil, map[string]*document.Document{file.FoldedPath: walkText(l, file, test.text)})
+		if got := listFindings(typed.JudgeFile(file.Path)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeFile() of the text %q = %q, want %q", test.text, got, test.want)
 		}
 	}
 }
 
-func TestLoadOrder_JudgeDocumentEntryMode(t *testing.T) {
+func TestLoadOrder_JudgeFileEntryMode(t *testing.T) {
 	const relativePath = "in_game/common/laws/b.txt"
 	vanilla := map[string]string{"in_game/common/laws/a.txt": "harvest = { a = 1 }"}
 
@@ -178,14 +178,13 @@ func TestLoadOrder_JudgeDocumentEntryMode(t *testing.T) {
 
 	for _, test := range tests {
 		l := makeLoadOrder(t, install.EU5, vanilla, map[string]string{relativePath: test.text})
-		file, walked := walkFirst(t, l, relativePath, test.text)
-		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
-			t.Errorf("JudgeDocument() of %q = %q, want %q", test.text, got, test.want)
+		if got := listFindings(l.JudgeFile(findFirst(t, l, relativePath).Path)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeFile() of %q = %q, want %q", test.text, got, test.want)
 		}
 	}
 }
 
-func TestLoadOrder_JudgeDocumentReadFirst(t *testing.T) {
+func TestLoadOrder_JudgeFileReadFirst(t *testing.T) {
 	const relativePath = "main_menu/setup/mod/b.txt"
 	tests := []struct {
 		text  string
@@ -205,15 +204,14 @@ func TestLoadOrder_JudgeDocumentReadFirst(t *testing.T) {
 	for _, test := range tests {
 		l := makeLoadOrder(t, install.EU5, map[string]string{"main_menu/setup/1337/a.txt": "character_db = { old = { } queen = { father = old } }"},
 			map[string]string{relativePath: test.text, test.other: "character_db = { king = { } }"})
-		file, walked := walkFirst(t, l, relativePath, test.text)
-		if got := listFindings(l.JudgeDocument(file, walked)); !slices.Equal(got, test.want) {
-			t.Errorf("JudgeDocument() beside %s = %q, want %q", test.other, got, test.want)
+		if got := listFindings(l.JudgeFile(findFirst(t, l, relativePath).Path)); !slices.Equal(got, test.want) {
+			t.Errorf("JudgeFile() beside %s = %q, want %q", test.other, got, test.want)
 		}
 	}
 }
 
-// walkFirst returns the first mod's file at a relative path with the document of a text for it.
-func walkFirst(t *testing.T, l *LoadOrder, relativePath, text string) (files.File, *document.Document) {
+// findFirst returns the first mod's file at a relative path.
+func findFirst(t *testing.T, l *LoadOrder, relativePath string) files.File {
 	t.Helper()
 
 	position, ok := l.Mounts.FindFile(filepath.Join(l.Mounts.Roots[1].Folder, relativePath))
@@ -221,9 +219,12 @@ func walkFirst(t *testing.T, l *LoadOrder, relativePath, text string) (files.Fil
 		t.Fatalf("find the mod's file %s: none", relativePath)
 	}
 
-	file := l.Mounts.Files[position]
+	return l.Mounts.Files[position]
+}
 
-	return file, document.Walk(l.Schema, file, files.Text{Text: text, Encoding: file.Format.DefaultEncoding()})
+// walkText returns the document of a text typed in a file.
+func walkText(l *LoadOrder, file files.File, text string) *document.Document {
+	return document.Walk(l.Schema, file, files.Text{Text: text, Encoding: file.Format.DefaultEncoding()})
 }
 
 // listFindings returns each finding as its line, its check and its sentence.

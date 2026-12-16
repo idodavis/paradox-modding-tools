@@ -3,6 +3,30 @@
 # PMT reads most of a game's language from the game itself. A row is written only for what the game
 # leaves out or gets wrong. README.md explains every section and member.
 
+game:
+  # What each key of a mod's descriptor means. Crusader Kings III writes them in descriptor.mod, and
+  # the others in metadata.json, some under another name. From the games' wikis.
+  descriptor_keys:
+    name: The mod's name, as the launcher shows it.
+    id: The mod's own id. Another mod that depends on this one names it, so it stays the same when the mod is renamed.
+    version: The mod's own version, not the game's.
+    supported_version: The game version the mod is made for. A * stands for any number, as in 1.21.*.
+    supported_game_version: The game version the mod is made for. A * stands for any number, as in 1.15.*.
+    short_description: A line about the mod, shown where there is little room.
+    tags: What the mod is listed under.
+    picture: The mod's thumbnail, an image in the mod's folder.
+    path: The mod's folder. Only the launcher's own file has it.
+    remote_file_id: The mod's id on the Steam Workshop. Steam gives it at the first upload.
+    replace_path: A folder of the game whose own files the game does not read. Its subfolders are still read.
+    replace_paths: The folders of the game whose own files the game does not read. Their subfolders are still read.
+    dependencies: The mods this one needs, by name.
+    relationships: The mods this one needs, each by its id.
+    rel_type: What the other mod is to this one. dependency means this mod needs it.
+    display_name: The other mod's name, shown where that mod is missing.
+    resource_type: What the other one is, a mod or a DLC.
+    game_id: The game the mod is for, so that no other game reads it.
+    game_custom_data: What only this game reads, as replace_paths.
+
 schema:
   # Where a definition names its title, its description and its texture.
   title_fields: [title, name]
@@ -98,6 +122,10 @@ schema:
         prev: {description: The scope before the last change of scope.}
         this: {description: The scope the script is in.}
         "scope:": {description: "A scope saved under a key, as scope:target."}
+
+    # An event file declares a namespace first, and the key of each event below it begins with it:
+    # namespace = feast, then feast.1001 = { }.
+    events: {needs_namespace: yes}
 
     # What a widget of a GUI file writes. It takes from its type, and from each template it uses, all
     # it does not write itself. A text is a localization key, or words shown as they are written.

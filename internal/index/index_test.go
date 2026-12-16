@@ -23,6 +23,30 @@ const (
 	otherLocalizationPath = "localization/french/mod_l_french.yml"
 )
 
+func TestIndex_Filter(t *testing.T) {
+	gameSchema, folder := makeMod(t)
+	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})
+
+	filtered := index.Filter(func(file File) bool { return file.RelativePath != traitsPath })
+	if got := filtered.ListDefinitions("traits"); got != nil {
+		t.Errorf("ListDefinitions(%q) once their file is left out = %+v, want none", "traits", got)
+	}
+	if got := filtered.ListOccurrences("traits", "brave"); got != nil {
+		t.Errorf("ListOccurrences(%q, %q) once their file is left out = %+v, want none", "traits", "brave", got)
+	}
+
+	want := []string{"defines events feast.1 2"}
+	if got := listWritten(filtered.ListOccurrences("events", "feast.1")); !slices.Equal(got, want) {
+		t.Errorf("ListOccurrences(%q, %q) of a file that is kept = %q, want %q", "events", "feast.1", got, want)
+	}
+	if got := index.ListDefinitions("traits"); len(got) != 2 {
+		t.Errorf("Filter() left the index it was called on with the traits %+v, want two", got)
+	}
+	if index.Filter(func(File) bool { return true }) != index {
+		t.Error("Filter() that every file fits returned another index, want the same")
+	}
+}
+
 func TestIndex_ListOccurrences(t *testing.T) {
 	gameSchema, folder := makeMod(t)
 	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})

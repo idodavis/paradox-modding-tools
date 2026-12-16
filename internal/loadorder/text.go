@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"paradox-modding-tools/internal/document"
-	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/schema"
@@ -166,7 +165,7 @@ func (t *textReader) readLocalization(current Copy) (loc.Localization, bool) {
 	read, ok := t.byPath[current.Site.Path]
 	if !ok {
 		// A file that cannot be read has no line.
-		text, _ := files.ReadText(current.Site.Path)
+		text, _ := t.loadOrder.ReadText(current.Site.Path)
 		read = textLines{text: text.Text, lines: jomini.NewLines(text.Text)}
 		t.byPath[current.Site.Path] = read
 	}

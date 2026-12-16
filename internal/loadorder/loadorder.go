@@ -5,7 +5,9 @@
 // again.
 //
 // A LoadOrder changes none of what it is built from, so another order of the same mods is another
-// LoadOrder over the same indexes, with nothing scanned.
+// LoadOrder over the same indexes, with nothing scanned. Refresh gives the one that holds after
+// files changed on disk or in an editor, and reads those files alone. An open file counts as it is
+// typed, saved or not, in every answer.
 //
 // Nothing here fails over a file. One that cannot be read gives no text and no records.
 package loadorder
@@ -28,10 +30,13 @@ import (
 type BuildOptions struct {
 	Schema *schema.Schema
 
-	// Mounts are the game's roots and then the mods', in load order, and Indexes the index of each
-	// of their roots, in the same order.
+	// Mounts are the game's roots and then the mods', in load order, and Indexes the indexes of
+	// their files. A root has one for its scan and one for each Refresh since, with no file in two.
 	Mounts  *files.Mounts
 	Indexes []*index.Index
+
+	// Documents are the documents of the open files, by folded path.
+	Documents map[string]*document.Document
 
 	// Mods are the mods, in load order.
 	Mods []Mod
@@ -74,7 +79,7 @@ type LoadOrder struct {
 	BuildOptions
 
 	// ranks holds where each file comes in the order the game reads files, by its position in the
-	// mounts. Only a file an index has is ranked.
+	// mounts. Only a file that an index may have is ranked.
 	ranks []int32
 
 	// localizations is the database the localization keys are held as. No schema has one.
@@ -89,33 +94,62 @@ func Build(options BuildOptions) *LoadOrder {
 		options.Languages = append(slices.Clone(options.Languages), loc.BaseLanguage)
 	}
 
-	l := &LoadOrder{
-		BuildOptions: options, walked: &walkedFiles{}, ranks: make([]int32, len(options.Mounts.Files)),
+	return &LoadOrder{
+		BuildOptions: options, walked: &walkedFiles{}, ranks: rankFiles(options.Mounts),
 		localizations: &schema.Database{
 			Field: schema.Field{Key: schema.ValueLocalization}, Folder: loc.LocalizationFolder,
 			WinnerRule: cmp.Or(options.Schema.LocalizationWinnerRule, options.Schema.WinnerRule),
 		},
 	}
+}
 
-	var positions []int32
-	for _, rootIndex := range options.Indexes {
-		for _, file := range rootIndex.Files {
-			if position, ok := options.Mounts.FindFile(file.Path); ok {
-				positions = append(positions, position)
+// Refresh returns the load order after changes on disk, with the given documents as those of the
+// open files. It reads the files that changed on disk and no other. A change of a mod's descriptor
+// that changes its root or its Mod is for Build.
+func (l *LoadOrder) Refresh(changes []files.FileChange, documents map[string]*document.Document) *LoadOrder {
+	refreshed := *l
+	refreshed.Documents = documents
+
+	changed := map[string]bool{}
+	if len(changes) > 0 {
+		mounts, changedFiles := l.Mounts.Refresh(changes)
+		refreshed.Mounts = mounts
+		isRanked := true
+		for _, file := range changedFiles {
+			changed[file.FoldedPath] = true
+			_, isOnDisk := mounts.FindFile(file.Path)
+			before, ok := l.Mounts.FindFile(file.Path)
+			isRanked = isRanked && isOnDisk && ok && l.Mounts.Files[before].RelativePath == file.RelativePath
+		}
+
+		// A file whose content alone changed is read where it was.
+		if !isRanked {
+			refreshed.ranks = rankFiles(mounts)
+		}
+	}
+
+	for _, open := range []map[string]*document.Document{l.Documents, documents} {
+		for foldedPath := range open {
+			if l.Documents[foldedPath] != documents[foldedPath] {
+				changed[foldedPath] = true
 			}
 		}
 	}
 
-	slices.SortFunc(positions, func(position, other int32) int {
-		paths, roots := options.Mounts.ComparePaths(position, other), options.Mounts.CompareRoots(position, other)
+	refreshed.Indexes = refreshed.refreshIndexes(changed)
+	refreshed.walked = l.walked.filter(func(filePath string) bool { return !changed[files.FoldPath(filePath)] })
 
-		return cmp.Or(paths, roots, cmp.Compare(position, other))
-	})
-	for rank, position := range positions {
-		l.ranks[position] = int32(rank)
+	return &refreshed
+}
+
+// ReadText returns the text of a file: an open file's as it is typed, and any other's from the
+// disk.
+func (l *LoadOrder) ReadText(filePath string) (files.Text, error) {
+	if open, ok := l.Documents[files.FoldPath(filePath)]; ok {
+		return open.Text, nil
 	}
 
-	return l
+	return files.ReadText(filePath)
 }
 
 // Filter returns the load order of the game and of those mods alone whose origins are given.
@@ -165,6 +199,71 @@ func (l *LoadOrder) ListDependencies(origin string) []string {
 	}
 
 	return dependencies
+}
+
+// refreshIndexes returns the indexes without the files at the folded paths that changed, and then
+// an index of those files as they are now for each root that has any.
+func (l *LoadOrder) refreshIndexes(changed map[string]bool) []*index.Index {
+	var indexes []*index.Index
+	for _, rootIndex := range l.Indexes {
+		kept := rootIndex.Filter(func(file index.File) bool { return !changed[file.FoldedPath] })
+		if len(kept.Files) > 0 {
+			indexes = append(indexes, kept)
+		}
+	}
+
+	byFolder := map[string][]files.File{}
+	for foldedPath := range changed {
+		position, ok := l.Mounts.FindFile(foldedPath)
+		if ok && index.IsScanned(l.Mounts.Files[position], nil) {
+			root, _ := l.Mounts.FindRoot(foldedPath)
+			byFolder[root.Folder] = append(byFolder[root.Folder], l.Mounts.Files[position])
+		}
+	}
+
+	for _, root := range l.Mounts.Roots {
+		if list := byFolder[root.Folder]; len(list) > 0 {
+			indexes = append(indexes, index.ScanFiles(l.Schema, root, list, l.Documents))
+		}
+	}
+
+	return indexes
+}
+
+// A scannedFile is a file with the index that has it.
+type scannedFile struct {
+	index.File
+	index *index.Index
+}
+
+// listScanned returns the scanned files of a mod, in the order of their relative paths.
+func (l *LoadOrder) listScanned(origin string) []scannedFile {
+	var list []scannedFile
+	for _, rootIndex := range l.Indexes {
+		if rootIndex.Root.Origin != origin {
+			continue
+		}
+
+		for _, file := range rootIndex.Files {
+			list = append(list, scannedFile{File: file, index: rootIndex})
+		}
+	}
+
+	slices.SortFunc(list, func(file, other scannedFile) int { return strings.Compare(file.RelativePath, other.RelativePath) })
+
+	return list
+}
+
+// findScanned returns the scanned file at a path, and false where no index has one.
+func (l *LoadOrder) findScanned(filePath string) (scannedFile, bool) {
+	for _, rootIndex := range l.Indexes {
+		relativePath, isBelow := files.ToRelativePath(rootIndex.Root.Folder, filePath)
+		if file, ok := rootIndex.FindFile(relativePath); ok && isBelow {
+			return scannedFile{File: file, index: rootIndex}, true
+		}
+	}
+
+	return scannedFile{}, false
 }
 
 // describeOrigin returns the name of a mod, and the words for the game where the origin is its.
@@ -249,6 +348,30 @@ func (l *LoadOrder) makeCopy(rootIndex *index.Index, occurrence document.Occurre
 	}
 
 	return made, true
+}
+
+// rankFiles returns where each file that an index may have comes in the order the game reads files,
+// by its position in the mounts.
+func rankFiles(mounts *files.Mounts) []int32 {
+	var positions []int32
+	for position, file := range mounts.Files {
+		if mounts.IsListed(int32(position)) && index.IsScanned(file, nil) {
+			positions = append(positions, int32(position))
+		}
+	}
+
+	slices.SortFunc(positions, func(position, other int32) int {
+		paths, roots := mounts.ComparePaths(position, other), mounts.CompareRoots(position, other)
+
+		return cmp.Or(paths, roots, cmp.Compare(position, other))
+	})
+
+	ranks := make([]int32, len(mounts.Files))
+	for rank, position := range positions {
+		ranks[position] = int32(rank)
+	}
+
+	return ranks
 }
 
 // describeDatabase returns a database's key in plain words, as scripted effects for

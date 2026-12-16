@@ -1,7 +1,10 @@
 // Package index keeps what a scan found in one root: every key its files define, refer to or
 // localize, with where each is written, and the findings of each file. Scan makes the index of a
-// root and keeps it in a cache, so that the next scan walks only the files that changed, and Rescan
-// makes it again after some files changed.
+// root and keeps it in a cache, so that the next scan walks only the files that changed.
+//
+// After some files of a root changed, ScanFiles makes an index of those alone, and Filter gives the
+// root's first index without them. The two together are the root's, so that a change costs what
+// changed, however large the root is.
 //
 // An index knows its own root alone. Which of several copies the game uses, and what a reference
 // finds, rest on the load order, and are for the package above to say.
@@ -31,7 +34,7 @@ type Index struct {
 	Files []File
 
 	// Occurrences are the occurrences of the files, file by file, and each file's in the order
-	// the walk gives them.
+	// the walk gives them. Those of a file Filter left out are there still, and in no answer.
 	Occurrences []keptOccurrence
 
 	// Texts holds once each text the occurrences are written with. The first is "".
@@ -95,6 +98,20 @@ func newIndex(root files.Root) *Index {
 	return &Index{Root: root, Texts: []string{""}, textPositions: map[string]uint32{"": 0}}
 }
 
+// Filter returns the index with only those of its files that fit, and the index itself where every
+// one does. It shares the rest with the original.
+func (i *Index) Filter(fits func(file File) bool) *Index {
+	isLeftOut := func(file File) bool { return !fits(file) }
+	if !slices.ContainsFunc(i.Files, isLeftOut) {
+		return i
+	}
+
+	filtered := *i
+	filtered.Files = slices.DeleteFunc(slices.Clone(i.Files), isLeftOut)
+
+	return &filtered
+}
+
 // ListOccurrences returns each occurrence of a key of a database that has one of the given roles,
 // and each of any role where none is given, in the order of the files.
 func (i *Index) ListOccurrences(database, key string, roles ...string) []document.Occurrence {
@@ -108,8 +125,12 @@ func (i *Index) ListOccurrences(database, key string, roles ...string) []documen
 	for _, position := range i.byKey[i.keyStarts[keyText]:i.keyStarts[keyText+1]] {
 		kept := i.Occurrences[position]
 		isRole := len(roles) == 0 || slices.Contains(roles, i.Texts[kept.Texts[textRole]])
-		if kept.Texts[textDatabase] == databaseText && isRole {
-			list = append(list, i.makeOccurrence(position))
+		if kept.Texts[textDatabase] != databaseText || !isRole {
+			continue
+		}
+
+		if file, ok := i.findFileAt(position); ok {
+			list = append(list, i.makeOccurrence(file, position))
 		}
 	}
 
@@ -126,7 +147,9 @@ func (i *Index) ListDefinitions(database string) []document.Occurrence {
 
 	var list []document.Occurrence
 	for _, position := range i.byDatabase[databaseText] {
-		list = append(list, i.makeOccurrence(position))
+		if file, ok := i.findFileAt(position); ok {
+			list = append(list, i.makeOccurrence(file, position))
+		}
 	}
 
 	return list
@@ -137,7 +160,7 @@ func (i *Index) ListDefinitions(database string) []document.Occurrence {
 func (i *Index) ListFileOccurrences(file File) []document.Occurrence {
 	var list []document.Occurrence
 	for position := file.Start; position < file.End; position++ {
-		list = append(list, i.makeOccurrence(position))
+		list = append(list, i.makeOccurrence(file, position))
 	}
 
 	return list
@@ -157,7 +180,7 @@ func (i *Index) ListHeld(defining document.Occurrence) []document.Occurrence {
 			break
 		}
 
-		list = append(list, i.makeOccurrence(position))
+		list = append(list, i.makeOccurrence(file, position))
 	}
 
 	return list
@@ -171,7 +194,7 @@ func (i *Index) FindHolder(occurrence document.Occurrence) (document.Occurrence,
 		return document.Occurrence{}, false
 	}
 
-	return i.makeOccurrence(file.Start + occurrence.Holder), true
+	return i.makeOccurrence(file, file.Start+occurrence.Holder), true
 }
 
 // FindOccurrenceFile returns the file of the index an occurrence is written in, and false for one
@@ -197,10 +220,21 @@ func (i *Index) FindFile(relativePath string) (File, bool) {
 	return i.Files[position], true
 }
 
-// makeOccurrence returns the occurrence at a position as the walk gave it.
-func (i *Index) makeOccurrence(position int32) document.Occurrence {
+// findFileAt returns the file the occurrence at a position is in, and false where Filter left that
+// file out.
+func (i *Index) findFileAt(position int32) (File, bool) {
+	found := sort.Search(len(i.Files), func(other int) bool { return i.Files[other].End > position })
+	if found == len(i.Files) || i.Files[found].Start > position {
+		return File{}, false
+	}
+
+	return i.Files[found], true
+}
+
+// makeOccurrence returns the occurrence at a position, which is in the given file, as the walk
+// gave it.
+func (i *Index) makeOccurrence(file File, position int32) document.Occurrence {
 	kept := i.Occurrences[position]
-	file := i.Files[sort.Search(len(i.Files), func(other int) bool { return i.Files[other].End > position })]
 
 	// A text that is no date, as "" is, gives the zero date.
 	date, _ := jomini.ParseGameDate(i.Texts[kept.Texts[textDate]])

@@ -8,6 +8,21 @@ game:
   name: Victoria 3
   short_name: Vic3
   descriptor: .metadata/metadata.json
+  # Every mod of the Workshop writes these keys, and all of them have multiplayer_synchronized.
+  new_descriptor: |
+    {
+    	"name": "",
+    	"id": "",
+    	"version": "",
+    	"game_id": "victoria3",
+    	"supported_game_version": "",
+    	"short_description": "",
+    	"tags": [],
+    	"relationships": [],
+    	"game_custom_data": {
+    		"multiplayer_synchronized": true
+    	}
+    }
   fixed_mod_folder: true
   steam_app_id: 529340
   digests: Victoria-3-Modding-Co-op/Modding-Digests

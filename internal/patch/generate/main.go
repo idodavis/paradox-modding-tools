@@ -77,8 +77,9 @@ func writePatch(game *install.Game, gameInstall install.Install, cacheFolder str
 		return "", err
 	}
 
-	dumps, writtenAt := schema.ReadDumps(install.ListDumpFolders(game, gameInstall.Folder))
-	gameSchema, err := schema.Build(game, gameInstall.Version.String(), dumps, mounts.Files, cacheFolder)
+	updatedAt := install.ReadInstallUpdatedAt(gameInstall.Folder)
+	dumps := schema.ReadDumps(install.ListDumpFolders(game, gameInstall.Folder), updatedAt)
+	gameSchema, err := schema.Build(game, gameInstall.Version.String(), dumps.Files, mounts.Files, cacheFolder)
 	if err != nil {
 		return "", err
 	}
@@ -87,10 +88,10 @@ func writePatch(game *install.Game, gameInstall install.Install, cacheFolder str
 		fmt.Printf("%s: %s\n", game.ShortName, staleFact)
 	}
 
-	if writtenAt.Before(install.ReadInstallUpdatedAt(gameInstall.Folder)) {
+	if !dumps.IsCurrent {
 		fmt.Printf("%s: its dumps are older than its files\n", game.ShortName)
 
-		dumps = nil
+		dumps.Files = nil
 	}
 
 	patches, err := patch.Read(shippedFolder, game.ID)
@@ -98,7 +99,7 @@ func writePatch(game *install.Game, gameInstall install.Install, cacheFolder str
 		return "", err
 	}
 
-	if !patches.NeedsSnapshot(gameInstall.Version, dumps != nil) {
+	if !patches.NeedsSnapshot(gameInstall.Version, dumps.IsCurrent) {
 		return "nothing to add", nil
 	}
 
@@ -108,7 +109,7 @@ func writePatch(game *install.Game, gameInstall install.Install, cacheFolder str
 		indexes = append(indexes, index.Scan(gameSchema, mounts, root, options))
 	}
 
-	snapshot := patch.ToSnapshot(gameInstall.Version, dumps, mounts, indexes)
+	snapshot := patch.ToSnapshot(gameInstall.Version, dumps.Files, mounts, indexes)
 	patches, err = patch.Write(shippedFolder, gameSchema, patches, snapshot)
 	if err != nil {
 		return "", errors.Join(errors.New("its patch is not whole on disk"), err)

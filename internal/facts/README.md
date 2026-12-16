@@ -47,7 +47,7 @@ a game patch. This page says how a row is written and what each section and memb
 | File | Holds | Read by |
 |---|---|---|
 | `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` | `install` reads `game`, `schema` reads `schema` |
-| `shared.yaml` | the part of `schema` the three games share | `schema` |
+| `shared.yaml` | the parts of `game` and `schema` the three games share | `install` and `schema` |
 | `pmt.yaml` | what PMT says of its own work: the severities, the checks and the words for what it works out | `schema` |
 
 A game's file stands over `shared.yaml` where both write one member of one row. Every row that names
@@ -77,6 +77,7 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `winner_reasons` | why the game uses the winning copy | the reason's ID, then its label and its sentence |
 | `unknown_causes` | why a scope or a key is not known, in a hover card's words | the cause's ID, then its sentence |
 | `differences` | what a game version did to a key or a file | `added`, `removed`, `changed` or `renamed`, then its sentence |
+| `dumps_states` | whose copy of the game's documentation PMT reads | `own`, `older`, `digest`, `snapshot` or `none`, then its label and its sentence |
 
 ```yaml
 winner_rule: last
@@ -151,6 +152,7 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `read_by` | the database whose definitions each name the folder of these files the game reads for them, as an EU5 bookmark names `setup/1337` | a database |
 | `taken_as` | the database in whose place a definition of this one may be named, as a script value is among triggers | a database |
 | `text_only` | only the game's texts link to its definitions, and the same word in script is no link | `yes` |
+| `needs_namespace` | its files declare a namespace above their definitions, under `namespace_key` | `yes` |
 | `priority_field` | the key a definition writes its override priority under | a key |
 | `scope_field` | the key a definition writes the scope its script starts in under | a key |
 | `scope_values` | the scope each value of that key gives, where the value is not the scope type itself | the value, then a scope type |
@@ -227,6 +229,9 @@ decisions:       {folder: common/decisions, fields: {tags: {keys: countries}}}
 | `short_name` | the short name the app shows | a name |
 | `stages` | the folders the game mounts in turn below each root | a list of folders |
 | `descriptor` | the file that describes a mod | a path from the mod's folder |
+| `descriptor_keys` | what each key of a descriptor means, for a hover card | the key, then a sentence |
+| `new_descriptor` | the descriptor of a new mod, before its name and version are filled in | the file's text |
+| `launcher_descriptor` | the launcher finds a mod by a second descriptor, in its own mod folder | `true` |
 | `fixed_mod_folder` | the launcher loads local mods only from its own mod folder | `true` |
 | `thumbnail_folder` | where a new mod's thumbnail is written | a path from the mod's folder |
 | `steam_app_id` | the game's Steam app ID | a number |

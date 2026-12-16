@@ -53,12 +53,51 @@ func lookupDumpFile(name string) (dumpFile, bool) {
 	return file, ok
 }
 
-// ReadDumps returns the dump files in the folders a game writes them to, by name, and when the
-// oldest of them was written: dumps older than the install's last update are not its version's. Of
-// a file in several folders it takes the newest, and it leaves out one it cannot read. The time is
-// zero where there is none.
-func ReadDumps(folders []string) (dumps map[string][]byte, writtenAt time.Time) {
-	dumps = map[string][]byte{}
+// Dumps are the dump files a schema can be built from, and whose they are.
+type Dumps struct {
+	// Files are the dump files as the game wrote them, by name.
+	Files map[string][]byte `json:"-"`
+
+	DumpsState DumpsState `json:"dumpsState"`
+
+	// IsCurrent is whether they are of the version that is installed.
+	IsCurrent bool `json:"isCurrent"`
+}
+
+// A DumpsState is whose the dumps are that a schema is built from. Its words are a row of the
+// schema's DumpsStates.
+type DumpsState string
+
+// The states of the dumps. ReadDumps gives those the game wrote DumpsOwn, or DumpsOlder where it
+// was updated after it wrote them. DumpsDigest are a Modding Co-op's, and DumpsSnapshot those PMT
+// keeps of the newest version it knows.
+const (
+	DumpsOwn      DumpsState = "own"
+	DumpsOlder    DumpsState = "older"
+	DumpsDigest   DumpsState = "digest"
+	DumpsSnapshot DumpsState = "snapshot"
+	DumpsNone     DumpsState = "none"
+)
+
+// ResolveDumps returns the dumps to build a schema from, given those there are, the best first: the
+// first that are of the installed version, else the first that hold a file, else DumpsNone.
+func ResolveDumps(ranked ...Dumps) Dumps {
+	hasFiles := func(dumps Dumps) bool { return len(dumps.Files) > 0 }
+	isCurrent := func(dumps Dumps) bool { return dumps.IsCurrent && hasFiles(dumps) }
+	for _, fits := range []func(dumps Dumps) bool{isCurrent, hasFiles} {
+		if position := slices.IndexFunc(ranked, fits); position >= 0 {
+			return ranked[position]
+		}
+	}
+
+	return Dumps{DumpsState: DumpsNone}
+}
+
+// ReadDumps returns the dumps in the folders a game writes them to, given when its install was last
+// updated: they are of the installed version where none was written before that. Of a file in
+// several folders it takes the newest, and it leaves out one it cannot read.
+func ReadDumps(folders []string, updatedAt time.Time) Dumps {
+	dumps := map[string][]byte{}
 	times := map[string]time.Time{}
 	for _, folder := range folders {
 		// A folder the game has not made yet has no dumps.
@@ -77,13 +116,15 @@ func ReadDumps(folders []string) (dumps map[string][]byte, writtenAt time.Time) 
 		}
 	}
 
-	for _, fileTime := range times {
-		if writtenAt.IsZero() || fileTime.Before(writtenAt) {
-			writtenAt = fileTime
-		}
+	isOlder := func(writtenAt time.Time) bool { return writtenAt.Before(updatedAt) }
+	switch {
+	case len(dumps) == 0:
+		return Dumps{DumpsState: DumpsNone}
+	case slices.ContainsFunc(slices.Collect(maps.Values(times)), isOlder):
+		return Dumps{Files: dumps, DumpsState: DumpsOlder}
 	}
 
-	return dumps, writtenAt
+	return Dumps{Files: dumps, DumpsState: DumpsOwn, IsCurrent: true}
 }
 
 // ParseDumps returns the databases the dumps declare, by their keys, with the definitions the dump

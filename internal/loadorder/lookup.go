@@ -1,6 +1,7 @@
 package loadorder
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
@@ -73,6 +74,8 @@ type Reference struct {
 	// Definition is the occurrence that defines what it is written in, and nil where that is
 	// nothing.
 	Definition *document.Occurrence `json:"definition,omitempty"`
+
+	file int32 // the position of its file in the mounts
 }
 
 // Lookup returns the definition that a key names in a database, or that makes the key, as a
@@ -161,11 +164,12 @@ func (l *LoadOrder) listWritten(database, key string) []Reference {
 	var references []Reference
 	for _, rootIndex := range l.Indexes {
 		for _, occurrence := range rootIndex.ListOccurrences(database, key, document.RoleRefers) {
-			if position, ok := l.Mounts.FindFile(occurrence.Site.Path); !ok || !l.Mounts.Has(position) {
+			position, ok := l.Mounts.FindFile(occurrence.Site.Path)
+			if !ok || !l.Mounts.Has(position) {
 				continue
 			}
 
-			reference := Reference{Occurrence: occurrence, Origin: rootIndex.Root.Origin}
+			reference := Reference{Occurrence: occurrence, Origin: rootIndex.Root.Origin, file: position}
 			if holder, ok := rootIndex.FindHolder(occurrence); ok {
 				reference.Definition = &holder
 			}
@@ -173,6 +177,12 @@ func (l *LoadOrder) listWritten(database, key string) []Reference {
 			references = append(references, reference)
 		}
 	}
+
+	slices.SortStableFunc(references, func(reference, other Reference) int {
+		paths := strings.Compare(l.Mounts.Files[reference.file].RelativePath, l.Mounts.Files[other.file].RelativePath)
+
+		return cmp.Or(l.Mounts.CompareRoots(reference.file, other.file), paths)
+	})
 
 	return references
 }

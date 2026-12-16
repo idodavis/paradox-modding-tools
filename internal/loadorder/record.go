@@ -36,6 +36,21 @@ type walkedFiles struct {
 	byPath map[string]*walkedFile
 }
 
+// filter returns those of the files whose paths fit.
+func (w *walkedFiles) filter(fits func(filePath string) bool) *walkedFiles {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	filtered := &walkedFiles{byPath: map[string]*walkedFile{}}
+	for filePath, walked := range w.byPath {
+		if fits(filePath) {
+			filtered.byPath[filePath] = walked
+		}
+	}
+
+	return filtered
+}
+
 // A walkedFile is a file's document with the record of each definition in it, by the position of
 // the occurrence that defines it.
 type walkedFile struct {
@@ -81,16 +96,21 @@ func (l *LoadOrder) findWalked(filePath string) *walkedFile {
 	return l.walkFile(filePath)
 }
 
-// walkFile returns the file at a path walked, and one with no record where it cannot be read.
+// walkFile returns the file at a path walked, an open file's document as it is, and one with no
+// record where it cannot be read.
 func (l *LoadOrder) walkFile(filePath string) *walkedFile {
-	walked := &walkedFile{document: &document.Document{}, definitions: map[int32]*document.Record{}}
-	position, ok := l.Mounts.FindFile(filePath)
-	text, err := files.ReadText(filePath)
-	if !ok || err != nil {
-		return walked
+	walked := &walkedFile{document: l.Documents[files.FoldPath(filePath)], definitions: map[int32]*document.Record{}}
+	if walked.document == nil {
+		walked.document = &document.Document{}
+		position, ok := l.Mounts.FindFile(filePath)
+		text, err := files.ReadText(filePath)
+		if !ok || err != nil {
+			return walked
+		}
+
+		walked.document = document.Walk(l.Schema, l.Mounts.Files[position], text)
 	}
 
-	walked.document = document.Walk(l.Schema, l.Mounts.Files[position], text)
 	var add func(records []document.Record)
 	add = func(records []document.Record) {
 		for position := range records {

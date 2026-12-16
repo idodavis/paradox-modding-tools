@@ -261,7 +261,7 @@ func (l *LoadOrder) judgeFiles() []ReportFinding {
 		isGame := func(other files.File) bool { return other.Origin == files.OriginVanilla }
 		switch game := slices.IndexFunc(hidden, isGame); {
 		case !ok || l.Mounts.IsUnmounted(int32(position)):
-		case loaded.Path != file.Path && loaded.Origin != file.Origin && !hasSameContent(file, loaded):
+		case loaded.Path != file.Path && loaded.Origin != file.Origin && !l.hasSameContent(file, loaded):
 			winnerMod := l.describeOrigin(loaded.Origin)
 			sites := []document.Site{winnerSite, site}
 			finding := l.makeFinding("file-conflict", sites, mod, winnerMod, file.RelativePath, winnerMod)
@@ -278,17 +278,27 @@ func (l *LoadOrder) judgeFiles() []ReportFinding {
 	return findings
 }
 
-// hasSameContent reports whether two files hold the same bytes. One that cannot be read is not the
-// same as another.
-func hasSameContent(file, other files.File) bool {
-	if file.Size != other.Size {
+// hasSameContent reports whether two files hold the same bytes, an open one those it would be saved
+// with. One that cannot be read is not the same as another.
+func (l *LoadOrder) hasSameContent(file, other files.File) bool {
+	open, otherOpen := l.Documents[file.FoldedPath], l.Documents[other.FoldedPath]
+	if open == nil && otherOpen == nil && file.Size != other.Size {
 		return false
 	}
 
-	content, err := os.ReadFile(file.Path)
-	otherContent, otherErr := os.ReadFile(other.Path)
+	content, err := readContent(file, open)
+	otherContent, otherErr := readContent(other, otherOpen)
 
 	return err == nil && otherErr == nil && bytes.Equal(content, otherContent)
+}
+
+// readContent returns the content of a file, which is that of its document where it is open.
+func readContent(file files.File, open *document.Document) ([]byte, error) {
+	if open != nil {
+		return open.Text.Encode(), nil
+	}
+
+	return os.ReadFile(file.Path)
 }
 
 // makeConflict returns a finding about a mod whose copy the game uses another mod's in place of,

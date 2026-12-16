@@ -147,6 +147,26 @@ func TestWalkDefinitionEntryMode(t *testing.T) {
 	}
 }
 
+func TestListParameters(t *testing.T) {
+	gameSchema := buildSchema(t)
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{text: "bold = { level = 3 } # $LEVEL$"},
+		{text: "bold = { level = $LEVEL$ has_$FLAG$_flag = yes \"$LEVEL$ and $DESC$\" }", want: []string{"LEVEL", "FLAG", "DESC"}},
+		{text: "bold = { level = $LEVEL|3$ on_gain = { pay = $LEVEL|2$ } }", want: []string{"LEVEL|3"}},
+		{text: "bold = { level = $LEVEL|3$ on_gain = { pay = $LEVEL$ } }", want: []string{"LEVEL"}},
+	}
+
+	for _, test := range tests {
+		got := walkText(gameSchema, traitsPath, test.text).Occurrences[0].Parameters
+		if !slices.Equal(got, test.want) {
+			t.Errorf("Walk() of common/traits/mod.txt, %q gave bold the parameters %q, want %q", test.text, got, test.want)
+		}
+	}
+}
+
 func TestDefineFile(t *testing.T) {
 	gameSchema := buildSchema(t)
 	gameSchema.Databases["event_window_widgets"] = &schema.Database{

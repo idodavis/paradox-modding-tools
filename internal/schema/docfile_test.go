@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -72,5 +73,22 @@ brave = {
 	}
 	if diff := cmp.Diff(want, gameSchema.Databases["traits"]); diff != "" {
 		t.Errorf("readDocFiles() of _traits.info gave the database traits (-want +got):\n%s", diff)
+	}
+}
+
+func TestWalkFields(t *testing.T) {
+	fields := map[string]*Field{
+		"cost":  {Key: "cost", Fields: map[string]*Field{"value": {Key: "value"}, "add": {Key: "add"}, "if": {Key: "if"}}},
+		"group": {Key: "group"},
+		"level": {Key: "level"},
+		"brave": {Key: "brave"},
+	}
+
+	var got []string
+	walkFields(fields, func(field *Field) { got = append(got, field.Key) })
+
+	want := []string{"brave", "cost", "add", "if", "value", "group", "level"}
+	if !slices.Equal(got, want) {
+		t.Errorf("walkFields() of four fields and three in one of them visited %q, want %q", got, want)
 	}
 }

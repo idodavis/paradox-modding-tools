@@ -159,6 +159,12 @@ schema:
     # It takes entry modes though it is not in common: one of the game's DLCs writes INJECT:beards.
     portrait_modifiers: {folder: gfx/portraits/portrait_modifiers, takes_entry_modes: all}
 
+    # Beside these keys a portrait type of an animation holds variants, under any name. See
+    # main_menu/gfx/portraits/portrait_animations/example.txt.
+    portrait_animations:
+      folder: gfx/portraits/portrait_animations
+      fields: {male: {value: fields, fields: {default: {}, portrait_modifier: {}, case_n: {}}}}
+
     # A gene takes entry modes inside the block of its sort, where the game's DLCs write them.
     genes: {folder: common/genes, takes_entry_modes: all}
 

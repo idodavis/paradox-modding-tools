@@ -1,6 +1,7 @@
 package patch
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -81,7 +82,7 @@ func ToSnapshot(
 func Compare(gameSchema *schema.Schema, before, after *Snapshot) Patch {
 	patch := Patch{
 		Version: after.Version, Base: before.Version, HasDumps: after.HasDumps,
-		KeyDifferences: compareDefinitions(before, after),
+		KeyDifferences: compareDefinitions(gameSchema, before, after),
 	}
 	if after.HasDumps {
 		patch.KeyDifferences = joinDumps(patch.KeyDifferences, compareDumps(gameSchema, before, after))
@@ -103,8 +104,10 @@ func Compare(gameSchema *schema.Schema, before, after *Snapshot) Patch {
 }
 
 // compareDefinitions returns what differs in the definitions of the game's files, by database. A
-// key with no hash is never changed.
-func compareDefinitions(before, after *Snapshot) map[string][]KeyDifference {
+// key with no hash is never changed. A database that one version has none of is left out where that
+// version has its files: a release of PMT reads it that did not before, or no longer does, and the
+// game did not change.
+func compareDefinitions(gameSchema *schema.Schema, before, after *Snapshot) map[string][]KeyDifference {
 	databases := maps.Clone(before.DefinitionHashes)
 	maps.Copy(databases, after.DefinitionHashes)
 
@@ -112,12 +115,34 @@ func compareDefinitions(before, after *Snapshot) map[string][]KeyDifference {
 	isChanged := func(before, after uint64) bool { return before != 0 && after != 0 && before != after }
 	for database := range databases {
 		beforeHashes, afterHashes := before.DefinitionHashes[database], after.DefinitionHashes[database]
+		if len(beforeHashes) == 0 && before.hasFileOf(gameSchema.Databases[database]) ||
+			len(afterHashes) == 0 && after.hasFileOf(gameSchema.Databases[database]) {
+			continue
+		}
+
 		if differences := compareKeys(beforeHashes, afterHashes, isChanged); len(differences) > 0 {
 			compared[database] = joinRenamed(differences, beforeHashes, afterHashes)
 		}
 	}
 
 	return compared
+}
+
+// hasFileOf reports whether the version has a file where a database's definitions are written. It
+// is true of nil, a database the schema has no more, since nothing tells where its files are.
+func (s *Snapshot) hasFileOf(database *schema.Database) bool {
+	if database == nil {
+		return true
+	}
+
+	databasePath := "/" + cmp.Or(database.File, database.Folder) + "/"
+	for relativePath := range s.FileHashes {
+		if strings.Contains("/"+relativePath+"/", databasePath) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // joinRenamed returns a database's differences with each key that was renamed as one: where a key

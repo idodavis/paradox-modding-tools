@@ -112,6 +112,10 @@ const (
 	CustomLocalization = "custom_localization"
 )
 
+// ScriptedLists holds the lists a mod may make. Its star keys, as any_%s, fit every word that runs
+// through a list, whatever makes it.
+const ScriptedLists = "scripted_lists"
+
 // The databases a GUI file defines in. The fields of GUITypes are what a widget writes: those
 // PMT's facts say the value of, and each key vanilla writes before a block that is no type's. Any
 // other key before a block is a type.
@@ -893,14 +897,7 @@ type StarKeyMatch struct {
 func (s *Schema) ListStarKeyMatches(list, key string) []StarKeyMatch {
 	var matches []StarKeyMatch
 	for _, database := range s.Databases {
-		for _, starKey := range database.ListStarKeys(list) {
-			prefix, suffix, _ := strings.Cut(starKey, KeyPlace)
-			rest, hasPrefix := strings.CutPrefix(key, prefix)
-			rest, hasSuffix := strings.CutSuffix(rest, suffix)
-			if hasPrefix && hasSuffix && rest != "" {
-				matches = append(matches, StarKeyMatch{StarKey: starKey, Database: database.Key, Key: database.KeyPrefix + rest})
-			}
-		}
+		matches = append(matches, database.ListStarKeyMatches(list, key)...)
 	}
 
 	slices.SortFunc(matches, func(match, other StarKeyMatch) int {
@@ -1019,6 +1016,22 @@ func (d *Database) ListStarKeys(list string) []string {
 	}
 
 	return nil
+}
+
+// ListStarKeyMatches returns the definitions of the database that would make a key of a list of the
+// dumps, one for each of its star keys that fits it.
+func (d *Database) ListStarKeyMatches(list, key string) []StarKeyMatch {
+	var matches []StarKeyMatch
+	for _, starKey := range d.ListStarKeys(list) {
+		prefix, suffix, _ := strings.Cut(starKey, KeyPlace)
+		rest, hasPrefix := strings.CutPrefix(key, prefix)
+		rest, hasSuffix := strings.CutSuffix(rest, suffix)
+		if hasPrefix && hasSuffix && rest != "" {
+			matches = append(matches, StarKeyMatch{StarKey: starKey, Database: d.Key, Key: d.KeyPrefix + rest})
+		}
+	}
+
+	return matches
 }
 
 // FillStarKey returns the word that a definition of the database makes by one of its star keys.

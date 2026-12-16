@@ -111,6 +111,7 @@ func TestIndex_ListDefinitions(t *testing.T) {
 
 func TestIndex_ListFileOccurrences(t *testing.T) {
 	gameSchema, folder := makeMod(t)
+	writeFile(t, folder, "common/scripted_effects/a.txt", "gift = { give = $AMOUNT$ to = $TARGET|root$ }\n")
 	index := Scan(gameSchema, mountMod(t, folder), 0, ScanOptions{CacheFolder: t.TempDir()})
 
 	for _, file := range index.Files {
@@ -148,7 +149,7 @@ func TestIndex_FindHolder(t *testing.T) {
 	occurrences := index.ListOccurrences("traits", "brave")
 
 	want := index.ListDefinitions("traits")[1]
-	if holder, ok := index.FindHolder(occurrences[1]); !ok || holder != want {
+	if holder, ok := index.FindHolder(occurrences[1]); !ok || !cmp.Equal(holder, want) {
 		t.Errorf("FindHolder() of a reference craven holds = %+v, %t, want %+v, true", holder, ok, want)
 	}
 	if holder, ok := index.FindHolder(occurrences[0]); ok {

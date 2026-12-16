@@ -271,8 +271,9 @@ func listStaleFields(prefix string, fields, stated map[string]*Field, isWritten 
 	for _, key := range slices.Sorted(maps.Keys(stated)) {
 		field := fields[key]
 
-		// The dumps alone give a description or arguments.
-		isListed := field.Description != "" || len(field.Arguments) > 0
+		// The dumps alone give a description or arguments. A case is for any key, so vanilla may
+		// write none.
+		isListed := field.Description != "" || len(field.Arguments) > 0 || key == CaseKey
 		if field.Source == SourcePMT && !isListed && !isWritten(field) {
 			stale = append(stale, fmt.Sprintf("%s %s: the game no longer names it", prefix, key))
 		}

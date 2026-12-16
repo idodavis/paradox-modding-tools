@@ -37,10 +37,10 @@ a game patch. This page says how a row is written and what each section and memb
     in the row. Where the game took it out, delete the row.
 
 3.  For a placeholder with no row, find the database whose definitions stand in its place and write
-    its row under `placeholders`. Where no database's do, leave it: it is printed again each time,
-    and nothing else comes of it.
+    its row under `placeholders`. Where the words are the game's own and no database has them, write
+    `none`.
 
-4.  Run the generator again, until it prints only the rows you left.
+4.  Run the generator again, until it prints none.
 
 ## The files
 
@@ -68,7 +68,7 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `namespace_key` | the key a file of events declares a namespace under | a key |
 | `scripted_databases` | the folders whose definitions make words for script | a row for each, keyed by its name |
 | `leads` | what a statement defines, by the word written before it | a row for each lead |
-| `placeholders` | the database each placeholder of CK3's `modifiers.log` stands for | the placeholder, then a database |
+| `placeholders` | the database each placeholder of CK3's `modifiers.log` stands for | the placeholder, then a database, or `none` where the game has fixed the words |
 | `databases` | the databases | a row for each, keyed by its name |
 | `severities` | how much the game loses by a finding | a list of rows, the worst first |
 | `checks` | the table of checks | a row for each, keyed by its ID |
@@ -225,6 +225,9 @@ triggers:        {definitions: {any_province: {scopes: [state], output_scopes: [
 advances:        {folder: common/advances, fields: {requires: {read_first: yes}}}
 decisions:       {folder: common/decisions, fields: {tags: {keys: countries}}}
 ```
+
+Where a mod may name the keys of a block as it likes, as it names its own animations, the row under
+`fields` is keyed `case_n`. It says what every key takes that no other row of the block names.
 
 ## The members of `game`
 

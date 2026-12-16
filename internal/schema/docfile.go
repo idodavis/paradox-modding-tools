@@ -727,9 +727,11 @@ func spreadDescriptions(gameSchema *Schema) {
 	}
 }
 
-// walkFields calls a function for each field of a map, and for each field inside one in turn.
+// walkFields calls a function for each field of a map, and for each field inside one in turn, in
+// the order of their keys.
 func walkFields(fields map[string]*Field, visit func(field *Field)) {
-	for _, field := range fields {
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		field := fields[key]
 		visit(field)
 		walkFields(field.Fields, visit)
 	}

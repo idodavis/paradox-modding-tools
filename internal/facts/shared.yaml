@@ -168,6 +168,17 @@ schema:
     genes:
       folder: common/genes
       nested_in: ["*", special_genes/accessory_genes, special_genes/morph_genes]
+
+    # A template is written inside its gene: chin_forward_neg in gene_chin_forward. Many genes have
+    # one of the same name, so every copy counts.
+    gene_templates:
+      folder: common/genes
+      nested_in:
+        - morph_genes/*
+        - accessory_genes/*
+        - special_genes/morph_genes/*
+        - special_genes/accessory_genes/*
+      winner_rule: merged
     template_lists: {folder: common/coat_of_arms/template_lists, nested_in: ["*"]}
 
     # A list of colors can be used as a color: color1 = list "normal_colors".

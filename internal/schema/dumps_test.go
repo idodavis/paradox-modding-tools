@@ -123,6 +123,14 @@ func TestParseDumps(t *testing.T) {
 	}
 }
 
+func TestParseDumps_NoFiles(t *testing.T) {
+	for key, database := range ParseDumps(nil) {
+		if database.Definitions == nil {
+			t.Errorf("ParseDumps() of no files gave %s no map of definitions, want an empty one to add to", key)
+		}
+	}
+}
+
 func TestParseDefinitions(t *testing.T) {
 	// a dump file's own title, and the line of dashes its first entry follows
 	const title = "Documentation:\n\n--------------------\n\n"

@@ -113,6 +113,11 @@ type Occurrence struct {
 	// script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
 	Optional bool `json:"optional,omitempty"`
 
+	// Parameters holds, for a definition, each parameter its block uses: TARGET for $TARGET$, and
+	// TARGET|root for one with a default wherever it is used. For a reference to a scripted
+	// definition it holds each parameter given there, as TARGET.
+	Parameters []string `json:"parameters,omitempty"`
+
 	// EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
 	// Priority the override priority its definition writes, 0 where it writes none.
 	EntryMode string `json:"entryMode,omitempty"`
@@ -137,6 +142,9 @@ const (
 	RoleRefers    = "refers"
 	RoleLocalizes = "localizes"
 )
+
+// DefaultSeparator stands between a parameter's key and its default in an occurrence's Parameters.
+const DefaultSeparator = "|"
 
 // noHolder is the Holder of an occurrence written in no definition.
 const noHolder = -1
@@ -306,8 +314,13 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 		Site: w.makeSite(current.Span),
 	}
 	if database, fieldKey := w.findKeyDatabase(current, field, in); database != "" {
-		w.isOptional = in.hasParameterKey || in.holds == schema.ValueNumber
-		record.Reference = w.addReference(database, cmp.Or(current.Key, w.tree.UnquotedSpan(current.Value)), fieldKey)
+		w.isOptional = in.hasUnknownKeys || in.holds == schema.ValueNumber
+		reference := w.makeReference(database, cmp.Or(current.Key, w.tree.UnquotedSpan(current.Value)), fieldKey)
+		if field == nil {
+			reference.Parameters = w.listKeys(statement)
+		}
+
+		record.Reference = w.addOccurrence(reference)
 	}
 
 	w.isOptional = w.tree.TextAt(current.Operator) == "?="

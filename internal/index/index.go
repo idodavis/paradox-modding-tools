@@ -82,11 +82,14 @@ type keptOccurrence struct {
 
 	StartLine, StartColumn, EndLine, EndColumn int32
 
-	Holder, Priority int32
-	Hash             uint64
-
+	Holder, Priority     int32
 	Own, Optional, Local bool
+	Hash                 uint64
 }
+
+// parameterSeparator stands between an occurrence's parameters in their one text. Neither a
+// parameter's key nor its default can hold it.
+const parameterSeparator = "$"
 
 // Where each text of an occurrence is in a keptOccurrence's Texts.
 const (
@@ -94,6 +97,7 @@ const (
 	textKey
 	textRole
 	textField
+	textParameters
 	textEntryMode
 	textDate
 	textCount
@@ -250,6 +254,11 @@ func (i *Index) makeOccurrence(file File, position int32) document.Occurrence {
 	// A text that is no date, as "" is, gives the zero date.
 	date, _ := jomini.ParseGameDate(i.Texts[kept.Texts[textDate]])
 
+	var parameters []string
+	if written := i.Texts[kept.Texts[textParameters]]; written != "" {
+		parameters = strings.Split(written, parameterSeparator)
+	}
+
 	return document.Occurrence{
 		Database: i.Texts[kept.Texts[textDatabase]],
 		Key:      i.Texts[kept.Texts[textKey]],
@@ -258,16 +267,17 @@ func (i *Index) makeOccurrence(file File, position int32) document.Occurrence {
 			StartLine: int(kept.StartLine), StartColumn: int(kept.StartColumn),
 			EndLine: int(kept.EndLine), EndColumn: int(kept.EndColumn),
 		}},
-		Position:  position - file.Start,
-		Holder:    kept.Holder,
-		Field:     i.Texts[kept.Texts[textField]],
-		Own:       kept.Own,
-		Optional:  kept.Optional,
-		EntryMode: i.Texts[kept.Texts[textEntryMode]],
-		Priority:  kept.Priority,
-		Hash:      kept.Hash,
-		Local:     kept.Local,
-		Date:      date,
+		Position:   position - file.Start,
+		Holder:     kept.Holder,
+		Field:      i.Texts[kept.Texts[textField]],
+		Own:        kept.Own,
+		Optional:   kept.Optional,
+		Parameters: parameters,
+		EntryMode:  i.Texts[kept.Texts[textEntryMode]],
+		Priority:   kept.Priority,
+		Hash:       kept.Hash,
+		Local:      kept.Local,
+		Date:       date,
 	}
 }
 
@@ -281,12 +291,13 @@ func (i *Index) keepOccurrence(occurrence document.Occurrence) {
 	written := occurrence.Site.Range
 	i.Occurrences = append(i.Occurrences, keptOccurrence{
 		Texts: [textCount]uint32{
-			textDatabase:  i.intern(occurrence.Database),
-			textKey:       i.intern(occurrence.Key),
-			textRole:      i.intern(occurrence.Role),
-			textField:     i.intern(occurrence.Field),
-			textEntryMode: i.intern(occurrence.EntryMode),
-			textDate:      i.intern(date),
+			textDatabase:   i.intern(occurrence.Database),
+			textKey:        i.intern(occurrence.Key),
+			textRole:       i.intern(occurrence.Role),
+			textField:      i.intern(occurrence.Field),
+			textParameters: i.intern(strings.Join(occurrence.Parameters, parameterSeparator)),
+			textEntryMode:  i.intern(occurrence.EntryMode),
+			textDate:       i.intern(date),
 		},
 		StartLine: int32(written.StartLine), StartColumn: int32(written.StartColumn),
 		EndLine: int32(written.EndLine), EndColumn: int32(written.EndColumn),

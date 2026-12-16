@@ -133,7 +133,7 @@ func ReadDumps(folders []string, updatedAt time.Time) Dumps {
 func ParseDumps(dumps map[string][]byte) map[string]*Database {
 	databases := map[string]*Database{}
 	for _, file := range dumpFiles {
-		databases[file.database] = &Database{Key: file.database}
+		databases[file.database] = &Database{Key: file.database, Definitions: map[string]*Field{}}
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(dumps)) {

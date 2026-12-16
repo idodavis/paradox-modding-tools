@@ -24,9 +24,8 @@ schema:
   winner_rule: last
 
   # What each placeholder of logs/modifiers.log stands for. $TERRAIN_TYPE$_advantage is written
-  # plains_advantage, with the key of a terrain type.
-  #
-  # $MEN_AT_ARMS_TYPE$ and $SUBJECT_SALARY$ have no row, since neither stands for a definition.
+  # plains_advantage, with the key of a terrain type. none is for words the game has fixed:
+  # $SUBJECT_SALARY$ is gold, gold_county and the like.
   placeholders:
     CULTURE: culture_cultures
     DISTRICT_TYPE: districts
@@ -35,11 +34,13 @@ schema:
     GOVERNMENT_TYPE: governments
     HOLDING_TYPE: holdings
     LIFESTYLE: lifestyles
+    MEN_AT_ARMS_TYPE: men_at_arms_base_types
     RELIGIOUS: religion_types
     RELIGIOUS_FAMILY: religion_family_types
     SCHEME_TYPE: scheme_types
     SCRIPTED_RELATION: scripted_relations
     SITUATION_TYPE: situation_situations
+    SUBJECT_SALARY: none
     TAX_SLOT_TYPE: tax_slots_types
     TERRAIN_TYPE: terrain_types
     TRADE_GOOD_CATEGORY: trade_good_categories
@@ -227,6 +228,52 @@ schema:
       subfolders: yes
       nested_in: ["*/parameters"]
       winner_rule: merged
+
+    # Men-at-arms make a base type by naming it: type = heavy_infantry. Many name the same one, so
+    # every copy counts. The game makes heavy_infantry_toughness_mult and more from each.
+    men_at_arms_base_types:
+      folder: common/men_at_arms_types
+      keyed_by: type
+      winner_rule: merged
+
+    # A gene's templates are blocks too, and this one is none.
+    genes: {folder: common/genes, fields: {ugliness_feature_categories: {}}}
+
+    # A government's rules are the game's own flags, and some have the name of a trigger. These are
+    # the ones that common/governments/_governments.info leaves out.
+    governments:
+      folder: common/governments
+      fields:
+        government_rules:
+          value: fields
+          fields:
+            allow_accolades: {value: yes/no}
+            can_have_vassal_suzerain: {value: yes/no}
+            can_sponsor_construction: {value: yes/no}
+
+    # An animation is written for each portrait type, and default is for all of them. Beside its own
+    # keys a portrait type holds variants, under any name. _animations.info has the keys of male.
+    portrait_animations:
+      folder: gfx/portraits/portrait_animations
+      fields:
+        default:
+          value: fields
+          fields:
+            default: {}
+            force: {}
+            portrait_modifier: {}
+            portrait_modifier_pack: {}
+            portrait_modifier_set: {}
+            case_n: {}
+        female:
+          value: fields
+          fields:
+            default: {}
+            portrait_modifier: {}
+            portrait_modifier_pack: {}
+            portrait_modifier_set: {}
+            case_n: {}
+        male: {value: fields, fields: {case_n: {}}}
 
     # A modifier's block holds modifiers beside its icon and its scale.
     common_modifiers: {folder: common/modifiers, value: modifiers}

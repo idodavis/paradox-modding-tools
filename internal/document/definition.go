@@ -50,6 +50,7 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 	defining := &Occurrence{
 		Database: database.Key, Key: key, Role: RoleDefines, Site: w.makeSite(span), Holder: w.holder,
 		EntryMode: entryMode, Hash: w.tree.HashStatement(statement), Date: w.date,
+		Parameters: w.listParameters(statement),
 	}
 	if priority, ok := w.tree.FindChildValue(statement, database.PriorityField); ok {
 		// A priority that is no whole number is none.
@@ -105,6 +106,35 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 	w.savedScopes, w.saving, w.temporaryScopes, w.countedScopes = savedScopes, saving, temporaryScopes, countedScopes
 
 	return record
+}
+
+// listParameters returns the parameters a definition's block uses, in the order first used, each as
+// an occurrence's Parameters has it.
+func (w *walk) listParameters(statement int32) []string {
+	definition := w.tree.Statements[statement]
+	if !strings.Contains(w.tree.TextAt(definition.Span), "$") {
+		return nil
+	}
+
+	var parameters []string
+	for _, current := range w.tree.Statements[statement+1 : definition.Last] {
+		for _, span := range []jomini.Span{current.Key, current.Tag, current.Value} {
+			for _, used := range jomini.ListParameters(w.tree.TextAt(span), span.Start) {
+				key, written := w.tree.TextAt(used.Key), w.text[used.Key.Start:used.Span.End-1]
+				isSame := func(parameter string) bool {
+					return parameter == key || strings.HasPrefix(parameter, key+DefaultSeparator)
+				}
+				position := slices.IndexFunc(parameters, isSame)
+				if position < 0 {
+					parameters = append(parameters, written)
+				} else if written == key {
+					parameters[position] = key
+				}
+			}
+		}
+	}
+
+	return parameters
 }
 
 // readOwnScope returns the scope a definition's own line gives its script: what it writes under

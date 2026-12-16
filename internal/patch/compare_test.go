@@ -131,6 +131,28 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+func TestCompareDefinitions_NewDatabase(t *testing.T) {
+	const geneTemplates, addedDatabase = "gene_templates", "rite_types"
+	gameSchema := &schema.Schema{Databases: map[string]*schema.Database{
+		geneTemplates: {Key: geneTemplates, Folder: "common/genes"},
+		addedDatabase: {Key: addedDatabase, Folder: "common/religion/rite_types"},
+	}}
+	before := &Snapshot{
+		DefinitionHashes: map[string]map[string]uint64{"read_no_more": {oldKey: 1}},
+		FileHashes:       map[string]string{"common/genes/00_genes.txt": "1", "common/religion/religions/a.txt": "2"},
+	}
+	after := &Snapshot{
+		DefinitionHashes: map[string]map[string]uint64{geneTemplates: {"nose": 1}, addedDatabase: {"latin": 2}},
+		FileHashes:       map[string]string{"common/genes/00_genes.txt": "1", "common/religion/rite_types/a.txt": "3"},
+	}
+
+	want := map[string][]KeyDifference{addedDatabase: {{Key: "latin", Difference: DifferenceAdded}}}
+	if diff := cmp.Diff(want, compareDefinitions(gameSchema, before, after)); diff != "" {
+		t.Errorf("compareDefinitions() of a database PMT reads anew, one the game added and one PMT reads no more "+
+			"(-want +got):\n%s", diff)
+	}
+}
+
 func TestJoinRenamed(t *testing.T) {
 	isChanged := func(before, after uint64) bool { return before != after }
 	bothKeys := []KeyDifference{{Key: newKey, Difference: DifferenceAdded}, {Key: oldKey, Difference: DifferenceRemoved}}

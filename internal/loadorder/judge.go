@@ -43,6 +43,9 @@ type judge struct {
 	versionRange patch.Patches
 
 	named map[definitionName]namedDefinition
+
+	// scripted holds the definition of each trigger and effect referred to so far.
+	scripted map[writtenName]Definition
 }
 
 type definitionName struct{ database, key string }
@@ -68,7 +71,7 @@ func (l *LoadOrder) newJudge(origin string) (*judge, bool) {
 
 	return &judge{
 		LoadOrder: l.Filter(append(l.ListDependencies(origin), origin)), whole: l, mod: mod,
-		versionRange: versionRange, named: map[definitionName]namedDefinition{},
+		versionRange: versionRange, named: map[definitionName]namedDefinition{}, scripted: map[writtenName]Definition{},
 	}, true
 }
 
@@ -99,6 +102,7 @@ func (j *judge) judgeFile(file scannedFile) []document.Finding {
 			add(j.judgeRepeated(occurrence, file.Language))
 		case file.Language == "" || slices.Contains(j.Languages, file.Language):
 			add(j.judgeReference(occurrence, occurrences))
+			findings = append(findings, j.judgeParameters(occurrence)...)
 		}
 	}
 
@@ -306,14 +310,14 @@ func (j *judge) findNamed(database, key string) namedDefinition {
 			case current.Local:
 				found.localPaths = append(found.localPaths, current.Site.Path)
 			case current.Origin == j.mod.Origin || j.Mounts.IsLoaded(current.file):
-				return namedDefinition{isDefined: true}
+				found.isDefined = true
 			default:
 				hasCopy = true
 			}
 		}
 	}
 
-	found.isDefined = !hasCopy && j.isNamedByGame(database, key)
+	found.isDefined = found.isDefined || !hasCopy && j.isNamedByGame(database, key)
 
 	return found
 }
@@ -395,6 +399,54 @@ func (j *judge) judgePatched(occurrence document.Occurrence) (document.Finding, 
 	}
 
 	return document.Finding{}, false
+}
+
+// judgeParameters returns the findings of a reference to a scripted definition: one for each
+// parameter given there that the definition does not use, and one for each it uses with no default
+// that is not given.
+func (j *judge) judgeParameters(occurrence document.Occurrence) []document.Finding {
+	if occurrence.Database != schema.Triggers && occurrence.Database != schema.Effects {
+		return nil
+	}
+
+	name := writtenName{database: occurrence.Database, key: occurrence.Key}
+	if slices.Contains(j.resolveName(name.database, name.key).localPaths, occurrence.Site.Path) {
+		name.askedFrom = occurrence.Site.Path
+	}
+
+	definition, ok := j.scripted[name]
+	if !ok {
+		definition, _ = j.findDefinition(name.database, name.key, name.askedFrom)
+		j.scripted[name] = definition
+	}
+
+	isScripted := definition.Key == occurrence.Key && len(definition.Copies) > 0 && definition.Copies[0].isTaken
+	if !isScripted {
+		return nil
+	}
+
+	var findings []document.Finding
+	add := func(difference, parameter string) {
+		sites, facts := []document.Site{occurrence.Site}, []string{difference, parameter, occurrence.Key}
+		findings = append(findings, j.makeFinding("parameter-not-used-or-not-set", sites, facts...))
+	}
+
+	var keys []string
+	for _, parameter := range definition.Copies[0].Parameters {
+		key, _, hasDefault := strings.Cut(parameter, document.DefaultSeparator)
+		keys = append(keys, key)
+		if !hasDefault && !slices.Contains(occurrence.Parameters, key) {
+			add("Unset", key)
+		}
+	}
+
+	for _, key := range occurrence.Parameters {
+		if !slices.Contains(keys, key) {
+			add("Unused", key)
+		}
+	}
+
+	return findings
 }
 
 // judgeEntryMode returns the finding of a definition whose entry mode finds nothing to change, and

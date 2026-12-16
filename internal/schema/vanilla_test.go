@@ -254,6 +254,32 @@ func TestResolveKeys(t *testing.T) {
 	}
 }
 
+func TestCountStarKeys_Placeholders(t *testing.T) {
+	modifiers := map[string]*Field{"$TERRAIN$_advantage": {}, "$SALARY$_mult": {}, "$GONE$_mult": {}, "$NEW$_mult": {}}
+	gameSchema := &Schema{
+		EmptyValues:  []string{"none"},
+		Placeholders: map[string]string{"TERRAIN": "terrain_types", "SALARY": "none", "GONE": "missing", "OLD": "terrain_types"},
+		Databases: map[string]*Database{
+			Triggers: {Key: Triggers}, Effects: {Key: Effects}, Modifiers: {Key: Modifiers, Definitions: modifiers},
+			"terrain_types": {Key: "terrain_types"},
+		},
+	}
+
+	countStarKeys(gameSchema, &vanilla{})
+
+	want := []string{
+		"placeholder NEW: it has no row",
+		"placeholder GONE: it names no database, missing",
+		"placeholder OLD: the dumps write it no longer",
+	}
+	if !slices.Equal(gameSchema.StaleFacts, want) {
+		t.Errorf("countStarKeys() gave the stale facts %q, want %q", gameSchema.StaleFacts, want)
+	}
+	if got := gameSchema.Databases["terrain_types"].Modifiers; !slices.Equal(got, []string{"%s_advantage"}) {
+		t.Errorf("countStarKeys() gave terrain_types the modifiers %q, want %q", got, []string{"%s_advantage"})
+	}
+}
+
 func TestDeclareMade(t *testing.T) {
 	gameSchema := &Schema{
 		Placeholders: map[string]string{"TERRAIN_TYPE": "terrain_types"},

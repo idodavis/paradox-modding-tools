@@ -78,6 +78,27 @@ func TestLoadOrder_JudgeFile(t *testing.T) {
 			want: []string{"1 removed-by-a-game-patch: The game removed shy in version 1.1."},
 		},
 		{
+			name: "parameters", relativePath: "common/scripted_effects/a.txt",
+			text: "gift = { $AMOUNT$ = yes $TARGET|root$ = yes $AMOUNT|1$ = yes }\n" +
+				"known = {\n\tgift = { AMOUNT = 5 }\n\tgift = { AMOUNT = 5 TARGET = scope:friend }\n}\n" +
+				"unknown = {\n\tgift = yes\n\tgift = { AMOUNT = 5 SIZE = 2 }\n}",
+			want: []string{
+				"7 parameter-not-used-or-not-set: Unset parameter AMOUNT for gift.",
+				"8 parameter-not-used-or-not-set: Unused parameter SIZE for gift.",
+			},
+		},
+		{
+			name: "parameters_of_the_files_own_effect", relativePath: "common/scripted_effects/a.txt",
+			text: "scripted_effect gift = { $SIZE$ = yes }\n" +
+				"feast = {\n\tgift = { SIZE = 2 }\n\tgift = { AMOUNT = 5 }\n}",
+			other:        map[string]string{"common/scripted_effects/b.txt": "gift = { $AMOUNT$ = yes }"},
+			dependencies: []string{lastMod},
+			want: []string{
+				"4 parameter-not-used-or-not-set: Unset parameter SIZE for gift.",
+				"4 parameter-not-used-or-not-set: Unused parameter AMOUNT for gift.",
+			},
+		},
+		{
 			name: "missing_title", relativePath: "common/traits/a.txt", text: "brave = { }\ncalm = { }",
 			want: []string{
 				"2 missing-title-localization: The title trait_calm of calm has no text, in the workspace's language or in English.",

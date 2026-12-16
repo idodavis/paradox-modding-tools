@@ -57,6 +57,7 @@ func TestListStaleFacts(t *testing.T) {
 		}},
 		"events":        {Key: "events", Folder: "events"},
 		"landed_titles": {Key: "landed_titles", Folder: "common/landed_titles"},
+		"animations":    {Key: "animations", Fields: map[string]*Field{CaseKey: {Key: CaseKey, Source: SourcePMT}}},
 		"policy":        {Key: "policy", Folder: "common/laws"},
 		"province":      {Key: "province", File: "map_data/definition.csv"},
 		"titles":        {Key: "titles", Folder: "history/titles"},
@@ -68,6 +69,7 @@ func TestListStaleFacts(t *testing.T) {
 			Effects: {Definitions: map[string]*Field{
 				"switch": {Value: ValueEffects}, "gone": {Value: ValueFields}, "add": {Value: "traits"},
 			}},
+			"animations":   {Fields: map[string]*Field{CaseKey: {}}},
 			"events":       {Folder: "events", PriorityField: "id_override_priority", ScopeField: "scope"},
 			"policy":       {Folder: "common/laws", NestedIn: []string{"*"}},
 			"province":     {File: "map_data/definition.csv"},

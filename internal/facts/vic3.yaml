@@ -100,38 +100,22 @@ schema:
     # See common/glossary/glossary.md.
     glossary: {folder: common/glossary, taken_as: game_concepts, text_only: yes}
 
-    # The region geographic_region_europe makes any_state_in_europe, every_country_in_europe and the
-    # rest of these. See the short_key of each in common/geographic_regions.
-    geographic_regions:
-      folder: common/geographic_regions
-      key_prefix: geographic_region_
-      triggers:
-        - any_country_in_%s
-        - any_province_in_%s
-        - any_state_in_%s
-        - any_state_region_in_%s
-        - any_strategic_region_in_%s
-      effects:
-        - every_country_in_%s
-        - every_province_in_%s
-        - every_state_in_%s
-        - every_state_region_in_%s
-        - every_strategic_region_in_%s
-        - ordered_country_in_%s
-        - ordered_province_in_%s
-        - ordered_state_in_%s
-        - ordered_state_region_in_%s
-        - ordered_strategic_region_in_%s
-        - random_country_in_%s
-        - random_province_in_%s
-        - random_state_in_%s
-        - random_state_region_in_%s
-        - random_strategic_region_in_%s
+    # A region's other key, which lists are made from: short_key = "europe" makes
+    # every_state_in_europe. See common/geographic_regions/geographic_regions.md.
+    short_key: {folder: common/geographic_regions, keyed_by: short_key}
 
-    # Two war goals have the name of an effect, so PMT takes the block for effects.
+    # Some of these keys have the name of an effect, so PMT takes the blocks for effects.
     ai_strategies:
       folder: common/ai_strategies
-      fields: {wargoal_weights: {value: fields, keys: war_goal_types}}
+      fields:
+        treaty_category_scores: {value: fields}
+        wargoal_scores: {value: fields, keys: war_goal_types}
+        wargoal_weights: {value: fields, keys: war_goal_types}
+
+    # A portrait type of an animation, as male, holds variants under any name, and default is none.
+    portrait_animations:
+      folder: gfx/portraits/portrait_animations
+      fields: {case_n: {value: fields, fields: {default: {}, case_n: {}}}}
 
     # PMT would take %s_icon for the title, which is the icon.
     political_movement_categories: {folder: common/political_movement_categories, title_key: none}
@@ -195,8 +179,11 @@ schema:
     gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
 
     # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
+    # Of two plain copies the last wins, unlike the rest of common, and the mods of the Workshop
+    # count on it.
     coat_of_arms:
       folder: common/coat_of_arms/coat_of_arms
+      winner_rule: last
       fields: {sub: {fields: {parent: {value: coat_of_arms, relation: parent}}}}
 
     # A building group takes from its parent_group what it does not write itself.

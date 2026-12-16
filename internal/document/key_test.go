@@ -148,6 +148,16 @@ func TestFindKeyDatabase(t *testing.T) {
 			want: []string{"defines traits bold", "refers triggers is_grown", "refers script_values wage", "refers effects pay"},
 		},
 		{
+			name: "block_of_a_list_a_mod_makes",
+			text: "bold = {\n\tlevel = 3\n\ton_gain = { every_rival = { limit = { is_grown = yes } pay = yes } }\n}\n",
+			want: []string{"defines traits bold", "refers effects every_rival", "refers triggers is_grown", "refers effects pay"},
+		},
+		{
+			name: "parameters_of_a_scripted_effect",
+			text: "bold = {\n\tlevel = 3\n\ton_gain = { pay = { AMOUNT = wage } }\n}\n",
+			want: []string{"defines traits bold", "refers effects pay"},
+		},
+		{
 			name: "block_a_chain_is_compared_with",
 			text: "bold = {\n\tlevel = 3\n\tpotential = { liege.gold > { value = wage } }\n}\n",
 			want: []string{"defines traits bold", "refers script_values wage"},
@@ -180,6 +190,7 @@ func TestAddReferenceOptional(t *testing.T) {
 		{text: "bold = { level = 3 potential = { exists = group_leader:gone } }", want: true},
 		{text: "bold = { level = 3 on_gain = { gone = yes } }"},
 		{text: "bold = { level = 3 on_gain = { $EFFECT$ = { gone = yes } } }", want: true},
+		{text: "bold = { level = 3 on_gain = { ordered_rival = { gone = yes } } }", want: true},
 		{text: "bold = { level = { value = 2 gone = yes } }", want: true},
 	}
 

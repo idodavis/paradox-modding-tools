@@ -24,7 +24,12 @@ type Version struct {
 // folder.
 const betaSuffix = "-openbeta"
 
-// ParseVersion reads a version's text into its parts.
+// anyVersionPart is the part a descriptor writes for every version that opens with the parts before
+// it, as in 1.15.*.
+const anyVersionPart = "*"
+
+// ParseVersion reads a version's text into its parts. A * right after a number is a part of its
+// own, since a mod's author may leave out the dot: 1.13* is read as 1.13.* is.
 func ParseVersion(text string) Version {
 	if text == "" {
 		return Version{}
@@ -33,6 +38,12 @@ func ParseVersion(text string) Version {
 	trimmed, isBeta := strings.CutSuffix(text, betaSuffix)
 	var versionParts []versionPart
 	for versionPartText := range strings.SplitSeq(trimmed, ".") {
+		before, hasAny := strings.CutSuffix(versionPartText, anyVersionPart)
+		if number := parseVersionPart(before); hasAny && number.isNumber {
+			versionParts = append(versionParts, number)
+			versionPartText = anyVersionPart
+		}
+
 		versionParts = append(versionParts, parseVersionPart(versionPartText))
 	}
 
@@ -101,7 +112,7 @@ func (v Version) ToDescriptorVersion() Version {
 		return Version{}
 	}
 
-	return ParseVersion(numbers + ".*")
+	return ParseVersion(numbers + "." + anyVersionPart)
 }
 
 // IsHotfix reports whether a part after the version's first two numbers is other than 0, as in
@@ -131,18 +142,20 @@ func (v Version) IsInstalled(installVersion Version) bool {
 // Match reports whether a mod made for v runs on a game on the given version: a * in v matches the
 // rest, and otherwise the two have as many parts, each the same number or the same text, and are
 // both open betas or neither. judged is false where that cannot be known: where either version is
-// an open beta, where v has a part that is neither * nor a number, as 1.13* or the empty text, or
+// an open beta, where v has a part that is neither * nor a number, as 1.X or the empty text, or
 // where the given version has a part that is no number, as a build. matches is given even then.
 func (v Version) Match(version Version) (matches, judged bool) {
 	wanted, actual := v.listVersionParts(), version.listVersionParts()
-	isUnwanted := func(wantedPart versionPart) bool { return wantedPart.text != "*" && !wantedPart.isNumber }
+	isOther := func(wantedPart versionPart) bool {
+		return wantedPart.text != anyVersionPart && !wantedPart.isNumber
+	}
 	isNoNumber := func(actualPart versionPart) bool { return !actualPart.isNumber }
-	judged = !v.isBeta && !version.isBeta && !slices.ContainsFunc(wanted, isUnwanted) &&
+	judged = !v.isBeta && !version.isBeta && !slices.ContainsFunc(wanted, isOther) &&
 		!slices.ContainsFunc(actual, isNoNumber)
 
 	for position, wantedPart := range wanted {
 		switch {
-		case wantedPart.text == "*":
+		case wantedPart.text == anyVersionPart:
 			return true, judged
 		case position >= len(actual) || !wantedPart.isSame(actual[position]):
 			return false, judged

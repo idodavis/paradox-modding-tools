@@ -1131,7 +1131,8 @@ var placeholderName = regexp.MustCompile(`\$([A-Za-z0-9_]+)\$`)
 // every definition of the database. A database of one definition is never counted, since any
 // word with its key in it would be one. A modifier the dumps write with a placeholder is a star
 // key of the placeholder's database. A placeholder with no row, and a row whose placeholder the
-// dumps no longer write or that names no database, are reported with the stale facts.
+// dumps no longer write or that names no database, are reported with the stale facts. A row that
+// names an empty value says the placeholder stands for no definition.
 func countStarKeys(gameSchema *Schema, read *vanilla) {
 	triggers := countKeyPlaces(read, maps.Keys(gameSchema.Databases[Triggers].Definitions))
 	effects := countKeyPlaces(read, maps.Keys(gameSchema.Databases[Effects].Definitions))
@@ -1168,7 +1169,7 @@ func countStarKeys(gameSchema *Schema, read *vanilla) {
 		switch {
 		case !isWritten[name]:
 			gameSchema.StaleFacts = append(gameSchema.StaleFacts, "placeholder "+name+": the dumps write it no longer")
-		case gameSchema.Databases[named] == nil:
+		case gameSchema.Databases[named] == nil && !slices.Contains(gameSchema.EmptyValues, named):
 			gameSchema.StaleFacts = append(gameSchema.StaleFacts, "placeholder "+name+": it names no database, "+named)
 		}
 	}

@@ -27,9 +27,10 @@ type block struct {
 	// inScript says script has started at this block or above it.
 	inScript bool
 
-	// hasParameterKey says a parameter stands in the block's own key, as in $EFFECT$ = { }, so
-	// that a key in it may be one given to the scripted definition the parameter names.
-	hasParameterKey bool
+	// hasUnknownKeys says the block may hold keys no source tells of: what is given to the
+	// scripted definition a parameter names, in $EFFECT$ = { }, and what a list a mod makes takes
+	// beside its script, as order_by in ordered_rival = { }.
+	hasUnknownKeys bool
 }
 
 func (b block) holdsScript() bool {
@@ -127,7 +128,7 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 			inside.holds = schema.ValueNumber
 		}
 
-		inside.hasParameterKey = current.KeyClass == jomini.TokenParameter
+		inside.hasUnknownKeys = current.KeyClass == jomini.TokenParameter
 
 		return field, inside
 	case !in.holdsScript():
@@ -142,18 +143,29 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 // resolveBlock returns the block the braces of a statement open, given the field of its key: what
 // it holds, and the scope there. A block whose key says nothing of it holds what the script around
 // it holds, but for that of a key no source knows: one compared works a number out, and one a
-// definition makes, as a scripted effect's, holds the parameters it is given. Its scope is the one
-// it is written in unless its key leads to another: a listed key to the scope the dumps declare,
-// and a key of the block's own to the scope counted for it, but where its block works a number
-// out, which no key changes the scope for.
+// definition makes, as a scripted effect's, holds the parameters it is given, unless the key runs
+// through a list. Its scope is the one it is written in unless its key leads to another: a listed
+// key to the scope the dumps declare, and a key of the block's own to the scope counted for it, but
+// where its block works a number out, which no key changes the scope for. Where a list a mod makes
+// leads is not known.
 func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isListed bool, in block) block {
 	inside := in
-	inside.field, inside.hasParameterKey = field, false
+	inside.field, inside.hasUnknownKeys = field, false
 	inside.holds, inside.source = in.resolveHolds(field, isListed)
+	madeList := ""
+	if field == nil {
+		madeList = w.findMadeList(current, field, in)
+	}
+
+	// Such a key runs through a list, as every_princely_state does.
+	isOfList := madeList != "" &&
+		len(w.schema.Databases[schema.ScriptedLists].ListStarKeyMatches(madeList, w.tree.TextAt(current.Key))) > 0
 	switch {
 	case field == nil && jomini.IsComparison(w.tree.TextAt(current.Operator)):
 		inside.holds = schema.ValueNumber
-	case field == nil && w.findMadeList(current, field, in) != "":
+	case isOfList:
+		inside.source, inside.hasUnknownKeys = in.source, true
+	case madeList != "":
 		inside.holds = schema.ValueFields
 	case in.holds == schema.ValueNumber && inside.holds == schema.ValueNumber && !hasOwnKeys(field, isListed):
 		// What works a number out goes on in the block, as an else does at any depth.
@@ -165,6 +177,8 @@ func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isLis
 		inside.previous, inside.scope = in.scope, leadTarget(field)
 	case !isListed && in.inScript && field != nil && field.Value != schema.ValueNumber && len(field.OutputScopes) == 1:
 		inside.previous, inside.scope = in.scope, scope{scopeType: field.OutputScopes[0]}
+	case isOfList:
+		inside.previous, inside.scope = in.scope, scope{cause: causeUnknownKey}
 	case field == nil || field.Source == schema.SourceVanilla:
 		// The dumps say nothing of the scope inside a block they do not list, as a parameter's
 		// block is.
@@ -358,13 +372,29 @@ func (w *walk) holdsDefinition(statement int32) bool {
 	return false
 }
 
+// listKeys returns the keys written straight in a statement's block.
+func (w *walk) listKeys(statement int32) []string {
+	var keys []string
+	for child := range w.tree.Children(statement) {
+		if w.hasKey(child) {
+			keys = append(keys, w.tree.Unquoted(w.tree.Statements[child].Key))
+		}
+	}
+
+	return keys
+}
+
 // addReference adds the occurrence of a reference to a definition of a database, written at a
 // span, and returns it. fieldKey is the key the reference is given to.
 func (w *walk) addReference(database string, span jomini.Span, fieldKey string) *Occurrence {
-	return w.addOccurrence(Occurrence{
+	return w.addOccurrence(w.makeReference(database, span, fieldKey))
+}
+
+func (w *walk) makeReference(database string, span jomini.Span, fieldKey string) Occurrence {
+	return Occurrence{
 		Database: database, Key: w.text[span.Start:span.End], Role: RoleRefers,
 		Site: w.makeSite(span), Holder: w.holder, Field: fieldKey, Own: w.isOwn, Optional: w.isOptional, Date: w.date,
-	})
+	}
 }
 
 // findElseWithoutIf adds a finding for an else or an else_if that no if and no else_if stands

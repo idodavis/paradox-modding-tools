@@ -228,6 +228,48 @@ func TestWriteContentOverFolder(t *testing.T) {
 	}
 }
 
+func TestReadGob(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "cache.gob")
+	want := map[string][]int{"brave": {1, 2}, "craven": {3}}
+	if err := WriteGob(path, want); err != nil {
+		t.Fatalf("WriteGob() returned an error: %v", err)
+	}
+
+	var got map[string][]int
+	if err := ReadGob(path, &got); err != nil {
+		t.Fatalf("ReadGob() returned an error: %v", err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ReadGob() of what WriteGob() wrote (-want +got):\n%s", diff)
+	}
+}
+
+func TestReadGobBroken(t *testing.T) {
+	folder := t.TempDir()
+	whole := filepath.Join(folder, "whole.gob")
+	if err := WriteGob(whole, []string{"brave", "craven"}); err != nil {
+		t.Fatalf("write the whole file: %v", err)
+	}
+
+	content, err := os.ReadFile(whole)
+	if err != nil {
+		t.Fatalf("read the whole file: %v", err)
+	}
+
+	for name, content := range map[string][]byte{"half.gob": content[:len(content)/2], "text.gob": []byte("brave")} {
+		if err := os.WriteFile(filepath.Join(folder, name), content, 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	for _, name := range []string{"half.gob", "text.gob", "missing.gob"} {
+		var got []string
+		if err := ReadGob(filepath.Join(folder, name), &got); err == nil {
+			t.Errorf("ReadGob(%q) returned no error", name)
+		}
+	}
+}
+
 func hashOf(content []byte) string {
 	sum := sha256.Sum256(content)
 

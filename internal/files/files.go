@@ -1,9 +1,9 @@
 // Package files lists the files of a game's install, a mod or a dump folder, tells what format each
 // one is, and decides which of them the game reads. It reads a file's content once, as a text with
 // the encoding and line ending it came with, and writes it back the same. It says what two texts
-// differ by, reads ignore rules with the file and line each was written on, reads and writes zips,
-// and watches folders for what changes in them. Each runs a pass over many files on several
-// goroutines.
+// differ by, reads ignore rules with the file and line each was written on, reads and writes zips
+// and the files PMT keeps a value of its own in, and watches folders for what changes in them. Each
+// runs a pass over many files on several goroutines.
 //
 // It knows no game: it names a file by its place below a root and by its extension, never by its
 // contents. A root carries what the game mounts below it: its stage folders, and a mod's
@@ -262,6 +262,11 @@ type File struct {
 	// Hash is the hash of the file's content, as the ContentHash of a Text read from it. It is ""
 	// for a file not read, and the page never sees it.
 	Hash string `json:"-"`
+
+	// Size is the file's size in bytes, and ChangedAt the time it was last changed, in nanoseconds
+	// since 1970. Walk alone sets them, and the page never sees them.
+	Size      int64 `json:"-"`
+	ChangedAt int64 `json:"-"`
 }
 
 // ToFile returns the file at a path below a root, and false where the path is not below it.
@@ -307,21 +312,20 @@ func Walk(root Root) ([]File, error) {
 			return nil
 		}
 
-		folder := child.IsDir()
-		if child.Type()&fs.ModeSymlink != 0 {
-			target, err := fastwalk.StatDirEntry(filePath, child)
-			if err != nil {
-				return nil
-			}
-
-			folder = target.IsDir()
+		// For a link, onDisk is what it leads to. One that leads nowhere is passed over, as is a
+		// file that went since its folder was read.
+		onDisk, err := fastwalk.StatDirEntry(filePath, child)
+		if err != nil {
+			return nil
 		}
 
 		switch {
-		case folder && IsHiddenFolder(child.Name()):
+		case onDisk.IsDir() && IsHiddenFolder(child.Name()):
 			return fastwalk.SkipDir
 
-		case !folder:
+		case !onDisk.IsDir():
+			file.Size, file.ChangedAt = onDisk.Size(), onDisk.ModTime().UnixNano()
+
 			mu.Lock()
 			defer mu.Unlock()
 

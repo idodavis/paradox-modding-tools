@@ -1,0 +1,251 @@
+// Package index keeps what a scan found in one root: every key its files define, refer to or
+// localize, with where each is written, and the findings of each file. Scan makes the index of a
+// root and keeps it in a cache, so that the next scan walks only the files that changed, and Rescan
+// makes it again after some files changed.
+//
+// An index knows its own root alone. Which of several copies the game uses, and what a reference
+// finds, rest on the load order, and are for the package above to say.
+//
+// Nothing here fails over what it reads. A file that cannot be read has no occurrences, and a cache
+// that cannot be read is made again.
+package index
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"paradox-modding-tools/internal/document"
+	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/jomini"
+)
+
+// An Index is what a scan found in one root. Nothing changes it once it is made, so it is safe for
+// use by several goroutines.
+type Index struct {
+	Root files.Root
+
+	// Files are the files the scan read, in the order of their relative paths.
+	Files []File
+
+	// Occurrences are the occurrences of the files, file by file, and each file's in the order
+	// the walk gives them.
+	Occurrences []keptOccurrence
+
+	// Texts holds once each text the occurrences are written with. The first is "".
+	Texts []string
+
+	// textPositions holds where each text is in Texts.
+	textPositions map[string]uint32
+
+	// byKey holds the positions of the occurrences in the order of their keys' positions in
+	// Texts, and keyStarts where those of each key start in it, with its length last.
+	byKey, keyStarts []int32
+
+	// byDatabase holds the positions of the occurrences that define, by their database's position
+	// in Texts.
+	byDatabase map[uint32][]int32
+}
+
+// A File is one file of an index.
+type File struct {
+	files.File
+
+	Findings []document.Finding
+
+	// Start and End are where the file's occurrences are in the index's, the end left out.
+	Start, End int32
+}
+
+// A keptOccurrence is an occurrence as an index keeps it. A game has millions, so each text of one
+// is its position in the index's Texts, and its path is its file's.
+type keptOccurrence struct {
+	Texts [textCount]uint32
+
+	StartLine, StartColumn, EndLine, EndColumn int32
+
+	Holder, Priority int32
+	Hash             uint64
+	Local            bool
+}
+
+// Where each text of an occurrence is in a keptOccurrence's Texts.
+const (
+	textDatabase = iota
+	textKey
+	textRole
+	textField
+	textEntryMode
+	textDate
+	textCount
+)
+
+// newIndex returns an index of a root with no files.
+func newIndex(root files.Root) *Index {
+	return &Index{Root: root, Texts: []string{""}, textPositions: map[string]uint32{"": 0}}
+}
+
+// ListOccurrences returns each occurrence of a key of a database, in the order of the files.
+func (i *Index) ListOccurrences(database, key string) []document.Occurrence {
+	keyText, hasKey := i.textPositions[key]
+	databaseText, hasDatabase := i.textPositions[database]
+	if !hasKey || !hasDatabase {
+		return nil
+	}
+
+	var list []document.Occurrence
+	for _, position := range i.byKey[i.keyStarts[keyText]:i.keyStarts[keyText+1]] {
+		if i.Occurrences[position].Texts[textDatabase] == databaseText {
+			list = append(list, i.makeOccurrence(position))
+		}
+	}
+
+	return list
+}
+
+// ListDefinitions returns each occurrence that defines a key of a database, in the order of the
+// files.
+func (i *Index) ListDefinitions(database string) []document.Occurrence {
+	databaseText, ok := i.textPositions[database]
+	if !ok {
+		return nil
+	}
+
+	var list []document.Occurrence
+	for _, position := range i.byDatabase[databaseText] {
+		list = append(list, i.makeOccurrence(position))
+	}
+
+	return list
+}
+
+// ListFileOccurrences returns each occurrence of one of the index's files, in the order the walk
+// gives them, so that an occurrence's Holder is a position in the list.
+func (i *Index) ListFileOccurrences(file File) []document.Occurrence {
+	var list []document.Occurrence
+	for position := file.Start; position < file.End; position++ {
+		list = append(list, i.makeOccurrence(position))
+	}
+
+	return list
+}
+
+// FindHolder returns the occurrence that defines the definition an occurrence of the index is
+// written in, and false for one written in none.
+func (i *Index) FindHolder(occurrence document.Occurrence) (document.Occurrence, bool) {
+	relativePath, _ := files.ToRelativePath(i.Root.Folder, occurrence.Site.Path)
+	file, ok := i.FindFile(relativePath)
+	if !ok || occurrence.Holder < 0 {
+		return document.Occurrence{}, false
+	}
+
+	return i.makeOccurrence(file.Start + occurrence.Holder), true
+}
+
+// FindFile returns the index's file at a relative path, and false where the scan read none there.
+func (i *Index) FindFile(relativePath string) (File, bool) {
+	position, ok := slices.BinarySearchFunc(i.Files, relativePath, func(file File, relativePath string) int {
+		return strings.Compare(file.RelativePath, relativePath)
+	})
+	if !ok {
+		return File{}, false
+	}
+
+	return i.Files[position], true
+}
+
+// makeOccurrence returns the occurrence at a position as the walk gave it.
+func (i *Index) makeOccurrence(position int32) document.Occurrence {
+	kept := i.Occurrences[position]
+	file := i.Files[sort.Search(len(i.Files), func(other int) bool { return i.Files[other].End > position })]
+
+	// A text that is no date, as "" is, gives the zero date.
+	date, _ := jomini.ParseGameDate(i.Texts[kept.Texts[textDate]])
+
+	return document.Occurrence{
+		Database: i.Texts[kept.Texts[textDatabase]],
+		Key:      i.Texts[kept.Texts[textKey]],
+		Role:     i.Texts[kept.Texts[textRole]],
+		Site: document.Site{Path: file.Path, Range: jomini.Range{
+			StartLine: int(kept.StartLine), StartColumn: int(kept.StartColumn),
+			EndLine: int(kept.EndLine), EndColumn: int(kept.EndColumn),
+		}},
+		Holder:    kept.Holder,
+		Field:     i.Texts[kept.Texts[textField]],
+		EntryMode: i.Texts[kept.Texts[textEntryMode]],
+		Priority:  kept.Priority,
+		Hash:      kept.Hash,
+		Local:     kept.Local,
+		Date:      date,
+	}
+}
+
+// keepOccurrence adds an occurrence of the index's last file.
+func (i *Index) keepOccurrence(occurrence document.Occurrence) {
+	date := ""
+	if occurrence.Date != (jomini.GameDate{}) {
+		date = fmt.Sprintf("%d.%d.%d", occurrence.Date.Year, occurrence.Date.Month, occurrence.Date.Day)
+	}
+
+	written := occurrence.Site.Range
+	i.Occurrences = append(i.Occurrences, keptOccurrence{
+		Texts: [textCount]uint32{
+			textDatabase:  i.intern(occurrence.Database),
+			textKey:       i.intern(occurrence.Key),
+			textRole:      i.intern(occurrence.Role),
+			textField:     i.intern(occurrence.Field),
+			textEntryMode: i.intern(occurrence.EntryMode),
+			textDate:      i.intern(date),
+		},
+		StartLine: int32(written.StartLine), StartColumn: int32(written.StartColumn),
+		EndLine: int32(written.EndLine), EndColumn: int32(written.EndColumn),
+		Holder: occurrence.Holder, Priority: occurrence.Priority, Hash: occurrence.Hash, Local: occurrence.Local,
+	})
+}
+
+// intern returns the position of a text in Texts, where it is added if it is new.
+func (i *Index) intern(text string) uint32 {
+	position, ok := i.textPositions[text]
+	if !ok {
+		position = uint32(len(i.Texts))
+		i.Texts = append(i.Texts, text)
+		i.textPositions[text] = position
+	}
+
+	return position
+}
+
+// sortOccurrences fills what the index is asked by from its texts and its occurrences, none of
+// which a cache holds.
+func (i *Index) sortOccurrences() {
+	if i.textPositions == nil {
+		i.textPositions = make(map[string]uint32, len(i.Texts))
+		for position, text := range i.Texts {
+			i.textPositions[text] = uint32(position)
+		}
+	}
+
+	i.keyStarts = make([]int32, len(i.Texts)+1)
+	for _, kept := range i.Occurrences {
+		i.keyStarts[kept.Texts[textKey]+1]++
+	}
+
+	for text := range i.Texts {
+		i.keyStarts[text+1] += i.keyStarts[text]
+	}
+
+	// next holds where the next occurrence of each key goes.
+	next := slices.Clone(i.keyStarts)
+	i.byKey, i.byDatabase = make([]int32, len(i.Occurrences)), map[uint32][]int32{}
+	defines := i.textPositions[document.RoleDefines]
+	for position, kept := range i.Occurrences {
+		keyText, databaseText := kept.Texts[textKey], kept.Texts[textDatabase]
+		i.byKey[next[keyText]] = int32(position)
+		next[keyText]++
+
+		if kept.Texts[textRole] == defines {
+			i.byDatabase[databaseText] = append(i.byDatabase[databaseText], int32(position))
+		}
+	}
+}

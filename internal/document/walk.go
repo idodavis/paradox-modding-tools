@@ -15,6 +15,7 @@ package document
 import (
 	"cmp"
 	"regexp"
+	"strings"
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
@@ -313,7 +314,8 @@ func fillSentence(sentence string, facts []string) []SentencePart {
 
 		fact := SentencePart{Style: sentence[place[2]:place[3]]}
 		if position < len(facts) {
-			fact.Text = facts[position]
+			// A fact as given keeps its file's whole text in memory for as long as the finding is.
+			fact.Text = strings.Clone(facts[position])
 		}
 
 		parts, last = append(parts, fact), place[1]

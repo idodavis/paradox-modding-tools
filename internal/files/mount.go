@@ -234,6 +234,19 @@ func (m *Mounts) ListLoaded(folder string, format Format) []File {
 	return loaded
 }
 
+// ListRootFiles returns the listed files of the root at a position in Roots, in the order of
+// Files, whether or not the game reads them. A file below a root inside another is the inner one's.
+func (m *Mounts) ListRootFiles(root int) []File {
+	var list []File
+	for position, file := range m.Files {
+		if m.places[position].root == root && m.IsListed(int32(position)) {
+			list = append(list, file)
+		}
+	}
+
+	return list
+}
+
 // CompareRoots orders two files by their roots' load order.
 func (m *Mounts) CompareRoots(first, second int32) int {
 	return cmp.Compare(m.places[first].root, m.places[second].root)

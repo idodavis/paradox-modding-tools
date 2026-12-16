@@ -17,13 +17,7 @@ func TestMount(t *testing.T) {
 		t.Fatal("FindFile() of a DLC's file found none")
 	}
 
-	want := File{
-		Path:         path,
-		FoldedPath:   FoldPath(path),
-		RelativePath: "common/traits/c.txt",
-		Origin:       OriginVanilla,
-		Format:       FormatScript,
-	}
+	want := makeFiles(Root{Folder: Join(folder, "game/dlc/d1"), Origin: OriginVanilla}, "common/traits/c.txt")[0]
 	if diff := cmp.Diff(want, mounts.Files[position]); diff != "" {
 		t.Errorf("a DLC's file inside the game's folder, listed by Mount() (-want +got):\n%s", diff)
 	}
@@ -169,6 +163,36 @@ func TestMounts_ListLoaded(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ListLoaded(%q) = %q, want %q", "common/traits", got, want)
+	}
+}
+
+func TestMounts_ListRootFiles(t *testing.T) {
+	folder := t.TempDir()
+	writeFiles(t, folder, "game/whole.txt", "game/gone.txt", "game/dlc/d2/inner.txt")
+	mounts, err := Mount([]Root{{Folder: Join(folder, "game")}, {Folder: Join(folder, "game/dlc/d2")}})
+	if err != nil {
+		t.Fatalf("Mount() returned an error: %v", err)
+	}
+
+	mounts.Remove(FoldPath(Join(folder, "game/gone.txt")))
+
+	tests := []struct {
+		root int
+		want []string
+	}{
+		{root: 0, want: []string{"whole.txt"}},
+		{root: 1, want: []string{"inner.txt"}},
+	}
+
+	for _, test := range tests {
+		var got []string
+		for _, file := range mounts.ListRootFiles(test.root) {
+			got = append(got, file.RelativePath)
+		}
+
+		if !slices.Equal(got, test.want) {
+			t.Errorf("ListRootFiles(%d) = %q, want %q", test.root, got, test.want)
+		}
 	}
 }
 

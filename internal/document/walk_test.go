@@ -156,7 +156,7 @@ func buildSchema(t *testing.T) *schema.Schema {
 	}
 
 	game, _ := install.LookupGame(install.EU5)
-	gameSchema, err := schema.Build(game, "1.0", dumps, list)
+	gameSchema, err := schema.Build(game, "1.0", dumps, list, t.TempDir())
 	if err != nil {
 		t.Fatalf("build the schema: %v", err)
 	}

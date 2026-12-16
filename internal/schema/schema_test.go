@@ -47,7 +47,7 @@ craven = {
 	writeFile(t, folder, "gfx/interface/icons/traits/brave.dds", "")
 	writeFile(t, folder, "gfx/interface/icons/traits/craven.dds", "")
 
-	got, err := Build(game, "1.0", dumps, listFiles(t, folder))
+	got, err := Build(game, "1.0", dumps, listFiles(t, folder), t.TempDir())
 	if err != nil {
 		t.Fatalf("Build() returned an error: %v", err)
 	}
@@ -76,6 +76,40 @@ craven = {
 	if diff := cmp.Diff(want, got.Databases["traits"]); diff != "" {
 		t.Errorf("Build() of two traits, their titles, their icons and a cost written as a number and as a "+
 			"block gave the database traits (-want +got):\n%s", diff)
+	}
+}
+
+func TestBuild_ReadCache(t *testing.T) {
+	game, _ := install.LookupGame(install.CK3)
+	folder, cacheFolder := t.TempDir(), t.TempDir()
+	writeFile(t, folder, "common/traits/00_traits.txt", "brave = { cost = 10 }\ncraven = { cost = 5 }\n")
+	first, err := Build(game, "1.0", nil, listFiles(t, folder), cacheFolder)
+	if err != nil {
+		t.Fatalf("the first Build() returned an error: %v", err)
+	}
+
+	// A version's files do not change, so a file that did is how to tell a read from a build.
+	writeFile(t, folder, "common/traits/00_traits.txt", "brave = { weight = 10 }\ncraven = { weight = 5 }\n")
+	tests := []struct {
+		version string
+		want    string
+	}{
+		{version: "1.0", want: "cost"},
+		{version: "1.1", want: "weight"},
+	}
+
+	for _, test := range tests {
+		got, err := Build(game, test.version, nil, listFiles(t, folder), cacheFolder)
+		if err != nil {
+			t.Fatalf("Build() of version %s returned an error: %v", test.version, err)
+		}
+
+		if got.Databases["traits"].Fields[test.want] == nil {
+			t.Errorf("Build() of version %s gave traits no field %q", test.version, test.want)
+		}
+		if same := got.Hash == first.Hash; same != (test.version == first.Version) {
+			t.Errorf("Build() of version %s gave the hash of version %s: %t", test.version, first.Version, same)
+		}
 	}
 }
 

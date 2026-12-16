@@ -11,12 +11,16 @@ package schema
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"iter"
+	"maps"
 	"math"
 	"path"
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/jomini"
@@ -26,6 +30,9 @@ import (
 type Schema struct {
 	Game    install.ID `json:"game" yaml:"-"`
 	Version string     `json:"version" yaml:"-"`
+
+	// Hash is the hash of all the schema was built from. Two schemas of one hash are the same.
+	Hash string `json:"hash" yaml:"-"`
 
 	// Databases holds each database by its key, which is its name: the game's own word for it, as
 	// traits, or the name of the list the dumps declare it in, as effects.
@@ -345,15 +352,29 @@ type Check struct {
 
 // Build returns the schema of one game version. The dumps are the dump files as the game wrote
 // them, by name, and vanilla the files of the game's own roots; a version that is not installed is
-// built with no files, from a snapshot's dumps and PMT's facts alone. It returns an error only
-// where a file of facts cannot be decoded.
-func Build(game *install.Game, version string, dumps map[string][]byte, vanilla []files.File) (*Schema, error) {
+// built with no files, from a snapshot's dumps and PMT's facts alone. The schema is kept in a cache
+// in the given folder, and is read from there where one was built from the same before. It returns
+// an error only where a file of facts cannot be read or decoded.
+func Build(
+	game *install.Game, version string, dumps map[string][]byte, vanilla []files.File, cacheFolder string,
+) (*Schema, error) {
+	hash, err := hashSources(game.ID, version, dumps, vanilla)
+	if err != nil {
+		return nil, err
+	}
+
+	cachePath := files.Join(cacheFolder, "schema-"+hash+".gob")
+	cached := &Schema{}
+	if err := files.ReadGob(cachePath, cached); err == nil {
+		return cached, nil
+	}
+
 	facts, err := decodeFacts(game.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	gameSchema := &Schema{Game: game.ID, Version: version, Databases: map[string]*Database{}}
+	gameSchema := &Schema{Game: game.ID, Version: version, Hash: hash, Databases: map[string]*Database{}}
 	for _, key := range []string{Effects, Triggers, EventTargets, Modifiers, OnActions, ScopeTypes, DataTypes, CustomLocalization} {
 		gameSchema.buildDatabase(key)
 	}
@@ -365,7 +386,49 @@ func Build(game *install.Game, version string, dumps map[string][]byte, vanilla 
 	readDocFiles(gameSchema, vanilla)
 	countVanilla(gameSchema, facts, read)
 
-	return gameSchema, nil
+	// The keys of the built schema keep the text of the game's files in memory, and those of the
+	// cache's do not. Where the cache cannot be written the built one is as good.
+	cached = &Schema{}
+	if files.WriteGob(cachePath, gameSchema) != nil || files.ReadGob(cachePath, cached) != nil {
+		return gameSchema, nil
+	}
+
+	return cached, nil
+}
+
+// hashSources returns the hash of what a schema is built from: the game and its version, the dump
+// files, PMT's facts, and which files vanilla has. What those files hold is the version's to tell.
+// It returns an error where a file of facts cannot be read.
+func hashSources(id install.ID, version string, dumps map[string][]byte, vanilla []files.File) (string, error) {
+	hash := sha256.New()
+
+	// A zero byte ends each content, so that a b and ab differ. A hash's Write returns no error.
+	write := func(content []byte) {
+		_, _ = hash.Write(content)
+		_, _ = hash.Write([]byte{0})
+	}
+
+	write([]byte(id))
+	write([]byte(version))
+	for _, name := range slices.Sorted(maps.Keys(dumps)) {
+		write([]byte(name))
+		write(dumps[name])
+	}
+
+	for _, name := range listFactsFiles(id) {
+		content, err := facts.Files.ReadFile(name)
+		if err != nil {
+			return "", err
+		}
+
+		write(content)
+	}
+
+	for _, file := range vanilla {
+		write([]byte(file.RelativePath))
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // ListDefinitions yields each statement of a script file that defines a key, in the order

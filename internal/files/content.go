@@ -2,7 +2,9 @@ package files
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
+	"encoding/gob"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -231,6 +233,35 @@ func WriteContent(path string, content []byte) error {
 		_, err := file.Write(content)
 
 		return err
+	})
+}
+
+// ReadGob fills a value from a file that WriteGob wrote. It returns an error where the file cannot
+// be read or holds another type, and the value may then be filled in part.
+func ReadGob(path string, value any) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	// A file that is only read loses nothing where it fails to close.
+	defer func() { _ = file.Close() }()
+
+	content, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+
+	return gob.NewDecoder(content).Decode(value)
+}
+
+// WriteGob writes a value to a file as gob through gzip, making the file's folder first. It
+// replaces the file whole or not at all. Only a value's exported fields are written.
+func WriteGob(path string, value any) error {
+	return writeWhole(path, func(file io.Writer) error {
+		// Only a level gzip does not know is an error.
+		content, _ := gzip.NewWriterLevel(file, gzip.BestSpeed)
+
+		return errors.Join(gob.NewEncoder(content).Encode(value), content.Close())
 	})
 }
 

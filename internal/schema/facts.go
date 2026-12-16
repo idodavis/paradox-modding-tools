@@ -22,7 +22,7 @@ import (
 // name, and for a row that says nothing.
 func decodeFacts(id install.ID) (*Schema, error) {
 	decoded := &Schema{Databases: map[string]*Database{}}
-	for _, name := range []string{"pmt.yaml", "shared.yaml", string(id) + ".yaml"} {
+	for _, name := range listFactsFiles(id) {
 		content, err := facts.Files.ReadFile(name)
 		if err != nil {
 			return nil, err
@@ -37,6 +37,12 @@ func decodeFacts(id install.ID) (*Schema, error) {
 	}
 
 	return decoded, nil
+}
+
+// listFactsFiles returns the names of the files that hold a game's facts, each over the ones before
+// it.
+func listFactsFiles(id install.ID) []string {
+	return []string{"pmt.yaml", "shared.yaml", string(id) + ".yaml"}
 }
 
 // decodeFactsFile returns the schema one file of facts writes. Two of its sections are written

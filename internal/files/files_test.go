@@ -234,18 +234,24 @@ func writeFiles(t *testing.T, folder string, relativePaths ...string) {
 	}
 }
 
-// makeFiles returns the files a listing of a root under no stage gives for relative paths.
+// makeFiles returns the files a listing of a root under no stage gives for relative paths, with the
+// size and the time of those on disk.
 func makeFiles(root Root, relativePaths ...string) []File {
 	var list []File
 	for _, relativePath := range relativePaths {
 		path := Join(root.Folder, relativePath)
-		list = append(list, File{
+		file := File{
 			Path:         path,
 			FoldedPath:   FoldPath(path),
 			RelativePath: relativePath,
 			Origin:       root.Origin,
 			Format:       Classify(relativePath),
-		})
+		}
+		if onDisk, err := os.Stat(path); err == nil {
+			file.Size, file.ChangedAt = onDisk.Size(), onDisk.ModTime().UnixNano()
+		}
+
+		list = append(list, file)
 	}
 
 	return list

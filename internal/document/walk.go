@@ -29,6 +29,9 @@ type Document struct {
 	// Text is the text the file was walked from, which an editor may not have saved yet.
 	Text files.Text `json:"-"`
 
+	// Tree is the text parsed, and nil for what is no script and no GUI file.
+	Tree *jomini.Tree `json:"-"`
+
 	// Language is the language a localization file is for, and "" for any other file.
 	Language loc.Language `json:"language,omitempty"`
 
@@ -77,9 +80,17 @@ type Record struct {
 	// are not. The schema's UnknownCauses holds its words.
 	UnknownCause string `json:"unknownCause,omitempty"`
 
-	// Value is the statement's plain value, without its quotes, and for a block the word before its
-	// brace: rgb in color = rgb { }, and button in type x = button { }.
+	// Tag is the word before the statement's value or brace: rgb in color = rgb { }, list in
+	// color1 = list "x", and button in type x = button { }.
+	Tag string `json:"tag,omitempty"`
+
+	// Value is the statement's plain value, without its quotes, and "" for a block.
 	Value string `json:"value,omitempty"`
+
+	// Number and Color are what the game reads for the value, as 0.5 for @half and red's color for
+	// "red", and nil where it is no number and no color. loadorder's Resolve alone gives them.
+	Number *float64      `json:"number,omitempty"`
+	Color  *jomini.Color `json:"color,omitempty"`
 
 	// Reference is the occurrence the statement makes where its key or its value names a
 	// definition.
@@ -273,7 +284,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 		w.walkTableRows()
 	case files.FormatScript, files.FormatGUI:
 		w.tree = jomini.Parse(text.Text)
-		w.lines = w.tree.Lines
+		w.document.Tree, w.lines = w.tree, w.tree.Lines
 		w.defined = maps.Collect(gameSchema.ListDefinitions(w.tree, file.PathBelowStage()))
 		w.findParseErrors(w.tree.Errors)
 	}
@@ -310,8 +321,8 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	current := w.tree.Statements[statement]
 	w.isOwn = w.holder != noHolder && current.Parent == w.definition
 	record := Record{
-		Key: w.tree.TextAt(current.Key), Field: field, Value: w.tree.Unquoted(cmp.Or(current.Value, current.Tag)),
-		Site: w.makeSite(current.Span),
+		Key: w.tree.TextAt(current.Key), Field: field, Tag: w.tree.Unquoted(current.Tag),
+		Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span),
 	}
 	if database, fieldKey := w.findKeyDatabase(current, field, in); database != "" {
 		w.isOptional = in.hasUnknownKeys || in.holds == schema.ValueNumber

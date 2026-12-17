@@ -1,6 +1,7 @@
 package loadorder
 
 import (
+	"maps"
 	"slices"
 	"sync"
 
@@ -30,7 +31,40 @@ func (l *LoadOrder) FillRecords(definitions []Definition) {
 	}
 }
 
-// walkedFiles are the files a load order walked last, by path.
+// FindDocument returns the document of the file at a path, an open file's as it is typed, and an
+// empty one where no file can be read there.
+func (l *LoadOrder) FindDocument(filePath string) *document.Document {
+	return l.findWalked(filePath).document
+}
+
+// FindRecord returns the record of the copy the game uses of a key, and false where it uses none.
+// askedFrom is as Lookup takes it.
+func (l *LoadOrder) FindRecord(database, key, askedFrom string) (document.Record, bool) {
+	taken, ok := l.findTaken(database, key, askedFrom)
+	if !ok {
+		return document.Record{}, false
+	}
+
+	record, ok := l.findWalked(taken.Site.Path).definitions[taken.Position]
+	if !ok {
+		return document.Record{}, false
+	}
+
+	return *record, true
+}
+
+// findTaken returns the copy the game uses of a key, the first of those it joins.
+func (l *LoadOrder) findTaken(database, key, askedFrom string) (Copy, bool) {
+	definition, ok := l.findDefinition(database, key, askedFrom)
+	if !ok || len(definition.Copies) == 0 || !definition.Copies[0].isTaken {
+		return Copy{}, false
+	}
+
+	return definition.Copies[0], true
+}
+
+// walkedFiles are the files a load order walked last, by path: those of the last definitions it was
+// asked to fill, and each it was asked for by itself since.
 type walkedFiles struct {
 	mu     sync.Mutex
 	byPath map[string]*walkedFile
@@ -79,21 +113,24 @@ func (l *LoadOrder) walkFiles(paths []string) map[string]*walkedFile {
 		byPath[walkedPath] = walked[position]
 	}
 
-	l.walked.byPath = byPath
+	// findWalked adds to those that are kept while the caller reads these.
+	l.walked.byPath = maps.Clone(byPath)
 
 	return byPath
 }
 
-// findWalked returns the file at a path walked, as it is where it was one of those walked last.
+// findWalked returns the file at a path walked, and keeps it beside those walked last.
 func (l *LoadOrder) findWalked(filePath string) *walkedFile {
 	l.walked.mu.Lock()
+	defer l.walked.mu.Unlock()
+
 	walked, ok := l.walked.byPath[filePath]
-	l.walked.mu.Unlock()
-	if ok {
-		return walked
+	if !ok {
+		walked = l.walkFile(filePath)
+		l.walked.byPath[filePath] = walked
 	}
 
-	return l.walkFile(filePath)
+	return walked
 }
 
 // walkFile returns the file at a path walked, an open file's document as it is, and one with no

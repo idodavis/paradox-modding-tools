@@ -952,33 +952,37 @@ func (s *Schema) findFolderDatabase(folder string) *Database {
 }
 
 // fillDefaults gives each database with files what the game's own rows say of one whose row says
-// nothing else: its winner rule, and every entry mode where its files are in the game's folder of
-// them. The game takes an entry mode at a file's top alone, so a database whose definitions are
-// written inside a block takes none. A database that sets up another's definitions has no winner.
+// nothing else: every entry mode where its files are in the game's folder of them, and its winner
+// rule. The game takes an entry mode at a file's top alone, so a database whose definitions are
+// written inside a block takes none. Where they are written in another database's files, as a
+// policy in its law, the copy of that one wins and they with it. A database that sets up another's
+// definitions has no winner.
 func (s *Schema) fillDefaults() {
 	for _, database := range s.Databases {
-		filesPath := cmp.Or(database.Folder, database.File)
-		if filesPath == "" {
-			continue
+		isInFolder := strings.HasPrefix(cmp.Or(database.Folder, database.File), s.EntryModesFolder+"/")
+		switch {
+		case database.TakesEntryModes != "" || s.EntryModesFolder == "" || !isInFolder:
+		case database.isWrittenIn(nil, false):
+			database.TakesEntryModes = EntryModesAll
+		default:
+			database.TakesEntryModes = EntryModesNone
+		}
+	}
+
+	for _, database := range s.Databases {
+		holder := database
+		if !database.hasOwnFiles() {
+			holder = cmp.Or(s.findFolderDatabase(database.Folder), database)
 		}
 
-		isDefault := database.TakesEntryModes == "" && s.EntryModesFolder != "" &&
-			strings.HasPrefix(filesPath, s.EntryModesFolder+"/")
 		switch {
 		case database.SetsUp != "":
 			database.WinnerRule = ""
-		case database.WinnerRule != "":
-		case isDefault || database.TakesEntryModes != "" && database.TakesEntryModes != EntryModesNone:
+		case database.WinnerRule != "" || !database.HasFiles():
+		case holder.TakesEntryModes != "" && holder.TakesEntryModes != EntryModesNone:
 			database.WinnerRule = cmp.Or(s.EntryModesWinnerRule, s.WinnerRule)
 		default:
 			database.WinnerRule = s.WinnerRule
-		}
-
-		switch {
-		case isDefault && database.isWrittenIn(nil, false):
-			database.TakesEntryModes = EntryModesAll
-		case isDefault:
-			database.TakesEntryModes = EntryModesNone
 		}
 	}
 }

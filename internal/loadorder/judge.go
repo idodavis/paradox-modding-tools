@@ -14,7 +14,6 @@ import (
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/internal/schema"
-	"paradox-modding-tools/internal/texture"
 )
 
 // JudgeFile returns the findings of the file of a mod at a path: those of the walk, and those that
@@ -244,7 +243,7 @@ func (l *LoadOrder) findFileOrigin(scriptPath string) (string, bool) {
 	const filePrefix = "file:/"
 
 	scriptPath = strings.TrimPrefix(scriptPath, filePrefix)
-	if found, ok := texture.Resolve(scriptPath, l.findLoadedPath); ok {
+	if found, ok := l.FindTexture(scriptPath); ok {
 		root, _ := l.Mounts.FindRoot(found)
 
 		return root.Origin, true

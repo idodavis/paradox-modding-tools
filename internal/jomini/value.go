@@ -359,7 +359,7 @@ func matchPathParts(keyPath string, keys []string) bool {
 // expression it cannot work out, as one that divides by zero.
 func (t *Tree) ResolveNumber(span Span) (float64, bool) {
 	text := t.TextAt(span)
-	if number, ok := parseNumber(text); ok {
+	if number, ok := ParseNumber(text); ok {
 		return number, true
 	}
 
@@ -377,9 +377,9 @@ func (t *Tree) ResolveNumber(span Span) (float64, bool) {
 	return number, ok && cursor == len(tokens)
 }
 
-// parseNumber parses a number. It reports false for other text, and for a number with a %, which
-// isNumber takes.
-func parseNumber(text string) (float64, bool) {
+// ParseNumber parses a number as script writes one. It reports false for other text, a constant and
+// an expression among it, which ResolveNumber reads, and for a number with a %.
+func ParseNumber(text string) (float64, bool) {
 	if !isNumber(text) {
 		return 0, false
 	}
@@ -528,7 +528,7 @@ func (t *Tree) evaluateOperand(tokens []Span, cursor int) (float64, int, bool) {
 		return number, next + 1, true
 	}
 
-	if number, ok := parseNumber(text); ok {
+	if number, ok := ParseNumber(text); ok {
 		return number, cursor + 1, true
 	}
 

@@ -173,7 +173,7 @@ func (s *Service) SaveMods(workspaceID string, mods []app.Mod) error {
 // line of its descriptor as it is. It returns the edit that undoes it. Where the descriptor is an
 // open text, the text is changed and not saved.
 func (s *Service) SaveDescriptor(modID string, descriptor install.Descriptor) (loadorder.FileEdit, error) {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return loadorder.FileEdit{}, err
 	}

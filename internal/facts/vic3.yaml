@@ -178,13 +178,9 @@ schema:
     gui_types: {folder: gui, subfolders: yes, winner_rule: first}
     gui_templates: {folder: gui, subfolders: yes, winner_rule: first}
 
-    # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
-    # Of two plain copies the last wins, unlike the rest of common, and the mods of the Workshop
-    # count on it.
-    coat_of_arms:
-      folder: common/coat_of_arms/coat_of_arms
-      winner_rule: last
-      fields: {sub: {fields: {parent: {value: coat_of_arms, relation: parent}}}}
+    # Of two plain copies of a coat of arms the last wins, unlike the rest of common, and the mods
+    # of the Workshop count on it.
+    coat_of_arms: {folder: common/coat_of_arms/coat_of_arms, winner_rule: last}
 
     # A building group takes from its parent_group what it does not write itself.
     building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}

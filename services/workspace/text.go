@@ -92,7 +92,7 @@ func (s *Service) OpenText(path string) (OpenText, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return OpenText{}, err
 	}
@@ -183,7 +183,7 @@ func (s *Service) SaveTexts(saves []TextSave) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func (s *Service) CloseText(path string) {
 
 // lookupText returns the open workspace and its open text of a file. The caller holds mu.
 func (s *Service) lookupText(path string) (*OpenWorkspace, openText, error) {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return nil, openText{}, err
 	}

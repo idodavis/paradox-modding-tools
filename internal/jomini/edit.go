@@ -96,8 +96,8 @@ type EditAct uint8
 
 // The changes Tree.Edit works out.
 const (
-	// ReplaceValue replaces a statement's value in the form it was written in: a single value
-	// written in quotes keeps them where Value has none, and a block is replaced with its tag.
+	// ReplaceValue replaces a statement's value with the tag before it, as rgb { 1 2 3 } or
+	// list "x". A value with no tag that is written in quotes keeps them where Value has none.
 	ReplaceValue EditAct = iota + 1
 
 	// AddBefore and AddAfter add lines just before or just after a statement. Where the statement
@@ -204,12 +204,7 @@ func (t *Tree) makeEdits(request EditRequest) ([]Edit, error) {
 }
 
 func (t *Tree) replaceValue(statement int32, value string) ([]Edit, error) {
-	current := t.Statements[statement]
-	span := current.Value
-	if current.IsBlock() {
-		span = current.ResolveValueSpan()
-	}
-
+	span := t.Statements[statement].ResolveValueSpan()
 	if span.IsEmpty() {
 		return nil, fmt.Errorf("statement %d has no value to replace", statement)
 	}

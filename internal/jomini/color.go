@@ -229,7 +229,7 @@ func toNumbers(tagRule colorTagRule, parts []string) ([]float64, bool) {
 
 	numbers := make([]float64, len(parts))
 	for i, text := range parts {
-		number, ok := parseNumber(text)
+		number, ok := ParseNumber(text)
 		if !ok {
 			return nil, false
 		}

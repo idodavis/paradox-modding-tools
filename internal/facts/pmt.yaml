@@ -1,6 +1,14 @@
 # What PMT says about its own work, the same for all three games. README.md explains every section
 # and member.
 
+# The formats PMT offers to save a picture as a DDS in, the one it begins with first. dxgi is the
+# format's number among Microsoft's DXGI formats.
+dds_formats:
+  - {dxgi: 87, label: B8G8R8A8, description: Uncompressed and exact. Four bytes a pixel.}
+  - {dxgi: 71, label: BC1, description: An eighth of the size. Each pixel is opaque or clear.}
+  - {dxgi: 77, label: BC3, description: "A quarter of the size, with full alpha."}
+  - {dxgi: 98, label: BC7, description: "A quarter of the size, and much closer to the picture than BC3."}
+
 schema:
   # How much the game loses by a finding, the worst first.
   severities:

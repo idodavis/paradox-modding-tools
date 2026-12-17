@@ -151,11 +151,6 @@ schema:
       any_case: yes
       texts: ["%s_with_icon", "%s_icon"]
 
-    # A sub is a coat drawn inside another. It takes from its parent what it does not write itself.
-    coat_of_arms:
-      folder: common/coat_of_arms/coat_of_arms
-      fields: {sub: {fields: {parent: {value: coat_of_arms, relation: parent}}}}
-
     # It takes entry modes though it is not in common: one of the game's DLCs writes INJECT:beards.
     portrait_modifiers: {folder: gfx/portraits/portrait_modifiers, takes_entry_modes: all}
 

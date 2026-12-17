@@ -3,8 +3,10 @@ package loadorder
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"paradox-modding-tools/internal/document"
+	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/schema"
 )
 
@@ -21,32 +23,35 @@ const maxDepth = 8
 // stand where it is used, and the block of a blockoverride where the block of its name is. A coat
 // takes its parent's before its own, but for the parent's instances, and for its emblems where the
 // coat writes its own.
+//
+// Each value has the number or the color the game reads for it, and one drawn from a list, as
+// color1 = list "x", holds the list's records as its own.
 func (l *LoadOrder) Resolve(record document.Record) document.Record {
-	r := &resolvedFiles{
-		LoadOrder: l, walkedFiles: map[string]*walkedFile{}, found: map[writtenName]*document.Record{},
-	}
-	defer r.keepWalked()
-
+	r := newResolver(l)
 	switch {
-	case record.Reference != nil && record.Reference.Database == coatDatabase:
-		return r.resolveCoat(record, 0)
+	case record.Reference != nil && record.Reference.Database == CoatDatabase:
+		record = r.resolveCoat(record, 0)
 	case record.Reference == nil || record.Reference.Role != document.RoleDefines:
-		return r.resolveWidget(record, record.Key, "", nil)
+		record = r.resolveWidget(record, record.Key, "", nil)
 	case record.Reference.Database == schema.GUITypes:
-		return r.resolveWidget(record, record.Value, record.Reference.Key, nil)
+		record = r.resolveWidget(record, record.Tag, record.Reference.Key, nil)
+	default:
+		record = r.resolveWidget(record, "", record.Reference.Key, nil)
 	}
 
-	return r.resolveWidget(record, "", record.Reference.Key, nil)
+	return r.readValue(record, nil)
 }
 
-// resolvedFiles are the load order with the files that one record is resolved from, by path, as far
-// as they are walked. holders are the sites of the widgets around the one it is at, and found what
-// each key named so far is, nil where the game uses nothing.
-type resolvedFiles struct {
+// A resolver works out one answer of Resolve. holders are the sites of the widgets around the one
+// it is at, and found what each key named so far is, nil where the game uses nothing.
+type resolver struct {
 	*LoadOrder
-	walkedFiles map[string]*walkedFile
-	holders     []document.Site
-	found       map[writtenName]*document.Record
+	holders []document.Site
+	found   map[writtenName]*document.Record
+}
+
+func newResolver(l *LoadOrder) *resolver {
+	return &resolver{LoadOrder: l, found: map[writtenName]*document.Record{}}
 }
 
 // A writtenName is a key of a database as a file names it.
@@ -56,11 +61,13 @@ type writtenName struct {
 
 // findRecord returns the record of the definition that a file's own or else the load order's copy
 // of a key is, and false where the game uses none. A window names one type hundreds of times.
-func (r *resolvedFiles) findRecord(database, key, askedFrom string) (document.Record, bool) {
+func (r *resolver) findRecord(database, key, askedFrom string) (document.Record, bool) {
 	named := writtenName{database: database, key: key, askedFrom: askedFrom}
 	record, ok := r.found[named]
 	if !ok {
-		record = r.findWalkedRecord(named)
+		if found, isFound := r.FindRecord(database, key, askedFrom); isFound {
+			record = &found
+		}
 		r.found[named] = record
 	}
 
@@ -69,30 +76,6 @@ func (r *resolvedFiles) findRecord(database, key, askedFrom string) (document.Re
 	}
 
 	return *record, true
-}
-
-func (r *resolvedFiles) findWalkedRecord(named writtenName) *document.Record {
-	definition, ok := r.findDefinition(named.database, named.key, named.askedFrom)
-	if !ok || len(definition.Copies) == 0 || !definition.Copies[0].isTaken {
-		return nil
-	}
-
-	first := definition.Copies[0]
-	walked, ok := r.walkedFiles[first.Site.Path]
-	if !ok {
-		walked = r.findWalked(first.Site.Path)
-		r.walkedFiles[first.Site.Path] = walked
-	}
-
-	return walked.definitions[first.Position]
-}
-
-// keepWalked keeps the files the record was resolved from as those the load order walked last.
-func (r *resolvedFiles) keepWalked() {
-	r.walked.mu.Lock()
-	defer r.walked.mu.Unlock()
-
-	r.walked.byPath = r.walkedFiles
 }
 
 // A writtenRecord is a record with the key of the type or the template whose block it is written
@@ -107,7 +90,7 @@ type writtenRecord struct {
 // is written in, and above holds the overrides of the widgets around it, by the name of the block
 // each replaces. A widget that comes to hold itself, as by an override written inside what it
 // replaces, stays as it is there.
-func (r *resolvedFiles) resolveWidget(
+func (r *resolver) resolveWidget(
 	record document.Record, typeKey, writtenIn string, above map[string]writtenRecord,
 ) document.Record {
 	const tooltipKey = "tooltipwidget"
@@ -135,7 +118,8 @@ func (r *resolvedFiles) resolveWidget(
 	for _, applied := range r.applyTemplates(written, overrides, 0) {
 		// A block of values alone, as size = { 10 10 }, has nothing to apply.
 		isValues := len(applied.Records) > 0 && applied.Records[0].Key == "" && applied.Records[0].Keyword == ""
-		if applied.Value == "" && applied.Key != tooltipKey && !isValues {
+		isPlain := applied.Value != "" || applied.Tag != ""
+		if !isPlain && applied.Key != tooltipKey && !isValues {
 			applied.Record = r.resolveWidget(applied.Record, applied.Key, applied.writtenIn, overrides)
 		}
 
@@ -147,15 +131,15 @@ func (r *resolvedFiles) resolveWidget(
 
 // listTypeRecords returns what the blocks of a type and of those it is made on hold, the first one
 // it is made on first. A type that is made on itself ends at the game's own of its key.
-func (r *resolvedFiles) listTypeRecords(typeKey, askedFrom string, depth int) []writtenRecord {
+func (r *resolver) listTypeRecords(typeKey, askedFrom string, depth int) []writtenRecord {
 	found, ok := r.findRecord(schema.GUITypes, typeKey, askedFrom)
 	if typeKey == "" || !ok || depth >= maxDepth {
 		return nil
 	}
 
 	var written []writtenRecord
-	if types := r.Schema.Databases[schema.GUITypes]; types.FoldKey(found.Value) != types.FoldKey(typeKey) {
-		written = r.listTypeRecords(found.Value, found.Site.Path, depth+1)
+	if types := r.Schema.Databases[schema.GUITypes]; types.FoldKey(found.Tag) != types.FoldKey(typeKey) {
+		written = r.listTypeRecords(found.Tag, found.Site.Path, depth+1)
 	}
 
 	for _, record := range found.Records {
@@ -169,7 +153,7 @@ func (r *resolvedFiles) listTypeRecords(typeKey, askedFrom string, depth int) []
 // each named block's own records, or those of the override of its name, in place of the block. An
 // override is added to the given ones, over the one before it, and is in no answer. A block that
 // the same type or template writes as its override keeps its own records.
-func (r *resolvedFiles) applyTemplates(
+func (r *resolver) applyTemplates(
 	written []writtenRecord, overrides map[string]writtenRecord, depth int,
 ) []writtenRecord {
 	const (
@@ -203,9 +187,9 @@ func (r *resolvedFiles) applyTemplates(
 
 		switch current.Keyword {
 		case overrideKeyword:
-			overrides[current.Value] = current
+			overrides[current.Tag] = current
 		case blockKeyword:
-			if override, ok := overrides[current.Value]; ok && override.writtenIn != current.writtenIn {
+			if override, ok := overrides[current.Tag]; ok && override.writtenIn != current.writtenIn {
 				current = override
 			}
 
@@ -218,13 +202,13 @@ func (r *resolvedFiles) applyTemplates(
 	return applied
 }
 
-// coatDatabase is the key of the database of the coats of arms.
-const coatDatabase = "coat_of_arms"
+// CoatDatabase is the key of the database of the coats of arms.
+const CoatDatabase = "coat_of_arms"
 
 // resolveCoat returns the record of a coat, or of a block of one, with what it takes from its
 // parent before its own, and each block it holds in turn. A coat written as another's key is that
 // one.
-func (r *resolvedFiles) resolveCoat(record document.Record, depth int) document.Record {
+func (r *resolver) resolveCoat(record document.Record, depth int) document.Record {
 	const instanceKey = "instance"
 
 	// A layer here is an emblem. The pattern is a plain value, and a sub is a coat of its own.
@@ -234,7 +218,7 @@ func (r *resolvedFiles) resolveCoat(record document.Record, depth int) document.
 	}
 
 	if record.Records == nil && record.Value != "" {
-		named, ok := r.findRecord(coatDatabase, record.Value, record.Site.Path)
+		named, ok := r.findRecord(CoatDatabase, record.Value, record.Site.Path)
 		if ok {
 			record.Records = r.resolveCoat(named, depth+1).Records
 		}
@@ -253,7 +237,7 @@ func (r *resolvedFiles) resolveCoat(record document.Record, depth int) document.
 			continue
 		}
 
-		if parent, ok := r.findRecord(coatDatabase, held.Reference.Key, held.Site.Path); ok {
+		if parent, ok := r.findRecord(CoatDatabase, held.Reference.Key, held.Site.Path); ok {
 			parents = r.resolveCoat(parent, depth+1).Records
 		}
 	}
@@ -265,4 +249,116 @@ func (r *resolvedFiles) resolveCoat(record document.Record, depth int) document.
 	record.Records = slices.Concat(parents, own)
 
 	return record
+}
+
+// readValue returns a record with what the game reads for its value and for each in its block. It
+// changes none of the records given, which a walked file holds. lists are the keys of the lists it
+// is in, of which none is read again inside itself.
+func (r *resolver) readValue(record document.Record, lists []string) document.Record {
+	const listTag = "list"
+
+	reference := record.Reference
+	isRead := record.Value != ""
+	switch {
+	case isRead && record.Tag == listTag:
+		if !slices.Contains(lists, record.Value) {
+			record.Records = r.findListRecords(record)
+		}
+		lists = append(slices.Clone(lists), record.Value)
+	case isRead && reference != nil && reference.Database == namedColors && reference.Role == document.RoleRefers:
+		if named, ok := r.findRecord(namedColors, reference.Key, reference.Site.Path); ok {
+			record.Color = toColor(named)
+		}
+	case isRead:
+		record.Number = r.resolveNumber(record)
+	case record.Tag != "":
+		record.Color = toColor(record)
+	}
+
+	held := record.Records
+	record.Records = nil
+	for _, inside := range held {
+		record.Records = append(record.Records, r.readValue(inside, lists))
+	}
+
+	return record
+}
+
+// namedColors is the key of the database of the named colors.
+const namedColors = "named_colors"
+
+// A NamedColor is a color that script can write by its key.
+type NamedColor struct {
+	Key   string       `json:"key"`
+	Color jomini.Color `json:"color"`
+}
+
+// ListNamedColors returns the named colors, in the order of their keys.
+func (l *LoadOrder) ListNamedColors() []NamedColor {
+	var colors []NamedColor
+	for _, key := range l.ListKeys(namedColors, "") {
+		// A list of colors is named where a color is, and is none.
+		named, _ := l.FindRecord(namedColors, key, "")
+		if color := toColor(named); color != nil {
+			colors = append(colors, NamedColor{Key: key, Color: *color})
+		}
+	}
+
+	return colors
+}
+
+// findListRecords returns the records of the list a value is drawn from, each option written after
+// its weight, and nil for a list that nothing defines.
+func (r *resolver) findListRecords(record document.Record) []document.Record {
+	for _, database := range []string{"color_lists", "template_lists"} {
+		if list, ok := r.findRecord(database, record.Value, record.Site.Path); ok {
+			return list.Records
+		}
+	}
+
+	return nil
+}
+
+// toColor returns the color a record's block writes, and nil where it writes none.
+func toColor(record document.Record) *jomini.Color {
+	block := jomini.ColorBlock{Tag: jomini.ColorTag(record.Tag)}
+	for _, channel := range record.Records {
+		block.Parts = append(block.Parts, channel.Value)
+	}
+
+	color, ok := block.ToColor()
+	if !ok {
+		return nil
+	}
+
+	return &color
+}
+
+// resolveNumber returns the number a record's plain value stands for, and nil where that is none. A
+// constant and an expression are worked out from the constants of the record's own file.
+func (r *resolver) resolveNumber(record document.Record) *float64 {
+	if number, ok := jomini.ParseNumber(record.Value); ok {
+		return &number
+	}
+	if !strings.HasPrefix(record.Value, "@") {
+		return nil
+	}
+
+	// The file may be gone since the record was read.
+	tree := r.FindDocument(record.Site.Path).Tree
+	if tree == nil {
+		return nil
+	}
+
+	statement, ok := tree.LookupStatementAt(record.Site.Range)
+	if !ok {
+		return nil
+	}
+
+	number, ok := tree.ResolveNumber(tree.Statements[statement].Value)
+	if !ok {
+		return nil
+	}
+
+	return &number
 }

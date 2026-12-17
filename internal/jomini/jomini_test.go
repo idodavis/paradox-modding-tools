@@ -24,6 +24,29 @@ func TestTree_Children(t *testing.T) {
 	}
 }
 
+func TestTree_LookupStatementAt(t *testing.T) {
+	tree := Parse("a = {\n\tb = 1\n}\nc = 2")
+
+	tests := []struct {
+		textRange Range
+		want      int32
+		wantOK    bool
+	}{
+		{textRange: Range{StartLine: 1, StartColumn: 1, EndLine: 3, EndColumn: 2}, want: 1, wantOK: true},
+		{textRange: Range{StartLine: 2, StartColumn: 2, EndLine: 2, EndColumn: 7}, want: 2, wantOK: true},
+		{textRange: Range{StartLine: 4, StartColumn: 1, EndLine: 4, EndColumn: 6}, want: 3, wantOK: true},
+		{textRange: Range{StartLine: 2, StartColumn: 2, EndLine: 2, EndColumn: 8}},
+		{textRange: Range{StartLine: 9, StartColumn: 1, EndLine: 9, EndColumn: 6}},
+	}
+
+	for _, test := range tests {
+		got, ok := tree.LookupStatementAt(test.textRange)
+		if ok != test.wantOK || ok && got != test.want {
+			t.Errorf("LookupStatementAt(%+v) = %d, %t, want %d, %t", test.textRange, got, ok, test.want, test.wantOK)
+		}
+	}
+}
+
 func TestTree_LocateStatement(t *testing.T) {
 	text := "a = { b = 1 }  c = 2"
 	tree := Parse(text)

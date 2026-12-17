@@ -51,14 +51,15 @@ func listFactsFiles(id install.ID) []string {
 // from the databases, and each is one: a definition of one whose own key is a word of script
 // holds what that word is, as a scripted trigger's block is triggers.
 func decodeFactsFile(content []byte) (*Schema, error) {
-	// Game is the part of the file that install decodes.
+	// The other sections are those of other packages.
 	var file struct {
-		Game   yaml.Node
 		Schema struct {
 			Schema            `yaml:",inline"`
 			EntryModes        yaml.Node            `yaml:"entry_modes"`
 			ScriptedDatabases map[string]*Database `yaml:"scripted_databases"`
 		}
+		Game, Coats yaml.Node
+		DDSFormats  yaml.Node `yaml:"dds_formats"`
 	}
 
 	if err := yaml.Load(content, &file, yaml.WithKnownFields()); err != nil {

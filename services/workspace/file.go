@@ -41,7 +41,7 @@ type Place struct {
 
 // FindPlace returns the place of a file or a folder.
 func (s *Service) FindPlace(path string) (Place, error) {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return Place{}, err
 	}
@@ -69,7 +69,7 @@ type FolderOptions struct {
 
 // ListFolder returns the places of what a folder holds, its folders first. It never lists .git.
 func (s *Service) ListFolder(folder string, options FolderOptions) ([]Place, error) {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (s *Service) ListFolder(folder string, options FolderOptions) ([]Place, err
 // VerifyWritable returns an error, for the user to read, where a path may not be changed: it is the
 // game's, an external mod's or outside the open workspace.
 func (s *Service) VerifyWritable(path string) error {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (s *Service) VerifyWritable(path string) error {
 
 // DescribeNewFile returns the path to offer for a new file in a folder of a mod, which nothing has.
 func (s *Service) DescribeNewFile(folder string) (string, error) {
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +130,7 @@ func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return loadorder.FileEdit{}, err
 	}

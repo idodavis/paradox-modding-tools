@@ -136,25 +136,16 @@ func LookupGame(id ID) (*Game, bool) {
 func decodeGames() (map[ID]*Game, error) {
 	decoded := map[ID]*Game{}
 	for _, id := range []ID{CK3, Vic3, EU5} {
-		game := &Game{ID: id}
-		for _, name := range []string{"shared.yaml", string(id) + ".yaml"} {
-			content, err := facts.Files.ReadFile(name)
-			if err != nil {
-				return nil, err
-			}
+		sections := struct {
+			Game          *Game
+			Schema, Coats yaml.Node
+		}{Game: &Game{ID: id}}
 
-			// Schema is the part of the file the schema decodes.
-			file := struct {
-				Game   *Game
-				Schema yaml.Node
-			}{Game: game}
-
-			if err := yaml.Load(content, &file, yaml.WithKnownFields()); err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
-			}
+		if err := facts.Decode(&sections, "shared.yaml", string(id)+".yaml"); err != nil {
+			return nil, err
 		}
 
-		decoded[id] = game
+		decoded[id] = sections.Game
 	}
 
 	return decoded, nil

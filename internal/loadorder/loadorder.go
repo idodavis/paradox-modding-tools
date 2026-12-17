@@ -96,7 +96,7 @@ func Build(options BuildOptions) *LoadOrder {
 	}
 
 	return &LoadOrder{
-		BuildOptions: options, walked: &walkedFiles{}, ranks: rankFiles(options.Mounts),
+		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*walkedFile{}}, ranks: rankFiles(options.Mounts),
 		localizations: &schema.Database{
 			Field: schema.Field{Key: schema.ValueLocalization}, Folder: loc.LocalizationFolder,
 			WinnerRule: cmp.Or(options.Schema.LocalizationWinnerRule, options.Schema.WinnerRule),

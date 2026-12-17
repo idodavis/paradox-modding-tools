@@ -188,16 +188,25 @@ schema:
       taken_as: named_colors
 
     # Coats of arms are at the top of a file, and their templates inside template. An emblem's color
-    # is a named color, or one of the coat's own: color1 = color2.
+    # is a named color, or one of the coat's own: color1 = color2. A sub is a coat drawn inside
+    # another. It takes from its parent what it does not write itself. CK3 has none of its own, but
+    # its mods write them.
     coat_of_arms:
       folder: common/coat_of_arms/coat_of_arms
       nested_in: ["", template]
       fields:
-        colored_emblem:
+        colored_emblem: &colored_emblem
           fields:
             color1: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
             color2: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
             color3: {value: named_colors, choices: [color1, color2, color3, color4, color5]}
+        sub:
+          fields:
+            parent: {value: coat_of_arms, relation: parent}
+            color1: {value: named_colors}
+            color2: {value: named_colors}
+            color3: {value: named_colors}
+            colored_emblem: *colored_emblem
 
     # The settings of a game rule are the blocks inside it.
     setting: {folder: common/game_rules, nested_in: ["*"]}
@@ -217,3 +226,62 @@ schema:
 
     # Only mods define these, so the game has no file here to read them from.
     scripted_widgets: {folder: gui/scripted_widgets}
+
+# How the game draws a coat of arms. No script says it: it is read from the game's shaders, in
+# gfx/FX/coat_of_arms.
+coats:
+  # A coat is drawn at the size of the first atlas in this file.
+  atlases_file: common/coat_of_arms/options/atlases.txt
+
+  # A coat and an emblem give their colors by these keys. An emblem takes the coat's where it gives
+  # none of its own.
+  color_keys: [color1, color2, color3, color4, color5]
+
+  # An emblem with mask = { 1 3 } shows only where the pattern has its first and its third color.
+  # These are the channels of the pattern's texture that tell the first, the second and the third.
+  mask_channels: [r, g, b]
+
+  # What PMT writes in a new coat after its pattern.
+  new_fields: ['color1 = "white"', 'color2 = "black"']
+
+  # Where the textures of each layer are, and how the game colors them. It begins with base_color,
+  # or with nothing, and each channel of the texture then blends another color in. A textured emblem
+  # keeps its own colors.
+  #
+  # Where a layer writes no instance, the game draws the one of its row here. It gives what an
+  # instance leaves out too. See gfx/coat_of_arms/emblem_layouts/_emblem_layouts.info in CK3. The
+  # other two games say nothing of it.
+  #
+  # new_fields and new_instance are what PMT writes in a new layer, with its texture or the coat it
+  # is made from at %s.
+  layers:
+    pattern:
+      texture_folder: gfx/coat_of_arms/patterns
+      blends:
+        - {channel: r, color: color1}
+        - {channel: g, color: color2}
+        - {channel: b, color: color3}
+      new_texture: pattern_solid
+      new_fields: ['pattern = "%s"']
+    colored_emblem:
+      texture_folder: gfx/coat_of_arms/colored_emblems
+      base_color: color1
+      blends:
+        - {channel: g, color: color2}
+        - {channel: r, color: color3}
+      overlay: {channel: b, strength: 1}
+      alpha_channel: a
+      instance: {position_key: position, position: [0.5, 0.5], scale: [1, 1], depth: 0.01}
+      new_fields: ['texture = "%s"', 'color1 = "white"']
+      new_instance: "instance = { position = { 0.5 0.5 } scale = { 0.5 0.5 } }"
+    textured_emblem:
+      texture_folder: gfx/coat_of_arms/textured_emblems
+      instance: {position_key: position, position: [0.5, 0.5], scale: [1, 1], depth: 0.01}
+      new_fields: ['texture = "%s"']
+      new_instance: "instance = { position = { 0.5 0.5 } scale = { 0.5 0.5 } }"
+
+    # A whole coat laid on this one. Its instance says where its upper left corner is.
+    sub:
+      instance: {position_key: offset, position: [0, 0], scale: [1, 1]}
+      new_fields: ['parent = "%s"']
+      new_instance: "instance = { offset = { 0.25 0.25 } scale = { 0.5 0.5 } }"

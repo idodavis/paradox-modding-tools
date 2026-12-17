@@ -256,8 +256,8 @@ func (w *walk) walkWidget(statement int32) Record {
 	current := w.tree.Statements[statement]
 	w.isOwn = w.holder != noHolder && current.Parent == w.definition
 	record := Record{
-		Key: w.tree.TextAt(current.Key), Keyword: w.findKeyword(statement),
-		Value: w.tree.Unquoted(cmp.Or(current.Value, current.Tag)), Site: w.makeSite(current.Span),
+		Key: w.tree.TextAt(current.Key), Keyword: w.findKeyword(statement), Tag: w.tree.Unquoted(current.Tag),
+		Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span),
 	}
 	if dataCall, ok := w.tree.ParseBracketed(current.Value); ok {
 		w.walkDataCall(dataCall, record.Key)

@@ -195,6 +195,14 @@ func (t *Tree) LookupStatement(start int) (int32, bool) {
 	return statement, statement > 0 && t.Statements[statement].Span.Start == start
 }
 
+// LookupStatementAt returns the statement a range covers, and false where it covers none whole, as
+// the range of a text that has changed since.
+func (t *Tree) LookupStatementAt(textRange Range) (int32, bool) {
+	statement, ok := t.LookupStatement(ToOffset(t.Text, t.Lines, textRange.StartLine, textRange.StartColumn))
+
+	return statement, ok && ToRange(t.Text, t.Lines, t.Statements[statement].Span) == textRange
+}
+
 // LocateStatement returns the innermost statement that covers a byte offset, or 0, the file,
 // where no other statement does.
 func (t *Tree) LocateStatement(offset int) int32 {

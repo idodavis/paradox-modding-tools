@@ -3,6 +3,7 @@ package loadorder
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -74,6 +75,28 @@ func TestLoadOrder_Judge(t *testing.T) {
 				t.Errorf("Judge() has the tally %v, want %v", report.Tally, test.tally)
 			}
 		})
+	}
+}
+
+func TestLoadOrder_JudgeReplacedFile(t *testing.T) {
+	const sharedPath = "common/traits/a.txt"
+	l := makeLoadOrder(t, install.CK3,
+		map[string]string{traitsPath: "brave = { opposites = { craven } }\ncraven = { opposites = { brave } }"},
+		map[string]string{sharedPath: "calm = { opposites = { gone } }", "common/traits/b.txt": "cold = { opposites = { lost } }"},
+		map[string]string{sharedPath: "calm = { opposites = { brave } }"},
+	)
+
+	report := l.Judge(JudgeOptions{})
+	if got, want := listCounts(report.Conflicts), []string{"file-conflict 1"}; !slices.Equal(got, want) {
+		t.Errorf("Judge() has the conflicts %q, want %q", got, want)
+	}
+
+	var got []string
+	for _, finding := range report.Mods[0].Findings {
+		got = append(got, finding.Check+" "+filepath.Base(finding.Sites[0].Path))
+	}
+	if want := []string{"unresolved-reference b.txt"}; !slices.Equal(got, want) {
+		t.Errorf("Judge() has the findings %q of the first mod, want %q", got, want)
 	}
 }
 

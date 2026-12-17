@@ -75,16 +75,19 @@ func (l *LoadOrder) resolveIcon(database *schema.Database, key string, reference
 		return ""
 	}
 
-	found, _ := texture.Resolve(iconPath, l.findLoadedPath)
+	found, _ := l.FindTexture(iconPath)
 
 	return found
 }
 
-// findLoadedPath returns the path on disk of the file the game reads at a relative path.
-func (l *LoadOrder) findLoadedPath(relativePath string) (string, bool) {
-	loaded, _, ok := l.Mounts.FindLoaded(relativePath)
+// FindTexture returns the path on disk of the image the game reads where script names a texture,
+// and false where it reads none.
+func (l *LoadOrder) FindTexture(scriptPath string) (string, bool) {
+	return texture.Resolve(scriptPath, func(relativePath string) (string, bool) {
+		loaded, _, ok := l.Mounts.FindLoaded(relativePath)
 
-	return loaded.Path, ok
+		return loaded.Path, ok
+	})
 }
 
 // placeKey returns a text of the schema with a definition's key where it has its place, and "" for

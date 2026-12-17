@@ -78,8 +78,8 @@ func (s *Service) CloseWorkspace() {
 	s.closeOpen()
 }
 
-// verifyOpen returns the open workspace, and an error where none is.
-func (s *Service) verifyOpen() (*OpenWorkspace, error) {
+// VerifyOpen returns the open workspace, and an error where none is.
+func (s *Service) VerifyOpen() (*OpenWorkspace, error) {
 	open := s.open.Load()
 	if open == nil {
 		return nil, errors.New("no workspace is open")

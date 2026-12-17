@@ -293,3 +293,23 @@ schema:
     # Every block has a plain word, as object or war, and no key. These define nothing.
     map_object_data: {folder: gfx/map/map_object_data, subfolders: yes, keyed_by: none}
     wars: {folder: history/wars, keyed_by: none}
+
+coats:
+  # The game lays the look of cloth over every coat, and thins each emblem by its grain.
+  # See gfx/FX/coat_of_arms/coat_of_arms_textured_emblem.shader.
+  shading:
+    texture: gfx/coat_of_arms/coa_mask_texture.dds
+    overlay: {channel: b, strength: 0.2}
+    grain: {channel: g, strength: 2}
+
+  # The frames the game's coat designer shows a coat in. A define names the frame of a dynasty and
+  # of a house. See common/defines/graphic/00_graphics.txt.
+  frames:
+    - label: Dynasty
+      define: NCoatOfArms|DEFAULT_DYNASTY_COA_FRAME_NAME
+      mask: gfx/interface/coat_of_arms/frames/%s_mask.dds
+    - label: House
+      define: NCoatOfArms|DEFAULT_HOUSE_COA_FRAME_NAME
+      mask: gfx/interface/coat_of_arms/frames/%s_mask.dds
+    - {label: Title, mask: gfx/interface/coat_of_arms/title_mask.dds}
+    - {label: Realm, mask: gfx/interface/icons/realm_frames/_default_mask.dds}

@@ -6,8 +6,8 @@
 //
 // One workspace is open at a time. [Service.OpenWorkspace] reads the game and the mods, as a job,
 // and [EventOpenWorkspaceChanged] tells that one opened, closed, failed to open or has other mods.
-// [Service.FindOpenWorkspace] gives it to a page and to every other service, whose answers come
-// from its LoadOrder.
+// [Service.FindOpenWorkspace] gives it to a page, and [Service.VerifyOpen] to every other service,
+// whose answers come from its LoadOrder.
 //
 // An editor opens a file with [Service.OpenText], sends what is typed with [Service.EditText] and
 // saves with [Service.SaveTexts]. The text is kept here, so what is typed counts in every answer
@@ -298,7 +298,7 @@ func (s *Service) CreateAgentFolder() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	open, err := s.verifyOpen()
+	open, err := s.VerifyOpen()
 	if err != nil {
 		return "", err
 	}

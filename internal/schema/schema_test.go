@@ -278,6 +278,7 @@ func TestSchema_fillDefaults(t *testing.T) {
 		EntryModesFolder: "common", EntryModesWinnerRule: "first", WinnerRule: "last",
 		Databases: map[string]*Database{
 			"characters": {Key: "characters", Folder: "common/characters", SetsUp: "people"},
+			"colors":     {Key: "colors", Folder: "common/colors", NestedIn: []string{"colors"}},
 			"events":     {Key: "events", Folder: "events"},
 			"genes":      {Key: "genes", Folder: "common/genes", NestedIn: []string{"*"}, TakesEntryModes: EntryModesAll},
 			"laws":       {Key: "laws", Folder: "common/laws"},
@@ -295,6 +296,7 @@ func TestSchema_fillDefaults(t *testing.T) {
 
 	want := map[string][2]string{
 		"characters": {EntryModesAll, ""},
+		"colors":     {EntryModesNone, "last"},
 		"events":     {"", "last"},
 		"genes":      {EntryModesAll, "first"},
 		"laws":       {EntryModesAll, "first"},

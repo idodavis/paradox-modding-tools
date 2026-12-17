@@ -46,9 +46,9 @@ a game patch. This page says how a row is written and what each section and memb
 
 | File | Holds | Read by |
 |---|---|---|
-| `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` | `install` reads `game`, `schema` reads `schema` |
-| `shared.yaml` | the parts of `game` and `schema` the three games share | `install` and `schema` |
-| `pmt.yaml` | what PMT says of its own work: the severities, the checks and the words for what it works out | `schema` |
+| `ck3.yaml`, `vic3.yaml`, `eu5.yaml` | one game: `game`, and the game's part of `schema` and of `coats` | `install` reads `game`, `schema` reads `schema`, and the service `visual` reads `coats` |
+| `shared.yaml` | the parts of `game`, `schema` and `coats` the three games share | the same three |
+| `pmt.yaml` | what PMT says of its own work: the severities, the checks, the words for what it works out, and under `dds_formats` the formats it saves a DDS in | `schema` and `visual` |
 
 A game's file stands over `shared.yaml` where both write one member of one row. Every row that names
 a database gives its `folder` or its `file`, in whichever file it is written.
@@ -255,4 +255,41 @@ game:
   short_name: EU5
   stages: [loading_screen, main_menu, in_game]
   descriptor: .metadata/metadata.json
+```
+
+## The members of `coats`
+
+How the game draws a coat of arms, read from its shaders, and what PMT writes in a new one.
+
+| Member | Says | Written as |
+|---|---|---|
+| `atlases_file` | the file whose first atlas says how large a coat is drawn | a path |
+| `color_keys` | the keys a coat and an emblem give their colors by | a list of keys |
+| `mask_channels` | the channels of the pattern's texture that a mask's numbers stand for, the first for 1 | a list of `r`, `g`, `b` and `a` |
+| `new_fields` | what a new coat has after its pattern | a list of lines of script |
+| `layers` | the layers a coat is made of | a row for each, keyed by its key in script |
+| `shading` | the texture the game lays over every coat | a `texture`, and a channel with its strength for `overlay` and for `grain` |
+| `frames` | the frames the game's coat designer shows a coat in | a list of rows |
+
+A layer's row says these:
+
+| Member | Says | Written as |
+|---|---|---|
+| `texture_folder` | where its textures are | a folder |
+| `base_color`, `blends` | the color its texture begins with, and the color each channel then blends in | a color's key, and a list of a `channel` with its `color` |
+| `overlay` | the channel laid over the result | a `channel` with its `strength` |
+| `alpha_channel` | the channel that says where it is clear, where the blends do not | `r`, `g`, `b` or `a` |
+| `instance` | the instance the game draws where the layer writes none, and what it reads for a key an instance leaves out | `position_key`, the key of its position, then `position`, `scale` and `depth` |
+| `new_texture` | the texture a new one begins with | the beginning of a file's name |
+| `new_fields`, `new_instance` | what a new one is written with | lines of script, with `%s` where its texture or its parent stands |
+
+A frame's row gives its `label` and its `mask`, a texture. Where a define names the frame, the row
+gives the `define` too, and the mask has `%s` where the define's value stands.
+
+```yaml
+# ck3.yaml
+frames:
+  - label: House
+    define: NCoatOfArms|DEFAULT_HOUSE_COA_FRAME_NAME
+    mask: gfx/interface/coat_of_arms/frames/%s_mask.dds
 ```

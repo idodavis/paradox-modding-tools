@@ -247,7 +247,8 @@ func TestWalkWidgetsKeywords(t *testing.T) {
 	var got []string
 	for len(records) > 0 {
 		record := records[0]
-		got = append(got, strings.TrimSpace(strings.Join([]string{record.Keyword, record.Key, record.Value}, " ")))
+		words := []string{record.Keyword, record.Key, record.Tag, record.Value}
+		got = append(got, strings.TrimSpace(strings.Join(words, " ")))
 		records = record.Records
 	}
 

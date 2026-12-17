@@ -269,13 +269,23 @@ func (l *LoadOrder) resolveFixingOrder() []string {
 	return order
 }
 
-// judgeModFiles returns the findings of every file of the mods, as JudgeFile gives those of one.
+// judgeModFiles returns the findings of every file of the mods, as JudgeFile gives those of one. A
+// file that another mod's stands in place of has none here, since the game never reads it.
 func (l *LoadOrder) judgeModFiles() []ReportFinding {
 	var findings []ReportFinding
 	for _, mod := range l.Mods {
 		// Each goroutine has a judge of its own.
 		judges := make([]*judge, files.Workers)
-		scanned := l.listScanned(mod.Origin)
+		scanned := slices.DeleteFunc(l.listScanned(mod.Origin), func(file scannedFile) bool {
+			position, ok := l.Mounts.FindFile(file.Path)
+			if !ok {
+				return false
+			}
+
+			hiding, _ := l.Mounts.FindHiding(position)
+
+			return hiding.HidingRule == files.HidingShadowed && hiding.Root.Origin != mod.Origin
+		})
 		found := make([][]document.Finding, len(scanned))
 		files.Each(len(scanned), func(running, position int) {
 			if judges[running] == nil {

@@ -3,11 +3,12 @@ package workspace
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/loc"
+	"paradox-modding-tools/internal/program"
 	"paradox-modding-tools/internal/schema"
 	"paradox-modding-tools/services/app"
 )
@@ -192,7 +194,7 @@ func (s *Service) LaunchGame(installID string) error {
 		return err
 	}
 
-	program, args, ok := install.ResolveProgram(game, kept.Folder)
+	path, args, ok := install.ResolveProgram(game, kept.Folder)
 	if !ok {
 		return fmt.Errorf("%s cannot be started on this system", game.Name)
 	}
@@ -204,15 +206,16 @@ func (s *Service) LaunchGame(installID string) error {
 
 	// Steam names the app to a game it starts. Without that a game cannot ask Steam which DLC the
 	// user owns, unless it ships a steam_appid.txt, which Europa Universalis V does not.
-	command := exec.Command(program, args...)
-	command.Dir = filepath.Dir(program)
-	command.Env = append(os.Environ(), "SteamAppId="+strconv.Itoa(game.SteamAppID))
-	if err := command.Start(); err != nil {
-		return err
-	}
+	_, err = program.Run(context.Background(), program.Program{
+		Path: path, Args: args, Folder: filepath.Dir(path),
+		Variables:  []string{"SteamAppId=" + strconv.Itoa(game.SteamAppID)},
+		IsDetached: true,
+	})
 
 	// How the game ended, as by a crash, is no error of PMT's.
-	_ = command.Wait()
+	if _, hasEnded := errors.AsType[*program.ExitError](err); err != nil && !hasEnded {
+		return err
+	}
 
 	after := readDumps()
 	isSame := before.IsCurrent == after.IsCurrent && maps.EqualFunc(before.Files, after.Files, bytes.Equal)

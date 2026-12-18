@@ -239,6 +239,27 @@ func TestLines_Span(t *testing.T) {
 	}
 }
 
+func TestToWholeLines(t *testing.T) {
+	const text = "a = 1\r\n\tb = 2 \r\nc = 3 d = 4\r\ne = 5"
+	lines := NewLines(text)
+
+	tests := []struct {
+		span Span
+		want Span
+	}{
+		{span: Span{Start: 8, End: 13}, want: Span{Start: 7, End: 16}},
+		{span: Span{Start: 16, End: 21}, want: Span{Start: 16, End: 21}},
+		{span: Span{Start: 29, End: 34}, want: Span{Start: 29, End: 34}},
+		{span: Span{Start: 0, End: 13}, want: Span{Start: 0, End: 16}},
+	}
+
+	for _, test := range tests {
+		if got := ToWholeLines(text, lines, test.span); got != test.want {
+			t.Errorf("ToWholeLines(%q, lines, %+v) = %+v, want %+v", text, test.span, got, test.want)
+		}
+	}
+}
+
 func TestToRange(t *testing.T) {
 	text := "été = 1\nk = 2"
 	lines := NewLines(text)

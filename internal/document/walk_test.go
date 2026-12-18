@@ -80,6 +80,32 @@ func TestDocument_CountUnknown(t *testing.T) {
 	}
 }
 
+func TestDocument_FindOccurrence(t *testing.T) {
+	const text = "bold = {\n\tlevel = 2\n}\nshy = { level = 1 }\n"
+	walked := walkText(buildSchema(t), traitsPath, text)
+
+	tests := []struct {
+		line, column int
+		want         string
+		wantOK       bool
+	}{
+		{line: 1, column: 1, want: "bold", wantOK: true},
+		{line: 1, column: 5, want: "bold", wantOK: true},
+		{line: 1, column: 6},
+		{line: 3, column: 1},
+		{line: 4, column: 2, want: "shy", wantOK: true},
+		{line: 40, column: 1},
+	}
+
+	for _, test := range tests {
+		got, ok := walked.FindOccurrence(test.line, test.column)
+		if got.Key != test.want || ok != test.wantOK {
+			t.Errorf("FindOccurrence(%d, %d) of %q = %q, %t, want %q, %t",
+				test.line, test.column, text, got.Key, ok, test.want, test.wantOK)
+		}
+	}
+}
+
 func TestFillSentence(t *testing.T) {
 	got := FillSentence("{code} runs in {}, not in {code}.", "is_adult", "character")
 	want := []SentencePart{

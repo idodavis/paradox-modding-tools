@@ -36,10 +36,10 @@ linters:
     paths:
       - frontend
     rules:
-      # the tests of the files, the install, the schema, the walk, the index, the matching, the load order and the
-      # open workspace write a path, a database, a key and a scope type again in each case, as data, and a table
-      # of cases is as long as its cases
-      - path: (internal/(files|install|schema|document|index|match|loadorder)|services/workspace)/\w+_test\.go
+      # the tests of the files, the install, the schema, the walk, the index, the matching, the load order, the
+      # open workspace, the agents and their tools write a path, a database, a key and a scope type again in each
+      # case, as data, and a table of cases is as long as its cases
+      - path: (internal/(files|install|schema|document|index|match|loadorder)|services/(workspace|agent|mcp))/\w+_test\.go
         linters: [goconst, funlen]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
@@ -67,9 +67,13 @@ linters:
       # the code table spells each code, and each report names its own
       - path: services/lsp/diagnostics\.go
         linters: [goconst]
-      # show's query table and the starter tasks repeat a page's id, a key and a chip's kind as data
-      - path: services/mcp/(checks|mcp)\.go
+      # the agents' rows repeat a file or a folder that several agents read, and the prompts' rows a page's id
+      - path: services/(agent/offered|mcp/prompt)\.go
         linters: [goconst]
+      # the dictionary says an agent's instruction file whole, since a bare "file" is one below a root
+      - path: services/agent/file\.go
+        linters: [revive]
+        text: 'agent\.AgentFile'
 
 formatters:
   enable:

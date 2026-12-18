@@ -48,6 +48,7 @@ var servers = []server{
 	{Name: "the registry of agents", Hosts: []string{"agentclientprotocol.com"}},
 	{Name: "npm", Hosts: []string{"registry.npmjs.org"}},
 	{Name: "nodejs.org", Hosts: []string{"nodejs.org"}},
+	{Name: "Google", Hosts: []string{"storage.googleapis.com"}},
 	{
 		// The last two hold the pictures of Workshop items, the older items' in the last.
 		Name:        "Steam",
@@ -132,6 +133,24 @@ func (c *Client) Fetch(ctx context.Context, address string, report func(percent 
 	answer, err := c.ask(ctx, address, "", report)
 
 	return answer.Content, err
+}
+
+// FetchVerified is Fetch for a file whose SHA-256 its maker gives, in hexadecimal. A file with
+// another one is an error, and is not returned.
+func (c *Client) FetchVerified(
+	ctx context.Context, address, wantSum string, report func(percent int),
+) ([]byte, error) {
+	content, err := c.Fetch(ctx, address, report)
+	if err != nil {
+		return nil, err
+	}
+
+	sum := sha256.Sum256(content)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), wantSum) {
+		return nil, fmt.Errorf("%s is not the file its maker says it is", address)
+	}
+
+	return content, nil
 }
 
 // FetchKept returns the answer PMT keeps for an address while it is younger than maxAge, and else

@@ -271,7 +271,7 @@ func listFindings(findings []document.Finding) []string {
 	var list []string
 	for _, finding := range findings {
 		line := finding.Sites[0].Range.StartLine
-		list = append(list, fmt.Sprintf("%d %s: %s", line, finding.Check, joinSentence(finding.Sentence)))
+		list = append(list, fmt.Sprintf("%d %s: %s", line, finding.Check, document.JoinSentence(finding.Sentence)))
 	}
 
 	return list

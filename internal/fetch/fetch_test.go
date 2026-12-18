@@ -89,6 +89,29 @@ func TestClient_FetchErrors(t *testing.T) {
 	}
 }
 
+func TestClient_FetchVerified(t *testing.T) {
+	const address = "https://nodejs.org/dist/v24.1.0/node.zip"
+	client := newTestClient(t, func(*http.Request) *http.Response { return makeResponse(http.StatusOK, "abc") })
+
+	tests := []struct {
+		wantSum string
+		want    string
+		wantErr bool
+	}{
+		{wantSum: "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", want: "abc"},
+		{wantSum: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb", wantErr: true},
+		{wantSum: "", wantErr: true},
+	}
+
+	for _, test := range tests {
+		got, err := client.FetchVerified(t.Context(), address, test.wantSum, nil)
+		if gotErr := err != nil; gotErr != test.wantErr || string(got) != test.want {
+			t.Errorf("FetchVerified(%q) of \"abc\" = %q, %v, want %q and an error: %t",
+				test.wantSum, got, err, test.want, test.wantErr)
+		}
+	}
+}
+
 func TestClient_FetchDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := newTestClient(t, func(*http.Request) *http.Response { return makeResponse(http.StatusOK, "{}") })

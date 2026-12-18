@@ -546,6 +546,21 @@ func ToSpan(text string, lines Lines, textRange Range) Span {
 	}
 }
 
+// ToWholeLines returns the span of the lines a span takes, with the line ending after them, where
+// it has them to itself, and else the span as it is.
+func ToWholeLines(text string, lines Lines, span Span) Span {
+	last := lines.ToTextPosition(span.End).Line
+	start, end := lines.Span(lines.ToTextPosition(span.Start).Line).Start, lines.Span(last).End
+	if strings.TrimSpace(text[start:span.Start]+text[span.End:end]) != "" {
+		return span
+	}
+	if last+1 < lines.Count() {
+		end = lines.Span(last + 1).Start
+	}
+
+	return Span{Start: start, End: end}
+}
+
 // ToOffset returns the byte offset of an editor's line and column, held to the text.
 func ToOffset(text string, lines Lines, line, column int) int {
 	span := lines.Span(min(max(line-1, 0), lines.Count()-1))

@@ -3,7 +3,6 @@ package loadorder
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"paradox-modding-tools/internal/document"
@@ -185,19 +184,9 @@ func TestLoadOrder_describeWinner(t *testing.T) {
 			l := makeLoadOrder(t, test.game, test.vanilla, test.mod)
 			database, _ := l.lookupDatabase(test.database)
 			resolved := l.resolveCopies(database, l.listCopies(test.database, test.key))
-			if got := joinSentence(l.describeWinner(database, resolved)); got != test.want {
+			if got := document.JoinSentence(l.describeWinner(database, resolved)); got != test.want {
 				t.Errorf("describeWinner() of %s = %q, want %q", test.key, got, test.want)
 			}
 		})
 	}
-}
-
-// joinSentence returns the text of a sentence's parts.
-func joinSentence(sentence []document.SentencePart) string {
-	var text strings.Builder
-	for _, sentencePart := range sentence {
-		text.WriteString(sentencePart.Text)
-	}
-
-	return text.String()
 }

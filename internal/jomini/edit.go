@@ -195,7 +195,7 @@ func (t *Tree) makeEdits(request EditRequest) ([]Edit, error) {
 	case AddLast:
 		return t.addLast(request.Statement, request.Lines)
 	case Remove:
-		return []Edit{{Span: t.spanLines(request.Statement)}}, nil
+		return []Edit{{Span: ToWholeLines(t.Text, t.Lines, t.Statements[request.Statement].Span)}}, nil
 	case Move:
 		return t.move(request.Statement, request.Target)
 	}
@@ -342,23 +342,6 @@ func (t *Tree) indentationUnit() string {
 	return cmp.Or(t.Indentation(), "\t")
 }
 
-// spanLines returns the span of the whole lines a statement takes, with the line ending after
-// them, where it has them to itself, and else the statement's own span.
-func (t *Tree) spanLines(statement int32) Span {
-	span := t.Statements[statement].Span
-	if !t.isAlone(span) {
-		return span
-	}
-
-	last := t.Lines.ToTextPosition(span.End).Line
-	end := t.Lines.Span(last).End
-	if last+1 < t.Lines.Count() {
-		end = t.Lines.Span(last + 1).Start
-	}
-
-	return Span{Start: t.lineStart(span.Start), End: end}
-}
-
 func (t *Tree) move(statement, target int32) ([]Edit, error) {
 	if target < 1 || int(target) >= len(t.Statements) || t.Statements[target].Parent != t.Statements[statement].Parent {
 		return nil, fmt.Errorf("statement %d has no sibling %d to move to", statement, target)
@@ -380,7 +363,7 @@ func (t *Tree) move(statement, target int32) ([]Edit, error) {
 		return nil, err
 	}
 
-	return append(added, Edit{Span: t.spanLines(statement)}), nil
+	return append(added, Edit{Span: ToWholeLines(t.Text, t.Lines, t.Statements[statement].Span)}), nil
 }
 
 func (t *Tree) format(indentation string) []Edit {

@@ -7,7 +7,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/loadorder"
@@ -110,6 +112,35 @@ func (s *Service) VerifyWritable(path string) error {
 	return open.verifyWritable(path)
 }
 
+// VerifyCommand returns an error, for the user to read, where the text of a command names a folder
+// that may not be changed, in whatever way its shell has a path written. A command can reach such a
+// folder without its name, so no error is no proof that it does not.
+func (s *Service) VerifyCommand(command string) error {
+	open, err := s.VerifyOpen()
+	if err != nil {
+		return err
+	}
+
+	words := toWords(command)
+	for _, readOnly := range open.ListReadOnlyFolders() {
+		if strings.Contains(words, toWords(readOnly.Folder)) {
+			return fmt.Errorf("the command names %s: %s", readOnly.Folder, readOnly.Reason)
+		}
+	}
+
+	return nil
+}
+
+var betweenWords = regexp.MustCompile(`[^\pL\pN]+`)
+
+// toWords returns the words of a text with a space around each. A path has the same ones whether it
+// is quoted, escaped or written with either slash.
+func toWords(text string) string {
+	words := betweenWords.ReplaceAllString(strings.ToLower(text), " ")
+
+	return " " + strings.TrimSpace(words) + " "
+}
+
 // DescribeNewFile returns the path to offer for a new file in a folder of a mod, which nothing has.
 func (s *Service) DescribeNewFile(folder string) (string, error) {
 	open, err := s.VerifyOpen()
@@ -130,14 +161,119 @@ func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	running, undo, err := s.runEdit(edit)
+	if running == nil {
+		return loadorder.FileEdit{}, err
+	}
+
+	for _, userEdit := range running.userEdits {
+		s.addUserEdit(userEdit)
+	}
+	s.followDisk(running.open, running.fileChanges, running.textChanges)
+
+	return undo, err
+}
+
+// ApplyAgentEdit is ApplyEdit for an edit that is not the user's own, as one an agent makes by a
+// tool of PMT's or one that undoes an agent's. An open text with nothing unsaved is saved at once,
+// so that the agent reads it from the disk.
+func (s *Service) ApplyAgentEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	running, undo, err := s.runEdit(edit)
+	if running == nil {
+		return loadorder.FileEdit{}, err
+	}
+
+	before := s.open.Load().texts
+	for foldedPath, text := range running.open.texts {
+		wasUnsaved := before[foldedPath].document == nil || before[foldedPath].toState().IsUnsaved
+		if wasUnsaved || !text.toState().IsUnsaved {
+			continue
+		}
+
+		saved, saveErr := running.open.saveText(TextSave{Path: text.path, DiskHash: text.diskHash})
+		if saveErr != nil {
+			err = errors.Join(err, saveErr)
+
+			continue
+		}
+
+		running.open.texts = withText(running.open.texts, saved)
+		running.addFileChange(saved.path)
+		running.textChanges = append(running.textChanges, TextChange{Path: saved.path, TextState: saved.toState()})
+	}
+
+	s.followDisk(running.open, running.fileChanges, running.textChanges)
+
+	return undo, err
+}
+
+// A UserEdit is a change the user made to a file or a folder through PMT, by the work that made it.
+type UserEdit struct {
+	Work loadorder.EditWork `json:"work"`
+
+	// Path and NewPath are as an EditPart has them.
+	Path    string `json:"path"`
+	NewPath string `json:"newPath"`
+
+	// Before and After are the file's newest text before and after a WorkEdit.
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// TakeUserEdits returns the open workspace with each change the user has made through PMT since it
+// was last asked, the first one first. What was typed in one file with nothing between is one edit.
+// It is for the review of what agents change, where the user's own changes are told apart.
+func (s *Service) TakeUserEdits() (*OpenWorkspace, []UserEdit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	taken := s.userEdits
+	s.userEdits = nil
+	open, err := s.VerifyOpen()
+
+	return open, taken, err
+}
+
+// addUserEdit keeps an edit for TakeUserEdits. The caller holds mu.
+func (s *Service) addUserEdit(edit UserEdit) {
+	if edit.Work == loadorder.WorkEdit && edit.Before == edit.After {
+		return
+	}
+
+	for position, kept := range slices.Backward(s.userEdits) {
+		if edit.Work != loadorder.WorkEdit || kept.Work != loadorder.WorkEdit {
+			break // a file that was moved has another path from there on
+		}
+
+		if kept.Path == edit.Path {
+			if kept.After != edit.Before {
+				break
+			}
+			s.userEdits[position].After = edit.After
+
+			return
+		}
+	}
+
+	s.userEdits = append(s.userEdits, edit)
+}
+
+// runEdit does what a FileEdit says to the files and to a copy of the open workspace, which the
+// caller puts in place, and returns the FileEdit that undoes it. Where one part cannot be done,
+// those before it are undone, and the error says why. It returns nil for one that was not begun.
+// The caller holds mu.
+func (s *Service) runEdit(edit loadorder.FileEdit) (*runningEdit, loadorder.FileEdit, error) {
 	open, err := s.VerifyOpen()
 	if err != nil {
-		return loadorder.FileEdit{}, err
+		return nil, loadorder.FileEdit{}, err
 	}
 
 	for _, editPart := range edit.Parts {
 		if err := s.verifyPart(open, editPart); err != nil {
-			return loadorder.FileEdit{}, err
+			return nil, loadorder.FileEdit{}, err
 		}
 	}
 
@@ -162,9 +298,7 @@ func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error)
 		undo = loadorder.FileEdit{}
 	}
 
-	s.followDisk(&edited, running.fileChanges, running.textChanges)
-
-	return undo, err
+	return running, undo, err
 }
 
 // verifyPart returns an error where a part changes a path that may not be changed. A move may go
@@ -196,11 +330,16 @@ type runningEdit struct {
 
 	textChanges []TextChange
 	fileChanges []files.FileChange
+	userEdits   []UserEdit
 }
 
 // apply does one part and returns the one that undoes it.
 func (r *runningEdit) apply(editPart loadorder.EditPart) (loadorder.EditPart, error) {
 	path, newPath := editPart.Path, editPart.NewPath
+	if editPart.Work != loadorder.WorkEdit {
+		r.userEdits = append(r.userEdits, UserEdit{Work: editPart.Work, Path: path, NewPath: newPath})
+	}
+
 	switch editPart.Work {
 	case loadorder.WorkEdit:
 		return r.applyEdits(editPart)
@@ -248,6 +387,13 @@ func (r *runningEdit) applyEdits(editPart loadorder.EditPart) (loadorder.EditPar
 	undo := loadorder.EditPart{
 		Work: loadorder.WorkEdit, Path: editPart.Path, Edits: editPart.Edits.ToUndo(text.Text, applied),
 	}
+	// What is typed under another program's change is not the file's newest text.
+	if !isOpen || !open.toState().IsStale {
+		r.userEdits = append(r.userEdits, UserEdit{
+			Work: loadorder.WorkEdit, Path: editPart.Path, Before: text.Text, After: applied,
+		})
+	}
+
 	if isOpen {
 		changed, textChange := r.open.changeText(open, applied, editPart.Edits.Edits)
 		r.open.texts = withText(r.open.texts, changed)
@@ -386,19 +532,83 @@ func (o *OpenWorkspace) findAgentPlace(place Place) Place {
 	return place
 }
 
+// A ReadOnlyFolder is a folder whose files nothing in PMT changes, with the reason.
+type ReadOnlyFolder struct {
+	Folder string `json:"folder"`
+	Reason string `json:"reason"`
+}
+
+// ListReadOnlyFolders returns the folder of the install and that of each external mod.
+func (o *OpenWorkspace) ListReadOnlyFolders() []ReadOnlyFolder {
+	readOnly := []ReadOnlyFolder{{Folder: o.Install.Folder, Reason: "the game's own files are not changed"}}
+	for _, mod := range o.Mods {
+		if mod.IsExternal {
+			reason := mod.Name + " is an external mod, which PMT does not change"
+			readOnly = append(readOnly, ReadOnlyFolder{Folder: mod.Folder, Reason: reason})
+		}
+	}
+
+	return readOnly
+}
+
+// ListOwnFolders returns the agent folder and then that of each mod of the user's own, in load
+// order. One that is gone is left out.
+func (o *OpenWorkspace) ListOwnFolders() []string {
+	folders := []string{o.AgentFolder}
+	for _, mod := range o.Mods {
+		if !mod.IsExternal {
+			folders = append(folders, mod.Folder)
+		}
+	}
+
+	return slices.DeleteFunc(folders, func(folder string) bool { return !files.IsFolder(folder) })
+}
+
+// dotFolders are the names of the folders git, an agent or a Workshop item keeps its files in.
+var dotFolders = []string{".agents", ".claude", ".codex", ".github", ".workshop"}
+
+// ListDotFolders returns the folders in a folder that a walk of it passes over and PMT follows all
+// the same: those of git, of the agents and of a Workshop item.
+func ListDotFolders(folder string) []string {
+	var folders []string
+	for _, name := range dotFolders {
+		if path := filepath.Join(folder, name); files.IsFolder(path) {
+			folders = append(folders, path)
+		}
+	}
+
+	return folders
+}
+
+// AllowPath has a path outside the workspace be one that may be changed until PMT closes, as a file
+// the user let an agent change. The game's files and those of an external mod stay as they are.
+func (s *Service) AllowPath(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.allowedPaths = append(slices.Clone(s.allowedPaths), path)
+	if open := s.open.Load(); open != nil {
+		allowed := *open
+		allowed.allowedPaths = s.allowedPaths
+		s.open.Store(&allowed)
+	}
+}
+
 // verifyWritable returns an error where a path may not be changed. The agent folder comes last,
 // since one the user picked may hold an external mod.
 func (o *OpenWorkspace) verifyWritable(path string) error {
-	if files.IsWithin(o.Install.Folder, path) {
-		return errors.New("the game's own files are not changed")
+	for _, readOnly := range o.ListReadOnlyFolders() {
+		if files.IsWithin(readOnly.Folder, path) {
+			return errors.New(readOnly.Reason)
+		}
 	}
 
 	// A mod whose folder is gone is asked for too, since undoing its delete brings that back.
-	position := slices.IndexFunc(o.Mods, func(mod Mod) bool { return files.IsWithin(mod.Folder, path) })
-	switch {
-	case position >= 0 && o.Mods[position].IsExternal:
-		return fmt.Errorf("%s is an external mod, which PMT does not change", o.Mods[position].Name)
-	case position < 0 && !files.IsWithin(o.AgentFolder, path):
+	writable := append([]string{o.AgentFolder}, o.allowedPaths...)
+	for _, mod := range o.Mods {
+		writable = append(writable, mod.Folder)
+	}
+	if !slices.ContainsFunc(writable, func(folder string) bool { return files.IsWithin(folder, path) }) {
 		return fmt.Errorf("%s is outside the workspace", path)
 	}
 

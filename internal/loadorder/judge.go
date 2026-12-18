@@ -201,7 +201,7 @@ func (j *judge) makeMissing(check string, occurrence document.Occurrence, facts 
 	sites := []document.Site{occurrence.Site}
 	if elsewhere := j.resolveName(occurrence.Database, occurrence.Key).elsewhere; elsewhere != "" {
 		sentence := j.Schema.Checks[check].ElsewhereSentence
-		facts = []string{j.whole.describeOrigin(elsewhere), occurrence.Key}
+		facts = []string{j.whole.DescribeOrigin(elsewhere), occurrence.Key}
 
 		return document.Finding{Check: check, Sentence: document.FillSentence(sentence, facts...), Sites: sites}
 	}

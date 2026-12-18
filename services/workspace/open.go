@@ -37,8 +37,9 @@ type OpenWorkspace struct {
 	// LoadOrder answers for the game and the mods, with every open text as it is typed.
 	LoadOrder *loadorder.LoadOrder `json:"-"`
 
-	game        *install.Game
-	cacheFolder string
+	game         *install.Game
+	cacheFolder  string
+	allowedPaths []string // the service's
 
 	// vanilla is what a load order of the game alone is built from.
 	vanilla loadorder.BuildOptions
@@ -125,6 +126,7 @@ func (s *Service) closeOpen() {
 		return
 	}
 
+	s.userEdits = nil
 	s.closeWatch(open.watch)
 	s.app.Event.Emit(EventOpenWorkspaceChanged)
 }
@@ -180,7 +182,8 @@ func (s *Service) readGame(ctx context.Context, workspace app.Workspace, report 
 
 	version := readVersion(game, *kept)
 	open := &OpenWorkspace{
-		game: game, cacheFolder: s.resolveCacheFolder(kept.ID), DefinitionCounts: map[string]int{},
+		game: game, cacheFolder: s.resolveCacheFolder(kept.ID), allowedPaths: s.allowedPaths,
+		DefinitionCounts: map[string]int{},
 		vanilla: loadorder.BuildOptions{
 			Game: game, Mounts: mounts, InstallVersion: version,
 			Languages: slices.Compact([]loc.Language{readLanguage(workspace), loc.BaseLanguage}),
@@ -467,9 +470,6 @@ func (s *Service) watchFolders(open *OpenWorkspace) error {
 	if open.watch != nil && slices.Equal(paths, open.watchedPaths) {
 		return nil
 	}
-
-	// The dot folders are those git, an agent or a Workshop item keeps its files in.
-	dotFolders := []string{".claude", ".codex", ".github", ".workshop"}
 
 	var watch *files.Watcher
 	watch, err := files.NewWatcher(paths, dotFolders, func(changes []files.FileChange) {

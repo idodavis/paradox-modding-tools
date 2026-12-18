@@ -50,19 +50,12 @@ func ToFS(archive *zip.Reader) (fs.FS, error) {
 // FindZipFolder returns the one folder that holds every regular file of a zip, and false where no
 // one folder does.
 func FindZipFolder(archive *zip.Reader) (string, bool) {
-	zipFiles := listZipFiles(archive)
-	if len(zipFiles) == 0 {
-		return "", false
+	var relativePaths []string
+	for _, zipFile := range listZipFiles(archive) {
+		relativePaths = append(relativePaths, zipRelativePath(zipFile))
 	}
 
-	top, _, _ := strings.Cut(zipRelativePath(zipFiles[0]), "/")
-	for _, zipFile := range zipFiles {
-		if !strings.HasPrefix(zipRelativePath(zipFile), top+"/") {
-			return "", false
-		}
-	}
-
-	return top, true
+	return findTopFolder(relativePaths)
 }
 
 // WalkZip lists every file of a zip read as a file system, as Walk lists a root's, with the zip's
@@ -138,23 +131,45 @@ func listZipFiles(archive *zip.Reader) []*zip.File {
 }
 
 func writeZipFile(zipFile *zip.File, path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-
 	reader, err := zipFile.Open()
 	if err != nil {
 		return err
 	}
 
-	file, err := os.Create(path)
+	return errors.Join(writeUnpacked(reader, path, 0o666), reader.Close())
+}
+
+// findTopFolder returns the one folder that holds every file of an archive, and false where no one
+// folder does.
+func findTopFolder(relativePaths []string) (string, bool) {
+	if len(relativePaths) == 0 {
+		return "", false
+	}
+
+	top, _, _ := strings.Cut(relativePaths[0], "/")
+	for _, relativePath := range relativePaths {
+		if !strings.HasPrefix(relativePath, top+"/") {
+			return "", false
+		}
+	}
+
+	return top, true
+}
+
+// writeUnpacked writes a file of an archive, with the folders it is in.
+func writeUnpacked(reader io.Reader, path string, mode fs.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {
-		return errors.Join(err, reader.Close())
+		return err
 	}
 
 	_, err = io.Copy(file, reader)
 
-	return errors.Join(err, file.Close(), reader.Close())
+	return errors.Join(err, file.Close())
 }
 
 func addZipFile(archive *zip.Writer, file File) error {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/install"
 )
 
@@ -123,7 +124,7 @@ func TestLoadOrder_judgeConflicts(t *testing.T) {
 
 			var got []string
 			for _, finding := range l.judgeConflicts() {
-				described := fmt.Sprintf("%s %s: %s", finding.Severity, finding.Check, joinSentence(finding.Sentence))
+				described := fmt.Sprintf("%s %s: %s", finding.Severity, finding.Check, document.JoinSentence(finding.Sentence))
 				if finding.IsFixedByOrder {
 					described += " (fixed by the order)"
 				}

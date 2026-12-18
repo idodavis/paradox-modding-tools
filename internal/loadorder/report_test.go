@@ -141,7 +141,7 @@ func TestLoadOrder_JudgePatch(t *testing.T) {
 
 	var got []string
 	for _, finding := range l.Judge(JudgeOptions{}).Patch.Findings {
-		got = append(got, finding.Check+": "+joinSentence(finding.Sentence))
+		got = append(got, finding.Check+": "+document.JoinSentence(finding.Sentence))
 	}
 
 	want := []string{
@@ -191,7 +191,7 @@ func TestLoadOrder_judgeMods(t *testing.T) {
 
 	var got []string
 	for _, finding := range l.judgeMods() {
-		got = append(got, joinSentence(finding.Sentence))
+		got = append(got, document.JoinSentence(finding.Sentence))
 	}
 
 	want := []string{
@@ -221,7 +221,7 @@ func TestReportFinding_makeID(t *testing.T) {
 		Sites: []document.Site{{Path: "a.txt"}},
 	}}
 
-	if want, got := "conflict\x00Both define \x00brave\x00a.txt", made.makeID(); got != want {
+	if want, got := "conflict\x00Both define brave\x00a.txt", made.makeID(); got != want {
 		t.Errorf("makeID() = %q, want %q", got, want)
 	}
 }

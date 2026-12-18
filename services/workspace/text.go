@@ -7,11 +7,11 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
-	"strings"
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/loadorder"
 )
 
 // An OpenText is what an editor is given of a file it opens.
@@ -148,6 +148,11 @@ func (s *Service) EditText(path string, version int, edits []TextEdit) (TextStat
 		return TextState{}, err
 	}
 
+	// What is typed under another program's change is not the file's newest text.
+	if !text.toState().IsStale {
+		s.addUserEdit(UserEdit{Work: loadorder.WorkEdit, Path: text.path, Before: before, After: after})
+	}
+
 	text, textChange := open.changeText(text, after, made.Edits)
 	s.open.Store(open.refresh(nil, withText(open.texts, text)))
 	s.sendTextChanges([]TextChange{textChange})
@@ -193,12 +198,18 @@ func (s *Service) SaveTexts(saves []TextSave) error {
 	var textChanges []TextChange
 	var saveErrors []error
 	for _, save := range saves {
+		newest, _ := open.ReadNewestText(save.Path) // saveText returns the error of a file it cannot read
 		text, err := open.saveText(save)
 		if err != nil {
 			saveErrors = append(saveErrors, err)
 
 			continue
 		}
+
+		// A save over another program's change puts the typed text in place of it.
+		s.addUserEdit(UserEdit{
+			Work: loadorder.WorkEdit, Path: text.path, Before: newest.Text, After: text.document.Text.Text,
+		})
 
 		saved.texts = withText(saved.texts, text)
 		fileChanges = append(fileChanges, files.FileChange{Path: text.path})
@@ -220,11 +231,16 @@ func (s *Service) ResetText(path string) error {
 		return err
 	}
 
+	newest, err := open.ReadNewestText(path)
+	if err != nil {
+		return err
+	}
 	disk, err := files.ReadText(path)
 	if err != nil {
 		return err
 	}
 
+	s.addUserEdit(UserEdit{Work: loadorder.WorkEdit, Path: text.path, Before: newest.Text, After: disk.Text})
 	text, textChange := open.replaceText(text, disk)
 	s.open.Store(open.refresh(nil, withText(open.texts, text)))
 	s.sendTextChanges([]TextChange{textChange})
@@ -246,6 +262,17 @@ func (s *Service) CloseText(path string) {
 
 	text.tabs = max(text.tabs-1, 0)
 	s.open.Store(open.refresh(nil, withText(open.texts, text)))
+}
+
+// ReadNewestText returns the newest text of a file: the typed one where that was typed on what the
+// disk holds now, and else the disk's. It returns the zero Text for a file that is gone.
+func (o *OpenWorkspace) ReadNewestText(path string) (files.Text, error) {
+	disk, err := readDisk(path)
+	if open, ok := o.texts[files.FoldPath(path)]; ok && err == nil && open.document.Text.ContentHash == disk.ContentHash {
+		return open.document.Text, nil
+	}
+
+	return disk, err
 }
 
 // lookupText returns the open workspace and its open text of a file. The caller holds mu.
@@ -346,21 +373,8 @@ func (o *OpenWorkspace) changeText(text openText, after string, edits []jomini.E
 // replaceText returns an open text with what the disk holds in its place, and the change that tells
 // of it. Its edits change only the lines that differ, so that an editor keeps its place.
 func (o *OpenWorkspace) replaceText(text openText, disk files.Text) (openText, TextChange) {
-	before := text.document.Text.Text
-	lines := jomini.NewLines(before)
-
-	var edits []jomini.Edit
-	for _, hunk := range files.ListHunks(before, disk.Text) {
-		start := len(before)
-		if hunk.BeforeLine <= lines.Count() {
-			start = lines.Span(hunk.BeforeLine - 1).Start
-		}
-
-		end := start + len(strings.Join(hunk.Removed, ""))
-		edits = append(edits, jomini.Edit{Span: jomini.Span{Start: start, End: end}, Text: strings.Join(hunk.Added, "")})
-	}
-
-	text, textChange := o.changeText(text, disk.Text, edits)
+	edits := loadorder.CompareTexts(text.document.Text.Text, disk.Text)
+	text, textChange := o.changeText(text, disk.Text, edits.Edits)
 	text.document.Text, text.diskHash = disk, disk.ContentHash
 	textChange.TextState = text.toState()
 

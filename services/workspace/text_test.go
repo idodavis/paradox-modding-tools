@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"os"
 	"slices"
 	"testing"
 
@@ -161,6 +162,28 @@ func TestService_CloseText(t *testing.T) {
 	if open := service.FindOpenWorkspace(); len(open.texts) != 0 || len(open.LoadOrder.Documents) != 0 {
 		t.Errorf("after the last tab closed PMT keeps %d texts, want 0", len(open.texts))
 	}
+}
+
+func TestOpenWorkspace_ReadNewestText(t *testing.T) {
+	service := makeService(t, nil, map[string]string{traitsPath: "calm = { }\n"})
+	path := findModFile(openWorkspace(t, service), 0, traitsPath)
+	openTab(t, service, path)
+	typeText(t, service, path, "x")
+	open := service.FindOpenWorkspace()
+
+	read := func(when, want string) {
+		if got, err := open.ReadNewestText(path); err != nil || got.Text != want {
+			t.Errorf("ReadNewestText() of %s = %q, %v, want %q", when, got.Text, err, want)
+		}
+	}
+
+	read("a typed text", "xcalm = { }\n")
+	writeFile(t, "", path, "cold = { }\n")
+	read("a typed text another program wrote under", "cold = { }\n")
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("delete the file: %v", err)
+	}
+	read("a typed text whose file is gone", "")
 }
 
 func TestOpenWorkspace_refreshTexts(t *testing.T) {

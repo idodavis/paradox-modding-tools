@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -39,6 +40,30 @@ func TestOpenConfig(t *testing.T) {
 				t.Errorf("Config() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestReadSetting(t *testing.T) {
+	const key = "agents.port"
+	tests := []struct {
+		settings map[string]any
+		want     int
+	}{
+		{want: 1},
+		{settings: map[string]any{key: 2}, want: 2},
+		{settings: map[string]any{key: float64(3)}, want: 3},
+		{settings: map[string]any{key: "four"}, want: 1},
+	}
+
+	for _, test := range tests {
+		if got := ReadSetting(test.settings, key, 1); got != test.want {
+			t.Errorf("ReadSetting(%v, %q, 1) = %d, want %d", test.settings, key, got, test.want)
+		}
+	}
+
+	settings := map[string]any{key: []any{"git", "npm"}}
+	if got, want := ReadSetting[[]string](settings, key, nil), []string{"git", "npm"}; !slices.Equal(got, want) {
+		t.Errorf("ReadSetting(%v, %q, nil) = %q, want %q", settings, key, got, want)
 	}
 }
 

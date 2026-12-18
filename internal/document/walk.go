@@ -15,6 +15,7 @@ package document
 import (
 	"cmp"
 	"maps"
+	"math"
 	"regexp"
 	"strings"
 
@@ -156,6 +157,23 @@ const (
 
 // DefaultSeparator stands between a parameter's key and its default in an occurrence's Parameters.
 const DefaultSeparator = "|"
+
+// FindOccurrence returns the occurrence at a line and a column, both as an editor counts them, and
+// false where none is. Of several it is the shortest, as a key inside a chain.
+func (d *Document) FindOccurrence(line, column int) (Occurrence, bool) {
+	var found Occurrence
+	length := math.MaxInt
+	for _, occurrence := range d.Occurrences {
+		// A key is written on one line.
+		at := occurrence.Site.Range
+		isHere := at.StartLine == line && at.StartColumn <= column && column <= at.EndColumn
+		if isHere && at.EndColumn-at.StartColumn < length {
+			found, length = occurrence, at.EndColumn-at.StartColumn
+		}
+	}
+
+	return found, length < math.MaxInt
+}
 
 // noHolder is the Holder of an occurrence written in no definition.
 const noHolder = -1
@@ -440,6 +458,16 @@ func FillSentence(sentence string, facts ...string) []SentencePart {
 	}
 
 	return parts
+}
+
+// JoinSentence returns a sentence's parts as one text.
+func JoinSentence(sentence []SentencePart) string {
+	var joined strings.Builder
+	for _, sentencePart := range sentence {
+		joined.WriteString(sentencePart.Text)
+	}
+
+	return joined.String()
 }
 
 func (w *walk) makeSite(span jomini.Span) Site {

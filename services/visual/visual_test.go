@@ -67,7 +67,7 @@ func makeService(t *testing.T, vanilla, mod map[string]string) (service *Service
 	opened := workspace.NewService(testApp, config, app.NewRunningJobs(testApp), app.Folders{
 		Cache: filepath.Join(home, "pmt", "cache"), Patches: filepath.Join(home, "pmt", "patches"),
 		Trash: filepath.Join(home, "pmt", "trash"),
-	})
+	}, nil)
 	t.Cleanup(func() {
 		if err := opened.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)

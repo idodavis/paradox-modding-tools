@@ -304,8 +304,8 @@ func (l *LoadOrder) describeFiles(current, other Copy) (currentPath, otherPath s
 		currentPath = fmt.Sprintf("%s:%d", currentPath, current.Site.Range.StartLine)
 		otherPath = fmt.Sprintf("%s:%d", otherPath, other.Site.Range.StartLine)
 	case currentPath == otherPath:
-		currentPath += " of " + l.describeOrigin(current.Origin)
-		otherPath += " of " + l.describeOrigin(other.Origin)
+		currentPath += " of " + l.DescribeOrigin(current.Origin)
+		otherPath += " of " + l.DescribeOrigin(other.Origin)
 	}
 
 	return currentPath, otherPath

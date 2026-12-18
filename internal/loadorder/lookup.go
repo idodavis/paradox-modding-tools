@@ -158,14 +158,21 @@ func (l *LoadOrder) ListKeys(database, askedFrom string) []string {
 		}
 
 		for _, rootIndex := range l.Indexes {
+			// The definitions of a file stand together, and a game has hundreds of thousands, so
+			// each file is looked up once.
+			filePath, isLoaded := "", false
 			for _, occurrence := range rootIndex.ListDefinitions(other) {
-				found, ok := l.makeCopy(rootIndex, occurrence)
-				if !ok || !l.Mounts.IsLoaded(found.file) || found.Local && found.Site.Path != askedFrom {
+				if occurrence.Site.Path != filePath {
+					filePath = occurrence.Site.Path
+					position, ok := l.Mounts.FindFile(filePath)
+					isLoaded = ok && l.Mounts.IsLoaded(position)
+				}
+				if !isLoaded || occurrence.Local && filePath != askedFrom {
 					continue
 				}
 
 				for _, starKey := range starKeys {
-					keys[placeKey(starKey, found.Key)] = true
+					keys[placeKey(starKey, occurrence.Key)] = true
 				}
 			}
 		}

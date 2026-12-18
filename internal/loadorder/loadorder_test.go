@@ -113,6 +113,64 @@ func TestLoadOrder_Refresh(t *testing.T) {
 	}
 }
 
+func TestLoadOrder_ReplaceTexts(t *testing.T) {
+	const firstPath, secondPath, newPath = "common/traits/a.txt", "common/traits/b.txt", "common/traits/c.txt"
+	l := makeLoadOrder(t, install.CK3,
+		map[string]string{traitsPath: "brave = { opposites = { brave } }\n"},
+		map[string]string{firstPath: "calm = { opposites = { cold } }\n", secondPath: "cold = { }\n"},
+	)
+	folder := l.Mounts.Roots[1].Folder
+
+	tests := []struct {
+		name     string
+		texts    map[string]string
+		wantKeys []string
+		want     []string
+	}{
+		{name: "nothing", wantKeys: []string{"brave", "calm", "cold"}},
+		{
+			name:     "changed",
+			texts:    map[string]string{firstPath: "warm = { opposites = { cold } }\n"},
+			wantKeys: []string{"brave", "cold", "warm"},
+		},
+		{
+			name:     "gone",
+			texts:    map[string]string{secondPath: ""},
+			wantKeys: []string{"brave", "calm"},
+			want:     []string{"1 unresolved-reference: Nothing in traits is named cold."},
+		},
+		{
+			name:     "gone_and_made_elsewhere",
+			texts:    map[string]string{secondPath: "", newPath: "cold = { }\njust = { }\n"},
+			wantKeys: []string{"brave", "calm", "cold", "just"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			texts := map[string]files.Text{files.Join(t.TempDir(), "a.txt"): {Text: "x", Encoding: files.EncodingUTF8}}
+			for relativePath, text := range test.texts {
+				texts[files.Join(folder, relativePath)] = files.Text{}
+				if text != "" {
+					texts[files.Join(folder, relativePath)] = files.Text{Text: text, Encoding: files.EncodingUTF8BOM}
+				}
+			}
+
+			replaced := l.ReplaceTexts(texts)
+			var keys []string
+			for _, definition := range replaced.List("traits") {
+				keys = append(keys, definition.Key)
+			}
+			if !slices.Equal(keys, test.wantKeys) {
+				t.Errorf("ReplaceTexts() gives the traits %q, want %q", keys, test.wantKeys)
+			}
+			if got := listFindings(replaced.JudgeFile(files.Join(folder, firstPath))); !slices.Equal(got, test.want) {
+				t.Errorf("after ReplaceTexts() JudgeFile(%q) = %q, want %q", firstPath, got, test.want)
+			}
+		})
+	}
+}
+
 func TestLoadOrder_Filter(t *testing.T) {
 	l := makeLoadOrder(t, install.CK3,
 		map[string]string{traitsPath: "brave = { index = 1 }\n"},

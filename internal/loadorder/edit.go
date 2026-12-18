@@ -1,6 +1,8 @@
 package loadorder
 
 import (
+	"strings"
+
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 )
@@ -49,3 +51,23 @@ const (
 	// WorkDelete moves a file or a folder to PMT's trash.
 	WorkDelete EditWork = "delete"
 )
+
+// CompareTexts returns the edits that turn a text into another. They change only the lines that
+// differ, so that an editor of the text keeps its place.
+func CompareTexts(before, after string) jomini.Edits {
+	edits := jomini.Edits{Hash: jomini.HashText(before)}
+	lines := jomini.NewLines(before)
+	for _, hunk := range files.ListHunks(before, after) {
+		start := len(before)
+		if hunk.BeforeLine <= lines.Count() {
+			start = lines.Span(hunk.BeforeLine - 1).Start
+		}
+
+		edits.Edits = append(edits.Edits, jomini.Edit{
+			Span: jomini.Span{Start: start, End: start + len(strings.Join(hunk.Removed, ""))},
+			Text: strings.Join(hunk.Added, ""),
+		})
+	}
+
+	return edits
+}

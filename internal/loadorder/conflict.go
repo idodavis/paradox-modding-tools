@@ -144,10 +144,10 @@ func (l *LoadOrder) judgeNotTaken(definition Definition, check string, facts ...
 		}
 
 		sites := []document.Site{definition.Copies[winner].Site, current.Site}
-		mod := l.describeOrigin(current.Origin)
+		mod := l.DescribeOrigin(current.Origin)
 		switch {
 		case current.isConflicting():
-			winnerMod := l.describeOrigin(current.winnerOrigin)
+			winnerMod := l.DescribeOrigin(current.winnerOrigin)
 			conflictFacts := slices.Concat([]string{mod, winnerMod}, facts, []string{winnerMod})
 			finding := l.makeFinding(check, sites, conflictFacts...)
 			findings = append(findings, l.makeConflict(finding, current.winnerOrigin, current.Origin))
@@ -181,7 +181,7 @@ func (l *LoadOrder) judgeRepeatedKey(definition *Definition) []ReportFinding {
 		}
 
 		judged[other.Origin] = true
-		firstMod, otherMod := l.describeOrigin(first.Origin), l.describeOrigin(other.Origin)
+		firstMod, otherMod := l.DescribeOrigin(first.Origin), l.DescribeOrigin(other.Origin)
 		finding := document.Finding{
 			Check: "conflict", Sites: []document.Site{first.Site, other.Site},
 			Sentence: document.FillSentence(
@@ -232,7 +232,7 @@ func (l *LoadOrder) judgeOverrides(database *schema.Database, definition Definit
 	}
 
 	sites := []document.Site{winner.Site, definition.Copies[game].Site}
-	finding := l.makeFinding("override-of-the-game", sites, l.describeOrigin(winner.Origin), definition.Key)
+	finding := l.makeFinding("override-of-the-game", sites, l.DescribeOrigin(winner.Origin), definition.Key)
 
 	return []ReportFinding{l.makeReportFinding(finding, winner.Origin)}
 }
@@ -255,7 +255,7 @@ func (l *LoadOrder) judgeFiles() []ReportFinding {
 			continue
 		}
 
-		mod := l.describeOrigin(file.Origin)
+		mod := l.DescribeOrigin(file.Origin)
 		site := document.Site{Path: file.Path, Range: jomini.ToLineRange(1)}
 		loaded, hidden, ok := l.Mounts.FindLoaded(file.RelativePath)
 		winnerSite := document.Site{Path: loaded.Path, Range: jomini.ToLineRange(1)}
@@ -263,7 +263,7 @@ func (l *LoadOrder) judgeFiles() []ReportFinding {
 		switch game := slices.IndexFunc(hidden, isGame); {
 		case !ok || l.Mounts.IsUnmounted(int32(position)):
 		case loaded.Path != file.Path && loaded.Origin != file.Origin && !l.hasSameContent(file, loaded):
-			winnerMod := l.describeOrigin(loaded.Origin)
+			winnerMod := l.DescribeOrigin(loaded.Origin)
 			sites := []document.Site{winnerSite, site}
 			finding := l.makeFinding("file-conflict", sites, mod, winnerMod, file.RelativePath, winnerMod)
 			conflict := l.makeConflict(finding, loaded.Origin, file.Origin)

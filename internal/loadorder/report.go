@@ -193,11 +193,7 @@ func (l *LoadOrder) makeSection(origin string, findings []ReportFinding) ReportS
 // makeID returns what tells a finding from any other of its section, whatever lines it is on: its
 // check, its sentence and the files of its sites.
 func (f ReportFinding) makeID() string {
-	id := []string{f.Check}
-	for _, sentencePart := range f.Sentence {
-		id = append(id, sentencePart.Text)
-	}
-
+	id := []string{f.Check, document.JoinSentence(f.Sentence)}
 	for _, site := range f.Sites {
 		id = append(id, site.Path)
 	}
@@ -314,12 +310,12 @@ func (l *LoadOrder) judgeMods() []ReportFinding {
 		}
 
 		for _, missing := range mod.MissingDependencies {
-			finding := l.makeFinding("missing-dependency", sites, l.describeOrigin(mod.Origin), missing)
+			finding := l.makeFinding("missing-dependency", sites, l.DescribeOrigin(mod.Origin), missing)
 			findings = append(findings, l.makeReportFinding(finding, mod.Origin))
 		}
 
 		if matches, judged := mod.GameVersion.Match(l.InstallVersion); judged && !matches {
-			facts := []string{l.describeOrigin(mod.Origin), mod.GameVersion.String(), l.InstallVersion.String()}
+			facts := []string{l.DescribeOrigin(mod.Origin), mod.GameVersion.String(), l.InstallVersion.String()}
 			finding := l.makeFinding("made-for-another-game-version", sites, facts...)
 			findings = append(findings, l.makeReportFinding(finding, mod.Origin))
 		}

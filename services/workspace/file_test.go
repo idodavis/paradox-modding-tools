@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -143,11 +144,37 @@ func TestService_VerifyWritable(t *testing.T) {
 		{path: filepath.Join(modsFolder, firstMod, "a.txt")},
 		{path: filepath.Join(modsFolder, lastMod, "a.txt"), wantErr: true},
 		{path: filepath.Join(modsFolder, "..", "a.txt"), wantErr: true},
+		{path: filepath.Join(modsFolder, "..", ".claude", "skills", "a", "SKILL.md")},
+		{path: filepath.Join(modsFolder, "..", ".claude", "settings.json"), wantErr: true},
 	}
 
 	for _, test := range tests {
 		if err := service.VerifyWritable(test.path); (err != nil) != test.wantErr {
 			t.Errorf("VerifyWritable(%q) = %v, want error presence = %t", test.path, err, test.wantErr)
+		}
+	}
+}
+
+func TestService_VerifyCommand(t *testing.T) {
+	service := makeService(t, nil, nil)
+	gameFolder := filepath.ToSlash(openWorkspace(t, service).Install.Folder)
+	modFolder := service.ListWorkspaces()[0].Mods[0].Folder
+
+	tests := []struct {
+		command string
+		wantErr bool
+	}{
+		{command: "git status"},
+		{command: "rm " + modFolder + "/a.txt"},
+		{command: `sed -i s/a/b/ "` + gameFolder + `/game/common/traits/a.txt"`, wantErr: true},
+		{command: "del " + strings.ReplaceAll(gameFolder, "/", `\\`), wantErr: true},
+		{command: "rm -r " + strings.ReplaceAll(strings.ToUpper(gameFolder), " ", `\ `) + " && ls", wantErr: true},
+		{command: "ls " + gameFolder + "2"},
+	}
+
+	for _, test := range tests {
+		if err := service.VerifyCommand(test.command); (err != nil) != test.wantErr {
+			t.Errorf("VerifyCommand(%q) = %v, want error presence = %t", test.command, err, test.wantErr)
 		}
 	}
 }
@@ -355,6 +382,193 @@ func TestService_ApplyEditDeleteMod(t *testing.T) {
 	if open := service.FindOpenWorkspace(); open.Mods[0].IsMissing || !slices.Equal(listTraits(open), []string{"calm"}) {
 		t.Errorf("after the undo the mod is %+v, want it back with its trait", open.Mods[0])
 	}
+}
+
+func TestService_ApplyAgentEdit(t *testing.T) {
+	const text = "calm = { }\n"
+	tests := []struct {
+		name        string
+		typed       string // in a tab, before the edit
+		isOpen      bool
+		wantText    string
+		wantOnDisk  string
+		wantUnsaved bool
+	}{
+		{name: "closed", wantText: "warm = { }\n", wantOnDisk: "warm = { }\n"},
+		{name: "open", isOpen: true, wantText: "warm = { }\n", wantOnDisk: "warm = { }\n"},
+		{
+			name: "unsaved", isOpen: true, typed: "x",
+			wantText: "xwarm = { }\n", wantOnDisk: text, wantUnsaved: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := makeService(t, nil, map[string]string{traitsPath: text})
+			path := findModFile(openWorkspace(t, service), 0, traitsPath)
+			if test.isOpen {
+				openTab(t, service, path)
+				typeText(t, service, path, test.typed)
+			}
+			takeUserEdits(t, service)
+
+			start := len(test.typed)
+			edits := makeEdits(test.typed+text, start, start+4, "warm")
+			undo, err := service.ApplyAgentEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{
+				{Work: loadorder.WorkEdit, Path: path, Edits: edits},
+			}})
+			if err != nil {
+				t.Fatalf("ApplyAgentEdit() returned an error: %v", err)
+			}
+
+			if got := readFile(t, path); got != test.wantOnDisk {
+				t.Errorf("ApplyAgentEdit() left %q on the disk, want %q", got, test.wantOnDisk)
+			}
+			if got := openTab(t, service, path); got.Text.Text != test.wantText || got.IsUnsaved != test.wantUnsaved || got.IsStale {
+				t.Errorf("after ApplyAgentEdit() the text is %+v, want %q, unsaved: %t", got, test.wantText, test.wantUnsaved)
+			}
+			if got := takeUserEdits(t, service); len(got) != 0 {
+				t.Errorf("ApplyAgentEdit() is told as the user's: %+v", got)
+			}
+
+			if _, err := service.ApplyAgentEdit(undo); err != nil {
+				t.Fatalf("ApplyAgentEdit() of the undo returned an error: %v", err)
+			}
+			if got := readFile(t, path); got != text {
+				t.Errorf("the undo left %q on the disk, want %q", got, text)
+			}
+		})
+	}
+}
+
+func TestService_TakeUserEdits(t *testing.T) {
+	const otherPath = "common/traits/01_traits.txt"
+	service := makeService(t, nil, map[string]string{traitsPath: "a", otherPath: "b"})
+	open := openWorkspace(t, service)
+	path, other, moved := findModFile(open, 0, traitsPath), findModFile(open, 0, otherPath), findModFile(open, 0, "moved.txt")
+	openTab(t, service, path)
+	openTab(t, service, other)
+
+	typeText(t, service, path, "x")
+	typeText(t, service, other, "y")
+	if _, err := service.EditText(path, 1, []TextEdit{{Range: makeRange(1, 1, 1, 1), Text: "z"}}); err != nil {
+		t.Fatalf("EditText() returned an error: %v", err)
+	}
+	move := loadorder.EditPart{Work: loadorder.WorkMove, Path: other, NewPath: moved}
+	if _, err := service.ApplyEdit(loadorder.FileEdit{Parts: []loadorder.EditPart{move}}); err != nil {
+		t.Fatalf("ApplyEdit() returned an error: %v", err)
+	}
+
+	// Another program changes the first under its typed text, which is then saved over it.
+	writeFile(t, "", path, "c")
+	if err := service.SaveTexts([]TextSave{{Path: path, DiskHash: hashOf(t, path)}}); err != nil {
+		t.Fatalf("SaveTexts() returned an error: %v", err)
+	}
+	if err := service.ResetText(path); err != nil {
+		t.Fatalf("ResetText() returned an error: %v", err)
+	}
+
+	want := []UserEdit{
+		{Work: loadorder.WorkEdit, Path: path, Before: "a", After: "zxa"},
+		{Work: loadorder.WorkEdit, Path: other, Before: "b", After: "yb"},
+		{Work: loadorder.WorkMove, Path: other, NewPath: moved},
+		{Work: loadorder.WorkEdit, Path: path, Before: "c", After: "zxa"},
+	}
+	if diff := cmp.Diff(want, takeUserEdits(t, service)); diff != "" {
+		t.Errorf("TakeUserEdits() mismatch (-want +got):\n%s", diff)
+	}
+	if got := takeUserEdits(t, service); len(got) != 0 {
+		t.Errorf("TakeUserEdits() again = %+v, want none", got)
+	}
+}
+
+func TestOpenWorkspace_ListOwnFolders(t *testing.T) {
+	service := makeService(t, nil, nil, nil)
+	if _, err := service.CreateAgentFolder(); err == nil {
+		t.Error("CreateAgentFolder() with no workspace open returned no error")
+	}
+
+	mods := slices.Clone(service.config.Config().Workspaces[0].Mods)
+	mods[0].IsExternal = true
+	if err := service.SaveMods(workspaceID, mods); err != nil {
+		t.Fatalf("SaveMods() returned an error: %v", err)
+	}
+
+	open := openWorkspace(t, service)
+	want := []string{mods[1].Folder}
+	if got := open.ListOwnFolders(); !slices.Equal(got, want) {
+		t.Errorf("ListOwnFolders() with no agent folder = %q, want %q", got, want)
+	}
+
+	agentFolder, err := service.CreateAgentFolder()
+	if err != nil {
+		t.Fatalf("CreateAgentFolder() returned an error: %v", err)
+	}
+	want = []string{agentFolder, mods[1].Folder}
+	if got := open.ListOwnFolders(); !slices.Equal(got, want) {
+		t.Errorf("ListOwnFolders() = %q, want %q", got, want)
+	}
+}
+
+func TestListDotFolders(t *testing.T) {
+	folder := t.TempDir()
+	for _, relativePath := range []string{".claude/a.md", ".agents/a.md", ".cache/a.md", "common/a.txt"} {
+		writeFile(t, folder, relativePath, "")
+	}
+	writeFile(t, folder, ".github", "")
+
+	want := []string{filepath.Join(folder, ".agents"), filepath.Join(folder, ".claude")}
+	if got := ListDotFolders(folder); !slices.Equal(got, want) {
+		t.Errorf("ListDotFolders() = %q, want %q", got, want)
+	}
+}
+
+func TestService_AllowPath(t *testing.T) {
+	service := makeService(t, nil, nil)
+	open := openWorkspace(t, service)
+	allowed := filepath.Join(t.TempDir(), "notes.txt")
+	gameFile := filepath.Join(open.Install.Folder, "game", "a.txt")
+
+	if err := service.VerifyWritable(allowed); err == nil {
+		t.Errorf("VerifyWritable(%q) before it is allowed returned no error", allowed)
+	}
+
+	service.AllowPath(allowed)
+	service.AllowPath(gameFile)
+	if err := service.VerifyWritable(allowed); err != nil {
+		t.Errorf("VerifyWritable(%q) once it is allowed returned an error: %v", allowed, err)
+	}
+	if err := service.VerifyWritable(gameFile); err == nil {
+		t.Errorf("VerifyWritable(%q) of a file of the game returned no error", gameFile)
+	}
+
+	openWorkspace(t, service)
+	if err := service.VerifyWritable(allowed); err != nil {
+		t.Errorf("VerifyWritable(%q) in a workspace opened later returned an error: %v", allowed, err)
+	}
+}
+
+func takeUserEdits(t *testing.T, service *Service) []UserEdit {
+	t.Helper()
+
+	_, edits, err := service.TakeUserEdits()
+	if err != nil {
+		t.Fatalf("TakeUserEdits() returned an error: %v", err)
+	}
+
+	return edits
+}
+
+// hashOf returns the hash of a file's content.
+func hashOf(t *testing.T, path string) string {
+	t.Helper()
+
+	text, err := files.ReadText(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	return text.ContentHash
 }
 
 // makeEdits returns one edit of a text.

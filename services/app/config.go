@@ -54,6 +54,10 @@ func ResolveFolders() (Folders, error) {
 type Config struct {
 	Installs   []Install   `json:"installs"`
 	Workspaces []Workspace `json:"workspaces"`
+
+	// Settings holds the value of each setting the user set for the whole app, by the setting's
+	// key.
+	Settings map[string]any `json:"settings"`
 }
 
 // A ConfigSection is a part of the config that changes by itself. The zero ConfigSection is all of
@@ -64,6 +68,7 @@ type ConfigSection string
 const (
 	SectionInstalls   ConfigSection = "installs"
 	SectionWorkspaces ConfigSection = "workspaces"
+	SectionSettings   ConfigSection = "settings"
 )
 
 // LookupInstall returns the install with an id, and an error where none has it.
@@ -125,6 +130,25 @@ type Workspace struct {
 // LanguageSetting is the key of the setting that holds the language a workspace's game and mods are
 // read in.
 const LanguageSetting = "workspace.language"
+
+// ReadSetting returns the value the user set for the setting with a key, and the given default
+// where they set none or what is kept is no such value.
+func ReadSetting[T any](settings map[string]any, key string, defaultValue T) T {
+	kept, ok := settings[key]
+	if !ok {
+		return defaultValue
+	}
+
+	// The config is decoded with no type for a value, so that a number is a float64 and a list one
+	// of any.
+	var value T
+	content, err := json.Marshal(kept)
+	if err != nil || json.Unmarshal(content, &value) != nil {
+		return defaultValue
+	}
+
+	return value
+}
 
 // LookupMod returns the workspace's mod with an id, and an error where none has it.
 func (w *Workspace) LookupMod(id string) (*Mod, error) {

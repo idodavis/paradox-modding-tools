@@ -16,7 +16,11 @@
 // returns what undoes it. [EventFilesChanged] tells of a change by either way or by another
 // program. A page draws a picture from the service's address, which [Service.ServeHTTP] answers.
 //
-// Nothing changes the game's files or an external mod's: [Service.VerifyWritable] says why.
+// Nothing changes the game's files or an external mod's: [Service.VerifyWritable] says why, and
+// [Service.VerifyCommand] tells whether a command names one of their folders.
+//
+// For the agents, [Service.ApplyAgentEdit] makes an edit that is not the user's own, and
+// [Service.TakeUserEdits] gives each that is.
 //
 // An error that no call waits for, as one met while the disk is followed, is written to the app's
 // own log.
@@ -88,15 +92,23 @@ type Service struct {
 	open atomic.Pointer[OpenWorkspace]
 	mu   sync.Mutex
 
+	// allowedPaths are the files and folders outside every workspace that may be changed. mu guards
+	// them.
+	allowedPaths []string
+
+	// userEdits are those TakeUserEdits has not returned yet. mu guards them.
+	userEdits []UserEdit
+
 	openErrors sync.Map       // why a workspace did not open when it was last tried, by its id
 	closing    sync.WaitGroup // the watches being closed
 }
 
-// NewService returns a Service with no workspace open.
+// NewService returns a Service with no workspace open. Beside the files of a workspace, those at
+// and below the given paths may be changed, as the instructions of an agent in the user's home.
 func NewService(
-	app *application.App, config *app.ConfigFile, jobs *app.RunningJobs, folders app.Folders,
+	app *application.App, config *app.ConfigFile, jobs *app.RunningJobs, folders app.Folders, allowedPaths []string,
 ) *Service {
-	return &Service{app: app, config: config, jobs: jobs, folders: folders}
+	return &Service{app: app, config: config, jobs: jobs, folders: folders, allowedPaths: allowedPaths}
 }
 
 // ServiceStartup empties PMT's trash. A file there that another program holds open stays until the
@@ -338,9 +350,7 @@ func (s *Service) makeTrashPath(path string) string {
 
 // readLanguage returns the language a workspace's game and mods are read in.
 func readLanguage(workspace app.Workspace) loc.Language {
-	language, _ := workspace.Settings[app.LanguageSetting].(string)
-
-	return cmp.Or(loc.Language(language), loc.BaseLanguage)
+	return app.ReadSetting(workspace.Settings, app.LanguageSetting, loc.BaseLanguage)
 }
 
 func verifyWorkspace(workspace app.Workspace) error {

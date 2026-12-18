@@ -264,6 +264,31 @@ func TestMounts_Refresh(t *testing.T) {
 	}
 }
 
+func TestMounts_ListDiskChanges(t *testing.T) {
+	mounts, folder := mountWorkspace(t)
+	if err := os.WriteFile(Join(folder, "game/dlc/d1/common/traits/c.txt"), []byte("c = {}"), 0o644); err != nil {
+		t.Fatalf("change a file of the DLC: %v", err)
+	}
+	if err := os.Remove(Join(folder, "game/common/traits/b.txt")); err != nil {
+		t.Fatalf("delete a file of the game: %v", err)
+	}
+	writeFiles(t, folder, "game/events/new.txt", "mod1/events/new.txt")
+
+	got, err := mounts.ListDiskChanges([]int{0, 1, 3})
+	if err != nil {
+		t.Fatalf("ListDiskChanges() returned an error: %v", err)
+	}
+
+	want := []FileChange{
+		{Path: Join(folder, "game/common/traits/b.txt"), Deleted: true},
+		{Path: Join(folder, "game/dlc/d1/common/traits/c.txt")},
+		{Path: Join(folder, "game/events/new.txt")},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ListDiskChanges() of the game, its DLC and mod2 = %+v, want %+v", got, want)
+	}
+}
+
 func TestMounts_Copy(t *testing.T) {
 	mounts, folder := mountWorkspace(t)
 	copied := mounts.Copy()

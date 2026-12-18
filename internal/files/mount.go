@@ -300,6 +300,46 @@ func (m *Mounts) Refresh(changes []FileChange) (refreshed *Mounts, changed []Fil
 	return refreshed, changed
 }
 
+// ListDiskChanges returns each file of the roots at the given positions that is gone, is new, or
+// has another size or time than it was listed with, ordered by path. It returns an error where a
+// root cannot be read.
+func (m *Mounts) ListDiskChanges(roots []int) ([]FileChange, error) {
+	var changes []FileChange
+	onDisk, walkedRoots := map[string]bool{}, map[string]bool{}
+
+	for _, root := range roots {
+		foldedRoot := FoldPath(m.Roots[root].Folder)
+		if isBelowAny(walkedRoots, foldedRoot) {
+			continue // the walk of the root around it has listed its files
+		}
+		walkedRoots[foldedRoot] = true
+
+		walked, err := Walk(m.Roots[root])
+		if err != nil {
+			return nil, err
+		}
+
+		for _, file := range walked {
+			onDisk[file.FoldedPath] = true
+			position, isListed := m.positions[file.FoldedPath]
+			if !isListed || m.Files[position].Size != file.Size || m.Files[position].ChangedAt != file.ChangedAt {
+				changes = append(changes, FileChange{Path: file.Path})
+			}
+		}
+	}
+
+	for position, file := range m.Files {
+		isWanted := slices.Contains(roots, m.places[position].root) && m.IsListed(int32(position))
+		if isWanted && !onDisk[file.FoldedPath] {
+			changes = append(changes, FileChange{Path: file.Path, Deleted: true})
+		}
+	}
+
+	slices.SortFunc(changes, func(first, second FileChange) int { return strings.Compare(first.Path, second.Path) })
+
+	return changes, nil
+}
+
 // Add lists a file and returns its position in Files. A path that is listed, or was before Remove
 // took it out, keeps its position, and any other goes at the end.
 func (m *Mounts) Add(file File) int32 {

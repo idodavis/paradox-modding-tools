@@ -14,6 +14,7 @@ package loadorder
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -137,10 +138,51 @@ func (l *LoadOrder) Refresh(changes []files.FileChange, documents map[string]*do
 		}
 	}
 
-	refreshed.Indexes = refreshed.refreshIndexes(changed)
-	refreshed.walked = l.walked.filter(func(filePath string) bool { return !changed[files.FoldPath(filePath)] })
+	refreshed.readChanged(changed)
 
 	return &refreshed
+}
+
+// ReplaceTexts returns the load order as it would be with the given texts in files, each under its
+// path. A file need not be there yet, and the zero Text is one that is gone. Nothing is written or
+// read.
+func (l *LoadOrder) ReplaceTexts(texts map[string]files.Text) *LoadOrder {
+	replaced := *l
+	replaced.Mounts, replaced.Documents = l.Mounts.Copy(), map[string]*document.Document{}
+	maps.Copy(replaced.Documents, l.Documents)
+
+	changed, isRanked := map[string]bool{}, true
+	for path, text := range texts {
+		foldedPath := files.FoldPath(path)
+		delete(replaced.Documents, foldedPath)
+		root, hasRoot := l.Mounts.FindRoot(path)
+		if !hasRoot {
+			continue
+		}
+
+		changed[foldedPath] = true
+		_, isListed := l.Mounts.FindFile(path)
+		if text == (files.Text{}) {
+			replaced.Mounts.Remove(foldedPath)
+			isRanked = isRanked && !isListed
+
+			continue
+		}
+
+		file, _ := files.ToFile(root, path)
+		if !isListed {
+			replaced.Mounts.Add(file)
+			isRanked = false
+		}
+		replaced.Documents[foldedPath] = document.Walk(l.Schema, file, text)
+	}
+
+	if !isRanked {
+		replaced.ranks = rankFiles(replaced.Mounts)
+	}
+	replaced.readChanged(changed)
+
+	return &replaced
 }
 
 // ReadText returns the text of a file: an open file's as it is typed, and any other's from the
@@ -174,6 +216,17 @@ func (l *LoadOrder) FindMod(origin string) (Mod, bool) {
 	return l.Mods[position], true
 }
 
+// DescribeOrigin returns the name of a mod, and the words for the game where the origin is its.
+func (l *LoadOrder) DescribeOrigin(origin string) string {
+	if origin == files.OriginVanilla {
+		return "the game"
+	}
+
+	mod, _ := l.FindMod(origin)
+
+	return cmp.Or(mod.Name, origin)
+}
+
 // ListDependencies returns the origins of the mods that a mod depends on, and of those that each of
 // them does, in load order.
 func (l *LoadOrder) ListDependencies(origin string) []string {
@@ -200,6 +253,13 @@ func (l *LoadOrder) ListDependencies(origin string) []string {
 	}
 
 	return dependencies
+}
+
+// readChanged has the load order, which is still being made, answer for the files at the folded
+// paths that changed as they are now.
+func (l *LoadOrder) readChanged(changed map[string]bool) {
+	l.Indexes = l.refreshIndexes(changed)
+	l.walked = l.walked.filter(func(filePath string) bool { return !changed[files.FoldPath(filePath)] })
 }
 
 // refreshIndexes returns the indexes without the files at the folded paths that changed, and then
@@ -265,17 +325,6 @@ func (l *LoadOrder) findScanned(filePath string) (scannedFile, bool) {
 	}
 
 	return scannedFile{}, false
-}
-
-// describeOrigin returns the name of a mod, and the words for the game where the origin is its.
-func (l *LoadOrder) describeOrigin(origin string) string {
-	if origin == files.OriginVanilla {
-		return "the game"
-	}
-
-	mod, _ := l.FindMod(origin)
-
-	return cmp.Or(mod.Name, origin)
 }
 
 // lookupDatabase returns the database of a key, where the localization keys are one too, and false

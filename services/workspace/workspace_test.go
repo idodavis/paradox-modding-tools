@@ -283,7 +283,7 @@ func makeService(t *testing.T, vanilla map[string]string, mods ...map[string]str
 	service := NewService(testApp, config, app.NewRunningJobs(testApp), app.Folders{
 		Cache: filepath.Join(home, "pmt", "cache"), Patches: filepath.Join(home, "pmt", "patches"),
 		Trash: filepath.Join(home, "pmt", "trash"),
-	})
+	}, []string{filepath.Join(home, ".claude", "skills")})
 	t.Cleanup(func() {
 		if err := service.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)

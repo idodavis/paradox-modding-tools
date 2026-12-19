@@ -10,7 +10,7 @@ interface HelpWord {
 export const HELP_WORDS: HelpWord[] = [
   {
     word: "install",
-    meaning: "A game's folder on this computer. PMT reads it and never changes it.",
+    meaning: "A game's installation folder on this computer. PMT reads it and never changes it.",
   },
   {
     word: "workspace",
@@ -25,22 +25,22 @@ export const HELP_WORDS: HelpWord[] = [
   {
     word: "game files",
     meaning:
-      "The game's own files, which modders call vanilla. They are read only: a mod changes them by overriding.",
+      "The game's own files, sometimes called vanilla. They are read only: a mod overrides them in whole or in part.",
   },
   {
     word: "database",
     meaning:
-      "One folder of the game's script and what it lists, as the traits or the events. Each game has its own.",
+      "One folder (usually) of the game's script and the game concept it defines, containing one or many entries such as trade-goods or events.",
   },
   {
     word: "definition",
     meaning:
-      "One named entry of a database, as one trait or one event, and the block of script that defines it.",
+      "One named entry of a database, a single trait or one event, along with its block of code.",
   },
   {
     word: "scope",
     meaning:
-      "What a line of script acts on, as a character or a country. An effect or a trigger works only in some scopes.",
+      "What a line of script acts on, as a character or a country. An effect or a trigger works only in certain scopes.",
   },
 ];
 
@@ -48,7 +48,7 @@ export const HELP_WORDS: HelpWord[] = [
 export const FRAME_HELP: HelpSection[] = [
   {
     heading: "The top bar",
-    text: "The logo opens the Library. Beside it you switch workspace, and each tab is a page of the open workspace. A tab's menu opens its page in a window of its own.",
+    text: "The logo opens the Library. Beside it you switch workspaces, and each tab is a page of the open workspace. A tab's menu opens its page in a window of its own.",
   },
   {
     heading: "Search",

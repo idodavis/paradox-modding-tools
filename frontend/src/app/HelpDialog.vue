@@ -15,7 +15,7 @@ const sections = computed(() => [...(page.value?.help ?? []), ...FRAME_HELP]);
 
 <template>
   <UModal
-    description="How to start on this page, the words PMT uses, and what each part does."
+    description="Where to start on this page, the terms PMT uses, and what each part does."
     :title="page ? `Help: ${page.title}` : 'Help'"
     :ui="{ content: 'sm:max-w-3xl', body: 'p-0 sm:p-0', footer: 'justify-between' }"
   >

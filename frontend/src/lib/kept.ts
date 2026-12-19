@@ -1,0 +1,42 @@
+/**
+ * What a value of the page is kept for: every workspace, one workspace by its id, or one app window
+ * by its name.
+ */
+type KeptFor = "app" | { workspace: string } | { appWindow: string };
+
+function nameKept(keptFor: KeptFor, name: string) {
+  if (keptFor === "app") {
+    return `pmt.app.${name}`;
+  }
+  if ("workspace" in keptFor) {
+    return `pmt.workspace.${keptFor.workspace}.${name}`;
+  }
+  return `pmt.appWindow.${keptFor.appWindow}.${name}`;
+}
+
+/** Returns a value the page kept, or the fallback where it kept none or one that cannot be read. */
+export function readKept<Value>(keptFor: KeptFor, name: string, fallback: Value) {
+  try {
+    const text = localStorage.getItem(nameKept(keptFor, name));
+
+    return text === null ? fallback : (JSON.parse(text) as Value);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Keeps a value of the page until it is written again, or what it is kept for is removed. */
+export function writeKept(keptFor: KeptFor, name: string, value: unknown) {
+  localStorage.setItem(nameKept(keptFor, name), JSON.stringify(value));
+}
+
+/** Removes every value kept for a workspace or an app window, as when the workspace is removed. */
+export function removeKept(keptFor: Exclude<KeptFor, "app">) {
+  const start = nameKept(keptFor, "");
+
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(start)) {
+      localStorage.removeItem(key);
+    }
+  }
+}

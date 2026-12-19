@@ -296,8 +296,8 @@ func (s *Service) resolvePlaceholders(agent *OfferedAgent, started StartedAgent)
 	lists := map[string][]string{
 		"mods":    started.OtherFolders,
 		"folders": append([]string{started.Folder}, started.OtherFolders...),
-		"allowed": app.ReadSetting(settings, ShellAllowedSetting, []string{}),
-		"denied":  app.ReadSetting(settings, ShellDeniedSetting, []string{}),
+		"allowed": app.ReadSetting[[]string](app.ShellAllowedSetting, settings),
+		"denied":  app.ReadSetting[[]string](app.ShellDeniedSetting, settings),
 	}
 
 	for name, regexpName := range map[string]string{"allowed": "allowed_regexp", "denied": "denied_regexp"} {

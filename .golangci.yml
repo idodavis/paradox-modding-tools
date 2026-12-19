@@ -37,10 +37,17 @@ linters:
       - frontend
     rules:
       # the tests of the files, the install, the schema, the walk, the index, the matching, the load order, the
-      # open workspace, the agents and their tools write a path, a database, a key and a scope type again in each
-      # case, as data, and a table of cases is as long as its cases
-      - path: (internal/(files|install|schema|document|index|match|loadorder)|services/(workspace|agent|mcp))/\w+_test\.go
+      # open workspace, the agents, their tools and the app write a path, a database, a key and a scope type again
+      # in each case, as data, and a table of cases is as long as its cases
+      - path: (internal/(files|install|schema|document|index|match|loadorder)|services/(workspace|agent|mcp|app))/\w+_test\.go
         linters: [goconst, funlen]
+      # the catalog's rows repeat a heading or a value of Settings as data
+      - path: services/app/setting\.go
+        linters: [goconst]
+      # the dictionary says an app window whole, since a bare "window" is the system's or the editor's
+      - path: services/app/window\.go
+        linters: [revive]
+        text: 'app\.AppWindow'
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
       - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
         linters: [goconst]

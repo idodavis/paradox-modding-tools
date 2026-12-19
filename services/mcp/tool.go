@@ -23,16 +23,25 @@ type Tool struct {
 	add func(service *Service, server *sdk.Server, described *sdk.Tool)
 }
 
-// tools are the tools in the order an agent is given them: the guide, what reads files, what
-// answers for definitions, what asks the game, and what changes files.
+// tools are the tools in the order an agent is given them: the guide, what the user is looking at,
+// what reads files, what answers for definitions, what asks the game and PMT, and what changes
+// files.
 var tools = []Tool{
 	{
 		Name:  "read_guide",
 		Title: "Read PMT's guide",
 		Description: "Reads one topic of PMT's guide: how to make a change with PMT, which copy of a definition the " +
-			"game uses in each folder, or the open workspace with its mods and folders.",
+			"game uses in each folder, the open workspace with its mods and folders, or PMT's pages.",
 		IsReadOnly: true,
 		add:        answer((*Service).readGuide),
+	},
+	{
+		Name:  "describe_view",
+		Title: "See what the user is looking at",
+		Description: "Says which page of PMT the user is looking at, by its address, and the file or the text that page " +
+			"offers a prompt.",
+		IsReadOnly: true,
+		add:        answer((*Service).describeView),
 	},
 	{
 		Name:  "read_file",
@@ -141,6 +150,13 @@ var tools = []Tool{
 		Title:       "Start the game",
 		Description: "Starts the workspace's game in debug mode. Call it only when the user asks for it.",
 		add:         answer((*Service).launchGame),
+	},
+	{
+		Name:  "show",
+		Title: "Show a page",
+		Description: "Brings a page of PMT to the front for the user, by its address. It changes what the user sees, so " +
+			"call it only to show them what they asked for or what you made.",
+		add: answer((*Service).show),
 	},
 	{
 		Name:  "apply_edit",

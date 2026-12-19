@@ -18,9 +18,26 @@ func TestService_readGuide(t *testing.T) {
 		t.Errorf("read_guide of the workflow = %q, an error: %t, want the guide", got, isError)
 	}
 
-	const want = `the guide has no topic "cooking"; it has workflow, rules and workspace`
+	const want = `the guide has no topic "cooking"; it has workflow, rules, workspace and pages`
 	if got, isError := callTool(t, client, home, "read_guide", map[string]any{"topic": "cooking"}); got != want || !isError {
 		t.Errorf("read_guide of cooking = %q, an error: %t, want the error %q", got, isError, want)
+	}
+
+	if got, isError := callTool(t, client, home, "read_guide", map[string]any{"topic": "pages"}); !isError {
+		t.Errorf("read_guide of the pages before any is sent = %q, want an error", got)
+	}
+
+	service.SetPages([]Page{
+		{Name: "home", Title: "Home", Help: "Where a workspace stands."},
+		{Name: "health", Title: "Health", Holds: []string{"mod", "check"}, Help: "What is wrong with the mods."},
+	})
+
+	const wantPages = "# Home, at /home\n\nWhere a workspace stands.\n\n" +
+		"# Health, at /health\n\nWhat is wrong with the mods.\n\nIts address holds: mod, check\n\n" +
+		"show brings a page to the front by its address: the page after the slash, and what its address holds after a " +
+		"question mark, as in /health?mod=my_mod. describe_view gives the address the user is at."
+	if got, isError := callTool(t, client, home, "read_guide", map[string]any{"topic": "pages"}); got != wantPages || isError {
+		t.Errorf("read_guide of the pages = %q, an error: %t, want %q", got, isError, wantPages)
 	}
 }
 
@@ -65,7 +82,7 @@ events`
 func TestService_describeWorkspace(t *testing.T) {
 	service, home := makeService(t, map[string]string{"common/traits/typed.txt": "a = { }\n"})
 	err := service.config.Edit(app.SectionSettings, func(config *app.Config) error {
-		config.Settings = map[string]any{guidanceSetting: true}
+		config.Settings = map[string]any{app.TipsSetting: true}
 
 		return nil
 	})

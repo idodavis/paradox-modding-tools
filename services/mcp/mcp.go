@@ -6,6 +6,10 @@
 // The pages offer the prompts of [Service.ListPrompts], and [Service.BuildPrompt] gives the text of
 // one.
 //
+// The main window sends the pages by [Service.SetPages] as it starts, and each app window what it
+// shows by [Service.SetView], so that an agent can ask what the user is looking at. What an agent
+// asks PMT to show reaches its app window by the app's own event.
+//
 // A tool holds no logic: it asks the package that answers the same question for a page, and answers
 // in words. A name that is not there is an error that says where a right one comes from, never an
 // empty answer that reads as "none". A tool that changes files says what it would change and gives
@@ -48,23 +52,17 @@ const (
 	TokenVariable = "PMT_MCP_TOKEN"
 )
 
-// The settings the server reads, each of the whole app: its port, and whether the user is new to
-// modding.
-const (
-	portSetting     = "agents.port"
-	guidanceSetting = "guidance.newModders"
-)
-
 // serverPath is where the server answers at its address.
 const serverPath = "/mcp"
 
 // A Service runs the server and holds the edits it has offered.
 type Service struct {
-	app       *application.App
-	config    *app.ConfigFile
-	folders   app.Folders
-	workspace *workspace.Service
-	visual    *visual.Service
+	app        *application.App
+	config     *app.ConfigFile
+	folders    app.Folders
+	appService *app.Service
+	workspace  *workspace.Service
+	visual     *visual.Service
 
 	// version is PMT's own, which an agent is told.
 	version string
@@ -77,16 +75,18 @@ type Service struct {
 	token     string        // guarded by mu
 	offReason string        // guarded by mu
 	offered   []offeredEdit // the oldest first, guarded by mu
+	pages     []Page        // guarded by mu
+	view      View          // the one sent last, guarded by mu
 }
 
 // NewService returns a Service whose server is off.
 func NewService(
-	wailsApp *application.App, config *app.ConfigFile, folders app.Folders, workspaceService *workspace.Service,
-	visualService *visual.Service, version string,
+	wailsApp *application.App, config *app.ConfigFile, folders app.Folders, appService *app.Service,
+	workspaceService *workspace.Service, visualService *visual.Service, version string,
 ) *Service {
 	return &Service{
-		app: wailsApp, config: config, folders: folders, workspace: workspaceService, visual: visualService,
-		version: version,
+		app: wailsApp, config: config, folders: folders, appService: appService, workspace: workspaceService,
+		visual: visualService, version: version,
 	}
 }
 
@@ -149,9 +149,7 @@ func (s *Service) CreateToken() error {
 }
 
 func (s *Service) startServer() error {
-	const defaultPort = 47820
-
-	port := app.ReadSetting(s.config.Config().Settings, portSetting, defaultPort)
+	port := app.ReadSetting[int](app.PortSetting, s.config.Config().Settings)
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	s.setAddress(address)
 

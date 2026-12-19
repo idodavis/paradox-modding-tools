@@ -54,13 +54,6 @@ func init() {
 	application.RegisterEvent[application.Void](EventReviewsChanged)
 }
 
-// The keys of the settings that hold how the shell commands begin that an agent may run without
-// asking, and those it may never run.
-const (
-	ShellAllowedSetting = "agents.shellAllowed"
-	ShellDeniedSetting  = "agents.shellDenied"
-)
-
 // A Service installs and runs the agents, and keeps the reviews of the open workspace.
 type Service struct {
 	app       *application.App

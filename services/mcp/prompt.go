@@ -19,8 +19,8 @@ type Prompt struct {
 	// Text has {findings} or {diff} where that fact of a PromptFacts stands.
 	Text string `json:"text"`
 
-	// Chip is what the user attaches to it: file, mod or event. It is "" for one whose text has
-	// its facts.
+	// Chip is what the user attaches to it: file, page, mod or event. It is "" for one whose text
+	// has its facts.
 	Chip string `json:"chip"`
 
 	// Pages are the pages that offer it.
@@ -56,6 +56,15 @@ var prompts = []Prompt{
 			"and say what each does, in the game's own words. Look up each key you explain with lookup_definition.",
 		Chip:  "file",
 		Pages: []string{"workbench"},
+	},
+	{
+		Name:  "explain-page",
+		Title: "Explain this page",
+		Text: "Explain the page of PMT I am looking at. Ask describe_view which page it is and what it shows, and read " +
+			"what the page is for with read_guide and the topic pages. Then tell me in plain words what I see there and " +
+			"what I can do with it.",
+		Chip:  "page",
+		Pages: []string{"home", "workbench", "almanac", "health", "patchcenter", "loadorder", "publish"},
 	},
 	{
 		Name:  "localize",

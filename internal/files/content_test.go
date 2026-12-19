@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -359,6 +360,41 @@ func TestReadGobBroken(t *testing.T) {
 		if err := ReadGob(filepath.Join(folder, name), &got); err == nil {
 			t.Errorf("ReadGob(%q) returned no error", name)
 		}
+	}
+}
+
+func TestClearUnused(t *testing.T) {
+	folder := t.TempDir()
+	old := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{"unused.gob", "ck3/read.gob", "new.gob"} {
+		if err := WriteGob(filepath.Join(folder, name), "kept"); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(folder, "agent.exe"), []byte("a program"), 0o644); err != nil {
+		t.Fatalf("write agent.exe: %v", err)
+	}
+	for _, name := range []string{"unused.gob", "ck3/read.gob", "agent.exe"} {
+		if err := os.Chtimes(filepath.Join(folder, name), old, old); err != nil {
+			t.Fatalf("set the time of %s: %v", name, err)
+		}
+	}
+
+	var got string
+	if err := ReadGob(filepath.Join(folder, "ck3/read.gob"), &got); err != nil {
+		t.Fatalf("ReadGob() returned an error: %v", err)
+	}
+
+	if err := ClearUnused(folder, 24*time.Hour); err != nil {
+		t.Fatalf("ClearUnused() returned an error: %v", err)
+	}
+	want := []string{"agent.exe", "ck3/read.gob", "new.gob"}
+	if got := listBelow(t, folder); !slices.Equal(got, want) {
+		t.Errorf("ClearUnused() leaves %q, want %q", got, want)
+	}
+
+	if err := ClearUnused(filepath.Join(folder, "missing"), 24*time.Hour); err != nil {
+		t.Errorf("ClearUnused() of a folder that is not there returned an error: %v", err)
 	}
 }
 

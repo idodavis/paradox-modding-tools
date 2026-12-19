@@ -84,10 +84,9 @@ func TestService_StopJob(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		jobs := NewRunningJobs(application.New(application.Options{}))
-		service := NewService(nil, jobs)
+		service := makeService(t, "{}")
 
-		got := jobs.Run(t.Context(), JobProgress{CanStop: test.canStop},
+		got := service.jobs.Run(t.Context(), JobProgress{CanStop: test.canStop},
 			func(ctx context.Context, _ func(description string, percent int)) error {
 				for _, job := range service.ListJobs() {
 					service.StopJob(job.ID)

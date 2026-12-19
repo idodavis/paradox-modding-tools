@@ -350,7 +350,7 @@ func (s *Service) makeTrashPath(path string) string {
 
 // readLanguage returns the language a workspace's game and mods are read in.
 func readLanguage(workspace app.Workspace) loc.Language {
-	return app.ReadSetting(workspace.Settings, app.LanguageSetting, loc.BaseLanguage)
+	return app.ReadSetting[loc.Language](app.LanguageSetting, workspace.Settings)
 }
 
 func verifyWorkspace(workspace app.Workspace) error {

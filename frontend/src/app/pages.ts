@@ -1,0 +1,52 @@
+import type { Component } from "vue";
+
+/** One heading of a page's help, with the text under it. */
+export interface HelpSection {
+  heading: string;
+  text: string;
+}
+
+/** One page of the app: what a route shows, and what a tab of the top bar links to. */
+export interface Page {
+  /** Names the page's route, and is its path after the slash. */
+  name: string;
+  title: string;
+  icon: string;
+  component: () => Promise<Component>;
+  /** What the page's address holds after its name, each a prop of the page. */
+  holds: string[];
+  /** Whether the page shows the open workspace, so that one must be open. */
+  needsWorkspace: boolean;
+  /** Whether the top bar has a tab for the page. */
+  isTab: boolean;
+  /** The steps to start with, which Help numbers. */
+  steps: string[];
+  /** The page's help, written in the page's folder. */
+  help: HelpSection[];
+}
+
+/** The app's pages, the top bar's tabs among them in its order. */
+export const PAGES: Page[] = [];
+
+/** Returns the page of a route's name, or undefined where no page has it. */
+export function findPage(name: unknown) {
+  return PAGES.find((page) => page.name === name);
+}
+
+/**
+ * Returns the pages the top bar has a tab for, in its order.
+ * @param hidden The names of the pages the settings do not show.
+ */
+export function listTabs(hidden: string[]) {
+  return PAGES.filter((page) => page.isTab && !hidden.includes(page.name));
+}
+
+/**
+ * Returns the page a workspace opens on: the one its setting names where that page has a tab, else
+ * the first page that has one.
+ */
+export function findOpeningPage(opensOn: string, hidden: string[]) {
+  const tabs = listTabs(hidden);
+
+  return tabs.find((page) => page.name === opensOn) ?? tabs.at(0);
+}

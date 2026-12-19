@@ -44,7 +44,8 @@ type server struct {
 // servers are the servers PMT asks, and no other.
 var servers = []server{
 	{Name: "the game's wiki", Hosts: []string{"paradoxwikis.com"}, Delay: 500 * time.Millisecond},
-	{Name: "GitHub", Hosts: []string{"github.com"}},
+	// The second holds a release's files, which GitHub sends an asker on to.
+	{Name: "GitHub", Hosts: []string{"github.com", "githubusercontent.com"}},
 	{Name: "the registry of agents", Hosts: []string{"agentclientprotocol.com"}},
 	{Name: "npm", Hosts: []string{"registry.npmjs.org"}},
 	{Name: "nodejs.org", Hosts: []string{"nodejs.org"}},

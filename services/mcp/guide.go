@@ -37,8 +37,9 @@ const instructions = `PMT (Paradox Modding Tools) is the user's program for modd
 	`for them.
 
 Before you override a definition of the game or add one, read_guide with the topic rules says which copy the game uses. ` +
-	`With the topic workspace it lists the mods, their folders and the game's databases, and with the topic workflow it ` +
-	`says how to make a change with PMT.`
+	`With the topic workspace it lists the mods, their folders and the game's databases, with the topic workflow it ` +
+	`says how to make a change with PMT, and with the topic pages what each page of PMT is for. describe_view says ` +
+	`which page the user is looking at.`
 
 const workflowGuide = `How to make a change with PMT:
 1. Find what to change. find_definitions finds a definition by its key, lookup_definition says where it is defined and ` +
@@ -58,13 +59,18 @@ Localization: the topic workspace says which folder of a mod it goes in. Each fi
 	`for you to translate.`
 
 type guideRequest struct {
-	Topic string `json:"topic" jsonschema:"workflow for how to make a change, rules for which copy of a definition the game uses, or workspace for the mods, the folders and the databases"`
+	Topic string `json:"topic" jsonschema:"workflow for how to make a change, rules for which copy of a definition the game uses, workspace for the mods, the folders and the databases, or pages for PMT's pages and what show takes"`
 }
 
 // readGuide answers read_guide.
 func (s *Service) readGuide(request guideRequest) (string, error) {
-	if request.Topic == "workflow" {
+	switch request.Topic {
+	case "workflow":
 		return workflowGuide, nil
+	case "pages":
+		pages, err := s.listPages()
+
+		return describePages(pages), err
 	}
 
 	open, err := s.workspace.VerifyOpen()
@@ -79,7 +85,7 @@ func (s *Service) readGuide(request guideRequest) (string, error) {
 		return s.describeWorkspace(open), nil
 	}
 
-	return "", fmt.Errorf("the guide has no topic %q; it has workflow, rules and workspace", request.Topic)
+	return "", fmt.Errorf("the guide has no topic %q; it has workflow, rules, workspace and pages", request.Topic)
 }
 
 // describeRules returns which copy of a key the game uses, with the folders each rule holds in, and
@@ -159,7 +165,7 @@ func (s *Service) describeWorkspace(open *workspace.OpenWorkspace) string {
 		"The agent folder, for your own files: " + open.AgentFolder,
 		fmt.Sprintf("The language the user reads the game in: %s", loadOrder.Languages[0]),
 	}
-	if app.ReadSetting(s.config.Config().Settings, guidanceSetting, false) {
+	if app.ReadSetting[bool](app.TipsSetting, s.config.Config().Settings) {
 		lines = append(lines, "The user is new to modding: explain the game's terms when you use them.")
 	}
 

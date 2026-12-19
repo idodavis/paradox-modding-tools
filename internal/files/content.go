@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -327,8 +328,9 @@ func verifyMissing(path string) error {
 	return nil
 }
 
-// ReadGob fills a value from a file that WriteGob wrote. It returns an error where the file cannot
-// be read or holds another type, and the value may then be filled in part.
+// ReadGob fills a value from a file that WriteGob wrote, and marks the file as used now. It returns
+// an error where the file cannot be read or holds another type, and the value may then be filled
+// in part.
 func ReadGob(path string, value any) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -337,7 +339,15 @@ func ReadGob(path string, value any) error {
 	// A file that is only read loses nothing where it fails to close.
 	defer func() { _ = file.Close() }()
 
-	return DecodeGob(file, value)
+	if err := DecodeGob(file, value); err != nil {
+		return err
+	}
+
+	// A file whose mark cannot be set is read all the same, and is cleared sooner at worst.
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+
+	return nil
 }
 
 // DecodeGob fills a value from the content of a file that WriteGob wrote, as ReadGob does.
@@ -359,6 +369,33 @@ func WriteGob(path string, value any) error {
 
 		return errors.Join(gob.NewEncoder(content).Encode(value), content.Close())
 	})
+}
+
+// ClearUnused deletes every file below a folder that WriteGob wrote and that neither it nor ReadGob
+// has touched for the given time. Any other file stays, and so do the folders. A folder that is
+// not there holds none.
+func ClearUnused(folder string, unusedFor time.Duration) error {
+	// Every file that WriteGob writes is given this extension by its caller.
+	const gobExtension = ".gob"
+
+	oldest := time.Now().Add(-unusedFor)
+
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != gobExtension {
+			return err
+		}
+
+		if stat, err := entry.Info(); err != nil || stat.ModTime().After(oldest) {
+			return err
+		}
+
+		return os.Remove(path)
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return err
 }
 
 // writeWhole writes a file through a copy beside it, which then takes the file's place, so that a

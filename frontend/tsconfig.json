@@ -1,32 +1,24 @@
 {
   "compilerOptions": {
     "target": "ESNext",
-    "useDefineForClassFields": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
-    "jsx": "preserve",
-    "resolveJsonModule": true,
     "isolatedModules": true,
-    "esModuleInterop": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "types": ["vite/client"],
     "paths": {
-      "@services/*": ["./bindings/paradox-modding-tools/services/*"],
+      "@/*": ["./src/*"],
+      "@events": ["./bindings/events/index.ts"],
       "@internal/*": ["./bindings/paradox-modding-tools/internal/*"],
-      "@assets/*": ["./src/assets/*"]
+      "@services/*": ["./bindings/paradox-modding-tools/services/*"],
+      "#build/ui/*": ["./node_modules/.nuxt-ui/ui/*"]
     }
   },
   "vueCompilerOptions": {
     "strictTemplates": true,
-    "dataAttributes": ["data-*", "aria-*"]
+    "dataAttributes": ["data-*", "aria-*", "title", "inputmode"]
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.vue",
-    "bindings/**/*.ts",
-    "auto-imports.d.ts",
-    "components.d.ts"
-  ]
+  "include": ["src/**/*.ts", "src/**/*.vue", "bindings/**/*.ts", "auto-imports.d.ts", "components.d.ts"]
 }

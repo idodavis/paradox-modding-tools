@@ -245,7 +245,9 @@ Where a mod may name the keys of a block as it likes, as it names its own animat
 | `steam_app_id` | the game's Steam app ID | a number |
 | `digests` | the GitHub repository of the game's Modding Co-op digests | `owner/name` |
 | `steam_shared_library` | the game's own copy of Steam's shared library, by system | a path from the install's folder |
-| `mod_folders` | the folders a new mod is made with | a list of folders |
+| `mod_folders` | the folders a new mod is made with, and what each holds | a list of `folder` and `holds` |
+| `playsets` | the file the launcher keeps its playsets in | a path from the user data folder |
+| `example` | three definitions of one folder, which How a mod works shows | `folder`, `keys`, and the `entry_mode` a mod writes there |
 | `executables` | the game's program, by system | a path from the install's folder |
 | `debug_args` | what starts the game in debug mode | a list of arguments |
 

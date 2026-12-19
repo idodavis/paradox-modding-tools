@@ -350,7 +350,7 @@ func TestReadInstallUpdatedAtNoFolder(t *testing.T) {
 	}
 }
 
-func TestListWorkshopItemFolders(t *testing.T) {
+func TestListModFolders(t *testing.T) {
 	setEmptyHome(t)
 	storeFolder := stores[0].listFolders()[0]
 	makeFolder(t, storeFolder)
@@ -359,11 +359,19 @@ func TestListWorkshopItemFolders(t *testing.T) {
 	writeFile(t, workshopFolder, "3301/descriptor.mod", "")
 	writeFile(t, workshopFolder, "readme.txt", "")
 
-	got := ListWorkshopItemFolders(games[CK3])
+	installFolder, userDataFolder := t.TempDir(), t.TempDir()
+	writeUserDataFolder(t, installFolder, userDataFolder)
+	writeFile(t, userDataFolder, "mod/my_mod/descriptor.mod", "")
+	writeFile(t, userDataFolder, "mod/my_mod.mod", "")
 
-	want := []string{filepath.Join(workshopFolder, "2217"), filepath.Join(workshopFolder, "3301")}
+	got := ListModFolders(games[CK3], installFolder)
+
+	want := []string{
+		filepath.Join(userDataFolder, "mod", "my_mod"),
+		filepath.Join(workshopFolder, "2217"), filepath.Join(workshopFolder, "3301"),
+	}
 	if !slices.Equal(got, want) {
-		t.Errorf("ListWorkshopItemFolders() = %q, want %q", got, want)
+		t.Errorf("ListModFolders() = %q, want %q", got, want)
 	}
 }
 

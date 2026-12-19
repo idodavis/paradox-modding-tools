@@ -6,5 +6,6 @@ export {
 } from "./models.js";
 
 export type {
-    Dumps
+    Dumps,
+    Label
 } from "./models.js";

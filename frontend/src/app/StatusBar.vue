@@ -24,7 +24,7 @@ function findCommand(id: string) {
   return commands.value.find((listed) => listed.command.id === id);
 }
 
-// The install's line, with the two commands of the install beside it.
+// The install's line, with the commands of the install beside it.
 const isInstallFound = computed(() => facts.value.install?.isMissing === false);
 const installLine = computed(() => {
   const { install } = facts.value;
@@ -34,7 +34,7 @@ const installLine = computed(() => {
     : `${install.name} ${install.version}, scanned ${formatAgo(install.scannedAt, now.value)}`;
 });
 const installCommands = computed(() =>
-  ["workspace.rescan", "workspace.launch"]
+  ["workspace.rescan", "workspace.launch", "dumps.guide"]
     .map(findCommand)
     .filter((listed) => listed !== undefined),
 );
@@ -70,7 +70,7 @@ const appWindowMenu = computed(() =>
   })),
 );
 
-// The bulb switches the tips for new modders, and holds Help.
+// The bulb switches the tips for new modders, and holds How a mod works and Help.
 const hasTips = computed(() => readSetting(FRAME_SETTINGS.tips, true));
 const bulbMenu = computed(() => [
   {
@@ -79,12 +79,15 @@ const bulbMenu = computed(() => [
     checked: hasTips.value,
     onUpdateChecked: () => void runCommand("settings.tips"),
   },
-  {
-    label: "Help",
-    icon: "i-lucide-circle-help",
-    kbds: findCommand("help.open")?.shortcuts.at(0)?.split("_"),
-    onSelect: () => void runCommand("help.open"),
-  },
+  ...["help.modWorks", "help.open"]
+    .map(findCommand)
+    .filter((listed) => listed !== undefined)
+    .map((listed) => ({
+      label: listed.command.label,
+      icon: listed.command.icon,
+      kbds: listed.shortcuts.at(0)?.split("_"),
+      onSelect: () => void runCommand(listed.command.id),
+    })),
 ]);
 
 // The main window alone asks for a newer release, at the start and then every six hours, as GitHub

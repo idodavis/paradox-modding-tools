@@ -2,7 +2,9 @@
 //
 // The pages that set a workspace up are given the games, the installs and the workspaces with
 // their mods, by the calls that list them, and change them by those that create, save and delete
-// them. All of that is in the config, so [app.EventConfigChanged] tells of each change.
+// them. All of that is in the config, so [app.EventConfigChanged] tells of each change. A new
+// workspace is filled from [Service.ListKnownMods] and [Service.ListPlaysets], and the question
+// before an install or all of PMT's own files are deleted lists [Service.ListDeletedPaths].
 //
 // One workspace is open at a time. [Service.OpenWorkspace] reads the game and the mods, as a job,
 // and [EventOpenWorkspaceChanged] tells that one opened, closed, failed to open or has other mods.
@@ -141,6 +143,9 @@ type Workspace struct {
 
 	// OpenError is why it did not open when it was last tried, and "" where it did.
 	OpenError string `json:"openError"`
+
+	// HasAgentFolder is whether its agent folder is on disk, which ListWorkspaces alone tells.
+	HasAgentFolder bool `json:"hasAgentFolder"`
 }
 
 // ListWorkspaces returns every workspace, the first that was made first. The AgentFolder of each is
@@ -152,8 +157,10 @@ func (s *Service) ListWorkspaces() []Workspace {
 	for _, workspace := range config.Workspaces {
 		made := Workspace{Workspace: workspace}
 		made.AgentFolder = resolveAgentFolder(workspace, config.Workspaces)
-		if _, game, err := s.lookupInstall(workspace.InstallID); err == nil {
-			made.Game, made.Mods = game.ID, describeMods(game, workspace.Mods, loadorder.BuildOptions{})
+		made.HasAgentFolder = files.IsFolder(made.AgentFolder)
+		if kept, game, err := s.lookupInstall(workspace.InstallID); err == nil {
+			vanilla := loadorder.BuildOptions{InstallVersion: kept.Version}
+			made.Game, made.Mods = game.ID, describeMods(game, workspace.Mods, vanilla)
 		}
 		if openError, ok := s.openErrors.Load(workspace.ID); ok {
 			made.OpenError = openError.(string)
@@ -300,8 +307,17 @@ func (s *Service) Reset() error {
 
 	s.openErrors.Clear()
 
-	return errors.Join(
-		os.RemoveAll(s.folders.Cache), os.RemoveAll(s.folders.Patches), os.RemoveAll(s.folders.Trash))
+	return deleteFolders(s.ListDeletedPaths(""))
+}
+
+// ListDeletedPaths returns the folders DeleteInstall deletes with an install, and for "" those
+// Reset deletes, for the question that is asked before either.
+func (s *Service) ListDeletedPaths(installID string) []string {
+	if installID != "" {
+		return []string{s.resolveCacheFolder(installID)}
+	}
+
+	return []string{s.folders.Cache, s.folders.Patches, s.folders.Trash}
 }
 
 // CreateAgentFolder makes the open workspace's agent folder where it is missing, and returns it.
@@ -346,6 +362,15 @@ func (s *Service) editWorkspace(id string, edit func(config *app.Config, workspa
 // makeTrashPath returns the path a file or folder is given in PMT's trash, which nothing has yet.
 func (s *Service) makeTrashPath(path string) string {
 	return filepath.Join(s.folders.Trash, rand.Text(), filepath.Base(path))
+}
+
+func deleteFolders(folders []string) error {
+	var err error
+	for _, folder := range folders {
+		err = errors.Join(err, os.RemoveAll(folder))
+	}
+
+	return err
 }
 
 // readLanguage returns the language a workspace's game and mods are read in.

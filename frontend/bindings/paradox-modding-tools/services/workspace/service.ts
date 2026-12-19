@@ -117,11 +117,11 @@ export function DescribeNewFile(folder: string): $CancellablePromise<string> {
 }
 
 /**
- * DescribeNewMod returns what a new mod for an install would be made of, and makes nothing. Its
- * error says what is wrong with the name or the folder.
+ * DescribeNewMods returns what each of the new mods asked for would be made of for an install, in
+ * their order, and makes nothing. One that cannot be made has its Refusal alone.
  */
-export function DescribeNewMod(installID: string, options: install$0.NewModOptions): $CancellablePromise<install$0.NewMod> {
-    return $Call.ByID(84397278, installID, options);
+export function DescribeNewMods(installID: string, options: install$0.NewModOptions[] | null): $CancellablePromise<install$0.NewMod[] | null> {
+    return $Call.ByID(2554803287, installID, options);
 }
 
 /**
@@ -157,6 +157,14 @@ export function LaunchGame(installID: string): $CancellablePromise<void> {
 }
 
 /**
+ * ListDeletedPaths returns the folders DeleteInstall deletes with an install, and for "" those
+ * Reset deletes, for the question that is asked before either.
+ */
+export function ListDeletedPaths(installID: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2726931206, installID);
+}
+
+/**
  * ListFolder returns the places of what a folder holds, its folders first. It never lists .git.
  */
 export function ListFolder(folder: string, options: $models.FolderOptions): $CancellablePromise<$models.Place[] | null> {
@@ -179,17 +187,30 @@ export function ListInstalls(): $CancellablePromise<$models.Install[] | null> {
 }
 
 /**
+ * ListKnownMods returns the mods of an install's game that this computer has, for a workspace to
+ * be given: those of the launcher's mod folder, then the Workshop items Steam has downloaded, then
+ * those elsewhere that a descriptor of the launcher's or a playset names, then those of the other
+ * folders given, which the user picked. None has an ID, and Steam's own copies are external. A
+ * folder that holds no mod is left out.
+ */
+export function ListKnownMods(installID: string, otherFolders: string[] | null): $CancellablePromise<$models.Mod[] | null> {
+    return $Call.ByID(1921679825, installID, otherFolders);
+}
+
+/**
+ * ListPlaysets returns the playsets the launcher keeps for an install's game, the active one
+ * first. A mod's folder is spelled as ListKnownMods spells it, which has no mod for a folder that
+ * holds none.
+ */
+export function ListPlaysets(installID: string): $CancellablePromise<install$0.Playset[] | null> {
+    return $Call.ByID(2281594142, installID);
+}
+
+/**
  * ListUnsavedTexts returns the paths of the texts that closing the workspace would lose.
  */
 export function ListUnsavedTexts(): $CancellablePromise<string[] | null> {
     return $Call.ByID(3616406579);
-}
-
-/**
- * ListWorkshopMods returns the Workshop items Steam has downloaded for the game of an install.
- */
-export function ListWorkshopMods(installID: string): $CancellablePromise<$models.Mod[] | null> {
-    return $Call.ByID(3154882433, installID);
 }
 
 /**

@@ -5,13 +5,19 @@ import { settingsQuery, useSaveSetting } from "@/queries/app";
 import { openWorkspaceQuery } from "@/queries/workspace";
 import { SettingOwner } from "@services/app";
 
-/** The keys of the settings that the frame itself reads by name. Settings names none. */
+/**
+ * The keys of the settings that the frame and the shared components read by name. Settings names
+ * none.
+ */
 export const FRAME_SETTINGS = {
   tips: "general.tips",
   hiddenPages: "general.pages",
   opensOn: "general.opensOn",
   theme: "appearance.theme",
   mode: "appearance.mode",
+  modColors: "appearance.modColors",
+  modNames: "appearance.modNames",
+  language: "workspace.language",
   scale: "appearance.scale",
   panelTextSize: "appearance.panelTextSize",
   density: "appearance.density",

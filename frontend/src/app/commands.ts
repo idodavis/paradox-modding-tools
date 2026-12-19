@@ -1,6 +1,8 @@
 import { Window } from "@wailsio/runtime";
 
+import { router } from "@/app/router";
 import { readKept, writeKept } from "@/lib/kept";
+import { ID } from "@internal/install";
 import { Service as WorkspaceService } from "@services/workspace";
 import type { Install, OpenWorkspace } from "@services/workspace";
 
@@ -20,6 +22,10 @@ export interface Frame {
   /** Opens Settings at a setting's row by its key, or at its first page for "". */
   openSettings: (key: string) => void;
   openHelp: () => void;
+  /** Opens How a mod works on a game by its id, with the name of the user's mod. Both may be "". */
+  openModWorks: (game: ID, modName: string) => void;
+  /** Opens the steps that make the game write its dumps. */
+  openDumpsGuide: () => void;
   openReleases: () => void;
   openLicenses: () => void;
   /** Switches between light and dark, and keeps the contrast. */
@@ -82,6 +88,22 @@ export const COMMANDS: Command[] = [
     run: (frame) => frame.pickWorkspace(),
   },
   {
+    id: "workspace.create",
+    label: "New workspace…",
+    icon: "i-lucide-plus",
+    shortcuts: [],
+    tests: [],
+    run: () => router.push({ name: "newworkspace" }),
+  },
+  {
+    id: "mod.create",
+    label: "New mod…",
+    icon: "i-lucide-file-plus",
+    shortcuts: [],
+    tests: [],
+    run: () => router.push({ name: "newworkspace", query: { mods: "new" } }),
+  },
+  {
     id: "workspace.rescan",
     label: "Rescan the install",
     icon: "i-lucide-refresh-cw",
@@ -96,6 +118,14 @@ export const COMMANDS: Command[] = [
     shortcuts: [],
     tests: ["workspaceOpen", "installFound"],
     run: (_frame, facts) => WorkspaceService.LaunchGame(facts.install?.id ?? ""),
+  },
+  {
+    id: "dumps.guide",
+    label: "Get the game's documentation",
+    icon: "i-lucide-book-open-text",
+    shortcuts: [],
+    tests: [],
+    run: (frame) => frame.openDumpsGuide(),
   },
   {
     id: "settings.open",
@@ -144,6 +174,14 @@ export const COMMANDS: Command[] = [
     shortcuts: ["f1"],
     tests: [],
     run: (frame) => frame.openHelp(),
+  },
+  {
+    id: "help.modWorks",
+    label: "How a mod works",
+    icon: "i-lucide-layers",
+    shortcuts: [],
+    tests: [],
+    run: (frame, facts) => frame.openModWorks(facts.openWorkspace?.game ?? ID.$zero, ""),
   },
   {
     id: "help.releases",

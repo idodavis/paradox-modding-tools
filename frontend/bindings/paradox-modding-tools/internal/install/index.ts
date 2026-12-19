@@ -9,8 +9,11 @@ export {
 export type {
     Dependency,
     Descriptor,
+    ExampleDefinitions,
     Game,
+    ModFolder,
     NewMod,
     NewModOptions,
+    Playset,
     Version
 } from "./models.js";

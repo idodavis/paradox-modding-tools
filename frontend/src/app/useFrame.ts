@@ -23,6 +23,8 @@ export const useFrame = createSharedComposable((): Frame => {
     defineAsyncComponent(() => import("./settings/SettingsDialog.vue")),
   );
   const help = overlay.create(defineAsyncComponent(() => import("./HelpDialog.vue")));
+  const modWorks = overlay.create(defineAsyncComponent(() => import("./HowModWorksDialog.vue")));
+  const dumpsGuide = overlay.create(defineAsyncComponent(() => import("./DumpsGuideDialog.vue")));
   const releases = overlay.create(defineAsyncComponent(() => import("./ReleasesDialog.vue")));
   const licenses = overlay.create(defineAsyncComponent(() => import("./LicensesDialog.vue")));
 
@@ -54,6 +56,8 @@ export const useFrame = createSharedComposable((): Frame => {
         "onUpdate:shown": (newShown: string) => settings.patch({ shown: newShown }),
       }),
     openHelp: () => void help.open(),
+    openModWorks: (game, modName) => void modWorks.open({ game, modName }),
+    openDumpsGuide: () => void dumpsGuide.open(),
     openReleases: () => void releases.open(),
     openLicenses: () => void licenses.open(),
     switchMode,

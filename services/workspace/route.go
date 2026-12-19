@@ -15,6 +15,7 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/texture"
+	"paradox-modding-tools/services/app"
 )
 
 // ServeHTTP gives the frontend the file at the query's path, where that is in an install, a mod
@@ -70,6 +71,13 @@ func (s *Service) ServeHTTP(answer http.ResponseWriter, request *http.Request) {
 	}
 
 	picture, err := decodePicture(content, query)
+	if err != nil && extension == ".png" {
+		// A mod's thumbnail may be a JPEG under a PNG's name. It is sent as it is, since a browser
+		// tells an image by its content.
+		http.ServeFile(answer, request, path)
+
+		return
+	}
 	if err != nil {
 		http.Error(answer, err.Error(), http.StatusUnprocessableEntity)
 
@@ -81,7 +89,8 @@ func (s *Service) ServeHTTP(answer http.ResponseWriter, request *http.Request) {
 	_ = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(answer, picture)
 }
 
-// isServed reports whether a path is in an install, a mod or a Workshop folder.
+// isServed reports whether a path is in an install, a mod of a workspace or a mod ListKnownMods
+// gives for an install.
 func (s *Service) isServed(path string) bool {
 	config := s.config.Config()
 	for _, kept := range config.Installs {
@@ -98,10 +107,17 @@ func (s *Service) isServed(path string) bool {
 		}
 	}
 
-	// A Workshop item's thumbnail is shown before it is added. These come last, since listing them
-	// reads Steam's files.
-	return slices.ContainsFunc(install.ListGames(), func(game *install.Game) bool {
-		return install.IsInWorkshop(install.ListWorkshopFolders(game), path)
+	// A known mod's thumbnail is shown before the mod is added. These come last, since listing them
+	// reads Steam's files and the launcher's.
+	return slices.ContainsFunc(config.Installs, func(kept app.Install) bool {
+		game, ok := install.LookupGame(kept.Game)
+		if !ok {
+			return false
+		}
+
+		folders, _ := listKnownFolders(game, kept.Folder)
+
+		return slices.ContainsFunc(folders, func(folder string) bool { return files.IsWithin(folder, path) })
 	})
 }
 

@@ -171,6 +171,12 @@ export interface Mod {
     "missingDependencies": string[] | null;
 
     /**
+     * IsForOtherVersion is whether it is made for another version of the game than the install's,
+     * and false where that cannot be told.
+     */
+    "isForOtherVersion": boolean;
+
+    /**
      * NextVersions are the game's versions after the one the mod is made for, up to the install's,
      * the oldest first. They are told only for the open workspace, and IsVersionKnown is whether
      * they can be.
@@ -249,6 +255,11 @@ export interface OpenWorkspace {
      * OpenError is why it did not open when it was last tried, and "" where it did.
      */
     "openError": string;
+
+    /**
+     * HasAgentFolder is whether its agent folder is on disk, which ListWorkspaces alone tells.
+     */
+    "hasAgentFolder": boolean;
     "install": app$0.Install;
 
     /**
@@ -258,10 +269,11 @@ export interface OpenWorkspace {
     "updatedFrom": install$0.Version;
 
     /**
-     * Dumps say whose documentation of the game PMT reads, and DefinitionCounts how many effects,
-     * triggers and scope types it lists, by their database.
+     * Dumps say whose documentation of the game PMT reads, with DumpsLabel as the words for that,
+     * and DefinitionCounts how many effects, triggers and scope types it lists, by their database.
      */
     "dumps": schema$0.Dumps;
+    "dumpsLabel": schema$0.Label;
     "definitionCounts": { [_ in string]?: number } | null;
 }
 
@@ -461,4 +473,9 @@ export interface Workspace {
      * OpenError is why it did not open when it was last tried, and "" where it did.
      */
     "openError": string;
+
+    /**
+     * HasAgentFolder is whether its agent folder is on disk, which ListWorkspaces alone tells.
+     */
+    "hasAgentFolder": boolean;
 }

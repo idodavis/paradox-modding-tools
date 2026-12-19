@@ -27,11 +27,11 @@ const shownPage = computed(() => findPage(route.name));
 // The logo opens the first page that needs no workspace, which is the Library.
 const startPage = computed(() => PAGES.find((page) => !page.needsWorkspace));
 
-// The workspace switcher lists every workspace under its game's name.
+// The workspace switcher lists every workspace under its game's name, and makes a new one.
 const { workspacesState, enterWorkspace } = useWorkspaces();
 const { data: games } = useQuery(gamesQuery);
-const workspaceMenu = computed(() =>
-  (games.value ?? [])
+const workspaceMenu = computed(() => {
+  const ofGames = (games.value ?? [])
     .map((game) => [
       { type: "label" as const, label: game.name, avatar: { src: findGameIcon(game.id) } },
       ...(workspacesState.value.data ?? [])
@@ -43,8 +43,15 @@ const workspaceMenu = computed(() =>
           onSelect: () => void enterWorkspace(workspace.id),
         })),
     ])
-    .filter((items) => items.length > 1),
-);
+    .filter((items) => items.length > 1);
+  const create = {
+    label: "New workspace…",
+    icon: "i-lucide-plus",
+    onSelect: () => void runCommand("workspace.create"),
+  };
+
+  return [...ofGames, [create]];
+});
 
 // A tab goes back to where its page was last shown. A page in an app window of its own keeps its
 // tab, which brings that app window to the front: the router hands its address to Go.

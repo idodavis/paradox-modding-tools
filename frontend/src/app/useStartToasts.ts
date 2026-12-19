@@ -6,14 +6,15 @@ import { useFrame } from "@/app/useFrame";
 import { useToasts } from "@/lib/useToasts";
 import { configErrorQuery, crashQuery } from "@/queries/app";
 import { openWorkspaceQuery } from "@/queries/workspace";
-import { AppJobChanged } from "@events";
+import { AppJobChanged, WorkspaceGameClosed } from "@events";
 import { JobState } from "@services/app";
+import { Service } from "@services/workspace";
 
 /**
  * Says what PMT has to say when it starts, each once and staying until closed: that config.json
  * could not be read, that the last run never closed, and that the game was updated. From then on
- * it says each job that fails, since no page may be waiting for it. The main window alone calls
- * it, so that each is said in one place.
+ * it says each job that fails and each game that closed having written other dumps, since no page
+ * may be waiting for either. The main window alone calls it, so that each is said in one place.
  */
 export function useStartToasts() {
   const frame = useFrame();
@@ -69,6 +70,30 @@ export function useStartToasts() {
       if (event.data.jobState === JobState.JobError) {
         showError(event.data.title, event.data.error);
       }
+    }),
+  );
+
+  onScopeDispose(
+    Events.On(WorkspaceGameClosed, (event) => {
+      const { installId, hasNewDumps } = event.data;
+      if (!hasNewDumps) {
+        return;
+      }
+
+      showToast({
+        title: "The game closed",
+        description: "It wrote its documentation anew. Rescan the install for PMT to read it.",
+        stays: true,
+        offers: [
+          {
+            label: "Rescan the install",
+            run: () =>
+              Service.RescanInstall(installId).catch((error: unknown) =>
+                showError("Rescan the install", error),
+              ),
+          },
+        ],
+      });
     }),
   );
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/loc"
@@ -21,8 +22,14 @@ type NewModOptions struct {
 	// with a FixedModFolder always takes the launcher's.
 	ParentFolder string `json:"parentFolder"`
 
+	// Folders are those of the game's ModFolders to make in it, each as its row names it.
+	Folders []string `json:"folders"`
+
 	// Language is the language of its first localization file, and "" for the base one.
 	Language loc.Language `json:"language"`
+
+	// Dependencies are the mods its descriptor says it needs.
+	Dependencies []Dependency `json:"dependencies"`
 }
 
 // A NewMod is what a new mod is made of, none of it on disk yet.
@@ -31,14 +38,27 @@ type NewMod struct {
 	Folder  string   `json:"folder"`
 	Folders []string `json:"folders"`
 
+	// LauncherDescriptorPath is the path of the second descriptor, which the launcher finds the mod
+	// by, and "" for a game whose launcher needs none.
+	LauncherDescriptorPath string `json:"launcherDescriptorPath"`
+
+	// LocalizationPath is the path of its first localization file, and "" where the folder for
+	// it is not made. GameVersion is the game's version its descriptor says it is made for.
+	LocalizationPath string  `json:"localizationPath"`
+	GameVersion      Version `json:"gameVersion"`
+
 	// Texts holds the text of each file to write, by its path.
 	Texts map[string]files.Text `json:"-"`
+
+	// Refusal is why the mod cannot be made, for the user to read, and "" where it can. It is told
+	// where a mod is described before it is made, in place of BuildNewMod's error.
+	Refusal string `json:"refusal"`
 }
 
-// BuildNewMod returns what a new mod is made of: the game's folders for one, its descriptor, made
-// for the game's version, and a localization file with its header alone. Its folder is named from
-// its name. It returns an error, for the user to read, where a name gives no folder or one that
-// exists.
+// BuildNewMod returns what a new mod is made of: the folders asked of the game's for one, its
+// descriptor, made for the game's version, and with its localization folder a localization file
+// with its header alone. Its folder is named from its name. It returns an error, for the user to
+// read, where a name gives no folder or one that exists.
 func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMod, error) {
 	name := files.ToSlug(options.Name)
 	if name == "" {
@@ -63,26 +83,34 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 		}
 	}
 
-	descriptor, err := makeNewDescriptor(game, ReadVersion(game, installFolder), name, options)
+	gameVersion := ReadVersion(game, installFolder).ToDescriptorVersion()
+	descriptor, err := makeNewDescriptor(game, gameVersion, name, options)
 	if err != nil {
 		return NewMod{}, err
 	}
 
-	newMod := NewMod{Folder: folder, Texts: map[string]files.Text{
+	newMod := NewMod{Folder: folder, GameVersion: gameVersion, Texts: map[string]files.Text{
 		files.Join(folder, game.Descriptor): files.NewText(game.Descriptor, descriptor),
 	}}
 	if game.LauncherDescriptor {
 		descriptor += `path="` + filepath.ToSlash(folder) + "\"\n"
+		newMod.LauncherDescriptorPath = launcherPath
 		newMod.Texts[launcherPath] = files.NewText(game.Descriptor, descriptor)
 	}
 
-	for _, modFolder := range game.ModFolders {
-		newMod.Folders = append(newMod.Folders, files.Join(folder, modFolder))
-	}
-
 	language := cmp.Or(options.Language, loc.BaseLanguage)
-	relativePath := ToLocalizationPath(game, name, language)
-	newMod.Texts[files.Join(folder, relativePath)] = files.NewText(relativePath, loc.ToText(language, nil))
+	for _, modFolder := range game.ModFolders {
+		if !slices.Contains(options.Folders, modFolder.Folder) {
+			continue
+		}
+
+		newMod.Folders = append(newMod.Folders, files.Join(folder, modFolder.Folder))
+		if path.Base(modFolder.Folder) == loc.LocalizationFolder {
+			relativePath := ToLocalizationPath(game, name, language)
+			newMod.LocalizationPath = files.Join(folder, relativePath)
+			newMod.Texts[newMod.LocalizationPath] = files.NewText(relativePath, loc.ToText(language, nil))
+		}
+	}
 
 	return newMod, nil
 }
@@ -92,19 +120,20 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 func ToLocalizationPath(game *Game, name string, language loc.Language) string {
 	folder := loc.LocalizationFolder
 	for _, modFolder := range game.ModFolders {
-		if path.Base(modFolder) == loc.LocalizationFolder {
-			folder = modFolder
+		if path.Base(modFolder.Folder) == loc.LocalizationFolder {
+			folder = modFolder.Folder
 		}
 	}
 
 	return path.Join(folder, string(language), loc.ToLanguageFile(name, language))
 }
 
-// makeNewDescriptor returns the text of a new mod's descriptor, made for a version of the game.
+// makeNewDescriptor returns the text of a new mod's descriptor, made for a version of the game as a
+// descriptor writes it.
 func makeNewDescriptor(game *Game, gameVersion Version, id string, options NewModOptions) (string, error) {
 	descriptor := Descriptor{
 		ID: id, Name: options.Name, Version: "1.0", Description: options.Description,
-		GameVersion: gameVersion.ToDescriptorVersion(),
+		GameVersion: gameVersion, Dependencies: options.Dependencies,
 	}
 
 	edits, err := EditDescriptor(game.Descriptor, game.NewDescriptor, descriptor)

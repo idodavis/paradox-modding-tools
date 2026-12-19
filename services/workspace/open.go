@@ -29,9 +29,10 @@ type OpenWorkspace struct {
 	// one still.
 	UpdatedFrom install.Version `json:"updatedFrom"`
 
-	// Dumps say whose documentation of the game PMT reads, and DefinitionCounts how many effects,
-	// triggers and scope types it lists, by their database.
+	// Dumps say whose documentation of the game PMT reads, with DumpsLabel as the words for that,
+	// and DefinitionCounts how many effects, triggers and scope types it lists, by their database.
 	Dumps            schema.Dumps   `json:"dumps"`
+	DumpsLabel       schema.Label   `json:"dumpsLabel"`
 	DefinitionCounts map[string]int `json:"definitionCounts"`
 
 	// LoadOrder answers for the game and the mods, with every open text as it is typed.
@@ -265,6 +266,7 @@ func (o *OpenWorkspace) buildSchema(own schema.Dumps, patchesFolder string) erro
 
 	dumps.Files = nil // the schema holds what they say
 	o.vanilla.Schema, o.vanilla.Patches, o.Dumps = gameSchema, patches, dumps
+	o.DumpsLabel = gameSchema.DumpsStates[dumps.DumpsState]
 
 	return nil
 }

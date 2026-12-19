@@ -6,13 +6,15 @@
 //
 // It knows what a game and its launcher ask of a mod too: the descriptor, read and edited as the
 // game writes it, and the folders and files a new mod is made of. It writes none of them to disk.
+// It reads the launcher's playsets, and changes none.
 //
 // # Robustness
 //
 // Nothing here fails over what it reads from disk. A launcher file that is missing or is not JSON
-// is read as empty. A library list, a manifest or a log that cannot be read is passed over, and so
-// is an install folder a manifest names that is not on disk. ListInstallRoots returns an error only
-// for a DLC folder that exists and cannot be read. Any text is a version.
+// is read as empty, and so is a launcher's database that cannot be read. A library list, a manifest
+// or a log that cannot be read is passed over, and so is an install folder a manifest names that is
+// not on disk. ListInstallRoots returns an error only for a DLC folder that exists and cannot be
+// read. Any text is a version.
 package install
 
 import (
@@ -32,6 +34,7 @@ import (
 
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
 )
 
@@ -71,6 +74,10 @@ type Game struct {
 	// Descriptor is the file that describes a mod, as a relative path from the mod's folder.
 	Descriptor string `json:"descriptor,omitempty"`
 
+	// DescriptorDescription is whether a descriptor holds a line about the mod. One written as
+	// script has no key for it.
+	DescriptorDescription bool `json:"descriptorDescription" yaml:"-"`
+
 	// DescriptorKeys holds what each key of a descriptor means, in a sentence.
 	DescriptorKeys map[string]string `json:"-" yaml:"descriptor_keys"`
 
@@ -100,7 +107,14 @@ type Game struct {
 	SteamSharedLibrary map[System]string `json:"-" yaml:"steam_shared_library"`
 
 	// ModFolders are the folders a new mod is made with.
-	ModFolders []string `json:"-" yaml:"mod_folders"`
+	ModFolders []ModFolder `json:"modFolders" yaml:"mod_folders"`
+
+	// Playsets is the file the launcher keeps its playsets in, as a relative path from the user
+	// data folder.
+	Playsets string `json:"-"`
+
+	// Example is what How a mod works shows of the game.
+	Example ExampleDefinitions `json:"example"`
 
 	// Executables are the game's program, as a relative path from the install's folder, by system.
 	// Where a system is not listed, the launcher file names the program, or there is none.
@@ -108,6 +122,24 @@ type Game struct {
 
 	// DebugArgs start the game in debug mode, where it reloads changed script while it runs.
 	DebugArgs []string `json:"-" yaml:"debug_args"`
+}
+
+// A ModFolder is one folder a new mod is made with, as a relative path from the mod's folder, and
+// what a mod puts in it, in a few words.
+type ModFolder struct {
+	Folder string `json:"folder"`
+	Holds  string `json:"holds"`
+}
+
+// ExampleDefinitions are three definitions the game has in one folder, to show how a mod's copy of
+// one stands against the game's.
+type ExampleDefinitions struct {
+	Folder string   `json:"folder"`
+	Keys   []string `json:"keys"`
+
+	// EntryMode is the entry mode a mod writes before the key of a definition it replaces there,
+	// and "" where the game takes none.
+	EntryMode string `json:"entryMode" yaml:"entry_mode"`
 }
 
 // games holds each game PMT supports, by its ID. Nothing writes to it after the app has started.
@@ -145,6 +177,7 @@ func decodeGames() (map[ID]*Game, error) {
 			return nil, err
 		}
 
+		sections.Game.DescriptorDescription = isJSON(sections.Game.Descriptor)
 		decoded[id] = sections.Game
 	}
 
@@ -383,21 +416,73 @@ func ListWorkshopFolders(game *Game) []string {
 	return folders
 }
 
-// ListWorkshopItemFolders returns the folder of each of the game's Workshop items that a store has
-// downloaded.
-func ListWorkshopItemFolders(game *Game) []string {
+// ListModFolders returns each folder this computer keeps a mod of the game in: those of the
+// launcher's mod folder for an install, then each Workshop item a store has downloaded, then each
+// folder elsewhere that a descriptor of the launcher's names. A folder is listed whether or not it
+// holds a mod.
+func ListModFolders(game *Game, installFolder string) []string {
+	parentFolders := ListWorkshopFolders(game)
+	userDataFolder := ResolveUserDataFolder(game, installFolder)
+	if userDataFolder != "" {
+		parentFolders = slices.Insert(parentFolders, 0, filepath.Join(userDataFolder, LauncherModFolder))
+	}
+
 	var folders []string
-	for _, workshopFolder := range ListWorkshopFolders(game) {
-		children, err := os.ReadDir(workshopFolder)
+	for _, parentFolder := range parentFolders {
+		children, err := os.ReadDir(parentFolder)
 		if err != nil {
 			continue
 		}
 
 		for _, child := range children {
 			if child.IsDir() {
-				folders = append(folders, filepath.Join(workshopFolder, child.Name()))
+				folders = append(folders, filepath.Join(parentFolder, child.Name()))
 			}
 		}
+	}
+
+	for _, named := range listLauncherFolders(game, userDataFolder) {
+		isListed := slices.ContainsFunc(folders, func(folder string) bool {
+			return files.FoldPath(folder) == files.FoldPath(named)
+		})
+		if !isListed {
+			folders = append(folders, named)
+		}
+	}
+
+	return folders
+}
+
+// listLauncherFolders returns the folder each descriptor in the launcher's mod folder names, for a
+// game whose launcher finds a mod by one. A descriptor names it whole or from the user data folder.
+func listLauncherFolders(game *Game, userDataFolder string) []string {
+	if !game.LauncherDescriptor || userDataFolder == "" {
+		return nil
+	}
+
+	launcherFolder := filepath.Join(userDataFolder, LauncherModFolder)
+	children, _ := os.ReadDir(launcherFolder) // one that cannot be read has no descriptors
+
+	var folders []string
+	for _, child := range children {
+		if child.IsDir() || filepath.Ext(child.Name()) != filepath.Ext(game.Descriptor) {
+			continue
+		}
+
+		text, err := files.ReadText(filepath.Join(launcherFolder, child.Name()))
+		if err != nil {
+			continue
+		}
+
+		folder, _ := jomini.Parse(text.Text).FindChildValue(0, "path")
+		if folder == "" {
+			continue
+		}
+
+		if folder = filepath.FromSlash(folder); !filepath.IsAbs(folder) {
+			folder = filepath.Join(userDataFolder, folder)
+		}
+		folders = append(folders, filepath.Clean(folder))
 	}
 
 	return folders

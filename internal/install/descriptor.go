@@ -83,9 +83,9 @@ func ParseDescriptor(path, text string) (Descriptor, error) {
 }
 
 // EditDescriptor returns the edits that make a descriptor's text say what the given one does, but
-// for its replace paths and its dependencies. A value that is the same already is left as it is
-// written, and so is every key PMT does not know. It returns an error for JSON that cannot be read
-// and for a value that script cannot hold.
+// for its replace paths. A value that is the same already is left as it is written, and so is
+// every key PMT does not know. It returns an error for JSON that cannot be read and for a value
+// that script cannot hold.
 func EditDescriptor(path, text string, descriptor Descriptor) (jomini.Edits, error) {
 	current, err := ParseDescriptor(path, text)
 	if err != nil {
@@ -95,7 +95,10 @@ func EditDescriptor(path, text string, descriptor Descriptor) (jomini.Edits, err
 	written := current.listValues(path)
 	var changed []descriptorValue
 	for position, value := range descriptor.listValues(path) {
-		if value.text != written[position].text || !slices.Equal(value.list, written[position].list) {
+		other := written[position]
+		isSame := value.text == other.text && slices.Equal(value.list, other.list) &&
+			slices.Equal(value.dependencies, other.dependencies)
+		if !isSame {
 			changed = append(changed, value)
 		}
 	}
@@ -115,19 +118,14 @@ func isJSON(path string) bool {
 // decodeDescriptor returns what a metadata.json says. A dependency on a DLC is left out.
 func decodeDescriptor(text string) (Descriptor, error) {
 	var metadata struct {
-		ID            string   `json:"id"`
-		Name          string   `json:"name"`
-		Version       string   `json:"version"`
-		GameVersion   Version  `json:"supported_game_version"`
-		Description   string   `json:"short_description"`
-		Tags          []string `json:"tags"`
-		Thumbnail     string   `json:"picture"`
-		Relationships []struct {
-			Relation string `json:"rel_type"`
-			ID       string `json:"id"`
-			Name     string `json:"display_name"`
-			Resource string `json:"resource_type"`
-		} `json:"relationships"`
+		ID             string         `json:"id"`
+		Name           string         `json:"name"`
+		Version        string         `json:"version"`
+		GameVersion    Version        `json:"supported_game_version"`
+		Description    string         `json:"short_description"`
+		Tags           []string       `json:"tags"`
+		Thumbnail      string         `json:"picture"`
+		Relationships  []relationship `json:"relationships"`
 		GameCustomData struct {
 			ReplacePaths []string `json:"replace_paths"`
 		} `json:"game_custom_data"`
@@ -143,12 +141,28 @@ func decodeDescriptor(text string) (Descriptor, error) {
 		ReplacePaths: metadata.GameCustomData.ReplacePaths,
 	}
 	for _, other := range metadata.Relationships {
-		if other.Relation == "dependency" && other.Resource == "mod" {
+		if other.isDependency() {
 			descriptor.Dependencies = append(descriptor.Dependencies, Dependency{ID: other.ID, Name: other.Name})
 		}
 	}
 
 	return descriptor, nil
+}
+
+// A relationship is one of the relationships of a metadata.json, as the games write it.
+type relationship struct {
+	Relation string `json:"rel_type"`
+	ID       string `json:"id"`
+	Name     string `json:"display_name"`
+	Resource string `json:"resource_type"`
+
+	// Version is the version of the other mod that is asked for, and * for any.
+	Version string `json:"version"`
+}
+
+// isDependency reports whether it is a dependency on a mod, and not on a DLC.
+func (r relationship) isDependency() bool {
+	return r.Relation == "dependency" && r.Resource == "mod"
 }
 
 // listBlockValues returns the values alone in the block of a key at the top of a file.
@@ -166,13 +180,19 @@ func listBlockValues(tree *jomini.Tree, key string) []string {
 	return values
 }
 
-// A descriptorValue is what a descriptor gives one key: a text, or for its tags a list of them.
+// A descriptorValue is what a descriptor gives one key: a text, a list of them, as for its tags, or
+// for the relationships of a metadata.json its dependencies.
 type descriptorValue struct {
-	key    string
-	text   string
-	list   []string
-	isList bool
+	key          string
+	text         string
+	list         []string
+	isList       bool
+	dependencies []Dependency
 }
+
+// relationshipsKey is the key of a metadata.json that holds its dependencies, among what else the
+// mod says of other mods and of DLCs.
+const relationshipsKey = "relationships"
 
 // listValues returns what the descriptor gives each key EditDescriptor writes, in the order a new
 // one has them.
@@ -188,12 +208,20 @@ func (d Descriptor) listValues(path string) []descriptorValue {
 			descriptorValue{key: "id", text: d.ID},
 			descriptorValue{key: "supported_game_version", text: d.GameVersion.String()},
 			descriptorValue{key: "short_description", text: d.Description},
+			descriptorValue{key: relationshipsKey, dependencies: d.Dependencies},
 		)
+	}
+
+	// Script names a dependency by the other mod's name alone.
+	var names []string
+	for _, dependency := range d.Dependencies {
+		names = append(names, dependency.Name)
 	}
 
 	return append(values,
 		descriptorValue{key: "supported_version", text: d.GameVersion.String()},
 		descriptorValue{key: "remote_file_id", text: d.WorkshopID},
+		descriptorValue{key: "dependencies", list: names, isList: true},
 	)
 }
 
@@ -267,12 +295,12 @@ func editJSON(text string, changed []descriptorValue) (jomini.Edits, error) {
 	for _, value := range changed {
 		span, ok := spans[value.key]
 		if !ok {
-			added = append(added, indentation+`"`+value.key+`": `+encodeJSON(value, ""))
+			added = append(added, indentation+`"`+value.key+`": `+encodeJSON(value, "", indentation))
 
 			continue
 		}
 
-		encoded := encodeJSON(value, text[span.Start:span.End])
+		encoded := encodeJSON(value, text[span.Start:span.End], indentation)
 		edits.Edits = append(edits.Edits, jomini.Edit{Span: span, Text: encoded})
 	}
 
@@ -290,16 +318,20 @@ func editJSON(text string, changed []descriptorValue) (jomini.Edits, error) {
 	return edits, nil
 }
 
-// encodeJSON returns a value as JSON, to stand in place of what is written. A list keeps the spaces
-// and lines of the written one, so that a tag added is a line added.
-func encodeJSON(value descriptorValue, written string) string {
-	if !value.isList {
-		return encodeText(value.text)
+// encodeJSON returns a value as JSON, to stand in place of what is written, given what stands
+// before a key of the file's top. A list keeps the spaces and lines of the written one, so that a
+// tag added is a line added.
+func encodeJSON(value descriptorValue, written, indentation string) string {
+	switch {
+	case value.key == relationshipsKey:
+		return encodeRelationships(value.dependencies, written, indentation)
+	case !value.isList:
+		return encodeValue(value.text, "", "")
 	}
 
 	var encoded []string
 	for _, text := range value.list {
-		encoded = append(encoded, encodeText(text))
+		encoded = append(encoded, encodeValue(text, "", ""))
 	}
 
 	before, closing := "", ""
@@ -310,12 +342,63 @@ func encodeJSON(value descriptorValue, written string) string {
 	return "[" + before + strings.Join(encoded, ","+cmp.Or(before, " ")) + closing + "]"
 }
 
-// encodeText returns a text as JSON, with no letter of it escaped that need not be.
-func encodeText(text string) string {
+// encodeRelationships returns the relationships of a metadata.json with the given dependencies in
+// place of those written. A relationship that is no dependency on a mod stays as it is written.
+// So does a dependency that is kept, with the version it asks for, and a new one asks for any.
+func encodeRelationships(dependencies []Dependency, written, indentation string) string {
+	var relationships []json.RawMessage
+	_ = json.Unmarshal([]byte(written), &relationships) // a key that is not written has none
+
+	var encoded []string
+	writtenByID := map[string]string{}
+	for _, raw := range relationships {
+		var current relationship
+		_ = json.Unmarshal(raw, &current) // what is no relationship is none on a mod, and is kept
+		if current.isDependency() {
+			writtenByID[current.ID] = string(raw)
+
+			continue
+		}
+
+		encoded = append(encoded, string(raw))
+	}
+
+	// A file written on one line has no indentation, and its relationships stay on that line.
+	indent := strings.TrimLeft(indentation, "\r\n")
+	ending := strings.TrimSuffix(indentation, indent)
+	if ending == "" {
+		indent = ""
+	}
+
+	prefix := ending + indent + indent
+	for _, dependency := range dependencies {
+		kept, ok := writtenByID[dependency.ID]
+		if !ok {
+			made := relationship{
+				Relation: "dependency", ID: dependency.ID, Name: dependency.Name, Resource: "mod", Version: "*",
+			}
+			kept = encodeValue(made, strings.TrimLeft(prefix, "\r\n"), indent)
+			kept = strings.ReplaceAll(kept, "\n", cmp.Or(ending, "\n"))
+		}
+
+		encoded = append(encoded, kept)
+	}
+
+	if len(encoded) == 0 {
+		return "[]"
+	}
+
+	return "[" + prefix + strings.Join(encoded, ","+prefix) + ending + indent + "]"
+}
+
+// encodeValue returns a value as JSON, with no letter of it escaped that need not be. Its lines
+// after the first begin with the prefix, and what is inside it with the indent besides.
+func encodeValue(value any, prefix, indent string) string {
 	var encoded strings.Builder
 	stream := json.NewEncoder(&encoded)
 	stream.SetEscapeHTML(false)
-	_ = stream.Encode(text) // no text fails to encode, and a Builder takes every write
+	stream.SetIndent(prefix, indent)
+	_ = stream.Encode(value) // what is encoded here never fails, and a Builder takes every write
 
 	return strings.TrimSuffix(encoded.String(), "\n")
 }

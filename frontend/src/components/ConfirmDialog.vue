@@ -1,9 +1,11 @@
 <script setup lang="ts">
-const { isDestructive = false } = defineProps<{
+const { cancelLabel = "Cancel", isDestructive = false } = defineProps<{
   title: string;
   description: string;
   /** The words of the button that goes ahead, as "Remove". */
   confirmLabel: string;
+  /** The words of the button that does not, where the question is between two ways on. */
+  cancelLabel?: string;
   /** Whether going ahead destroys something, which draws its button red. */
   isDestructive?: boolean;
 }>();
@@ -15,9 +17,13 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <UModal :description="description" :title="title" :ui="{ footer: 'justify-end' }">
+  <UModal
+    :description="description"
+    :title="title"
+    :ui="{ description: 'pe-6', footer: 'justify-end' }"
+  >
     <template #footer>
-      <UButton label="Cancel" @click="emit('close', false)" />
+      <UButton :label="cancelLabel" @click="emit('close', false)" />
       <UButton
         :color="isDestructive ? 'error' : 'primary'"
         :label="confirmLabel"

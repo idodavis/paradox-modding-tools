@@ -14,7 +14,14 @@ game:
   steam_shared_library:
     windows: binaries/steam_api64.dll
     linux: binaries/libsteam_api.so
-  mod_folders: [common, events, localization]
+  mod_folders:
+    - {folder: common, holds: "Decisions, traits, buildings and most else"}
+    - {folder: events, holds: Event windows and their options}
+    - {folder: localization, holds: The text the game shows}
+  # The launcher's own database, in the user data folder.
+  playsets: launcher-v2.sqlite
+  # Three traits of common/traits/00_traits.txt.
+  example: {folder: common/traits, keys: [gregarious, shy, brave]}
   executables:
     windows: binaries/ck3.exe
   debug_args: ["-debug_mode", "-develop"]

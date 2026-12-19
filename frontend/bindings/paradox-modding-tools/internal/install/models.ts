@@ -57,6 +57,21 @@ export interface Descriptor {
 }
 
 /**
+ * ExampleDefinitions are three definitions the game has in one folder, to show how a mod's copy of
+ * one stands against the game's.
+ */
+export interface ExampleDefinitions {
+    "folder": string;
+    "keys": string[] | null;
+
+    /**
+     * EntryMode is the entry mode a mod writes before the key of a definition it replaces there,
+     * and "" where the game takes none.
+     */
+    "entryMode": string;
+}
+
+/**
  * A Game is one game PMT supports, as the key game of its file in facts says it: what it is
  * called, how its mods are laid out and how it is started.
  */
@@ -75,6 +90,12 @@ export interface Game {
     "descriptor"?: string;
 
     /**
+     * DescriptorDescription is whether a descriptor holds a line about the mod. One written as
+     * script has no key for it.
+     */
+    "descriptorDescription": boolean;
+
+    /**
      * FixedModFolder is whether the launcher loads local mods only from its own mod folder.
      */
     "fixedModFolder": boolean;
@@ -84,6 +105,16 @@ export interface Game {
      * digest of each patch. It is "" for a game whose community publishes none.
      */
     "digests": string;
+
+    /**
+     * ModFolders are the folders a new mod is made with.
+     */
+    "modFolders": ModFolder[] | null;
+
+    /**
+     * Example is what How a mod works shows of the game.
+     */
+    "example": ExampleDefinitions;
 }
 
 /**
@@ -121,6 +152,15 @@ export enum InstallState {
 };
 
 /**
+ * A ModFolder is one folder a new mod is made with, as a relative path from the mod's folder, and
+ * what a mod puts in it, in a few words.
+ */
+export interface ModFolder {
+    "folder": string;
+    "holds": string;
+}
+
+/**
  * A NewMod is what a new mod is made of, none of it on disk yet.
  */
 export interface NewMod {
@@ -129,6 +169,25 @@ export interface NewMod {
      */
     "folder": string;
     "folders": string[] | null;
+
+    /**
+     * LauncherDescriptorPath is the path of the second descriptor, which the launcher finds the mod
+     * by, and "" for a game whose launcher needs none.
+     */
+    "launcherDescriptorPath": string;
+
+    /**
+     * LocalizationPath is the path of its first localization file, and "" where the folder for
+     * it is not made. GameVersion is the game's version its descriptor says it is made for.
+     */
+    "localizationPath": string;
+    "gameVersion": Version;
+
+    /**
+     * Refusal is why the mod cannot be made, for the user to read, and "" where it can. It is told
+     * where a mod is described before it is made, in place of BuildNewMod's error.
+     */
+    "refusal": string;
 }
 
 /**
@@ -145,9 +204,33 @@ export interface NewModOptions {
     "parentFolder": string;
 
     /**
+     * Folders are those of the game's ModFolders to make in it, each as its row names it.
+     */
+    "folders": string[] | null;
+
+    /**
      * Language is the language of its first localization file, and "" for the base one.
      */
     "language": loc$0.Language;
+
+    /**
+     * Dependencies are the mods its descriptor says it needs.
+     */
+    "dependencies": Dependency[] | null;
+}
+
+/**
+ * A Playset is one of a launcher's playsets: a named list of mods in load order, each on or off.
+ */
+export interface Playset {
+    "name": string;
+
+    /**
+     * Folders are the folders of the mods it has switched on, in its order, and OffFolders of
+     * those it has switched off.
+     */
+    "folders": string[] | null;
+    "offFolders": string[] | null;
 }
 
 /**

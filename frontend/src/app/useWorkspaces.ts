@@ -1,23 +1,32 @@
+import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
 import { useRouter } from "vue-router";
 
 import { findOpeningPage } from "@/app/pages";
 import { NO_PAGE } from "@/app/router";
 import { FRAME_SETTINGS } from "@/app/useSettings";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { removeKept } from "@/lib/kept";
 import { readQuery } from "@/lib/query";
+import { useToasts } from "@/lib/useToasts";
 import { settingsQuery } from "@/queries/app";
-import { useOpenWorkspace, workspacesQuery } from "@/queries/workspace";
+import { useDeleteWorkspace, useOpenWorkspace, workspacesQuery } from "@/queries/workspace";
 import { Service } from "@services/app";
+import type { Workspace } from "@services/workspace";
 
-/** Returns every workspace, and what enters one. */
+/** Returns every workspace, and what enters and removes one. */
 export function useWorkspaces() {
   const router = useRouter();
   const { state: workspacesState } = useQuery(workspacesQuery);
   const { mutateAsync: openWorkspace } = useOpenWorkspace();
+  const { mutateAsync: deleteWorkspace } = useDeleteWorkspace();
+  const confirmDialog = useOverlay().create(ConfirmDialog);
+  const { showToast } = useToasts();
 
   /**
    * Opens a workspace with the app windows it had, on the page its setting names, else on the
-   * first page it shows. A failure to open is said by the mutation, and leaves the page as it is.
+   * first page it shows. Returns whether it opened: a failure is said by the mutation, and leaves
+   * the page as it is.
    */
   async function enterWorkspace(id: string) {
     const isOpen = await openWorkspace(id).then(
@@ -25,7 +34,7 @@ export function useWorkspaces() {
       () => false,
     );
     if (!isOpen) {
-      return;
+      return false;
     }
 
     await Service.OpenLayout(id);
@@ -38,7 +47,57 @@ export function useWorkspaces() {
     );
 
     await router.push({ name: page?.name ?? NO_PAGE });
+
+    return true;
   }
 
-  return { workspacesState, enterWorkspace };
+  /**
+   * Removes a workspace from PMT once the user said so, and its agent folder with it where they
+   * said that too. A question closed with no answer removes nothing. Returns whether it was
+   * removed: a refusal is said by the mutation.
+   */
+  async function removeWorkspace(workspace: Workspace) {
+    const isConfirmed = await confirmDialog.open({
+      title: `Remove ${workspace.name} from PMT?`,
+      description:
+        "PMT forgets the workspace and what it kept for it. The folders of its mods stay on disk.",
+      confirmLabel: "Remove",
+      isDestructive: true,
+    });
+    if (!isConfirmed) {
+      return false;
+    }
+
+    const withAgentFolder: boolean | undefined = workspace.hasAgentFolder
+      ? await confirmDialog.open({
+          title: "Delete its agent folder too?",
+          description: `${workspace.agentFolder} holds what agents kept for this workspace. Deleted, it goes to PMT's trash.`,
+          confirmLabel: "Remove and delete the folder",
+          cancelLabel: "Remove, keep the folder",
+          isDestructive: true,
+        })
+      : false;
+    if (withAgentFolder === undefined) {
+      return false;
+    }
+
+    const kept = workspace.hasAgentFolder
+      ? `Its agent folder stays at ${workspace.agentFolder}.`
+      : "The folders of its mods stay on disk.";
+
+    return deleteWorkspace({ id: workspace.id, withAgentFolder }).then(
+      () => {
+        removeKept({ workspace: workspace.id });
+        showToast({
+          title: `${workspace.name} is removed from PMT`,
+          description: withAgentFolder ? "Its agent folder went to PMT's trash." : kept,
+        });
+
+        return true;
+      },
+      () => false,
+    );
+  }
+
+  return { workspacesState, enterWorkspace, removeWorkspace };
 }

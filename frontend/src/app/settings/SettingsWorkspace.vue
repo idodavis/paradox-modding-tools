@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { NO_PAGE } from "@/app/router";
+import { useInstalls } from "@/app/useInstalls";
+import { useWorkspaces } from "@/app/useWorkspaces";
 import ColorPicker from "@/components/ColorPicker.vue";
-import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import InstallPicker from "@/components/InstallPicker.vue";
 import PathPicker from "@/components/PathPicker.vue";
-import { removeKept } from "@/lib/kept";
 import { useAutosave } from "@/lib/useAutosave";
-import { installsQuery, useDeleteWorkspace, useSaveWorkspace } from "@/queries/workspace";
+import { gamesQuery, useSaveWorkspace } from "@/queries/workspace";
 import type { Workspace } from "@services/workspace";
 
 const { workspace } = defineProps<{
@@ -24,10 +24,8 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
-const { data: installs } = useQuery(installsQuery);
 const { mutate: saveWorkspace } = useSaveWorkspace();
-const { mutateAsync: deleteWorkspace } = useDeleteWorkspace();
-const confirmDialog = useOverlay().create(ConfirmDialog);
+const { removeWorkspace } = useWorkspaces();
 
 // The record is saved whole, with what the user changed of it.
 function save(changed: Partial<Workspace>) {
@@ -37,28 +35,24 @@ function save(changed: Partial<Workspace>) {
 const name = ref(workspace.name);
 useAutosave(name, (newName) => save({ name: newName }), 400);
 
-const installChoices = computed(() =>
-  (installs.value ?? [])
-    .filter((install) => install.game === workspace.game)
-    .map((install) => ({ label: `${install.name} ${install.version}`, value: install.id })),
+// The install is picked among those of the workspace's game that PMT has.
+const { data: games } = useQuery(gamesQuery);
+const { installsState, saveInstall, removeInstall } = useInstalls();
+const game = computed(() => games.value?.find((other) => other.id === workspace.game));
+const gameInstalls = computed(() =>
+  (installsState.value.data ?? []).filter((install) => install.game === workspace.game),
 );
+const installLabel = computed(() => {
+  const install = gameInstalls.value.find((other) => other.id === workspace.installId);
+
+  return install === undefined ? "No install" : `${install.name} ${install.version}`;
+});
 
 async function remove() {
-  const isConfirmed = await confirmDialog.open({
-    title: `Remove ${workspace.name}?`,
-    description:
-      "PMT forgets the workspace and what it kept for it. The folders of its mods and its agent folder stay on disk.",
-    confirmLabel: "Remove",
-    isDestructive: true,
-  });
-  if (!isConfirmed) {
-    return;
+  if (await removeWorkspace(workspace)) {
+    emit("removed");
+    await router.push({ name: NO_PAGE, params: { address: [] } });
   }
-
-  await deleteWorkspace(workspace.id);
-  removeKept({ workspace: workspace.id });
-  emit("removed");
-  await router.push({ name: NO_PAGE, params: { address: [] } });
 }
 </script>
 
@@ -68,20 +62,35 @@ async function remove() {
       <span class="flex-1 text-highlighted">Name</span>
       <UInput v-model="name" class="w-56" />
     </label>
-    <label class="flex items-center gap-4 px-2 py-2.5">
+    <div class="flex items-center gap-4 px-2 py-2.5">
       <span class="flex-1">
         <span class="block text-highlighted">Install</span>
         <span class="block text-12 text-muted">
           The install of the game that this workspace's mods are read with. Add one in the Library.
         </span>
       </span>
-      <USelect
-        class="w-56"
-        :items="installChoices"
-        :model-value="workspace.installId"
-        @update:model-value="save({ installId: $event })"
-      />
-    </label>
+      <UPopover :content="{ align: 'end' }">
+        <UButton
+          class="max-w-56"
+          :disabled="game === undefined"
+          :label="installLabel"
+          trailing-icon="i-lucide-chevron-down"
+        />
+        <template #content>
+          <InstallPicker
+            v-if="game"
+            can-pick
+            class="w-128 p-3"
+            :game="game"
+            :installs="gameInstalls"
+            :model-value="workspace.installId"
+            @remove="removeInstall"
+            @save="saveInstall"
+            @update:model-value="save({ installId: $event })"
+          />
+        </template>
+      </UPopover>
+    </div>
     <div class="flex items-center gap-4 px-2 py-2.5">
       <span class="flex-1">
         <span class="block text-highlighted">Agent folder</span>

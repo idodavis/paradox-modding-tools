@@ -32,8 +32,9 @@ func TestService_CreateWorkspace(t *testing.T) {
 	service := makeService(t, nil)
 	home := filepath.Dir(service.config.Config().Installs[0].Folder)
 	newMod := AddedMod{New: &install.NewModOptions{Name: "Feast", ParentFolder: filepath.Join(home, "mods")}}
-	if described, err := service.DescribeNewMod(installID, *newMod.New); err != nil || !files.IsUnder(home, described.Folder) {
-		t.Fatalf("DescribeNewMod() = %q, %v, want a folder of the test's own", described.Folder, err)
+	asked := []install.NewModOptions{*newMod.New}
+	if described, err := service.DescribeNewMods(installID, asked); err != nil || !files.IsUnder(home, described[0].Folder) {
+		t.Fatalf("DescribeNewMods() = %+v, %v, want a folder of the test's own", described, err)
 	}
 
 	tests := []struct {
@@ -66,9 +67,9 @@ func TestService_CreateWorkspace(t *testing.T) {
 				if count := len(service.ListWorkspaces()); count != 1 {
 					t.Errorf("after an error PMT has %d workspaces, want the 1 before", count)
 				}
-				described, err := service.DescribeNewMod(installID, *newMod.New)
-				if err != nil || files.IsFolder(described.Folder) {
-					t.Errorf("after an error the new mod's folder is still there: DescribeNewMod() = %v", err)
+				described, err := service.DescribeNewMods(installID, asked)
+				if err != nil || described[0].Refusal != "" {
+					t.Errorf("after an error the new mod's folder is still there: DescribeNewMods() = %+v, %v", described, err)
 				}
 
 				return

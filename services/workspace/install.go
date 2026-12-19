@@ -159,7 +159,7 @@ func (s *Service) DeleteInstall(id string) error {
 		return err
 	}
 
-	return os.RemoveAll(s.resolveCacheFolder(id))
+	return deleteFolders(s.ListDeletedPaths(id))
 }
 
 // RescanInstall has every file of an install read again: now where the open workspace uses it, and

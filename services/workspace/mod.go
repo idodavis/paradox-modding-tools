@@ -38,6 +38,10 @@ type Mod struct {
 	Dependencies        []string `json:"dependencies"`
 	MissingDependencies []string `json:"missingDependencies"`
 
+	// IsForOtherVersion is whether it is made for another version of the game than the install's,
+	// and false where that cannot be told.
+	IsForOtherVersion bool `json:"isForOtherVersion"`
+
 	// NextVersions are the game's versions after the one the mod is made for, up to the install's,
 	// the oldest first. They are told only for the open workspace, and IsVersionKnown is whether
 	// they can be.
@@ -66,30 +70,79 @@ type AddedMod struct {
 	Thumbnail string                 `json:"thumbnail"`
 }
 
-// ListWorkshopMods returns the Workshop items Steam has downloaded for the game of an install.
-func (s *Service) ListWorkshopMods(installID string) ([]Mod, error) {
-	_, game, err := s.lookupInstall(installID)
+// ListKnownMods returns the mods of an install's game that this computer has, for a workspace to
+// be given: those of the launcher's mod folder, then the Workshop items Steam has downloaded, then
+// those elsewhere that a descriptor of the launcher's or a playset names, then those of the other
+// folders given, which the user picked. None has an ID, and Steam's own copies are external. A
+// folder that holds no mod is left out.
+func (s *Service) ListKnownMods(installID string, otherFolders []string) ([]Mod, error) {
+	kept, game, err := s.lookupInstall(installID)
 	if err != nil {
 		return nil, err
 	}
 
+	folders, _ := listKnownFolders(game, kept.Folder)
+	others := slices.DeleteFunc(slices.Clone(otherFolders), func(other string) bool {
+		return slices.ContainsFunc(folders, func(folder string) bool {
+			return files.FoldPath(folder) == files.FoldPath(other)
+		})
+	})
+
 	var mods []app.Mod
-	for _, folder := range install.ListWorkshopItemFolders(game) {
-		mods = append(mods, app.Mod{Folder: folder, IsExternal: true})
+	for _, folder := range slices.Concat(folders, others) {
+		if install.VerifyModFolder(game, kept.Folder, folder) == nil {
+			mods = append(mods, app.Mod{Folder: folder})
+		}
 	}
 
-	return describeMods(game, mods, loadorder.BuildOptions{}), nil
+	described := describeMods(game, mods, loadorder.BuildOptions{InstallVersion: kept.Version})
+	for position := range described {
+		mod := &described[position]
+		mod.IsExternal = mod.IsInWorkshop
+
+		// The service's address serves no file of a folder that neither a workspace nor the
+		// launcher has, so such a mod has no picture until it is added.
+		if slices.Contains(others, mod.Folder) {
+			mod.Thumbnail = ""
+		}
+	}
+
+	return described, nil
 }
 
-// DescribeNewMod returns what a new mod for an install would be made of, and makes nothing. Its
-// error says what is wrong with the name or the folder.
-func (s *Service) DescribeNewMod(installID string, options install.NewModOptions) (install.NewMod, error) {
+// ListPlaysets returns the playsets the launcher keeps for an install's game, the active one
+// first. A mod's folder is spelled as ListKnownMods spells it, which has no mod for a folder that
+// holds none.
+func (s *Service) ListPlaysets(installID string) ([]install.Playset, error) {
 	kept, game, err := s.lookupInstall(installID)
 	if err != nil {
-		return install.NewMod{}, err
+		return nil, err
 	}
 
-	return install.BuildNewMod(game, kept.Folder, options)
+	_, playsets := listKnownFolders(game, kept.Folder)
+
+	return playsets, nil
+}
+
+// DescribeNewMods returns what each of the new mods asked for would be made of for an install, in
+// their order, and makes nothing. One that cannot be made has its Refusal alone.
+func (s *Service) DescribeNewMods(installID string, options []install.NewModOptions) ([]install.NewMod, error) {
+	kept, game, err := s.lookupInstall(installID)
+	if err != nil {
+		return nil, err
+	}
+
+	newMods := make([]install.NewMod, len(options))
+	for position, asked := range options {
+		newMod, err := install.BuildNewMod(game, kept.Folder, asked)
+		if err != nil {
+			newMod = install.NewMod{Refusal: err.Error()}
+		}
+
+		newMods[position] = newMod
+	}
+
+	return newMods, nil
 }
 
 // AddMods adds mods to the end of a workspace's load order, and makes those that are new. Where one
@@ -199,8 +252,36 @@ func (s *Service) SaveDescriptor(modID string, descriptor install.Descriptor) (l
 	})
 }
 
-// describeMods returns the mods with what is true of their folders. Vanilla holds the patches and
-// the installed version, which the zero BuildOptions does not.
+// listKnownFolders returns the folder of each mod of an install's game that this computer has, and
+// the launcher's playsets with each of their folders spelled as that list spells it. A folder
+// that only a playset names comes last, as the playset spells it.
+func listKnownFolders(game *install.Game, installFolder string) ([]string, []install.Playset) {
+	folders := install.ListModFolders(game, installFolder)
+	spelled := map[string]string{}
+	for _, folder := range folders {
+		spelled[files.FoldPath(folder)] = folder
+	}
+
+	playsets := install.ListPlaysets(game, installFolder)
+	for _, playset := range playsets {
+		for _, named := range [][]string{playset.Folders, playset.OffFolders} {
+			for position, folder := range named {
+				foldedPath := files.FoldPath(folder)
+				if _, ok := spelled[foldedPath]; !ok {
+					spelled[foldedPath] = folder
+					folders = append(folders, folder)
+				}
+
+				named[position] = spelled[foldedPath]
+			}
+		}
+	}
+
+	return folders, playsets
+}
+
+// describeMods returns the mods with what is true of their folders. Vanilla holds the installed
+// version and the patches, and the zero BuildOptions tells nothing of a mod's version.
 func describeMods(game *install.Game, mods []app.Mod, vanilla loadorder.BuildOptions) []Mod {
 	workshopFolders := install.ListWorkshopFolders(game)
 
@@ -219,6 +300,9 @@ func describeMods(game *install.Game, mods []app.Mod, vanilla loadorder.BuildOpt
 				mod.Dependencies = append(mod.Dependencies, described[found].ID)
 			}
 		}
+
+		matches, judged := mod.Descriptor.GameVersion.Match(vanilla.InstallVersion)
+		mod.IsForOtherVersion = judged && !matches
 
 		for _, version := range []install.Version{mod.Descriptor.GameVersion, mod.GameVersion} {
 			patches, ok := vanilla.Patches.ListVersionRange(version, vanilla.InstallVersion)

@@ -1,5 +1,8 @@
 import type { Component } from "vue";
 
+import { LIBRARY_HELP, LIBRARY_STEPS } from "@/pages/library/help";
+import { NEW_WORKSPACE_HELP, NEW_WORKSPACE_STEPS } from "@/pages/newworkspace/help";
+
 /** One heading of a page's help, with the text under it. */
 export interface HelpSection {
   heading: string;
@@ -26,7 +29,30 @@ export interface Page {
 }
 
 /** The app's pages, the top bar's tabs among them in its order. */
-export const PAGES: Page[] = [];
+export const PAGES: Page[] = [
+  {
+    name: "library",
+    title: "Library",
+    icon: "i-lucide-library",
+    component: () => import("@/pages/library/LibraryPage.vue"),
+    holds: [],
+    needsWorkspace: false,
+    isTab: false,
+    steps: LIBRARY_STEPS,
+    help: LIBRARY_HELP,
+  },
+  {
+    name: "newworkspace",
+    title: "New workspace",
+    icon: "i-lucide-plus",
+    component: () => import("@/pages/newworkspace/NewWorkspacePage.vue"),
+    holds: ["game", "mods"],
+    needsWorkspace: false,
+    isTab: false,
+    steps: NEW_WORKSPACE_STEPS,
+    help: NEW_WORKSPACE_HELP,
+  },
+];
 
 /** Returns the page of a route's name, or undefined where no page has it. */
 export function findPage(name: unknown) {

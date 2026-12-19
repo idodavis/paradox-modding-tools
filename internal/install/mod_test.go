@@ -2,6 +2,7 @@ package install
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -44,25 +45,30 @@ func TestBuildNewMod(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		want := NewMod{Folder: test.folder, Texts: map[string]files.Text{}}
+		want := NewMod{Folder: test.folder, GameVersion: ParseVersion("1.21.*"), Texts: map[string]files.Text{}}
 		for _, relativePath := range test.folders {
 			want.Folders = append(want.Folders, files.Join(test.folder, relativePath))
 		}
 
 		for relativePath, text := range test.texts {
 			want.Texts[files.Join(test.folder, relativePath)] = files.NewText(relativePath, text)
+			if strings.HasSuffix(relativePath, ".yml") {
+				want.LocalizationPath = files.Join(test.folder, relativePath)
+			}
 		}
 
 		if test.id == CK3 {
 			text := script + `path="` + filepath.ToSlash(test.folder) + "\"\n"
-			want.Texts[filepath.Join(userDataFolder, "mod", "ete_co.mod")] = files.NewText("descriptor.mod", text)
+			want.LauncherDescriptorPath = filepath.Join(userDataFolder, "mod", "ete_co.mod")
+			want.Texts[want.LauncherDescriptorPath] = files.NewText("descriptor.mod", text)
 		}
 
+		options.Folders = test.folders
 		got, err := BuildNewMod(games[test.id], installFolder, options)
 		if err != nil {
 			t.Fatalf("BuildNewMod(%s) returned an error: %v", test.id, err)
 		}
-		if diff := cmp.Diff(want, got); diff != "" {
+		if diff := cmp.Diff(want, got, cmp.Comparer(isSameVersion)); diff != "" {
 			t.Errorf("BuildNewMod(%s) (-want +got):\n%s", test.id, diff)
 		}
 	}

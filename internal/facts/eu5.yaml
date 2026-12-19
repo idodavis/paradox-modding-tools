@@ -31,7 +31,14 @@ game:
   digests: Europa-Universalis-5-Modding-Co-op/modding-digests
   steam_shared_library:
     windows: binaries/steam_api64.dll # on Linux it runs under Proton
-  mod_folders: [in_game/common, in_game/events, main_menu/localization]
+  mod_folders:
+    - {folder: in_game/common, holds: "Buildings, laws, advances and most else"}
+    - {folder: in_game/events, holds: Event windows and their options}
+    - {folder: main_menu/localization, holds: The text the game shows}
+  # The game's own file, in the user data folder.
+  playsets: playsets.json
+  # Three traits of in_game/common/traits/00_ruler.txt. A file's top in common takes entry modes.
+  example: {folder: in_game/common/traits, keys: [righteous, cruel, tolerant], entry_mode: REPLACE}
   executables:
     windows: binaries/eu5.exe
   debug_args: ["-debug_mode"]

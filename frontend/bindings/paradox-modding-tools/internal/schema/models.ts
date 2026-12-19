@@ -34,3 +34,13 @@ export enum DumpsState {
     DumpsSnapshot = "snapshot",
     DumpsNone = "none",
 };
+
+/**
+ * A Label is the words for one value of PMT's own: the short ones, and the sentence that says what
+ * the value means. Key is the value, and "" where a map holds the label by it.
+ */
+export interface Label {
+    "key"?: string;
+    "label": string;
+    "sentence": string;
+}

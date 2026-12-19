@@ -128,7 +128,7 @@ export function WriteDDS(picturePaths: string[] | null, settings: $models.DDSSet
 }
 
 /**
- * WritePNG writes a picture the page painted, a PNG, to the file the user picked.
+ * WritePNG writes a picture the frontend painted, a PNG, to the file the user picked.
  */
 export function WritePNG(filePath: string, content: string | null): $CancellablePromise<void> {
     return $Call.ByID(1136202702, filePath, content);

@@ -13,7 +13,7 @@ import "@/styles/main.css";
 const app = createApp(AppShell).use(createPinia());
 const { showError } = app.runWithContext(useToasts);
 
-// An error anywhere in the page is written to PMT's log, with where it came from and, where it
+// An error anywhere in the frontend is written to PMT's log, with where it came from and, where it
 // has one, the calls that led to it.
 function writeLog(origin: string, error: unknown) {
   void Service.WriteLog(`${origin}: ${error instanceof Error ? error.stack : String(error)}`);

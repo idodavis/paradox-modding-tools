@@ -1,6 +1,6 @@
 /**
- * What a value of the page is kept for: every workspace, one workspace by its id, or one app window
- * by its name.
+ * What a value of the frontend is kept for: every workspace, one workspace by its id, or one app
+ * window by its name.
  */
 type KeptFor = "app" | { workspace: string } | { appWindow: string };
 
@@ -14,7 +14,10 @@ function nameKept(keptFor: KeptFor, name: string) {
   return `pmt.appWindow.${keptFor.appWindow}.${name}`;
 }
 
-/** Returns a value the page kept, or the fallback where it kept none or one that cannot be read. */
+/**
+ * Returns a value the frontend kept, or the fallback where it kept none or one that cannot be
+ * read.
+ */
 export function readKept<Value>(keptFor: KeptFor, name: string, fallback: Value) {
   try {
     const text = localStorage.getItem(nameKept(keptFor, name));
@@ -25,7 +28,7 @@ export function readKept<Value>(keptFor: KeptFor, name: string, fallback: Value)
   }
 }
 
-/** Keeps a value of the page until it is written again, or what it is kept for is removed. */
+/** Keeps a value of the frontend until it is written again, or what it is kept for is removed. */
 export function writeKept(keptFor: KeptFor, name: string, value: unknown) {
   localStorage.setItem(nameKept(keptFor, name), JSON.stringify(value));
 }

@@ -3,7 +3,7 @@ import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 
-import { listRecentIds } from "@/app/commands";
+import { keepRecentId, listRecentIds } from "@/app/commands";
 import { PAGES } from "@/app/pages";
 import { COMMAND_PREFIX, PALETTE_GROUPS, splitTyped } from "@/app/palette";
 import type { PaletteItem, PaletteSources } from "@/app/palette";
@@ -32,6 +32,7 @@ const { workspacesState, enterWorkspace } = useWorkspaces();
 
 // What the groups list: every item of the groups that the typed mark, or the group handed over,
 // leaves in view. A page of a workspace is listed while one is open and its settings show the page.
+// A command is recently used once it was picked here, and not where a shortcut or a menu ran it.
 const search = computed(() => splitTyped(typed.value));
 const hiddenPages = computed(() => readSetting<string[]>(FRAME_SETTINGS.hiddenPages, []));
 const sources = computed<PaletteSources>(() => ({
@@ -44,7 +45,11 @@ const sources = computed<PaletteSources>(() => ({
   workspaces: workspacesState.value.data ?? [],
   workspaceId: workspaceId.value,
   settings: settings.value,
-  runCommand,
+  runCommand: (id) => {
+    keepRecentId(id);
+
+    return runCommand(id);
+  },
   showPage: (page) => router.push(findLastAddress(page.name, workspaceId.value)),
   enterWorkspace,
   pickSetting: (setting) =>
@@ -94,8 +99,7 @@ const shownGroups = computed(() =>
       ...entry.item,
       ranges: entry.ranges,
       disabled: entry.item.isOff,
-      kbds: entry.item.shortcuts.at(0)?.split("_"),
-      slot: entry.item.switched ? ("switch" as const) : undefined,
+      keys: entry.item.shortcuts.at(0)?.split("_"),
       onSelect: () => pickItem(entry.item),
     }));
     const more = {
@@ -157,14 +161,21 @@ function leaveGroup(event: KeyboardEvent) {
             <MatchedText :ranges="item.ranges" :text="item.label ?? ''" />
             <span class="ml-2 text-dimmed">{{ item.suffix }}</span>
           </template>
-          <template #switch-trailing="{ item }">
-            <USwitch class="pointer-events-none" :model-value="Boolean(item.switched?.value)" />
+          <template #item-trailing="{ item, ui }">
+            <USwitch
+              v-if="item.switched"
+              class="pointer-events-none"
+              :model-value="Boolean(item.switched.value)"
+            />
+            <span v-else :class="ui.itemTrailingKbds()">
+              <UKbd v-for="key in item.keys" :key="key" :value="key" />
+            </span>
           </template>
           <template #empty>Nothing found.</template>
           <template #footer>
             <p class="flex items-center gap-1.5 text-11 text-dimmed">
               <UKbd :value="COMMAND_PREFIX" /> commands, pages, workspaces and settings alone
-              <template v-if="groupId !== ''"><UKbd value="⌫" /> every group</template>
+              <template v-if="groupId !== ''"><UKbd value="Backspace" /> every group</template>
             </p>
           </template>
         </UCommandPalette>

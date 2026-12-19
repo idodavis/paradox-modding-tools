@@ -3,8 +3,8 @@ import ArticleView from "@/components/ArticleView.vue";
 import LICENSE from "@repo/LICENSE?raw";
 import NOTICE from "@repo/NOTICE?raw";
 
-// A release build writes the notices of the packages PMT is made with beside the page's sources.
-// Any other build has no such file, and the list it gives is empty.
+// A release build writes the notices of the packages PMT is made with beside the frontend's
+// sources. Any other build has no such file, and the list it gives is empty.
 const [THIRD_PARTY_NOTICES] = Object.values(
   import.meta.glob<string>("@repo/frontend/THIRD_PARTY_NOTICES.txt", {
     query: "?raw",

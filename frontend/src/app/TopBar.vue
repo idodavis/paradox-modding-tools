@@ -37,8 +37,9 @@ const workspaceMenu = computed(() =>
       ...(workspacesState.value.data ?? [])
         .filter((workspace) => workspace.game === game.id)
         .map((workspace) => ({
+          type: "checkbox" as const,
           label: workspace.name,
-          icon: workspace.id === workspaceId.value ? "i-lucide-check" : undefined,
+          checked: workspace.id === workspaceId.value,
           onSelect: () => void enterWorkspace(workspace.id),
         })),
     ])
@@ -91,6 +92,13 @@ function listTabMenu(page: Page) {
       ];
 }
 
+const searchKeys = computed(() =>
+  commands.value
+    .find((listed) => listed.command.id === "palette.open")
+    ?.shortcuts.at(0)
+    ?.split("_"),
+);
+
 // The gear's menu is commands, each with its own label and icon.
 const GEAR_COMMANDS = [
   "settings.open",
@@ -133,91 +141,98 @@ useEventListener(window, "resize", () => void readMaximised());
 <template>
   <!-- Narrowed, the bar gives way by how much each part may shrink: the search first, its keys
        before its words, then the workspace switcher down to half its width, then the tabs, which
-       drop their words. A stretch to drag the window by always stays, and so do its buttons. -->
-  <header
-    class="@container/bar flex h-11 shrink-0 items-center gap-1.5 border-b border-default bg-muted pl-2"
-  >
-    <UButton
-      class="shrink-0"
-      :disabled="!IS_MAIN_WINDOW || startPage === undefined"
-      :label="IS_MAIN_WINDOW ? 'PMT' : undefined"
-      :to="startPage && { name: startPage.name }"
-      variant="ghost"
-    >
-      <template #leading>
-        <img alt="" class="size-5" :src="logo" />
-      </template>
-    </UButton>
+       drop their words. A stretch to drag the window by always stays. Narrower than all of that,
+       the bar is cut off before the window's buttons, which never give way. -->
+  <header class="@container/bar flex h-11 shrink-0 border-b border-default bg-muted">
+    <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-1.5 pl-2">
+      <UButton
+        class="shrink-0"
+        :disabled="!IS_MAIN_WINDOW || startPage === undefined"
+        :label="IS_MAIN_WINDOW ? 'PMT' : undefined"
+        :to="startPage && { name: startPage.name }"
+        variant="ghost"
+      >
+        <template #leading>
+          <img alt="" class="size-5" :src="logo" />
+        </template>
+      </UButton>
 
-    <template v-if="IS_MAIN_WINDOW">
-      <UDropdownMenu :content="{ align: 'start' }" :items="workspaceMenu">
-        <UButton class="w-56 min-w-28 shrink-100" trailing-icon="i-lucide-chevron-down">
-          <img
-            v-if="openWorkspace"
-            alt=""
-            class="size-4 shrink-0"
-            :src="findGameIcon(openWorkspace.game)"
-          />
-          <span class="min-w-0 flex-1 truncate text-start">
-            {{ openWorkspace?.name ?? "Choose a workspace" }}
+      <template v-if="IS_MAIN_WINDOW">
+        <UDropdownMenu
+          :content="{ align: 'start' }"
+          :items="workspaceMenu"
+          :ui="{ content: 'min-w-(--reka-dropdown-menu-trigger-width)' }"
+        >
+          <UButton class="w-56 min-w-28 shrink-100" trailing-icon="i-lucide-chevron-down">
+            <img
+              v-if="openWorkspace"
+              alt=""
+              class="size-4 shrink-0"
+              :src="findGameIcon(openWorkspace.game)"
+            />
+            <span class="min-w-0 flex-1 truncate text-start">
+              {{ openWorkspace?.name ?? "Choose a workspace" }}
+            </span>
+          </UButton>
+        </UDropdownMenu>
+
+        <nav class="flex min-w-0 shrink items-center gap-0.5 overflow-hidden">
+          <UContextMenu v-for="tab in tabs" :key="tab.name" :items="listTabMenu(tab)">
+            <UButton
+              :class="tab === shownPage ? 'bg-accented text-highlighted' : ''"
+              :icon="tab.icon"
+              :title="findHolder(tab) ? `${tab.title}, in a window of its own` : tab.title"
+              :trailing-icon="findHolder(tab) ? 'i-lucide-app-window' : undefined"
+              variant="ghost"
+              @click="showTab(tab)"
+            >
+              <span :class="tab === shownPage ? '' : '@max-[69rem]/bar:hidden'">{{
+                tab.title
+              }}</span>
+            </UButton>
+          </UContextMenu>
+        </nav>
+      </template>
+      <p v-else class="min-w-0 truncate text-highlighted">
+        {{ shownPage?.title }}
+        <span class="text-dimmed">{{ openWorkspace?.name }}</span>
+      </p>
+
+      <span
+        class="min-w-12 grow self-stretch [--wails-draggable:drag]"
+        @dblclick="Window.ToggleMaximise()"
+      />
+      <span class="@container flex w-64 min-w-7 shrink-1000">
+        <UButton
+          aria-label="Search and commands"
+          class="w-full justify-start overflow-hidden text-dimmed"
+          icon="i-lucide-search"
+          size="sm"
+          @click="runCommand('palette.open')"
+        >
+          <span class="grow truncate text-start @max-[5rem]:hidden">Search and commands</span>
+          <span class="flex gap-0.5 @max-[11rem]:hidden">
+            <UKbd v-for="key in searchKeys" :key="key" :value="key" />
           </span>
         </UButton>
-      </UDropdownMenu>
-
-      <nav class="flex min-w-0 shrink items-center gap-0.5 overflow-hidden">
-        <UContextMenu v-for="tab in tabs" :key="tab.name" :items="listTabMenu(tab)">
-          <UButton
-            :class="tab === shownPage ? 'bg-accented text-highlighted' : ''"
-            :icon="tab.icon"
-            :title="findHolder(tab) ? `${tab.title}, in a window of its own` : tab.title"
-            :trailing-icon="findHolder(tab) ? 'i-lucide-app-window' : undefined"
-            variant="ghost"
-            @click="showTab(tab)"
-          >
-            <span :class="tab === shownPage ? '' : '@max-[69rem]/bar:hidden'">{{ tab.title }}</span>
-          </UButton>
-        </UContextMenu>
-      </nav>
-    </template>
-    <p v-else class="min-w-0 truncate text-highlighted">
-      {{ shownPage?.title }}
-      <span class="text-dimmed">{{ openWorkspace?.name }}</span>
-    </p>
-
-    <span
-      class="min-w-12 grow self-stretch [--wails-draggable:drag]"
-      @dblclick="Window.ToggleMaximise()"
-    />
-    <span class="@container flex w-64 min-w-7 shrink-1000">
-      <UButton
-        aria-label="Search and commands"
-        class="w-full justify-start overflow-hidden text-dimmed"
-        icon="i-lucide-search"
-        size="sm"
-        @click="runCommand('palette.open')"
-      >
-        <span class="grow truncate text-start @max-[5rem]:hidden">Search and commands</span>
-        <span class="flex gap-0.5 @max-[11rem]:hidden"
-          ><UKbd value="ctrl" /><UKbd value="K"
-        /></span>
-      </UButton>
-    </span>
-    <span
-      class="min-w-6 grow self-stretch [--wails-draggable:drag]"
-      @dblclick="Window.ToggleMaximise()"
-    />
-
-    <UDropdownMenu :content="{ align: 'end' }" :items="gearMenu">
-      <UButton
-        aria-label="Settings and help"
-        class="shrink-0"
-        icon="i-lucide-settings"
-        square
-        variant="ghost"
+      </span>
+      <span
+        class="min-w-6 grow self-stretch [--wails-draggable:drag]"
+        @dblclick="Window.ToggleMaximise()"
       />
-    </UDropdownMenu>
 
-    <div class="flex shrink-0 self-stretch" :class="IS_SQUARE ? '' : 'items-center gap-2 pr-2'">
+      <UDropdownMenu :content="{ align: 'end' }" :items="gearMenu">
+        <UButton
+          aria-label="Settings and help"
+          class="shrink-0"
+          icon="i-lucide-settings"
+          square
+          variant="ghost"
+        />
+      </UDropdownMenu>
+    </div>
+
+    <div class="flex shrink-0" :class="IS_SQUARE ? '' : 'items-center gap-2 pr-2'">
       <button
         v-for="windowButton in windowButtons"
         :key="windowButton.label"

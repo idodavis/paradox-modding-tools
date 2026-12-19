@@ -403,7 +403,7 @@ type Check struct {
 	DependencySeverity string `json:"dependencySeverity,omitempty" yaml:"dependency_severity"`
 
 	// Sentence says what one finding found. A fact of the finding stands in braces, as the style
-	// the page draws it in: {code}, {path}, {language}, {mod}, {count}, or {} for plain words.
+	// the frontend draws it in: {code}, {path}, {language}, {mod}, {count}, or {} for plain words.
 	// ElsewhereSentence says it where a mod that this one does not depend on has what is missing,
 	// and MergedSentence where the game joins the copies and two write a key that one alone may.
 	Sentence          string `json:"sentence"`

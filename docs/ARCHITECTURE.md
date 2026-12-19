@@ -61,8 +61,8 @@ A few rules hold the layers together:
   never imports `game`.
 - **One open workspace.** The workspace service holds the one open workspace. The other services ask it for the
   session at every call, so none keeps a copy that could go stale.
-- **Go computes, the page shows.** A payload carries what a page displays, such as a file's relative path and its
-  origin, and the page renders those fields as they are.
+- **Go computes, the frontend shows.** A payload carries what a page displays, such as a file's relative path and its
+  origin, and the frontend renders those fields as they are.
 - **No database.** PMT stores JSON (`config.json`) and gob caches.
 
 ### The engine
@@ -185,7 +185,7 @@ flowchart LR
 
 ## One request: a hover
 
-When the pointer rests on a word in the editor, the page asks Go for that word's card:
+When the pointer rests on a word in the editor, the frontend asks Go for that word's card:
 
 ```mermaid
 sequenceDiagram
@@ -271,9 +271,10 @@ flowchart LR
 - **The MCP server.** Coding agents on this computer reach PMT's tools at `http://127.0.0.1:<port>/mcp`, with a token.
   Every shell and agent PMT starts has the address and the token in its environment.
 - **Coding agents.** The agent pane runs Claude, Copilot or Codex through their ACP adapters, installed with npm on
-  Node. Go starts the program and pipes its lines to the page over a Wails stream; the page speaks the protocol.
-- **Shells.** The Terminal runs shells under Windows' pseudo console or a Linux pty, streamed to the page over a Wails
-  stream. No port is opened.
+  Node. Go starts the program and pipes its lines to the frontend over a Wails stream; the frontend speaks the
+  protocol.
+- **Shells.** The Terminal runs shells under Windows' pseudo console or a Linux pty, streamed to the frontend over a
+  Wails stream. No port is opened.
 - **git.** Source control runs the git installed on the machine, one command at a time.
 - **The game.** Launch starts the game with its debug flag, so that it writes fresh dumps. When it exits, PMT says
   whether they are newer than the ones the schema was built from.

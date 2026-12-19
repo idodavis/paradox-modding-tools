@@ -197,7 +197,7 @@ func toDDSPath(picturePath string) string {
 	return strings.TrimSuffix(picturePath, filepath.Ext(picturePath)) + ddsExtension
 }
 
-// WritePNG writes a picture the page painted, a PNG, to the file the user picked.
+// WritePNG writes a picture the frontend painted, a PNG, to the file the user picked.
 func (s *Service) WritePNG(filePath string, content []byte) error {
 	if _, err := png.DecodeConfig(bytes.NewReader(content)); err != nil {
 		return err

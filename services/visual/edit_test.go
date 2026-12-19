@@ -299,7 +299,7 @@ func editCoat(t *testing.T, edit func(service *Service, coat Coat) (loadorder.Fi
 	return applyEdit(t, service, fileEdit, path), nil
 }
 
-// applyEdit applies an edit as the page does, and returns the text of a file after it.
+// applyEdit applies an edit as the frontend does, and returns the text of a file after it.
 func applyEdit(t *testing.T, service *Service, fileEdit loadorder.FileEdit, path string) string {
 	t.Helper()
 

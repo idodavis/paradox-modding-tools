@@ -15,7 +15,7 @@ const APP_WINDOW_TYPES = [{ name: "page" }] as const satisfies AppWindowType[];
 /** The name of the main window, which is Go's MainWindowName. */
 export const MAIN_WINDOW_NAME = "main";
 
-/** The name of the app window that this copy of the page runs in. */
+/** The name of the app window that this copy of the frontend runs in. */
 export const APP_WINDOW_NAME = await Window.Name();
 
 export const IS_MAIN_WINDOW = APP_WINDOW_NAME === MAIN_WINDOW_NAME;

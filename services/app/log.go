@@ -56,8 +56,8 @@ type BugReport struct {
 	Address string `json:"address"`
 }
 
-// WriteLog writes an error of the page to PMT's log.
-func (s *Service) WriteLog(text string) { s.app.Logger.Error("the page", "error", text) }
+// WriteLog writes an error of the frontend to PMT's log.
+func (s *Service) WriteLog(text string) { s.app.Logger.Error("the frontend", "error", text) }
 
 // HasCrashed reports whether the run before this one never closed. A dev build, which is stopped
 // each time it is built again, reports none.

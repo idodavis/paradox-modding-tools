@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -59,7 +60,8 @@ type runningJob struct {
 func NewRunningJobs(app *application.App) *RunningJobs { return &RunningJobs{app: app} }
 
 // Run runs a job to its end, given its Title and whether it CanStop, and returns the error its work
-// returned. The context the work is given is canceled once the job is stopped. The work calls
+// returned. The context the work is given is canceled once the job is stopped, and IsStopped tells
+// the error of that from a failure. The work calls
 // report, from any goroutine, with what it is at and how many percent of that is done, or -1. Each
 // report is sent as EventJobChanged, but for percents that follow each other within a tenth of a
 // second.
@@ -136,3 +138,7 @@ func (r *RunningJobs) stop(id string) {
 		}
 	}
 }
+
+// IsStopped reports whether an error Run returned is that of a job that was stopped. A stop is the
+// user's own and no failure, so a call the frontend waits for returns nil for it.
+func IsStopped(err error) bool { return errors.Is(err, context.Canceled) }

@@ -65,7 +65,7 @@ type AppWindow struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 
-	// WindowType is the row of the page's table of app windows that it was opened as.
+	// WindowType is the row of the frontend's table of app windows that it was opened as.
 	WindowType string `json:"windowType"`
 
 	// Page is the page it holds, by its route's name, and Address the address it opened on.

@@ -17,15 +17,15 @@ import (
 	"paradox-modding-tools/internal/texture"
 )
 
-// ServeHTTP gives the page the file at the query's path, where that is in an install, a mod of a
-// workspace or a Workshop folder, and no other. A DDS or a TGA, which a browser cannot show, comes
-// as PNG. The query may ask of these and of a PNG for:
+// ServeHTTP gives the frontend the file at the query's path, where that is in an install, a mod
+// of a workspace or a Workshop folder, and no other. A DDS or a TGA, which a browser cannot show,
+// comes as PNG. The query may ask of these and of a PNG for:
 //
 //   - fit, the image no larger than a square of that many pixels a side needs
 //   - mipLevel, the mip level of a DDS, from 0
 //   - frame, width and height, one frame of a sheet of frames of that size, counted from 1
 //
-// A file that has not changed since the page last had it is not sent again.
+// A file that has not changed since the frontend last had it is not sent again.
 func (s *Service) ServeHTTP(answer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 
@@ -76,7 +76,7 @@ func (s *Service) ServeHTTP(answer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	// An error here means that the page went away.
+	// An error here means that the frontend went away.
 	answer.Header().Set("Content-Type", "image/png")
 	_ = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(answer, picture)
 }

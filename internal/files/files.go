@@ -260,11 +260,11 @@ type File struct {
 	Format Format `json:"format"`
 
 	// Hash is the hash of the file's content, as the ContentHash of a Text read from it. It is ""
-	// for a file not read, and the page never sees it.
+	// for a file not read, and the frontend never sees it.
 	Hash string `json:"-"`
 
 	// Size is the file's size in bytes, and ChangedAt the time it was last changed, in nanoseconds
-	// since 1970. Walk alone sets them, and the page never sees them.
+	// since 1970. Walk alone sets them, and the frontend never sees them.
 	Size      int64 `json:"-"`
 	ChangedAt int64 `json:"-"`
 }

@@ -53,7 +53,7 @@ func run() error {
 		return errors.New("this build of PMT uploads nothing to Steam: upload the mod with the game's launcher")
 	}
 
-	folders, err := app.ResolveFolders()
+	folders, err := app.ResolveFolders(version)
 	if err != nil {
 		return fmt.Errorf("PMT finds no user folder to keep its files in: %w", err)
 	}
@@ -67,11 +67,12 @@ func run() error {
 
 	var appService *app.Service
 	wailsApp := application.New(application.Options{
-		Name:   name,
-		Logger: logger,
+		Name:    name,
+		Logger:  logger,
+		Windows: application.WindowsOptions{WebviewUserDataPath: folders.WebView},
 		Assets: application.AssetOptions{
 			Handler: application.BundledAssetFileServer(assets),
-			// A line for every file the page loads would fill the log.
+			// A line for every file the frontend loads would fill the log.
 			DisableLogging: true,
 		},
 		// Two copies would each write config.json over the other's.

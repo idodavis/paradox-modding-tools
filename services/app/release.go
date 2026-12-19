@@ -30,7 +30,8 @@ type Release struct {
 	Version     string    `json:"version"`
 	PublishedAt time.Time `json:"publishedAt"`
 
-	// Notes are the release's notes, their headings below one of the version that the page draws.
+	// Notes are the release's notes, their headings below one of the version that the frontend
+	// draws.
 	Notes markup.Article `json:"notes"`
 
 	IsRunning bool `json:"isRunning"`
@@ -227,8 +228,7 @@ func (s *Service) InstallRelease(version string) error {
 	defer s.app.Updater.SkipVersion(passed)
 
 	job := JobProgress{Title: "Installing PMT " + version, CanStop: true}
-
-	return s.jobs.Run(s.app.Context(), job, func(ctx context.Context, report func(description string, percent int)) error {
+	err := s.jobs.Run(s.app.Context(), job, func(ctx context.Context, report func(description string, percent int)) error {
 		stop := s.app.Event.On(updater.EventDownloadProgress, func(event *application.CustomEvent) {
 			if progress, ok := event.Data.(updater.Progress); ok && progress.Total > 0 {
 				report("Downloading", int(progress.Written*100/progress.Total))
@@ -257,6 +257,11 @@ func (s *Service) InstallRelease(version string) error {
 
 		return s.app.Updater.Restart(ctx)
 	})
+	if IsStopped(err) {
+		return nil
+	}
+
+	return err
 }
 
 // startUpdater points Wails's updater at PMT's releases, but for the one the user passed by. A

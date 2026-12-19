@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 
 const DELAY = 500;
 
 const text = ref("");
-const left = ref(0);
-const top = ref(0);
+const titled = shallowRef<Element>();
 
-let titled: Element | null = null;
 let timer = 0;
 
 // The title is taken off its element while the pointer rests there, so that the system draws no
@@ -21,28 +19,22 @@ function rest(event: PointerEvent) {
   }
 
   leave();
-  titled = element;
+  titled.value = element;
   element.removeAttribute("title");
   element.setAttribute("data-title", title);
-  timer = window.setTimeout(() => {
-    const box = element.getBoundingClientRect();
-
-    text.value = title;
-    left.value = box.left + box.width / 2;
-    top.value = box.bottom + 6;
-  }, DELAY);
+  timer = window.setTimeout(() => (text.value = title), DELAY);
 }
 
 function leave() {
   window.clearTimeout(timer);
   text.value = "";
 
-  const title = titled?.getAttribute("data-title");
-  if (titled && title && !titled.hasAttribute("title")) {
-    titled.setAttribute("title", title);
+  const title = titled.value?.getAttribute("data-title");
+  if (titled.value && title && !titled.value.hasAttribute("title")) {
+    titled.value.setAttribute("title", title);
   }
-  titled?.removeAttribute("data-title");
-  titled = null;
+  titled.value?.removeAttribute("data-title");
+  titled.value = undefined;
 }
 
 useEventListener(document, "pointerover", rest);
@@ -50,11 +42,5 @@ useEventListener(document, ["pointerout", "pointerdown", "keydown"], leave);
 </script>
 
 <template>
-  <div
-    v-if="text !== ''"
-    class="pointer-events-none fixed z-100 max-w-80 -translate-x-1/2 rounded-sm bg-elevated px-2 py-1 text-12 text-highlighted shadow-(--shadow)"
-    :style="{ left: `${left}px`, top: `${top}px` }"
-  >
-    {{ text }}
-  </div>
+  <UTooltip :open="text !== ''" :reference="titled" :text="text" />
 </template>

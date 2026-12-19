@@ -25,7 +25,7 @@ export interface Frame {
   /** Switches between light and dark, and keeps the contrast. */
   switchMode: () => void;
   switchTips: () => void;
-  /** Copies what a bug report needs, which the page calls "diagnostics". */
+  /** Copies what a bug report needs, which the frontend calls "diagnostics". */
   copyBugReport: () => unknown;
   /** Opens a new issue of PMT's tracker, with what a bug report needs filled in. */
   reportBug: () => unknown;

@@ -33,15 +33,15 @@ const { openWorkspace, workspaceId, readSetting, writeSetting } = useSettings();
 const { mutate: saveSetting } = useSaveSetting();
 const { mutate: resetSettings } = useResetSettings();
 
-// The lists a row names that the page owns. Go fills the choices of every other row.
-const PAGE_LISTS: Record<string, SettingChoice[]> = {
+// The lists a row names that the frontend owns. Go fills the choices of every other row.
+const FRONTEND_LISTS: Record<string, SettingChoice[]> = {
   themes: THEMES.map((theme) => ({ value: theme.name, label: theme.label })),
   pages: PAGES.filter((page) => page.isTab).map((page) => ({
     value: page.name,
     label: page.title,
   })),
 };
-const choices = computed(() => PAGE_LISTS[setting.list] ?? setting.choices ?? []);
+const choices = computed(() => FRONTEND_LISTS[setting.list] ?? setting.choices ?? []);
 
 // The value shown is the row's own while the user changes it, and is saved by itself: once the
 // typing stops, and at once for a control that changes in one act. A value set elsewhere, as by a

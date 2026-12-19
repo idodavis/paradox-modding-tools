@@ -3,7 +3,7 @@
 //
 // The config is what PMT keeps in config.json: the installs, and the workspaces with their mods. A
 // service reads it with [ConfigFile.Config] and changes it with [ConfigFile.Edit], and every change
-// sends [EventConfigChanged]. The page reads the config through the service whose part it is.
+// sends [EventConfigChanged]. The frontend reads the config through the service whose part it is.
 //
 // A job is work long enough to show how far it has come, as opening a workspace. A service runs one
 // with [RunningJobs.Run], which sends [EventJobChanged] as it goes on and once it ends, so that
@@ -11,7 +11,7 @@
 // [Service.ListJobs] for those that are running, and [Service.StopJob] stops one. The error that
 // ends a job is in its last app event, whether or not a call waits for it.
 //
-// The frame of the page asks the rest:
+// The frontend's frame asks the rest:
 //
 //   - Settings draws the catalog from [Service.ListSettings], and changes a setting with
 //     [Service.SaveSetting] and [Service.ResetSettings]. A service reads one with [ReadSetting].
@@ -25,8 +25,8 @@
 //     window calls [Service.FindUpdate] at its start and every six hours, and
 //     [Service.InstallRelease] installs one as a job.
 //   - The palette ranks its rows with [Service.ListMatches].
-//   - The page writes its own errors to PMT's log with [Service.WriteLog]. Once, at its start, it
-//     calls [Service.VerifyConfig], to warn that nothing the user changes is kept, and
+//   - The frontend writes its own errors to PMT's log with [Service.WriteLog]. Once, at its start,
+//     it calls [Service.VerifyConfig], to warn that nothing the user changes is kept, and
 //     [Service.HasCrashed], to offer [Service.DescribeBugReport].
 //
 // The service opens no workspace and reads no game. What fails with no call waiting for it, as the

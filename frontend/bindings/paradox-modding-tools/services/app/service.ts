@@ -141,7 +141,8 @@ export function ResetSettings(keys: string[] | null, workspaceID: string): $Canc
 /**
  * SaveSetting sets a setting, for the workspace with an id or for the app where the id is "". It
  * is an error where the catalog has no such setting, where the setting is not set there, and where
- * the value is not one its control gives.
+ * the value is not one its control gives. A setting the app is given its default for is one the
+ * user changed no longer, as after ResetSettings.
  */
 export function SaveSetting(key: string, value: any, workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(63768474, key, value, workspaceID);
@@ -195,7 +196,7 @@ export function Version(): $CancellablePromise<string> {
 }
 
 /**
- * WriteLog writes an error of the page to PMT's log.
+ * WriteLog writes an error of the frontend to PMT's log.
  */
 export function WriteLog(text: string): $CancellablePromise<void> {
     return $Call.ByID(2708907292, text);

@@ -211,7 +211,7 @@ export function OpenText(path: string): $CancellablePromise<$models.OpenText> {
 /**
  * OpenWorkspace closes the open workspace and opens another, and returns once that is open. One
  * that is open already is left as it is. The open is a job that can be stopped, and where it fails
- * no workspace is open.
+ * or is stopped no workspace is open.
  */
 export function OpenWorkspace(id: string): $CancellablePromise<void> {
     return $Call.ByID(1778400078, id);

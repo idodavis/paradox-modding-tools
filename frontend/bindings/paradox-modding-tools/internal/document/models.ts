@@ -24,8 +24,8 @@ export interface SentencePart {
     "text": string;
 
     /**
-     * Style is how the page draws a fact apart: code, path, language, mod or count. It is "" for
-     * plain words.
+     * Style is how the frontend draws a fact apart: code, path, language, mod or count. It is ""
+     * for plain words.
      */
     "style"?: string;
 }

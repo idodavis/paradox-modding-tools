@@ -59,7 +59,7 @@ func (s *Service) FindOpenWorkspace() *OpenWorkspace { return s.open.Load() }
 
 // OpenWorkspace closes the open workspace and opens another, and returns once that is open. One
 // that is open already is left as it is. The open is a job that can be stopped, and where it fails
-// no workspace is open.
+// or is stopped no workspace is open.
 func (s *Service) OpenWorkspace(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -67,6 +67,8 @@ func (s *Service) OpenWorkspace(id string) error {
 	if open := s.open.Load(); open != nil && open.ID == id {
 		return nil
 	}
+
+	s.closeOpen()
 
 	return s.openFromDisk(id)
 }
@@ -89,15 +91,16 @@ func (s *Service) VerifyOpen() (*OpenWorkspace, error) {
 	return open, nil
 }
 
-// openFromDisk closes the open workspace and opens one, which may be the same. The caller holds mu.
+// openFromDisk opens a workspace from the disk in place of the open one, which may be the same and
+// stays open until then. Where the open is stopped the open one stays as it is, which is no error,
+// and where it fails no workspace is open. The caller holds mu.
 func (s *Service) openFromDisk(id string) error {
 	workspace, err := s.config.Config().LookupWorkspace(id)
 	if err != nil {
 		return err
 	}
 
-	s.closeOpen()
-
+	before := s.open.Load()
 	job := app.JobProgress{Title: "Opening " + workspace.Name, CanStop: true}
 	err = s.jobs.Run(s.app.Context(), job, func(ctx context.Context, report func(description string, percent int)) error {
 		game, err := s.readGame(ctx, *workspace, report)
@@ -107,11 +110,21 @@ func (s *Service) openFromDisk(id string) error {
 
 		return s.mountMods(ctx, game, *workspace, report)
 	})
-	if err != nil {
+
+	switch {
+	case app.IsStopped(err):
+		return nil
+	case err != nil:
+		s.closeOpen()
 		s.openErrors.Store(id, err.Error())
 		s.app.Event.Emit(EventOpenWorkspaceChanged)
 
 		return err
+	}
+
+	if before != nil {
+		s.userEdits = nil
+		s.closeWatch(before.watch)
 	}
 
 	s.openErrors.Delete(id)

@@ -30,16 +30,26 @@ type Folders struct {
 
 	// Trash holds the files the user deleted, until PMT next starts.
 	Trash string
+
+	// WebView holds what the WebView keeps on Windows, and is "" where Wails's own folder does,
+	// which is named for the program's file.
+	WebView string
 }
 
-// ResolveFolders returns PMT's folders in the user's own config and cache folders. It makes none.
-func ResolveFolders() (Folders, error) {
-	const name = "paradox-modding-tools"
-
+// ResolveFolders returns PMT's folders in the user's own config and cache folders, and makes none.
+// A dev build, by its version, has folders of its own, so that it never writes over a release's
+// config.json in a shape that release cannot read, nor shares what its WebView keeps.
+func ResolveFolders(version string) (Folders, error) {
 	config, configErr := os.UserConfigDir()
 	cache, cacheErr := os.UserCacheDir()
 	if err := errors.Join(configErr, cacheErr); err != nil {
 		return Folders{}, err
+	}
+
+	name, webView := "paradox-modding-tools", ""
+	if version == DevVersion {
+		name += "-dev"
+		webView = filepath.Join(config, name, "webview")
 	}
 
 	return Folders{
@@ -47,6 +57,7 @@ func ResolveFolders() (Folders, error) {
 		Cache:   filepath.Join(cache, name, "cache"),
 		Patches: filepath.Join(config, name, "patches"),
 		Trash:   filepath.Join(cache, name, "trash"),
+		WebView: webView,
 	}, nil
 }
 

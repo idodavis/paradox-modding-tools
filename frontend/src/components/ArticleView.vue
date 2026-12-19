@@ -26,7 +26,7 @@ watch([sought, isFinding], () => {
   shownPosition.value = 0;
 });
 
-// What is found is lit by the page's own highlights, which article.css colors, so the article's
+// What is found is lit by the browser's own highlights, which article.css colors, so the article's
 // elements stay as they are.
 watch([found, shownPosition], () => {
   const shown = found.value.at(shownPosition.value);

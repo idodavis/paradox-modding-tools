@@ -48,7 +48,10 @@ const jobsLabel = computed(() => {
   if (others.length > 0) {
     return formatCount(others.length + 1, "job");
   }
-  return first.percent < 0 ? first.title : `${first.title} ${first.percent}%`;
+  // A percent is of the stage the job is at, so it is never said without that stage.
+  const stage = first.percent < 0 ? first.description : `${first.description} ${first.percent}%`;
+
+  return [first.title, stage].filter(Boolean).join(": ");
 });
 
 /** Returns how long a job has run, once that is long enough to say. */
@@ -97,7 +100,7 @@ if (IS_MAIN_WINDOW) {
 
 <template>
   <footer
-    class="flex h-6 shrink-0 items-center gap-3 border-t border-default bg-muted px-2 text-12 text-muted"
+    class="box-content flex h-6 shrink-0 items-center gap-3 border-t border-default bg-muted px-2 text-12 text-muted"
   >
     <div v-if="facts.openWorkspace" class="flex shrink-0 items-center gap-1.5">
       <span class="size-2 rounded-full" :class="isInstallFound ? 'bg-success' : 'bg-error'" />

@@ -404,7 +404,8 @@ func listFolders(folder string) []string {
 type progressReport func(description string, percent int)
 
 // install runs an install as a job. The work fills a new folder and says what it put there, which
-// is from then on what the id stands for. An install of the same id that runs already is an error.
+// is from then on what the id stands for. An install of the same id that runs already is an error,
+// and one that is stopped leaves nothing and is none.
 func (s *Service) install(
 	id, name string, work func(ctx context.Context, folder string, report progressReport) (agentInstall, error),
 ) error {
@@ -432,6 +433,9 @@ func (s *Service) install(
 
 		return files.WriteContent(filepath.Join(folder, installFile), content)
 	})
+	if app.IsStopped(err) {
+		return os.RemoveAll(folder)
+	}
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(folder))
 	}

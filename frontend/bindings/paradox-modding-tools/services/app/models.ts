@@ -16,7 +16,7 @@ export interface AppWindow {
     "title": string;
 
     /**
-     * WindowType is the row of the page's table of app windows that it was opened as.
+     * WindowType is the row of the frontend's table of app windows that it was opened as.
      */
     "windowType": string;
 
@@ -174,7 +174,8 @@ export interface Release {
     "publishedAt": string;
 
     /**
-     * Notes are the release's notes, their headings below one of the version that the page draws.
+     * Notes are the release's notes, their headings below one of the version that the frontend
+     * draws.
      */
     "notes": markup$0.Article;
     "isRunning": boolean;
@@ -209,9 +210,9 @@ export interface Setting {
 
     /**
      * Choices are what a ControlChoice is picked from and what a ControlTicks ticks. List names
-     * them where they are a list of the page's or of this computer, which may grow: themes, pages,
-     * shells or languages. A ControlTicks with a List keeps what is not ticked, so that what joins
-     * the list later is ticked.
+     * them where they are a list of the frontend's or of this computer, which may grow: themes,
+     * pages, shells or languages. A ControlTicks with a List keeps what is not ticked, so that
+     * what joins the list later is ticked.
      */
     "choices": SettingChoice[] | null;
     "list": string;

@@ -26,9 +26,9 @@ type Setting struct {
 	Default any            `json:"default"`
 
 	// Choices are what a ControlChoice is picked from and what a ControlTicks ticks. List names
-	// them where they are a list of the page's or of this computer, which may grow: themes, pages,
-	// shells or languages. A ControlTicks with a List keeps what is not ticked, so that what joins
-	// the list later is ticked.
+	// them where they are a list of the frontend's or of this computer, which may grow: themes,
+	// pages, shells or languages. A ControlTicks with a List keeps what is not ticked, so that
+	// what joins the list later is ticked.
 	Choices []SettingChoice `json:"choices"`
 	List    string          `json:"list"`
 
@@ -419,7 +419,8 @@ func (s *Service) ListSettings(workspaceID string) ([]Setting, error) {
 
 // SaveSetting sets a setting, for the workspace with an id or for the app where the id is "". It
 // is an error where the catalog has no such setting, where the setting is not set there, and where
-// the value is not one its control gives.
+// the value is not one its control gives. A setting the app is given its default for is one the
+// user changed no longer, as after ResetSettings.
 func (s *Service) SaveSetting(key string, value any, workspaceID string) error {
 	setting, ok := lookupSetting(key)
 	if !ok {
@@ -430,6 +431,9 @@ func (s *Service) SaveSetting(key string, value any, workspaceID string) error {
 	}
 	if !isValue(setting, value) {
 		return fmt.Errorf("%v is no value of the setting %q", value, key)
+	}
+	if workspaceID == "" && isDefault(setting, value) {
+		return s.ResetSettings([]string{key}, "")
 	}
 
 	return s.editSettings(workspaceID, func(settings map[string]any) { settings[key] = value })
@@ -504,7 +508,7 @@ func ReadSetting[T any](key string, settings ...map[string]any) T {
 	return none
 }
 
-// isValue reports whether a value, as the page sends it, is one the setting's control gives.
+// isValue reports whether a value, as the frontend sends it, is one the setting's control gives.
 func isValue(setting *Setting, value any) bool {
 	switch setting.Control {
 	case ControlSwitch:
@@ -516,7 +520,8 @@ func isValue(setting *Setting, value any) bool {
 
 		return ok && number == float64(int(number)) && int(number) >= setting.Min && int(number) <= setting.Max
 	case ControlChoice:
-		// A list of the page's or of this computer is not known here, so any value of it stands.
+		// A list of the frontend's or of this computer is not known here, so any value of it
+		// stands.
 		return setting.List != "" || slices.ContainsFunc(setting.Choices, func(choice SettingChoice) bool {
 			return fmt.Sprint(choice.Value) == fmt.Sprint(value)
 		})
@@ -535,6 +540,15 @@ func isValue(setting *Setting, value any) bool {
 	}
 
 	return false
+}
+
+// isDefault reports whether a value, as the frontend sends it, is the setting's default. The two
+// are compared as JSON, since a number and a list arrive as other types than the catalog's.
+func isDefault(setting *Setting, value any) bool {
+	sent, err := json.Marshal(value)
+	kept, defaultErr := json.Marshal(setting.Default)
+
+	return err == nil && defaultErr == nil && string(sent) == string(kept)
 }
 
 func lookupSetting(key string) (*Setting, bool) {

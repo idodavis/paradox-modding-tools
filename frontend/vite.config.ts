@@ -199,7 +199,7 @@ export default defineConfig({
           defaultVariants: { color: "neutral", variant: "soft" },
         },
         kbd: {
-          base: "rounded-sm font-mono normal-case",
+          base: "rounded-sm font-mono capitalize",
           variants: { size: { md: "h-4.5 min-w-4.5 px-1.25 text-tiny" } },
         },
       },

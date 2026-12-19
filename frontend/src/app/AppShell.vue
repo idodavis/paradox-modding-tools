@@ -36,8 +36,8 @@ if (IS_MAIN_WINDOW) {
   );
 }
 
-// The look is put on the page's root: the theme's block, the mode, the scale as the root's font
-// size, and the panels' text size and row density for the lists that read them.
+// The look is put on the frontend's root: the theme's block, the mode, the scale as the root's
+// font size, and the panels' text size and row density for the lists that read them.
 watchEffect(() => {
   const root = document.documentElement;
   const theme = describeTheme(

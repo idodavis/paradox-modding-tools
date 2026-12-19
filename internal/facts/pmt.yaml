@@ -27,8 +27,8 @@ schema:
 
   # The checks PMT makes.
   #   sentence              what one finding says. Its braces are filled in order. The word in them
-  #                         says how the page draws that part: {code}, {path}, {language}, {mod},
-  #                         {count}, or {} for plain text
+  #                         says how the frontend draws that part: {code}, {path}, {language},
+  #                         {mod}, {count}, or {} for plain text
   #   elsewhere_sentence    what it says where another mod, which this one does not depend on, has
   #                         what is missing
   #   question              what the check answers: conflicts, for what the mods do to each

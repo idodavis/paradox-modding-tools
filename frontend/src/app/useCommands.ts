@@ -1,7 +1,7 @@
 import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
-import { COMMANDS, findFailure, keepRecentId, listShortcuts } from "@/app/commands";
+import { COMMANDS, findFailure, listShortcuts } from "@/app/commands";
 import type { CommandFacts, ListedCommand } from "@/app/commands";
 import { useFrame } from "@/app/useFrame";
 import { FRAME_SETTINGS, useSettings } from "@/app/useSettings";
@@ -37,7 +37,6 @@ export function useCommands() {
       return;
     }
 
-    keepRecentId(id);
     try {
       await listed.command.run(frame, facts.value);
     } catch (error) {

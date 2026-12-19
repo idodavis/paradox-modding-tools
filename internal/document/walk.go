@@ -198,8 +198,8 @@ type Finding struct {
 type SentencePart struct {
 	Text string `json:"text"`
 
-	// Style is how the page draws a fact apart: code, path, language, mod or count. It is "" for
-	// plain words.
+	// Style is how the frontend draws a fact apart: code, path, language, mod or count. It is ""
+	// for plain words.
 	Style string `json:"style,omitempty"`
 }
 
@@ -430,7 +430,7 @@ func (w *walk) find(id string, span jomini.Span, facts ...string) *Finding {
 	return &w.document.Findings[len(w.document.Findings)-1]
 }
 
-// factPlace is where a fact stands in a check's sentence: the style the page draws it in, in
+// factPlace is where a fact stands in a check's sentence: the style the frontend draws it in, in
 // braces.
 var factPlace = regexp.MustCompile(`\{(\w*)\}`)
 

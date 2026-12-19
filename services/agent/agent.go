@@ -9,16 +9,16 @@
 //
 // An app window runs an agent by opening the stream [StreamAgent]. It sends a [StartRequest] and
 // receives a [StartedAgent], and from then on each message is one line of the Agent Client
-// Protocol, which the page alone speaks. The last message is an [EndedAgent] where the agent ended
-// by itself. Closing the stream ends the agent.
+// Protocol, which the frontend alone speaks. The last message is an [EndedAgent] where the agent
+// ended by itself. Closing the stream ends the agent.
 //
-// The page calls [Service.BeginTurn] before each prompt, [Service.NoteFiles] as the agent names the
-// files it changes, and [Service.EndTurn] once it has answered. What changed on disk in between is
-// the agent's, and what the user typed meanwhile is not. Those changes are under review until the
-// user answers them with [Service.KeepChanges] or [Service.UndoChanges]. [Service.ListReviews] and
-// [Service.OpenReview] show them, and [EventReviewsChanged] tells of each change of them. The
-// reviews of a workspace are kept on disk, and a change of the game or of an external mod is put
-// back at once where PMT can.
+// The frontend calls [Service.BeginTurn] before each prompt, [Service.NoteFiles] as the agent
+// names the files it changes, and [Service.EndTurn] once it has answered. What changed on disk in
+// between is the agent's, and what the user typed meanwhile is not. Those changes are under review
+// until the user answers them with [Service.KeepChanges] or [Service.UndoChanges].
+// [Service.ListReviews] and [Service.OpenReview] show them, and [EventReviewsChanged] tells of
+// each change of them. The reviews of a workspace are kept on disk, and a change of the game or of
+// an external mod is put back at once where PMT can.
 //
 // An error that no call waits for is written to the app's own log, as is what an agent writes to
 // its error output. Why an agent last ended or did not start is in its LastError too.

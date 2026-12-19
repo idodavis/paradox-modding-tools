@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 
 import { COMMANDS, findShortcutCommand, listShortcuts, writeShortcut } from "@/app/commands";
 import type { Command } from "@/app/commands";
@@ -9,8 +9,9 @@ import type { Command } from "@/app/commands";
 const changed = defineModel<Record<string, string[]>>({ required: true });
 
 // The shortcut that takes the next keys pressed, by its command and its place among that
-// command's two, with why the last keys pressed were refused.
-const taking = ref<{ command: Command; position: number }>();
+// command's two, with why the last keys pressed were refused. It is held shallowly, so that its
+// command is the table's own row and equal to it.
+const taking = shallowRef<{ command: Command; position: number }>();
 const refusal = ref("");
 
 /** Returns a command's shortcuts, with an empty one to set where it has fewer than two. */
@@ -32,7 +33,8 @@ function resetShortcuts(command: Command) {
 }
 
 // Escape keeps the old keys and Backspace takes them off. Keys that another command has are
-// refused, and the shortcut goes on waiting. The page hears nothing of the keys taken here.
+// refused, and the shortcut goes on waiting. The rest of the frontend hears nothing of the keys
+// taken here.
 useEventListener(
   window,
   "keydown",

@@ -336,6 +336,6 @@ func (s *Service) findPlace(path string) (*workspace.OpenWorkspace, workspace.Pl
 
 func (s *Service) isUnsaved(path string) bool {
 	return slices.ContainsFunc(s.workspace.ListUnsavedTexts(), func(unsaved string) bool {
-		return files.FoldPath(unsaved) == files.FoldPath(path)
+		return files.IsSamePath(unsaved, path)
 	})
 }

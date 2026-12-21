@@ -19,6 +19,9 @@ type OpenText struct {
 	TextState
 
 	Text files.Text `json:"text"`
+
+	// Format is what the file is, which the editor picks its language by.
+	Format files.Format `json:"format"`
 }
 
 // A TextState is how an open text stands to its file.
@@ -51,21 +54,12 @@ type TextChange struct {
 	// NewPath is the path the file was moved to, and "" where it was not.
 	NewPath string `json:"newPath"`
 
+	// Encoding is the encoding the text is saved in, which a save may change.
+	Encoding files.Encoding `json:"encoding"`
+
 	// Edits turn the text of the version before into this one's, each counted in that text. There
 	// are none where only the file changed, as by a save.
 	Edits []TextEdit `json:"edits"`
-}
-
-// A TextSave is one open text to save.
-type TextSave struct {
-	Path string `json:"path"`
-
-	// DiskHash is that of the TextState the user saw. Where the file has another content by now,
-	// it is not written over.
-	DiskHash string `json:"diskHash"`
-
-	// Encoding is the encoding to save in, and "" for the one the text has.
-	Encoding files.Encoding `json:"encoding"`
 }
 
 // An openText is the text of a file that a tab shows or that is unsaved.
@@ -84,6 +78,11 @@ func (t openText) toState() TextState {
 		Version: t.version, IsUnsaved: text.Hash() != text.ContentHash,
 		DiskHash: t.diskHash, IsStale: t.diskHash != text.ContentHash,
 	}
+}
+
+// toChange returns the change that tells how the text stands now, with no edits.
+func (t openText) toChange() TextChange {
+	return TextChange{TextState: t.toState(), Path: t.path, Encoding: t.document.Text.Encoding}
 }
 
 // OpenText opens a file's text for a tab, which closes it with CloseText. An unsaved text is given
@@ -110,7 +109,7 @@ func (s *Service) OpenText(path string) (OpenText, error) {
 	text.tabs++
 	s.open.Store(open.refresh(nil, withText(open.texts, text)))
 
-	return OpenText{TextState: text.toState(), Text: text.document.Text}, nil
+	return OpenText{TextState: text.toState(), Text: text.document.Text, Format: open.findPlace(path).Format}, nil
 }
 
 // EditText changes an open text as it was typed, and returns its state after. The edits are
@@ -143,22 +142,18 @@ func (s *Service) EditText(path string, version int, edits []TextEdit) (TextStat
 		return cmp.Compare(edit.Span.Start, other.Span.Start)
 	})
 
-	after, err := made.Apply(before)
-	if err != nil {
+	edited := *open
+	running := &runningEdit{open: &edited}
+	if _, err := running.applyEdits(loadorder.EditPart{Work: loadorder.WorkEdit, Path: text.path, Edits: made}); err != nil {
 		return TextState{}, err
 	}
 
-	// What is typed under another program's change is not the file's newest text.
-	if !text.toState().IsStale {
-		s.addUserEdit(UserEdit{Work: loadorder.WorkEdit, Path: text.path, Before: before, After: after})
+	for _, userEdit := range running.userEdits {
+		s.addUserEdit(userEdit)
 	}
+	s.followTexts(open, edited.texts, running.textChanges)
 
-	text, textChange := open.changeText(text, after, made.Edits)
-	s.open.Store(open.refresh(nil, withText(open.texts, text)))
-	s.sendTextChanges([]TextChange{textChange})
-	s.app.Event.Emit(EventFilesChanged)
-
-	return textChange.TextState, nil
+	return running.textChanges[0].TextState, nil
 }
 
 // ListUnsavedTexts returns the paths of the texts that closing the workspace would lose.
@@ -182,9 +177,11 @@ func (s *Service) ListUnsavedTexts() []string {
 // ReadDiskText returns the text of a file as the disk holds it, to compare an unsaved one with.
 func (s *Service) ReadDiskText(path string) (files.Text, error) { return files.ReadText(path) }
 
-// SaveTexts writes open texts to their files. One that cannot be saved stays unsaved and is an
-// error, and the others are saved all the same.
-func (s *Service) SaveTexts(saves []TextSave) error {
+// SaveTexts writes open texts to their files by their paths, whether or not a tab shows them, in
+// the encoding given or each in its own for "". One that cannot be saved stays unsaved and is an
+// error, and the others are saved all the same. A file that another program changed since its
+// TextState last told of it is not written over.
+func (s *Service) SaveTexts(paths []string, encoding files.Encoding) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -197,9 +194,9 @@ func (s *Service) SaveTexts(saves []TextSave) error {
 	var fileChanges []files.FileChange
 	var textChanges []TextChange
 	var saveErrors []error
-	for _, save := range saves {
-		newest, _ := open.ReadNewestText(save.Path) // saveText returns the error of a file it cannot read
-		text, err := open.saveText(save)
+	for _, path := range paths {
+		newest, _ := open.ReadNewestText(path) // saveText returns the error of a file it cannot read
+		text, err := open.saveText(path, encoding)
 		if err != nil {
 			saveErrors = append(saveErrors, err)
 
@@ -213,7 +210,7 @@ func (s *Service) SaveTexts(saves []TextSave) error {
 
 		saved.texts = withText(saved.texts, text)
 		fileChanges = append(fileChanges, files.FileChange{Path: text.path})
-		textChanges = append(textChanges, TextChange{Path: text.path, TextState: text.toState()})
+		textChanges = append(textChanges, text.toChange())
 	}
 
 	s.followDisk(&saved, fileChanges, textChanges)
@@ -221,7 +218,8 @@ func (s *Service) SaveTexts(saves []TextSave) error {
 	return errors.Join(saveErrors...)
 }
 
-// ResetText gives an open text the content its file has on disk.
+// ResetText gives an open text the content its file has on disk. The text of a file that is gone
+// goes with it: it is open no longer, and its change tells of a text with nothing unsaved.
 func (s *Service) ResetText(path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -231,20 +229,25 @@ func (s *Service) ResetText(path string) error {
 		return err
 	}
 
-	newest, err := open.ReadNewestText(path)
-	if err != nil {
-		return err
-	}
-	disk, err := files.ReadText(path)
+	disk, err := readDisk(path)
 	if err != nil {
 		return err
 	}
 
-	s.addUserEdit(UserEdit{Work: loadorder.WorkEdit, Path: text.path, Before: newest.Text, After: disk.Text})
-	text, textChange := open.replaceText(text, disk)
-	s.open.Store(open.refresh(nil, withText(open.texts, text)))
-	s.sendTextChanges([]TextChange{textChange})
-	s.app.Event.Emit(EventFilesChanged)
+	texts := maps.Clone(open.texts)
+	textChange := text.toChange()
+	textChange.TextState = TextState{Version: text.version + 1}
+	if disk.ContentHash == "" {
+		delete(texts, files.FoldPath(path))
+	} else {
+		newest, _ := open.ReadNewestText(path) // readDisk read the file a moment ago
+
+		s.addUserEdit(UserEdit{Work: loadorder.WorkEdit, Path: text.path, Before: newest.Text, After: disk.Text})
+		text, textChange = open.replaceText(text, disk)
+		texts = withText(texts, text)
+	}
+
+	s.followTexts(open, texts, []TextChange{textChange})
 
 	return nil
 }
@@ -287,9 +290,37 @@ func (s *Service) lookupText(path string) (*OpenWorkspace, openText, error) {
 	return open, text, err
 }
 
+// followTexts puts open texts that changed with nothing changed on disk in place, and tells of
+// them. The caller holds mu.
+func (s *Service) followTexts(open *OpenWorkspace, texts map[string]openText, textChanges []TextChange) {
+	s.open.Store(open.refresh(nil, texts))
+	s.sendTextChanges(textChanges)
+	s.app.Event.Emit(EventFilesChanged, FilesChange{})
+}
+
+// sendTextChanges tells of the changes of open texts, and has the tabs follow each: unsaved text
+// that no tab shows gets one, and a file that is gone with nothing unsaved loses its tabs. The tabs
+// of a file that moved follow the edit that moved it.
 func (s *Service) sendTextChanges(textChanges []TextChange) {
 	for _, textChange := range textChanges {
 		s.app.Event.Emit(EventTextChanged, textChange)
+
+		switch {
+		case textChange.NewPath != "":
+		case textChange.IsUnsaved:
+			s.showUnsavedText(textChange.Path)
+		case textChange.DiskHash == "":
+			if err := s.layout.CloseFileTabs(textChange.Path); err != nil {
+				s.app.Logger.Error("close the tabs of a file that is gone", "path", textChange.Path, "error", err)
+			}
+		}
+	}
+}
+
+// showUnsavedText has a tab show a file whose text is unsaved, in the main window where none does.
+func (s *Service) showUnsavedText(path string) {
+	if err := s.layout.ShowFile(path); err != nil {
+		s.app.Logger.Error("show unsaved text in a tab", "path", path, "error", err)
 	}
 }
 
@@ -314,30 +345,31 @@ func (o *OpenWorkspace) walk(path string, text files.Text) *document.Document {
 	return document.Walk(o.vanilla.Schema, file, text)
 }
 
-// saveText writes an open text to its file, and returns it as it is then.
-func (o *OpenWorkspace) saveText(save TextSave) (openText, error) {
-	text, err := o.lookupText(save.Path)
+// saveText writes an open text to its file, in an encoding or in its own for "", and returns it as
+// it is then. It is an error where the file has another content than the text's state tells.
+func (o *OpenWorkspace) saveText(path string, encoding files.Encoding) (openText, error) {
+	text, err := o.lookupText(path)
 	if err != nil {
 		return openText{}, err
 	}
-	if err := o.verifyWritable(save.Path); err != nil {
+	if err := o.verifyWritable(path); err != nil {
 		return openText{}, err
 	}
 
-	disk, err := readDisk(save.Path)
+	disk, err := readDisk(path)
 	if err != nil {
 		return openText{}, err
 	}
-	if disk.ContentHash != save.DiskHash {
-		return openText{}, fmt.Errorf("another program changed %s", save.Path)
+	if disk.ContentHash != text.diskHash {
+		return openText{}, fmt.Errorf("another program changed %s", path)
 	}
 
 	saved := *text.document
-	saved.Text.Encoding = cmp.Or(save.Encoding, saved.Text.Encoding)
+	saved.Text.Encoding = cmp.Or(encoding, saved.Text.Encoding)
 	saved.Text.ContentHash = saved.Text.Hash()
 	text.document, text.diskHash = &saved, saved.Text.ContentHash
 
-	return text, files.WriteText(save.Path, saved.Text)
+	return text, files.WriteText(path, saved.Text)
 }
 
 // changeText returns an open text with another text in its place, and the change that tells of it,
@@ -359,7 +391,7 @@ func (o *OpenWorkspace) changeText(text openText, after string, edits []jomini.E
 	text.document = o.walk(text.path, changed)
 	text.version++
 
-	textChange := TextChange{TextState: text.toState(), Path: text.path}
+	textChange := text.toChange()
 	lines := jomini.NewLines(before.Text)
 	for _, edit := range edits {
 		textChange.Edits = append(textChange.Edits, TextEdit{
@@ -376,7 +408,7 @@ func (o *OpenWorkspace) replaceText(text openText, disk files.Text) (openText, T
 	edits := loadorder.CompareTexts(text.document.Text.Text, disk.Text)
 	text, textChange := o.changeText(text, disk.Text, edits.Edits)
 	text.document.Text, text.diskHash = disk, disk.ContentHash
-	textChange.TextState = text.toState()
+	textChange.TextState, textChange.Encoding = text.toState(), disk.Encoding
 
 	return text, textChange
 }
@@ -400,12 +432,12 @@ func (o *OpenWorkspace) refreshTexts(fileChanges []files.FileChange) (map[string
 			continue
 		}
 
-		textChange := TextChange{Path: text.path}
+		var textChange TextChange
 		if disk.ContentHash != "" && !text.toState().IsUnsaved {
 			text, textChange = o.replaceText(text, disk)
 		} else {
 			text.diskHash = disk.ContentHash
-			textChange.TextState = text.toState()
+			textChange = text.toChange()
 		}
 
 		texts[foldedPath] = text

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -351,20 +350,13 @@ func writeAgentFiles(agent *OfferedAgent, folder string, values placeholderValue
 	for relativePath, settings := range agent.settingsFiles {
 		path := files.Join(folder, relativePath)
 		kept := map[string]any{}
-		content, err := os.ReadFile(path)
-		if err == nil {
-			err = json.Unmarshal(content, &kept)
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := files.ReadJSON(path, &kept); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 
 		written, _ := values.fill(settings).(map[string]any)
 		maps.Copy(kept, written)
-		if content, err = json.MarshalIndent(kept, "", "  "); err != nil {
-			return err
-		}
-		if err := files.WriteContent(path, append(content, '\n')); err != nil {
+		if err := files.WriteJSON(path, kept); err != nil {
 			return err
 		}
 	}

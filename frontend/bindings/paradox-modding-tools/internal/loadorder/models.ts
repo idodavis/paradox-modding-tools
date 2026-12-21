@@ -3,10 +3,274 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as document$0 from "../document/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../files/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as jomini$0 from "../jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as loc$0 from "../loc/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as schema$0 from "../schema/models.js";
+
+/**
+ * A Copy is one copy of a definition or of a localization key.
+ */
+export interface Copy {
+    /**
+     * Database is the key of the database the key is a definition of.
+     */
+    "database": string;
+    "key": string;
+    "role": string;
+    "site": document$0.Site;
+
+    /**
+     * Position is the occurrence's place among those of its file.
+     */
+    "position": number;
+
+    /**
+     * Holder is the position, among the file's occurrences, of the one that defines the definition
+     * this one is written in, and noHolder for one written in none.
+     */
+    "holder": number;
+
+    /**
+     * Field is the key a reference is given to, as add_trait. Own is whether that key is written
+     * straight in its definition's block, as an event's title is and the name of its option is not.
+     */
+    "field"?: string;
+    "own"?: boolean;
+
+    /**
+     * Optional is whether nothing is wrong where no definition has a reference's key: one that
+     * script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
+     */
+    "optional"?: boolean;
+
+    /**
+     * Parameters holds, for a definition, each parameter its block uses: TARGET for $TARGET$, and
+     * TARGET|root for one with a default wherever it is used. For a reference to a scripted
+     * definition it holds each parameter given there, as TARGET.
+     */
+    "parameters"?: string[] | null;
+
+    /**
+     * EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
+     * Priority the override priority its definition writes, 0 where it writes none.
+     */
+    "entryMode"?: string;
+    "priority"?: number;
+
+    /**
+     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
+     * writes under its database's GroupField, or its namespace where its files declare one.
+     */
+    "definitionGroup"?: string;
+
+    /**
+     * Hash is the hash of what is written after the key: a definition's block, a table row's other
+     * columns or a localization's text. It is 0 for a reference.
+     */
+    "hash"?: number;
+
+    /**
+     * Local is whether a defining occurrence is known in its own file alone, as a scripted trigger
+     * an event file defines for itself is.
+     */
+    "local"?: boolean;
+
+    /**
+     * Date is the date of the block the occurrence is written in, as 1066.9.15 is for a holder a
+     * title's history names there. The zero date is none.
+     */
+    "date"?: jomini$0.GameDate;
+
+    /**
+     * Origin is the mod the copy is in, or files.OriginVanilla.
+     */
+    "origin": string;
+
+    /**
+     * Language is the language of a localization's copy, and "" for any other.
+     */
+    "language"?: loc$0.Language;
+
+    /**
+     * CopyState is what the copy is in the load order: CopyStateWinner or one of the constants
+     * beside it. It is "" in a database that sets up another's definitions, where none wins.
+     */
+    "copyState"?: string;
+}
+
+/**
+ * A Definition is one named thing of a database, as a load order has it. An effect the dumps list
+ * is one, with no copy.
+ */
+export interface Definition {
+    /**
+     * Database and Key are those it is defined by, which are not those it was asked by where it
+     * makes the key or is taken for a definition of another database.
+     */
+    "database": string;
+    "key": string;
+
+    /**
+     * Field is what the dumps say of the key it was asked by, and nil where they do not list it.
+     */
+    "field"?: schema$0.Field | null;
+
+    /**
+     * Title and Description are what a player reads, and Icon is the path of its texture on disk.
+     * Each is "" where the definition has none.
+     */
+    "title"?: string;
+    "description"?: string;
+    "icon"?: string;
+
+    /**
+     * Copies are its copies, in the order resolveCopies gives them: the one the game uses first.
+     */
+    "copies"?: Copy[] | null;
+
+    /**
+     * KeyState is KeyStatePlain or one of the constants beside it, and "" for a definition with no
+     * copy and for one that sets up another. WinnerReason says why the first copy wins.
+     */
+    "keyState"?: string;
+    "winnerReason"?: document$0.SentencePart[] | null;
+
+    /**
+     * Setups are the copies that say what it is like when a game begins.
+     */
+    "setups"?: DefinitionSetup[] | null;
+
+    /**
+     * Parents are the definitions it takes from what it does not write itself, in the order it
+     * names them.
+     */
+    "parents"?: (Definition | null)[] | null;
+
+    /**
+     * TextOf is the definition whose title or description a localization key's text is. Find alone
+     * gives it.
+     */
+    "textOf"?: Definition | null;
+
+    /**
+     * CanOverride is whether the copy the game uses can be copied into a mod of the user's own, as
+     * FindOverridable has it. Find alone gives it.
+     */
+    "canOverride"?: boolean;
+
+    /**
+     * Records are what its block holds, with what is joined to it after. FillRecords alone gives
+     * them.
+     */
+    "records"?: document$0.Record[] | null;
+}
+
+/**
+ * A DefinitionSetup is what a history or a setup file says of one definition.
+ */
+export interface DefinitionSetup {
+    /**
+     * Database is the key of the database the key is a definition of.
+     */
+    "database": string;
+    "key": string;
+    "role": string;
+    "site": document$0.Site;
+
+    /**
+     * Position is the occurrence's place among those of its file.
+     */
+    "position": number;
+
+    /**
+     * Holder is the position, among the file's occurrences, of the one that defines the definition
+     * this one is written in, and noHolder for one written in none.
+     */
+    "holder": number;
+
+    /**
+     * Field is the key a reference is given to, as add_trait. Own is whether that key is written
+     * straight in its definition's block, as an event's title is and the name of its option is not.
+     */
+    "field"?: string;
+    "own"?: boolean;
+
+    /**
+     * Optional is whether nothing is wrong where no definition has a reference's key: one that
+     * script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
+     */
+    "optional"?: boolean;
+
+    /**
+     * Parameters holds, for a definition, each parameter its block uses: TARGET for $TARGET$, and
+     * TARGET|root for one with a default wherever it is used. For a reference to a scripted
+     * definition it holds each parameter given there, as TARGET.
+     */
+    "parameters"?: string[] | null;
+
+    /**
+     * EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
+     * Priority the override priority its definition writes, 0 where it writes none.
+     */
+    "entryMode"?: string;
+    "priority"?: number;
+
+    /**
+     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
+     * writes under its database's GroupField, or its namespace where its files declare one.
+     */
+    "definitionGroup"?: string;
+
+    /**
+     * Hash is the hash of what is written after the key: a definition's block, a table row's other
+     * columns or a localization's text. It is 0 for a reference.
+     */
+    "hash"?: number;
+
+    /**
+     * Local is whether a defining occurrence is known in its own file alone, as a scripted trigger
+     * an event file defines for itself is.
+     */
+    "local"?: boolean;
+
+    /**
+     * Date is the date of the block the occurrence is written in, as 1066.9.15 is for a holder a
+     * title's history names there. The zero date is none.
+     */
+    "date"?: jomini$0.GameDate;
+
+    /**
+     * Origin is the mod the copy is in, or files.OriginVanilla.
+     */
+    "origin": string;
+
+    /**
+     * Language is the language of a localization's copy, and "" for any other.
+     */
+    "language"?: loc$0.Language;
+
+    /**
+     * CopyState is what the copy is in the load order: CopyStateWinner or one of the constants
+     * beside it. It is "" in a database that sets up another's definitions, where none wins.
+     */
+    "copyState"?: string;
+
+    /**
+     * ReadBy are the keys of the definitions the game reads its file for, as the bookmarks of
+     * Europa Universalis V, and none in a game that reads it for every one.
+     */
+    "readBy"?: string[] | null;
+}
 
 /**
  * An EditPart is what a FileEdit does to one file or folder.
@@ -83,9 +347,117 @@ export interface FileEdit {
 }
 
 /**
+ * A Fix is an edit offered for a finding, or for a definition to override.
+ */
+export interface Fix {
+    /**
+     * Label is what the act is called where it can be undone.
+     */
+    "label": string;
+    "parts": EditPart[] | null;
+
+    /**
+     * IsGuess is whether it may not be what was meant, as the nearest key may not.
+     */
+    "isGuess": boolean;
+
+    /**
+     * Caret is where the caret goes once the fix is applied: between the quotes of the first text
+     * it adds, at the copy an override writes, and else after what it writes.
+     */
+    "caret": document$0.Site;
+}
+
+/**
  * A NamedColor is a color that script can write by its key.
  */
 export interface NamedColor {
     "key": string;
     "color": jomini$0.Color;
+}
+
+/**
+ * A Reference is an occurrence that refers to a definition.
+ */
+export interface Reference {
+    /**
+     * Database is the key of the database the key is a definition of.
+     */
+    "database": string;
+    "key": string;
+    "role": string;
+    "site": document$0.Site;
+
+    /**
+     * Position is the occurrence's place among those of its file.
+     */
+    "position": number;
+
+    /**
+     * Holder is the position, among the file's occurrences, of the one that defines the definition
+     * this one is written in, and noHolder for one written in none.
+     */
+    "holder": number;
+
+    /**
+     * Field is the key a reference is given to, as add_trait. Own is whether that key is written
+     * straight in its definition's block, as an event's title is and the name of its option is not.
+     */
+    "field"?: string;
+    "own"?: boolean;
+
+    /**
+     * Optional is whether nothing is wrong where no definition has a reference's key: one that
+     * script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
+     */
+    "optional"?: boolean;
+
+    /**
+     * Parameters holds, for a definition, each parameter its block uses: TARGET for $TARGET$, and
+     * TARGET|root for one with a default wherever it is used. For a reference to a scripted
+     * definition it holds each parameter given there, as TARGET.
+     */
+    "parameters"?: string[] | null;
+
+    /**
+     * EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
+     * Priority the override priority its definition writes, 0 where it writes none.
+     */
+    "entryMode"?: string;
+    "priority"?: number;
+
+    /**
+     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
+     * writes under its database's GroupField, or its namespace where its files declare one.
+     */
+    "definitionGroup"?: string;
+
+    /**
+     * Hash is the hash of what is written after the key: a definition's block, a table row's other
+     * columns or a localization's text. It is 0 for a reference.
+     */
+    "hash"?: number;
+
+    /**
+     * Local is whether a defining occurrence is known in its own file alone, as a scripted trigger
+     * an event file defines for itself is.
+     */
+    "local"?: boolean;
+
+    /**
+     * Date is the date of the block the occurrence is written in, as 1066.9.15 is for a holder a
+     * title's history names there. The zero date is none.
+     */
+    "date"?: jomini$0.GameDate;
+
+    /**
+     * Origin is the mod the reference is in, or files.OriginVanilla.
+     */
+    "origin": string;
+
+    /**
+     * Definition is the occurrence that defines what it is written in, and nil where that is
+     * nothing.
+     */
+    "definition"?: document$0.Occurrence | null;
 }

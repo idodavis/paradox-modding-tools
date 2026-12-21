@@ -74,8 +74,8 @@ func TestService_SaveMods(t *testing.T) {
 		map[string]string{traitsPath: "calm = { }\n"}, map[string]string{traitsPath: "calm = { }\n"})
 	open := openWorkspace(t, service)
 	first, last := open.Mods[0].Mod, open.Mods[1].Mod
-	noColor, unknown, gone := last, last, last
-	noColor.Color, unknown.ID, gone.Folder = "", "unknown", filepath.Join(last.Folder, "gone")
+	noColor, gone := last, last
+	noColor.Color, gone.Folder = "", filepath.Join(last.Folder, "gone")
 
 	tests := []struct {
 		name       string
@@ -84,11 +84,11 @@ func TestService_SaveMods(t *testing.T) {
 		wantErr    bool
 	}{
 		{name: "named_twice", mods: []app.Mod{first, first}, wantErr: true},
-		{name: "unknown_mod", mods: []app.Mod{first, unknown}, wantErr: true},
 		{name: "folder_without_a_mod", mods: []app.Mod{first, gone}, wantErr: true},
 		{name: "same_order", mods: []app.Mod{first, last}, wantWinner: lastMod},
 		{name: "other_order", mods: []app.Mod{noColor, first}, wantWinner: firstMod},
 		{name: "one_taken_out", mods: []app.Mod{noColor}, wantWinner: lastMod},
+		{name: "put_back", mods: []app.Mod{last, first}, wantWinner: firstMod},
 	}
 
 	for _, test := range tests {

@@ -12,13 +12,14 @@ import (
 	"paradox-modding-tools/internal/texture"
 )
 
+// descriptionEnding is what follows a title's localization key in the key of its description.
+const descriptionEnding = "_desc"
+
 // fillTexts gives a definition its title, its description and its icon. The title is the first of
 // these that has a text: the one its own field names, its own key's, and the one its database's
 // title key names. The description goes by the same order, with the title's key and _desc after it
 // in the middle.
 func (l *LoadOrder) fillTexts(definition *Definition, texts *textReader) {
-	const descriptionEnding = "_desc"
-
 	database, ok := l.lookupDatabase(definition.Database)
 	if !ok {
 		return

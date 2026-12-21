@@ -2,12 +2,7 @@ package app
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -71,6 +66,11 @@ type AppWindow struct {
 	// Page is the page it holds, by its route's name, and Address the address it opened on.
 	Page    string `json:"page"`
 	Address string `json:"address"`
+
+	// EditorGroups are its editor groups, as rows of columns, and ActiveGroup the id of the one
+	// the user works in. A page other than Code has none.
+	EditorGroups [][]EditorGroup `json:"editorGroups"`
+	ActiveGroup  int             `json:"activeGroup"`
 }
 
 // A ShownAddress is an address and the app window that is to show it, by its name.
@@ -79,64 +79,16 @@ type ShownAddress struct {
 	Address   string `json:"address"`
 }
 
-// A workspaceLayout is the app windows a workspace has open, as its file keeps them.
-type workspaceLayout struct {
-	AppWindows []AppWindow `json:"appWindows"`
-}
-
-// OpenLayout closes the app windows that are open beside the main one, and opens those the
-// workspace with an id had open when it was left. From then on each one opened or closed is kept
-// for that workspace. With the id "" it only closes them, as where no workspace is open. A layout
-// that cannot be read starts anew. It is an error where no workspace has the id, and where one of
-// the app windows does not open.
-func (s *Service) OpenLayout(workspaceID string) error {
-	s.mu.Lock()
-	open := s.appWindows
-	s.appWindows, s.layoutPath = nil, ""
-	s.layoutCount++
-	s.mu.Unlock()
-
-	for _, appWindow := range open {
-		if window, ok := s.app.Window.GetByName(appWindow.Name); ok {
-			window.Close()
-		}
-	}
-	if workspaceID == "" {
-		s.app.Event.Emit(EventAppWindowsChanged)
-
-		return nil
+// OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given in its
+// first editor group, and sends EventAppWindowsChanged. It is an error where one of its name is
+// open.
+func (s *Service) OpenAppWindow(appWindow AppWindow, tabs []Tab) error {
+	if len(tabs) > 0 {
+		editorGroup, _ := findTargetGroup(&appWindow, 0) // the active one is always found or made
+		editorGroup.Tabs = append(editorGroup.Tabs, tabs...)
+		trimEditorGroups(&appWindow)
 	}
 
-	if _, err := s.config.Config().LookupWorkspace(workspaceID); err != nil {
-		return err
-	}
-
-	var kept workspaceLayout
-	path := filepath.Join(s.folders.Config, "layouts", workspaceID+".json")
-	content, err := os.ReadFile(path)
-	if err == nil {
-		err = json.Unmarshal(content, &kept)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		s.app.Logger.Error("read the workspace's layout, which starts anew", "error", err)
-		kept = workspaceLayout{}
-	}
-
-	s.mu.Lock()
-	s.layoutPath = path
-	s.mu.Unlock()
-
-	var errs []error
-	for _, appWindow := range kept.AppWindows {
-		errs = append(errs, s.OpenAppWindow(appWindow))
-	}
-
-	return errors.Join(errs...)
-}
-
-// OpenAppWindow opens an app window, at 1,200 by 800 on its address, and sends
-// EventAppWindowsChanged. It is an error where one of its name is open.
-func (s *Service) OpenAppWindow(appWindow AppWindow) error {
 	s.mu.Lock()
 	isOpen := appWindow.Name == MainWindowName || slices.ContainsFunc(s.appWindows, func(other AppWindow) bool {
 		return other.Name == appWindow.Name
@@ -173,10 +125,14 @@ func (s *Service) OpenAppWindow(appWindow AppWindow) error {
 		if !isOfOpenLayout {
 			return
 		}
+
+		s.app.Event.Emit(EventAppWindowsChanged)
 		if err := s.writeLayout(); err != nil {
 			s.app.Logger.Error("keep the workspace's layout", "error", err)
 		}
 	})
+
+	s.app.Event.Emit(EventAppWindowsChanged)
 
 	return s.writeLayout()
 }
@@ -213,23 +169,33 @@ func (s *Service) ListAppWindows() []AppWindow {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return slices.Clone(s.appWindows)
+	var appWindows []AppWindow
+	for _, appWindow := range s.appWindows {
+		appWindows = append(appWindows, cloneAppWindow(appWindow))
+	}
+
+	return appWindows
+}
+
+// FindPageHolder returns the name of the app window that holds a page: the page's own where it has
+// one, and else the main window.
+func (s *Service) FindPageHolder(page string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, appWindow := range s.appWindows {
+		if appWindow.Page == page {
+			return appWindow.Name
+		}
+	}
+
+	return MainWindowName
 }
 
 // ShowAddress has the app window that holds a page show an address of it, and brings that one to
-// the front: the page's own where it has one, and else the main window. That app window is told by
-// EventAddressShown.
+// the front. That app window is told by EventAddressShown.
 func (s *Service) ShowAddress(page, address string) error {
-	name := MainWindowName
-
-	s.mu.Lock()
-	for _, appWindow := range s.appWindows {
-		if appWindow.Page == page {
-			name = appWindow.Name
-		}
-	}
-	s.mu.Unlock()
-
+	name := s.FindPageHolder(page)
 	s.app.Event.Emit(EventAddressShown, ShownAddress{AppWindow: name, Address: address})
 
 	return s.ShowAppWindow(name)
@@ -247,24 +213,4 @@ func (s *Service) FindDialogFolder(path string) string {
 	folder, _ := files.FindNearestFolder(path)
 
 	return folder
-}
-
-// writeLayout keeps the app windows that are open for the workspace whose layout is open, and
-// sends EventAppWindowsChanged.
-func (s *Service) writeLayout() error {
-	s.mu.Lock()
-	path, kept := s.layoutPath, workspaceLayout{AppWindows: slices.Clone(s.appWindows)}
-	s.mu.Unlock()
-
-	s.app.Event.Emit(EventAppWindowsChanged)
-	if path == "" {
-		return nil
-	}
-
-	content, err := json.MarshalIndent(kept, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	return files.WriteContent(path, append(content, '\n'))
 }

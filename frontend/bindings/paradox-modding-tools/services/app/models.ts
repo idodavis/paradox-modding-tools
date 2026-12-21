@@ -6,6 +6,9 @@
 import * as install$0 from "../../internal/install/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as jomini$0 from "../../internal/jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as markup$0 from "../../internal/markup/models.js";
 
 /**
@@ -25,6 +28,13 @@ export interface AppWindow {
      */
     "page": string;
     "address": string;
+
+    /**
+     * EditorGroups are its editor groups, as rows of columns, and ActiveGroup the id of the one
+     * the user works in. A page other than Code has none.
+     */
+    "editorGroups": (EditorGroup[] | null)[] | null;
+    "activeGroup": number;
 }
 
 /**
@@ -45,6 +55,15 @@ export interface BugReport {
 }
 
 /**
+ * A CompareSide is one side of a compare: a file's text as PMT has it open, or as the disk holds
+ * it.
+ */
+export interface CompareSide {
+    "path": string;
+    "isOnDisk": boolean;
+}
+
+/**
  * A ConfigSection is a part of the config that changes by itself. The zero ConfigSection is all of
  * it.
  */
@@ -61,6 +80,22 @@ export enum ConfigSection {
     SectionWorkspaces = "workspaces",
     SectionSettings = "settings",
 };
+
+/**
+ * An EditorGroup is one column of tabs.
+ */
+export interface EditorGroup {
+    /**
+     * ID tells the editor group from the others of its app window, through every change.
+     */
+    "id": number;
+    "tabs": Tab[] | null;
+
+    /**
+     * ActiveTab is the position of the tab that shows.
+     */
+    "activeTab": number;
+}
 
 /**
  * An Era is a stretch of a mod's years, from the one it begins in.
@@ -167,6 +202,26 @@ export interface Mod {
 }
 
 /**
+ * OpenTabOptions say where OpenTab opens a tab.
+ */
+export interface OpenTabOptions {
+    /**
+     * EditorGroup is the id of the editor group it opens in, and 0 for the active one.
+     */
+    "editorGroup": number;
+
+    /**
+     * Beside opens it in the editor group at the right of that one, made where there is none.
+     */
+    "beside": boolean;
+
+    /**
+     * Range is what the editor of a file's tab is to show, and nil for where it was.
+     */
+    "range": jomini$0.Range | null;
+}
+
+/**
  * A Release is one published version of PMT.
  */
 export interface Release {
@@ -192,10 +247,7 @@ export interface Release {
  * Settings. ListSettings gives it with its values, which are empty in the catalog itself.
  */
 export interface Setting {
-    /**
-     * Key is written as the section and what is set, as code.minimap.
-     */
-    "key": string;
+    "key": SettingKey;
     "label": string;
     "description": string;
 
@@ -203,7 +255,7 @@ export interface Setting {
      * Section is the page of Settings the setting stands on, and Heading the heading it stands
      * under there.
      */
-    "section": string;
+    "section": SettingSection;
     "heading": string;
     "control": SettingControl;
     "default": any;
@@ -218,7 +270,7 @@ export interface Setting {
     "list": string;
 
     /**
-     * Min and Max are the range of a ControlNumber or a ControlPort.
+     * Min and Max are the range of a ControlNumber, a ControlPort or a ControlIndent's size.
      */
     "min": number;
     "max": number;
@@ -227,6 +279,11 @@ export interface Setting {
      * Words are what the search also finds the setting by.
      */
     "words": string;
+
+    /**
+     * IsSampled is whether Settings shows the setting at work, in a few lines of script beside it.
+     */
+    "isSampled": boolean;
     "owner": SettingOwner;
 
     /**
@@ -263,8 +320,9 @@ export enum SettingControl {
 
     /**
      * The controls of a setting. A switch has true or false, a choice one of its choices' values, a
-     * number and a port a whole number, a text a string, ticks and a list strings, and the shortcuts
-     * the keys of each command they were changed for.
+     * number and a port a whole number, a text a string, ticks and a list strings, an indent "with",
+     * one of its choices' values, and "size", a whole number, and the shortcuts the keys of each
+     * command they were changed for.
      */
     ControlSwitch = "switch",
     ControlChoice = "choice",
@@ -273,7 +331,62 @@ export enum SettingControl {
     ControlText = "text",
     ControlTicks = "ticks",
     ControlList = "list",
+    ControlIndent = "indent",
     ControlShortcuts = "shortcuts",
+};
+
+/**
+ * A SettingKey names a setting, as its section and what is set: code.minimap.
+ */
+export enum SettingKey {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The keys of the settings, in the catalog's order. A service and the frontend read a setting by
+     * its constant.
+     */
+    TipsSetting = "general.tips",
+    PagesSetting = "general.pages",
+    OpensOnSetting = "general.opensOn",
+    ReopenFilesSetting = "general.reopenFiles",
+    ThemeSetting = "appearance.theme",
+    ModeSetting = "appearance.mode",
+    ModColorsSetting = "appearance.modColors",
+    ModNamesSetting = "appearance.modNames",
+    ScaleSetting = "appearance.scale",
+    PanelTextSizeSetting = "appearance.panelTextSize",
+    DensitySetting = "appearance.density",
+    FontSetting = "appearance.font",
+    TextSizeSetting = "appearance.textSize",
+    LineHeightSetting = "appearance.lineHeight",
+    IndentSetting = "code.indent",
+    CloseBracketsSetting = "code.closeBrackets",
+    CompletionSetting = "code.completion",
+    CompletionPicturesSetting = "code.completionPictures",
+    GreyTextSetting = "code.greyText",
+    SignatureHelpSetting = "code.signatureHelp",
+    HoverCardsSetting = "code.hoverCards",
+    TextHintsSetting = "code.textHints",
+    WordWrapSetting = "code.wordWrap",
+    MinimapSetting = "code.minimap",
+    FoldingSetting = "code.folding",
+    DrawnSetting = "code.drawn",
+    FindingsSetting = "code.findings",
+    ExplorerShownSetting = "code.explorerShown",
+    StickyFoldersSetting = "code.stickyFolders",
+    FollowSetting = "code.follow",
+    CoatsOpenAsSetting = "code.coatsOpenAs",
+    ShellSetting = "code.shell",
+    ShortcutsSetting = "keyboard.shortcuts",
+    PortSetting = "agents.port",
+    FollowingSetting = "agents.following",
+    AllowedSetting = "agents.allowed",
+    ShellAllowedSetting = "agents.shellAllowed",
+    ShellDeniedSetting = "agents.shellDenied",
+    LanguageSetting = "workspace.language",
 };
 
 /**
@@ -294,11 +407,100 @@ export enum SettingOwner {
 };
 
 /**
+ * A SettingSection is a page of Settings, by the settings that stand on it.
+ */
+export enum SettingSection {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The sections of the catalog, in the order Settings lists them.
+     */
+    GeneralSection = "general",
+    AppearanceSection = "appearance",
+    CodeSection = "code",
+    KeyboardSection = "keyboard",
+    AgentsSection = "agents",
+    WorkspaceSection = "workspace",
+};
+
+/**
  * A ShownAddress is an address and the app window that is to show it, by its name.
  */
 export interface ShownAddress {
     "appWindow": string;
     "address": string;
+}
+
+/**
+ * A ShownRange is what EventRangeShown carries: the range of a file that the editor of its tab is
+ * to show, in one editor group of one app window.
+ */
+export interface ShownRange {
+    "appWindow": string;
+    "editorGroup": number;
+    "path": string;
+    "range": jomini$0.Range;
+}
+
+/**
+ * A SplitSide is the side of an editor group that a new one is made at.
+ */
+export enum SplitSide {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The sides. Left and right make a column of the editor group's row, top and bottom a row.
+     */
+    SideLeft = "left",
+    SideRight = "right",
+    SideTop = "top",
+    SideBottom = "bottom",
+};
+
+/**
+ * A Tab is one tab of an editor group, which shows what its id names among those of its type.
+ */
+export interface Tab {
+    /**
+     * TabType is the row of the frontend's table of tabs that draws it, and ID what it shows of
+     * that type: a file's path for TabFile, and "" for TabCompare, which shows its Sides.
+     */
+    "tabType": string;
+    "id": string;
+
+    /**
+     * Sides are the two sides of a TabCompare, the left one first.
+     */
+    "sides": CompareSide[] | null;
+
+    /**
+     * IsPreview is whether the next tab opened as a preview takes its place.
+     */
+    "isPreview": boolean;
+}
+
+/**
+ * A TabMove says which tab MoveTab moves, and where to.
+ */
+export interface TabMove {
+    "appWindow": string;
+    "editorGroup": number;
+    "position": number;
+
+    /**
+     * ToEditorGroup is an editor group of ToAppWindow. With no ToSide the tab goes to ToPosition
+     * among its tabs, and else into a new editor group at that side of it.
+     */
+    "toAppWindow": string;
+    "toEditorGroup": number;
+    "toPosition": number;
+    "toSide": SplitSide;
 }
 
 /**
@@ -331,5 +533,5 @@ export interface Workspace {
      * Settings holds the value of each setting the user set for the workspace, by the setting's
      * key.
      */
-    "settings": { [_ in string]?: any } | null;
+    "settings": { [_ in SettingKey]?: any } | null;
 }

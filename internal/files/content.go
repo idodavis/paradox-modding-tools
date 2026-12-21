@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -252,6 +253,30 @@ func WriteContent(path string, content []byte) error {
 
 		return err
 	})
+}
+
+// ReadJSON reads the JSON a file keeps into a value. A file that is not there leaves the value as
+// it was and is no error.
+func ReadJSON(path string, value any) error {
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return json.Unmarshal(content, value)
+}
+
+// WriteJSON writes a value to a file as JSON a person can read, as WriteContent writes.
+func WriteJSON(path string, value any) error {
+	content, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return WriteContent(path, append(content, '\n'))
 }
 
 // Move moves a file or a folder to a new path, making the folder it goes in first. It returns an

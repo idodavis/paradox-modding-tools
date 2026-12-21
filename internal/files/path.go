@@ -13,7 +13,12 @@ import (
 
 // IsWithin reports whether a path is a folder or below it. An empty folder holds nothing.
 func IsWithin(folder, path string) bool {
-	return folder != "" && (FoldPath(folder) == FoldPath(path) || IsUnder(folder, path))
+	return folder != "" && (IsSamePath(folder, path) || IsUnder(folder, path))
+}
+
+// IsSamePath reports whether two paths are one, in any letter case and with either slash.
+func IsSamePath(path, other string) bool {
+	return FoldPath(path) == FoldPath(other)
 }
 
 // IsUnder reports whether a path is below a folder.
@@ -36,6 +41,20 @@ func ToRelativePath(folder, path string) (string, bool) {
 	depth := strings.Count(foldedFolder, "/") + 1
 
 	return strings.SplitN(toSlash(path), "/", depth+1)[depth], true
+}
+
+// MovePath returns where a file is once a file or a folder at a path has moved to a new one: the
+// new path for that file itself, its place below the new path for one below the folder, and the
+// path it has for any other.
+func MovePath(filePath, path, newPath string) string {
+	if relativePath, ok := ToRelativePath(path, filePath); ok {
+		return Join(newPath, relativePath)
+	}
+	if IsSamePath(path, filePath) {
+		return newPath
+	}
+
+	return filePath
 }
 
 // FoldPath returns a path's folded path: cleaned, in lower case and with forward slashes.

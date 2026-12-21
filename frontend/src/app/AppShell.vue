@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { defineShortcuts } from "@nuxt/ui/composables";
 import { useQueryCache } from "@pinia/colada";
+import { useEventListener } from "@vueuse/core";
 import { computed, onScopeDispose, watchEffect } from "vue";
 import { RouterView, useRoute } from "vue-router";
 
+import { writeShortcut } from "@/app/commands";
 import { listenToAppEvents } from "@/app/events";
 import { PAGES } from "@/app/pages";
 import { NO_PAGE } from "@/app/router";
 import { describeTheme } from "@/app/themes";
 import { useCommands } from "@/app/useCommands";
-import { FRAME_SETTINGS, useSettings } from "@/app/useSettings";
+import { useSettings } from "@/app/useSettings";
 import { useStartToasts } from "@/app/useStartToasts";
 import { IS_MAIN_WINDOW } from "@/app/windows";
+import { SettingKey } from "@services/app";
 import { Service } from "@services/mcp";
 
 import StatusBar from "./StatusBar.vue";
@@ -20,6 +22,14 @@ import TopBar from "./TopBar.vue";
 
 const route = useRoute();
 const { openWorkspace, workspaceId, readSetting } = useSettings();
+
+// A page that shows the open workspace is drawn while one is open: between two workspaces it
+// would ask Go for what no workspace answers, and keep what it keeps under no workspace's id.
+const isPageDrawn = computed(() => {
+  const page = PAGES.find((other) => other.name === route.name);
+
+  return !page?.needsWorkspace || workspaceId.value !== "";
+});
 
 onScopeDispose(listenToAppEvents(useQueryCache()));
 
@@ -41,37 +51,41 @@ if (IS_MAIN_WINDOW) {
 watchEffect(() => {
   const root = document.documentElement;
   const theme = describeTheme(
-    readSetting(FRAME_SETTINGS.theme, "pmt"),
-    readSetting(FRAME_SETTINGS.mode, "dark"),
+    readSetting(SettingKey.ThemeSetting, "pmt"),
+    readSetting(SettingKey.ModeSetting, "dark"),
     openWorkspace.value?.game ?? "",
   );
 
   root.dataset.theme = theme.block;
   root.dataset.contrast = theme.isHighContrast ? "high" : "normal";
-  root.dataset.density = readSetting(FRAME_SETTINGS.density, "default");
+  root.dataset.density = readSetting(SettingKey.DensitySetting, "default");
   root.classList.toggle("dark", theme.isDark);
-  root.style.fontSize = `${readSetting(FRAME_SETTINGS.scale, 100)}%`;
+  root.style.fontSize = `${readSetting(SettingKey.ScaleSetting, 100)}%`;
   root.style.setProperty(
     "--panel-text-size",
-    `${readSetting(FRAME_SETTINGS.panelTextSize, 13) / 16}rem`,
+    `${readSetting(SettingKey.PanelTextSizeSetting, 13) / 16}rem`,
   );
 });
 
-// A shortcut is on only while its command applies.
+// A shortcut runs its command while that applies, before what holds the keyboard hears the keys:
+// an editor has shortcuts of its own on some of them.
 const { commands, runCommand } = useCommands();
-const shortcuts = computed(() =>
-  Object.fromEntries(
-    commands.value
-      .filter((listed) => listed.failure === "")
-      .flatMap((listed) =>
-        listed.shortcuts.map((keys) => [
-          keys,
-          { usingInput: true, handler: () => void runCommand(listed.command.id) },
-        ]),
-      ),
-  ),
+useEventListener(
+  document,
+  "keydown",
+  (keyEvent) => {
+    const keys = writeShortcut(keyEvent);
+    const listed = commands.value.find(
+      (other) => other.failure === "" && other.shortcuts.includes(keys),
+    );
+    if (listed !== undefined) {
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      void runCommand(listed.command.id);
+    }
+  },
+  { capture: true },
 );
-defineShortcuts(shortcuts);
 </script>
 
 <template>
@@ -82,7 +96,7 @@ defineShortcuts(shortcuts);
         <p v-if="route.name === NO_PAGE" class="p-6 text-dimmed">PMT has no page here.</p>
         <!-- A workspace's pages stay as they were left behind the one shown, and all go with the
              workspace, so that none asks the next one for the last one's names. -->
-        <RouterView v-else v-slot="{ Component }">
+        <RouterView v-else-if="isPageDrawn" v-slot="{ Component }">
           <KeepAlive :key="workspaceId">
             <component :is="Component" />
           </KeepAlive>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
+import { ref } from "vue";
 
 import ArticleView from "@/components/ArticleView.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
@@ -19,8 +20,18 @@ const {
 const { mutate: installRelease } = useInstallRelease();
 const confirmDialog = useOverlay().create(ConfirmDialog);
 
-function showRelease(release: Release) {
-  document.getElementById(`release-${release.version}`)?.scrollIntoView();
+// The list at the left has each release with the highest headings of its notes, and folds away.
+const isListFolded = ref(false);
+
+function listHeadings(release: Release) {
+  const headings = release.notes.headings ?? [];
+  const topLevel = Math.min(...headings.map((heading) => heading.headingLevel));
+
+  return headings.filter((heading) => heading.headingLevel === topLevel);
+}
+
+function showPlace(id: string) {
+  document.getElementById(id)?.scrollIntoView();
 }
 
 // Going back to an older release is asked first, since it may not read what this one wrote.
@@ -45,7 +56,6 @@ async function install(release: Release) {
 
 <template>
   <UModal
-    description="Every release of PMT with its notes, and the way to install one."
     title="Releases"
     :ui="{ content: 'sm:max-w-4xl', body: 'flex h-[70vh] p-0 sm:p-0', footer: 'justify-end' }"
   >
@@ -60,22 +70,45 @@ async function install(release: Release) {
       />
       <template v-else>
         <nav
-          class="flex w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-default p-2"
+          class="flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-default p-2"
+          :class="isListFolded ? '' : 'w-52'"
         >
-          <UButton
-            v-for="release in releasesState.data"
-            :key="release.version"
-            class="justify-between"
-            :label="release.version"
-            variant="ghost"
-            @click="showRelease(release)"
-          >
-            <template v-if="release.isRunning" #trailing>
-              <UBadge color="primary" label="Running" size="sm" variant="subtle" />
+          <div class="flex items-center justify-between gap-2 pl-2.5 text-12 text-toned">
+            <span v-if="!isListFolded">On this page</span>
+            <UButton
+              :aria-label="isListFolded ? 'Show the list' : 'Hide the list'"
+              :icon="isListFolded ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
+              size="xs"
+              square
+              variant="ghost"
+              @click="isListFolded = !isListFolded"
+            />
+          </div>
+          <template v-if="!isListFolded">
+            <template v-for="release in releasesState.data" :key="release.version">
+              <UButton
+                class="mt-1.5 justify-between font-semibold text-highlighted"
+                :label="release.version"
+                variant="ghost"
+                @click="showPlace(`release-${release.version}`)"
+              >
+                <template v-if="release.isRunning" #trailing>
+                  <UBadge color="primary" label="Running" size="sm" variant="subtle" />
+                </template>
+              </UButton>
+              <button
+                v-for="heading in listHeadings(release)"
+                :key="heading.id"
+                class="rounded-md py-1 pr-2 pl-6.5 text-start text-12 text-toned hover:bg-accented hover:text-highlighted"
+                type="button"
+                @click="showPlace(heading.id)"
+              >
+                {{ heading.title }}
+              </button>
             </template>
-          </UButton>
+          </template>
         </nav>
-        <ArticleView class="min-w-0 flex-1">
+        <ArticleView class="min-w-0 flex-1" has-find-button>
           <section
             v-for="release in releasesState.data"
             :id="`release-${release.version}`"

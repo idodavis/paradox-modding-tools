@@ -63,6 +63,7 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `entry_modes_folder` | the folder whose databases take every entry mode, for a definition at the top of a file | a folder |
 | `entry_modes_winner_rule` | which plain copy is kept in a database that takes entry modes | `first` |
 | `title_fields`, `description_fields`, `icon_fields` | the keys a definition writes its title, description and texture under | a list of keys, the first written wins |
+| `icon_names` | the icon PMT draws a database with | a list of rows, the first that takes a database first: an icon's `name`, and the `words` that take it, each a database's key or one word of a key. A row with no words takes every database |
 | `empty_values` | the values that mean nothing, as `none` in `holding = none`, and link to no definition | a list of values |
 | `defines_folder` | the folder of the defines | a folder |
 | `namespace_key` | the key a file of events declares a namespace under | a key |
@@ -76,6 +77,10 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `key_states` | what a key is over all its copies | the state's ID, then its label and its sentence |
 | `winner_reasons` | why the game uses the winning copy | the reason's ID, then its label and its sentence |
 | `unknown_causes` | why a scope or a key is not known, in a hover card's words | the cause's ID, then its sentence |
+| `hover_card_words` | what a hover card calls a word that is no definition of a database | the word's ID, as `keyword`, then what it is called |
+| `hover_card_facts` | the facts a hover card lists | a list of rows, in the order a card lists them: the fact's `key`, its `label`, and a `sentence` where PMT words the fact itself, its braces filled in order |
+| `value_labels` | what a key takes, in a hover card's words | a field's `value`, then the words. A database's key is said by its `singular_label` |
+| `block_labels` | what a key's block holds, in a hover card's words | a field's `value`, then the words |
 | `differences` | what a game version did to a key or a file | `added`, `removed`, `changed` or `renamed`, then its sentence |
 | `dumps_states` | whose copy of the game's documentation PMT reads | `own`, `older`, `digest`, `snapshot` or `none`, then its label and its sentence |
 
@@ -156,6 +161,11 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `any_case` | a key may be written in any letter case, as `p:x90a080` for the province `x90A080` | `yes` |
 | `needs_namespace` | its files declare a namespace above their definitions, under `namespace_key` | `yes` |
 | `priority_field` | the key a definition writes its override priority under | a key |
+| `priority_joins_dated` | the copy with the highest priority replaces the definition's own fields alone, and what the dated blocks of every copy write is joined, so an override leaves the dated blocks out | `yes` |
+| `group_field` | the key a definition writes what the game lists it under, as a building's `building_group`. The explorer lists a database's definitions by it. A database whose files declare a namespace needs none: its definitions are listed by namespace | a key |
+| `label` | what PMT calls the database, where its key in plain words is not it | words, as a sentence writes them |
+| `singular_label` | what PMT calls one of the database's definitions, where its label with its last word in the singular is not it | words, as a sentence writes them |
+| `icon_name` | the icon PMT draws the database with, where `icon_names` gives it another | an icon's name |
 | `scope_field` | the key a definition writes the scope its script starts in under | a key |
 | `scope_values` | the scope each value of that key gives, where the value is not the scope type itself | the value, then a scope type |
 | `output_scopes` | the scope its script starts in where the definition writes none | a list of scope types |

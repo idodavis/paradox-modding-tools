@@ -4,10 +4,13 @@ import { Browser } from "@wailsio/runtime";
 import { defineAsyncComponent } from "vue";
 
 import type { Frame } from "@/app/commands";
-import { WORKSPACES_GROUP } from "@/app/palette";
-import { FRAME_SETTINGS, useSettings } from "@/app/useSettings";
+import { FILES_GROUP, WORKSPACES_GROUP } from "@/app/palette";
+import type { PaletteGroup } from "@/app/palette";
+import { invertMode } from "@/app/themes";
+import { useSettings } from "@/app/useSettings";
+import { useUnsavedTexts } from "@/app/useUnsavedTexts";
 import { useToasts } from "@/lib/useToasts";
-import { Service } from "@services/app";
+import { Service, SettingKey } from "@services/app";
 
 /**
  * Returns the acts of the frame, the same ones to every caller: its dialogs open once each,
@@ -17,6 +20,7 @@ export const useFrame = createSharedComposable((): Frame => {
   const overlay = useOverlay();
   const { readSetting, writeSetting } = useSettings();
   const { copyText } = useToasts();
+  const { leaveUnsavedTexts } = useUnsavedTexts();
 
   const palette = overlay.create(defineAsyncComponent(() => import("./PaletteDialog.vue")));
   const settings = overlay.create(
@@ -28,28 +32,25 @@ export const useFrame = createSharedComposable((): Frame => {
   const releases = overlay.create(defineAsyncComponent(() => import("./ReleasesDialog.vue")));
   const licenses = overlay.create(defineAsyncComponent(() => import("./LicensesDialog.vue")));
 
-  function switchMode() {
-    const mode = readSetting(FRAME_SETTINGS.mode, "dark");
-    const [from, to] = mode.startsWith("dark") ? ["dark", "light"] : ["light", "dark"];
-
-    writeSetting(FRAME_SETTINGS.mode, mode.replace(from, to));
-  }
-
   // What is typed and the group handed over are the palette's props, which it changes through
   // here, so that each call opens it anew whatever it showed. Settings is told what it shows the
   // same way.
-  function openPalette(typed: string, groupId: string) {
+  function openPalette(typed: string, groupId: string, asked?: PaletteGroup) {
     void palette.open({
       typed,
       groupId,
+      asked,
       "onUpdate:typed": (newTyped: string) => palette.patch({ typed: newTyped }),
-      "onUpdate:groupId": (newGroupId: string) => palette.patch({ groupId: newGroupId }),
+      "onUpdate:groupId": (newGroupId: string) =>
+        palette.patch({ groupId: newGroupId, asked: undefined }),
     });
   }
 
   return {
     openPalette: (typed) => openPalette(typed, ""),
     pickWorkspace: () => openPalette("", WORKSPACES_GROUP),
+    pickFile: () => openPalette("", FILES_GROUP),
+    pickFrom: (asked) => openPalette("", asked.id, asked),
     openSettings: (key) =>
       void settings.open({
         shown: key,
@@ -60,9 +61,12 @@ export const useFrame = createSharedComposable((): Frame => {
     openDumpsGuide: () => void dumpsGuide.open(),
     openReleases: () => void releases.open(),
     openLicenses: () => void licenses.open(),
-    switchMode,
-    switchTips: () => writeSetting(FRAME_SETTINGS.tips, !readSetting(FRAME_SETTINGS.tips, true)),
+    switchMode: () =>
+      writeSetting(SettingKey.ModeSetting, invertMode(readSetting(SettingKey.ModeSetting, "dark"))),
+    switchTips: () =>
+      writeSetting(SettingKey.TipsSetting, !readSetting(SettingKey.TipsSetting, true)),
     copyBugReport: async () => copyText("Diagnostics", (await Service.DescribeBugReport()).text),
     reportBug: async () => Browser.OpenURL((await Service.DescribeBugReport()).address),
+    leaveUnsavedTexts,
   };
 });

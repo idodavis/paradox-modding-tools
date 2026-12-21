@@ -523,6 +523,15 @@ type Range struct {
 	EndColumn   int `json:"endColumn"`
 }
 
+// Contains reports whether an editor's line and column are in the range or at its end, where a
+// caret just after a word still is at the word.
+func (r Range) Contains(line, column int) bool {
+	isAfterStart := line > r.StartLine || line == r.StartLine && column >= r.StartColumn
+	isBeforeEnd := line < r.EndLine || line == r.EndLine && column <= r.EndColumn
+
+	return isAfterStart && isBeforeEnd
+}
+
 // ToRange returns the range of a span of a text.
 func ToRange(text string, lines Lines, span Span) Range {
 	start, end := lines.ToTextPosition(span.Start), lines.ToTextPosition(span.End)

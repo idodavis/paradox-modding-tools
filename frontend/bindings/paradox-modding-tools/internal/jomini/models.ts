@@ -30,6 +30,15 @@ export interface Edits {
 }
 
 /**
+ * A GameDate is a date as the game writes one, as 1066.9.15.
+ */
+export interface GameDate {
+    "year": number;
+    "month": number;
+    "day": number;
+}
+
+/**
  * A Range is a span as an editor counts it: lines and columns from one, columns in UTF-16 code
  * units, the end left out.
  */

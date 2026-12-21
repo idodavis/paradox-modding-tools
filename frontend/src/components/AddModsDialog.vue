@@ -9,6 +9,7 @@ import { matchesQuery } from "@/queries/app";
 import type { Playset } from "@internal/install";
 import type { Mod } from "@services/workspace";
 
+import ModGameVersion from "./ModGameVersion.vue";
 import OriginPicture from "./OriginPicture.vue";
 
 const { knownMods, playsets, listedFolders } = defineProps<{
@@ -50,16 +51,15 @@ const modGroups = computed(() => {
     .filter((_, position) => isFound(playsets.length + position))
     .toSorted((one, other) => one.name.localeCompare(other.name));
 
+  const own = shown.filter((mod) => !mod.isInWorkshop);
+  const ofWorkshop = shown.filter((mod) => mod.isInWorkshop);
+
   return [
-    {
-      heading: "Your mod folder",
-      description: "yours to edit and publish",
-      mods: shown.filter((mod) => !mod.isInWorkshop),
-    },
+    { heading: "Your mod folder", description: "yours to edit and publish", mods: own },
     {
       heading: "Workshop",
-      description: "added as external mods: read only, never published",
-      mods: shown.filter((mod) => mod.isInWorkshop),
+      description: `${ofWorkshop.length}, added as external mods: read only, never published`,
+      mods: ofWorkshop,
     },
   ].filter((modGroup) => modGroup.mods.length > 0);
 });
@@ -100,7 +100,6 @@ async function browse() {
 
 <template>
   <UModal
-    description="They go to the end of the load order, where you can drag them."
     title="Add mods"
     :ui="{ content: 'sm:max-w-2xl', body: 'p-0 sm:p-0', footer: 'justify-between' }"
   >
@@ -115,18 +114,24 @@ async function browse() {
         />
         <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3">
           <section v-if="shownPlaysets.length > 0" class="flex flex-col gap-1">
-            <h3 class="text-11 font-medium text-dimmed">The launcher's playsets</h3>
+            <h3 class="flex h-7 items-center gap-2 px-2 text-11.5 font-semibold text-dimmed">
+              Playsets <span class="font-normal">from the game's launcher</span>
+            </h3>
             <label
               v-for="playset in shownPlaysets"
               :key="playset.name"
-              class="flex h-9 items-center gap-2.5 rounded-md px-2 hover:bg-accented"
+              class="flex h-11 items-center gap-3 rounded-md px-2 hover:bg-accented"
             >
               <UCheckbox
                 :model-value="tickedPlaysets.includes(playset)"
                 @update:model-value="tickedPlaysets = xor(tickedPlaysets, [playset])"
               />
-              <UIcon class="size-4 shrink-0 text-dimmed" name="i-lucide-list-ordered" />
-              <span class="min-w-0 flex-1 truncate text-13 text-highlighted">
+              <span
+                class="flex size-6 shrink-0 items-center justify-center rounded-chip bg-accented"
+              >
+                <UIcon class="size-3.5 text-dimmed" name="i-lucide-list" />
+              </span>
+              <span class="min-w-0 flex-1 truncate text-14 font-medium text-highlighted">
                 {{ playset.name }}
               </span>
               <span class="shrink-0 text-12 text-dimmed">{{ describePlayset(playset) }}</span>
@@ -137,14 +142,13 @@ async function browse() {
             :key="modGroup.heading"
             class="flex flex-col gap-1"
           >
-            <h3 class="text-11 font-medium text-dimmed">
-              {{ modGroup.heading }}: {{ formatCount(modGroup.mods.length, "mod") }},
-              {{ modGroup.description }}
+            <h3 class="flex h-7 items-center gap-2 px-2 text-11.5 font-semibold text-dimmed">
+              {{ modGroup.heading }} <span class="font-normal">{{ modGroup.description }}</span>
             </h3>
             <label
               v-for="mod in modGroup.mods"
               :key="mod.folder"
-              class="flex h-9 items-center gap-2.5 rounded-md px-2 hover:bg-accented"
+              class="flex h-11 items-center gap-3 rounded-md px-2 hover:bg-accented"
               :title="mod.folder"
             >
               <UCheckbox
@@ -155,20 +159,17 @@ async function browse() {
                 @update:model-value="tickedFolders = xor(tickedFolders, [mod.folder])"
               />
               <OriginPicture
-                class="flex-1 text-13 text-highlighted"
+                class="flex-1 text-14 font-medium text-highlighted"
                 :name="mod.name"
                 :picture="mod.thumbnail"
               />
               <span v-if="listedFolders.includes(mod.folder)" class="shrink-0 text-12 text-dimmed">
                 Listed already
               </span>
-              <span
-                class="shrink-0 font-mono text-12"
-                :class="mod.isForOtherVersion ? 'text-warning' : 'text-dimmed'"
-                :title="mod.isForOtherVersion ? 'Made for another version of the game' : undefined"
-              >
-                {{ mod.descriptor.gameVersion || "no version" }}
+              <span class="w-29 shrink-0 truncate text-12 text-dimmed">
+                {{ mod.descriptor.version }}
               </span>
+              <ModGameVersion class="w-31.5" has-words :mod="mod" />
             </label>
           </section>
           <p

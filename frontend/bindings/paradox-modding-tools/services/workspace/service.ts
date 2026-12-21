@@ -62,6 +62,15 @@ export function ApplyEdit(edit: loadorder$0.FileEdit): $CancellablePromise<loado
 }
 
 /**
+ * ApplySavedEdit is ApplyEdit for an edit of many files at once, as Replace all: an open text
+ * with nothing unsaved is saved at once, so that the edit is on disk as it is for the files that
+ * are not open. One with unsaved text stays unsaved.
+ */
+export function ApplySavedEdit(edit: loadorder$0.FileEdit): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(1197811950, edit);
+}
+
+/**
  * CloseText closes a file's text for one tab. Unsaved text is kept once no tab shows it, until it
  * is saved or reset.
  */
@@ -117,11 +126,11 @@ export function DescribeNewFile(folder: string): $CancellablePromise<string> {
 }
 
 /**
- * DescribeNewMods returns what each of the new mods asked for would be made of for an install, in
- * their order, and makes nothing. One that cannot be made has its Refusal alone.
+ * DescribeNewWorkspace returns what CreateWorkspace would make of a workspace and the mods to add
+ * to it, in their load order, and makes nothing. The playsets are those the mods were taken from.
  */
-export function DescribeNewMods(installID: string, options: install$0.NewModOptions[] | null): $CancellablePromise<install$0.NewMod[] | null> {
-    return $Call.ByID(2554803287, installID, options);
+export function DescribeNewWorkspace(workspace: app$0.Workspace, added: $models.AddedMod[] | null, playsets: install$0.Playset[] | null): $CancellablePromise<$models.NewWorkspace> {
+    return $Call.ByID(2942399339, workspace, added, playsets);
 }
 
 /**
@@ -189,12 +198,11 @@ export function ListInstalls(): $CancellablePromise<$models.Install[] | null> {
 /**
  * ListKnownMods returns the mods of an install's game that this computer has, for a workspace to
  * be given: those of the launcher's mod folder, then the Workshop items Steam has downloaded, then
- * those elsewhere that a descriptor of the launcher's or a playset names, then those of the other
- * folders given, which the user picked. None has an ID, and Steam's own copies are external. A
- * folder that holds no mod is left out.
+ * those elsewhere that a descriptor of the launcher's or a playset names. None has an ID, and
+ * Steam's own copies are external. A folder that holds no mod is left out.
  */
-export function ListKnownMods(installID: string, otherFolders: string[] | null): $CancellablePromise<$models.Mod[] | null> {
-    return $Call.ByID(1921679825, installID, otherFolders);
+export function ListKnownMods(installID: string): $CancellablePromise<$models.Mod[] | null> {
+    return $Call.ByID(1921679825, installID);
 }
 
 /**
@@ -204,6 +212,14 @@ export function ListKnownMods(installID: string, otherFolders: string[] | null):
  */
 export function ListPlaysets(installID: string): $CancellablePromise<install$0.Playset[] | null> {
     return $Call.ByID(2281594142, installID);
+}
+
+/**
+ * ListRoots returns the roots the game reads in the open workspace, in load order: its own, then
+ * each mod's whose folder is on disk. The agent folder is none of them.
+ */
+export function ListRoots(): $CancellablePromise<files$0.Root[] | null> {
+    return $Call.ByID(1315421210);
 }
 
 /**
@@ -230,9 +246,9 @@ export function OpenText(path: string): $CancellablePromise<$models.OpenText> {
 }
 
 /**
- * OpenWorkspace closes the open workspace and opens another, and returns once that is open. One
- * that is open already is left as it is. The open is a job that can be stopped, and where it fails
- * or is stopped no workspace is open.
+ * OpenWorkspace closes the open workspace and opens another, with the app windows and tabs it had
+ * when it was left, and returns once that is open. One that is open already is left as it is. The
+ * open is a job that can be stopped, and where it fails or is stopped no workspace is open.
  */
 export function OpenWorkspace(id: string): $CancellablePromise<void> {
     return $Call.ByID(1778400078, id);
@@ -262,7 +278,8 @@ export function Reset(): $CancellablePromise<void> {
 }
 
 /**
- * ResetText gives an open text the content its file has on disk.
+ * ResetText gives an open text the content its file has on disk. The text of a file that is gone
+ * goes with it: it is open no longer, and its change tells of a text with nothing unsaved.
  */
 export function ResetText(path: string): $CancellablePromise<void> {
     return $Call.ByID(519753803, path);
@@ -289,20 +306,23 @@ export function SaveInstall(saved: app$0.Install): $CancellablePromise<string> {
 
 /**
  * SaveMods puts the mods of a workspace in the order given, with what the user says of each, and
- * takes those out that the list leaves out. Their folders stay. A mod the workspace does not have,
- * one that is listed twice, and Steam's own copy as one's own are errors. A mod with no color gets
- * one.
+ * takes those out that the list leaves out. Their folders stay. A mod the workspace does not have
+ * is one taken out before and put back: its folder is verified as a changed one is, unless it is
+ * gone, which makes the mod missing. A mod that is listed twice and Steam's own copy as one's own
+ * are errors. A mod with no color gets one.
  */
 export function SaveMods(workspaceID: string, mods: app$0.Mod[] | null): $CancellablePromise<void> {
     return $Call.ByID(4093356737, workspaceID, mods);
 }
 
 /**
- * SaveTexts writes open texts to their files. One that cannot be saved stays unsaved and is an
- * error, and the others are saved all the same.
+ * SaveTexts writes open texts to their files by their paths, whether or not a tab shows them, in
+ * the encoding given or each in its own for "". One that cannot be saved stays unsaved and is an
+ * error, and the others are saved all the same. A file that another program changed since its
+ * TextState last told of it is not written over.
  */
-export function SaveTexts(saves: $models.TextSave[] | null): $CancellablePromise<void> {
-    return $Call.ByID(1206137648, saves);
+export function SaveTexts(paths: string[] | null, encoding: files$0.Encoding): $CancellablePromise<void> {
+    return $Call.ByID(1206137648, paths, encoding);
 }
 
 /**

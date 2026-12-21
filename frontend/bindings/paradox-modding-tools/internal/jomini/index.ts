@@ -5,6 +5,7 @@ export type {
     Color,
     Edit,
     Edits,
+    GameDate,
     Range,
     Span
 } from "./models.js";

@@ -2,6 +2,7 @@ import type { Component } from "vue";
 
 import { LIBRARY_HELP, LIBRARY_STEPS } from "@/pages/library/help";
 import { NEW_WORKSPACE_HELP, NEW_WORKSPACE_STEPS } from "@/pages/newworkspace/help";
+import { WORKBENCH_HELP, WORKBENCH_STEPS } from "@/pages/workbench/help";
 
 /** One heading of a page's help, with the text under it. */
 export interface HelpSection {
@@ -51,6 +52,17 @@ export const PAGES: Page[] = [
     isTab: false,
     steps: NEW_WORKSPACE_STEPS,
     help: NEW_WORKSPACE_HELP,
+  },
+  {
+    name: "workbench",
+    title: "Code",
+    icon: "i-lucide-code",
+    component: () => import("@/pages/workbench/WorkbenchPage.vue"),
+    holds: ["explorer"],
+    needsWorkspace: true,
+    isTab: true,
+    steps: WORKBENCH_STEPS,
+    help: WORKBENCH_HELP,
   },
 ];
 

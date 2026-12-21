@@ -36,6 +36,93 @@ export enum DumpsState {
 };
 
 /**
+ * A Field is what one key takes where it is written.
+ */
+export interface Field {
+    "key": string;
+    "description"?: string;
+
+    /**
+     * Scopes are the scope types the key is written in, which the dumps head "Supported Scopes".
+     * OutputScopes are the scope types it leads to: "Supported Targets" and "Output Scopes".
+     */
+    "scopes"?: string[] | null;
+    "outputScopes"?: string[] | null;
+
+    /**
+     * Arguments are the arguments a data function takes, as the dumps name them.
+     */
+    "arguments"?: string[] | null;
+
+    /**
+     * Value is what the key is given: one of the values below, or the key of the database whose
+     * definitions it names. It is "" where no source says.
+     */
+    "value"?: string;
+
+    /**
+     * PlainValue is what the key is given where it is written with no block, and Value says what
+     * its block holds: custom_tooltip takes a localization key, or a block of effects.
+     */
+    "plainValue"?: string;
+
+    /**
+     * Choices are the words the key takes one of. Where Value says what the key is given they stand
+     * beside that, as low does in tax_level = low, and elsewhere it takes no other value.
+     */
+    "choices"?: string[] | null;
+
+    /**
+     * Required is whether a block that may hold the key must write it.
+     */
+    "required"?: boolean;
+
+    /**
+     * Fields are the keys its block holds, by key. Keys is the key of the database whose
+     * definitions every key of its block is, as traits is for random_traits_list, and every value
+     * alone in it, as named_locations is for a province's locations.
+     */
+    "fields"?: { [_ in string]?: Field | null } | null;
+    "keys"?: string;
+
+    /**
+     * Once is whether the key may be written in one copy alone of a definition whose copies the
+     * game joins.
+     */
+    "once"?: boolean;
+
+    /**
+     * ReadFirst is whether the definition the key names must be read before the one that writes
+     * it.
+     */
+    "readFirst"?: boolean;
+
+    /**
+     * Source is the source that says what the key takes, and the one that first named the key
+     * where none does.
+     */
+    "source"?: string;
+
+    /**
+     * Made is whether a definition makes the key and no source lists it: a key of a list of the
+     * dumps, as a scripted list makes every_princely_state, and a key of a block whose keys are a
+     * database's definitions, as brave is in random_traits_list.
+     */
+    "made"?: boolean;
+
+    /**
+     * Relation is what the holder of the key does with the definition it names: RelationFires
+     * and the constants beside it.
+     */
+    "relation"?: string;
+
+    /**
+     * Phrase is how a keyword is said in a condition, as "all of" for AND.
+     */
+    "phrase"?: string;
+}
+
+/**
  * A Label is the words for one value of PMT's own: the short ones, and the sentence that says what
  * the value means. Key is the value, and "" where a map holds the label by it.
  */

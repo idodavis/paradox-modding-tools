@@ -172,32 +172,61 @@ schema:
 
     # A law's policies are the blocks inside it. custom_tags is a list of words and no policy.
     policy: {folder: common/laws, nested_in: ["*"], fields: {estate_preferences: {keys: estates}}}
-    laws: {folder: common/laws, fields: {custom_tags: {value: fields}}}
+    laws: {folder: common/laws, group_field: law_category, fields: {custom_tags: {value: fields}}}
 
     # A language's dialects are inside it. A language with none is named as a dialect itself:
     # dialect:basque_language.
-    languages: {folder: common/languages, taken_as: dialects}
+    languages: {folder: common/languages, taken_as: dialects, group_field: family}
     dialects: {folder: common/languages, nested_in: ["*/dialects"]}
 
     # A god's omens are inside it.
-    omens: {folder: common/gods, nested_in: ["*/omens"]}
+    omens: {folder: common/gods, nested_in: ["*/omens"], group_field: god}
 
     # A building type may define its own production methods. Other building types can use them too.
     unique_production_methods:
       folder: common/building_types
       nested_in: ["*/unique_production_methods"]
       taken_as: production_methods
+      group_field: category
 
     # tags lists the countries a decision is for.
-    decisions: {folder: common/decisions, fields: {tags: {keys: countries}}}
+    decisions:
+      folder: common/decisions
+      group_field: decision_category
+      fields: {tags: {keys: countries}}
+
+    # What the game lists the definitions of each of these under: the key nearly every one writes,
+    # with a few values among them all. The explorer lists them the same way.
+    avatars: {folder: common/avatars, group_field: god}
+    country_interactions: {folder: common/country_interactions, group_field: category}
+    estate_privileges: {folder: common/estate_privileges, group_field: estate}
+    generic_actions: {folder: common/generic_actions, group_field: type}
+    goods: {folder: common/goods, group_field: category}
+    goods_demand: {folder: common/goods_demand, group_field: category}
+    holy_sites: {folder: common/holy_sites, group_field: type}
+    institution: {folder: common/institution, group_field: age}
+    map_modes: {folder: gfx/map/map_modes, group_field: category}
+    messagetypes: {folder: gui/messagetypes, group_field: message_category}
+    parliament_agendas: {folder: common/parliament_agendas, group_field: estate}
+    parliament_issues: {folder: common/parliament_issues, group_field: estate}
+    religions: {folder: common/religions, group_field: group}
+    traits: {folder: common/traits, group_field: category}
+    wargoals: {folder: common/wargoals, group_field: type}
 
     # read_first: the game must read what the key names before the definition that names it. From
     # the game's wiki.
     #
     # An advance's block also holds modifiers. See in_game/common/advances/readme.txt. A unit type
     # takes from copy_from what it does not write itself.
-    advances: {folder: common/advances, value: modifiers, fields: {requires: {read_first: yes}}}
-    building_types: {folder: common/building_types, fields: {obsolete: {read_first: yes}}}
+    advances:
+      folder: common/advances
+      value: modifiers
+      group_field: age
+      fields: {requires: {read_first: yes}}
+    building_types:
+      folder: common/building_types
+      group_field: category
+      fields: {obsolete: {read_first: yes}}
     unit_types:
       folder: common/unit_types
       fields:

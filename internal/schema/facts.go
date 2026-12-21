@@ -45,6 +45,22 @@ func listFactsFiles(id install.ID) []string {
 	return []string{"pmt.yaml", "shared.yaml", string(id) + ".yaml"}
 }
 
+// ListChecks returns each check PMT makes, by its id, for what lists them with no game open. They
+// are PMT's own, so every game's schema has the same.
+func ListChecks() (map[string]*Check, error) {
+	content, err := facts.Files.ReadFile("pmt.yaml")
+	if err != nil {
+		return nil, err
+	}
+
+	stated, err := decodeFactsFile(content)
+	if err != nil {
+		return nil, err
+	}
+
+	return stated.Checks, nil
+}
+
 // decodeFactsFile returns the schema one file of facts writes. Two of its sections are written
 // another way than the schema keeps them. The entry modes are rows keyed by the entry mode, in
 // the order the game applies them, which only a node keeps. The scripted databases stand apart
@@ -115,6 +131,7 @@ func (s *Schema) merge(stated *Schema) {
 	s.TitleFields = pickList(stated.TitleFields, s.TitleFields)
 	s.DescriptionFields = pickList(stated.DescriptionFields, s.DescriptionFields)
 	s.IconFields = pickList(stated.IconFields, s.IconFields)
+	s.IconNames = pickList(stated.IconNames, s.IconNames)
 	s.EmptyValues = pickList(stated.EmptyValues, s.EmptyValues)
 	mergeFacts(&s.Leads, stated.Leads)
 	mergeFacts(&s.Placeholders, stated.Placeholders)
@@ -124,6 +141,10 @@ func (s *Schema) merge(stated *Schema) {
 	mergeFacts(&s.KeyStates, stated.KeyStates)
 	mergeFacts(&s.WinnerReasons, stated.WinnerReasons)
 	mergeFacts(&s.UnknownCauses, stated.UnknownCauses)
+	mergeFacts(&s.HoverCardWords, stated.HoverCardWords)
+	s.HoverCardFacts = pickList(stated.HoverCardFacts, s.HoverCardFacts)
+	mergeFacts(&s.ValueLabels, stated.ValueLabels)
+	mergeFacts(&s.BlockLabels, stated.BlockLabels)
 	mergeFacts(&s.Differences, stated.Differences)
 	mergeFacts(&s.DumpsStates, stated.DumpsStates)
 	for key, database := range stated.Databases {
@@ -134,6 +155,9 @@ func (s *Schema) merge(stated *Schema) {
 // merge writes another row of the same database over this one, as a schema's merge does.
 func (d *Database) merge(stated *Database) {
 	d.Field.merge(&stated.Field)
+	d.Label = cmp.Or(stated.Label, d.Label)
+	d.SingularLabel = cmp.Or(stated.SingularLabel, d.SingularLabel)
+	d.IconName = cmp.Or(stated.IconName, d.IconName)
 	d.Folder = cmp.Or(stated.Folder, d.Folder)
 	d.Subfolders = d.Subfolders || stated.Subfolders
 	d.File = cmp.Or(stated.File, d.File)
@@ -146,6 +170,8 @@ func (d *Database) merge(stated *Database) {
 	d.AnyCase = d.AnyCase || stated.AnyCase
 	d.NeedsNamespace = d.NeedsNamespace || stated.NeedsNamespace
 	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
+	d.PriorityJoinsDated = d.PriorityJoinsDated || stated.PriorityJoinsDated
+	d.GroupField = cmp.Or(stated.GroupField, d.GroupField)
 	d.ScopeField = cmp.Or(stated.ScopeField, d.ScopeField)
 	mergeFacts(&d.ScopeValues, stated.ScopeValues)
 	d.TitleKey = cmp.Or(stated.TitleKey, d.TitleKey)
@@ -208,7 +234,7 @@ func mergeFacts[K comparable, V any](facts *map[K]V, stated map[K]V) {
 // listStaleFacts returns, in words, each row of PMT's facts that no longer holds for the files
 // read: a folder or a file the game lacks; a database no file defines in where the row says its
 // definitions are written, or that sets up none of another's; a row or a lead that names a
-// database the schema lacks; a priority field or a scope field no source names; and a definition
+// database the schema lacks; a priority, scope or group field no source names; and a definition
 // or a field the game no longer names, which no dump or doc file describes and no file writes.
 // The rows stand in the order of their databases and keys, and the leads after them.
 func listStaleFacts(gameSchema, stated *Schema, read *vanilla, isWritten func(field *Field) bool) []string {
@@ -250,6 +276,10 @@ func listStaleFacts(gameSchema, stated *Schema, read *vanilla, isWritten func(fi
 
 		if fact.ScopeField != "" && database.Fields[fact.ScopeField] == nil {
 			stale = append(stale, key+": no definition writes its scope field, "+fact.ScopeField)
+		}
+
+		if fact.GroupField != "" && database.Fields[fact.GroupField] == nil {
+			stale = append(stale, key+": no definition writes its group field, "+fact.GroupField)
 		}
 
 		stale = append(stale, listStaleFields(key+" definition", database.Definitions, fact.Definitions, isWritten)...)

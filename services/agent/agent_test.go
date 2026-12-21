@@ -136,7 +136,8 @@ func makeService(t *testing.T, mod map[string]string) (service *Service, modFold
 	}
 
 	jobs := app.NewRunningJobs(testApp)
-	workspaces := workspace.NewService(testApp, config, jobs, folders, ListHomePaths())
+	layout := app.NewService(testApp, config, jobs, folders, nil, app.DevVersion, "")
+	workspaces := workspace.NewService(testApp, config, jobs, folders, layout, ListHomePaths())
 	t.Cleanup(func() {
 		if err := workspaces.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)

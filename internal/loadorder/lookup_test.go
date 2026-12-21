@@ -103,7 +103,7 @@ func TestLoadOrder_LookupAnyCase(t *testing.T) {
 	if references := l.ListReferences("map_data", written, ""); len(references) != 1 {
 		t.Errorf("ListReferences(%q) = %+v, want the one in the event", written, references)
 	}
-	if list := l.List("map_data"); len(list) != 2 {
+	if list := l.List("map_data", ""); len(list) != 2 {
 		t.Errorf("List(%q) = %+v, want two provinces", "map_data", list)
 	}
 
@@ -192,7 +192,7 @@ func TestLoadOrder_List(t *testing.T) {
 	)
 
 	var got []string
-	for _, definition := range l.List("scripted_triggers") {
+	for _, definition := range l.List("scripted_triggers", "") {
 		got = append(got, fmt.Sprintf("%s %s %d", definition.Key, definition.KeyState, len(definition.Copies)))
 	}
 
@@ -203,7 +203,7 @@ func TestLoadOrder_List(t *testing.T) {
 
 	// The facts name the keywords of script, which no file defines.
 	isKeyword := func(definition Definition) bool { return definition.Key == "AND" && definition.Field != nil }
-	if list := l.List(schema.Triggers); !slices.ContainsFunc(list, isKeyword) {
+	if list := l.List(schema.Triggers, ""); !slices.ContainsFunc(list, isKeyword) {
 		t.Errorf("List(%q) has no %q with its field", schema.Triggers, "AND")
 	}
 }

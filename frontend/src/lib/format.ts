@@ -1,13 +1,32 @@
+import type { SentencePart } from "@internal/document";
+import type { Install } from "@services/app";
+
 const NUMBER_FORMAT = new Intl.NumberFormat("en");
 const DATE_FORMAT = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 const DAY = 24 * 60 * 60 * 1000;
+
+/** Returns a number with its thousands apart, as "19,325". */
+export function formatNumber(count: number) {
+  return NUMBER_FORMAT.format(count);
+}
+
+/** Returns the parts of a sentence as one list, as "its name, its version, and its folder". */
+export function formatList(listed: string[]) {
+  return LIST_FORMAT.format(listed);
+}
 
 /**
  * Returns a count with its noun, as "1 line" or "19,325 lines".
  * @param noun A noun whose plural adds an s.
  */
 export function formatCount(count: number, noun: string) {
-  return `${NUMBER_FORMAT.format(count)} ${count === 1 ? noun : `${noun}s`}`;
+  return `${formatNumber(count)} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/** Returns what a finding says as one text, its facts drawn no other way than its words. */
+export function joinSentence(sentence: SentencePart[] | null) {
+  return (sentence ?? []).map((sentencePart) => sentencePart.text).join("");
 }
 
 /** Returns a time of Go's as its date, as "Dec 19, 2026". */
@@ -33,6 +52,11 @@ export function formatAgo(time: string, now: number) {
     return "yesterday";
   }
   return days <= 30 ? `${days} d ago` : formatDate(time);
+}
+
+/** Returns an install's version and when PMT last scanned it, as "1.21.2, scanned today". */
+export function formatScan(install: Pick<Install, "version" | "scannedAt">, now: number) {
+  return `${install.version}, scanned ${formatAgo(install.scannedAt, now)}`;
 }
 
 /** Returns how long something has run, as "45 s" or "3 min". */

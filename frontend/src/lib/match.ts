@@ -6,6 +6,24 @@ interface TextPiece {
   isMatched: boolean;
 }
 
+/** How long typing rests, in milliseconds, before Go is asked to find what fits it. */
+export const FIND_REST = 200;
+
+/**
+ * Returns the ranges Go matched in a text of one line as they stand in its end, which begins after
+ * so many of its characters: a file's name at the end of its relative path. A count below zero
+ * gives them as they stand in a longer text, which has that many characters before this one.
+ */
+export function shiftRanges(ranges: Range[], before: number) {
+  return ranges
+    .filter((range) => range.endColumn - 1 > before)
+    .map((range) => ({
+      ...range,
+      startColumn: Math.max(range.startColumn - before, 1),
+      endColumn: range.endColumn - before,
+    }));
+}
+
 /** Returns a text of one line cut at the ranges Go matched in it, which come in order. */
 export function splitMatched(text: string, ranges: Range[]) {
   const pieces: TextPiece[] = [];

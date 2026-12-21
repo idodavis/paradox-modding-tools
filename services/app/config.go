@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,7 +67,7 @@ type Config struct {
 
 	// Settings holds the value of each setting the user set for the whole app, by the setting's
 	// key.
-	Settings map[string]any `json:"settings"`
+	Settings map[SettingKey]any `json:"settings"`
 
 	MainWindow AppWindowSize `json:"mainWindow"`
 
@@ -141,7 +140,7 @@ type Workspace struct {
 
 	// Settings holds the value of each setting the user set for the workspace, by the setting's
 	// key.
-	Settings map[string]any `json:"settings"`
+	Settings map[SettingKey]any `json:"settings"`
 }
 
 // LookupMod returns the workspace's mod with an id, and an error where none has it.
@@ -205,11 +204,7 @@ func OpenConfig(app *application.App, path string) *ConfigFile {
 	c := &ConfigFile{app: app, path: path}
 
 	config := &Config{}
-	content, err := os.ReadFile(path)
-	if err == nil {
-		err = json.Unmarshal(content, config)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := files.ReadJSON(path, config); err != nil {
 		config, c.readError = &Config{}, fmt.Errorf("config.json could not be read, so PMT keeps no change to it: %w", err)
 	}
 
@@ -246,11 +241,7 @@ func (c *ConfigFile) Edit(section ConfigSection, edit func(config *Config) error
 		return err
 	}
 
-	content, err = json.MarshalIndent(edited, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := files.WriteContent(c.path, append(content, '\n')); err != nil {
+	if err := files.WriteJSON(c.path, edited); err != nil {
 		return err
 	}
 

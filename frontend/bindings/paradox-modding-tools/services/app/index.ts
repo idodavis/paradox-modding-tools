@@ -10,19 +10,28 @@ export {
     ConfigSection,
     JobState,
     SettingControl,
-    SettingOwner
+    SettingKey,
+    SettingOwner,
+    SettingSection,
+    SplitSide
 } from "./models.js";
 
 export type {
     AppWindow,
     BugReport,
+    CompareSide,
+    EditorGroup,
     Era,
     Install,
     JobProgress,
     Mod,
+    OpenTabOptions,
     Release,
     Setting,
     SettingChoice,
     ShownAddress,
+    ShownRange,
+    Tab,
+    TabMove,
     Workspace
 } from "./models.js";

@@ -401,7 +401,7 @@ func (r *openReviews) move(path, newPath string) bool {
 		}
 
 		delete(r.files, foldedPath)
-		review.Path = movePath(path, newPath, review.Path)
+		review.Path = files.MovePath(review.Path, path, newPath)
 		r.files[files.FoldPath(review.Path)] = review
 		moved, r.isChanged = true, true
 	}
@@ -546,7 +546,7 @@ func (r *openReviews) replace(review *fileReview, after fileReview) {
 // before that again, and reports whether there was one.
 func (r *openReviews) restoreReplaced(review *fileReview, newest string) bool {
 	for position, replaced := range slices.Backward(r.replaced) {
-		isOfFile := files.FoldPath(replaced.review.Path) == files.FoldPath(review.Path)
+		isOfFile := files.IsSamePath(replaced.review.Path, review.Path)
 		if isOfFile && replaced.newest == review.Newest && replaced.review.Newest == newest {
 			*review = replaced.review
 			r.replaced = slices.Delete(r.replaced, position, position+1)

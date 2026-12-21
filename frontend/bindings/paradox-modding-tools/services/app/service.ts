@@ -27,6 +27,22 @@ export function CloseAppWindow(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * CloseFileTabs closes every tab of a file, or of a file below a folder, in every app window: a
+ * compare of it too.
+ */
+export function CloseFileTabs(path: string): $CancellablePromise<void> {
+    return $Call.ByID(2450996415, path);
+}
+
+/**
+ * CloseTabs closes the tabs at the positions given of an editor group. An editor group left with
+ * no tab closes too, but the last one of its app window.
+ */
+export function CloseTabs(appWindowName: string, groupID: number, positions: number[] | null): $CancellablePromise<void> {
+    return $Call.ByID(730430857, appWindowName, groupID, positions);
+}
+
+/**
  * DescribeBugReport returns what a bug report needs, as it is now.
  */
 export function DescribeBugReport(): $CancellablePromise<$models.BugReport> {
@@ -39,6 +55,14 @@ export function DescribeBugReport(): $CancellablePromise<$models.BugReport> {
  */
 export function FindDialogFolder(path: string): $CancellablePromise<string> {
     return $Call.ByID(1034212148, path);
+}
+
+/**
+ * FindPageHolder returns the name of the app window that holds a page: the page's own where it has
+ * one, and else the main window.
+ */
+export function FindPageHolder(page: string): $CancellablePromise<string> {
+    return $Call.ByID(3671242653, page);
 }
 
 /**
@@ -112,29 +136,65 @@ export function ListSettings(workspaceID: string): $CancellablePromise<$models.S
 }
 
 /**
- * OpenAppWindow opens an app window, at 1,200 by 800 on its address, and sends
- * EventAppWindowsChanged. It is an error where one of its name is open.
+ * LookupAppWindow returns an app window by its name, the main one too, with its editor groups.
  */
-export function OpenAppWindow(appWindow: $models.AppWindow): $CancellablePromise<void> {
-    return $Call.ByID(3217036758, appWindow);
+export function LookupAppWindow(name: string): $CancellablePromise<$models.AppWindow> {
+    return $Call.ByID(3247086472, name);
 }
 
 /**
- * OpenLayout closes the app windows that are open beside the main one, and opens those the
- * workspace with an id had open when it was left. From then on each one opened or closed is kept
- * for that workspace. With the id "" it only closes them, as where no workspace is open. A layout
- * that cannot be read starts anew. It is an error where no workspace has the id, and where one of
- * the app windows does not open.
+ * MoveFileTabs has every tab of a file that was moved, or of a file below a folder that was, show
+ * it where it is now. A tab that then shows what another tab of its editor group does closes.
+ */
+export function MoveFileTabs(path: string, newPath: string): $CancellablePromise<void> {
+    return $Call.ByID(3936862632, path, newPath);
+}
+
+/**
+ * MoveTab moves a tab along its editor group, into another one, or into a new one at a side of one,
+ * in its app window or in another. The tab is kept, and shows where it lands. Where the editor
+ * group it goes to has it open already, that one shows and the moved one closes.
+ */
+export function MoveTab(move: $models.TabMove): $CancellablePromise<void> {
+    return $Call.ByID(1658389753, move);
+}
+
+/**
+ * OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given in its
+ * first editor group, and sends EventAppWindowsChanged. It is an error where one of its name is
+ * open.
+ */
+export function OpenAppWindow(appWindow: $models.AppWindow, tabs: $models.Tab[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3217036758, appWindow, tabs);
+}
+
+/**
+ * OpenLayout closes the app windows that are open beside the main one, and opens what the
+ * workspace with an id had open when it was left: its app windows, and in each its tabs, but those
+ * of files that are gone. With the setting to open a workspace's files again off, no tab comes
+ * back. From then on each change is kept for that workspace. With the id "" it only closes, as
+ * where no workspace is open. A layout that cannot be read starts anew. It is an error where no
+ * workspace has the id, and where one of the app windows does not open.
  */
 export function OpenLayout(workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(1220620885, workspaceID);
 }
 
 /**
+ * OpenTab shows a tab in an editor group of an app window, the main one for the name "", and makes
+ * that editor group the active one. A tab that is open there is shown, and kept where the one asked
+ * for is no preview. Else a preview takes the place of the editor group's preview, and any other
+ * tab opens after the active one. A range in the options is sent by EventRangeShown.
+ */
+export function OpenTab(appWindowName: string, tab: $models.Tab, options: $models.OpenTabOptions): $CancellablePromise<void> {
+    return $Call.ByID(3546747046, appWindowName, tab, options);
+}
+
+/**
  * ResetSettings puts settings back, by their keys: for the app to the catalog's default, and for
  * the workspace with an id to the value used everywhere.
  */
-export function ResetSettings(keys: string[] | null, workspaceID: string): $CancellablePromise<void> {
+export function ResetSettings(keys: $models.SettingKey[] | null, workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(1356809223, keys, workspaceID);
 }
 
@@ -144,14 +204,13 @@ export function ResetSettings(keys: string[] | null, workspaceID: string): $Canc
  * the value is not one its control gives. A setting the app is given its default for is one the
  * user changed no longer, as after ResetSettings.
  */
-export function SaveSetting(key: string, value: any, workspaceID: string): $CancellablePromise<void> {
+export function SaveSetting(key: $models.SettingKey, value: any, workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(63768474, key, value, workspaceID);
 }
 
 /**
  * ShowAddress has the app window that holds a page show an address of it, and brings that one to
- * the front: the page's own where it has one, and else the main window. That app window is told by
- * EventAddressShown.
+ * the front. That app window is told by EventAddressShown.
  */
 export function ShowAddress(page: string, address: string): $CancellablePromise<void> {
     return $Call.ByID(897543646, page, address);
@@ -165,11 +224,35 @@ export function ShowAppWindow(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * ShowFile opens a tab of a file in the main window, unless a tab of some app window shows the file
+ * already, as a compare with the file at its right does.
+ */
+export function ShowFile(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1860815664, path);
+}
+
+/**
  * ShowInFileManager shows a folder in the system's file manager, and a file as its folder with
  * the file selected.
  */
 export function ShowInFileManager(path: string): $CancellablePromise<void> {
     return $Call.ByID(78808822, path);
+}
+
+/**
+ * ShowTab shows the tab at a position of an editor group, and makes that editor group the active
+ * one.
+ */
+export function ShowTab(appWindowName: string, groupID: number, position: number): $CancellablePromise<void> {
+    return $Call.ByID(3893650693, appWindowName, groupID, position);
+}
+
+/**
+ * SplitEditorGroup makes an editor group at a side of another, with a copy of that one's active
+ * tab, and makes it the active one. It is an error where the editor group holds no tab.
+ */
+export function SplitEditorGroup(appWindowName: string, groupID: number, side: $models.SplitSide): $CancellablePromise<void> {
+    return $Call.ByID(1791530655, appWindowName, groupID, side);
 }
 
 /**

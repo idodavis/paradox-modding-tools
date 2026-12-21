@@ -58,9 +58,9 @@ type progressReport func(description string, percent int)
 // opened.
 func (s *Service) FindOpenWorkspace() *OpenWorkspace { return s.open.Load() }
 
-// OpenWorkspace closes the open workspace and opens another, and returns once that is open. One
-// that is open already is left as it is. The open is a job that can be stopped, and where it fails
-// or is stopped no workspace is open.
+// OpenWorkspace closes the open workspace and opens another, with the app windows and tabs it had
+// when it was left, and returns once that is open. One that is open already is left as it is. The
+// open is a job that can be stopped, and where it fails or is stopped no workspace is open.
 func (s *Service) OpenWorkspace(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -71,7 +71,11 @@ func (s *Service) OpenWorkspace(id string) error {
 
 	s.closeOpen()
 
-	return s.openFromDisk(id)
+	if err := s.openFromDisk(id); err != nil || s.open.Load() == nil {
+		return err
+	}
+
+	return s.layout.OpenLayout(id)
 }
 
 // CloseWorkspace closes the open workspace, if one is open. Its unsaved texts are lost.
@@ -133,7 +137,8 @@ func (s *Service) openFromDisk(id string) error {
 	return nil
 }
 
-// closeOpen closes the open workspace, if one is open. The caller holds mu.
+// closeOpen closes the open workspace, if one is open, with its app windows and tabs. The caller
+// holds mu.
 func (s *Service) closeOpen() {
 	open := s.open.Swap(nil)
 	if open == nil {
@@ -143,6 +148,7 @@ func (s *Service) closeOpen() {
 	s.userEdits = nil
 	s.closeWatch(open.watch)
 	s.app.Event.Emit(EventOpenWorkspaceChanged)
+	_ = s.layout.OpenLayout("") // the layout of no workspace reads nothing, so it cannot fail
 }
 
 // refreshOpen opens a workspace by the config as it is now, where it is the open one. Only another
@@ -204,7 +210,7 @@ func (s *Service) readGame(ctx context.Context, workspace app.Workspace, report 
 		},
 	}
 
-	own := schema.ReadDumps(install.ListDumpFolders(game, kept.Folder), install.ReadInstallUpdatedAt(kept.Folder))
+	own := readDumps(game, kept.Folder)
 	if err := open.buildSchema(own, s.folders.Patches); err != nil {
 		return nil, err
 	}
@@ -539,5 +545,5 @@ func (s *Service) followDisk(open *OpenWorkspace, fileChanges []files.FileChange
 	}
 
 	s.sendTextChanges(slices.Concat(textChanges, diskChanges))
-	s.app.Event.Emit(EventFilesChanged)
+	s.app.Event.Emit(EventFilesChanged, FilesChange{IsOnDisk: true})
 }

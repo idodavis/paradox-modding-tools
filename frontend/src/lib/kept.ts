@@ -33,6 +33,17 @@ export function writeKept(keptFor: KeptFor, name: string, value: unknown) {
   localStorage.setItem(nameKept(keptFor, name), JSON.stringify(value));
 }
 
+/**
+ * Returns a storage whose values are kept as readKept's are, for a library that keeps its own, as
+ * a splitter its sizes.
+ */
+export function makeKeptStorage(keptFor: KeptFor): Pick<Storage, "getItem" | "setItem"> {
+  return {
+    getItem: (name) => localStorage.getItem(nameKept(keptFor, name)),
+    setItem: (name, value) => localStorage.setItem(nameKept(keptFor, name), value),
+  };
+}
+
 /** Removes every value kept for a workspace or an app window, as when the workspace is removed. */
 export function removeKept(keptFor: Exclude<KeptFor, "app">) {
   const start = nameKept(keptFor, "");

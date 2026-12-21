@@ -1,16 +1,26 @@
 import { Window } from "@wailsio/runtime";
 
+import type { PaletteGroup } from "@/app/palette";
 import { router } from "@/app/router";
 import { readKept, writeKept } from "@/lib/kept";
+import type { useWorkbenchStore } from "@/stores/workbench";
 import { ID } from "@internal/install";
+import { SettingKey, SplitSide } from "@services/app";
+import type { Tab } from "@services/app";
 import { Service as WorkspaceService } from "@services/workspace";
 import type { Install, OpenWorkspace } from "@services/workspace";
 
 /** What a command's tests ask about, as it is when they are asked. */
-export interface CommandFacts {
+export interface CommandContext {
   openWorkspace: OpenWorkspace | null;
   /** The open workspace's install, and undefined where none is open or PMT has it no longer. */
   install: Install | undefined;
+  /** Whether PMT has that install and its folder is there. */
+  isInstallFound: boolean;
+  /** The name of the page this app window shows, and "" where it shows none. */
+  page: string;
+  /** The tab the user works in, in this app window, and undefined where it has none. */
+  activeTab: Tab | undefined;
 }
 
 /** The acts of the frame that a command runs. */
@@ -19,6 +29,10 @@ export interface Frame {
   openPalette: (typed: string) => void;
   /** Opens the palette on the workspaces alone, to open one. */
   pickWorkspace: () => void;
+  /** Opens the palette on the open workspace's files alone, to open one. */
+  pickFile: () => void;
+  /** Opens the palette on a group of the caller's alone, to pick one of its items. */
+  pickFrom: (asked: PaletteGroup) => void;
   /** Opens Settings at a setting's row by its key, or at its first page for "". */
   openSettings: (key: string) => void;
   openHelp: () => void;
@@ -35,25 +49,43 @@ export interface Frame {
   copyBugReport: () => unknown;
   /** Opens a new issue of PMT's tracker, with what a bug report needs filled in. */
   reportBug: () => unknown;
+  /** Asks about the unsaved text before it is left, and returns whether to go on. */
+  leaveUnsavedTexts: () => Promise<boolean>;
 }
 
 /** A test of whether a command applies now, with the sentence said where it does not. */
 interface CommandTest {
   name: string;
+  /** The name of the page the test asks to be shown, and "" where it asks for none. */
+  page: string;
   failure: string;
-  passes: (facts: CommandFacts) => boolean;
+  passes: (context: CommandContext) => boolean;
 }
 
 const COMMAND_TESTS = [
   {
     name: "workspaceOpen",
+    page: "",
     failure: "No workspace is open.",
-    passes: (facts) => facts.openWorkspace !== null,
+    passes: (context) => context.openWorkspace !== null,
   },
   {
     name: "installFound",
+    page: "",
     failure: "The install's folder was not found.",
-    passes: (facts) => facts.install !== undefined && !facts.install.isMissing,
+    passes: (context) => context.isInstallFound,
+  },
+  {
+    name: "codeShown",
+    page: "workbench",
+    failure: "Code is not the page shown.",
+    passes: (context) => context.page === "workbench",
+  },
+  {
+    name: "tabActive",
+    page: "",
+    failure: "No tab is open.",
+    passes: (context) => context.activeTab !== undefined,
   },
 ] as const satisfies CommandTest[];
 
@@ -66,10 +98,20 @@ export interface Command {
   shortcuts: string[];
   /** The tests it applies by, all of which must pass. */
   tests: (typeof COMMAND_TESTS)[number]["name"][];
-  run: (frame: Frame, facts: CommandFacts) => unknown;
+  run: (frame: Frame, context: CommandContext) => unknown;
 }
 
-/** The frame's own commands. */
+/**
+ * Runs an act of Code's store, which is imported when a command first needs it, so that the frame
+ * starts without the editor.
+ */
+async function runInCode(run: (workbenchStore: ReturnType<typeof useWorkbenchStore>) => unknown) {
+  const { useWorkbenchStore: useStore } = await import("@/stores/workbench");
+
+  return run(useStore());
+}
+
+/** The frame's own commands, and Code's. */
 export const COMMANDS: Command[] = [
   {
     id: "palette.open",
@@ -109,7 +151,7 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-refresh-cw",
     shortcuts: [],
     tests: ["workspaceOpen", "installFound"],
-    run: (_frame, facts) => WorkspaceService.RescanInstall(facts.install?.id ?? ""),
+    run: (_frame, context) => WorkspaceService.RescanInstall(context.install?.id ?? ""),
   },
   {
     id: "workspace.launch",
@@ -117,7 +159,7 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-play",
     shortcuts: [],
     tests: ["workspaceOpen", "installFound"],
-    run: (_frame, facts) => WorkspaceService.LaunchGame(facts.install?.id ?? ""),
+    run: (_frame, context) => WorkspaceService.LaunchGame(context.install?.id ?? ""),
   },
   {
     id: "dumps.guide",
@@ -141,7 +183,7 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-palette",
     shortcuts: [],
     tests: [],
-    run: (frame) => frame.openSettings("appearance.theme"),
+    run: (frame) => frame.openSettings(SettingKey.ThemeSetting),
   },
   {
     id: "settings.mode",
@@ -157,7 +199,7 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-keyboard",
     shortcuts: [],
     tests: [],
-    run: (frame) => frame.openSettings("keyboard.shortcuts"),
+    run: (frame) => frame.openSettings(SettingKey.ShortcutsSetting),
   },
   {
     id: "settings.tips",
@@ -176,12 +218,20 @@ export const COMMANDS: Command[] = [
     run: (frame) => frame.openHelp(),
   },
   {
+    id: "help.words",
+    label: "Words PMT uses",
+    icon: "i-lucide-book-open",
+    shortcuts: [],
+    tests: [],
+    run: (frame) => frame.openHelp(),
+  },
+  {
     id: "help.modWorks",
     label: "How a mod works",
     icon: "i-lucide-layers",
     shortcuts: [],
     tests: [],
-    run: (frame, facts) => frame.openModWorks(facts.openWorkspace?.game ?? ID.$zero, ""),
+    run: (frame, context) => frame.openModWorks(context.openWorkspace?.game ?? ID.$zero, ""),
   },
   {
     id: "help.releases",
@@ -221,7 +271,87 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-rotate-cw",
     shortcuts: [],
     tests: [],
-    run: () => Window.Reload(),
+    run: async (frame) => (await frame.leaveUnsavedTexts()) && Window.Reload(),
+  },
+  {
+    id: "text.save",
+    label: "Save the file",
+    icon: "i-lucide-save",
+    shortcuts: ["ctrl_s"],
+    tests: ["codeShown", "tabActive"],
+    run: () => runInCode((workbenchStore) => workbenchStore.saveActiveText()),
+  },
+  {
+    id: "text.saveAll",
+    label: "Save all files",
+    icon: "i-lucide-save-all",
+    shortcuts: ["ctrl_alt_s"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.saveUnsavedTexts()),
+  },
+  {
+    id: "text.format",
+    label: "Format document",
+    icon: "i-lucide-align-left",
+    shortcuts: ["shift_alt_f"],
+    tests: ["codeShown", "tabActive"],
+    run: () => runInCode((workbenchStore) => workbenchStore.formatActiveText()),
+  },
+  {
+    id: "tab.close",
+    label: "Close the tab",
+    icon: "i-lucide-x",
+    shortcuts: ["ctrl_w"],
+    tests: ["codeShown", "tabActive"],
+    run: () => runInCode((workbenchStore) => workbenchStore.closeActiveTab()),
+  },
+  {
+    id: "editorGroup.split",
+    label: "Split the editor to the right",
+    icon: "i-lucide-columns-2",
+    shortcuts: ["ctrl_\\"],
+    tests: ["codeShown", "tabActive"],
+    run: () => runInCode((workbenchStore) => workbenchStore.splitActiveGroup(SplitSide.SideRight)),
+  },
+  {
+    id: "site.back",
+    label: "Go back",
+    icon: "i-lucide-arrow-left",
+    shortcuts: ["alt_arrowleft"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.stepSite(-1)),
+  },
+  {
+    id: "site.forward",
+    label: "Go forward",
+    icon: "i-lucide-arrow-right",
+    shortcuts: ["alt_arrowright"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.stepSite(1)),
+  },
+  {
+    id: "explorer.show",
+    label: "Show the explorer",
+    icon: "i-lucide-folder-tree",
+    shortcuts: ["ctrl_shift_e"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.showSidebarView("explorer")),
+  },
+  {
+    id: "file.find",
+    label: "Go to a file…",
+    icon: "i-lucide-file-search",
+    shortcuts: ["ctrl_p"],
+    tests: ["workspaceOpen"],
+    run: (frame) => frame.pickFile(),
+  },
+  {
+    id: "search.show",
+    label: "Search the files",
+    icon: "i-lucide-search",
+    shortcuts: ["ctrl_shift_f"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.showSearch()),
   },
 ];
 
@@ -247,25 +377,19 @@ export function keepRecentId(id: string) {
 }
 
 /** Returns the sentence of the first test a command fails, and "" where the command applies. */
-export function findFailure(command: Command, facts: CommandFacts) {
+export function findFailure(command: Command, context: CommandContext) {
   const failed = COMMAND_TESTS.find(
-    (test) => command.tests.includes(test.name) && !test.passes(facts),
+    (test) => command.tests.includes(test.name) && !test.passes(context),
   );
 
   return failed?.failure ?? "";
 }
 
-/**
- * Returns a command's shortcuts: those the user changed it to, else its own.
- * @param changed The setting of the shortcuts changed, by a command's id.
- */
-export function listShortcuts(command: Command, changed: Record<string, string[]>) {
-  return changed[command.id] ?? command.shortcuts;
-}
+/** Returns the name of the one page a command applies on, and "" where it applies on any. */
+export function findCommandPage(command: Command) {
+  const paged = COMMAND_TESTS.find((test) => test.page !== "" && command.tests.includes(test.name));
 
-/** Returns the command that keys run, or undefined where they run none. */
-export function findShortcutCommand(keys: string, changed: Record<string, string[]>) {
-  return COMMANDS.find((command) => listShortcuts(command, changed).includes(keys));
+  return paged?.page ?? "";
 }
 
 /**

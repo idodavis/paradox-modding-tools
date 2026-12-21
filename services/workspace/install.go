@@ -60,7 +60,7 @@ func (s *Service) ListInstalls() []Install {
 
 			made := Install{Install: kept, IsMissing: install.VerifyInstall(game, kept.Folder) != nil}
 			isSame := func(other install.Install) bool {
-				return files.FoldPath(other.Folder) == files.FoldPath(kept.Folder)
+				return files.IsSamePath(other.Folder, kept.Folder)
 			}
 			if position := slices.IndexFunc(found, isSame); position >= 0 {
 				made.Store, made.InstallState = found[position].Store, found[position].InstallState
@@ -81,9 +81,8 @@ func (s *Service) ListInstalls() []Install {
 	for position := range installs {
 		game, _ := install.LookupGame(installs[position].Game)
 		for _, language := range install.ListLanguages(game, installs[position].Folder) {
-			label, _ := loc.LookupLanguageLabel(language)
 			installs[position].Languages = append(installs[position].Languages, InstallLanguage{
-				Language: language, Label: cmp.Or(label, string(language)),
+				Language: language, Label: language.Describe(),
 			})
 		}
 	}
@@ -199,10 +198,7 @@ func (s *Service) LaunchGame(installID string) error {
 		return fmt.Errorf("%s cannot be started on this system", game.Name)
 	}
 
-	readDumps := func() schema.Dumps {
-		return schema.ReadDumps(install.ListDumpFolders(game, kept.Folder), install.ReadInstallUpdatedAt(kept.Folder))
-	}
-	before := readDumps()
+	before := readDumps(game, kept.Folder)
 
 	// Steam names the app to a game it starts. Without that a game cannot ask Steam which DLC the
 	// user owns, unless it ships a steam_appid.txt, which Europa Universalis V does not.
@@ -217,7 +213,7 @@ func (s *Service) LaunchGame(installID string) error {
 		return err
 	}
 
-	after := readDumps()
+	after := readDumps(game, kept.Folder)
 	isSame := before.IsCurrent == after.IsCurrent && maps.EqualFunc(before.Files, after.Files, bytes.Equal)
 	s.app.Event.Emit(EventGameClosed, ClosedGame{InstallID: installID, HasNewDumps: !isSame})
 
@@ -259,6 +255,11 @@ func lookupGame(id install.ID) (*install.Game, error) {
 	}
 
 	return game, nil
+}
+
+// readDumps returns the dumps the game wrote for an install, as they are now.
+func readDumps(game *install.Game, folder string) schema.Dumps {
+	return schema.ReadDumps(install.ListDumpFolders(game, folder), install.ReadInstallUpdatedAt(folder))
 }
 
 // readVersion returns the version in an install's folder, and the one PMT has where the folder

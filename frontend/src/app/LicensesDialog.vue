@@ -16,17 +16,14 @@ const [THIRD_PARTY_NOTICES] = Object.values(
 
 <template>
   <UModal
-    description="PMT's notice and license, and those of the packages it is made with."
+    description="PMT's own license, then the packages it is made with, each used under the license shown."
     title="Licenses"
     :ui="{ content: 'sm:max-w-3xl', body: 'p-0 sm:p-0' }"
   >
     <template #body>
       <ArticleView class="h-[70vh]">
-        <h2>Paradox Modding Tools</h2>
         <pre>{{ NOTICE }}</pre>
         <pre>{{ LICENSE }}</pre>
-
-        <h2>Third-party packages</h2>
         <pre v-if="THIRD_PARTY_NOTICES">{{ THIRD_PARTY_NOTICES }}</pre>
         <p v-else>
           A release build lists the third-party packages here. This build was made without them.

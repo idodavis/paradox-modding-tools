@@ -10,6 +10,63 @@ dds_formats:
   - {dxgi: 98, label: BC7, description: "A quarter of the size, and much closer to the picture than BC3."}
 
 schema:
+  # The icon PMT draws a database with: that of the first row that has the database's key, or one
+  # word of it. A place stands before politics, so that state_traits is a place. The last row is
+  # for every other database.
+  icon_names:
+    - {name: i-lucide-app-window, words: [events, event]}
+    - {name: i-lucide-timer, words: [on_action, on_actions, messages, messagetypes, message]}
+    - {name: i-lucide-zap, words: [scripted_effects, effect_localization]}
+    - name: i-lucide-list-checks
+      words: [scripted_triggers, script_values, trigger_localization, scripted_rules, scripted_lists]
+    - name: i-lucide-mouse-pointer-click
+      words: [decisions, decision, interactions, diplomatic, decrees, actions, missions, treaty, treaties]
+    - name: i-lucide-text
+      words: [localization, animations, graphics, illustrations, flag, colors, names, portraits, portrait]
+    - name: i-lucide-map-pin
+      words: [regions, region, locations, location, districts, provinces, province, area, state, map]
+    - name: i-lucide-factory
+      words: [buildings, building, goods, production, company, needs, industry, employment, harvest, trade]
+    - name: i-lucide-lightbulb
+      words: [technologies, advances, innovations, eras, age, men, unit, units, accolade]
+    - name: i-lucide-flag
+      words:
+        - laws
+        - law
+        - amendments
+        - governments
+        - government
+        - policy
+        - parliament
+        - political
+        - interest
+        - bloc
+        - institutions
+        - institution
+        - cultures
+        - culture
+        - struggle
+        - contracts
+        - religious
+        - religions
+        - religion
+        - gods
+        - pop
+        - traits
+        - trait
+        - subject
+        - countries
+        - country
+        - languages
+        - estates
+        - estate
+        - faiths
+        - dynasties
+        - dynasty
+    - name: i-lucide-target
+      words: [journal, objectives, objective, story, achievements, disasters, situations, situation, tutorial, ai]
+    - {name: i-lucide-box}
+
   # How much the game loses by a finding, the worst first.
   severities:
     - key: critical
@@ -407,6 +464,57 @@ schema:
     prev-in-prev: What prev means inside the block of another prev differs between the games.
     unknown-key: No source says what this key takes.
     unknown-block: Nothing tells what this block holds.
+
+  # What a hover card calls a word that is no definition of a database. A definition is called by
+  # its database's singular label, as trait.
+  hover_card_words:
+    keyword: keyword
+    key: key
+    parameter: parameter
+    constant: constant
+    data-function: data function
+    descriptor-key: descriptor key
+    localization-key: localization key
+    image: image
+
+  # The facts a hover card lists, in the order it lists them. A sentence is what the fact says in
+  # PMT's own words, where the game gives it none. Its braces are filled in order.
+  hover_card_facts:
+    - {key: given-to, label: Given to}
+    - {key: needed, label: Needed, sentence: "Yes"}
+    - {key: scopes, label: Supported scopes}
+    - {key: takes, label: Takes}
+    - {key: returns, label: Returns}
+    - {key: leads-to, label: Leads to}
+    - {key: block, label: Inside its block}
+    - {key: date, label: Date}
+    - {key: number, label: Number}
+    - {key: weight, label: Weight, sentence: "{}% of its siblings"}
+    - {key: image, label: Image}
+    - {key: mip-levels, label: Mip levels}
+    - {key: acts-on, label: Acts on}
+
+  # What a key takes, in a hover card's words, by the value the schema gives it. A key that takes a
+  # definition's key takes what its database's singular label says, as trait.
+  value_labels:
+    yes/no: yes or no
+    number: number
+    date: date
+    text: text
+    color: color
+    key: key of a definition
+    localization: localization key
+    file: path of a file
+    saved scope: key to save the scope under
+    temporary saved scope: key to save the scope under until this check or effect ends
+
+  # What the block of a key holds, in a hover card's words, by the value the schema gives the key.
+  # A block of a key's own keys is said by none.
+  block_labels:
+    triggers: triggers
+    effects: effects
+    modifiers: modifiers
+    number: the steps that work out a number
 
   # What a game version did to a key or a file. The braces are the key it was renamed to and the
   # version, as a check's sentence has them.

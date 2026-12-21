@@ -101,6 +101,17 @@ func (s *Service) ListFolder(folder string, options FolderOptions) ([]Place, err
 	return append(folders, others...), nil
 }
 
+// ListRoots returns the roots the game reads in the open workspace, in load order: its own, then
+// each mod's whose folder is on disk. The agent folder is none of them.
+func (s *Service) ListRoots() ([]files.Root, error) {
+	open, err := s.VerifyOpen()
+	if err != nil {
+		return nil, err
+	}
+
+	return open.LoadOrder.Mounts.Roots, nil
+}
+
 // VerifyWritable returns an error, for the user to read, where a path may not be changed: it is the
 // game's, an external mod's or outside the open workspace.
 func (s *Service) VerifyWritable(path string) error {
@@ -170,8 +181,35 @@ func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error)
 		s.addUserEdit(userEdit)
 	}
 	s.followDisk(running.open, running.fileChanges, running.textChanges)
+	if err == nil {
+		s.followEdit(edit)
+	}
 
 	return undo, err
+}
+
+// ApplySavedEdit is ApplyEdit for an edit of many files at once, as Replace all: an open text
+// with nothing unsaved is saved at once, so that the edit is on disk as it is for the files that
+// are not open. One with unsaved text stays unsaved.
+func (s *Service) ApplySavedEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	running, undo, err := s.runEdit(edit)
+	if running == nil {
+		return loadorder.FileEdit{}, err
+	}
+
+	for _, userEdit := range running.userEdits {
+		s.addUserEdit(userEdit)
+	}
+	saveErr := s.saveEdited(running)
+	s.followDisk(running.open, running.fileChanges, running.textChanges)
+	if err == nil {
+		s.followEdit(edit)
+	}
+
+	return undo, errors.Join(err, saveErr)
 }
 
 // ApplyAgentEdit is ApplyEdit for an edit that is not the user's own, as one an agent makes by a
@@ -186,6 +224,19 @@ func (s *Service) ApplyAgentEdit(edit loadorder.FileEdit) (loadorder.FileEdit, e
 		return loadorder.FileEdit{}, err
 	}
 
+	saveErr := s.saveEdited(running)
+	s.followDisk(running.open, running.fileChanges, running.textChanges)
+	if err == nil {
+		s.followEdit(edit)
+	}
+
+	return undo, errors.Join(err, saveErr)
+}
+
+// saveEdited saves each open text that a running edit left unsaved and that had nothing unsaved
+// before it. The caller holds mu.
+func (s *Service) saveEdited(running *runningEdit) error {
+	var saveErrs []error
 	before := s.open.Load().texts
 	for foldedPath, text := range running.open.texts {
 		wasUnsaved := before[foldedPath].document == nil || before[foldedPath].toState().IsUnsaved
@@ -193,21 +244,19 @@ func (s *Service) ApplyAgentEdit(edit loadorder.FileEdit) (loadorder.FileEdit, e
 			continue
 		}
 
-		saved, saveErr := running.open.saveText(TextSave{Path: text.path, DiskHash: text.diskHash})
+		saved, saveErr := running.open.saveText(text.path, "")
 		if saveErr != nil {
-			err = errors.Join(err, saveErr)
+			saveErrs = append(saveErrs, saveErr)
 
 			continue
 		}
 
 		running.open.texts = withText(running.open.texts, saved)
 		running.addFileChange(saved.path)
-		running.textChanges = append(running.textChanges, TextChange{Path: saved.path, TextState: saved.toState()})
+		running.textChanges = append(running.textChanges, saved.toChange())
 	}
 
-	s.followDisk(running.open, running.fileChanges, running.textChanges)
-
-	return undo, err
+	return errors.Join(saveErrs...)
 }
 
 // A UserEdit is a change the user made to a file or a folder through PMT, by the work that made it.
@@ -299,6 +348,28 @@ func (s *Service) runEdit(edit loadorder.FileEdit) (*runningEdit, loadorder.File
 	}
 
 	return running, undo, err
+}
+
+// followEdit has the tabs follow what an edit did to its files, whether or not a text of theirs is
+// open: those of what it moved show it where it is now, and those of what it deleted close, unless
+// unsaved text is left there. A move into PMT's trash is a delete. The caller holds mu.
+func (s *Service) followEdit(edit loadorder.FileEdit) {
+	unsavedPaths := s.ListUnsavedTexts()
+	for _, editPart := range edit.Parts {
+		isDeleted := editPart.Work == loadorder.WorkDelete || files.IsUnder(s.folders.Trash, editPart.NewPath)
+		isLeft := slices.ContainsFunc(unsavedPaths, func(path string) bool { return files.IsWithin(editPart.Path, path) })
+
+		var err error
+		switch {
+		case isDeleted && !isLeft:
+			err = s.layout.CloseFileTabs(editPart.Path)
+		case !isDeleted && editPart.Work == loadorder.WorkMove:
+			err = s.layout.MoveFileTabs(editPart.Path, editPart.NewPath)
+		}
+		if err != nil {
+			s.app.Logger.Error("have the tabs follow an edit", "path", editPart.Path, "error", err)
+		}
+	}
 }
 
 // verifyPart returns an error where a part changes a path that may not be changed. A move may go
@@ -454,15 +525,12 @@ func (r *runningEdit) moveTexts(path, newPath string) {
 			continue
 		}
 
-		textChange := TextChange{Path: text.path, NewPath: newPath}
-		if relativePath, ok := files.ToRelativePath(path, text.path); ok {
-			textChange.NewPath = files.Join(newPath, relativePath)
-		}
+		textChange := TextChange{Path: text.path, NewPath: files.MovePath(text.path, path, newPath)}
 
 		text.path = textChange.NewPath
 		text.version++
 		text.document = r.open.walk(text.path, text.document.Text)
-		textChange.TextState = text.toState()
+		textChange.TextState, textChange.Encoding = text.toState(), text.document.Text.Encoding
 		r.textChanges = append(r.textChanges, textChange)
 
 		delete(texts, foldedPath)

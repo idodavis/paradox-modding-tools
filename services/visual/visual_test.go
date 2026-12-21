@@ -64,10 +64,13 @@ func makeService(t *testing.T, vanilla, mod map[string]string) (service *Service
 		t.Fatalf("write the config: %v", err)
 	}
 
-	opened := workspace.NewService(testApp, config, app.NewRunningJobs(testApp), app.Folders{
-		Cache: filepath.Join(home, "pmt", "cache"), Patches: filepath.Join(home, "pmt", "patches"),
-		Trash: filepath.Join(home, "pmt", "trash"),
-	}, nil)
+	jobs := app.NewRunningJobs(testApp)
+	folders := app.Folders{
+		Config: filepath.Join(home, "pmt"), Cache: filepath.Join(home, "pmt", "cache"),
+		Patches: filepath.Join(home, "pmt", "patches"), Trash: filepath.Join(home, "pmt", "trash"),
+	}
+	layout := app.NewService(testApp, config, jobs, folders, nil, app.DevVersion, "")
+	opened := workspace.NewService(testApp, config, jobs, folders, layout, nil)
 	t.Cleanup(func() {
 		if err := opened.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)

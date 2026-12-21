@@ -1,26 +1,27 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
 
 	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/program"
+	"paradox-modding-tools/internal/schema"
 )
 
 // A Setting is one row of the catalog: a choice of how PMT behaves, with what draws it in
 // Settings. ListSettings gives it with its values, which are empty in the catalog itself.
 type Setting struct {
-	// Key is written as the section and what is set, as code.minimap.
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
+	Key         SettingKey `json:"key"`
+	Label       string     `json:"label"`
+	Description string     `json:"description"`
 
 	// Section is the page of Settings the setting stands on, and Heading the heading it stands
 	// under there.
-	Section string `json:"section"`
-	Heading string `json:"heading"`
+	Section SettingSection `json:"section"`
+	Heading string         `json:"heading"`
 
 	Control SettingControl `json:"control"`
 	Default any            `json:"default"`
@@ -32,12 +33,15 @@ type Setting struct {
 	Choices []SettingChoice `json:"choices"`
 	List    string          `json:"list"`
 
-	// Min and Max are the range of a ControlNumber or a ControlPort.
+	// Min and Max are the range of a ControlNumber, a ControlPort or a ControlIndent's size.
 	Min int `json:"min"`
 	Max int `json:"max"`
 
 	// Words are what the search also finds the setting by.
 	Words string `json:"words"`
+
+	// IsSampled is whether Settings shows the setting at work, in a few lines of script beside it.
+	IsSampled bool `json:"isSampled"`
 
 	Owner SettingOwner `json:"owner"`
 
@@ -62,8 +66,9 @@ type SettingChoice struct {
 type SettingControl string
 
 // The controls of a setting. A switch has true or false, a choice one of its choices' values, a
-// number and a port a whole number, a text a string, ticks and a list strings, and the shortcuts
-// the keys of each command they were changed for.
+// number and a port a whole number, a text a string, ticks and a list strings, an indent "with",
+// one of its choices' values, and "size", a whole number, and the shortcuts the keys of each
+// command they were changed for.
 const (
 	ControlSwitch    SettingControl = "switch"
 	ControlChoice    SettingControl = "choice"
@@ -72,6 +77,7 @@ const (
 	ControlText      SettingControl = "text"
 	ControlTicks     SettingControl = "ticks"
 	ControlList      SettingControl = "list"
+	ControlIndent    SettingControl = "indent"
 	ControlShortcuts SettingControl = "shortcuts"
 )
 
@@ -85,59 +91,100 @@ const (
 	OwnerWorkspace SettingOwner = "workspace"
 )
 
-// The keys of the settings that a service reads by name.
+// A SettingKey names a setting, as its section and what is set: code.minimap.
+type SettingKey string
+
+// The keys of the settings, in the catalog's order. A service and the frontend read a setting by
+// its constant.
 const (
-	TipsSetting         = "general.tips"
-	PortSetting         = "agents.port"
-	ShellAllowedSetting = "agents.shellAllowed"
-	ShellDeniedSetting  = "agents.shellDenied"
-	LanguageSetting     = "workspace.language"
+	TipsSetting               SettingKey = "general.tips"
+	PagesSetting              SettingKey = "general.pages"
+	OpensOnSetting            SettingKey = "general.opensOn"
+	ReopenFilesSetting        SettingKey = "general.reopenFiles"
+	ThemeSetting              SettingKey = "appearance.theme"
+	ModeSetting               SettingKey = "appearance.mode"
+	ModColorsSetting          SettingKey = "appearance.modColors"
+	ModNamesSetting           SettingKey = "appearance.modNames"
+	ScaleSetting              SettingKey = "appearance.scale"
+	PanelTextSizeSetting      SettingKey = "appearance.panelTextSize"
+	DensitySetting            SettingKey = "appearance.density"
+	FontSetting               SettingKey = "appearance.font"
+	TextSizeSetting           SettingKey = "appearance.textSize"
+	LineHeightSetting         SettingKey = "appearance.lineHeight"
+	IndentSetting             SettingKey = "code.indent"
+	CloseBracketsSetting      SettingKey = "code.closeBrackets"
+	CompletionSetting         SettingKey = "code.completion"
+	CompletionPicturesSetting SettingKey = "code.completionPictures"
+	GreyTextSetting           SettingKey = "code.greyText"
+	SignatureHelpSetting      SettingKey = "code.signatureHelp"
+	HoverCardsSetting         SettingKey = "code.hoverCards"
+	TextHintsSetting          SettingKey = "code.textHints"
+	WordWrapSetting           SettingKey = "code.wordWrap"
+	MinimapSetting            SettingKey = "code.minimap"
+	FoldingSetting            SettingKey = "code.folding"
+	DrawnSetting              SettingKey = "code.drawn"
+	FindingsSetting           SettingKey = "code.findings"
+	ExplorerShownSetting      SettingKey = "code.explorerShown"
+	StickyFoldersSetting      SettingKey = "code.stickyFolders"
+	FollowSetting             SettingKey = "code.follow"
+	CoatsOpenAsSetting        SettingKey = "code.coatsOpenAs"
+	ShellSetting              SettingKey = "code.shell"
+	ShortcutsSetting          SettingKey = "keyboard.shortcuts"
+	PortSetting               SettingKey = "agents.port"
+	FollowingSetting          SettingKey = "agents.following"
+	AllowedSetting            SettingKey = "agents.allowed"
+	ShellAllowedSetting       SettingKey = "agents.shellAllowed"
+	ShellDeniedSetting        SettingKey = "agents.shellDenied"
+	LanguageSetting           SettingKey = "workspace.language"
 )
 
-// The sections of the catalog.
+// A SettingSection is a page of Settings, by the settings that stand on it.
+type SettingSection string
+
+// The sections of the catalog, in the order Settings lists them.
 const (
-	sectionGeneral    = "general"
-	sectionAppearance = "appearance"
-	sectionCode       = "code"
-	sectionKeyboard   = "keyboard"
-	sectionAgents     = "agents"
-	sectionWorkspace  = "workspace"
+	GeneralSection    SettingSection = "general"
+	AppearanceSection SettingSection = "appearance"
+	CodeSection       SettingSection = "code"
+	KeyboardSection   SettingSection = "keyboard"
+	AgentsSection     SettingSection = "agents"
+	WorkspaceSection  SettingSection = "workspace"
 )
 
 // catalog lists every setting, in the order Settings shows them.
 var catalog = []Setting{
 	{
-		Key: TipsSetting, Label: "Tips for new modders", Section: sectionGeneral, Control: ControlSwitch, Default: true,
+		Key: TipsSetting, Label: "Tips for new modders", Section: GeneralSection, Control: ControlSwitch, Default: true,
 		Description: "One line at the foot of a page that says what is on screen. Nothing is hidden with them off.",
 		Words:       "beginner newcomer guidance tutorial learn help hints",
 	},
 	{
-		Key: "general.pages", Label: "Pages a workspace shows", Section: sectionGeneral, Control: ControlTicks,
+		Key: PagesSetting, Label: "Pages a workspace shows", Section: GeneralSection, Control: ControlTicks,
 		Default: []string{}, List: "pages",
 		Description: "The pages the top bar has a tab for.",
 		Words:       "tabs navigation hide",
 	},
 	{
-		Key: "general.opensOn", Label: "A workspace opens on", Section: sectionGeneral, Control: ControlChoice,
+		Key: OpensOnSetting, Label: "A workspace opens on", Section: GeneralSection, Control: ControlChoice,
 		Default: "home", List: "pages",
 		Description: "The page shown first. Where it is not shown, the first page that is.",
 		Words:       "start home first page",
 	},
 	{
-		Key: "general.reopenFiles", Label: "Open a workspace's files again", Section: sectionGeneral,
+		Key: ReopenFilesSetting, Label: "Open a workspace's files again", Section: GeneralSection,
 		Control: ControlSwitch, Default: true,
 		Description: "A workspace opens with the files that were open when it was closed.",
 		Words:       "tabs restore session",
 	},
 
 	{
-		Key: "appearance.theme", Label: "Theme", Section: sectionAppearance, Heading: "Colors", Control: ControlChoice,
+		Key: ThemeSetting, Label: "Theme", Section: AppearanceSection, Heading: "Colors", Control: ControlChoice,
 		Default: "pmt", List: "themes",
 		Description: "The colors of every page and of the editor.",
 		Words:       "colors palette skin game",
 	},
 	{
-		Key: "appearance.mode", Label: "Light or dark", Section: sectionAppearance, Heading: "Colors",
+		Key: ModeSetting, Label: "Light or dark", Section: AppearanceSection, Heading: "Colors",
 		Control: ControlChoice, Default: "dark",
 		Choices: []SettingChoice{
 			{Value: "light", Label: "Light"},
@@ -148,19 +195,19 @@ var catalog = []Setting{
 		Words: "night mode contrast",
 	},
 	{
-		Key: "appearance.modColors", Label: "Color mods by their place in the load order", Section: sectionAppearance,
+		Key: ModColorsSetting, Label: "Color mods by their place in the load order", Section: AppearanceSection,
 		Heading: "Colors", Control: ControlSwitch, Default: true,
 		Description: "The border of a mod's picture, or its dot, on every page.",
 		Words:       "origin colors mods",
 	},
 	{
-		Key: "appearance.modNames", Label: "Color mod names too", Section: sectionAppearance, Heading: "Colors",
+		Key: ModNamesSetting, Label: "Color mod names too", Section: AppearanceSection, Heading: "Colors",
 		Control: ControlSwitch, Default: false,
 		Description: "A mod's name in the same color, wherever it is written.",
 		Words:       "origin colors mods names",
 	},
 	{
-		Key: "appearance.scale", Label: "Interface scale", Section: sectionAppearance, Heading: "Size",
+		Key: ScaleSetting, Label: "Interface scale", Section: AppearanceSection, Heading: "Size",
 		Control: ControlChoice, Default: 100,
 		Choices: []SettingChoice{
 			{Value: 80, Label: "80%"},
@@ -175,12 +222,12 @@ var catalog = []Setting{
 		Words: "zoom size percent",
 	},
 	{
-		Key: "appearance.panelTextSize", Label: "Explorer and panel text size", Section: sectionAppearance,
+		Key: PanelTextSizeSetting, Label: "Explorer and panel text size", Section: AppearanceSection,
 		Heading: "Size", Control: ControlNumber, Default: 13, Min: 10, Max: 20,
 		Words: "font sidebar",
 	},
 	{
-		Key: "appearance.density", Label: "Row density", Section: sectionAppearance, Heading: "Size",
+		Key: DensitySetting, Label: "Row density", Section: AppearanceSection, Heading: "Size",
 		Control: ControlChoice, Default: "default",
 		Choices: []SettingChoice{
 			{Value: "compact", Label: "Compact"},
@@ -191,56 +238,51 @@ var catalog = []Setting{
 		Words:       "explorer tree rows spacing",
 	},
 	{
-		Key: "appearance.font", Label: "Font", Section: sectionAppearance, Heading: "The editor's text",
-		Control: ControlText, Default: "Geist Mono",
+		Key: FontSetting, Label: "Font", Section: AppearanceSection, Heading: "The editor's text",
+		Control: ControlText, Default: "Geist Mono", IsSampled: true,
 		Description: "Any font installed on this computer, by name.",
 		Words:       "typeface monospace editor",
 	},
 	{
-		Key: "appearance.textSize", Label: "Text size", Section: sectionAppearance, Heading: "The editor's text",
-		Control: ControlNumber, Default: 14, Min: 10, Max: 24,
+		Key: TextSizeSetting, Label: "Text size", Section: AppearanceSection, Heading: "The editor's text",
+		Control: ControlNumber, Default: 14, Min: 10, Max: 24, IsSampled: true,
 		Words: "font zoom editor",
 	},
 	{
-		Key: "appearance.lineHeight", Label: "Line height", Section: sectionAppearance, Heading: "The editor's text",
-		Control: ControlChoice, Default: "compact",
-		Choices: []SettingChoice{{Value: "compact", Label: "Compact"}, {Value: "roomy", Label: "Roomy"}},
+		Key: LineHeightSetting, Label: "Line height", Section: AppearanceSection, Heading: "The editor's text",
+		Control: ControlChoice, Default: 1.35, IsSampled: true,
+		// A choice's value is a line's height in text sizes.
+		Choices: []SettingChoice{{Value: 1.35, Label: "Compact"}, {Value: 1.6, Label: "Roomy"}},
 		Words:   "spacing lines editor",
 	},
 
 	{
-		Key: "code.indentWith", Label: "Indent with", Section: sectionCode, Heading: "Typing", Control: ControlChoice,
-		Default:     "tabs",
+		Key: IndentSetting, Label: "Indent with", Section: CodeSection, Heading: "Typing", Control: ControlIndent,
+		Default: map[string]any{"with": "tabs", "size": 4}, Min: 1, Max: 8,
 		Choices:     []SettingChoice{{Value: "tabs", Label: "Tabs"}, {Value: "spaces", Label: "Spaces"}},
-		Description: "Where a file has no indentation of its own.",
-		Words:       "tab spaces indent",
+		Description: "Where a file has no indentation of its own. The number is an indent's spaces, and a tab's width.",
+		Words:       "tab spaces indent size width",
 	},
 	{
-		Key: "code.indentSize", Label: "Indent size", Section: sectionCode, Heading: "Typing", Control: ControlNumber,
-		Default: 4, Min: 1, Max: 8,
-		Description: "The spaces an indent takes, and the width of a tab.",
-		Words:       "tab width spaces",
-	},
-	{
-		Key: "code.closeBrackets", Label: "Close brackets and quotes", Section: sectionCode, Heading: "Typing",
+		Key: CloseBracketsSetting, Label: "Close brackets and quotes", Section: CodeSection, Heading: "Typing",
 		Control: ControlSwitch, Default: true,
 		Description: "Typing { adds the }.",
 		Words:       "braces pairs auto",
 	},
 	{
-		Key: "code.completion", Label: "Completion list while typing", Section: sectionCode, Heading: "Typing",
+		Key: CompletionSetting, Label: "Completion list while typing", Section: CodeSection, Heading: "Typing",
 		Control: ControlSwitch, Default: true,
 		Description: "Off, only Ctrl Space opens it.",
 		Words:       "autocomplete suggestions intellisense",
 	},
 	{
-		Key: "code.completionPictures", Label: "Pictures in the completion list", Section: sectionCode,
+		Key: CompletionPicturesSetting, Label: "Pictures in the completion list", Section: CodeSection,
 		Heading: "Typing", Control: ControlSwitch, Default: true,
 		Description: "Beside each image file, while you type a path.",
 		Words:       "image texture dds icon thumbnail",
 	},
 	{
-		Key: "code.greyText", Label: "Grey text ahead of the cursor", Section: sectionCode, Heading: "Typing",
+		Key: GreyTextSetting, Label: "Grey text ahead of the cursor", Section: CodeSection, Heading: "Typing",
 		Control: ControlTicks, Default: []string{"pmt", "copilot"},
 		Choices: []SettingChoice{
 			{Value: "pmt", Label: "PMT"},
@@ -250,42 +292,42 @@ var catalog = []Setting{
 		Words:       "inline ghost suggestion predict tab completion ai",
 	},
 	{
-		Key: "code.signatureHelp", Label: "Signature help", Section: sectionCode, Heading: "Typing",
+		Key: SignatureHelpSetting, Label: "Signature help", Section: CodeSection, Heading: "Typing",
 		Control: ControlSwitch, Default: true,
 		Description: "What an effect or scripted macro takes, while you fill in its arguments.",
 		Words:       "parameters arguments",
 	},
 	{
-		Key: "code.hoverCards", Label: "Hover cards", Section: sectionCode, Heading: "Reading",
+		Key: HoverCardsSetting, Label: "Hover cards", Section: CodeSection, Heading: "Reading",
 		Control: ControlSwitch, Default: true,
 		Description: "What the word under the pointer is, where it is defined and its problems.",
 		Words:       "tooltip documentation",
 	},
 	{
-		Key: "code.textHints", Label: "Text after localization keys", Section: sectionCode, Heading: "Reading",
+		Key: TextHintsSetting, Label: "Text after localization keys", Section: CodeSection, Heading: "Reading",
 		Control: ControlSwitch, Default: true,
 		Description: "A key's text in grey after it, in the workspace's language.",
 		Words:       "localization loc yml inline hint",
 	},
 	{
-		Key: "code.wordWrap", Label: "Word wrap", Section: sectionCode, Heading: "Reading", Control: ControlSwitch,
+		Key: WordWrapSetting, Label: "Word wrap", Section: CodeSection, Heading: "Reading", Control: ControlSwitch,
 		Default: false,
 		Words:   "lines wrapping",
 	},
 	{
-		Key: "code.minimap", Label: "Minimap", Section: sectionCode, Heading: "Reading", Control: ControlSwitch,
+		Key: MinimapSetting, Label: "Minimap", Section: CodeSection, Heading: "Reading", Control: ControlSwitch,
 		Default:     true,
 		Description: "The whole file in small at the editor's right edge.",
 		Words:       "overview scroll",
 	},
 	{
-		Key: "code.folding", Label: "Folding", Section: sectionCode, Heading: "Reading", Control: ControlSwitch,
+		Key: FoldingSetting, Label: "Folding", Section: CodeSection, Heading: "Reading", Control: ControlSwitch,
 		Default:     true,
 		Description: "A block's arrow in the gutter hides its lines.",
 		Words:       "collapse fold gutter",
 	},
 	{
-		Key: "code.drawn", Label: "Drawn in the script", Section: sectionCode, Heading: "Reading",
+		Key: DrawnSetting, Label: "Drawn in the script", Section: CodeSection, Heading: "Reading",
 		Control: ControlTicks, Default: []string{"indentGuides", "bracketColors"},
 		Choices: []SettingChoice{
 			{Value: "indentGuides", Label: "Indent guides"},
@@ -295,84 +337,92 @@ var catalog = []Setting{
 		Words: "indentation lines braces rainbow whitespace invisible characters",
 	},
 	{
-		Key: "code.explorerShown", Label: "Shown", Section: sectionCode, Heading: "Explorer", Control: ControlTicks,
+		Key: FindingsSetting, Label: "Problems the editor shows", Section: CodeSection, Heading: "Reading",
+		Control: ControlTicks, Default: []string{}, List: "checks",
+		Description: "What PMT underlines in a mod's file and lists in Problems. Health counts every one, shown " +
+			"here or not.",
+		Words: "problems checks findings errors warnings underline squiggle diagnostics lint",
+	},
+	{
+		Key: ExplorerShownSetting, Label: "Shown", Section: CodeSection, Heading: "Explorer", Control: ControlTicks,
 		Default: []string{"gameFiles", "binaries", "dotFolders"},
 		Choices: []SettingChoice{
 			{Value: "gameFiles", Label: "Game files"},
 			{Value: "binaries", Label: "Images and others that are not text"},
-			{Value: "dotFolders", Label: "Folders whose name starts with a dot"},
+			{Value: "dotFolders", Label: "Dot folders"},
 		},
-		Description: ".git is never shown.",
+		Description: "A dot folder's name starts with a dot. .git is never shown.",
 		Words:       "explorer vanilla images fonts dds hidden dot folders workshop",
 	},
 	{
-		Key: "code.stickyFolders", Label: "Sticky folders", Section: sectionCode, Heading: "Explorer",
+		Key: StickyFoldersSetting, Label: "Sticky folders", Section: CodeSection, Heading: "Explorer",
 		Control: ControlSwitch, Default: true,
 		Description: "A folder's name stays on top while you scroll its files.",
 		Words:       "explorer scroll",
 	},
 	{
-		Key: "code.follow", Label: "Follow the open file", Section: sectionCode, Heading: "Explorer",
+		Key: FollowSetting, Label: "Follow the open file", Section: CodeSection, Heading: "Explorer",
 		Control: ControlTicks, Default: []string{"explorer", "wiki"},
 		Choices: []SettingChoice{{Value: "explorer", Label: "Explorer"}, {Value: "wiki", Label: "Wiki"}},
 		Words:   "explorer reveal select wiki pages suggestions",
 	},
 	{
-		Key: "code.coatsOpenAs", Label: "Open coats of arms as", Section: sectionCode, Heading: "Coats of arms",
+		Key: CoatsOpenAsSetting, Label: "Open them as", Section: CodeSection, Heading: "Coats of arms",
 		Control: ControlChoice, Default: "script",
 		Choices:     []SettingChoice{{Value: "script", Label: "Script"}, {Value: "picture", Label: "Picture"}},
 		Description: "The button on the file's tab switches to the other.",
 		Words:       "visual view coat picture",
 	},
 	{
-		Key: "code.shell", Label: "Default shell", Section: sectionCode, Heading: "Terminal", Control: ControlChoice,
-		Default: "", List: "shells",
+		Key: ShellSetting, Label: "Default shell", Section: CodeSection, Heading: "Terminal", Control: ControlChoice,
+		Default: shellFoundByPMT, List: "shells",
 		Description: "The one New shell starts.",
 		Words:       "terminal shell pwsh powershell bash zsh wsl program console",
 	},
 
 	{
-		Key: "keyboard.shortcuts", Label: "Keyboard shortcuts", Section: sectionKeyboard, Control: ControlShortcuts,
+		Key: ShortcutsSetting, Label: "Keyboard shortcuts", Section: KeyboardSection, Control: ControlShortcuts,
 		Default: map[string][]string{}, Owner: OwnerApp,
-		Description: "The shortcuts changed from PMT's own, by command.",
-		Words:       "keys keybindings hotkeys rebind",
+		Description: "A shortcut works where its command applies. Click one to press new keys: Escape keeps the " +
+			"old ones, and Backspace takes them off.",
+		Words: "keys keybindings hotkeys rebind",
 	},
 
 	{
-		Key: PortSetting, Label: "Port", Section: sectionAgents, Control: ControlPort, Default: 47820, Min: 1024,
+		Key: PortSetting, Label: "Port", Section: AgentsSection, Control: ControlPort, Default: 47820, Min: 1024,
 		Max: 65535, Owner: OwnerApp,
 		Description: "Fixed, so an agent registers PMT once. PMT's tools listen on 127.0.0.1 only. A new port takes " +
 			"effect when PMT starts again, and each agent is registered again.",
 		Words: "mcp agents server claude copilot codex",
 	},
 	{
-		Key: "agents.following", Label: "Show what each session follows", Section: sectionAgents,
+		Key: FollowingSetting, Label: "Show what each session follows", Section: AgentsSection,
 		Control: ControlSwitch, Default: true, Owner: OwnerApp,
 		Description: "Opens each session with a folded line naming the instruction files and skills its agent " +
 			"follows, and the folder it started in.",
 		Words: "agents instructions skills files",
 	},
 	{
-		Key: "agents.allowed", Label: "Allowed without asking", Section: sectionAgents, Control: ControlList,
+		Key: AllowedSetting, Label: "Allowed without asking", Section: AgentsSection, Control: ControlList,
 		Default: []string{}, Owner: OwnerApp,
 		Description: "The tools an agent may use without asking, after you chose Always allow for them.",
 		Words:       "permissions always allow tools approve",
 	},
 	{
-		Key: ShellAllowedSetting, Label: "Shell commands allowed without asking", Section: sectionAgents,
+		Key: ShellAllowedSetting, Label: "Shell commands allowed without asking", Section: AgentsSection,
 		Control: ControlList, Default: []string{}, Owner: OwnerApp,
 		Description: "A shell command that starts with one of these runs without asking you.",
 		Words:       "permissions shell bash terminal command allow rules",
 	},
 	{
-		Key: ShellDeniedSetting, Label: "Shell commands refused", Section: sectionAgents, Control: ControlList,
+		Key: ShellDeniedSetting, Label: "Shell commands refused", Section: AgentsSection, Control: ControlList,
 		Default: []string{}, Owner: OwnerApp,
 		Description: "A shell command that starts with one of these is refused without asking you.",
 		Words:       "permissions shell bash terminal command deny refuse block rules",
 	},
 
 	{
-		Key: LanguageSetting, Label: "Localization language", Section: sectionWorkspace, Control: ControlChoice,
+		Key: LanguageSetting, Label: "Localization language", Section: WorkspaceSection, Control: ControlChoice,
 		Default: "english", List: "languages", Owner: OwnerWorkspace,
 		Description: "For hover text, missing localization and a new mod's files.",
 		Words:       "language localization english",
@@ -386,7 +436,7 @@ var catalog = []Setting{
 func (s *Service) ListSettings(workspaceID string) ([]Setting, error) {
 	config := s.config.Config()
 
-	var own map[string]any
+	var own map[SettingKey]any
 	var languages []SettingChoice
 	if workspaceID != "" {
 		workspace, err := config.LookupWorkspace(workspaceID)
@@ -404,6 +454,8 @@ func (s *Service) ListSettings(workspaceID string) ([]Setting, error) {
 		switch setting.List {
 		case "shells":
 			setting.Choices = listShellChoices()
+		case "checks":
+			setting.Choices = listCheckChoices()
 		case "languages":
 			setting.Choices = languages
 		}
@@ -421,7 +473,7 @@ func (s *Service) ListSettings(workspaceID string) ([]Setting, error) {
 // is an error where the catalog has no such setting, where the setting is not set there, and where
 // the value is not one its control gives. A setting the app is given its default for is one the
 // user changed no longer, as after ResetSettings.
-func (s *Service) SaveSetting(key string, value any, workspaceID string) error {
+func (s *Service) SaveSetting(key SettingKey, value any, workspaceID string) error {
 	setting, ok := lookupSetting(key)
 	if !ok {
 		return fmt.Errorf("the catalog has no setting %q", key)
@@ -433,16 +485,16 @@ func (s *Service) SaveSetting(key string, value any, workspaceID string) error {
 		return fmt.Errorf("%v is no value of the setting %q", value, key)
 	}
 	if workspaceID == "" && isDefault(setting, value) {
-		return s.ResetSettings([]string{key}, "")
+		return s.ResetSettings([]SettingKey{key}, "")
 	}
 
-	return s.editSettings(workspaceID, func(settings map[string]any) { settings[key] = value })
+	return s.editSettings(workspaceID, func(settings map[SettingKey]any) { settings[key] = value })
 }
 
 // ResetSettings puts settings back, by their keys: for the app to the catalog's default, and for
 // the workspace with an id to the value used everywhere.
-func (s *Service) ResetSettings(keys []string, workspaceID string) error {
-	return s.editSettings(workspaceID, func(settings map[string]any) {
+func (s *Service) ResetSettings(keys []SettingKey, workspaceID string) error {
+	return s.editSettings(workspaceID, func(settings map[SettingKey]any) {
 		for _, key := range keys {
 			delete(settings, key)
 		}
@@ -450,11 +502,11 @@ func (s *Service) ResetSettings(keys []string, workspaceID string) error {
 }
 
 // editSettings changes the settings of a workspace, or the app's where the id is "".
-func (s *Service) editSettings(workspaceID string, edit func(settings map[string]any)) error {
+func (s *Service) editSettings(workspaceID string, edit func(settings map[SettingKey]any)) error {
 	if workspaceID == "" {
 		return s.config.Edit(SectionSettings, func(config *Config) error {
 			if config.Settings == nil {
-				config.Settings = map[string]any{}
+				config.Settings = map[SettingKey]any{}
 			}
 			edit(config.Settings)
 
@@ -469,7 +521,7 @@ func (s *Service) editSettings(workspaceID string, edit func(settings map[string
 		}
 
 		if workspace.Settings == nil {
-			workspace.Settings = map[string]any{}
+			workspace.Settings = map[SettingKey]any{}
 		}
 		edit(workspace.Settings)
 
@@ -480,7 +532,7 @@ func (s *Service) editSettings(workspaceID string, edit func(settings map[string
 // ReadSetting returns the value of the setting with a key from the first of the given settings
 // that has one, and the catalog's default where none has or what is kept is no such value. The
 // settings are a workspace's and then the config's for a setting a workspace may set again.
-func ReadSetting[T any](key string, settings ...map[string]any) T {
+func ReadSetting[T any](key SettingKey, settings ...map[SettingKey]any) T {
 	kept := make([]any, 0, len(settings)+1)
 	for _, values := range settings {
 		kept = append(kept, values[key])
@@ -516,15 +568,15 @@ func isValue(setting *Setting, value any) bool {
 
 		return ok
 	case ControlNumber, ControlPort:
-		number, ok := value.(float64)
-
-		return ok && number == float64(int(number)) && int(number) >= setting.Min && int(number) <= setting.Max
+		return isNumber(setting, value)
 	case ControlChoice:
 		// A list of the frontend's or of this computer is not known here, so any value of it
 		// stands.
-		return setting.List != "" || slices.ContainsFunc(setting.Choices, func(choice SettingChoice) bool {
-			return fmt.Sprint(choice.Value) == fmt.Sprint(value)
-		})
+		return setting.List != "" || isChoice(setting, value)
+	case ControlIndent:
+		indent, ok := value.(map[string]any)
+
+		return ok && isChoice(setting, indent["with"]) && isNumber(setting, indent["size"])
 	case ControlText:
 		_, ok := value.(string)
 
@@ -542,6 +594,19 @@ func isValue(setting *Setting, value any) bool {
 	return false
 }
 
+// isNumber reports whether a value is a whole number in the setting's range.
+func isNumber(setting *Setting, value any) bool {
+	number, ok := value.(float64)
+
+	return ok && number == float64(int(number)) && int(number) >= setting.Min && int(number) <= setting.Max
+}
+
+func isChoice(setting *Setting, value any) bool {
+	return slices.ContainsFunc(setting.Choices, func(choice SettingChoice) bool {
+		return fmt.Sprint(choice.Value) == fmt.Sprint(value)
+	})
+}
+
 // isDefault reports whether a value, as the frontend sends it, is the setting's default. The two
 // are compared as JSON, since a number and a list arrive as other types than the catalog's.
 func isDefault(setting *Setting, value any) bool {
@@ -551,7 +616,7 @@ func isDefault(setting *Setting, value any) bool {
 	return err == nil && defaultErr == nil && string(sent) == string(kept)
 }
 
-func lookupSetting(key string) (*Setting, bool) {
+func lookupSetting(key SettingKey) (*Setting, bool) {
 	position := slices.IndexFunc(catalog, func(setting Setting) bool { return setting.Key == key })
 	if position < 0 {
 		return nil, false
@@ -571,12 +636,33 @@ func verifyOwner(setting *Setting, workspaceID string) error {
 	return nil
 }
 
+// shellFoundByPMT is the default shell's value that names no shell. It is not "", which the
+// frontend's control for a choice takes as nothing chosen.
+const shellFoundByPMT = "found"
+
 // listShellChoices returns the shells of this computer, after the choice that leaves it to PMT.
 func listShellChoices() []SettingChoice {
-	choices := []SettingChoice{{Value: "", Label: "Found by PMT"}}
+	choices := []SettingChoice{{Value: shellFoundByPMT, Label: "Found by PMT"}}
 	for _, shell := range program.ListInstalledShells() {
 		choices = append(choices, SettingChoice{Value: shell.Path, Label: shell.Name})
 	}
+
+	return choices
+}
+
+// listCheckChoices returns the checks an editor shows the findings of, in the order of their
+// titles: every one but those of the conflicts, which no file tells by itself.
+func listCheckChoices() []SettingChoice {
+	// The facts are PMT's own files, which a test of schema reads, so they are read here too.
+	checks, _ := schema.ListChecks()
+
+	var choices []SettingChoice
+	for id, check := range checks {
+		if check.Question != schema.QuestionConflicts {
+			choices = append(choices, SettingChoice{Value: id, Label: check.Title})
+		}
+	}
+	slices.SortFunc(choices, func(choice, other SettingChoice) int { return cmp.Compare(choice.Label, other.Label) })
 
 	return choices
 }

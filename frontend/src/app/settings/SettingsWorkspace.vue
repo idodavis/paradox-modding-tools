@@ -1,31 +1,41 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
 import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
 
-import { NO_PAGE } from "@/app/router";
 import { useInstalls } from "@/app/useInstalls";
-import { useWorkspaces } from "@/app/useWorkspaces";
 import ColorPicker from "@/components/ColorPicker.vue";
 import InstallPicker from "@/components/InstallPicker.vue";
-import PathPicker from "@/components/PathPicker.vue";
+import { writeCssColor } from "@/lib/color";
+import { pickPath } from "@/lib/dialog";
 import { useAutosave } from "@/lib/useAutosave";
 import { gamesQuery, useSaveWorkspace } from "@/queries/workspace";
+import type { Range } from "@internal/jomini";
 import type { Workspace } from "@services/workspace";
 
-const { workspace } = defineProps<{
+import SettingsRow from "./SettingsRow.vue";
+
+const {
+  workspace,
+  workspaceRow,
+  label,
+  description = "",
+  labelRanges = [],
+  descriptionRanges = [],
+} = defineProps<{
   /** The record of the open workspace. */
   workspace: Workspace;
+  /** What of the record is set here. */
+  workspaceRow: "name" | "install" | "agentFolder";
+  label: string;
+  /** What a search found the row by, and "" on the workspace's page, where a path stands there. */
+  description?: string;
+  /** Where a search fits the label. */
+  labelRanges?: Range[];
+  /** Where a search fits the description. */
+  descriptionRanges?: Range[];
 }>();
 
-const emit = defineEmits<{
-  /** The user removed the workspace. */
-  removed: [];
-}>();
-
-const router = useRouter();
 const { mutate: saveWorkspace } = useSaveWorkspace();
-const { removeWorkspace } = useWorkspaces();
 
 // The record is saved whole, with what the user changed of it.
 function save(changed: Partial<Workspace>) {
@@ -37,95 +47,81 @@ useAutosave(name, (newName) => save({ name: newName }), 400);
 
 // The install is picked among those of the workspace's game that PMT has.
 const { data: games } = useQuery(gamesQuery);
-const { installsState, saveInstall, removeInstall } = useInstalls();
+const { listGameInstalls, saveInstall, removeInstall } = useInstalls();
 const game = computed(() => games.value?.find((other) => other.id === workspace.game));
-const gameInstalls = computed(() =>
-  (installsState.value.data ?? []).filter((install) => install.game === workspace.game),
+const gameInstalls = computed(() => listGameInstalls(workspace.game));
+const install = computed(() =>
+  gameInstalls.value.find((other) => other.id === workspace.installId),
 );
-const installLabel = computed(() => {
-  const install = gameInstalls.value.find((other) => other.id === workspace.installId);
 
-  return install === undefined ? "No install" : `${install.name} ${install.version}`;
-});
-
-async function remove() {
-  if (await removeWorkspace(workspace)) {
-    emit("removed");
-    await router.push({ name: NO_PAGE, params: { address: [] } });
+async function changeAgentFolder() {
+  const agentFolder = await pickPath("folder", "The agent folder", workspace.agentFolder);
+  if (agentFolder !== "") {
+    save({ agentFolder });
   }
 }
+
+const shownLabel = computed(() => {
+  if (workspaceRow !== "install") {
+    return label;
+  }
+
+  return install.value
+    ? `${label}: ${game.value?.name} ${install.value.version}`
+    : `${label}: none`;
+});
+const path = computed(() => {
+  if (workspaceRow === "name") {
+    return "";
+  }
+
+  return workspaceRow === "install" ? (install.value?.folder ?? "") : workspace.agentFolder;
+});
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <label class="flex items-center gap-4 px-2 py-2.5">
-      <span class="flex-1 text-highlighted">Name</span>
-      <UInput v-model="name" class="w-56" />
-    </label>
-    <div class="flex items-center gap-4 px-2 py-2.5">
-      <span class="flex-1">
-        <span class="block text-highlighted">Install</span>
-        <span class="block text-12 text-muted">
-          The install of the game that this workspace's mods are read with. Add one in the Library.
-        </span>
-      </span>
+  <SettingsRow
+    :description="description || path"
+    :description-ranges="descriptionRanges"
+    :is-path="description === ''"
+    :label="shownLabel"
+    :label-ranges="labelRanges"
+  >
+    <UInput v-if="workspaceRow === 'name'" v-model="name" class="w-65" />
+    <UPopover v-else-if="workspaceRow === 'install'" :content="{ align: 'end' }">
+      <UButton :disabled="game === undefined" label="Change…" />
+      <template #content>
+        <InstallPicker
+          v-if="game"
+          can-pick
+          class="w-128 p-3"
+          :game="game"
+          :installs="gameInstalls"
+          :model-value="workspace.installId"
+          @remove="removeInstall"
+          @save="saveInstall"
+          @update:model-value="save({ installId: $event })"
+        />
+      </template>
+    </UPopover>
+    <template v-else>
       <UPopover :content="{ align: 'end' }">
-        <UButton
-          class="max-w-56"
-          :disabled="game === undefined"
-          :label="installLabel"
-          trailing-icon="i-lucide-chevron-down"
+        <button
+          aria-label="Its color in the explorer"
+          class="size-4.5 rounded-chip ring ring-accented"
+          :style="{ background: writeCssColor(workspace.agentFolderColor) }"
+          title="Its color in the explorer"
+          type="button"
         />
         <template #content>
-          <InstallPicker
-            v-if="game"
-            can-pick
-            class="w-128 p-3"
-            :game="game"
-            :installs="gameInstalls"
-            :model-value="workspace.installId"
-            @remove="removeInstall"
-            @save="saveInstall"
-            @update:model-value="save({ installId: $event })"
+          <ColorPicker
+            class="max-w-72 p-3"
+            :model-value="workspace.agentFolderColor"
+            @update:model-value="save({ agentFolderColor: $event })"
           />
         </template>
       </UPopover>
-    </div>
-    <div class="flex items-center gap-4 px-2 py-2.5">
-      <span class="flex-1">
-        <span class="block text-highlighted">Agent folder</span>
-        <span class="block text-12 text-muted">
-          Where agents keep their plans and notes for this workspace. The game never reads it.
-        </span>
-      </span>
-      <PathPicker
-        class="max-w-80"
-        :model-value="workspace.agentFolder"
-        picked="folder"
-        dialog-title="The agent folder"
-        @update:model-value="save({ agentFolder: $event })"
-      />
-    </div>
-    <div class="flex items-center gap-4 px-2 py-2.5">
-      <span class="flex-1">
-        <span class="block text-highlighted">Agent folder's color</span>
-        <span class="block text-12 text-muted"
-          >Marks the agent folder wherever mods are colored.</span
-        >
-      </span>
-      <ColorPicker
-        :model-value="workspace.agentFolderColor"
-        @update:model-value="save({ agentFolderColor: $event })"
-      />
-    </div>
-    <div class="flex items-center gap-4 px-2 py-2.5">
-      <span class="flex-1">
-        <span class="block text-highlighted">Remove this workspace</span>
-        <span class="block text-12 text-muted">
-          PMT forgets it. The folders of its mods stay on disk.
-        </span>
-      </span>
-      <UButton color="error" label="Remove this workspace" variant="soft" @click="remove" />
-    </div>
-  </div>
+      <UButton label="Change…" @click="changeAgentFolder" />
+    </template>
+  </SettingsRow>
 </template>

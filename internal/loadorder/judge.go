@@ -192,7 +192,7 @@ func (j *judge) judgeReference(
 		return j.makeMissing("unknown-text-markup", occurrence, "no file defines the icon "+occurrence.Key), true
 	}
 
-	return j.makeMissing("unresolved-reference", occurrence, describeDatabase(occurrence.Database), occurrence.Key), true
+	return j.makeMissing("unresolved-reference", occurrence, j.describeDatabase(occurrence.Database), occurrence.Key), true
 }
 
 // makeMissing returns the finding of a check for a key that nothing defines, at an occurrence. The

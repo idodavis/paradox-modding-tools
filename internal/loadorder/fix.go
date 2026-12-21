@@ -18,7 +18,7 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// A Fix is an edit offered for a finding.
+// A Fix is an edit offered for a finding, or for a definition to override.
 type Fix struct {
 	FileEdit
 
@@ -26,7 +26,7 @@ type Fix struct {
 	IsGuess bool `json:"isGuess"`
 
 	// Caret is where the caret goes once the fix is applied: between the quotes of the first text
-	// it adds, and else after what it writes.
+	// it adds, at the copy an override writes, and else after what it writes.
 	Caret document.Site `json:"caret"`
 }
 
@@ -74,9 +74,8 @@ func (l *LoadOrder) FindFix(finding document.Finding) (Fix, bool) {
 // language, each with its English text to be translated, in the file that stands for the English
 // one. The edit has no parts where no key is missing.
 func (l *LoadOrder) BuildMissingTexts(origin string, language loc.Language) (FileEdit, error) {
-	mod, ok := l.FindMod(origin)
-	root := slices.IndexFunc(l.Mounts.Roots, func(root files.Root) bool { return root.Origin == origin })
-	if !ok || mod.IsExternal || root < 0 {
+	root := l.findRoot(origin)
+	if !l.isOwnMod(origin) || root < 0 {
 		return FileEdit{}, fmt.Errorf("the load order has no mod %q to write to", origin)
 	}
 
@@ -176,7 +175,7 @@ func (l *LoadOrder) addLocalizations(
 	}
 	end := jomini.Span{Start: len(text.Text), End: len(text.Text)}
 
-	return makeTextEdit(filePath, text, []jomini.Edit{{Span: end, Text: added}}), nil
+	return MakeTextEdit(filePath, text, []jomini.Edit{{Span: end, Text: added}}), nil
 }
 
 // fixGameVersion returns the edit that makes a mod's descriptor name the installed version, with
@@ -198,7 +197,7 @@ func (l *LoadOrder) fixGameVersion(mod Mod) (EditPart, []string) {
 		return EditPart{}, nil
 	}
 
-	return makeTextEdit(mod.DescriptorPath, text, edits.Edits), []string{descriptor.GameVersion.String()}
+	return MakeTextEdit(mod.DescriptorPath, text, edits.Edits), []string{descriptor.GameVersion.String()}
 }
 
 // fixFile returns the edit that fixes a finding of a file, with the facts of its label, and an
@@ -220,7 +219,7 @@ func (j *judge) fixFile(file scannedFile, finding document.Finding) (EditPart, [
 			edits = append(edits, *other.Edit)
 		}
 
-		return makeTextEdit(file.Path, text, edits), []string{same[0].Key}
+		return MakeTextEdit(file.Path, text, edits), []string{same[0].Key}
 
 	case same[0].Database == schema.ValueLocalization:
 		return j.addMissingKeys(file, found)
@@ -232,7 +231,7 @@ func (j *judge) fixFile(file scannedFile, finding document.Finding) (EditPart, [
 		return EditPart{}, nil
 	}
 
-	return makeTextEdit(file.Path, text, replaceKey(text.Text, same, guess)), []string{guess}
+	return MakeTextEdit(file.Path, text, replaceKey(text.Text, same, guess)), []string{guess}
 }
 
 // addMissingKeys returns the edit that adds each localization key a file's findings name, with an
@@ -279,8 +278,9 @@ func replaceKey(text string, findings []document.Finding, key string) []jomini.E
 	return slices.Compact(edits)
 }
 
-// makeTextEdit returns the part of an edit that changes a text.
-func makeTextEdit(filePath string, text files.Text, edits []jomini.Edit) EditPart {
+// MakeTextEdit returns the part of an edit that changes a file's text by edits worked out for it,
+// in order and none overlapping.
+func MakeTextEdit(filePath string, text files.Text, edits []jomini.Edit) EditPart {
 	return EditPart{
 		Work: WorkEdit, Path: filePath, Edits: jomini.Edits{Hash: jomini.HashText(text.Text), Edits: edits},
 	}

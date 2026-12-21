@@ -177,11 +177,20 @@ export interface NewMod {
     "launcherDescriptorPath": string;
 
     /**
-     * LocalizationPath is the path of its first localization file, and "" where the folder for
-     * it is not made. GameVersion is the game's version its descriptor says it is made for.
+     * LocalizationPath is the path of its first localization file, and LocalizationFolder the one
+     * of the game's ModFolders it is made in, as its row names it. Both are "" where that folder is
+     * not made.
      */
     "localizationPath": string;
+    "localizationFolder": string;
+
+    /**
+     * Version is the mod's own version, GameVersion the game's, and Dependencies the mods it
+     * needs, as its descriptor says them.
+     */
+    "version": string;
     "gameVersion": Version;
+    "dependencies": Dependency[] | null;
 
     /**
      * Refusal is why the mod cannot be made, for the user to read, and "" where it can. It is told
@@ -204,7 +213,8 @@ export interface NewModOptions {
     "parentFolder": string;
 
     /**
-     * Folders are those of the game's ModFolders to make in it, each as its row names it.
+     * Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
+     * for every one.
      */
     "folders": string[] | null;
 

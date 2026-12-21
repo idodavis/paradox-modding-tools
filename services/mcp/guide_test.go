@@ -82,7 +82,7 @@ events`
 func TestService_describeWorkspace(t *testing.T) {
 	service, home := makeService(t, map[string]string{"common/traits/typed.txt": "a = { }\n"})
 	err := service.config.Edit(app.SectionSettings, func(config *app.Config) error {
-		config.Settings = map[string]any{app.TipsSetting: true}
+		config.Settings = map[app.SettingKey]any{app.TipsSetting: true}
 
 		return nil
 	})

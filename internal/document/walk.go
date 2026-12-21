@@ -17,6 +17,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"paradox-modding-tools/internal/files"
@@ -30,8 +31,10 @@ type Document struct {
 	// Text is the text the file was walked from, which an editor may not have saved yet.
 	Text files.Text `json:"-"`
 
-	// Tree is the text parsed, and nil for what is no script and no GUI file.
-	Tree *jomini.Tree `json:"-"`
+	// Tree is the text parsed, and nil for what is no script and no GUI file. categories holds
+	// what the walk decided of each of its statements' words, by the statement's position.
+	Tree       *jomini.Tree `json:"-"`
+	categories []statementCategories
 
 	// Language is the language a localization file is for, and "" for any other file.
 	Language loc.Language `json:"language,omitempty"`
@@ -76,6 +79,10 @@ type Record struct {
 	// Scope is the scope type script acts on at the statement: inside its braces for a block, and
 	// where it is written for a plain statement. It is "" outside script and where it is not known.
 	Scope string `json:"scope,omitempty"`
+
+	// Holds is what the statement's block holds, schema.ValueTriggers or one of the values beside
+	// it, and "" for a plain statement and where nothing tells.
+	Holds string `json:"holds,omitempty"`
 
 	// UnknownCause is the id of why the scope or the field is not known, the field's where both
 	// are not. The schema's UnknownCauses holds its words.
@@ -135,6 +142,10 @@ type Occurrence struct {
 	EntryMode string `json:"entryMode,omitempty"`
 	Priority  int32  `json:"priority,omitempty"`
 
+	// DefinitionGroup is what a defining occurrence's definition is listed under: the value it
+	// writes under its database's GroupField, or its namespace where its files declare one.
+	DefinitionGroup string `json:"definitionGroup,omitempty"`
+
 	// Hash is the hash of what is written after the key: a definition's block, a table row's other
 	// columns or a localization's text. It is 0 for a reference.
 	Hash uint64 `json:"hash,omitempty"`
@@ -166,13 +177,29 @@ func (d *Document) FindOccurrence(line, column int) (Occurrence, bool) {
 	for _, occurrence := range d.Occurrences {
 		// A key is written on one line.
 		at := occurrence.Site.Range
-		isHere := at.StartLine == line && at.StartColumn <= column && column <= at.EndColumn
-		if isHere && at.EndColumn-at.StartColumn < length {
+		if at.Contains(line, column) && at.EndColumn-at.StartColumn < length {
 			found, length = occurrence, at.EndColumn-at.StartColumn
 		}
 	}
 
 	return found, length < math.MaxInt
+}
+
+// ListRecordsAt returns the records of the statements around a line and a column, both as an
+// editor counts them, the outermost first. It has none where no statement is written there.
+func (d *Document) ListRecordsAt(line, column int) []Record {
+	var around []Record
+	for records := d.Records; ; {
+		position := slices.IndexFunc(records, func(record Record) bool {
+			return record.Site.Range.Contains(line, column)
+		})
+		if position < 0 {
+			return around
+		}
+
+		around = append(around, records[position])
+		records = records[position].Records
+	}
 }
 
 // noHolder is the Holder of an occurrence written in no definition.
@@ -303,6 +330,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 	case files.FormatScript, files.FormatGUI:
 		w.tree = jomini.Parse(text.Text)
 		w.document.Tree, w.lines = w.tree, w.tree.Lines
+		w.document.categories = make([]statementCategories, len(w.tree.Statements))
 		w.defined = maps.Collect(gameSchema.ListDefinitions(w.tree, file.PathBelowStage()))
 		w.findParseErrors(w.tree.Errors)
 	}
@@ -327,6 +355,7 @@ func (w *walk) walkStatement(statement int32, in block) Record {
 	}
 
 	field, inside := w.lookupKey(statement, in)
+	w.document.categories[statement].key = w.categorizeKey(statement, field, in)
 
 	return w.makeRecord(statement, field, in, inside)
 }
@@ -349,6 +378,11 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 			reference.Parameters = w.listKeys(statement)
 		}
 
+		// A key that a definition of script makes calls it, where one of a block of keys names one.
+		if field == nil && fieldKey == "" {
+			w.document.categories[statement].key = CategoryCall
+		}
+
 		record.Reference = w.addOccurrence(reference)
 	}
 
@@ -358,6 +392,7 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	if !current.IsBlock() && statement != 0 {
 		valueSpan := w.tree.UnquotedSpan(current.Value)
 		record.Reference = cmp.Or(w.addChainReferences(current.ValueClass, valueSpan), record.Reference)
+		w.document.categories[statement].value = w.categorizeChain(current.ValueClass, valueSpan)
 		if field != nil {
 			record.Reference = cmp.Or(w.walkValue(statement, field, in), record.Reference)
 		}
@@ -373,6 +408,7 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	}
 
 	record.Scope, record.UnknownCause = inside.scope.scopeType, w.findCause(statement, record, inside)
+	record.Holds = inside.holds
 	date := w.date
 	if current.KeyClass == jomini.TokenDate {
 		w.date, _ = jomini.ParseGameDate(w.tree.TextAt(current.Key))

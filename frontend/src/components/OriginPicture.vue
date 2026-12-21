@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { FRAME_SETTINGS, useSettings } from "@/app/useSettings";
+import { useSettings } from "@/app/useSettings";
 import { writeCssColor } from "@/lib/color";
 import { toFileAddress } from "@/queries/workspace";
+import { SettingKey } from "@services/app";
 
 const {
   name,
@@ -33,10 +34,10 @@ const PICTURE_SIZES = {
 const { readSetting } = useSettings();
 const cssColor = computed(() => (color === "" ? undefined : writeCssColor(color)));
 const markColor = computed(() =>
-  readSetting(FRAME_SETTINGS.modColors, true) ? cssColor.value : undefined,
+  readSetting(SettingKey.ModColorsSetting, true) ? cssColor.value : undefined,
 );
 const nameColor = computed(() =>
-  readSetting(FRAME_SETTINGS.modNames, false) ? cssColor.value : undefined,
+  readSetting(SettingKey.ModNamesSetting, false) ? cssColor.value : undefined,
 );
 </script>
 

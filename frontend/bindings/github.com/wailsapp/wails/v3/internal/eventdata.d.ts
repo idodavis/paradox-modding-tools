@@ -21,7 +21,9 @@ declare module "@wailsio/runtime" {
             "app:app-windows-changed": void;
             "app:config-changed": app$0.ConfigSection;
             "app:job-changed": app$0.JobProgress;
-            "workspace:files-changed": void;
+            "app:layout-changed": string;
+            "app:range-shown": app$0.ShownRange;
+            "workspace:files-changed": workspace$0.FilesChange;
             "workspace:game-closed": workspace$0.ClosedGame;
             "workspace:open-workspace-changed": void;
             "workspace:text-changed": workspace$0.TextChange;

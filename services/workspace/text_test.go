@@ -26,7 +26,9 @@ func TestService_EditText(t *testing.T) {
 		t.Fatalf("EditText() = %+v, %v, want version 1, unsaved and not stale", textState, err)
 	}
 
-	want := TextChange{TextState: textState, Path: path, Edits: []TextEdit{edits[1], edits[0]}}
+	want := TextChange{
+		TextState: textState, Path: path, Encoding: files.EncodingUTF8, Edits: []TextEdit{edits[1], edits[0]},
+	}
 	if diff := cmp.Diff(want, waitFor(t, sent)); diff != "" {
 		t.Errorf("EventTextChanged mismatch (-want +got):\n%s", diff)
 	}
@@ -89,10 +91,10 @@ func TestService_SaveTexts(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			service := makeService(t, nil, map[string]string{test.relativePath: test.before})
 			path := findModFile(openWorkspace(t, service), 0, test.relativePath)
-			opened := openTab(t, service, path)
+			openTab(t, service, path)
 			typeText(t, service, path, "x")
 
-			if err := service.SaveTexts([]TextSave{{Path: path, DiskHash: opened.DiskHash, Encoding: test.encoding}}); err != nil {
+			if err := service.SaveTexts([]string{path}, test.encoding); err != nil {
 				t.Fatalf("SaveTexts() returned an error: %v", err)
 			}
 			if got := readFile(t, path); got != test.want {
@@ -108,12 +110,12 @@ func TestService_SaveTexts(t *testing.T) {
 func TestService_SaveTextsChangedOnDisk(t *testing.T) {
 	service := makeService(t, nil, map[string]string{traitsPath: "calm = { }\n"})
 	path := findModFile(openWorkspace(t, service), 0, traitsPath)
-	opened := openTab(t, service, path)
+	openTab(t, service, path)
 	typeText(t, service, path, "x")
 
 	sent := followEvent(t, service, EventTextChanged)
 	writeFile(t, "", path, "cold = { }\n")
-	if err := service.SaveTexts([]TextSave{{Path: path, DiskHash: opened.DiskHash}}); err == nil {
+	if err := service.SaveTexts([]string{path}, ""); err == nil {
 		t.Error("SaveTexts() over another program's change returned no error, want one")
 	}
 
@@ -122,8 +124,8 @@ func TestService_SaveTextsChangedOnDisk(t *testing.T) {
 		t.Errorf("after the file changed under unsaved text EventTextChanged carries %+v, want it stale with no edit", textChange)
 	}
 
-	if err := service.SaveTexts([]TextSave{{Path: path, DiskHash: textChange.DiskHash}}); err != nil {
-		t.Errorf("SaveTexts() with the hash the user saw returned an error: %v", err)
+	if err := service.SaveTexts([]string{path}, ""); err != nil {
+		t.Errorf("SaveTexts() once the change was told returned an error: %v", err)
 	}
 	if got := readFile(t, path); got != "xcalm = { }\n" {
 		t.Errorf("SaveTexts() left %q, want the text typed", got)

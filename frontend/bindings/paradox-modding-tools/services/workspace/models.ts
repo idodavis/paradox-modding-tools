@@ -63,6 +63,16 @@ export interface DeleteOptions {
 }
 
 /**
+ * A FilesChange is what EventFilesChanged carries.
+ */
+export interface FilesChange {
+    /**
+     * IsOnDisk is whether files changed on disk, and not the text of an open one alone.
+     */
+    "isOnDisk": boolean;
+}
+
+/**
  * FolderOptions say what ListFolder leaves out.
  */
 export interface FolderOptions {
@@ -186,6 +196,41 @@ export interface Mod {
 }
 
 /**
+ * A NewWorkspace is what CreateWorkspace would make of a workspace and the mods to add to it, none
+ * of it made yet.
+ */
+export interface NewWorkspace {
+    /**
+     * Name is the workspace's name: the one given, else that of the first playset, else that of the
+     * first mod of the user's own. IsNamedForPlayset is whether it is a playset's.
+     */
+    "name": string;
+    "isNamedForPlayset": boolean;
+
+    /**
+     * Mods are the mods to add, in their order, each with the color it would get. A new one has its
+     * name and its color alone, and one whose folder holds no mod of the game IsMissing.
+     */
+    "mods": Mod[] | null;
+
+    /**
+     * NewMods are what the new ones among them are made of, in their order. One that cannot be made
+     * has its Refusal alone.
+     */
+    "newMods": install$0.NewMod[] | null;
+
+    /**
+     * LeftOut are the mods that a playset has switched off and that are not among the mods.
+     */
+    "leftOut": Mod[] | null;
+
+    /**
+     * Refusal is why the workspace cannot be made, for the user to read, and "" where it can.
+     */
+    "refusal": string;
+}
+
+/**
  * An OpenText is what an editor is given of a file it opens.
  */
 export interface OpenText {
@@ -207,6 +252,11 @@ export interface OpenText {
     "diskHash": string;
     "isStale": boolean;
     "text": files$0.Text;
+
+    /**
+     * Format is what the file is, which the editor picks its language by.
+     */
+    "format": files$0.Format;
 }
 
 /**
@@ -239,7 +289,7 @@ export interface OpenWorkspace {
      * Settings holds the value of each setting the user set for the workspace, by the setting's
      * key.
      */
-    "settings": { [_ in string]?: any } | null;
+    "settings": { [_ in app$0.SettingKey]?: any } | null;
 
     /**
      * Game is the game of its install, and "" where PMT has that install no longer.
@@ -354,6 +404,11 @@ export interface TextChange {
     "newPath": string;
 
     /**
+     * Encoding is the encoding the text is saved in, which a save may change.
+     */
+    "encoding": files$0.Encoding;
+
+    /**
      * Edits turn the text of the version before into this one's, each counted in that text. There
      * are none where only the file changed, as by a save.
      */
@@ -366,24 +421,6 @@ export interface TextChange {
 export interface TextEdit {
     "range": jomini$0.Range;
     "text": string;
-}
-
-/**
- * A TextSave is one open text to save.
- */
-export interface TextSave {
-    "path": string;
-
-    /**
-     * DiskHash is that of the TextState the user saw. Where the file has another content by now,
-     * it is not written over.
-     */
-    "diskHash": string;
-
-    /**
-     * Encoding is the encoding to save in, and "" for the one the text has.
-     */
-    "encoding": files$0.Encoding;
 }
 
 /**
@@ -457,7 +494,7 @@ export interface Workspace {
      * Settings holds the value of each setting the user set for the workspace, by the setting's
      * key.
      */
-    "settings": { [_ in string]?: any } | null;
+    "settings": { [_ in app$0.SettingKey]?: any } | null;
 
     /**
      * Game is the game of its install, and "" where PMT has that install no longer.

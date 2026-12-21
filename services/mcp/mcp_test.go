@@ -118,7 +118,7 @@ func startServer(t *testing.T, service *Service, port int) {
 	t.Setenv(TokenVariable, "")
 
 	err := service.config.Edit(app.SectionSettings, func(config *app.Config) error {
-		config.Settings = map[string]any{app.PortSetting: port}
+		config.Settings = map[app.SettingKey]any{app.PortSetting: port}
 
 		return nil
 	})
@@ -201,7 +201,8 @@ func makeService(t *testing.T, mod map[string]string) (service *Service, home st
 	}
 
 	jobs := app.NewRunningJobs(testApp)
-	workspaces := workspace.NewService(testApp, config, jobs, folders, nil)
+	appService := app.NewService(testApp, config, jobs, folders, nil, app.DevVersion, "")
+	workspaces := workspace.NewService(testApp, config, jobs, folders, appService, nil)
 	t.Cleanup(func() {
 		if err := workspaces.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)
@@ -210,8 +211,6 @@ func makeService(t *testing.T, mod map[string]string) (service *Service, home st
 	if err := workspaces.OpenWorkspace("workspace"); err != nil {
 		t.Fatalf("OpenWorkspace() returned an error: %v", err)
 	}
-
-	appService := app.NewService(testApp, config, jobs, folders, nil, app.DevVersion, "")
 
 	return NewService(testApp, config, folders, appService, workspaces, visual.NewService(workspaces), "1.0.0"), home
 }

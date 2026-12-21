@@ -45,7 +45,10 @@ func TestBuildNewMod(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		want := NewMod{Folder: test.folder, GameVersion: ParseVersion("1.21.*"), Texts: map[string]files.Text{}}
+		want := NewMod{
+			Folder: test.folder, LocalizationFolder: test.folders[len(test.folders)-1],
+			Version: "1.0", GameVersion: ParseVersion("1.21.*"), Texts: map[string]files.Text{},
+		}
 		for _, relativePath := range test.folders {
 			want.Folders = append(want.Folders, files.Join(test.folder, relativePath))
 		}

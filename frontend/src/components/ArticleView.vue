@@ -7,6 +7,11 @@ import { findText } from "@/lib/find";
 
 import FindBox from "./FindBox.vue";
 
+const { hasFindButton = false } = defineProps<{
+  /** Whether a button at the article's top right opens the find, as Ctrl F does without one. */
+  hasFindButton?: boolean;
+}>();
+
 defineSlots<{
   /** What is read: an article's HTML, or elements written as an article's are. */
   default: () => unknown;
@@ -75,6 +80,15 @@ function openLink(event: MouseEvent) {
       :shown-position="shownPosition"
       @close="isFinding = false"
       @step="step"
+    />
+    <UButton
+      v-else-if="hasFindButton"
+      aria-label="Find"
+      class="absolute top-2 right-4 z-10"
+      icon="i-lucide-search"
+      size="sm"
+      square
+      @click="isFinding = true"
     />
     <div ref="article" class="h-full overflow-y-auto px-5 py-4" @click="openLink">
       <div class="article">

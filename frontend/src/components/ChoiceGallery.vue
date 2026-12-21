@@ -7,24 +7,28 @@ defineProps<{
 const picked = defineModel<Value>({ required: true });
 
 defineSlots<{
-  /** Draws a choice's tile above its label, at a fixed size. */
+  /** Draws a choice's picture above its label, five to a line. */
   default: (props: { choice: { value: Value; label: string } }) => unknown;
 }>();
 </script>
 
 <template>
-  <div class="flex flex-wrap gap-2" role="radiogroup">
+  <div class="grid grid-cols-5 gap-x-3 gap-y-2.75" role="radiogroup">
     <button
       v-for="choice in choices"
       :key="choice.label"
       :aria-checked="choice.value === picked"
-      class="flex w-36 flex-col gap-1.5 rounded-tile p-1.5 text-left ring ring-default ring-inset hover:bg-elevated aria-checked:ring-2 aria-checked:ring-primary"
+      class="group/choice flex min-w-0 flex-col gap-1.5 text-left text-12 text-muted aria-checked:font-semibold aria-checked:text-highlighted"
       role="radio"
       type="button"
       @click="picked = choice.value"
     >
-      <slot :choice="choice" />
-      <span class="truncate px-0.5 text-12 text-highlighted">{{ choice.label }}</span>
+      <span
+        class="block overflow-hidden rounded-md ring ring-accented group-hover/choice:ring-(--fg-3) group-aria-checked/choice:ring-2 group-aria-checked/choice:ring-primary"
+      >
+        <slot :choice="choice" />
+      </span>
+      <span class="truncate">{{ choice.label }}</span>
     </button>
   </div>
 </template>

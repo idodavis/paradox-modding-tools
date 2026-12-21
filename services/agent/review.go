@@ -178,7 +178,7 @@ func (r *openReviews) find(filter ReviewFilter) ([]*fileReview, error) {
 	var found []*fileReview
 	for _, review := range r.files {
 		_, _, ok := review.findRange(filter.TurnID)
-		if ok && (filter.Path == "" || files.FoldPath(filter.Path) == files.FoldPath(review.Path)) {
+		if ok && (filter.Path == "" || files.IsSamePath(filter.Path, review.Path)) {
 			found = append(found, review)
 		}
 	}

@@ -4,6 +4,88 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as jomini$0 from "../jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as schema$0 from "../schema/models.js";
+
+/**
+ * A Category is what a word of a file is, by which an editor colors it. Comments, quoted text,
+ * operators and braces have none: an editor tells those by itself. The zero Category is none.
+ */
+export enum Category {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = 0,
+
+    /**
+     * CategoryKeyword is a word the dumps list whose block holds script, as if, limit and
+     * every_vassal.
+     */
+    CategoryKeyword = 1,
+
+    /**
+     * CategoryCommand is any other effect or trigger.
+     */
+    CategoryCommand = 2,
+
+    /**
+     * CategoryLink leads to a scope: an event target, a chain, a saved scope.
+     */
+    CategoryLink = 3,
+
+    /**
+     * CategoryField is a key of the block it is written in, and a key no source tells of.
+     */
+    CategoryField = 4,
+
+    /**
+     * CategoryDefinition is a key where it is defined.
+     */
+    CategoryDefinition = 5,
+
+    /**
+     * CategoryReference is a key where it is named.
+     */
+    CategoryReference = 6,
+
+    /**
+     * CategoryParameter is a parameter, as $NAME$, and a key a text takes another text by.
+     */
+    CategoryParameter = 7,
+
+    /**
+     * CategoryConstant is a script variable, as @name, and what is worked out from some, as
+     * @[name * 2].
+     */
+    CategoryConstant = 8,
+
+    /**
+     * CategoryCall is a key a definition of script makes, as a scripted effect's, and a data call,
+     * as [GetName].
+     */
+    CategoryCall = 9,
+
+    /**
+     * CategoryChoice is one of the words a field takes, as low in tax_level = low.
+     */
+    CategoryChoice = 10,
+
+    /**
+     * CategoryNumber is a number, a date, and yes or no.
+     */
+    CategoryNumber = 11,
+
+    /**
+     * CategoryFormat is a format of a text, as #bold.
+     */
+    CategoryFormat = 12,
+
+    /**
+     * CategoryIcon is an icon in a text, as @gold_icon!.
+     */
+    CategoryIcon = 13,
+};
 
 /**
  * A Finding is one thing a check found.
@@ -15,6 +97,142 @@ export interface Finding {
     "check": string;
     "sentence": SentencePart[] | null;
     "sites": Site[] | null;
+}
+
+/**
+ * An Occurrence is one writing of a key in a file.
+ */
+export interface Occurrence {
+    /**
+     * Database is the key of the database the key is a definition of.
+     */
+    "database": string;
+    "key": string;
+    "role": string;
+    "site": Site;
+
+    /**
+     * Position is the occurrence's place among those of its file.
+     */
+    "position": number;
+
+    /**
+     * Holder is the position, among the file's occurrences, of the one that defines the definition
+     * this one is written in, and noHolder for one written in none.
+     */
+    "holder": number;
+
+    /**
+     * Field is the key a reference is given to, as add_trait. Own is whether that key is written
+     * straight in its definition's block, as an event's title is and the name of its option is not.
+     */
+    "field"?: string;
+    "own"?: boolean;
+
+    /**
+     * Optional is whether nothing is wrong where no definition has a reference's key: one that
+     * script asks for with exists or ?=, or a word that may be a parameter's or the game's own.
+     */
+    "optional"?: boolean;
+
+    /**
+     * Parameters holds, for a definition, each parameter its block uses: TARGET for $TARGET$, and
+     * TARGET|root for one with a default wherever it is used. For a reference to a scripted
+     * definition it holds each parameter given there, as TARGET.
+     */
+    "parameters"?: string[] | null;
+
+    /**
+     * EntryMode is the entry mode written before a defining occurrence's key, as REPLACE, and
+     * Priority the override priority its definition writes, 0 where it writes none.
+     */
+    "entryMode"?: string;
+    "priority"?: number;
+
+    /**
+     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
+     * writes under its database's GroupField, or its namespace where its files declare one.
+     */
+    "definitionGroup"?: string;
+
+    /**
+     * Hash is the hash of what is written after the key: a definition's block, a table row's other
+     * columns or a localization's text. It is 0 for a reference.
+     */
+    "hash"?: number;
+
+    /**
+     * Local is whether a defining occurrence is known in its own file alone, as a scripted trigger
+     * an event file defines for itself is.
+     */
+    "local"?: boolean;
+
+    /**
+     * Date is the date of the block the occurrence is written in, as 1066.9.15 is for a holder a
+     * title's history names there. The zero date is none.
+     */
+    "date"?: jomini$0.GameDate;
+}
+
+/**
+ * A Record is what the walk decided at one statement.
+ */
+export interface Record {
+    /**
+     * Key is the statement's key as written, and "" for a value alone. Keyword is the word a
+     * statement of a GUI file has before it, as template in template x { }.
+     */
+    "key"?: string;
+    "keyword"?: string;
+
+    /**
+     * Field is what the schema says of the statement's key, and nil where no source says.
+     */
+    "field"?: schema$0.Field | null;
+
+    /**
+     * Scope is the scope type script acts on at the statement: inside its braces for a block, and
+     * where it is written for a plain statement. It is "" outside script and where it is not known.
+     */
+    "scope"?: string;
+
+    /**
+     * Holds is what the statement's block holds, schema.ValueTriggers or one of the values beside
+     * it, and "" for a plain statement and where nothing tells.
+     */
+    "holds"?: string;
+
+    /**
+     * UnknownCause is the id of why the scope or the field is not known, the field's where both
+     * are not. The schema's UnknownCauses holds its words.
+     */
+    "unknownCause"?: string;
+
+    /**
+     * Tag is the word before the statement's value or brace: rgb in color = rgb { }, list in
+     * color1 = list "x", and button in type x = button { }.
+     */
+    "tag"?: string;
+
+    /**
+     * Value is the statement's plain value, without its quotes, and "" for a block.
+     */
+    "value"?: string;
+
+    /**
+     * Number and Color are what the game reads for the value, as 0.5 for @half and red's color for
+     * "red", and nil where it is no number and no color. loadorder's Resolve alone gives them.
+     */
+    "number"?: number | null;
+    "color"?: jomini$0.Color | null;
+
+    /**
+     * Reference is the occurrence the statement makes where its key or its value names a
+     * definition.
+     */
+    "reference"?: Occurrence | null;
+    "site": Site;
+    "records"?: Record[] | null;
 }
 
 /**

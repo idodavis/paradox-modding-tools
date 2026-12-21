@@ -31,17 +31,23 @@ func (w *walk) walkValue(statement int32, field *schema.Field, in block) *Occurr
 		saved = scope{}
 	}
 
+	decided := &w.document.categories[statement].value
 	switch {
 	case field.Value == schema.ValueSavedScope:
 		saveScope(w.saving, value, saved)
 		delete(w.temporaryScopes, value)
+		*decided = CategoryDefinition
 	case field.Value == schema.ValueTemporaryScope:
 		saveScope(w.temporaryScopes, value, saved)
+		*decided = CategoryDefinition
 	case strings.HasSuffix(field.Key, ":"):
 		// A prefix names what is written after its colon. Its value is a scope it is compared with,
 		// as this is in c:FRA = this.
-	case slices.Contains(field.Choices, value) || w.schema.IsScope(field, value):
+	case slices.Contains(field.Choices, value):
 		// A word of the field's own and a scope name no definition.
+		*decided = CategoryChoice
+	case w.schema.IsScope(field, value):
+		*decided = CategoryLink
 	case w.namesFile(current, field, value):
 		return w.addReference(schema.ValueFile, span, field.Key)
 	case w.namesDefinition(current, takes):

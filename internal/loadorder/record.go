@@ -177,3 +177,14 @@ func (w *walkedFile) findRecords(current Copy) []document.Record {
 
 	return nil
 }
+
+// findStatement returns the statement of the definition that an occurrence of the file defines,
+// and false where the file's text has none by now.
+func (w *walkedFile) findStatement(defining document.Occurrence) (int32, bool) {
+	record, ok := w.definitions[defining.Position]
+	if !ok || w.document.Tree == nil {
+		return 0, false
+	}
+
+	return w.document.Tree.LookupStatementAt(record.Site.Range)
+}

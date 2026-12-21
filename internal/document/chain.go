@@ -29,8 +29,8 @@ const (
 	causePreviousInPrevious = "prev-in-prev"
 )
 
-// savedStep is the prefix of a saved scope in a chain, as in scope:actor.
-const savedStep = "scope:"
+// SavedStep is the prefix of a saved scope in a chain, as in scope:actor.
+const SavedStep = "scope:"
 
 // followChain returns the block the braces of a chain open, in the scope the chain leads to from
 // the block it is written in, as scope:actor.liege does, and the field of its last step where
@@ -49,16 +49,7 @@ func (w *walk) followChain(in block, chain jomini.Span) (block, *schema.Field) {
 	inside.previous = in.scope
 	previous := in.previous
 	for _, step := range jomini.SplitChain(w.text[chain.Start:chain.End], chain.Start) {
-		head := step.Span
-		if !step.Argument.IsEmpty() {
-			head.End = step.Argument.Start - 1
-		}
-
-		key := strings.ToLower(w.text[head.Start:head.End])
-		if prefix := w.tree.TextAt(step.Prefix); prefix != "" {
-			key = strings.ToLower(prefix) + ":"
-		}
-
+		key := ToStepKey(w.text, step)
 		target = w.eventTargets[key]
 		switch key {
 		case rootStep:
@@ -68,7 +59,7 @@ func (w *walk) followChain(in block, chain jomini.Span) (block, *schema.Field) {
 			previous = scope{cause: causePreviousInPrevious}
 			inside.previous = previous
 		case currentStep:
-		case savedStep:
+		case SavedStep:
 			inside.scope = w.lookupSavedScope(w.tree.TextAt(step.Key))
 		default:
 			if in.isDeclared() {
@@ -80,6 +71,37 @@ func (w *walk) followChain(in block, chain jomini.Span) (block, *schema.Field) {
 	}
 
 	return inside, target
+}
+
+// ToStepKey returns the key the event targets hold a step of a chain under: its word in lower
+// case, and its prefix with the colon where it has one, as scope: for scope:actor. The text is the
+// file's, which the step's spans are of.
+func ToStepKey(text string, step jomini.ChainStep) string {
+	if !step.Prefix.IsEmpty() {
+		return strings.ToLower(text[step.Prefix.Start:step.Prefix.End]) + ":"
+	}
+
+	head := step.Span
+	if !step.Argument.IsEmpty() {
+		head.End = step.Argument.Start - 1
+	}
+
+	return strings.ToLower(text[head.Start:head.End])
+}
+
+// categorizeChain returns that a word written as a chain is a link where its first step is an
+// event target, as scope:actor.liege's is, and none for any other, as a file's name with its dot.
+func (w *walk) categorizeChain(tokenClass jomini.TokenClass, chain jomini.Span) Category {
+	if tokenClass != jomini.TokenChain || chain.IsEmpty() {
+		return 0
+	}
+
+	first := jomini.ParseChainStep(w.text[chain.Start:chain.End], chain.Start)
+	if w.eventTargets[ToStepKey(w.text, first)] == nil {
+		return 0
+	}
+
+	return CategoryLink
 }
 
 // addChainReferences adds a reference for each name a chain writes after a prefix whose names
@@ -139,8 +161,8 @@ func (w *walk) countSavedScopes(statement int32) map[string]scope {
 		}
 
 		chain := w.tree.TextAt(current.Key)
-		isSaved := len(chain) > len(savedStep) && strings.EqualFold(chain[:len(savedStep)], savedStep)
-		if key := chain[min(len(savedStep), len(chain)):]; isSaved && !strings.Contains(key, ".") {
+		isSaved := len(chain) > len(SavedStep) && strings.EqualFold(chain[:len(SavedStep)], SavedStep)
+		if key := chain[min(len(SavedStep), len(chain)):]; isSaved && !strings.Contains(key, ".") {
 			filtered[key] = w.schema.FilterScopes(filtered[key], w.tree, position)
 		}
 	}

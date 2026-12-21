@@ -43,9 +43,12 @@
   --radius-tile: 0.625rem;
 }
 
-/* The colors of script that a theme takes from its own colors unless it sets them. A theme sets its
-   own keyword, field and operator. */
+/* The colors of script, of its braces by their depth, and of what a compare added and removed, that
+   a theme takes from its own colors unless it sets them. A theme sets its own keyword, field and
+   operator. */
 [data-theme] {
+  --diff-add: var(--green);
+  --diff-del: var(--red);
   --syn-name: var(--purple);
   --syn-macro: var(--red);
   --syn-string: var(--green);
@@ -55,6 +58,9 @@
   --syn-link: var(--link);
   --syn-call: color-mix(in oklab, var(--syn-command) 55%, var(--syn-string));
   --syn-reference: color-mix(in oklab, var(--syn-name) 60%, var(--fg-1));
+  --bracket-1: var(--syn-operator);
+  --bracket-2: color-mix(in oklab, var(--syn-operator) 62%, var(--syn-macro));
+  --bracket-3: color-mix(in oklab, var(--syn-operator) 55%, var(--syn-comment));
 }
 
 [data-theme="pmt-dark"],

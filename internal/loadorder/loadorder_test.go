@@ -95,7 +95,7 @@ func TestLoadOrder_Refresh(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var keys, references []string
-			for _, definition := range test.refreshed.List("traits") {
+			for _, definition := range test.refreshed.List("traits", "") {
 				keys = append(keys, definition.Key)
 			}
 
@@ -158,7 +158,7 @@ func TestLoadOrder_ReplaceTexts(t *testing.T) {
 
 			replaced := l.ReplaceTexts(texts)
 			var keys []string
-			for _, definition := range replaced.List("traits") {
+			for _, definition := range replaced.List("traits", "") {
 				keys = append(keys, definition.Key)
 			}
 			if !slices.Equal(keys, test.wantKeys) {

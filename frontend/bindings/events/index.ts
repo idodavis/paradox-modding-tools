@@ -39,6 +39,16 @@ export const AppConfigChanged = "app:config-changed";
 export const AppJobChanged = "app:job-changed";
 
 /**
+ * Name of the custom event "app:layout-changed".
+ */
+export const AppLayoutChanged = "app:layout-changed";
+
+/**
+ * Name of the custom event "app:range-shown".
+ */
+export const AppRangeShown = "app:range-shown";
+
+/**
  * Name of the custom event "workspace:files-changed".
  */
 export const WorkspaceFilesChanged = "workspace:files-changed";

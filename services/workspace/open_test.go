@@ -163,7 +163,7 @@ func TestService_OpenWorkspaceOtherLanguage(t *testing.T) {
 	}
 
 	saved := open.Workspace.Workspace
-	saved.Settings = map[string]any{app.LanguageSetting: "l_french"}
+	saved.Settings = map[app.SettingKey]any{app.LanguageSetting: "l_french"}
 	if err := service.SaveWorkspace(saved); err != nil {
 		t.Fatalf("SaveWorkspace() returned an error: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestService_OpenWorkspaceOtherLanguage(t *testing.T) {
 // listTraits returns the keys of the traits of the open workspace, sorted.
 func listTraits(open *OpenWorkspace) []string {
 	var keys []string
-	for _, definition := range open.LoadOrder.List("traits") {
+	for _, definition := range open.LoadOrder.List("traits", "") {
 		keys = append(keys, definition.Key)
 	}
 	slices.Sort(keys)

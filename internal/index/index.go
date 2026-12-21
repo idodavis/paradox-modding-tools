@@ -14,6 +14,7 @@
 package index
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -96,7 +97,11 @@ const (
 	textDatabase = iota
 	textKey
 	textRole
+
+	// textField is a reference's field. A defining occurrence has none, and its definition group
+	// stands there: a text more would make each of the millions eight bytes longer.
 	textField
+
 	textParameters
 	textEntryMode
 	textDate
@@ -152,6 +157,16 @@ func (i *Index) ListOccurrences(database, key string, roles ...string) []documen
 	return list
 }
 
+// ListDatabases returns the key of each database a file the scan read defines in, in no order.
+func (i *Index) ListDatabases() []string {
+	keys := make([]string, 0, len(i.byDatabase))
+	for databaseText := range i.byDatabase {
+		keys = append(keys, i.Texts[databaseText])
+	}
+
+	return keys
+}
+
 // ListDefinitions returns each occurrence that defines a key of a database, in the order of the
 // files.
 func (i *Index) ListDefinitions(database string) []document.Occurrence {
@@ -168,6 +183,30 @@ func (i *Index) ListDefinitions(database string) []document.Occurrence {
 	}
 
 	return list
+}
+
+// ListLocalizationKeys returns each localization key of the index's files that begins with a
+// text, in the order of the files, a key once for each file that gives it a text.
+func (i *Index) ListLocalizationKeys(start string) []string {
+	localizes, ok := i.textPositions[document.RoleLocalizes]
+	if !ok {
+		return nil
+	}
+
+	var keys []string
+	for _, file := range i.Files {
+		if file.Language == "" {
+			continue
+		}
+
+		for _, kept := range i.Occurrences[file.Start:file.End] {
+			if key := i.Texts[kept.Texts[textKey]]; kept.Texts[textRole] == localizes && strings.HasPrefix(key, start) {
+				keys = append(keys, key)
+			}
+		}
+	}
+
+	return keys
 }
 
 // ListFileOccurrences returns each occurrence of one of the index's files, in the order the walk
@@ -259,25 +298,32 @@ func (i *Index) makeOccurrence(file File, position int32) document.Occurrence {
 		parameters = strings.Split(written, parameterSeparator)
 	}
 
+	role := i.Texts[kept.Texts[textRole]]
+	field, definitionGroup := i.Texts[kept.Texts[textField]], ""
+	if role == document.RoleDefines {
+		field, definitionGroup = "", field
+	}
+
 	return document.Occurrence{
 		Database: i.Texts[kept.Texts[textDatabase]],
 		Key:      i.Texts[kept.Texts[textKey]],
-		Role:     i.Texts[kept.Texts[textRole]],
+		Role:     role,
 		Site: document.Site{Path: file.Path, Range: jomini.Range{
 			StartLine: int(kept.StartLine), StartColumn: int(kept.StartColumn),
 			EndLine: int(kept.EndLine), EndColumn: int(kept.EndColumn),
 		}},
-		Position:   position - file.Start,
-		Holder:     kept.Holder,
-		Field:      i.Texts[kept.Texts[textField]],
-		Own:        kept.Own,
-		Optional:   kept.Optional,
-		Parameters: parameters,
-		EntryMode:  i.Texts[kept.Texts[textEntryMode]],
-		Priority:   kept.Priority,
-		Hash:       kept.Hash,
-		Local:      kept.Local,
-		Date:       date,
+		Position:        position - file.Start,
+		Holder:          kept.Holder,
+		Field:           field,
+		Own:             kept.Own,
+		Optional:        kept.Optional,
+		Parameters:      parameters,
+		EntryMode:       i.Texts[kept.Texts[textEntryMode]],
+		Priority:        kept.Priority,
+		Hash:            kept.Hash,
+		Local:           kept.Local,
+		Date:            date,
+		DefinitionGroup: definitionGroup,
 	}
 }
 
@@ -294,7 +340,7 @@ func (i *Index) keepOccurrence(occurrence document.Occurrence) {
 			textDatabase:   i.intern(occurrence.Database),
 			textKey:        i.intern(occurrence.Key),
 			textRole:       i.intern(occurrence.Role),
-			textField:      i.intern(occurrence.Field),
+			textField:      i.intern(cmp.Or(occurrence.Field, occurrence.DefinitionGroup)),
 			textParameters: i.intern(strings.Join(occurrence.Parameters, parameterSeparator)),
 			textEntryMode:  i.intern(occurrence.EntryMode),
 			textDate:       i.intern(date),

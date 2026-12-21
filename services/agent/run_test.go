@@ -92,7 +92,7 @@ func TestService_resolveFolders(t *testing.T) {
 func TestService_resolvePlaceholders(t *testing.T) {
 	service, modFolder := makeService(t, nil)
 	err := service.config.Edit(app.SectionSettings, func(config *app.Config) error {
-		config.Settings = map[string]any{
+		config.Settings = map[app.SettingKey]any{
 			app.ShellAllowedSetting: []string{"git status"}, app.ShellDeniedSetting: []string{"rm", "a.exe"},
 		}
 

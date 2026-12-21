@@ -5,7 +5,7 @@ export interface Theme {
 }
 
 /** The theme that follows the open workspace's game, which has no blocks of its own. */
-const GAME_THEME = "game";
+export const GAME_THEME = "game";
 
 /** The themes, in the order Settings' gallery shows them. */
 export const THEMES: Theme[] = [
@@ -21,6 +21,15 @@ export const THEMES: Theme[] = [
   { name: "vic3", label: "Victoria" },
 ];
 
+function isDarkMode(mode: string) {
+  return mode.startsWith("dark");
+}
+
+/** Returns a mode of the settings as its light one where it is dark, and its dark one else. */
+export function invertMode(mode: string) {
+  return isDarkMode(mode) ? mode.replace("dark", "light") : mode.replace("light", "dark");
+}
+
 /**
  * Returns the block of themes.css for a theme and a mode of the settings, as "pmt-dark", and
  * whether the mode is of high contrast, as "dark-contrast" is. The game's own theme is the open
@@ -28,7 +37,7 @@ export const THEMES: Theme[] = [
  */
 export function describeTheme(theme: string, mode: string, game: string) {
   const name = theme === GAME_THEME ? game || "pmt" : theme;
-  const isDark = mode.startsWith("dark");
+  const isDark = isDarkMode(mode);
 
   return {
     block: `${name}-${isDark ? "dark" : "light"}`,

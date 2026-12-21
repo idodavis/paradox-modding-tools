@@ -28,18 +28,41 @@ const maxDepth = 8
 // color1 = list "x", holds the list's records as its own.
 func (l *LoadOrder) Resolve(record document.Record) document.Record {
 	r := newResolver(l)
-	switch {
-	case record.Reference != nil && record.Reference.Database == CoatDatabase:
-		record = r.resolveCoat(record, 0)
-	case record.Reference == nil || record.Reference.Role != document.RoleDefines:
-		record = r.resolveWidget(record, record.Key, "", nil)
-	case record.Reference.Database == schema.GUITypes:
-		record = r.resolveWidget(record, record.Tag, record.Reference.Key, nil)
-	default:
-		record = r.resolveWidget(record, "", record.Reference.Key, nil)
+	if record.Reference != nil && record.Reference.Database == CoatDatabase {
+		return r.readValue(r.resolveCoat(record, 0), nil)
 	}
 
-	return r.readValue(record, nil)
+	typeKey, writtenIn := findType(record)
+
+	return r.readValue(r.resolveWidget(record, typeKey, writtenIn, nil), nil)
+}
+
+// ListApplied returns what a record of a GUI file holds once its type and its templates are
+// applied, in the order the game applies it. Each record is as it is written: Resolve works out
+// the block of each in turn too, and the values, which for a window is all it holds.
+func (l *LoadOrder) ListApplied(record document.Record) []document.Record {
+	typeKey, writtenIn := findType(record)
+	applied, _ := newResolver(l).applyWidget(record, typeKey, writtenIn, nil)
+	records := make([]document.Record, len(applied))
+	for position, written := range applied {
+		records[position] = written.Record
+	}
+
+	return records
+}
+
+// findType returns the key of the type a record of a GUI file is made on, and the key of the type
+// or the template it defines, each "" where it has none. A widget is made on the type its key
+// names.
+func findType(record document.Record) (typeKey, writtenIn string) {
+	switch reference := record.Reference; {
+	case reference == nil || reference.Role != document.RoleDefines:
+		return record.Key, ""
+	case reference.Database == schema.GUITypes:
+		return record.Tag, reference.Key
+	default:
+		return "", reference.Key
+	}
 }
 
 // A resolver works out one answer of Resolve. holders are the sites of the widgets around the one
@@ -104,18 +127,9 @@ func (r *resolver) resolveWidget(
 	r.holders = append(r.holders, record.Site)
 	defer func() { r.holders = r.holders[:len(r.holders)-1] }()
 
-	written := r.listTypeRecords(typeKey, record.Site.Path, 0)
-	for _, own := range record.Records {
-		written = append(written, writtenRecord{Record: own, writtenIn: writtenIn})
-	}
-
-	// A block may stand before the override that replaces it, so the overrides are found first.
-	overrides := map[string]writtenRecord{}
-	maps.Copy(overrides, above)
-	r.applyTemplates(written, overrides, 0)
-
+	written, overrides := r.applyWidget(record, typeKey, writtenIn, above)
 	record.Records = nil
-	for _, applied := range r.applyTemplates(written, overrides, 0) {
+	for _, applied := range written {
 		// A block of values alone, as size = { 10 10 }, has nothing to apply.
 		isValues := len(applied.Records) > 0 && applied.Records[0].Key == "" && applied.Records[0].Keyword == ""
 		isPlain := applied.Value != "" || applied.Tag != ""
@@ -127,6 +141,25 @@ func (r *resolver) resolveWidget(
 	}
 
 	return record
+}
+
+// applyWidget returns what a widget holds, its type's records before its own and each template's
+// in place of what uses it, with the overrides that hold inside it: those of the widgets around
+// it, and its own over them.
+func (r *resolver) applyWidget(
+	record document.Record, typeKey, writtenIn string, above map[string]writtenRecord,
+) ([]writtenRecord, map[string]writtenRecord) {
+	written := r.listTypeRecords(typeKey, record.Site.Path, 0)
+	for _, own := range record.Records {
+		written = append(written, writtenRecord{Record: own, writtenIn: writtenIn})
+	}
+
+	// A block may stand before the override that replaces it, so the overrides are found first.
+	overrides := map[string]writtenRecord{}
+	maps.Copy(overrides, above)
+	r.applyTemplates(written, overrides, 0)
+
+	return r.applyTemplates(written, overrides, 0), overrides
 }
 
 // listTypeRecords returns what the blocks of a type and of those it is made on hold, the first one

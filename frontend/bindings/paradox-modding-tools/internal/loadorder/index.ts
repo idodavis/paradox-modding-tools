@@ -6,7 +6,12 @@ export {
 } from "./models.js";
 
 export type {
+    Copy,
+    Definition,
+    DefinitionSetup,
     EditPart,
     FileEdit,
-    NamedColor
+    Fix,
+    NamedColor,
+    Reference
 } from "./models.js";

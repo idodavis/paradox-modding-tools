@@ -2,7 +2,7 @@ import { Events } from "@wailsio/runtime";
 import { createRouter, createWebHashHistory } from "vue-router";
 
 import { findPage, PAGES } from "@/app/pages";
-import { APP_WINDOW_NAME, MAIN_WINDOW_NAME } from "@/app/windows";
+import { APP_WINDOW_NAME, holdsPage } from "@/app/windows";
 import { readKept, writeKept } from "@/lib/kept";
 import { readQuery } from "@/lib/query";
 import { appWindowsQuery } from "@/queries/app";
@@ -41,7 +41,8 @@ export function findLastAddress(page: string, workspaceId: string) {
 }
 
 // A page shows in one app window: its own where it has one, and else the main window. An address
-// of a page that another app window shows is handed to Go, which tells that one.
+// of a page that another app window shows is handed to Go, which tells that one. An app window
+// that holds no page, as one of editors, shows the address it opened on.
 router.beforeEach(async (to) => {
   const page = findPage(to.name);
   if (page === undefined) {
@@ -51,8 +52,8 @@ router.beforeEach(async (to) => {
   }
 
   const appWindows = (await readQuery(appWindowsQuery)) ?? [];
-  const holder = appWindows.find((appWindow) => appWindow.page === page.name);
-  if ((holder?.name ?? MAIN_WINDOW_NAME) !== APP_WINDOW_NAME) {
+  const own = appWindows.find((appWindow) => appWindow.name === APP_WINDOW_NAME);
+  if (holdsPage(own) && (await AppService.FindPageHolder(page.name)) !== APP_WINDOW_NAME) {
     await AppService.ShowAddress(page.name, to.fullPath);
 
     return false;

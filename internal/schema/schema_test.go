@@ -69,12 +69,16 @@ craven = {
 				Source: SourceVanilla,
 			},
 		},
-		Source:     SourcePMT,
-		Folder:     "common/traits",
-		TakenAs:    "tracks",
-		TitleKey:   "trait_%s",
-		Icon:       "gfx/interface/icons/traits/%s.dds",
-		WinnerRule: "last",
+		Source:        SourcePMT,
+		Label:         "traits",
+		SingularLabel: "trait",
+		IconName:      "i-lucide-flag",
+		Folder:        "common/traits",
+		TakenAs:       "tracks",
+		GroupField:    "category",
+		TitleKey:      "trait_%s",
+		Icon:          "gfx/interface/icons/traits/%s.dds",
+		WinnerRule:    "last",
 	}
 	if diff := cmp.Diff(want, got.Databases["traits"]); diff != "" {
 		t.Errorf("Build() of two traits, their titles, their icons and a cost written as a number and as a "+

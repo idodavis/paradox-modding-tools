@@ -20,7 +20,9 @@ import (
 	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/services/agent"
 	"paradox-modding-tools/services/app"
+	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/mcp"
+	"paradox-modding-tools/services/search"
 	"paradox-modding-tools/services/visual"
 	"paradox-modding-tools/services/workspace"
 )
@@ -91,13 +93,17 @@ func run() error {
 	client := fetch.New(filepath.Join(folders.Cache, "fetched"))
 
 	appService = app.NewService(wailsApp, config, jobs, folders, client, version, publicKey)
-	workspaceService := workspace.NewService(wailsApp, config, jobs, folders, agent.ListHomePaths())
+	workspaceService := workspace.NewService(wailsApp, config, jobs, folders, appService, agent.ListHomePaths())
+	editorService := editor.NewService(config, workspaceService)
+	searchService := search.NewService(wailsApp, workspaceService)
 	visualService := visual.NewService(workspaceService)
 	agentService := agent.NewService(wailsApp, config, jobs, folders, client, workspaceService)
 	mcpService := mcp.NewService(wailsApp, config, folders, appService, workspaceService, visualService, version)
 
 	wailsApp.RegisterService(application.NewService(appService))
 	wailsApp.RegisterService(application.NewServiceWithOptions(workspaceService, application.ServiceOptions{Route: "/files"}))
+	wailsApp.RegisterService(application.NewService(editorService))
+	wailsApp.RegisterService(application.NewService(searchService))
 	wailsApp.RegisterService(application.NewService(visualService))
 	wailsApp.RegisterService(application.NewService(agentService))
 	wailsApp.RegisterService(application.NewService(mcpService))

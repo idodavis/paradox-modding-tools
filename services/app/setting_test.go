@@ -17,7 +17,7 @@ func TestService_ListSettings(t *testing.T) {
 
 	tests := []struct {
 		workspaceID string
-		key         string
+		key         SettingKey
 		want        Setting
 	}{
 		{key: "code.wordWrap", want: Setting{Value: true, AppValue: true, IsChanged: true}},
@@ -53,7 +53,7 @@ func TestService_SaveSetting(t *testing.T) {
 	service := makeService(t, settingsConfig)
 
 	tests := []struct {
-		key         string
+		key         SettingKey
 		value       any
 		workspaceID string
 		wantErr     bool
@@ -79,12 +79,12 @@ func TestService_SaveSetting(t *testing.T) {
 	}
 
 	config := service.config.Config()
-	want := map[string]any{"code.minimap": true, "code.wordWrap": true, "code.folding": false}
+	want := map[SettingKey]any{"code.minimap": true, "code.wordWrap": true, "code.folding": false}
 	if diff := cmp.Diff(want, config.Settings); diff != "" {
 		t.Errorf("after the saves, the app's settings mismatch (-want +got):\n%s", diff)
 	}
 
-	want = map[string]any{"code.minimap": false, "appearance.scale": float64(110), LanguageSetting: "french"}
+	want = map[SettingKey]any{"code.minimap": false, "appearance.scale": float64(110), LanguageSetting: "french"}
 	if diff := cmp.Diff(want, config.Workspaces[0].Settings); diff != "" {
 		t.Errorf("after the saves, the workspace's settings mismatch (-want +got):\n%s", diff)
 	}
@@ -93,33 +93,33 @@ func TestService_SaveSetting(t *testing.T) {
 func TestService_ResetSettings(t *testing.T) {
 	service := makeService(t, settingsConfig)
 
-	if err := service.ResetSettings([]string{"code.minimap", "code.folding"}, ""); err != nil {
+	if err := service.ResetSettings([]SettingKey{"code.minimap", "code.folding"}, ""); err != nil {
 		t.Fatalf(`ResetSettings(code.minimap, code.folding, "") returned an error: %v`, err)
 	}
-	if err := service.ResetSettings([]string{"code.minimap"}, "a"); err != nil {
+	if err := service.ResetSettings([]SettingKey{"code.minimap"}, "a"); err != nil {
 		t.Fatalf(`ResetSettings(code.minimap, "a") returned an error: %v`, err)
 	}
 
 	config := service.config.Config()
-	if diff := cmp.Diff(map[string]any{"code.wordWrap": true}, config.Settings); diff != "" {
+	if diff := cmp.Diff(map[SettingKey]any{"code.wordWrap": true}, config.Settings); diff != "" {
 		t.Errorf("after the resets, the app's settings mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(map[string]any{}, config.Workspaces[0].Settings); diff != "" {
+	if diff := cmp.Diff(map[SettingKey]any{}, config.Workspaces[0].Settings); diff != "" {
 		t.Errorf("after the resets, the workspace's settings mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestReadSetting(t *testing.T) {
 	tests := []struct {
-		settings []map[string]any
+		settings []map[SettingKey]any
 		want     int
 	}{
 		{want: 47820},
-		{settings: []map[string]any{{PortSetting: 2}}, want: 2},
-		{settings: []map[string]any{{PortSetting: float64(3)}}, want: 3},
-		{settings: []map[string]any{{PortSetting: "four"}}, want: 47820},
-		{settings: []map[string]any{nil, {PortSetting: 5}}, want: 5},
-		{settings: []map[string]any{{PortSetting: 6}, {PortSetting: 5}}, want: 6},
+		{settings: []map[SettingKey]any{{PortSetting: 2}}, want: 2},
+		{settings: []map[SettingKey]any{{PortSetting: float64(3)}}, want: 3},
+		{settings: []map[SettingKey]any{{PortSetting: "four"}}, want: 47820},
+		{settings: []map[SettingKey]any{nil, {PortSetting: 5}}, want: 5},
+		{settings: []map[SettingKey]any{{PortSetting: 6}, {PortSetting: 5}}, want: 6},
 	}
 
 	for _, test := range tests {
@@ -128,7 +128,7 @@ func TestReadSetting(t *testing.T) {
 		}
 	}
 
-	settings := map[string]any{ShellAllowedSetting: []any{"git", "npm"}}
+	settings := map[SettingKey]any{ShellAllowedSetting: []any{"git", "npm"}}
 	got, want := ReadSetting[[]string](ShellAllowedSetting, settings), []string{"git", "npm"}
 	if !slices.Equal(got, want) {
 		t.Errorf("ReadSetting(%q, %v) = %q, want %q", ShellAllowedSetting, settings, got, want)

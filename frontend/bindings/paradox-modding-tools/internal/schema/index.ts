@@ -7,5 +7,6 @@ export {
 
 export type {
     Dumps,
+    Field,
     Label
 } from "./models.js";

@@ -4,14 +4,15 @@ import { useRouter } from "vue-router";
 
 import { findOpeningPage } from "@/app/pages";
 import { NO_PAGE } from "@/app/router";
-import { FRAME_SETTINGS } from "@/app/useSettings";
+import { findSettingValue } from "@/app/useSettings";
+import { useUnsavedTexts } from "@/app/useUnsavedTexts";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { removeKept } from "@/lib/kept";
 import { readQuery } from "@/lib/query";
 import { useToasts } from "@/lib/useToasts";
 import { settingsQuery } from "@/queries/app";
 import { useDeleteWorkspace, useOpenWorkspace, workspacesQuery } from "@/queries/workspace";
-import { Service } from "@services/app";
+import { SettingKey } from "@services/app";
 import type { Workspace } from "@services/workspace";
 
 /** Returns every workspace, and what enters and removes one. */
@@ -22,28 +23,28 @@ export function useWorkspaces() {
   const { mutateAsync: deleteWorkspace } = useDeleteWorkspace();
   const confirmDialog = useOverlay().create(ConfirmDialog);
   const { showToast } = useToasts();
+  const { leaveUnsavedTexts } = useUnsavedTexts();
 
   /**
    * Opens a workspace with the app windows it had, on the page its setting names, else on the
-   * first page it shows. Returns whether it opened: a failure is said by the mutation, and leaves
-   * the page as it is.
+   * first page it shows, once the user said what becomes of the open one's unsaved text. Returns
+   * whether it opened: a failure is said by the mutation, and leaves the page as it is.
    */
   async function enterWorkspace(id: string) {
-    const isOpen = await openWorkspace(id).then(
-      () => true,
-      () => false,
-    );
+    const isOpen =
+      (await leaveUnsavedTexts()) &&
+      (await openWorkspace(id).then(
+        () => true,
+        () => false,
+      ));
     if (!isOpen) {
       return false;
     }
 
-    await Service.OpenLayout(id);
-
     const settings = (await readQuery(settingsQuery(id))) ?? [];
-    const values = new Map(settings.map((setting) => [setting.key, setting.value as unknown]));
     const page = findOpeningPage(
-      values.get(FRAME_SETTINGS.opensOn) as string,
-      (values.get(FRAME_SETTINGS.hiddenPages) ?? []) as string[],
+      findSettingValue(settings, SettingKey.OpensOnSetting, ""),
+      findSettingValue<string[]>(settings, SettingKey.PagesSetting, []),
     );
 
     await router.push({ name: page?.name ?? NO_PAGE });

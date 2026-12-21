@@ -1,27 +1,33 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
-import { computed, nextTick, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
+import { useRouter } from "vue-router";
 
+import { NO_PAGE } from "@/app/router";
 import { useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
 import { formatCount } from "@/lib/format";
-import { matchesQuery, useResetSettings } from "@/queries/app";
+import { findGameIcon } from "@/lib/game";
+import { matchesQuery, useResetSettings, useSaveSetting } from "@/queries/app";
 import type { Range } from "@internal/jomini";
+import { SettingKey, SettingOwner, SettingSection } from "@services/app";
 import type { Setting } from "@services/app";
 
-import SettingsRow from "./SettingsRow.vue";
+import SettingsSetting from "./SettingsSetting.vue";
 import SettingsWorkspace from "./SettingsWorkspace.vue";
 
 const emit = defineEmits<{ close: [] }>();
 
 /**
- * What Settings shows: a page by its section, or a setting by its key, on its page and lit until
- * the next click. "" is the first page.
+ * The setting Settings is opened at, by its key: on its page and lit until the next click. "" is
+ * none, and the first page.
  */
 const shown = defineModel<string>("shown", { required: true });
 
-const { workspaceId, settings } = useSettings();
-const { workspacesState } = useWorkspaces();
+const router = useRouter();
+const { workspaceId, settings, readSetting } = useSettings();
+const { workspacesState, removeWorkspace } = useWorkspaces();
+const { mutate: saveSetting } = useSaveSetting();
 const { mutate: resetSettings } = useResetSettings();
 
 const workspace = computed(() =>
@@ -30,254 +36,637 @@ const workspace = computed(() =>
 
 // The pages of Settings are the catalog's sections, the open workspace's own among them, and one
 // more for what the user changed.
+const CHANGED_SECTION = "changed";
+
+type PageSection = SettingSection | typeof CHANGED_SECTION;
+
 interface SettingsPage {
   /** The section of the catalog whose settings the page lists. */
-  section: string;
+  section: PageSection;
+  /** The page's title, and "" for the open workspace's page, which has the workspace's name. */
   title: string;
   icon: string;
+  /** What the page holds, as Help says it. */
+  description: string;
 }
 
-const WORKSPACE_SECTION = "workspace";
-const CHANGED_SECTION = "changed";
 const SETTINGS_PAGES: SettingsPage[] = [
-  { section: "general", title: "General", icon: "i-lucide-sliders-horizontal" },
-  { section: "appearance", title: "Appearance", icon: "i-lucide-palette" },
-  { section: "code", title: "Code", icon: "i-lucide-code" },
-  { section: "keyboard", title: "Keyboard", icon: "i-lucide-keyboard" },
-  { section: "agents", title: "Agents", icon: "i-lucide-bot" },
-  { section: WORKSPACE_SECTION, title: "", icon: "i-lucide-folder" },
-  { section: CHANGED_SECTION, title: "Changed by you", icon: "i-lucide-pencil-line" },
+  {
+    section: SettingSection.GeneralSection,
+    title: "General",
+    icon: "i-lucide-settings",
+    description: "Tips for new modders, the pages a workspace shows and what it opens with.",
+  },
+  {
+    section: SettingSection.AppearanceSection,
+    title: "Appearance",
+    icon: "i-lucide-palette",
+    description: "The theme, light or dark, the size of the interface and the editor's text.",
+  },
+  {
+    section: SettingSection.CodeSection,
+    title: "Code",
+    icon: "i-lucide-code",
+    description: "Typing and reading script, the explorer, coats of arms and the terminal's shell.",
+  },
+  {
+    section: SettingSection.KeyboardSection,
+    title: "Keyboard",
+    icon: "i-lucide-keyboard",
+    description: "Every command's keys, and the ones you changed.",
+  },
+  {
+    section: SettingSection.AgentsSection,
+    title: "Agents",
+    icon: "i-lucide-bot",
+    description: "The port PMT's tools listen on, and what an agent may do without asking.",
+  },
+  {
+    section: SettingSection.WorkspaceSection,
+    title: "",
+    icon: "",
+    description: "Its name, language, game install and agent folder, and what it sets differently.",
+  },
+  {
+    section: CHANGED_SECTION,
+    title: "Changed by you",
+    icon: "i-lucide-pencil-line",
+    description: "Every setting you changed, each with its way back.",
+  },
 ];
 
-/** Returns the settings a page lists: its section's, and on the workspace's page its own too. */
-function listPageSettings(section: string) {
-  return settings.value.filter((setting) => {
-    if (section === CHANGED_SECTION) {
-      return setting.isChanged || setting.isOwn;
-    }
-    return setting.section === section || (section === WORKSPACE_SECTION && setting.isOwn);
-  });
+function namePage(section: PageSection) {
+  const settingsPage = SETTINGS_PAGES.find((other) => other.section === section);
+
+  return settingsPage?.title || (workspace.value?.name ?? "");
 }
 
-const settingsPages = computed(() =>
-  SETTINGS_PAGES.filter(
-    (settingsPage) => settingsPage.section !== WORKSPACE_SECTION || workspace.value,
-  ).map((settingsPage) => {
-    const listed = listPageSettings(settingsPage.section);
+// The open workspace's page has rows of its own record beside its settings.
+interface WorkspaceRow {
+  name: "name" | "install" | "agentFolder";
+  label: string;
+  /** What a search also finds the row by, and shows it with. */
+  description: string;
+  words: string;
+}
 
-    const headings = listed.map((setting) => nameHeading(setting, settingsPage.section));
+const WORKSPACE_HEADING = "This workspace";
+const WORKSPACE_ROWS: WorkspaceRow[] = [
+  { name: "name", label: "Name", description: "", words: "rename title" },
+  {
+    name: "install",
+    label: "Game install",
+    description: "The install of the game that this workspace's mods are read with.",
+    words: "version folder path",
+  },
+  {
+    name: "agentFolder",
+    label: "Agent folder",
+    description: "Where agents keep their plans and notes, and its color in the explorer.",
+    words: "agents plans notes",
+  },
+];
+
+/** A row Settings lists: a setting of the catalog, or a row of the open workspace's record. */
+interface ListedRow {
+  setting?: Setting;
+  workspaceRow?: WorkspaceRow;
+  /** The heading the row stands under, and the words beside that heading. */
+  heading: string;
+  headingNote?: string;
+  /** Whether a setting's row sets the open workspace's own value, and not everyone's. */
+  isDifferent?: boolean;
+  /** Where a search fits the row's label and its description. */
+  ranges?: (Range[] | null)[];
+}
+
+/** Returns whether the open workspace has its own value of a setting that every workspace has. */
+function isSetDifferently(setting: Setting) {
+  return setting.isOwn && setting.owner === SettingOwner.$zero;
+}
+
+/** Returns the rows a page lists, each with its heading there. */
+function listPageRows(section: PageSection): ListedRow[] {
+  if (section === CHANGED_SECTION) {
+    return settings.value
+      .filter((setting) => setting.isChanged || isSetDifferently(setting))
+      .map((setting) => ({ setting, heading: namePage(setting.section) }));
+  }
+
+  const sectionSettings = settings.value.filter((setting) => setting.section === section);
+  if (section !== SettingSection.WorkspaceSection) {
+    return sectionSettings.map((setting) => ({ setting, heading: setting.heading }));
+  }
+
+  // The workspace's name comes first, then its settings, then the rest of its record and what it
+  // sets differently.
+  const recordRows = WORKSPACE_ROWS.map((workspaceRow) => ({ workspaceRow }));
+  const ownRows = [
+    ...recordRows.slice(0, 1),
+    ...sectionSettings.map((setting) => ({ setting })),
+    ...recordRows.slice(1),
+  ];
+  const differentRows = settings.value.filter(isSetDifferently).map((setting) => ({
+    setting,
+    isDifferent: true,
+    heading: `Different in ${workspace.value?.name}`,
+    headingNote: "every other setting is as it is everywhere",
+  }));
+
+  return [
+    ...ownRows.map((ownRow) => ({ ...ownRow, heading: WORKSPACE_HEADING })),
+    ...differentRows,
+  ];
+}
+
+function findSection({ setting }: Pick<ListedRow, "setting">) {
+  return setting?.section ?? SettingSection.WorkspaceSection;
+}
+
+// Find lists the rows themselves, from every page and each under its page's title, by Go's match
+// on a row's label, its description and its words, a setting's choices among them.
+const FIND_LIMIT = 30;
+const WORKSPACE_NOTE = "only in this workspace";
+const sought = ref("");
+const findable = computed<ListedRow[]>(() =>
+  [
+    ...settings.value.map((setting) => ({ setting })),
+    ...(workspace.value ? WORKSPACE_ROWS : []).map((workspaceRow) => ({ workspaceRow })),
+  ].map((found: Pick<ListedRow, "setting" | "workspaceRow">) => {
+    const section = findSection(found);
+    const isWorkspaces = section === SettingSection.WorkspaceSection;
 
     return {
-      ...settingsPage,
-      title: namePage(settingsPage),
-      headings: [...new Set(headings)].filter(Boolean),
-      labels: listed.map((setting) => setting.label).join(", "),
+      ...found,
+      heading: namePage(section),
+      headingNote: isWorkspaces ? WORKSPACE_NOTE : found.setting?.heading,
     };
   }),
 );
-const shownSetting = computed(() => settings.value.find((setting) => setting.key === shown.value));
-const shownPage = computed(() => {
-  const section = shownSetting.value?.section ?? shown.value;
 
-  return (
-    settingsPages.value.find((settingsPage) => settingsPage.section === section) ??
-    settingsPages.value[0]
-  );
-});
+function listTexts({ setting, workspaceRow }: ListedRow) {
+  const texts = setting ?? workspaceRow;
+  const choiceLabels = (setting?.choices ?? []).map((choice) => choice.label);
 
-/** Returns a page's title: its own, and the open workspace's name on the workspace's page. */
-function namePage(settingsPage: SettingsPage) {
-  return settingsPage.title || (workspace.value?.name ?? "");
+  return [texts?.label ?? "", texts?.description ?? "", [texts?.words, ...choiceLabels].join(" ")];
 }
 
-/**
- * Returns the heading a setting stands under on a page: its own on its section's page, and its
- * page's title where the page lists settings of other sections.
- */
-function nameHeading(setting: Setting, section: string) {
-  if (setting.section === section) {
-    return setting.heading;
-  }
-  if (section === WORKSPACE_SECTION) {
-    return "Set for this workspace alone";
-  }
-
-  const ownPage = SETTINGS_PAGES.find((settingsPage) => settingsPage.section === setting.section);
-
-  return ownPage ? namePage(ownPage) : "";
-}
-
-// Find lists the settings themselves, by Go's match on a setting's label, description and words.
-const FIND_LIMIT = 30;
-const sought = ref("");
 const { data: hits } = useQuery(() => ({
   ...matchesQuery({
     typed: sought.value,
-    choices: settings.value.map((setting) => [setting.label, setting.description, setting.words]),
+    choices: findable.value.map(listTexts),
     limit: FIND_LIMIT,
   }),
   enabled: sought.value !== "",
 }));
 
-// What is listed under each heading: the settings found, or those of the page shown. The
-// workspace's page has the workspace's own record above them.
-const isHelpShown = ref(false);
-const shownWorkspace = computed(() =>
-  shownPage.value.section === WORKSPACE_SECTION && sought.value === ""
-    ? workspace.value
-    : undefined,
+// What is shown: the page of the setting asked for, else the page picked, or the rows found. What
+// is asked for may name a page and no setting, so it is read as text.
+const shownSetting = computed(() =>
+  settings.value.find((setting) => (setting.key as string) === shown.value),
 );
-const listedSettings = computed(() => {
-  if (sought.value !== "") {
-    const found = (hits.value ?? []).map((hit) => ({
-      setting: settings.value[hit.choice],
-      ranges: hit.ranges ?? [],
-    }));
+const pickedSection = ref<PageSection>(SettingSection.GeneralSection);
+const shownSection = computed(() => {
+  const section = shownSetting.value?.section ?? pickedSection.value;
+  const isListed = section !== SettingSection.WorkspaceSection || workspace.value !== undefined;
 
-    return [{ heading: `${formatCount(found.length, "setting")} found`, found }];
-  }
-
-  const { section } = shownPage.value;
-  const byHeading = Map.groupBy(listPageSettings(section), (setting) =>
-    nameHeading(setting, section),
+  return isListed ? section : SettingSection.GeneralSection;
+});
+const isWorkspaceShown = computed(
+  () => sought.value === "" && shownSection.value === SettingSection.WorkspaceSection,
+);
+const listedRows = computed<ListedRow[]>(() =>
+  sought.value === ""
+    ? listPageRows(shownSection.value)
+    : (hits.value ?? [])
+        // What is found stands in the order of the pages, as it is findable in.
+        .toSorted((hit, other) => hit.choice - other.choice)
+        .map((hit) => ({ ...findable.value[hit.choice], ranges: hit.ranges ?? [] })),
+);
+const listedGroups = computed(() => {
+  const byHeading = Map.groupBy(
+    listedRows.value,
+    ({ heading, headingNote }) => `${heading} ${headingNote}`,
   );
 
-  return [...byHeading].map(([heading, listed]) => ({
-    heading,
-    found: listed.map((setting) => ({ setting, ranges: [] as (Range[] | null)[] })),
+  return [...byHeading.values()].map((grouped) => ({
+    heading: grouped[0].heading,
+    headingNote: grouped[0].headingNote,
+    isSampled: grouped.some((listedRow) => listedRow.setting?.isSampled),
+    listedRows: grouped,
   }));
 });
+const title = computed(() =>
+  sought.value === ""
+    ? namePage(shownSection.value)
+    : formatCount(listedRows.value.length, "setting"),
+);
 const canReset = computed(
   () =>
-    sought.value === "" && ![WORKSPACE_SECTION, CHANGED_SECTION].includes(shownPage.value.section),
-);
-const isNothingChanged = computed(
-  () => shownPage.value.section === CHANGED_SECTION && listedSettings.value.length === 0,
+    sought.value === "" &&
+    ![SettingSection.WorkspaceSection, CHANGED_SECTION].includes(shownSection.value),
 );
 
-function showPage(section: string) {
-  shown.value = section;
-  sought.value = "";
-  isHelpShown.value = false;
-}
+// The list of pages has the shown page's headings under it. While Find is used, it has how many
+// rows each page has among those found, and a page that has none is dimmed.
+const settingsPages = computed(() => {
+  const changedCount = listPageRows(CHANGED_SECTION).length;
 
-async function showHeading(section: string, heading: string) {
-  showPage(section);
-  await nextTick();
-  document.getElementById(`settings-${heading}`)?.scrollIntoView();
-}
+  return SETTINGS_PAGES.filter(
+    ({ section }) => section !== SettingSection.WorkspaceSection || workspace.value,
+  ).map((settingsPage) => {
+    const { section } = settingsPage;
+    const isShown = sought.value === "" && section === shownSection.value;
+    const isWorkspaces = section === SettingSection.WorkspaceSection;
+    const headings = settings.value
+      .filter((setting) => setting.section === section)
+      .map((setting) => setting.heading);
+    const foundCount = listedRows.value.filter(
+      (listedRow) => findSection(listedRow) === section,
+    ).length;
 
-// The row Settings was opened at is lit until the next click.
-function unlight() {
-  if (shownSetting.value !== undefined) {
-    shown.value = shownSetting.value.section;
+    let trailing = isWorkspaces && !isShown ? "this workspace" : "";
+    if (section === CHANGED_SECTION) {
+      trailing = String(changedCount || "");
+    } else if (sought.value !== "") {
+      trailing = String(foundCount || "");
+    }
+
+    return {
+      ...settingsPage,
+      title: namePage(section),
+      picture: isWorkspaces ? findGameIcon(workspace.value?.game ?? "") : undefined,
+      isShown,
+      isDimmed: sought.value !== "" && trailing === "",
+      trailing,
+      headings: isShown ? [...new Set(headings)].filter(Boolean) : [],
+    };
+  });
+});
+const shownPage = computed(() => settingsPages.value.find((settingsPage) => settingsPage.isShown));
+
+// The heading lit in the list is the last one scrolled past, and the first until then.
+const pageBox = useTemplateRef("pageBox");
+const passedHeading = ref("");
+
+function lightHeading() {
+  const box = pageBox.value;
+  if (!box) {
+    return;
   }
+
+  // A heading is passed a third of the way down, and all of them are at the page's end, which
+  // the last ones never scroll further up than.
+  const { top, height } = box.getBoundingClientRect();
+  const isAtEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+  const passed = [...box.querySelectorAll("h3")].filter(
+    (heading) => isAtEnd || heading.getBoundingClientRect().top <= top + height / 3,
+  );
+
+  passedHeading.value = passed.at(-1)?.id ?? "";
+}
+
+function nameHeadingId(heading: string) {
+  return `settings-${heading}`;
+}
+
+function isHeadingLit(heading: string, position: number) {
+  return passedHeading.value === ""
+    ? position === 0
+    : passedHeading.value === nameHeadingId(heading);
+}
+
+// Help lists the pages, and closes as one is picked from it.
+const isHelpOpen = ref(false);
+
+function showPage(section: PageSection) {
+  pickedSection.value = section;
+  shown.value = "";
+  sought.value = "";
+  isHelpOpen.value = false;
+  pageBox.value?.scrollTo({ top: 0 });
+}
+
+function showHeading(heading: string) {
+  document.getElementById(nameHeadingId(heading))?.scrollIntoView();
+}
+
+// The row Settings was opened at is lit until the next click, which leaves its page shown.
+function unlight() {
+  pickedSection.value = shownSection.value;
+  shown.value = "";
 }
 
 function resetSection() {
   resetSettings({
-    keys: listPageSettings(shownPage.value.section).map((setting) => setting.key),
+    keys: listPageRows(shownSection.value).flatMap(({ setting }) => setting?.key ?? []),
     workspaceId: "",
   });
 }
+
+// The workspace's page sets any setting that every workspace has for the open one alone, which
+// then stands among what it sets differently, and removes the workspace.
+const isPickerOpen = ref(false);
+const ownableGroups = computed(() =>
+  settingsPages.value
+    .map((settingsPage) => ({
+      id: settingsPage.section,
+      label: settingsPage.title,
+      items: settings.value
+        .filter(
+          (setting) =>
+            setting.section === settingsPage.section &&
+            setting.owner === SettingOwner.$zero &&
+            !setting.isOwn,
+        )
+        .map((setting) => ({
+          label: setting.label,
+          suffix: setting.heading,
+          onSelect: () => {
+            saveSetting({
+              key: setting.key,
+              value: setting.appValue,
+              workspaceId: workspaceId.value,
+            });
+            isPickerOpen.value = false;
+          },
+        })),
+    }))
+    .filter((ownableGroup) => ownableGroup.items.length > 0),
+);
+
+async function remove() {
+  if (workspace.value && (await removeWorkspace(workspace.value))) {
+    emit("close");
+    await router.push({ name: NO_PAGE, params: { address: [] } });
+  }
+}
+
+// A few lines of script show the editor's text as it is set, each word with the variable of
+// themes.css that colors it.
+const SAMPLE_START = 8;
+const SAMPLE_LINES = [
+  [
+    ["qe_vanilla_events.0001", "syn-name"],
+    [" = ", "syn-operator"],
+    ["{", "fg-1"],
+  ],
+  [
+    ["    type", "syn-field"],
+    [" = ", "syn-operator"],
+    ["character_event", "syn-keyword"],
+  ],
+  [
+    ["    title", "syn-field"],
+    [" = ", "syn-operator"],
+    ["spymaster_task.0347.t", "syn-name"],
+  ],
+  [
+    ["    theme", "syn-field"],
+    [" = ", "syn-operator"],
+    ["intrigue", "syn-keyword"],
+  ],
+  [["}", "fg-1"]],
+];
+const sampleStyle = computed(() => ({
+  fontFamily: `"${readSetting(SettingKey.FontSetting, "Geist Mono")}", var(--font-mono)`,
+  fontSize: `${readSetting(SettingKey.TextSizeSetting, 14)}px`,
+  lineHeight: readSetting(SettingKey.LineHeightSetting, 1.35),
+}));
 </script>
 
 <template>
   <UModal
     description="How PMT looks and behaves. Every change saves as you make it."
     title="Settings"
-    :ui="{ content: 'sm:max-w-5xl' }"
+    :ui="{ content: 'sm:max-w-275' }"
   >
     <template #content>
-      <div class="flex h-[80vh]" @click.capture="unlight">
-        <nav
-          class="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-default p-2"
+      <div class="flex h-[86vh] flex-col" @click.capture="unlight">
+        <header
+          class="flex h-13 shrink-0 items-center gap-2.5 border-b border-default bg-muted pr-3 pl-5"
         >
-          <UInput
-            v-model="sought"
-            class="mb-2"
-            icon="i-lucide-search"
-            placeholder="Find a setting"
-          />
-          <template v-for="settingsPage in settingsPages" :key="settingsPage.section">
-            <UButton
-              :class="settingsPage === shownPage && !sought ? 'bg-accented text-highlighted' : ''"
-              :icon="settingsPage.icon"
-              :label="settingsPage.title"
-              variant="ghost"
-              @click="showPage(settingsPage.section)"
-            />
-            <UButton
-              v-for="heading in settingsPage.headings"
-              :key="heading"
-              class="pl-8 text-dimmed"
-              :label="heading"
-              size="xs"
-              variant="ghost"
-              @click="showHeading(settingsPage.section, heading)"
-            />
-          </template>
-        </nav>
-
-        <section class="flex min-w-0 flex-1 flex-col">
-          <header class="flex items-center gap-3 border-b border-default px-4 py-2">
-            <h2 class="text-15 font-semibold text-highlighted">
-              {{ sought ? "Find a setting" : shownPage.title }}
-            </h2>
-            <span class="flex-1 text-12 text-dimmed">Saved automatically</span>
-            <UButton v-if="canReset" label="Reset this section" size="sm" @click="resetSection" />
-            <UButton
-              aria-label="Help"
-              icon="i-lucide-circle-help"
-              variant="ghost"
-              @click="isHelpShown = !isHelpShown"
-            />
-            <UButton aria-label="Close" icon="i-lucide-x" variant="ghost" @click="emit('close')" />
-          </header>
-
-          <div v-if="isHelpShown" class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-            <p class="mb-3 text-muted">
-              Every change saves as you make it. Pick a page to open it. A setting is everyone's,
-              and its row's menu sets it again for the open workspace alone.
-            </p>
-            <button
-              v-for="settingsPage in settingsPages"
-              :key="settingsPage.section"
-              class="block w-full rounded-md px-2 py-2 text-left hover:bg-elevated"
-              type="button"
-              @click="showPage(settingsPage.section)"
-            >
-              <span class="block text-highlighted">{{ settingsPage.title }}</span>
-              <span class="block text-12 text-muted">{{ settingsPage.labels }}</span>
-            </button>
-          </div>
-          <div v-else class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-            <SettingsWorkspace
-              v-if="shownWorkspace"
-              :key="shownWorkspace.id"
-              :workspace="shownWorkspace"
-              @removed="emit('close')"
-            />
-            <template v-for="listed in listedSettings" :key="listed.heading">
-              <h3
-                v-if="listed.heading"
-                :id="`settings-${listed.heading}`"
-                class="mt-4 mb-1 px-2 text-11 font-semibold text-dimmed uppercase first:mt-0"
-              >
-                {{ listed.heading }}
-              </h3>
-              <SettingsRow
-                v-for="{ setting, ranges } in listed.found"
-                :key="setting.key"
-                :description-ranges="ranges[1] ?? []"
-                :is-lit="setting === shownSetting"
-                :label-ranges="ranges[0] ?? []"
-                :setting="setting"
-              />
+          <h2 class="text-14 font-semibold text-highlighted">Settings</h2>
+          <span class="flex-1 text-12 text-dimmed">Saved as you change them</span>
+          <UPopover v-model:open="isHelpOpen" :content="{ align: 'end' }">
+            <UButton icon="i-lucide-circle-help" label="Help" variant="ghost" />
+            <template #content>
+              <div class="w-160 p-4">
+                <p class="mb-2 px-2 text-12 text-muted">
+                  Every change saves as you make it. A setting is everyone's, and its row's menu
+                  sets it again for the open workspace alone. Pick a page to open it.
+                </p>
+                <div class="grid grid-cols-2 gap-x-3">
+                  <button
+                    v-for="settingsPage in settingsPages"
+                    :key="settingsPage.section"
+                    class="rounded-md px-2 py-1.5 text-left hover:bg-accented"
+                    type="button"
+                    @click="showPage(settingsPage.section)"
+                  >
+                    <span class="block text-13 font-medium text-highlighted">
+                      {{ settingsPage.title }}
+                    </span>
+                    <span class="block text-12 text-dimmed">{{ settingsPage.description }}</span>
+                  </button>
+                </div>
+              </div>
             </template>
-            <p v-if="isNothingChanged" class="p-2 text-dimmed">You have changed no setting.</p>
-          </div>
-        </section>
+          </UPopover>
+          <UButton aria-label="Close" icon="i-lucide-x" variant="ghost" @click="emit('close')" />
+        </header>
+
+        <div class="flex min-h-0 flex-1">
+          <nav
+            class="flex w-57 shrink-0 flex-col overflow-y-auto border-r border-default bg-muted px-3 pt-3.5 pb-3"
+          >
+            <UInput
+              v-model="sought"
+              class="mb-3 shrink-0"
+              icon="i-lucide-search"
+              placeholder="Find a setting"
+            >
+              <template v-if="sought" #trailing>
+                <UButton
+                  aria-label="Clear"
+                  icon="i-lucide-x"
+                  size="xs"
+                  variant="link"
+                  @click="sought = ''"
+                />
+              </template>
+            </UInput>
+            <template v-for="settingsPage in settingsPages" :key="settingsPage.section">
+              <hr
+                v-if="settingsPage.section === SettingSection.WorkspaceSection"
+                class="my-2.5 w-full shrink-0 border-default"
+              />
+              <button
+                class="flex h-8.5 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-13 text-muted"
+                :class="{
+                  'bg-(--accent-soft) font-semibold text-highlighted': settingsPage.isShown,
+                  'hover:bg-accented': !settingsPage.isShown,
+                  'opacity-45': settingsPage.isDimmed,
+                  'mt-auto': settingsPage.section === CHANGED_SECTION,
+                }"
+                type="button"
+                @click="showPage(settingsPage.section)"
+              >
+                <img
+                  v-if="settingsPage.picture"
+                  alt=""
+                  class="size-4.5 rounded-sm"
+                  :src="settingsPage.picture"
+                />
+                <UIcon
+                  v-else
+                  class="size-4 shrink-0"
+                  :class="settingsPage.isShown ? 'text-primary' : 'text-dimmed'"
+                  :name="settingsPage.icon"
+                />
+                <span class="min-w-0 truncate">{{ settingsPage.title }}</span>
+                <span class="min-w-0 flex-1 truncate text-right text-12 font-normal text-dimmed">
+                  {{ settingsPage.trailing }}
+                </span>
+              </button>
+              <button
+                v-for="(heading, position) in settingsPage.headings"
+                :key="heading"
+                class="h-7 shrink-0 truncate pr-2.5 pl-9.5 text-left text-12 hover:text-highlighted"
+                :class="isHeadingLit(heading, position) ? 'text-highlighted' : 'text-dimmed'"
+                type="button"
+                @click="showHeading(heading)"
+              >
+                {{ heading }}
+              </button>
+            </template>
+          </nav>
+
+          <section
+            ref="pageBox"
+            class="flex min-w-0 flex-1 flex-col overflow-y-auto px-8.5 pt-5"
+            @scroll="lightHeading"
+          >
+            <div class="mb-0.5 flex shrink-0 items-center gap-3">
+              <img
+                v-if="shownPage?.picture"
+                alt=""
+                class="size-7.5 rounded-md"
+                :src="shownPage.picture"
+              />
+              <h2 class="text-20 text-highlighted">{{ title }}</h2>
+              <span v-if="sought" class="text-12 text-dimmed">for “{{ sought }}”</span>
+              <UButton
+                v-if="canReset"
+                class="ml-auto"
+                label="Reset this section"
+                size="sm"
+                variant="ghost"
+                @click="resetSection"
+              />
+            </div>
+
+            <div class="shrink-0 pb-3">
+              <template
+                v-for="listedGroup in listedGroups"
+                :key="`${listedGroup.heading} ${listedGroup.headingNote}`"
+              >
+                <h3
+                  v-if="listedGroup.heading"
+                  :id="nameHeadingId(listedGroup.heading)"
+                  class="mt-4.5 mb-0.5 flex items-baseline gap-2.25 text-12 font-semibold text-primary"
+                >
+                  {{ listedGroup.heading }}
+                  <span v-if="listedGroup.headingNote" class="font-normal text-dimmed">
+                    {{ listedGroup.headingNote }}
+                  </span>
+                </h3>
+                <div
+                  :class="
+                    listedGroup.isSampled ? 'grid grid-cols-[minmax(0,1fr)_21rem] gap-6.5' : ''
+                  "
+                >
+                  <div>
+                    <template
+                      v-for="listedRow in listedGroup.listedRows"
+                      :key="listedRow.setting?.key ?? listedRow.workspaceRow?.name"
+                    >
+                      <SettingsSetting
+                        v-if="listedRow.setting"
+                        :description-ranges="listedRow.ranges?.[1] ?? []"
+                        :is-compact="sought !== ''"
+                        :is-different="listedRow.isDifferent"
+                        :is-lit="listedRow.setting === shownSetting"
+                        :label-ranges="listedRow.ranges?.[0] ?? []"
+                        :setting="listedRow.setting"
+                        @show-workspace="showPage(SettingSection.WorkspaceSection)"
+                      />
+                      <SettingsWorkspace
+                        v-else-if="listedRow.workspaceRow && workspace"
+                        :description="sought && listedRow.workspaceRow.description"
+                        :description-ranges="listedRow.ranges?.[1] ?? []"
+                        :label="listedRow.workspaceRow.label"
+                        :label-ranges="listedRow.ranges?.[0] ?? []"
+                        :workspace="workspace"
+                        :workspace-row="listedRow.workspaceRow.name"
+                      />
+                    </template>
+                  </div>
+                  <pre
+                    v-if="listedGroup.isSampled"
+                    class="self-center overflow-hidden rounded-md bg-(--bg-0) py-2.25"
+                    :style="sampleStyle"
+                  ><span
+                    v-for="(sampleLine, position) in SAMPLE_LINES"
+                    :key="position"
+                    class="block"
+                  ><span class="inline-block w-8.5 pr-3 text-right text-dimmed">{{ SAMPLE_START + position }}</span><span
+                    v-for="[word, color] in sampleLine"
+                    :key="word"
+                    :style="{ color: `var(--${color})` }"
+                  >{{ word }}</span></span></pre>
+                </div>
+              </template>
+              <p v-if="listedRows.length === 0 && !sought" class="py-3 text-dimmed">
+                You have changed no setting.
+              </p>
+            </div>
+
+            <template v-if="isWorkspaceShown && workspace">
+              <div class="shrink-0 pb-3.25">
+                <UPopover v-model:open="isPickerOpen" :content="{ align: 'start' }">
+                  <UButton
+                    icon="i-lucide-plus"
+                    :label="`Set something only for ${workspace.name}`"
+                  />
+                  <template #content>
+                    <UCommandPalette
+                      class="h-80 w-96"
+                      :close="false"
+                      :groups="ownableGroups"
+                      placeholder="Find a setting"
+                      :ui="{ input: '[&>input]:h-9 [&>input]:text-13' }"
+                    />
+                  </template>
+                </UPopover>
+              </div>
+              <footer
+                class="mt-auto flex h-14 shrink-0 items-center gap-3 border-t border-default text-12 text-dimmed"
+              >
+                <span class="flex-1">
+                  Removing a workspace leaves its mods' folders on your disk.
+                </span>
+                <UButton
+                  color="error"
+                  icon="i-lucide-trash-2"
+                  label="Remove this workspace"
+                  variant="soft"
+                  @click="remove"
+                />
+              </footer>
+            </template>
+          </section>
+        </div>
       </div>
     </template>
   </UModal>

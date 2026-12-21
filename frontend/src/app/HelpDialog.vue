@@ -6,6 +6,7 @@ import { FRAME_HELP, HELP_WORDS } from "@/app/help";
 import { findPage } from "@/app/pages";
 import { useFrame } from "@/app/useFrame";
 import ArticleView from "@/components/ArticleView.vue";
+import StepNumber from "@/components/StepNumber.vue";
 
 const route = useRoute();
 const frame = useFrame();
@@ -15,28 +16,35 @@ const sections = computed(() => [...(page.value?.help ?? []), ...FRAME_HELP]);
 
 <template>
   <UModal
-    description="Where to start on this page, the terms PMT uses, and what each part does."
     :title="page ? `Help: ${page.title}` : 'Help'"
     :ui="{ content: 'sm:max-w-3xl', body: 'p-0 sm:p-0', footer: 'justify-between' }"
   >
     <template #body>
       <ArticleView class="h-[65vh]">
         <template v-if="page?.steps.length">
-          <h2>Start here</h2>
-          <ol>
-            <li v-for="step in page.steps" :key="step">{{ step }}</li>
+          <h3>Start here</h3>
+          <ol class="flex list-none flex-col gap-2 pl-0">
+            <li v-for="(step, position) in page.steps" :key="step" class="flex items-start gap-2.5">
+              <StepNumber :step="position + 1" />
+              {{ step }}
+            </li>
           </ol>
+          <hr />
         </template>
 
-        <h2>Words PMT uses</h2>
-        <ul>
-          <li v-for="helpWord in HELP_WORDS" :key="helpWord.word">
-            <strong>{{ helpWord.word }}</strong>: {{ helpWord.meaning }}
-          </li>
-        </ul>
+        <h4>Words PMT uses</h4>
+        <p class="flex flex-wrap gap-1.5">
+          <UBadge
+            v-for="helpWord in HELP_WORDS"
+            :key="helpWord.word"
+            :label="helpWord.word"
+            :title="helpWord.meaning"
+          />
+        </p>
+        <p class="text-12 text-dimmed">Point at a word for what it means.</p>
 
         <template v-for="section in sections" :key="section.heading">
-          <h2>{{ section.heading }}</h2>
+          <h3>{{ section.heading }}</h3>
           <p>{{ section.text }}</p>
         </template>
       </ArticleView>

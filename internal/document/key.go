@@ -276,6 +276,29 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	return cmp.Or(held, other), true
 }
 
+// categorizeKey returns what the key of a statement written in a block is, by the field the walk
+// took for it, and none where the walk took none, or the key is no plain word and no chain. An
+// event target is a link. A key written among script whose own block holds script is a keyword, as
+// if, limit and every_vassal. Any other key the dumps list is a command, and the rest are fields.
+func (w *walk) categorizeKey(statement int32, field *schema.Field, in block) Category {
+	current := w.tree.Statements[statement]
+	key := w.tree.TextAt(current.Key)
+	switch {
+	case current.KeyClass == jomini.TokenChain:
+		return w.categorizeChain(current.KeyClass, current.Key)
+	case field == nil || current.KeyClass != jomini.TokenIdentifier:
+		return 0
+	case field == w.eventTargets[strings.ToLower(key)]:
+		return CategoryLink
+	case in.holdsScript() && (field.Value == schema.ValueTriggers || field.Value == schema.ValueEffects):
+		return CategoryKeyword
+	case field == findListed(w.effects, key) || field == findListed(w.triggers, key):
+		return CategoryCommand
+	}
+
+	return CategoryField
+}
+
 // findListed returns what the dumps list under a key written in any casing, as NOt, which the
 // games' own files write for NOT, and nil where they list none.
 func findListed(list map[string]*schema.Field, key string) *schema.Field {

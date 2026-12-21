@@ -45,6 +45,14 @@ type Definition struct {
 	// names them.
 	Parents []*Definition `json:"parents,omitempty"`
 
+	// TextOf is the definition whose title or description a localization key's text is. Find alone
+	// gives it.
+	TextOf *Definition `json:"textOf,omitempty"`
+
+	// CanOverride is whether the copy the game uses can be copied into a mod of the user's own, as
+	// FindOverridable has it. Find alone gives it.
+	CanOverride bool `json:"canOverride,omitempty"`
+
 	// Records are what its block holds, with what is joined to it after. FillRecords alone gives
 	// them.
 	Records []document.Record `json:"records,omitempty"`
@@ -97,8 +105,9 @@ func (l *LoadOrder) Lookup(database, key, askedFrom string) (Definition, bool) {
 }
 
 // List returns every definition of a database, in the order of their keys, without the setups and
-// the parents Lookup gives. One known in its own file alone is left out.
-func (l *LoadOrder) List(database string) []Definition {
+// the parents Lookup gives. One known in its own file alone is left out. Given an origin, it lists
+// only those that a file of that origin defines, each still with all its copies.
+func (l *LoadOrder) List(database, origin string) []Definition {
 	listed, ok := l.lookupDatabase(database)
 	if !ok {
 		return nil
@@ -114,8 +123,14 @@ func (l *LoadOrder) List(database string) []Definition {
 		}
 	}
 
+	if origin != "" {
+		isOrigin := func(found Copy) bool { return found.Origin == origin }
+		maps.DeleteFunc(copies, func(_ string, found []Copy) bool { return !slices.ContainsFunc(found, isOrigin) })
+	}
+
+	// A definition the dumps list has no copy, and so no origin.
 	for key := range listed.Definitions {
-		if copies[key] == nil {
+		if copies[key] == nil && origin == "" {
 			copies[key] = []Copy{}
 		}
 	}
@@ -127,6 +142,41 @@ func (l *LoadOrder) List(database string) []Definition {
 	}
 
 	return definitions
+}
+
+// CountDefinitions returns how many definitions of each database a file of an origin defines, by
+// the database's key: as many as List gives of that database for the origin.
+func (l *LoadOrder) CountDefinitions(origin string) map[string]int {
+	keys := map[string]map[string]bool{}
+	for _, rootIndex := range l.Indexes {
+		if rootIndex.Root.Origin != origin {
+			continue
+		}
+
+		for _, database := range rootIndex.ListDatabases() {
+			listed, ok := l.lookupDatabase(database)
+			if !ok {
+				continue
+			}
+
+			for _, occurrence := range rootIndex.ListDefinitions(database) {
+				if found, ok := l.makeCopy(rootIndex, occurrence); ok && !found.Local {
+					if keys[database] == nil {
+						keys[database] = map[string]bool{}
+					}
+
+					keys[database][listed.FoldKey(found.Key)] = true
+				}
+			}
+		}
+	}
+
+	counts := map[string]int{}
+	for database, defined := range keys {
+		counts[database] = len(defined)
+	}
+
+	return counts
 }
 
 // ListKeys returns the keys that name a definition where one of a database is asked for, in their
@@ -181,6 +231,19 @@ func (l *LoadOrder) ListKeys(database, askedFrom string) []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
+// ListLocalizationKeys returns the localization keys that begin with a text, in their order, in
+// the languages the load order reads.
+func (l *LoadOrder) ListLocalizationKeys(start string) []string {
+	var keys []string
+	for _, rootIndex := range l.Indexes {
+		keys = append(keys, rootIndex.ListLocalizationKeys(start)...)
+	}
+
+	slices.Sort(keys)
+
+	return slices.Compact(keys)
+}
+
 // ListReferences returns each occurrence that refers to the definition a key names in a database,
 // and to a key it makes, in the order of the roots and of their files. askedFrom is as Lookup takes
 // it.
@@ -196,11 +259,8 @@ func (l *LoadOrder) ListReferences(database, key, askedFrom string) []Reference 
 		references = append(references, l.listWritten(defining.TakenAs, definition.Key)...)
 	}
 
-	textList := cmp.Or(defining.TakenAs, defining.Key)
-	for _, list := range []string{schema.Triggers, schema.Effects, schema.Modifiers, textList} {
-		for _, starKey := range defining.ListStarKeys(list) {
-			references = append(references, l.listWritten(list, defining.FillStarKey(starKey, definition.Key))...)
-		}
+	for _, made := range listMade(defining, definition.Key) {
+		references = append(references, l.listWritten(made.Database, made.Key)...)
 	}
 
 	// A definition its own file alone knows is referred to there and nowhere else.
@@ -211,6 +271,20 @@ func (l *LoadOrder) ListReferences(database, key, askedFrom string) []Reference 
 	}
 
 	return references
+}
+
+// listMade returns the words that a key of a database makes by the database's star keys, each with
+// the list it is a word of, as has_relation_rival of the triggers for the scripted relation rival.
+func listMade(defining *schema.Database, key string) []schema.StarKeyMatch {
+	var made []schema.StarKeyMatch
+	textList := cmp.Or(defining.TakenAs, defining.Key)
+	for _, list := range []string{schema.Triggers, schema.Effects, schema.Modifiers, textList} {
+		for _, starKey := range defining.ListStarKeys(list) {
+			made = append(made, schema.StarKeyMatch{Database: list, Key: defining.FillStarKey(starKey, key)})
+		}
+	}
+
+	return made
 }
 
 // listWritten returns each occurrence that refers to a database's key as it is written.

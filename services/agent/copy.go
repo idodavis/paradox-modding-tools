@@ -212,7 +212,7 @@ func (c *folderCopy) move(path, newPath string) bool {
 
 		moved = true
 		c.mounts.Remove(file.FoldedPath)
-		filePath := movePath(path, newPath, file.Path)
+		filePath := files.MovePath(file.Path, path, newPath)
 		if root, ok := c.mounts.FindRoot(filePath); ok {
 			movedFile, _ := files.ToFile(root, filePath)
 			movedFile.Hash, movedFile.Size, movedFile.ChangedAt = file.Hash, file.Size, file.ChangedAt
@@ -221,13 +221,4 @@ func (c *folderCopy) move(path, newPath string) bool {
 	}
 
 	return moved
-}
-
-// movePath returns where a file at or below a path is once that has moved to a new one.
-func movePath(path, newPath, filePath string) string {
-	if relativePath, isBelow := files.ToRelativePath(path, filePath); isBelow {
-		return files.Join(newPath, relativePath)
-	}
-
-	return newPath
 }

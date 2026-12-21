@@ -32,9 +32,10 @@ func TestService_CreateWorkspace(t *testing.T) {
 	service := makeService(t, nil)
 	home := filepath.Dir(service.config.Config().Installs[0].Folder)
 	newMod := AddedMod{New: &install.NewModOptions{Name: "Feast", ParentFolder: filepath.Join(home, "mods")}}
-	asked := []install.NewModOptions{*newMod.New}
-	if described, err := service.DescribeNewMods(installID, asked); err != nil || !files.IsUnder(home, described[0].Folder) {
-		t.Fatalf("DescribeNewMods() = %+v, %v, want a folder of the test's own", described, err)
+	asked := app.Workspace{InstallID: installID}
+	described, err := service.DescribeNewWorkspace(asked, []AddedMod{newMod}, nil)
+	if err != nil || described.Name != "Feast" || !files.IsUnder(home, described.NewMods[0].Folder) {
+		t.Fatalf("DescribeNewWorkspace() = %+v, %v, want one named Feast with a folder of the test's own", described, err)
 	}
 
 	tests := []struct {
@@ -67,9 +68,9 @@ func TestService_CreateWorkspace(t *testing.T) {
 				if count := len(service.ListWorkspaces()); count != 1 {
 					t.Errorf("after an error PMT has %d workspaces, want the 1 before", count)
 				}
-				described, err := service.DescribeNewMods(installID, asked)
-				if err != nil || described[0].Refusal != "" {
-					t.Errorf("after an error the new mod's folder is still there: DescribeNewMods() = %+v, %v", described, err)
+				described, err := service.DescribeNewWorkspace(asked, []AddedMod{newMod}, nil)
+				if err != nil || described.Refusal != "" {
+					t.Errorf("after an error the new mod's folder is still there: DescribeNewWorkspace() = %+v, %v", described, err)
 				}
 
 				return
@@ -281,10 +282,13 @@ func makeService(t *testing.T, vanilla map[string]string, mods ...map[string]str
 		t.Fatalf("write the config: %v", err)
 	}
 
-	service := NewService(testApp, config, app.NewRunningJobs(testApp), app.Folders{
-		Cache: filepath.Join(home, "pmt", "cache"), Patches: filepath.Join(home, "pmt", "patches"),
-		Trash: filepath.Join(home, "pmt", "trash"),
-	}, []string{filepath.Join(home, ".claude", "skills")})
+	jobs := app.NewRunningJobs(testApp)
+	folders := app.Folders{
+		Config: filepath.Join(home, "pmt"), Cache: filepath.Join(home, "pmt", "cache"),
+		Patches: filepath.Join(home, "pmt", "patches"), Trash: filepath.Join(home, "pmt", "trash"),
+	}
+	layout := app.NewService(testApp, config, jobs, folders, nil, app.DevVersion, "")
+	service := NewService(testApp, config, jobs, folders, layout, []string{filepath.Join(home, ".claude", "skills")})
 	t.Cleanup(func() {
 		if err := service.ServiceShutdown(); err != nil {
 			t.Errorf("ServiceShutdown() returned an error: %v", err)

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { FRAME_SETTINGS, useSettings } from "@/app/useSettings";
+import { useSettings } from "@/app/useSettings";
 import { useToasts } from "@/lib/useToasts";
+import { SettingKey } from "@services/app";
 
 defineSlots<{
   /** The tip, as one line. */
@@ -11,10 +12,10 @@ defineSlots<{
 
 const { readSetting, writeSetting } = useSettings();
 const { showToast } = useToasts();
-const hasTips = computed(() => readSetting(FRAME_SETTINGS.tips, true));
+const hasTips = computed(() => readSetting(SettingKey.TipsSetting, true));
 
 function turnOff() {
-  writeSetting(FRAME_SETTINGS.tips, false);
+  writeSetting(SettingKey.TipsSetting, false);
   showToast({
     title: "Tips are off",
     description: "The bulb in the status bar turns them on again.",

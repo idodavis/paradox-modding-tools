@@ -195,6 +195,26 @@ schema:
     # A building group takes from its parent_group what it does not write itself.
     building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}
 
+    # What the game lists the definitions of each of these under: the key nearly every one writes,
+    # with a few values among them all. The explorer lists them the same way.
+    buildings: {folder: common/buildings, group_field: building_group}
+    character_traits: {folder: common/character_traits, group_field: type}
+    combat_unit_types: {folder: common/combat_unit_types, group_field: group}
+    country_definitions: {folder: common/country_definitions, group_field: country_type}
+    discrimination_traits: {folder: common/discrimination_traits, group_field: type}
+    goods: {folder: common/goods, group_field: category}
+    journal_entries: {folder: common/journal_entries, group_field: group}
+    law_groups: {folder: common/law_groups, group_field: law_group_category}
+    laws: {folder: common/laws, group_field: group}
+    mobilization_options: {folder: common/mobilization_options, group_field: group}
+    objective_subgoals: {folder: common/objective_subgoals, group_field: category}
+    political_movements: {folder: common/political_movements, group_field: category}
+    ship_modifications: {folder: common/ship_modifications, group_field: type}
+    ship_types: {folder: common/ship_types, group_field: ship_group}
+    technologies: {folder: common/technology/technologies, group_field: category}
+    themes: {folder: common/themes, group_field: category}
+    tutorial_lessons: {folder: common/tutorial_lessons, group_field: chain}
+
     # Every block has the same word, macro or category. Its key is in the block.
     data_binding: {folder: data_binding, keyed_by: definition}
     music_player_categories: {folder: music/music_player_categories, keyed_by: id}

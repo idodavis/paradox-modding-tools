@@ -3,20 +3,26 @@
 // The pages that set a workspace up are given the games, the installs and the workspaces with
 // their mods, by the calls that list them, and change them by those that create, save and delete
 // them. All of that is in the config, so [app.EventConfigChanged] tells of each change. A new
-// workspace is filled from [Service.ListKnownMods] and [Service.ListPlaysets], and the question
-// before an install or all of PMT's own files are deleted lists [Service.ListDeletedPaths].
+// workspace is filled from [Service.ListKnownMods] and [Service.ListPlaysets], and
+// [Service.DescribeNewWorkspace] tells what it would be before it is made. The question before an
+// install or all of PMT's own files are deleted lists [Service.ListDeletedPaths].
 //
 // One workspace is open at a time. [Service.OpenWorkspace] reads the game and the mods, as a job,
 // and [EventOpenWorkspaceChanged] tells that one opened, closed, failed to open or has other mods.
 // [Service.FindOpenWorkspace] gives it to a page, and [Service.VerifyOpen] to every other service,
-// whose answers come from its LoadOrder.
+// whose answers come from its LoadOrder. The app windows and tabs a workspace had open with it,
+// and close with it.
 //
 // An editor opens a file with [Service.OpenText], sends what is typed with [Service.EditText] and
 // saves with [Service.SaveTexts]. The text is kept here, so what is typed counts in every answer
 // before it is saved, and [EventTextChanged] brings each change to every editor of the file. Files
 // are made, moved, copied, deleted and edited by [Service.ApplyEdit], any number as one act, which
-// returns what undoes it. [EventFilesChanged] tells of a change by either way or by another
-// program. A page draws a picture from the service's address, which [Service.ServeHTTP] answers.
+// returns what undoes it; [Service.ApplySavedEdit] is the same for an edit of many files, as
+// Replace all, and saves the open texts it changed. [EventFilesChanged] tells of a change by
+// either way or by another program. The tabs follow both: those of a file that moved show it
+// where it is, those of one that is gone close, and unsaved text that no tab shows gets one in
+// the main window. A page draws a picture from the service's address, which [Service.ServeHTTP]
+// answers.
 //
 // Nothing changes the game's files or an external mod's: [Service.VerifyWritable] says why, and
 // [Service.VerifyCommand] tells whether a command names one of their folders.
@@ -55,7 +61,7 @@ const (
 	EventOpenWorkspaceChanged = "workspace:open-workspace-changed"
 
 	// EventFilesChanged is sent when files of the open workspace changed, on disk or as an editor
-	// has them, and with them what its load order answers. It carries no data.
+	// has them, and with them what its load order answers. It carries which of the two.
 	EventFilesChanged = "workspace:files-changed"
 
 	// EventTextChanged is sent for each change of an open text or of its file. It carries the
@@ -69,9 +75,15 @@ const (
 
 func init() {
 	application.RegisterEvent[application.Void](EventOpenWorkspaceChanged)
-	application.RegisterEvent[application.Void](EventFilesChanged)
+	application.RegisterEvent[FilesChange](EventFilesChanged)
 	application.RegisterEvent[TextChange](EventTextChanged)
 	application.RegisterEvent[ClosedGame](EventGameClosed)
+}
+
+// A FilesChange is what EventFilesChanged carries.
+type FilesChange struct {
+	// IsOnDisk is whether files changed on disk, and not the text of an open one alone.
+	IsOnDisk bool `json:"isOnDisk"`
 }
 
 // A ClosedGame is what EventGameClosed carries.
@@ -89,6 +101,7 @@ type Service struct {
 	config  *app.ConfigFile
 	jobs    *app.RunningJobs
 	folders app.Folders
+	layout  *app.Service // the app windows and their tabs, which follow the open workspace
 
 	// open is read without a lock. mu is held by the one change that is being made.
 	open atomic.Pointer[OpenWorkspace]
@@ -108,17 +121,27 @@ type Service struct {
 // NewService returns a Service with no workspace open. Beside the files of a workspace, those at
 // and below the given paths may be changed, as the instructions of an agent in the user's home.
 func NewService(
-	app *application.App, config *app.ConfigFile, jobs *app.RunningJobs, folders app.Folders, allowedPaths []string,
+	app *application.App, config *app.ConfigFile, jobs *app.RunningJobs, folders app.Folders, layout *app.Service,
+	allowedPaths []string,
 ) *Service {
-	return &Service{app: app, config: config, jobs: jobs, folders: folders, allowedPaths: allowedPaths}
+	return &Service{
+		app: app, config: config, jobs: jobs, folders: folders, layout: layout, allowedPaths: allowedPaths,
+	}
 }
 
 // ServiceStartup empties PMT's trash. A file there that another program holds open stays until the
-// next time, since an error returned here would keep PMT from starting.
+// next time, since an error returned here would keep PMT from starting. From then on, unsaved text
+// whose tabs went with an app window that closed is shown in the main window.
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
 	if err := os.RemoveAll(s.folders.Trash); err != nil {
 		s.app.Logger.Error("empty the trash", "error", err)
 	}
+
+	s.app.Event.On(app.EventAppWindowsChanged, func(*application.CustomEvent) {
+		for _, path := range s.ListUnsavedTexts() {
+			s.showUnsavedText(path)
+		}
+	})
 
 	return nil
 }
@@ -170,6 +193,103 @@ func (s *Service) ListWorkspaces() []Workspace {
 	}
 
 	return workspaces
+}
+
+// A NewWorkspace is what CreateWorkspace would make of a workspace and the mods to add to it, none
+// of it made yet.
+type NewWorkspace struct {
+	// Name is the workspace's name: the one given, else that of the first playset, else that of the
+	// first mod of the user's own. IsNamedForPlayset is whether it is a playset's.
+	Name              string `json:"name"`
+	IsNamedForPlayset bool   `json:"isNamedForPlayset"`
+
+	// Mods are the mods to add, in their order, each with the color it would get. A new one has its
+	// name and its color alone, and one whose folder holds no mod of the game IsMissing.
+	Mods []Mod `json:"mods"`
+
+	// NewMods are what the new ones among them are made of, in their order. One that cannot be made
+	// has its Refusal alone.
+	NewMods []install.NewMod `json:"newMods"`
+
+	// LeftOut are the mods that a playset has switched off and that are not among the mods.
+	LeftOut []Mod `json:"leftOut"`
+
+	// Refusal is why the workspace cannot be made, for the user to read, and "" where it can.
+	Refusal string `json:"refusal"`
+}
+
+// DescribeNewWorkspace returns what CreateWorkspace would make of a workspace and the mods to add
+// to it, in their load order, and makes nothing. The playsets are those the mods were taken from.
+func (s *Service) DescribeNewWorkspace(
+	workspace app.Workspace, added []AddedMod, playsets []install.Playset,
+) (NewWorkspace, error) {
+	kept, game, err := s.lookupInstall(workspace.InstallID)
+	if err != nil {
+		return NewWorkspace{}, err
+	}
+
+	mods := make([]app.Mod, len(added))
+	var onDisk []app.Mod
+	for position, mod := range added {
+		mods[position] = app.Mod{Folder: mod.Folder, IsExternal: mod.IsExternal}
+		if mod.New == nil {
+			onDisk = append(onDisk, mods[position])
+		}
+	}
+	pickColors(mods)
+
+	vanilla := loadorder.BuildOptions{InstallVersion: kept.Version}
+	described := NewWorkspace{Name: workspace.Name, LeftOut: describeMods(game, listLeftOut(playsets, mods), vanilla)}
+	known := describeMods(game, onDisk, vanilla)
+	servedFolders, _ := listKnownFolders(game, kept.Folder)
+
+	var refusal error
+	for position, mod := range added {
+		listed := Mod{Mod: mods[position]}
+		if mod.New == nil {
+			listed, known = known[0], known[1:]
+			listed.Color = mods[position].Color
+			listed.IsExternal = listed.IsExternal || listed.IsInWorkshop
+
+			// The service's address serves no file of a folder that neither a workspace nor the
+			// launcher has, so a mod the user browsed for has no picture until it is added.
+			isSame := func(folder string) bool { return files.IsSamePath(folder, mod.Folder) }
+			if !slices.ContainsFunc(servedFolders, isSame) {
+				listed.Thumbnail = ""
+			}
+
+			err := install.VerifyModFolder(game, kept.Folder, mod.Folder)
+			listed.IsMissing, refusal = err != nil, cmp.Or(refusal, err)
+		} else {
+			options := completeNewMod(*mod.New, readLanguage(workspace), described.Mods)
+			listed.Name = options.Name
+
+			newMod, err := install.BuildNewMod(game, kept.Folder, options)
+			if err != nil {
+				newMod, refusal = install.NewMod{Refusal: err.Error()}, cmp.Or(refusal, err)
+			}
+
+			described.NewMods = append(described.NewMods, newMod)
+		}
+
+		described.Mods = append(described.Mods, listed)
+	}
+
+	own := slices.IndexFunc(described.Mods, func(mod Mod) bool { return !mod.IsExternal && !mod.IsMissing })
+	switch {
+	case described.Name != "":
+	case len(playsets) > 0:
+		described.Name, described.IsNamedForPlayset = playsets[0].Name, true
+	case own >= 0:
+		described.Name = described.Mods[own].Name
+	}
+
+	workspace.Name = described.Name
+	if refusal = cmp.Or(refusal, verifyWorkspace(workspace)); refusal != nil {
+		described.Refusal = refusal.Error()
+	}
+
+	return described, nil
 }
 
 // CreateWorkspace adds a workspace with the mods to add to it, in their load order, and returns its
@@ -373,6 +493,22 @@ func deleteFolders(folders []string) error {
 	return err
 }
 
+// listLeftOut returns the mods that a playset has switched off and that are not among the mods
+// given, each once.
+func listLeftOut(playsets []install.Playset, mods []app.Mod) []app.Mod {
+	var leftOut []app.Mod
+	for _, playset := range playsets {
+		for _, folder := range playset.OffFolders {
+			isSame := func(mod app.Mod) bool { return files.IsSamePath(mod.Folder, folder) }
+			if !slices.ContainsFunc(mods, isSame) && !slices.ContainsFunc(leftOut, isSame) {
+				leftOut = append(leftOut, app.Mod{Folder: folder})
+			}
+		}
+	}
+
+	return leftOut
+}
+
 // readLanguage returns the language a workspace's game and mods are read in.
 func readLanguage(workspace app.Workspace) loc.Language {
 	return app.ReadSetting[loc.Language](app.LanguageSetting, workspace.Settings)
@@ -402,7 +538,7 @@ func resolveAgentFolder(workspace app.Workspace, all []app.Workspace) string {
 	base := filepath.Join(home, "Documents", "Paradox Modding Tools", cmp.Or(files.ToSlug(workspace.Name), workspace.ID))
 	folder := filepath.Join(base, agentNotes)
 	isTaken := func(other app.Workspace) bool {
-		return other.ID != workspace.ID && files.FoldPath(other.AgentFolder) == files.FoldPath(folder)
+		return other.ID != workspace.ID && files.IsSamePath(other.AgentFolder, folder)
 	}
 
 	for number := 2; slices.ContainsFunc(all, isTaken); number++ {
@@ -434,7 +570,7 @@ func verifyOwnFolder(agentFolder, id string, all []app.Workspace) error {
 			}
 		}
 
-		if workspace.ID != id && files.FoldPath(resolveAgentFolder(workspace, all)) == files.FoldPath(agentFolder) {
+		if workspace.ID != id && files.IsSamePath(resolveAgentFolder(workspace, all), agentFolder) {
 			return fmt.Errorf("%s is the agent folder of the workspace %s too, so PMT does not delete it", agentFolder, workspace.Name)
 		}
 	}

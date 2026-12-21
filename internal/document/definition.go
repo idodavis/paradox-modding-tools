@@ -58,6 +58,11 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 		defining.Priority = int32(written)
 	}
 
+	defining.DefinitionGroup, _ = w.tree.FindChildValue(statement, database.GroupField)
+	if database.NeedsNamespace {
+		defining.DefinitionGroup, _, _ = strings.Cut(key, ".")
+	}
+
 	// A lead names what a top statement defines, and nothing of the file itself.
 	if found, ok := w.schema.FindLead(w.tree, statement); ok && statement != 0 {
 		defining.Local = found.Local && w.tree.Statements[statement].Parent == 0
@@ -261,6 +266,11 @@ func (w *walk) walkWidget(statement int32) Record {
 	}
 	if dataCall, ok := w.tree.ParseBracketed(current.Value); ok {
 		w.walkDataCall(dataCall, record.Key)
+	}
+
+	// A key of a widget is what the widget is made of, whether it sets a property or opens a child.
+	if current.KeyClass == jomini.TokenIdentifier {
+		w.document.categories[statement].key = CategoryField
 	}
 
 	holder, definition := w.holder, w.definition

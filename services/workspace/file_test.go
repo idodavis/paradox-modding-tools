@@ -460,8 +460,10 @@ func TestService_TakeUserEdits(t *testing.T) {
 	}
 
 	// Another program changes the first under its typed text, which is then saved over it.
+	sent := followEvent(t, service, EventTextChanged)
 	writeFile(t, "", path, "c")
-	if err := service.SaveTexts([]TextSave{{Path: path, DiskHash: hashOf(t, path)}}); err != nil {
+	waitFor(t, sent)
+	if err := service.SaveTexts([]string{path}, ""); err != nil {
 		t.Fatalf("SaveTexts() returned an error: %v", err)
 	}
 	if err := service.ResetText(path); err != nil {
@@ -557,18 +559,6 @@ func takeUserEdits(t *testing.T, service *Service) []UserEdit {
 	}
 
 	return edits
-}
-
-// hashOf returns the hash of a file's content.
-func hashOf(t *testing.T, path string) string {
-	t.Helper()
-
-	text, err := files.ReadText(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-
-	return text.ContentHash
 }
 
 // makeEdits returns one edit of a text.

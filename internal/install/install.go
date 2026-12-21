@@ -443,7 +443,7 @@ func ListModFolders(game *Game, installFolder string) []string {
 
 	for _, named := range listLauncherFolders(game, userDataFolder) {
 		isListed := slices.ContainsFunc(folders, func(folder string) bool {
-			return files.FoldPath(folder) == files.FoldPath(named)
+			return files.IsSamePath(folder, named)
 		})
 		if !isListed {
 			folders = append(folders, named)

@@ -6,7 +6,7 @@ const { cancelLabel = "Cancel", isDestructive = false } = defineProps<{
   confirmLabel: string;
   /** The words of the button that does not, where the question is between two ways on. */
   cancelLabel?: string;
-  /** Whether going ahead destroys something, which draws its button red. */
+  /** Whether going ahead destroys something, which draws its button in red words on dim red. */
   isDestructive?: boolean;
 }>();
 
@@ -27,7 +27,7 @@ const emit = defineEmits<{
       <UButton
         :color="isDestructive ? 'error' : 'primary'"
         :label="confirmLabel"
-        variant="solid"
+        :variant="isDestructive ? 'soft' : 'solid'"
         @click="emit('close', true)"
       />
     </template>

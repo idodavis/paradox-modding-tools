@@ -22,6 +22,7 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/install"
+	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/internal/schema"
@@ -99,7 +100,7 @@ func Build(options BuildOptions) *LoadOrder {
 	return &LoadOrder{
 		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*walkedFile{}}, ranks: rankFiles(options.Mounts),
 		localizations: &schema.Database{
-			Field: schema.Field{Key: schema.ValueLocalization}, Folder: loc.LocalizationFolder,
+			Field: schema.Field{Key: schema.ValueLocalization}, Label: schema.ValueLocalization, Folder: loc.LocalizationFolder,
 			WinnerRule: cmp.Or(options.Schema.LocalizationWinnerRule, options.Schema.WinnerRule),
 		},
 	}
@@ -193,6 +194,34 @@ func (l *LoadOrder) ReadText(filePath string) (files.Text, error) {
 	}
 
 	return files.ReadText(filePath)
+}
+
+// ReadLines returns the line of code each site begins on, with no white space around it, for a
+// list that shows a site without its file open. A site of a file that cannot be read has "".
+func (l *LoadOrder) ReadLines(sites []document.Site) []string {
+	type readFile struct {
+		text  string
+		lines jomini.Lines
+	}
+	read := map[string]readFile{}
+
+	siteLines := make([]string, len(sites))
+	for position, site := range sites {
+		file, ok := read[site.Path]
+		if !ok {
+			// A file that cannot be read has no line, as one that is gone since the site was found.
+			text, _ := l.ReadText(site.Path)
+			file = readFile{text: text.Text, lines: jomini.NewLines(text.Text)}
+			read[site.Path] = file
+		}
+
+		if line := site.Range.StartLine - 1; line >= 0 && line < file.lines.Count() {
+			span := file.lines.Span(line)
+			siteLines[position] = strings.TrimSpace(file.text[span.Start:span.End])
+		}
+	}
+
+	return siteLines
 }
 
 // Filter returns the load order of the game and of those mods alone whose origins are given.
@@ -424,12 +453,11 @@ func rankFiles(mounts *files.Mounts) []int32 {
 	return ranks
 }
 
-// describeDatabase returns a database's key in plain words, as scripted effects for
-// scripted_effects, and the words for what a path names.
-func describeDatabase(key string) string {
-	if key == schema.ValueFile {
-		return "the files the game reads"
+// describeDatabase returns a database's label, and the words for what a path names.
+func (l *LoadOrder) describeDatabase(key string) string {
+	if database, ok := l.lookupDatabase(key); ok {
+		return database.Label
 	}
 
-	return strings.ReplaceAll(key, "_", " ")
+	return "the files the game reads"
 }

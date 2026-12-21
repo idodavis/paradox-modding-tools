@@ -45,6 +45,9 @@ dev_mode:
       - "*_test.go"
     watched_extension:
       - "*.go"
+      # An agent's tools write `<name>.go.tmp.<id>` and rename it over the file, and the watcher
+      # reloads on a write, never on a rename.
+      - "*.go.tmp.*"
       - "*.js" # Watch for changes to JS/TS files included using the //wails:include directive.
       - "*.ts" # The frontend directory will be excluded entirely by the setting above.
     git_ignore: true

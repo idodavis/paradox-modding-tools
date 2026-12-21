@@ -9,6 +9,7 @@ import {
   useDeleteInstall,
   useSaveInstall,
 } from "@/queries/workspace";
+import type { ID } from "@internal/install";
 import type { Install } from "@services/app";
 
 /** Returns every install, and what adds, changes and deletes one. */
@@ -41,5 +42,10 @@ export function useInstalls() {
     }
   }
 
-  return { installsState, saveInstall, removeInstall };
+  /** Returns the installs of one game that PMT has and that Steam knows. */
+  function listGameInstalls(game: ID) {
+    return (installsState.value.data ?? []).filter((install) => install.game === game);
+  }
+
+  return { installsState, listGameInstalls, saveInstall, removeInstall };
 }

@@ -7,7 +7,9 @@ import type { UseQueryOptions } from "@pinia/colada";
  */
 export async function readQuery<Answer>(options: UseQueryOptions<Answer>) {
   const queryCache = useQueryCache();
-  const { data } = await queryCache.refresh(queryCache.ensure(options));
 
-  return data;
+  return queryCache.refresh(queryCache.ensure(options)).then(
+    ({ data }) => data,
+    () => undefined,
+  );
 }

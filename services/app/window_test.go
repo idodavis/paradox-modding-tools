@@ -3,11 +3,11 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -22,7 +22,7 @@ func TestService_OpenLayout(t *testing.T) {
 		t.Fatalf(`OpenLayout("a") returned an error: %v`, err)
 	}
 	for _, appWindow := range []AppWindow{health, publish} {
-		if err := service.OpenAppWindow(appWindow); err != nil {
+		if err := service.OpenAppWindow(appWindow, nil); err != nil {
 			t.Fatalf("OpenAppWindow(%+v) returned an error: %v", appWindow, err)
 		}
 	}
@@ -43,8 +43,8 @@ func TestService_OpenLayout(t *testing.T) {
 		if gotErr := err != nil; gotErr != test.wantErr {
 			t.Errorf("OpenLayout(%q) error = %v, want error presence = %t", test.workspaceID, err, test.wantErr)
 		}
-		if got := service.ListAppWindows(); !slices.Equal(got, test.want) {
-			t.Errorf("after OpenLayout(%q), ListAppWindows() = %+v, want %+v", test.workspaceID, got, test.want)
+		if diff := cmp.Diff(test.want, service.ListAppWindows()); diff != "" {
+			t.Errorf("after OpenLayout(%q), ListAppWindows() differs (-want +got):\n%s", test.workspaceID, diff)
 		}
 	}
 }
@@ -84,7 +84,7 @@ func TestService_OpenAppWindow(t *testing.T) {
 		t.Cleanup(service.app.Event.On(EventAppWindowsChanged, func(*application.CustomEvent) { events.Add(1) }))
 
 		for _, test := range tests {
-			err := service.OpenAppWindow(test.appWindow)
+			err := service.OpenAppWindow(test.appWindow, nil)
 			if gotErr := err != nil; gotErr != test.wantErr {
 				t.Errorf("OpenAppWindow(%+v) error = %v, want error presence = %t", test.appWindow, err, test.wantErr)
 			}
@@ -92,8 +92,8 @@ func TestService_OpenAppWindow(t *testing.T) {
 		synctest.Wait()
 
 		want := []AppWindow{{Name: "health", Page: "health"}}
-		if got := service.ListAppWindows(); !slices.Equal(got, want) {
-			t.Errorf("ListAppWindows() = %+v, want %+v", got, want)
+		if diff := cmp.Diff(want, service.ListAppWindows()); diff != "" {
+			t.Errorf("ListAppWindows() differs (-want +got):\n%s", diff)
 		}
 		if got := events.Load(); got != 1 {
 			t.Errorf("EventAppWindowsChanged was sent %d times, want 1", got)
@@ -104,7 +104,7 @@ func TestService_OpenAppWindow(t *testing.T) {
 func TestService_ShowAddress(t *testing.T) {
 	service := makeService(t, layoutConfig)
 	application.New(application.Options{}).Window.NewWithOptions(application.WebviewWindowOptions{Name: MainWindowName})
-	if err := service.OpenAppWindow(AppWindow{Name: "health", Page: "health"}); err != nil {
+	if err := service.OpenAppWindow(AppWindow{Name: "health", Page: "health"}, nil); err != nil {
 		t.Fatalf("OpenAppWindow() returned an error: %v", err)
 	}
 

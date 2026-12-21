@@ -2,12 +2,22 @@ import ui from "@nuxt/ui/vite";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import wails from "@wailsio/runtime/plugins/vite";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 function fromRoot(path: string) {
   return fileURLToPath(new URL(path, import.meta.url));
 }
+
+// The icons Go's facts name for the databases are in no file of the frontend, so the scan of its
+// own sources does not find them.
+const FACTS_FOLDER = fromRoot("../internal/facts");
+const FACTS_ICONS = readdirSync(FACTS_FOLDER)
+  .filter((name) => name.endsWith(".yaml"))
+  .flatMap(
+    (name) => readFileSync(`${FACTS_FOLDER}/${name}`, "utf8").match(/\bi-[a-z0-9-]+/g) ?? [],
+  );
 
 // A field is 28 or 32 high, on the editor's floor.
 const FIELD = {
@@ -53,6 +63,9 @@ const LISTBOX = {
 };
 const MENU = { slots: MENU_SLOTS, variants: { size: { md: MENU_ITEM } } };
 
+// Nuxt UI sizes a button's icons by the button's size, so each size names them.
+const BUTTON_ICONS = { leadingIcon: "size-3.5", trailingIcon: "size-3.5" };
+
 export default defineConfig({
   plugins: [
     vue(),
@@ -60,7 +73,9 @@ export default defineConfig({
     ui({
       // The theme sets light or dark with its colors, so Nuxt UI keeps no mode of its own.
       colorMode: false,
-      icon: { clientBundle: { scan: { globInclude: ["**/*.{vue,ts}"] } } },
+      icon: {
+        clientBundle: { icons: FACTS_ICONS, scan: { globInclude: ["**/*.{vue,ts}"] } },
+      },
       ui: {
         // The names of the app's text sizes and corners, so that merged classes keep them.
         tv: {
@@ -73,14 +88,13 @@ export default defineConfig({
             },
           },
         },
-        // 24, 28 and 32 high, with icons of 14.
+        // 24, 28 and 32 high, with icons of 14 beside a label.
         button: {
-          slots: { leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
           variants: {
             size: {
-              xs: { base: "h-6 gap-1.5 px-2 py-0 text-12" },
-              sm: { base: "h-7 gap-1.5 px-2.5 py-0 text-12" },
-              md: { base: "h-8 gap-1.5 px-3.5 py-0 text-13" },
+              xs: { base: "h-6 gap-1.5 px-2 py-0 text-12", ...BUTTON_ICONS },
+              sm: { base: "h-7 gap-1.5 px-2.5 py-0 text-12", ...BUTTON_ICONS },
+              md: { base: "h-8 gap-1.5 px-3.5 py-0 text-13", ...BUTTON_ICONS },
             },
           },
           compoundVariants: [
@@ -100,6 +114,8 @@ export default defineConfig({
               class: "text-(--accent-ink) hover:bg-primary/85",
             },
             { color: "error", variant: "soft", class: "bg-(--red-soft) hover:bg-(--red-soft)" },
+            // A button of an icon alone has it at 16.
+            { square: true, class: { leadingIcon: "size-4" } },
             { square: true, size: "xs", class: "w-6 justify-center px-0" },
             { square: true, size: "sm", class: "w-7 justify-center px-0" },
             { square: true, size: "md", class: "w-8 justify-center px-0" },
@@ -112,6 +128,7 @@ export default defineConfig({
         },
         inputNumber: {
           variants: { size: { sm: { base: "h-7 text-12" }, md: { base: "h-8 text-13" } } },
+          compoundVariants: FIELD.compoundVariants.filter((variant) => "fixed" in variant),
         },
         select: LISTBOX,
         selectMenu: LISTBOX,
@@ -142,25 +159,35 @@ export default defineConfig({
             },
           },
         },
+        // A tick of 16, with its words at 12 and 18 between two in a line.
         checkbox: {
-          slots: { base: "bg-(--bg-0)", indicator: "text-(--accent-ink)" },
-          variants: { size: { md: { base: "size-4", icon: "size-3", container: "h-4.5" } } },
-        },
-        // A search of 45 and rows of 32.
-        commandPalette: {
-          slots: {
-            label: "font-medium text-dimmed",
-            item: "items-center",
-            itemLeadingIcon: "text-dimmed",
-            footer: "px-3.5 py-2",
-          },
+          slots: { base: "bg-(--bg-0)", indicator: "text-(--accent-ink)", label: "font-normal" },
           variants: {
             size: {
+              md: { base: "size-4", icon: "size-3", container: "h-4.5", wrapper: "text-12" },
+            },
+          },
+        },
+        checkboxGroup: { slots: { fieldset: "gap-x-4.5 gap-y-1.5" } },
+        // A search of 50, and rows of 34 that a line under the label makes 44.
+        commandPalette: {
+          slots: {
+            label: "flex items-center gap-2 font-semibold text-dimmed",
+            item: "items-center rounded-md",
+            itemLabel: "font-medium text-highlighted",
+            itemDescription: "truncate text-12 text-dimmed",
+            footer: "px-4 py-2",
+          },
+          variants: {
+            // The row the keys or the pointer stand on, which Nuxt UI colors in this variant.
+            active: {
+              false: { item: "data-highlighted:not-data-disabled:before:bg-(--accent-soft)" },
+            },
+            size: {
               md: {
-                input: "[&>input]:h-11.25 [&>input]:text-14",
-                label: "px-2.5 pt-2 pb-1 text-11",
-                item: "min-h-8 gap-2.5 px-3 py-1 text-13",
-                itemLeadingIcon: "size-3.5",
+                input: "[&>input]:h-12.5 [&>input]:text-14",
+                label: "px-3 pt-2.5 pb-1 text-11.5",
+                item: "min-h-8.5 gap-3 px-2.5 py-1 text-13",
                 itemTrailing: "gap-2",
               },
             },
@@ -174,12 +201,21 @@ export default defineConfig({
             variant: {
               pill: {
                 list: "h-7 gap-0.5 rounded-md bg-muted p-0.5 ring ring-default ring-inset",
-                trigger: "h-5.5 grow-0 rounded-sm text-toned data-[state=active]:text-highlighted",
-                indicator: "inset-y-0.5 rounded-sm bg-accented shadow-none",
+                trigger: "h-5.5 grow-0 rounded-sm text-toned",
+                indicator: "inset-y-0.5 rounded-sm shadow-none",
               },
             },
           },
           compoundVariants: [
+            // The picked segment, which Nuxt UI colors by the tabs' color.
+            {
+              color: "neutral",
+              variant: "pill",
+              class: {
+                trigger: "data-[state=active]:text-highlighted",
+                indicator: "bg-accented",
+              },
+            },
             {
               orientation: "horizontal",
               variant: "pill",

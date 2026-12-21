@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/loadorder"
+	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/app"
 )
 
@@ -72,24 +74,18 @@ type AddedMod struct {
 
 // ListKnownMods returns the mods of an install's game that this computer has, for a workspace to
 // be given: those of the launcher's mod folder, then the Workshop items Steam has downloaded, then
-// those elsewhere that a descriptor of the launcher's or a playset names, then those of the other
-// folders given, which the user picked. None has an ID, and Steam's own copies are external. A
-// folder that holds no mod is left out.
-func (s *Service) ListKnownMods(installID string, otherFolders []string) ([]Mod, error) {
+// those elsewhere that a descriptor of the launcher's or a playset names. None has an ID, and
+// Steam's own copies are external. A folder that holds no mod is left out.
+func (s *Service) ListKnownMods(installID string) ([]Mod, error) {
 	kept, game, err := s.lookupInstall(installID)
 	if err != nil {
 		return nil, err
 	}
 
 	folders, _ := listKnownFolders(game, kept.Folder)
-	others := slices.DeleteFunc(slices.Clone(otherFolders), func(other string) bool {
-		return slices.ContainsFunc(folders, func(folder string) bool {
-			return files.FoldPath(folder) == files.FoldPath(other)
-		})
-	})
 
 	var mods []app.Mod
-	for _, folder := range slices.Concat(folders, others) {
+	for _, folder := range folders {
 		if install.VerifyModFolder(game, kept.Folder, folder) == nil {
 			mods = append(mods, app.Mod{Folder: folder})
 		}
@@ -97,14 +93,7 @@ func (s *Service) ListKnownMods(installID string, otherFolders []string) ([]Mod,
 
 	described := describeMods(game, mods, loadorder.BuildOptions{InstallVersion: kept.Version})
 	for position := range described {
-		mod := &described[position]
-		mod.IsExternal = mod.IsInWorkshop
-
-		// The service's address serves no file of a folder that neither a workspace nor the
-		// launcher has, so such a mod has no picture until it is added.
-		if slices.Contains(others, mod.Folder) {
-			mod.Thumbnail = ""
-		}
+		described[position].IsExternal = described[position].IsInWorkshop
 	}
 
 	return described, nil
@@ -122,27 +111,6 @@ func (s *Service) ListPlaysets(installID string) ([]install.Playset, error) {
 	_, playsets := listKnownFolders(game, kept.Folder)
 
 	return playsets, nil
-}
-
-// DescribeNewMods returns what each of the new mods asked for would be made of for an install, in
-// their order, and makes nothing. One that cannot be made has its Refusal alone.
-func (s *Service) DescribeNewMods(installID string, options []install.NewModOptions) ([]install.NewMod, error) {
-	kept, game, err := s.lookupInstall(installID)
-	if err != nil {
-		return nil, err
-	}
-
-	newMods := make([]install.NewMod, len(options))
-	for position, asked := range options {
-		newMod, err := install.BuildNewMod(game, kept.Folder, asked)
-		if err != nil {
-			newMod = install.NewMod{Refusal: err.Error()}
-		}
-
-		newMods[position] = newMod
-	}
-
-	return newMods, nil
 }
 
 // AddMods adds mods to the end of a workspace's load order, and makes those that are new. Where one
@@ -165,20 +133,17 @@ func (s *Service) AddMods(workspaceID string, added []AddedMod) error {
 }
 
 // SaveMods puts the mods of a workspace in the order given, with what the user says of each, and
-// takes those out that the list leaves out. Their folders stay. A mod the workspace does not have,
-// one that is listed twice, and Steam's own copy as one's own are errors. A mod with no color gets
-// one.
+// takes those out that the list leaves out. Their folders stay. A mod the workspace does not have
+// is one taken out before and put back: its folder is verified as a changed one is, unless it is
+// gone, which makes the mod missing. A mod that is listed twice and Steam's own copy as one's own
+// are errors. A mod with no color gets one.
 func (s *Service) SaveMods(workspaceID string, mods []app.Mod) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	err := s.editWorkspace(workspaceID, func(config *app.Config, workspace *app.Workspace) error {
-		kept, err := config.LookupInstall(workspace.InstallID)
-		if err != nil {
-			return err
-		}
-
-		game, err := lookupGame(kept.Game)
+		// The installs are not edited here, so the one the config has now is the workspace's.
+		kept, game, err := s.lookupInstall(workspace.InstallID)
 		if err != nil {
 			return err
 		}
@@ -186,17 +151,16 @@ func (s *Service) SaveMods(workspaceID string, mods []app.Mod) error {
 		workshopFolders := install.ListWorkshopFolders(game)
 		ids := map[string]bool{}
 		for _, mod := range mods {
-			before, err := workspace.LookupMod(mod.ID)
-			if err != nil {
-				return err
-			}
-
 			if ids[mod.ID] {
 				return fmt.Errorf("the load order names the mod at %s twice", mod.Folder)
 			}
 			ids[mod.ID] = true
 
-			if mod.Folder != before.Folder {
+			// The error is of a mod put back, which has no folder before. One whose folder is gone
+			// is missing until the delete of its folder is undone.
+			before, err := workspace.LookupMod(mod.ID)
+			isMissing := err != nil && !files.IsFolder(mod.Folder)
+			if !isMissing && (err != nil || mod.Folder != before.Folder) {
 				if err := install.VerifyModFolder(game, kept.Folder, mod.Folder); err != nil {
 					return err
 				}
@@ -361,7 +325,10 @@ func (s *Service) addMods(workspace *app.Workspace, added []AddedMod) (created [
 	workshopFolders := install.ListWorkshopFolders(game)
 	for _, mod := range added {
 		if mod.New != nil {
-			newMod, err := install.BuildNewMod(game, kept.Folder, *mod.New)
+			above := describeMods(game, workspace.Mods, loadorder.BuildOptions{})
+			options := completeNewMod(*mod.New, readLanguage(*workspace), above)
+
+			newMod, err := install.BuildNewMod(game, kept.Folder, options)
 			if err != nil {
 				return created, err
 			}
@@ -378,7 +345,7 @@ func (s *Service) addMods(workspace *app.Workspace, added []AddedMod) (created [
 			return created, err
 		}
 
-		isSame := func(other app.Mod) bool { return files.FoldPath(other.Folder) == files.FoldPath(mod.Folder) }
+		isSame := func(other app.Mod) bool { return files.IsSamePath(other.Folder, mod.Folder) }
 		if slices.ContainsFunc(workspace.Mods, isSame) {
 			return created, fmt.Errorf("%s is a mod of the workspace already", mod.Folder)
 		}
@@ -392,6 +359,17 @@ func (s *Service) addMods(workspace *app.Workspace, added []AddedMod) (created [
 	pickColors(workspace.Mods)
 
 	return created, nil
+}
+
+// completeNewMod returns what a new mod of a workspace is made from: in the workspace's language
+// where it names none, and depending on none but the mods above it.
+func completeNewMod(options install.NewModOptions, language loc.Language, above []Mod) install.NewModOptions {
+	options.Language = cmp.Or(options.Language, language)
+	options.Dependencies = slices.DeleteFunc(slices.Clone(options.Dependencies), func(needed install.Dependency) bool {
+		return !slices.ContainsFunc(above, func(mod Mod) bool { return needed.IsOn(mod.Descriptor) })
+	})
+
+	return options
 }
 
 // createMod makes a new mod on disk, with a copy of an image as its thumbnail where one is given.

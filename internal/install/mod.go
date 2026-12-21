@@ -22,7 +22,8 @@ type NewModOptions struct {
 	// with a FixedModFolder always takes the launcher's.
 	ParentFolder string `json:"parentFolder"`
 
-	// Folders are those of the game's ModFolders to make in it, each as its row names it.
+	// Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
+	// for every one.
 	Folders []string `json:"folders"`
 
 	// Language is the language of its first localization file, and "" for the base one.
@@ -31,6 +32,9 @@ type NewModOptions struct {
 	// Dependencies are the mods its descriptor says it needs.
 	Dependencies []Dependency `json:"dependencies"`
 }
+
+// newModVersion is the version a new mod's descriptor gives the mod.
+const newModVersion = "1.0"
 
 // A NewMod is what a new mod is made of, none of it on disk yet.
 type NewMod struct {
@@ -42,10 +46,17 @@ type NewMod struct {
 	// by, and "" for a game whose launcher needs none.
 	LauncherDescriptorPath string `json:"launcherDescriptorPath"`
 
-	// LocalizationPath is the path of its first localization file, and "" where the folder for
-	// it is not made. GameVersion is the game's version its descriptor says it is made for.
-	LocalizationPath string  `json:"localizationPath"`
-	GameVersion      Version `json:"gameVersion"`
+	// LocalizationPath is the path of its first localization file, and LocalizationFolder the one
+	// of the game's ModFolders it is made in, as its row names it. Both are "" where that folder is
+	// not made.
+	LocalizationPath   string `json:"localizationPath"`
+	LocalizationFolder string `json:"localizationFolder"`
+
+	// Version is the mod's own version, GameVersion the game's, and Dependencies the mods it
+	// needs, as its descriptor says them.
+	Version      string       `json:"version"`
+	GameVersion  Version      `json:"gameVersion"`
+	Dependencies []Dependency `json:"dependencies"`
 
 	// Texts holds the text of each file to write, by its path.
 	Texts map[string]files.Text `json:"-"`
@@ -62,7 +73,7 @@ type NewMod struct {
 func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMod, error) {
 	name := files.ToSlug(options.Name)
 	if name == "" {
-		return NewMod{}, errors.New("use a letter A to Z or a digit in the name; the mod's folder is named from it")
+		return NewMod{}, errors.New("the mod needs a name with a letter A to Z or a digit; its folder is named from it")
 	}
 
 	userDataFolder := ResolveUserDataFolder(game, installFolder)
@@ -89,9 +100,10 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 		return NewMod{}, err
 	}
 
-	newMod := NewMod{Folder: folder, GameVersion: gameVersion, Texts: map[string]files.Text{
-		files.Join(folder, game.Descriptor): files.NewText(game.Descriptor, descriptor),
-	}}
+	newMod := NewMod{
+		Folder: folder, Version: newModVersion, GameVersion: gameVersion, Dependencies: options.Dependencies,
+		Texts: map[string]files.Text{files.Join(folder, game.Descriptor): files.NewText(game.Descriptor, descriptor)},
+	}
 	if game.LauncherDescriptor {
 		descriptor += `path="` + filepath.ToSlash(folder) + "\"\n"
 		newMod.LauncherDescriptorPath = launcherPath
@@ -100,14 +112,14 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 
 	language := cmp.Or(options.Language, loc.BaseLanguage)
 	for _, modFolder := range game.ModFolders {
-		if !slices.Contains(options.Folders, modFolder.Folder) {
+		if options.Folders != nil && !slices.Contains(options.Folders, modFolder.Folder) {
 			continue
 		}
 
 		newMod.Folders = append(newMod.Folders, files.Join(folder, modFolder.Folder))
 		if path.Base(modFolder.Folder) == loc.LocalizationFolder {
 			relativePath := ToLocalizationPath(game, name, language)
-			newMod.LocalizationPath = files.Join(folder, relativePath)
+			newMod.LocalizationPath, newMod.LocalizationFolder = files.Join(folder, relativePath), modFolder.Folder
 			newMod.Texts[newMod.LocalizationPath] = files.NewText(relativePath, loc.ToText(language, nil))
 		}
 	}
@@ -132,7 +144,7 @@ func ToLocalizationPath(game *Game, name string, language loc.Language) string {
 // descriptor writes it.
 func makeNewDescriptor(game *Game, gameVersion Version, id string, options NewModOptions) (string, error) {
 	descriptor := Descriptor{
-		ID: id, Name: options.Name, Version: "1.0", Description: options.Description,
+		ID: id, Name: options.Name, Version: newModVersion, Description: options.Description,
 		GameVersion: gameVersion, Dependencies: options.Dependencies,
 	}
 

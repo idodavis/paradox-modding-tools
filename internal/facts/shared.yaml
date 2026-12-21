@@ -103,17 +103,17 @@ schema:
         add: {value: number}
         factor: {value: number}
       definitions:
-        AND: {value: triggers, phrase: all of}
-        OR: {value: triggers, phrase: any of}
-        NOT: {value: triggers, phrase: not all of}
-        NOR: {value: triggers, phrase: none of}
-        NAND: {value: triggers, phrase: not all of}
+        AND: {value: triggers, phrase: all of, description: True only when everything inside it is true.}
+        OR: {value: triggers, phrase: any of, description: True when at least one thing inside it is true.}
+        NOT: {value: triggers, phrase: not all of, description: True when what is inside it is false.}
+        NOR: {value: triggers, phrase: none of, description: True only when nothing inside it is true.}
+        NAND: {value: triggers, phrase: not all of, description: True unless everything inside it is true.}
 
         # The saved scope is gone when this check ends.
         save_temporary_scope_as: {value: temporary saved scope}
     effects:
       definitions:
-        limit: {value: triggers, phrase: when}
+        limit: {value: triggers, phrase: when, description: "The conditions an if, a list or a while checks first."}
         save_scope_as: {value: saved scope}
 
         # The saved scope is gone when this effect ends.

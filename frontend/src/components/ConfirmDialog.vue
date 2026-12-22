@@ -17,13 +17,9 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <UModal
-    :description="description"
-    :title="title"
-    :ui="{ description: 'pe-6', footer: 'justify-end' }"
-  >
+  <UModal :description="description" :title="title" :ui="{ content: 'max-w-140' }">
     <template #footer>
-      <UButton :label="cancelLabel" @click="emit('close', false)" />
+      <UButton :label="cancelLabel" variant="ghost" @click="emit('close', false)" />
       <UButton
         :color="isDestructive ? 'error' : 'primary'"
         :label="confirmLabel"

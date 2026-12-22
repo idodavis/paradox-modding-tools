@@ -22,8 +22,7 @@ type NewModOptions struct {
 	// with a FixedModFolder always takes the launcher's.
 	ParentFolder string `json:"parentFolder"`
 
-	// Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
-	// for every one.
+	// Folders are those of the game's ModFolders to make in it, each as its row names it.
 	Folders []string `json:"folders"`
 
 	// Language is the language of its first localization file, and "" for the base one.
@@ -52,11 +51,9 @@ type NewMod struct {
 	LocalizationPath   string `json:"localizationPath"`
 	LocalizationFolder string `json:"localizationFolder"`
 
-	// Version is the mod's own version, GameVersion the game's, and Dependencies the mods it
-	// needs, as its descriptor says them.
-	Version      string       `json:"version"`
-	GameVersion  Version      `json:"gameVersion"`
-	Dependencies []Dependency `json:"dependencies"`
+	// Version is the mod's own version and GameVersion the game's, as its descriptor says them.
+	Version     string  `json:"version"`
+	GameVersion Version `json:"gameVersion"`
 
 	// Texts holds the text of each file to write, by its path.
 	Texts map[string]files.Text `json:"-"`
@@ -101,7 +98,7 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 	}
 
 	newMod := NewMod{
-		Folder: folder, Version: newModVersion, GameVersion: gameVersion, Dependencies: options.Dependencies,
+		Folder: folder, Version: newModVersion, GameVersion: gameVersion,
 		Texts: map[string]files.Text{files.Join(folder, game.Descriptor): files.NewText(game.Descriptor, descriptor)},
 	}
 	if game.LauncherDescriptor {
@@ -112,7 +109,7 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 
 	language := cmp.Or(options.Language, loc.BaseLanguage)
 	for _, modFolder := range game.ModFolders {
-		if options.Folders != nil && !slices.Contains(options.Folders, modFolder.Folder) {
+		if !slices.Contains(options.Folders, modFolder.Folder) {
 			continue
 		}
 

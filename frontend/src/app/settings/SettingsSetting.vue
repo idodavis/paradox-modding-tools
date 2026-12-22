@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { PAGES } from "@/app/pages";
+import { listTabs } from "@/app/pages";
 import { describeTheme, GAME_THEME, THEMES } from "@/app/themes";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import type { Indent } from "@/app/useSettings";
 import ChoiceGallery from "@/components/ChoiceGallery.vue";
+import { formatCount } from "@/lib/format";
 import { findGameIcon } from "@/lib/game";
 import { useAutosave } from "@/lib/useAutosave";
 import { useResetSettings, useSaveSetting } from "@/queries/app";
@@ -45,17 +47,15 @@ const emit = defineEmits<{
   showWorkspace: [];
 }>();
 
-const { openWorkspace, workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { openWorkspace } = useOpenedWorkspace();
 const { mutate: saveSetting } = useSaveSetting();
 const { mutate: resetSettings } = useResetSettings();
 
 // The lists a setting names that the frontend owns. Go fills the choices of every other one.
 const FRONTEND_LISTS: Record<string, SettingChoice[]> = {
   themes: THEMES.map((theme) => ({ value: theme.name, label: theme.label })),
-  pages: PAGES.filter((page) => page.isTab).map((page) => ({
-    value: page.name,
-    label: page.title,
-  })),
+  pages: listTabs([]).map((page) => ({ value: page.name, label: page.title })),
 };
 const choices = computed(() => FRONTEND_LISTS[setting.list] ?? setting.choices ?? []);
 
@@ -75,19 +75,19 @@ const shape = computed(() => {
   }
 });
 
-// The row sets a value for the open workspace alone, or for every workspace. The value shown is
-// the row's own while the user changes it, and is saved by itself: once the typing stops, and at
-// once for a control that changes in one act. A value set elsewhere, as by a way back or in
-// another app window, takes its place and is not saved again.
+// The row sets the value Go says it sets, but a setting every workspace has sets everyone's value
+// on its own page, even where the open workspace has its own. The value shown is the row's own
+// while the user changes it, and is saved by itself: once the typing stops, and at once for a
+// control that changes in one act. A value set elsewhere, as by a way back or in another app
+// window, takes its place and is not saved again.
 const TYPED_CONTROLS = [
   SettingControl.ControlNumber,
   SettingControl.ControlPort,
   SettingControl.ControlText,
 ];
 const isShared = computed(() => setting.owner === SettingOwner.$zero);
-const isWorkspaces = computed(() => isDifferent || setting.owner === SettingOwner.OwnerWorkspace);
-const ownerId = computed(() => (isWorkspaces.value ? workspaceId.value : ""));
-const saved = computed(() => (isWorkspaces.value ? setting.value : setting.appValue));
+const ownerId = computed(() => (isDifferent || !isShared.value ? setting.workspaceId : ""));
+const saved = computed(() => (ownerId.value ? setting.value : setting.appValue));
 const value = ref(saved.value);
 
 watch(saved, (newSaved) => (value.value = newSaved));
@@ -116,19 +116,26 @@ const ticked = computed({
   set: (newTicked) => (value.value = listTicked(newTicked)),
 });
 
+function tickEvery(isTicked: boolean) {
+  ticked.value = isTicked ? choices.value.map((choice) => choice.value) : [];
+}
+
 // What the user changed for every workspace has a dot and a way back, to PMT's own value, and
 // what the open workspace sets differently a way back to the value of every workspace.
+const BACK_LABEL = "Back to PMT's own";
 const isChanged = computed(() => !isDifferent && setting.isChanged);
 
 function reset() {
   resetSettings({ keys: [setting.key], workspaceId: ownerId.value });
 }
 
-// A setting that every workspace has may be set again for the open one alone.
+// Every row's menu has the way back, and a setting that the open workspace may still set for
+// itself is set again there for it alone.
 const menu = computed(() => {
   const workspace = openWorkspace.value;
-  if (!isShared.value || isDifferent || setting.isOwn || !workspace) {
-    return [];
+  const back = { label: BACK_LABEL, icon: "i-lucide-history", disabled: !isChanged.value };
+  if (!setting.canOwn || isDifferent || !workspace) {
+    return [{ ...back, onSelect: reset }];
   }
 
   return [
@@ -140,12 +147,7 @@ const menu = computed(() => {
         emit("showWorkspace");
       },
     },
-    {
-      label: "Back to PMT's own",
-      icon: "i-lucide-history",
-      disabled: !setting.isChanged,
-      onSelect: reset,
-    },
+    { ...back, onSelect: reset },
   ];
 });
 
@@ -153,12 +155,16 @@ function nameChoice(picked: unknown) {
   return choices.value.find((choice) => choice.value === picked)?.label ?? String(picked);
 }
 
-/** Returns how many of a list's choices ticks have ticked, as "all 38 checks". */
+/** Returns how many of a list's choices ticks have ticked, as "all 38 checks" or "1 page". */
 function countTicked(kept: unknown[]) {
   const total = choices.value.length;
   const count = listTicked(kept).length;
+  const counted = formatCount(total, setting.list.replace(/s$/, ""));
+  if (count !== total) {
+    return `${count} of ${counted}`;
+  }
 
-  return `${count === total ? "all" : `${count} of`} ${total} ${setting.list}`;
+  return total === 1 ? counted : `all ${counted}`;
 }
 
 /** Returns a value of the setting in the words its control shows. */
@@ -186,12 +192,10 @@ const description = computed(() => {
 
   return shape.value === "gallery" ? "" : setting.description;
 });
-// The shortcuts are named by their page's title.
-const label = computed(() =>
-  setting.control === SettingControl.ControlShortcuts ? "" : setting.label,
-);
+// The shortcuts are named by their page's title, and their list is never lit whole.
+const isShortcuts = computed(() => setting.control === SettingControl.ControlShortcuts);
 
-const mode = computed(() => readSetting(SettingKey.ModeSetting, "dark"));
+const mode = computed(() => readSetting<string>(SettingKey.ModeSetting));
 const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
 </script>
 
@@ -200,8 +204,8 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
     :description="description"
     :description-ranges="descriptionRanges"
     :is-changed="isChanged"
-    :is-lit="isLit"
-    :label="label"
+    :is-lit="isLit && !isShortcuts"
+    :label="isShortcuts ? '' : setting.label"
     :label-ranges="labelRanges"
   >
     <UButton
@@ -214,17 +218,24 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
     />
     <UButton
       v-if="isChanged"
-      aria-label="Back to PMT's own value"
+      :aria-label="BACK_LABEL"
       class="text-dimmed"
       icon="i-lucide-history"
       size="xs"
-      title="Back to PMT's own value"
+      square
+      :title="BACK_LABEL"
       variant="ghost"
       @click="reset"
     />
 
     <USwitch v-if="shape === SettingControl.ControlSwitch" v-model="value" />
-    <USelect v-else-if="shape === 'select'" v-model="value" class="w-56" :items="choices" />
+    <USelect
+      v-else-if="shape === 'select'"
+      v-model="value"
+      class="w-48"
+      :items="choices"
+      size="sm"
+    />
     <UTabs
       v-else-if="shape === 'segments'"
       v-model="value"
@@ -235,17 +246,24 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
     <UInputNumber
       v-else-if="shape === SettingControl.ControlNumber"
       v-model="value"
-      class="w-24"
+      class="w-20.5"
       :max="setting.max"
       :min="setting.min"
+      size="sm"
     />
     <UInput
       v-else-if="shape === SettingControl.ControlPort"
       v-model.number="value"
-      class="w-28"
+      class="w-20.5"
       inputmode="numeric"
+      size="sm"
     />
-    <UInput v-else-if="shape === SettingControl.ControlText" v-model="value" class="w-38" />
+    <UInput
+      v-else-if="shape === SettingControl.ControlText"
+      v-model="value"
+      class="w-37.5"
+      size="sm"
+    />
     <UCheckboxGroup
       v-else-if="shape === 'ticks'"
       v-model="ticked"
@@ -257,9 +275,21 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
         {{ countTicked(value) }}
       </span>
       <UPopover :content="{ align: 'end' }">
-        <UButton label="Choose…" size="sm" />
+        <UButton label="Select…" size="sm" />
         <template #content>
-          <UCheckboxGroup v-model="ticked" class="max-h-96 overflow-y-auto p-3" :items="choices" />
+          <div class="w-90 p-3">
+            <div class="flex items-center gap-1">
+              <p class="flex-1 text-13 font-semibold text-highlighted">{{ setting.label }}</p>
+              <UButton label="All" size="xs" variant="ghost" @click="tickEvery(true)" />
+              <UButton label="None" size="xs" variant="ghost" @click="tickEvery(false)" />
+            </div>
+            <p class="mb-2.5 text-12 text-dimmed">{{ setting.description }}</p>
+            <UCheckboxGroup
+              v-model="ticked"
+              class="max-h-[60vh] overflow-y-auto"
+              :items="choices"
+            />
+          </div>
         </template>
       </UPopover>
     </template>
@@ -272,10 +302,11 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
         @update:model-value="value = { ...value, with: $event }"
       />
       <UInputNumber
-        class="w-24"
+        class="w-20.5"
         :max="setting.max"
         :min="setting.min"
         :model-value="value.size"
+        size="sm"
         @update:model-value="value = { ...value, size: $event }"
       />
     </template>
@@ -285,16 +316,23 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
       aria-label="As everywhere"
       icon="i-lucide-x"
       size="xs"
+      square
       title="As everywhere"
       variant="ghost"
       @click="reset"
     />
-    <UDropdownMenu v-if="menu.length > 0" :content="{ align: 'end' }" :items="menu">
+    <UDropdownMenu
+      v-if="!isDifferent"
+      :content="{ align: 'end' }"
+      :items="menu"
+      :ui="{ content: 'w-76' }"
+    >
       <UButton
         :aria-label="`More for ${setting.label}`"
-        class="absolute top-3.25 -right-7.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+        class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
         icon="i-lucide-ellipsis"
         size="xs"
+        square
         variant="ghost"
       />
     </UDropdownMenu>
@@ -324,7 +362,7 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
               <span class="h-1 w-4/5 rounded-xs bg-(--syn-field)" />
             </span>
             <span class="flex flex-1 flex-col gap-1.25 p-2.25">
-              <span class="h-1 w-1/2 rounded-xs bg-(--syn-name)" />
+              <span class="h-1 w-1/2 rounded-xs bg-(--syn-definition)" />
               <span class="ml-2.25 h-1 w-1/3 rounded-xs bg-(--syn-field)" />
               <span class="ml-2.25 h-1 w-9/20 rounded-xs bg-(--syn-string)" />
               <span class="ml-2.25 h-1 w-1/4 rounded-xs bg-primary" />
@@ -338,7 +376,7 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
         class="mt-1 mb-1.5 w-full"
         placeholder="Add one, then Enter"
       />
-      <SettingsShortcuts v-else-if="shape === SettingControl.ControlShortcuts" v-model="value" />
+      <SettingsShortcuts v-else-if="isShortcuts" v-model="value" />
     </template>
   </SettingsRow>
 </template>

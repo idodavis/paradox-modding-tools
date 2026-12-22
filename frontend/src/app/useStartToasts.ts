@@ -3,6 +3,7 @@ import { Events } from "@wailsio/runtime";
 import { onScopeDispose, watch } from "vue";
 
 import { useFrame } from "@/app/useFrame";
+import { formatError } from "@/lib/format";
 import { useToasts } from "@/lib/useToasts";
 import { configErrorQuery, crashQuery } from "@/queries/app";
 import { openWorkspaceQuery } from "@/queries/workspace";
@@ -19,17 +20,17 @@ import { Service } from "@services/workspace";
 export function useStartToasts() {
   const frame = useFrame();
   const { showToast, showError } = useToasts();
-  const { data: configError } = useQuery(configErrorQuery);
+  const { error: configError } = useQuery(configErrorQuery);
   const { data: hasCrashed } = useQuery(crashQuery);
   const { data: openWorkspace } = useQuery(openWorkspaceQuery);
 
-  watch(configError, (reason) => {
-    if (reason) {
+  watch(configError, (error) => {
+    if (error) {
       showToast({
         title: "Your settings and workspaces could not be read",
-        description: `PMT started empty and leaves config.json as it is, so nothing you change is saved. Mend or move the file, then start PMT again. ${reason}`,
+        description: `PMT started empty and leaves config.json as it is, so nothing you change is saved. Mend or move the file, then start PMT again. ${formatError(error)}`,
         color: "error",
-        stays: true,
+        duration: 0,
       });
     }
   });
@@ -39,12 +40,12 @@ export function useStartToasts() {
       showToast({
         title: "PMT closed unexpectedly",
         description:
-          "The last run ended without closing. Copy diagnostics and paste them into a bug report on GitHub.",
+          "The last run ended without closing. Copy the bug report and paste it into a new issue on GitHub.",
         color: "warning",
-        stays: true,
-        offers: [
-          { label: "Copy diagnostics", run: frame.copyBugReport },
-          { label: "Report a bug", run: frame.reportBug },
+        duration: 0,
+        actions: [
+          { label: "Copy the bug report", onClick: () => void frame.copyBugReport() },
+          { label: "Report a bug", onClick: () => void frame.reportBug() },
         ],
       });
     }
@@ -59,7 +60,7 @@ export function useStartToasts() {
         showToast({
           title: "Game updated",
           description: `${install.name} was updated from ${updatedFrom} to ${install.version}, and PMT scanned it again.`,
-          stays: true,
+          duration: 0,
         });
       }
     },
@@ -83,12 +84,12 @@ export function useStartToasts() {
       showToast({
         title: "The game closed",
         description: "It wrote its documentation anew. Rescan the install for PMT to read it.",
-        stays: true,
-        offers: [
+        duration: 0,
+        actions: [
           {
             label: "Rescan the install",
-            run: () =>
-              Service.RescanInstall(installId).catch((error: unknown) =>
+            onClick: () =>
+              void Service.RescanInstall(installId).catch((error: unknown) =>
                 showError("Rescan the install", error),
               ),
           },

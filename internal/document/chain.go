@@ -1,7 +1,6 @@
 package document
 
 import (
-	"slices"
 	"strings"
 
 	"paradox-modding-tools/internal/jomini"
@@ -89,8 +88,8 @@ func ToStepKey(text string, step jomini.ChainStep) string {
 	return strings.ToLower(text[head.Start:head.End])
 }
 
-// categorizeChain returns that a word written as a chain is a link where its first step is an
-// event target, as scope:actor.liege's is, and none for any other, as a file's name with its dot.
+// categorizeChain returns that a word written as a chain is an event target where its first step
+// is one, as scope:actor.liege's is, and none for any other, as a file's name with its dot.
 func (w *walk) categorizeChain(tokenClass jomini.TokenClass, chain jomini.Span) Category {
 	if tokenClass != jomini.TokenChain || chain.IsEmpty() {
 		return 0
@@ -101,7 +100,7 @@ func (w *walk) categorizeChain(tokenClass jomini.TokenClass, chain jomini.Span) 
 		return 0
 	}
 
-	return CategoryLink
+	return CategoryEventTarget
 }
 
 // addChainReferences adds a reference for each name a chain writes after a prefix whose names
@@ -199,5 +198,5 @@ func (w *walk) findWrongScope(span jomini.Span, listed *schema.Field, at scope) 
 // fitsScope reports whether a key may be written in a scope. It may not only where the dumps say
 // both the scope types the key is supported in and the scope.
 func fitsScope(listed *schema.Field, at scope) bool {
-	return listed == nil || !at.isDeclared || len(listed.Scopes) == 0 || slices.Contains(listed.Scopes, at.scopeType)
+	return listed == nil || !at.isDeclared || listed.IsSupportedIn(at.scopeType)
 }

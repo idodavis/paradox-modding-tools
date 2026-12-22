@@ -10,19 +10,21 @@
 // One workspace is open at a time. [Service.OpenWorkspace] reads the game and the mods, as a job,
 // and [EventOpenWorkspaceChanged] tells that one opened, closed, failed to open or has other mods.
 // [Service.FindOpenWorkspace] gives it to a page, and [Service.VerifyOpen] to every other service,
-// whose answers come from its LoadOrder. The app windows and tabs a workspace had open with it,
-// and close with it.
+// whose answers come from its LoadOrder. The explorer lists [Service.ListRoots], the roots the game
+// reads, and [Service.FindGameFolder], the one of the game's own files. The app windows and tabs a
+// workspace had open open with it, and close with it.
 //
 // An editor opens a file with [Service.OpenText], sends what is typed with [Service.EditText] and
-// saves with [Service.SaveTexts]. The text is kept here, so what is typed counts in every answer
-// before it is saved, and [EventTextChanged] brings each change to every editor of the file. Files
-// are made, moved, copied, deleted and edited by [Service.ApplyEdit], any number as one act, which
-// returns what undoes it; [Service.ApplySavedEdit] is the same for an edit of many files, as
-// Replace all, and saves the open texts it changed. [EventFilesChanged] tells of a change by
-// either way or by another program. The tabs follow both: those of a file that moved show it
-// where it is, those of one that is gone close, and unsaved text that no tab shows gets one in
-// the main window. A page draws a picture from the service's address, which [Service.ServeHTTP]
-// answers.
+// saves with [Service.SaveTexts]; before tabs close, [Service.ListLostTexts] names the unsaved
+// texts that no tab would show any more. The text is kept here, so what is typed counts in every
+// answer before it is saved, and [EventTextChanged] brings each change to every editor of the
+// file. Files are made, moved, copied, deleted and edited by [Service.ApplyEdit], any number as
+// one act, which returns what undoes it; [Service.ApplySavedEdit] is the same for an edit of many
+// files, as Replace all, and saves the open texts it changed. [EventFilesChanged] tells of a
+// change by either way or by another program. The tabs follow both: those of a file that moved
+// show it where it is, those of one that is gone close, and unsaved text that no tab shows gets
+// one in the main window. A page draws a picture from the service's address, which
+// [Service.ServeHTTP] answers.
 //
 // Nothing changes the game's files or an external mod's: [Service.VerifyWritable] says why, and
 // [Service.VerifyCommand] tells whether a command names one of their folders.

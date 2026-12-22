@@ -43,6 +43,19 @@ schema:
 
   defines_folder: common/defines
 
+  # The topics of the games' wikis whose pages belong to a file by its format or its folder, beside
+  # the pages of its database: the words the wikis' Modding pages have in their titles, as
+  # "Interface" and "Map modding". In the order their pages are offered.
+  wiki_topics:
+    - {title: interface, format: gui}
+    - {title: gui script, format: gui}
+    - {title: scripted gui, format: gui}
+    - {title: interface, folder: gfx/interface}
+    - {title: model, format: asset}
+    - {title: model, folder: gfx/models}
+    - {title: graphical asset, format: image}
+    - {title: map modding, folder: gfx/map}
+
   # namespace = feast, above the events of a file. It defines nothing itself.
   namespace_key: namespace
 
@@ -192,6 +205,7 @@ schema:
     # another. It takes from its parent what it does not write itself. CK3 has none of its own, but
     # its mods write them.
     coat_of_arms:
+      singular_label: coat of arms
       folder: common/coat_of_arms/coat_of_arms
       nested_in: ["", template]
       fields:
@@ -208,8 +222,9 @@ schema:
             color3: {value: named_colors}
             colored_emblem: *colored_emblem
 
-    # The settings of a game rule are the blocks inside it.
-    setting: {folder: common/game_rules, nested_in: ["*"]}
+    # The settings of a game rule are the blocks inside it. Its label says "game rule", since a
+    # setting alone is one of PMT's.
+    setting: {label: game rule settings, folder: common/game_rules, nested_in: ["*"]}
 
     # Every block is called variation, pattern_textures or pattern_layout. Its name is its key.
     accessory_variations: {folder: gfx/portraits/accessory_variations, keyed_by: name}

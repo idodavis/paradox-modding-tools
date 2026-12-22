@@ -7,8 +7,8 @@ const { sentence } = defineProps<{
   sentence: SentencePart[];
 }>();
 
-// The styles Go gives a fact that is written as the files write it.
-const CODE_STYLES = ["code", "path"];
+// The styles Go gives a name, which is written as the files write it, in one font and weight.
+const CODE_STYLES = ["code", "path", "mod"];
 </script>
 
 <template>
@@ -20,9 +20,6 @@ const CODE_STYLES = ["code", "path"];
       >
         {{ sentencePart.text }}
       </code>
-      <span v-else-if="sentencePart.style === 'mod'" class="font-medium text-highlighted">
-        {{ sentencePart.text }}
-      </span>
       <span v-else-if="sentencePart.style === 'language'" class="capitalize">
         {{ sentencePart.text }}
       </span>

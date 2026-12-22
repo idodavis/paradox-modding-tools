@@ -2,6 +2,7 @@ package loadorder
 
 import (
 	"cmp"
+	"iter"
 	"maps"
 	"path"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/schema"
 )
@@ -86,6 +88,9 @@ type Reference struct {
 	file int32 // the position of its file in the mounts
 }
 
+// A madeKey is a key a definition makes, with the list it is a key of.
+type madeKey struct{ list, key string }
+
 // Lookup returns the definition that a key names in a database, or that makes the key, as a
 // scripted relation makes has_relation_rival, and false where there is none. A definition of a
 // database that is taken for another's is found by either's name. askedFrom is the path of the file
@@ -104,6 +109,22 @@ func (l *LoadOrder) Lookup(database, key, askedFrom string) (Definition, bool) {
 	return definition, true
 }
 
+// ListTitles returns the title of the definition each reference names, as Lookup gives it with the
+// reference's file as askedFrom, and "" where it names none or one with no title. Each localization
+// file is read once for them all.
+func (l *LoadOrder) ListTitles(references []document.Occurrence) []string {
+	texts := newTextReader(l)
+	titles := make([]string, len(references))
+	for position, reference := range references {
+		if definition, ok := l.findDefinition(reference.Database, reference.Key, reference.Site.Path); ok {
+			l.fillTexts(&definition, texts)
+			titles[position] = definition.Title
+		}
+	}
+
+	return titles
+}
+
 // List returns every definition of a database, in the order of their keys, without the setups and
 // the parents Lookup gives. One known in its own file alone is left out. Given an origin, it lists
 // only those that a file of that origin defines, each still with all its copies.
@@ -115,11 +136,9 @@ func (l *LoadOrder) List(database, origin string) []Definition {
 
 	copies := map[string][]Copy{}
 	for _, rootIndex := range l.Indexes {
-		for _, occurrence := range rootIndex.ListDefinitions(database) {
-			if found, ok := l.makeCopy(rootIndex, occurrence); ok && !found.Local {
-				foldedKey := listed.FoldKey(found.Key)
-				copies[foldedKey] = append(copies[foldedKey], found)
-			}
+		for found := range l.listIndexCopies(rootIndex, listed) {
+			foldedKey := listed.FoldKey(found.Key)
+			copies[foldedKey] = append(copies[foldedKey], found)
 		}
 	}
 
@@ -159,14 +178,12 @@ func (l *LoadOrder) CountDefinitions(origin string) map[string]int {
 				continue
 			}
 
-			for _, occurrence := range rootIndex.ListDefinitions(database) {
-				if found, ok := l.makeCopy(rootIndex, occurrence); ok && !found.Local {
-					if keys[database] == nil {
-						keys[database] = map[string]bool{}
-					}
-
-					keys[database][listed.FoldKey(found.Key)] = true
+			for found := range l.listIndexCopies(rootIndex, listed) {
+				if keys[database] == nil {
+					keys[database] = map[string]bool{}
 				}
+
+				keys[database][listed.FoldKey(found.Key)] = true
 			}
 		}
 	}
@@ -177,6 +194,19 @@ func (l *LoadOrder) CountDefinitions(origin string) map[string]int {
 	}
 
 	return counts
+}
+
+// listIndexCopies yields the copies of a database's definitions that an index has, but those
+// known in their own file alone.
+func (l *LoadOrder) listIndexCopies(rootIndex *index.Index, listed *schema.Database) iter.Seq[Copy] {
+	return func(yield func(Copy) bool) {
+		for _, occurrence := range rootIndex.ListDefinitions(listed.Key) {
+			found, ok := l.makeCopy(rootIndex, occurrence)
+			if ok && !found.Local && !yield(found) {
+				return
+			}
+		}
+	}
 }
 
 // ListKeys returns the keys that name a definition where one of a database is asked for, in their
@@ -260,7 +290,7 @@ func (l *LoadOrder) ListReferences(database, key, askedFrom string) []Reference 
 	}
 
 	for _, made := range listMade(defining, definition.Key) {
-		references = append(references, l.listWritten(made.Database, made.Key)...)
+		references = append(references, l.listWritten(made.list, made.key)...)
 	}
 
 	// A definition its own file alone knows is referred to there and nowhere else.
@@ -273,14 +303,14 @@ func (l *LoadOrder) ListReferences(database, key, askedFrom string) []Reference 
 	return references
 }
 
-// listMade returns the words that a key of a database makes by the database's star keys, each with
-// the list it is a word of, as has_relation_rival of the triggers for the scripted relation rival.
-func listMade(defining *schema.Database, key string) []schema.StarKeyMatch {
-	var made []schema.StarKeyMatch
+// listMade returns the keys that a key of a database makes by the database's star keys, as
+// has_relation_rival of the triggers for the scripted relation rival.
+func listMade(defining *schema.Database, key string) []madeKey {
+	var made []madeKey
 	textList := cmp.Or(defining.TakenAs, defining.Key)
 	for _, list := range []string{schema.Triggers, schema.Effects, schema.Modifiers, textList} {
 		for _, starKey := range defining.ListStarKeys(list) {
-			made = append(made, schema.StarKeyMatch{Database: list, Key: defining.FillStarKey(starKey, key)})
+			made = append(made, madeKey{list: list, key: defining.FillStarKey(starKey, key)})
 		}
 	}
 
@@ -445,7 +475,9 @@ func (l *LoadOrder) findRepeatedKeys(database *schema.Database, definitions []De
 		for _, fieldKey := range fieldKeys {
 			isKey := func(record document.Record) bool { return record.Key == fieldKey }
 			writing := slices.DeleteFunc(definition.listTaken(), func(current Copy) bool {
-				return !slices.ContainsFunc(walked[current.Site.Path].findRecords(current), isKey)
+				record, _ := walked[current.Site.Path].findRecord(current.Occurrence)
+
+				return !slices.ContainsFunc(record.Records, isKey)
 			})
 			if hasSeveralOrigins(writing) && definition.repeatedKey == "" {
 				definition.KeyState, definition.repeatedKey, definition.repeatedCopies = KeyStateConflict, fieldKey, writing

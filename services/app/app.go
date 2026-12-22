@@ -21,14 +21,16 @@
 //     asks [Service.FindPageHolder] which app window holds a page, and [Service.ShowAddress] has
 //     that one show an address, which it hears as [EventAddressShown].
 //   - Code draws its editor groups and tabs from [Service.LookupAppWindow], and changes them with
-//     [Service.OpenTab], [Service.ShowTab], [Service.CloseTabs], [Service.MoveTab] and
-//     [Service.SplitEditorGroup]. [EventLayoutChanged] names the app window whose tabs changed,
+//     [Service.OpenTab], [Service.ShowTab], [Service.ShowTabView], [Service.CloseTabs],
+//     [Service.MoveTab] and [Service.SplitEditorGroup]. A failed change changes nothing.
+//     [EventLayoutChanged] names the app window whose tabs changed,
 //     and [EventRangeShown] the range a file's editor is to show.
 //
 // The workspace service has the layout follow the open workspace, and the frontend calls none of
 // this: [Service.OpenLayout] opens the app windows a workspace had as it opens and closes them as
-// it closes, [Service.MoveFileTabs] and [Service.CloseFileTabs] are for a file that was moved or
-// deleted, and [Service.ShowFile] for unsaved text that no tab shows.
+// it closes, [Service.FollowFiles] is for the files an edit or the disk moved or deleted,
+// [Service.ShowFile] for unsaved text that no tab shows, and [Service.ListClosingFiles] for the
+// files that closing tabs leaves in none.
 //
 // The frame asks these too:
 //

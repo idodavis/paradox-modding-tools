@@ -286,13 +286,13 @@ func findScript(agent *OfferedAgent, folder string) (string, error) {
 	}
 
 	var installed struct{ Dependencies map[string]string }
-	if err := readJSON(filepath.Join(folder, "package.json"), &installed); err != nil {
+	if err := files.ReadJSON(filepath.Join(folder, "package.json"), &installed); err != nil {
 		return "", err
 	}
 
 	packageFolder := path.Join("node_modules", strings.Join(slices.Collect(maps.Keys(installed.Dependencies)), ""))
 	var declared struct{ Bin any }
-	if err := readJSON(files.Join(folder, packageFolder+"/package.json"), &declared); err != nil {
+	if err := files.ReadJSON(files.Join(folder, packageFolder+"/package.json"), &declared); err != nil {
 		return "", err
 	}
 
@@ -308,15 +308,6 @@ func findScript(agent *OfferedAgent, folder string) (string, error) {
 	}
 
 	return path.Join(packageFolder, script), nil
-}
-
-func readJSON(path string, value any) error {
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-
-	return json.Unmarshal(content, value)
 }
 
 // UninstallAgent deletes what PMT installed of an agent, and ends its tab completion in every app
@@ -374,7 +365,7 @@ func (s *Service) findInstall(id string) (agentInstall, bool) {
 	var newest agentInstall
 	for _, folder := range listFolders(s.resolveInstalls(id)) {
 		installed := agentInstall{folder: folder}
-		err := readJSON(filepath.Join(folder, installFile), &installed)
+		err := files.ReadJSON(filepath.Join(folder, installFile), &installed)
 		if err == nil && installed.InstalledAt.After(newest.InstalledAt) {
 			newest = installed
 		}

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { useOverlay } from "@nuxt/ui/composables";
+import type { NavigationMenuItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import ArticleView from "@/components/ArticleView.vue";
-import ConfirmDialog from "@/components/ConfirmDialog.vue";
-import { formatDate } from "@/lib/format";
+import { askConfirm } from "@/lib/dialog";
+import { formatDate, formatError } from "@/lib/format";
 import { releasesQuery, updateQuery, useInstallRelease, versionQuery } from "@/queries/app";
 import type { Release } from "@services/app";
 
@@ -18,17 +18,24 @@ const {
   refetch: findUpdate,
 } = useQuery(updateQuery);
 const { mutate: installRelease } = useInstallRelease();
-const confirmDialog = useOverlay().create(ConfirmDialog);
 
 // The list at the left has each release with the highest headings of its notes, and folds away.
 const isListFolded = ref(false);
+const listed = computed<NavigationMenuItem[]>(() =>
+  (releasesState.value.data ?? []).map((release) => {
+    const headings = release.notes.headings ?? [];
+    const topLevel = Math.min(...headings.map((heading) => heading.headingLevel));
 
-function listHeadings(release: Release) {
-  const headings = release.notes.headings ?? [];
-  const topLevel = Math.min(...headings.map((heading) => heading.headingLevel));
-
-  return headings.filter((heading) => heading.headingLevel === topLevel);
-}
+    return {
+      label: release.version,
+      open: true,
+      onSelect: () => showPlace(`release-${release.version}`),
+      children: headings
+        .filter((heading) => heading.headingLevel === topLevel)
+        .map((heading) => ({ label: heading.title, onSelect: () => showPlace(heading.id) })),
+    };
+  }),
+);
 
 function showPlace(id: string) {
   document.getElementById(id)?.scrollIntoView();
@@ -38,13 +45,9 @@ function showPlace(id: string) {
 async function install(release: Release) {
   const isConfirmed =
     !release.isOlder ||
-    (await confirmDialog.open({
+    (await askConfirm({
       title: `Install ${release.version}?`,
-      description: [
-        `PMT restarts into ${release.version}. Your settings and workspaces stay.`,
-        `If ${release.version} cannot read them, it starts empty and leaves them alone until you`,
-        `update again. Update passes ${version.value} by until a newer version is out.`,
-      ].join(" "),
+      description: `PMT restarts into ${release.version}, and your settings and workspaces stay. If ${release.version} cannot read them, it starts empty and leaves them alone until you update again, and Update offers nothing until a version newer than ${version.value} is out.`,
       confirmLabel: "Install",
     }));
 
@@ -57,7 +60,7 @@ async function install(release: Release) {
 <template>
   <UModal
     title="Releases"
-    :ui="{ content: 'sm:max-w-4xl', body: 'flex h-[70vh] p-0 sm:p-0', footer: 'justify-end' }"
+    :ui="{ content: 'sm:max-w-4xl', body: 'flex h-148 p-0 sm:p-0', footer: 'justify-end' }"
   >
     <template #body>
       <p v-if="releasesState.status === 'pending'" class="p-4 text-dimmed">Reading the releases…</p>
@@ -84,29 +87,12 @@ async function install(release: Release) {
               @click="isListFolded = !isListFolded"
             />
           </div>
-          <template v-if="!isListFolded">
-            <template v-for="release in releasesState.data" :key="release.version">
-              <UButton
-                class="mt-1.5 justify-between font-semibold text-highlighted"
-                :label="release.version"
-                variant="ghost"
-                @click="showPlace(`release-${release.version}`)"
-              >
-                <template v-if="release.isRunning" #trailing>
-                  <UBadge color="primary" label="Running" size="sm" variant="subtle" />
-                </template>
-              </UButton>
-              <button
-                v-for="heading in listHeadings(release)"
-                :key="heading.id"
-                class="rounded-md py-1 pr-2 pl-6.5 text-start text-12 text-toned hover:bg-accented hover:text-highlighted"
-                type="button"
-                @click="showPlace(heading.id)"
-              >
-                {{ heading.title }}
-              </button>
-            </template>
-          </template>
+          <UNavigationMenu
+            v-if="!isListFolded"
+            :items="listed"
+            orientation="vertical"
+            :ui="{ linkTrailingIcon: 'hidden' }"
+          />
         </nav>
         <ArticleView class="min-w-0 flex-1" has-find-button>
           <section
@@ -140,7 +126,7 @@ async function install(release: Release) {
     </template>
     <template #footer>
       <p v-if="updateError" class="mr-auto text-error">
-        The check for updates failed. {{ updateError.message }}
+        Looking for updates failed. {{ formatError(updateError) }}
       </p>
       <UButton
         v-if="update"
@@ -150,13 +136,7 @@ async function install(release: Release) {
         variant="solid"
         @click="installRelease(update)"
       />
-      <UButton
-        v-else
-        icon="i-lucide-refresh-cw"
-        label="Check for updates"
-        :loading="isFindingUpdate"
-        @click="findUpdate()"
-      />
+      <UButton v-else label="Look for updates" :loading="isFindingUpdate" @click="findUpdate()" />
     </template>
   </UModal>
 </template>

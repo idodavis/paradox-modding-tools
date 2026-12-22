@@ -8,10 +8,17 @@ import (
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/internal/schema"
 )
+
+// A placedKey is a localization key that a database's definitions have a text under, with
+// schema.KeyPlace where the definition's key stands.
+type placedKey struct {
+	database, key string
+}
 
 // Find returns the definitions and the localization keys that fit a search, the best first and up
 // to a limit of each. A definition fits by its key or by its title. A localization key fits by its
@@ -25,7 +32,7 @@ func (l *LoadOrder) Find(search match.Search, limit int) (definitions, texts []m
 	reader, placed := newTextReader(l), l.listPlacedKeys()
 	isListed := map[[2]string]bool{}
 	var defined, said []Definition
-	for _, key := range l.findTextKeys(search) {
+	for _, key := range l.findTextKeys(search, reader) {
 		text, ok := l.findDefinition(l.localizations.Key, key, "")
 		if !ok {
 			continue
@@ -68,8 +75,8 @@ func (l *LoadOrder) Find(search match.Search, limit int) (definitions, texts []m
 
 // findTextKeys returns the localization keys whose key or text fits a search, in the languages
 // the load order reads, the best first and a text before a longer one. The text is what its line
-// alone says, so Find reads again what it keeps.
-func (l *LoadOrder) findTextKeys(search match.Search) []string {
+// alone says. Each file it reads is kept in the reader, which reads the texts Find keeps.
+func (l *LoadOrder) findTextKeys(search match.Search, reader *textReader) []string {
 	// How many keys Find looks up. A title is short, and so stands before the long texts that
 	// hold the same words.
 	const limit = 500
@@ -85,15 +92,21 @@ func (l *LoadOrder) findTextKeys(search match.Search) []string {
 		}
 	}
 
-	read := make([][]textLine, len(paths))
+	read, readLines := make([]textLines, len(paths)), make([][]textLine, len(paths))
 	files.Each(len(paths), func(_, position int) {
 		// A file that cannot be read has no line.
 		text, _ := l.ReadText(paths[position])
+		read[position] = textLines{text: text.Text, lines: jomini.NewLines(text.Text)}
 		_, localizations, _ := loc.Parse(text.Text, paths[position])
 		for _, localization := range localizations {
-			read[position] = append(read[position], textLine{localization.Key, loc.ToPlain(localization.Segments)})
+			line := textLine{localization.Key, loc.ToPlain(localization.Segments)}
+			readLines[position] = append(readLines[position], line)
 		}
 	})
+
+	for position, filePath := range paths {
+		reader.byPath[filePath] = read[position]
+	}
 
 	texts := make([]string, 2)
 	listTexts := func(line textLine) []string {
@@ -104,7 +117,7 @@ func (l *LoadOrder) findTextKeys(search match.Search) []string {
 	compare := func(line, other textLine) int { return compareLength(line.text, other.text) }
 
 	var keys []string
-	for _, hit := range match.List(search, slices.Values(slices.Concat(read...)), listTexts, compare, limit) {
+	for _, hit := range match.List(search, slices.Values(slices.Concat(readLines...)), listTexts, compare, limit) {
 		if !slices.Contains(keys, hit.Choice.key) {
 			keys = append(keys, hit.Choice.key)
 		}
@@ -150,19 +163,15 @@ func (l *LoadOrder) findDefiningKeys(search match.Search, limit int) []document.
 	return found
 }
 
-// A placedKey is a localization key that a database's definitions have a text under, with
-// schema.KeyPlace where the definition's key stands.
-type placedKey struct {
-	database, key string
-}
-
 // listPlacedKeys returns the localization keys a definition's title and description are read
 // from by its key alone, as fillTexts reads them, in the order of the databases.
 func (l *LoadOrder) listPlacedKeys() []placedKey {
 	var placed []placedKey
 	for _, key := range slices.Sorted(maps.Keys(l.Schema.Databases)) {
 		database := l.Schema.Databases[key]
-		written := []string{schema.KeyPlace, database.TitleKey, database.DescriptionKey, schema.KeyPlace + descriptionEnding}
+		written := []string{
+			schema.KeyPlace, database.TitleKey, database.DescriptionKey, schema.KeyPlace + descriptionEnding,
+		}
 		if database.TitleKey != "" {
 			written = append(written, database.TitleKey+descriptionEnding)
 		}

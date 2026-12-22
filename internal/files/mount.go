@@ -7,6 +7,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"paradox-modding-tools/internal/match"
 )
 
 // Mounts are the files of a list of roots in load order, and which one the game reads at each
@@ -256,6 +258,28 @@ func (m *Mounts) CompareRoots(first, second int32) int {
 // ComparePaths orders two files by their paths below their stages, as the game loads them.
 func (m *Mounts) ComparePaths(first, second int32) int {
 	return CompareLoadOrder(m.Files[first].PathBelowStage(), m.Files[second].PathBelowStage())
+}
+
+// SearchFiles returns up to a limit of the listed files that fit and whose relative paths fit a
+// search, the best first, and of two that fit it alike the one of the root loaded later, so a
+// mod's before the game's. A hit's ranges are its relative path's.
+func (m *Mounts) SearchFiles(search match.Search, fits func(file File) bool, limit int) []match.Hit[File] {
+	listed := func(yield func(int32) bool) {
+		for position, file := range m.Files {
+			if m.IsListed(int32(position)) && fits(file) && !yield(int32(position)) {
+				return
+			}
+		}
+	}
+	listTexts := func(position int32) []string { return []string{m.Files[position].RelativePath} }
+	compare := func(position, other int32) int { return m.CompareRoots(other, position) }
+
+	var hits []match.Hit[File]
+	for _, hit := range match.List(search, listed, listTexts, compare, limit) {
+		hits = append(hits, match.Hit[File]{Choice: m.Files[hit.Choice], Fit: hit.Fit, Ranges: hit.Ranges})
+	}
+
+	return hits
 }
 
 // Filter returns a copy that answers for the game's files and the given mods' only. It shares the

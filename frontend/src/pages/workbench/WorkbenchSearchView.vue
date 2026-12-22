@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import type { TreeItem } from "@nuxt/ui";
-import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
 import { refThrottled, useDebounceFn } from "@vueuse/core";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 
-import { useSettings } from "@/app/useSettings";
-import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import MatchedText from "@/components/MatchedText.vue";
-import OriginPicture from "@/components/OriginPicture.vue";
+import OriginDot from "@/components/OriginDot.vue";
+import { askConfirm } from "@/lib/dialog";
 import { formatCount, formatNumber } from "@/lib/format";
-import { readKept, writeKept } from "@/lib/kept";
-import { describeOrigin, ORIGIN_VANILLA } from "@/lib/origin";
+import { splitMatched } from "@/lib/match";
+import { joinPlace, ORIGIN_AGENT_FOLDER } from "@/lib/origin";
 import { splitPath } from "@/lib/path";
+import { useKept } from "@/lib/useKept";
 import { useToasts } from "@/lib/useToasts";
 import { referenceHitsQuery, textSearchQuery, useReplaceAll } from "@/queries/search";
 import { useApplySavedEdit } from "@/queries/workspace";
@@ -63,58 +63,45 @@ const EMPTY_FORM: SearchForm = {
   offOrigins: [],
 };
 
-const { openWorkspace, workspaceId } = useSettings();
+const { workspaceId, origins: workspaceOrigins, describeOrigin } = useOpenedWorkspace();
 const { showToast } = useToasts();
 const workbenchStore = useWorkbenchStore();
-const confirmDialog = useOverlay().create(ConfirmDialog);
 const { mutateAsync: replaceAll } = useReplaceAll();
 const { mutateAsync: applyEdit } = useApplySavedEdit();
 
 // The form is the workspace's, and is kept as it is typed.
-const form = ref<SearchForm>(EMPTY_FORM);
-
-watch(workspaceId, (id) => (form.value = readKept({ workspace: id }, SEARCH_FORM, EMPTY_FORM)), {
-  immediate: true,
-});
-watch(form, (kept) => writeKept({ workspace: workspaceId.value }, SEARCH_FORM, kept), {
-  deep: true,
-});
+const form = useKept<SearchForm>(() => ({ workspace: workspaceId.value }), SEARCH_FORM, EMPTY_FORM);
 
 // Every mod of the workspace in load order, then the game: each is searched unless it is unticked.
-const origins = computed(() => {
-  const open = openWorkspace.value;
-  if (open == null) {
-    return [];
-  }
+const origins = computed(() =>
+  workspaceOrigins.value
+    .filter((origin) => origin !== ORIGIN_AGENT_FOLDER)
+    .map((origin) => {
+      const { name, color } = describeOrigin(origin);
 
-  return [...(open.mods ?? []).map((mod) => mod.id), ORIGIN_VANILLA].map((origin) => ({
-    origin,
-    ...describeOrigin(open, origin),
-    isSearched: !form.value.offOrigins.includes(origin),
-  }));
+      return { value: origin, label: name, color };
+    }),
+);
+const searchedOrigins = computed({
+  get: () =>
+    origins.value
+      .map((listed) => listed.value)
+      .filter((origin) => !form.value.offOrigins.includes(origin)),
+  set: (searched: string[]) => {
+    form.value.offOrigins = origins.value
+      .map((listed) => listed.value)
+      .filter((origin) => !searched.includes(origin));
+  },
 });
 
 // The command that shows the view puts the keyboard in the search box, with its text selected.
 const searchBox = useTemplateRef("searchBox");
 
-watch(
-  () => workbenchStore.isSearchAwaited,
-  async (isAwaited) => {
-    if (isAwaited) {
-      // The view is drawn first where it was hidden.
-      await nextTick();
-      searchBox.value?.inputRef?.select();
-      workbenchStore.isSearchAwaited = false;
-    }
-  },
-  { immediate: true },
+workbenchStore.takeRequests(
+  "searchFocus",
+  () => searchBox.value?.inputRef?.select(),
+  () => searchBox.value != null,
 );
-
-function setSearched(origin: string, isSearched: boolean) {
-  const others = form.value.offOrigins.filter((other) => other !== origin);
-
-  form.value.offOrigins = isSearched ? others : [...others, origin];
-}
 
 // Go stops a search at this many hits, and says that it did.
 const HIT_LIMIT = 10_000;
@@ -125,22 +112,27 @@ const search = computed<TextSearch>(() => ({
   isWholeWord: form.value.isWholeWord,
   include: form.value.include,
   exclude: form.value.exclude,
-  origins: origins.value.filter((listed) => listed.isSearched).map((listed) => listed.origin),
+  origins: searchedOrigins.value,
   limit: HIT_LIMIT,
 }));
 
-// The search that runs is the form's once it has rested, or at Enter.
+// The search that runs is the form's once it has rested, or at Enter. The search is compared by
+// its text, since its object is made again each time the open workspace is read again.
 const FORM_REST = 300;
 const asked = ref(search.value);
-const askSoon = useDebounceFn(() => (asked.value = search.value), FORM_REST);
+const askSoon = useDebounceFn(ask, FORM_REST);
 
-watch(search, () => {
-  workbenchStore.shownReferences = undefined;
-  void askSoon();
-});
+watch(
+  () => JSON.stringify(search.value),
+  () => {
+    workbenchStore.shownReferences = undefined;
+    void askSoon();
+  },
+);
 
-function askNow() {
+function ask() {
   asked.value = search.value;
+  dismissedIds.value = [];
 }
 
 // The files come one by one, many a second, and the list is drawn a few times a second.
@@ -165,14 +157,8 @@ const found = computed(() => {
 
   return asked.value.text === "" ? [] : (drawnAnswer.value ?? []);
 });
-const canReplace = computed(
-  () => workbenchStore.shownReferences === undefined && hitCount.value > 0,
-);
 const refusal = computed(() => found.value.at(0)?.refusal ?? "");
 const isLimited = computed(() => found.value.at(-1)?.isLimited ?? false);
-const hitCount = computed(() =>
-  found.value.reduce((count, fileHits) => count + (fileHits.hits?.length ?? 0), 0),
-);
 
 /** A row of the list: a file with its hits below it, or one of those. */
 interface ListedItem extends TreeItem {
@@ -184,34 +170,66 @@ interface ListedItem extends TreeItem {
   hit?: Hit;
 }
 
-const items = computed(() => {
-  const open = openWorkspace.value;
-
-  return found.value
-    .filter((fileHits) => fileHits.hits?.length)
+// A file or a hit the user dismissed leaves the list until the next search.
+const dismissedIds = ref<string[]>([]);
+const items = computed(() =>
+  found.value
     .map((fileHits): ListedItem => {
       const { name, parent } = splitPath(fileHits.relativePath);
-      const origin = open == null ? undefined : describeOrigin(open, fileHits.origin);
+      const origin = describeOrigin(fileHits.origin);
 
       return {
         id: fileHits.path,
         label: name,
-        place: [origin?.name ?? "", ...(parent === "" ? [] : parent.split("/"))].join(" › "),
-        color: origin?.color,
-        children: (fileHits.hits ?? []).map((hit, position) => ({
-          id: JSON.stringify([fileHits.path, position]),
-          hit,
-          onSelect: (selectEvent) =>
-            // The second click of a double click keeps the tab.
-            emit(
-              "open",
-              { path: fileHits.path, range: hit.range },
-              selectEvent.detail.originalEvent.detail < 2,
-            ),
-        })),
+        place: joinPlace(origin.name, parent),
+        color: origin.color,
+        children: (fileHits.hits ?? [])
+          .map((hit, position): ListedItem => ({
+            id: JSON.stringify([fileHits.path, position]),
+            hit,
+            onSelect: (selectEvent) =>
+              // The second click of a double click keeps the tab.
+              emit(
+                "open",
+                { path: fileHits.path, range: hit.range },
+                selectEvent.detail.originalEvent.detail < 2,
+              ),
+          }))
+          .filter((child) => !dismissedIds.value.includes(child.id)),
       };
-    });
+    })
+    .filter((item) => item.children?.length && !dismissedIds.value.includes(item.id)),
+);
+const hitCount = computed(() =>
+  items.value.reduce((count, item) => count + (item.children?.length ?? 0), 0),
+);
+const canReplace = computed(
+  () => workbenchStore.shownReferences === undefined && hitCount.value > 0,
+);
+
+const tally = computed(() => {
+  const isSearching = asyncStatus.value === "loading";
+  if (hitCount.value === 0) {
+    return isSearching ? "Searching…" : "Nothing fits.";
+  }
+
+  const fileCount = formatCount(items.value.length, "file");
+  const counted = `${formatCount(hitCount.value, "hit")} in ${fileCount}`;
+  if (isSearching) {
+    return `${counted}, searching…`;
+  }
+
+  return isLimited.value ? `${counted}. Stopped here: narrow the search to see the rest.` : counted;
 });
+const referencesTally = computed(() =>
+  referencesStatus.value === "loading"
+    ? "finding…"
+    : `${formatCount(hitCount.value, "reference")} in ${formatCount(items.value.length, "file")}`,
+);
+
+// A plain text replacement is shown in place of each hit; a regular expression's may name its
+// groups, which only Go fills.
+const shownReplacement = computed(() => (form.value.isRegexp ? "" : form.value.replacement));
 
 // The files of the first hits are open, and those after them folded, until the user says
 // otherwise of a file.
@@ -241,26 +259,30 @@ function setExpanded(paths: string[]) {
   openedPaths.value = opened;
 }
 
-function findId(item: ListedItem) {
-  return item.id;
-}
-
 // Replace all asks first, and its toast takes it back.
 async function replaceEvery() {
   const { text, replacement } = form.value;
-  const isConfirmed = await confirmDialog.open({
+  const isConfirmed = await askConfirm({
     title: "Replace all?",
     description:
-      `Every match of “${text}” in your own mods' files becomes “${replacement}”. A file open ` +
-      "in an editor is saved too, unless it has unsaved text. The game's files and external " +
-      "mods' are not changed.",
+      `Every match of “${text}” still listed in your own mods' files becomes “${replacement}”. ` +
+      "A match you dismissed stays. A file open in an editor is saved too, unless it has " +
+      "unsaved text. The game's files and external mods' are not changed.",
     confirmLabel: "Replace all",
   });
   if (!isConfirmed) {
     return;
   }
 
-  const undo = await replaceAll({ search: search.value, replacement }).catch(() => undefined);
+  // The hits the list still shows are replaced, so that a dismissed one is not.
+  const shown = items.value.flatMap((item) =>
+    (item.children ?? []).flatMap(({ hit }): Site[] =>
+      hit ? [{ path: item.id, range: hit.range }] : [],
+    ),
+  );
+  const undo = await replaceAll({ search: search.value, replacement, shown }).catch(
+    () => undefined,
+  );
   if (undo === undefined) {
     return;
   }
@@ -274,8 +296,8 @@ async function replaceEvery() {
     title: count === 1 ? "Replaced 1 match" : `Replaced ${formatNumber(count)} matches`,
     color: "success",
     // nothing else takes a replace in many files back
-    stays: true,
-    offers: [{ label: "Undo", run: () => applyEdit(undo) }],
+    duration: 0,
+    actions: [{ label: "Undo", onClick: () => void applyEdit(undo) }],
   });
 }
 </script>
@@ -283,117 +305,104 @@ async function replaceEvery() {
 <template>
   <div class="flex min-h-0 w-full flex-col">
     <!-- An input takes no listener of the keys, so the form around it hears Enter. -->
-    <div class="flex shrink-0 flex-col gap-2 px-2.5 pb-3" @keydown.enter="askNow">
-      <UInput
-        ref="searchBox"
-        v-model="form.text"
-        aria-label="Search"
-        class="w-full"
-        placeholder="Search"
-        :ui="{ trailing: 'gap-0.5 pe-1' }"
-      >
-        <template #trailing>
-          <UButton
-            v-if="form.text !== ''"
-            aria-label="Clear"
-            color="neutral"
-            icon="i-lucide-x"
-            size="xs"
-            variant="link"
-            @click="form.text = ''"
-          />
-          <UButton
-            v-for="searchSwitch in SEARCH_SWITCHES"
-            :key="searchSwitch.field"
-            :aria-label="searchSwitch.label"
-            :aria-pressed="form[searchSwitch.field]"
-            class="aria-pressed:bg-(--accent-soft) aria-pressed:text-primary"
-            color="neutral"
-            :icon="searchSwitch.iconName"
-            size="xs"
-            :title="searchSwitch.label"
-            variant="ghost"
-            @click="form[searchSwitch.field] = !form[searchSwitch.field]"
-          />
-        </template>
-      </UInput>
-      <UInput
-        v-model="form.replacement"
-        aria-label="Replace"
-        class="w-full"
-        placeholder="Replace"
-        :ui="{ trailing: 'gap-0.5 pe-1' }"
-      >
-        <template #trailing>
-          <UButton
-            v-if="form.replacement !== ''"
-            aria-label="Clear"
-            color="neutral"
-            icon="i-lucide-x"
-            size="xs"
-            variant="link"
-            @click="form.replacement = ''"
-          />
-          <UButton
-            aria-label="Replace all"
-            color="neutral"
-            :disabled="!canReplace"
-            icon="i-lucide-replace-all"
-            size="xs"
-            title="Replace all"
-            variant="ghost"
-            @click="replaceEvery"
-          />
-        </template>
-      </UInput>
-      <label class="flex flex-col gap-1.5 text-12 font-medium text-muted">
-        Files to include
+    <div class="flex shrink-0 flex-col gap-3 px-2.5 pb-3" @keydown.enter="ask">
+      <div class="flex flex-col gap-2">
+        <UInput
+          ref="searchBox"
+          v-model="form.text"
+          aria-label="Search"
+          class="w-full"
+          :color="refusal ? 'error' : undefined"
+          :highlight="refusal !== ''"
+          placeholder="Search"
+          :ui="{ trailing: 'gap-0.5 pe-1' }"
+        >
+          <template #trailing>
+            <UButton
+              v-if="form.text !== ''"
+              aria-label="Clear"
+              icon="i-lucide-x"
+              size="xs"
+              variant="link"
+              @click="form.text = ''"
+            />
+            <UToggle
+              v-for="searchSwitch in SEARCH_SWITCHES"
+              :key="searchSwitch.field"
+              v-model="form[searchSwitch.field]"
+              :aria-label="searchSwitch.label"
+              :icon="searchSwitch.iconName"
+              size="xs"
+              :title="searchSwitch.label"
+            />
+          </template>
+        </UInput>
+        <UInput
+          v-model="form.replacement"
+          aria-label="Replace"
+          class="w-full"
+          placeholder="Replace"
+          :ui="{ trailing: 'gap-0.5 pe-1' }"
+        >
+          <template #trailing>
+            <UButton
+              v-if="form.replacement !== ''"
+              aria-label="Clear"
+              icon="i-lucide-x"
+              size="xs"
+              variant="link"
+              @click="form.replacement = ''"
+            />
+            <UButton
+              aria-label="Replace all"
+              :disabled="!canReplace"
+              icon="i-lucide-replace-all"
+              size="xs"
+              title="Replace all"
+              variant="ghost"
+              @click="replaceEvery"
+            />
+          </template>
+        </UInput>
+      </div>
+      <UFormField label="Files to include">
         <UInput
           v-model="form.include"
           class="w-full"
           placeholder="common/**, *.txt"
           :ui="{ base: 'font-mono' }"
         />
-      </label>
-      <label class="flex flex-col gap-1.5 text-12 font-medium text-muted">
-        Files to exclude
+      </UFormField>
+      <UFormField label="Files to exclude">
         <UInput
           v-model="form.exclude"
           class="w-full"
           placeholder="gfx/**"
           :ui="{ base: 'font-mono' }"
         />
-      </label>
-      <fieldset class="flex flex-col gap-1.5">
-        <legend class="pb-1.5 text-12 font-medium text-muted">Folders</legend>
-        <UCheckbox
-          v-for="listed in origins"
-          :key="listed.origin"
-          :model-value="listed.isSearched"
-          @update:model-value="setSearched(listed.origin, $event === true)"
-        >
-          <template #label>
-            <OriginPicture :color="listed.color" :name="listed.name" size="sm" />
-          </template>
-        </UCheckbox>
-      </fieldset>
+      </UFormField>
+      <UCheckboxGroup v-model="searchedOrigins" :items="origins" legend="Folders">
+        <template #label="{ item }">
+          <span class="flex items-center gap-2">
+            <OriginDot :color="item.color" />
+            {{ item.label }}
+          </span>
+        </template>
+      </UCheckboxGroup>
     </div>
     <p
       v-if="workbenchStore.shownReferences"
-      class="flex shrink-0 items-center gap-1 border-t border-default py-1 ps-2.5 pe-1 text-12 text-dimmed"
+      class="flex shrink-0 items-center gap-1 border-t border-default py-1 ps-2.5 pe-1 text-12"
     >
-      <span v-if="referencesStatus === 'loading'" class="min-w-0 flex-1 truncate">
-        Finding the references to
-        <span class="font-mono text-toned">{{ workbenchStore.shownReferences.definitionKey }}</span>
-      </span>
-      <span v-else class="min-w-0 flex-1 truncate">
-        {{ formatCount(hitCount, "reference") }} to
-        <span class="font-mono text-toned">{{ workbenchStore.shownReferences.definitionKey }}</span>
-        in {{ formatCount(items.length, "file") }}
+      <span class="min-w-0 flex-1 truncate">
+        <span class="font-semibold text-highlighted">
+          References to
+          <span class="font-mono">{{ workbenchStore.shownReferences.definitionKey }}</span>
+        </span>
+        <span class="ps-1.5 text-dimmed">{{ referencesTally }}</span>
       </span>
       <UButton
         aria-label="Back to the search"
-        color="neutral"
         icon="i-lucide-x"
         size="xs"
         title="Back to the search"
@@ -408,50 +417,58 @@ async function replaceEvery() {
       v-else-if="asked.text !== ''"
       class="shrink-0 border-t border-default px-2.5 py-2 text-12 text-dimmed"
     >
-      {{ formatCount(hitCount, "result") }} in {{ formatCount(items.length, "file") }}
-      <template v-if="asyncStatus === 'loading'">, searching…</template>
-      <template v-else-if="isLimited">. Stopped here: narrow the search to see the rest.</template>
+      {{ tally }}
     </p>
     <UTree
       class="min-h-0 flex-1"
-      color="neutral"
+      collapsed-icon="i-lucide-chevron-right"
       :expanded="expanded"
-      :get-key="findId"
+      expanded-icon="i-lucide-chevron-down"
       :items="items"
-      size="xs"
-      :ui="{ linkLabel: 'flex min-w-0 flex-1 items-center gap-2', linkTrailing: 'ps-2' }"
+      label-key="id"
+      :ui="{ linkLabel: 'flex min-w-0 flex-1 items-center gap-2', linkTrailing: 'gap-0.5' }"
       virtualize
       @update:expanded="setExpanded"
     >
-      <template #item-leading="{ item, expanded: isExpanded }">
-        <template v-if="!item.hit">
-          <UIcon
-            class="size-3.5 shrink-0 text-dimmed"
-            :name="isExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-          />
-          <span class="size-2 shrink-0 rounded-full" :style="{ background: item.color }" />
-        </template>
-      </template>
       <template #item-label="{ item }">
+        <span
+          v-if="item.hit && shownReplacement"
+          class="min-w-0 flex-1 truncate text-start font-mono text-toned"
+        >
+          <template
+            v-for="(piece, position) in splitMatched(item.hit.line, [item.hit.lineRange])"
+            :key="position"
+          >
+            <template v-if="piece.isMatched">
+              <del class="bg-error/15 text-error">{{ piece.text }}</del>
+              <ins class="bg-success/15 text-success no-underline">{{ shownReplacement }}</ins>
+            </template>
+            <template v-else>{{ piece.text }}</template>
+          </template>
+        </span>
         <MatchedText
-          v-if="item.hit"
-          class="min-w-0 flex-1 truncate ps-5 text-start font-mono text-toned"
+          v-else-if="item.hit"
+          class="min-w-0 flex-1 truncate text-start font-mono text-toned"
           :ranges="[item.hit.lineRange]"
           :text="item.hit.line"
         />
         <template v-else>
+          <OriginDot :color="item.color ?? ''" />
           <span class="shrink-0 font-medium text-highlighted">{{ item.label }}</span>
           <span class="min-w-0 flex-1 truncate text-dimmed">{{ item.place }}</span>
         </template>
       </template>
       <template #item-trailing="{ item }">
-        <UBadge
-          v-if="item.children"
-          color="neutral"
-          :label="formatNumber(item.children.length)"
-          size="sm"
-          variant="soft"
+        <UButton
+          aria-label="Dismiss"
+          class="hidden p-0.5 group-hover:flex group-focus-visible:flex"
+          icon="i-lucide-x"
+          size="xs"
+          title="Dismiss"
+          variant="ghost"
+          @click.stop="dismissedIds.push(item.id)"
         />
+        <UBadge v-if="item.children" :label="formatNumber(item.children.length)" size="sm" />
       </template>
     </UTree>
   </div>

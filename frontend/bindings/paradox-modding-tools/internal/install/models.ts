@@ -85,6 +85,11 @@ export interface Game {
     "shortName": string;
 
     /**
+     * InterfaceColor is a color of the game's own interface, as #rrggbb, that marks its files.
+     */
+    "interfaceColor": string;
+
+    /**
      * Descriptor is the file that describes a mod, as a relative path from the mod's folder.
      */
     "descriptor"?: string;
@@ -185,12 +190,10 @@ export interface NewMod {
     "localizationFolder": string;
 
     /**
-     * Version is the mod's own version, GameVersion the game's, and Dependencies the mods it
-     * needs, as its descriptor says them.
+     * Version is the mod's own version and GameVersion the game's, as its descriptor says them.
      */
     "version": string;
     "gameVersion": Version;
-    "dependencies": Dependency[] | null;
 
     /**
      * Refusal is why the mod cannot be made, for the user to read, and "" where it can. It is told
@@ -213,8 +216,7 @@ export interface NewModOptions {
     "parentFolder": string;
 
     /**
-     * Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
-     * for every one.
+     * Folders are those of the game's ModFolders to make in it, each as its row names it.
      */
     "folders": string[] | null;
 

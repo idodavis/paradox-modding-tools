@@ -1,15 +1,14 @@
 import * as monaco from "monaco-editor/editor/editor.api";
-import { onScopeDispose } from "vue";
 
+import { disposeOnScope } from "@/app/useMonaco";
 import { toFilePath } from "@/lib/path";
 import { readQuery } from "@/lib/query";
 import { SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
+import { makeFileTab } from "@/lib/tabs";
 import { caretQuery, referencesQuery, useRenameDefinition } from "@/queries/editor";
 import { useModelsStore } from "@/stores/models";
 import { useWorkbenchStore } from "@/stores/workbench";
 import type { Site } from "@internal/document";
-
-import { makeFileTab } from "./tabs";
 
 /**
  * Has the editors of this app window go to the sites of the word at the caret, from now on: where
@@ -21,14 +20,10 @@ export function useSites() {
   const workbenchStore = useWorkbenchStore();
   const { mutateAsync: renameDefinition } = useRenameDefinition();
 
-  function askCaret(model: monaco.editor.ITextModel, { lineNumber, column }: monaco.Position) {
-    return modelsStore.askModel(model, (text) => caretQuery({ ...text, line: lineNumber, column }));
-  }
-
-  const registered = [
+  disposeOnScope([
     monaco.languages.registerDefinitionProvider(SCRIPT_LANGUAGE_IDS, {
       async provideDefinition(model, position) {
-        const caret = await askCaret(model, position);
+        const caret = await modelsStore.askAt(model, position, caretQuery);
         const image = caret?.hoverCard?.image;
         if (image) {
           return [toLocation({ path: image, range: new monaco.Range(1, 1, 1, 1) })];
@@ -39,7 +34,7 @@ export function useSites() {
     }),
     monaco.languages.registerReferenceProvider(SCRIPT_LANGUAGE_IDS, {
       async provideReferences(model, position) {
-        const definition = (await askCaret(model, position))?.definition;
+        const definition = (await modelsStore.askAt(model, position, caretQuery))?.definition;
         const references =
           definition &&
           (await readQuery(
@@ -55,7 +50,7 @@ export function useSites() {
     }),
     monaco.languages.registerRenameProvider(SCRIPT_LANGUAGE_IDS, {
       async resolveRenameLocation(model, position) {
-        const caret = await askCaret(model, position);
+        const caret = await modelsStore.askAt(model, position, caretQuery);
 
         return caret?.canRename && caret.definition
           ? { range: caret.range, text: caret.definition.key }
@@ -68,7 +63,7 @@ export function useSites() {
       // Go writes the new key in every file, and the models read their texts again: Monaco is
       // given no edit to make. A refusal is said by the mutation.
       async provideRenameEdits(model, position, newKey) {
-        const definition = (await askCaret(model, position))?.definition;
+        const definition = (await modelsStore.askAt(model, position, caretQuery))?.definition;
         if (definition) {
           await renameDefinition({
             database: definition.database,
@@ -93,9 +88,7 @@ export function useSites() {
         return true;
       },
     }),
-  ];
-
-  onScopeDispose(() => registered.forEach((made) => made.dispose()));
+  ]);
 }
 
 function toLocation(site: Site): monaco.languages.Location {

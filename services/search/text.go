@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loadorder"
@@ -54,12 +56,14 @@ func (t TextSearch) compile() (*regexp.Regexp, error) {
 		expression = "(?i)" + expression
 	}
 
+	// Go's error quotes the expression as compiled, with the (?i) PMT added, so only its fault is
+	// told.
 	compiled, err := regexp.Compile(expression)
-	if err != nil {
-		return nil, fmt.Errorf("the regular expression does not parse: %w", err)
+	if syntaxErr := (*syntax.Error)(nil); errors.As(err, &syntaxErr) {
+		return nil, fmt.Errorf("the regular expression does not parse: %s", syntaxErr.Code)
 	}
 
-	return compiled, nil
+	return compiled, err
 }
 
 // listMatches returns each place a text has what the search looks for, as regexp gives a match
@@ -138,7 +142,7 @@ type Hit struct {
 	Range jomini.Range `json:"range"`
 
 	// Line is the line the hit is on without the white space it opens with, and LineRange where
-	// the hit is in it. A long line is trimmed around the hit.
+	// the hit is in it. A long line is trimmed around the hit, and "…" marks a trimmed start.
 	Line      string       `json:"line"`
 	LineRange jomini.Range `json:"lineRange"`
 }
@@ -160,10 +164,12 @@ func (s *Service) SearchFile(search TextSearch, path string) (FileHits, error) {
 	return searchFile(open, search, compiled, mounts.Files[position]), nil
 }
 
-// Replace returns the edit that writes a text in place of every hit of a search in the files of
-// the user's own mods, those open in an editor too. In place of a regular expression's hit, $1 in
-// the text is what its first group matched. It returns an error where it would change nothing.
-func (s *Service) Replace(search TextSearch, replacement string) (loadorder.FileEdit, error) {
+// Replace writes a text in place of the hits of a search at the sites given, which are those the
+// Search view still shows: one hit, a file's or all of them. Only the files of the user's own mods
+// change, those open in an editor too, as [workspace.Service.ApplySavedEdit] has it, and it returns
+// the edit that undoes it. In place of a regular expression's hit, $1 in the text is what its
+// first group matched. It returns an error where it would change nothing.
+func (s *Service) Replace(search TextSearch, replacement string, shown []document.Site) (loadorder.FileEdit, error) {
 	open, compiled, err := s.verify(search)
 	if err != nil {
 		return loadorder.FileEdit{}, err
@@ -174,20 +180,36 @@ func (s *Service) Replace(search TextSearch, replacement string) (loadorder.File
 
 		return !ok || mod.IsExternal
 	})
+	shownRanges := map[string][]jomini.Range{}
+	for _, site := range shown {
+		foldedPath := files.FoldPath(site.Path)
+		shownRanges[foldedPath] = append(shownRanges[foldedPath], site.Range)
+	}
 
 	edit := loadorder.FileEdit{Label: fmt.Sprintf("Replace %s with %s", search.Text, replacement)}
 	for _, file := range search.listFiles(open.LoadOrder.Mounts) {
+		ranges, isShown := shownRanges[file.FoldedPath]
+		if !isShown {
+			continue
+		}
+
 		// A file that is gone has no hit.
 		text, _ := open.ReadNewestText(file.Path)
+		lines := jomini.NewLines(text.Text)
 
 		var edits []jomini.Edit
 		for _, match := range search.listMatches(compiled, text.Text) {
+			span := jomini.Span{Start: match[0], End: match[1]}
+			if !slices.Contains(ranges, jomini.ToRange(text.Text, lines, span)) {
+				continue
+			}
+
 			written := replacement
 			if search.IsRegexp {
 				written = string(compiled.ExpandString(nil, replacement, text.Text, match))
 			}
 
-			edits = append(edits, jomini.Edit{Span: jomini.Span{Start: match[0], End: match[1]}, Text: written})
+			edits = append(edits, jomini.Edit{Span: span, Text: written})
 		}
 
 		if len(edits) > 0 {
@@ -199,7 +221,7 @@ func (s *Service) Replace(search TextSearch, replacement string) (loadorder.File
 		return loadorder.FileEdit{}, errors.New("no file of your own mods has it")
 	}
 
-	return edit, nil
+	return s.workspace.ApplySavedEdit(edit)
 }
 
 // serveSearch answers one TextSearch on a stream: a FileHits for each file that has a hit, in the
@@ -250,7 +272,7 @@ func (s *Service) serveSearch(conn *application.StreamConn) {
 				continue
 			}
 
-			if len(sent.Hits) > left {
+			if len(sent.Hits) >= left {
 				sent.Hits, sent.IsLimited = sent.Hits[:left], true
 			}
 			left -= len(sent.Hits)
@@ -303,9 +325,9 @@ func makeHit(text string, lines jomini.Lines, span jomini.Span) Hit {
 	lineSpan := lines.Span(found.StartLine - 1)
 	line := text[lineSpan.Start:lineSpan.End]
 
-	start := len(line) - len(strings.TrimLeft(line, " \t"))
+	start, mark := len(line)-len(strings.TrimLeft(line, " \t")), ""
 	if lead := span.Start - lineSpan.Start - before; lead > start {
-		for start = lead; !utf8.RuneStart(line[start]); start++ {
+		for start, mark = lead, "…"; !utf8.RuneStart(line[start]); start++ {
 		}
 	}
 
@@ -314,8 +336,8 @@ func makeHit(text string, lines jomini.Lines, span jomini.Span) Hit {
 		end++
 	}
 
-	shown := line[start:end]
-	inLine := jomini.Span{Start: span.Start - lineSpan.Start - start, End: span.End - lineSpan.Start - start}
+	shown, offset := mark+line[start:end], len(mark)-lineSpan.Start-start
+	inLine := jomini.Span{Start: span.Start + offset, End: span.End + offset}
 
 	return Hit{Range: found, Line: shown, LineRange: jomini.ToRange(shown, jomini.NewLines(shown), inLine)}
 }

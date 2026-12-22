@@ -21,12 +21,10 @@ func TestList(t *testing.T) {
 		{typed: `"traits.txt"`, want: []string{"traits.txt", "common/traits/00_traits.txt"}},
 		{typed: "TRAIT", want: []string{"traits.txt", "events/trait_events.txt", "common/traits/00_traits.txt", "gfx/portraits/a.txt"}},
 		{typed: "trait common", want: []string{"common/traits/00_traits.txt"}},
-		{typed: "cmtraits", want: []string{"common/traits/00_traits.txt"}},
 		{typed: "^trait", want: []string{"traits.txt", "events/trait_events.txt"}},
 		{typed: "^", want: paths},
 		{typed: "!trait", want: []string{"gui/hud.gui"}},
 		{typed: "trait !^trait", want: []string{"common/traits/00_traits.txt", "gfx/portraits/a.txt"}},
-		{typed: `"cmtraits"`},
 		{typed: `"traits/00`, want: []string{"common/traits/00_traits.txt"}},
 		{typed: "zebra"},
 	}
@@ -43,7 +41,7 @@ func TestList(t *testing.T) {
 }
 
 func TestListOrder(t *testing.T) {
-	labels := []string{"xgold", "g_o_l_d", "go_ld", "my_gold", "gold_mine", "gold", "gold_b"}
+	labels := []string{"xgold", "my_gold", "gold_mine", "gold", "gold_b"}
 	compare := func(label, other string) int { return strings.Compare(other, label) }
 	tests := []struct {
 		name    string
@@ -54,7 +52,7 @@ func TestListOrder(t *testing.T) {
 	}{
 		{
 			name: "fit_then_length", typed: "gold", limit: 10,
-			want: []string{"gold", "gold_b", "gold_mine", "my_gold", "xgold", "go_ld", "g_o_l_d"},
+			want: []string{"gold", "gold_b", "gold_mine", "my_gold", "xgold"},
 		},
 		{name: "caller_before_length", typed: "gold", compare: compare, limit: 3, want: []string{"gold", "gold_mine", "gold_b"}},
 		{name: "nothing_typed", compare: compare, limit: 2, want: []string{"xgold", "my_gold"}},
@@ -99,8 +97,7 @@ func TestListRanges(t *testing.T) {
 		{typed: "brave", texts: []string{"trait_brave", "Brave"}, want: []string{"1 Brave"}},
 		{typed: "trait heart", texts: []string{"trait_brave", "Brave heart"}, want: []string{"0 trait", "1 heart"}},
 		{typed: "tbv", texts: []string{"trait_brave", "tbv no"}, want: []string{"1 tbv"}},
-		{typed: "tbv", texts: []string{"trait_brave"}, want: []string{"0 t", "0 b", "0 v"}},
-		{typed: "tbv", texts: []string{"other", "trait_brave"}},
+		{typed: "tbv", texts: []string{"trait_brave"}},
 		{typed: "trai rait", texts: []string{"trait"}, want: []string{"0 trait"}},
 		{typed: "örn", texts: []string{"Åland och Örnsköldsvik"}, want: []string{"0 Örn"}},
 	}

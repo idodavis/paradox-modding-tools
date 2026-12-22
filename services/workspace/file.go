@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/install"
 	"paradox-modding-tools/internal/loadorder"
 )
 
@@ -112,6 +113,18 @@ func (s *Service) ListRoots() ([]files.Root, error) {
 	return open.LoadOrder.Mounts.Roots, nil
 }
 
+// FindGameFolder returns the folder of the open workspace's install that holds the game's own
+// files, the ones a mod's stand over: the root the explorer lists the game's files from. The
+// engine's folders are roots beside it, and each DLC's is a root within it.
+func (s *Service) FindGameFolder() (string, error) {
+	open, err := s.VerifyOpen()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(open.Install.Folder, install.GameFolder), nil
+}
+
 // VerifyWritable returns an error, for the user to read, where a path may not be changed: it is the
 // game's, an external mod's or outside the open workspace.
 func (s *Service) VerifyWritable(path string) error {
@@ -169,53 +182,34 @@ func (s *Service) DescribeNewFile(folder string) (string, error) {
 // the same way to do it again. Where one part cannot be done, those before it are undone and the
 // error says why.
 func (s *Service) ApplyEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.applyEdit(edit, func(running *runningEdit) error {
+		s.addUserEdits(running)
 
-	running, undo, err := s.runEdit(edit)
-	if running == nil {
-		return loadorder.FileEdit{}, err
-	}
-
-	for _, userEdit := range running.userEdits {
-		s.addUserEdit(userEdit)
-	}
-	s.followDisk(running.open, running.fileChanges, running.textChanges)
-	if err == nil {
-		s.followEdit(edit)
-	}
-
-	return undo, err
+		return nil
+	})
 }
 
 // ApplySavedEdit is ApplyEdit for an edit of many files at once, as Replace all: an open text
 // with nothing unsaved is saved at once, so that the edit is on disk as it is for the files that
 // are not open. One with unsaved text stays unsaved.
 func (s *Service) ApplySavedEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.applyEdit(edit, func(running *runningEdit) error {
+		s.addUserEdits(running)
 
-	running, undo, err := s.runEdit(edit)
-	if running == nil {
-		return loadorder.FileEdit{}, err
-	}
-
-	for _, userEdit := range running.userEdits {
-		s.addUserEdit(userEdit)
-	}
-	saveErr := s.saveEdited(running)
-	s.followDisk(running.open, running.fileChanges, running.textChanges)
-	if err == nil {
-		s.followEdit(edit)
-	}
-
-	return undo, errors.Join(err, saveErr)
+		return s.saveEdited(running)
+	})
 }
 
 // ApplyAgentEdit is ApplyEdit for an edit that is not the user's own, as one an agent makes by a
 // tool of PMT's or one that undoes an agent's. An open text with nothing unsaved is saved at once,
 // so that the agent reads it from the disk.
 func (s *Service) ApplyAgentEdit(edit loadorder.FileEdit) (loadorder.FileEdit, error) {
+	return s.applyEdit(edit, s.saveEdited)
+}
+
+// applyEdit runs an edit, finishes what it did as the caller's finish says, and then has the open
+// workspace and the tabs follow it. finish runs under mu.
+func (s *Service) applyEdit(edit loadorder.FileEdit, finish func(running *runningEdit) error) (loadorder.FileEdit, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -224,13 +218,16 @@ func (s *Service) ApplyAgentEdit(edit loadorder.FileEdit) (loadorder.FileEdit, e
 		return loadorder.FileEdit{}, err
 	}
 
-	saveErr := s.saveEdited(running)
-	s.followDisk(running.open, running.fileChanges, running.textChanges)
-	if err == nil {
-		s.followEdit(edit)
+	// An edit that failed is undone, so the tabs have no part of it to follow.
+	followed := edit.Parts
+	if err != nil {
+		followed = nil
 	}
 
-	return undo, errors.Join(err, saveErr)
+	finishErr := finish(running)
+	s.followDisk(running.open, running.fileChanges, running.textChanges, followed)
+
+	return undo, errors.Join(err, finishErr)
 }
 
 // saveEdited saves each open text that a running edit left unsaved and that had nothing unsaved
@@ -284,6 +281,13 @@ func (s *Service) TakeUserEdits() (*OpenWorkspace, []UserEdit, error) {
 	open, err := s.VerifyOpen()
 
 	return open, taken, err
+}
+
+// addUserEdits keeps the edits of a running edit for TakeUserEdits. The caller holds mu.
+func (s *Service) addUserEdits(running *runningEdit) {
+	for _, edit := range running.userEdits {
+		s.addUserEdit(edit)
+	}
 }
 
 // addUserEdit keeps an edit for TakeUserEdits. The caller holds mu.
@@ -348,28 +352,6 @@ func (s *Service) runEdit(edit loadorder.FileEdit) (*runningEdit, loadorder.File
 	}
 
 	return running, undo, err
-}
-
-// followEdit has the tabs follow what an edit did to its files, whether or not a text of theirs is
-// open: those of what it moved show it where it is now, and those of what it deleted close, unless
-// unsaved text is left there. A move into PMT's trash is a delete. The caller holds mu.
-func (s *Service) followEdit(edit loadorder.FileEdit) {
-	unsavedPaths := s.ListUnsavedTexts()
-	for _, editPart := range edit.Parts {
-		isDeleted := editPart.Work == loadorder.WorkDelete || files.IsUnder(s.folders.Trash, editPart.NewPath)
-		isLeft := slices.ContainsFunc(unsavedPaths, func(path string) bool { return files.IsWithin(editPart.Path, path) })
-
-		var err error
-		switch {
-		case isDeleted && !isLeft:
-			err = s.layout.CloseFileTabs(editPart.Path)
-		case !isDeleted && editPart.Work == loadorder.WorkMove:
-			err = s.layout.MoveFileTabs(editPart.Path, editPart.NewPath)
-		}
-		if err != nil {
-			s.app.Logger.Error("have the tabs follow an edit", "path", editPart.Path, "error", err)
-		}
-	}
 }
 
 // verifyPart returns an error where a part changes a path that may not be changed. A move may go
@@ -525,7 +507,7 @@ func (r *runningEdit) moveTexts(path, newPath string) {
 			continue
 		}
 
-		textChange := TextChange{Path: text.path, NewPath: files.MovePath(text.path, path, newPath)}
+		textChange := TextChange{Path: text.path, NewPath: files.ToMovedPath(text.path, path, newPath)}
 
 		text.path = textChange.NewPath
 		text.version++
@@ -574,6 +556,12 @@ func (o *OpenWorkspace) findPlace(path string) Place {
 	return place
 }
 
+// AgentRoot returns the agent folder as a root, its files laid out as the game's are. The load
+// order's mounts leave it out, since the game reads nothing there.
+func (o *OpenWorkspace) AgentRoot() files.Root {
+	return files.Root{Folder: o.AgentFolder, Origin: OriginAgentFolder, Stages: o.game.Stages}
+}
+
 // findAgentPlace fills in the place of a path in the agent folder, and returns any other as it is.
 // The game reads nothing there, so what it would read as script is plain text.
 func (o *OpenWorkspace) findAgentPlace(place Place) Place {
@@ -581,7 +569,7 @@ func (o *OpenWorkspace) findAgentPlace(place Place) Place {
 		return place
 	}
 
-	root := files.Root{Folder: o.AgentFolder, Origin: OriginAgentFolder, Stages: o.game.Stages}
+	root := o.AgentRoot()
 	place.RootFolder, place.Origin = root.Folder, root.Origin
 	file, ok := files.ToFile(root, place.Path)
 	if !ok {

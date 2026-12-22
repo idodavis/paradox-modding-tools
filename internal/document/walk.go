@@ -37,7 +37,9 @@ type Document struct {
 	categories []statementCategories
 
 	// Language is the language a localization file is for, and "" for any other file.
-	Language loc.Language `json:"language,omitempty"`
+	// localizationCategories holds what the walk decided of its words, in the order written.
+	Language               loc.Language `json:"language,omitempty"`
+	localizationCategories []spanCategory
 
 	// Records holds the record of each top statement, in the order written. A localization file
 	// has none.
@@ -80,9 +82,9 @@ type Record struct {
 	// where it is written for a plain statement. It is "" outside script and where it is not known.
 	Scope string `json:"scope,omitempty"`
 
-	// Holds is what the statement's block holds, schema.ValueTriggers or one of the values beside
+	// Shape is the shape of the statement's block, schema.ValueTriggers or one of the values beside
 	// it, and "" for a plain statement and where nothing tells.
-	Holds string `json:"holds,omitempty"`
+	Shape string `json:"shape,omitempty"`
 
 	// UnknownCause is the id of why the scope or the field is not known, the field's where both
 	// are not. The schema's UnknownCauses holds its words.
@@ -142,9 +144,9 @@ type Occurrence struct {
 	EntryMode string `json:"entryMode,omitempty"`
 	Priority  int32  `json:"priority,omitempty"`
 
-	// DefinitionGroup is what a defining occurrence's definition is listed under: the value it
-	// writes under its database's GroupField, or its namespace where its files declare one.
-	DefinitionGroup string `json:"definitionGroup,omitempty"`
+	// Subgroup is the subgroup a defining occurrence's definition is listed under: the value it
+	// writes under its database's SubgroupField, or its namespace where its files declare one.
+	Subgroup string `json:"subgroup,omitempty"`
 
 	// Hash is the hash of what is written after the key: a definition's block, a table row's other
 	// columns or a localization's text. It is 0 for a reference.
@@ -183,6 +185,18 @@ func (d *Document) FindOccurrence(line, column int) (Occurrence, bool) {
 	}
 
 	return found, length < math.MaxInt
+}
+
+// ListDefining returns the occurrences that define a definition, in the order written.
+func (d *Document) ListDefining() []Occurrence {
+	var defining []Occurrence
+	for _, occurrence := range d.Occurrences {
+		if occurrence.Role == RoleDefines {
+			defining = append(defining, occurrence)
+		}
+	}
+
+	return defining
 }
 
 // ListRecordsAt returns the records of the statements around a line and a column, both as an
@@ -355,7 +369,6 @@ func (w *walk) walkStatement(statement int32, in block) Record {
 	}
 
 	field, inside := w.lookupKey(statement, in)
-	w.document.categories[statement].key = w.categorizeKey(statement, field, in)
 
 	return w.makeRecord(statement, field, in, inside)
 }
@@ -371,32 +384,34 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 		Key: w.tree.TextAt(current.Key), Field: field, Tag: w.tree.Unquoted(current.Tag),
 		Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span),
 	}
-	if database, fieldKey := w.findKeyDatabase(current, field, in); database != "" {
-		w.isOptional = in.hasUnknownKeys || in.holds == schema.ValueNumber
+	database, fieldKey := w.findKeyDatabase(current, field, in)
+	if database != "" {
+		w.isOptional = in.hasUnknownKeys || in.shape == schema.ValueNumber
 		reference := w.makeReference(database, cmp.Or(current.Key, w.tree.UnquotedSpan(current.Value)), fieldKey)
 		if field == nil {
 			reference.Parameters = w.listKeys(statement)
 		}
 
-		// A key that a definition of script makes calls it, where one of a block of keys names one.
-		if field == nil && fieldKey == "" {
-			w.document.categories[statement].key = CategoryCall
-		}
-
 		record.Reference = w.addOccurrence(reference)
 	}
 
+	// A key that no field takes, and that names a definition with no field to give it to, is a
+	// scripted effect or trigger written in a block of them.
+	isCall := field == nil && database != "" && fieldKey == ""
+	w.document.categories[statement].key = w.categorizeKey(statement, field, in, isCall)
 	w.isOptional = w.tree.TextAt(current.Operator) == "?="
 	record.Reference = cmp.Or(w.addChainReferences(current.KeyClass, current.Key), record.Reference)
 	w.isOptional = record.Key == "exists"
 	if !current.IsBlock() && statement != 0 {
 		valueSpan := w.tree.UnquotedSpan(current.Value)
 		record.Reference = cmp.Or(w.addChainReferences(current.ValueClass, valueSpan), record.Reference)
-		w.document.categories[statement].value = w.categorizeChain(current.ValueClass, valueSpan)
+		category := w.categorizeChain(current.ValueClass, valueSpan)
 		if field != nil {
-			record.Reference = cmp.Or(w.walkValue(statement, field, in), record.Reference)
+			reference, decided := w.walkValue(statement, field, in)
+			record.Reference, category = cmp.Or(reference, record.Reference), cmp.Or(decided, category)
 		}
 
+		w.document.categories[statement].value = category
 		record.Scope, record.UnknownCause = in.scope.scopeType, w.findCause(statement, record, in)
 
 		return record
@@ -407,8 +422,8 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 		inside = w.startScript(statement, inside)
 	}
 
-	record.Scope, record.UnknownCause = inside.scope.scopeType, w.findCause(statement, record, inside)
-	record.Holds = inside.holds
+	record.Scope, record.Shape, record.UnknownCause =
+		inside.scope.scopeType, inside.shape, w.findCause(statement, record, inside)
 	date := w.date
 	if current.KeyClass == jomini.TokenDate {
 		w.date, _ = jomini.ParseGameDate(w.tree.TextAt(current.Key))

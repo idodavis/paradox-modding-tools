@@ -246,8 +246,9 @@ func (t *Tree) FindChild(statement int32, key string) (int32, bool) {
 	return match, ok
 }
 
-// FindComment returns the comment lines just above a statement, joined by newlines, and false
-// where there are none. A comment after code on its own line is not one of them.
+// FindComment returns the comment lines just above a statement, each without its number signs,
+// joined by newlines, and false where there are none. A comment after code on its line is not one
+// of them.
 func (t *Tree) FindComment(statement int32) (string, bool) {
 	start := t.Statements[statement].Span.Start
 	line := t.Lines.ToTextPosition(start).Line
@@ -256,13 +257,11 @@ func (t *Tree) FindComment(statement int32) (string, bool) {
 	var lines []string
 	for position := after - 1; position >= 0; position-- {
 		comment := t.Comments[position]
-		above := line - len(lines) - 1
-		if t.Lines.ToTextPosition(comment.Start).Line != above ||
-			strings.TrimSpace(t.Text[t.Lines.Span(above).Start:comment.Start]) != "" {
+		if t.Lines.ToTextPosition(comment.Start).Line != line-len(lines)-1 || !t.IsAlone(comment) {
 			break
 		}
 
-		lines = append(lines, strings.TrimSpace(t.TextAt(comment)))
+		lines = append(lines, strings.TrimSpace(strings.TrimLeft(t.TextAt(comment), "#")))
 	}
 
 	slices.Reverse(lines)
@@ -355,50 +354,6 @@ func (s Statement) ResolveValueSpan() Span {
 // give it one, as = and ?= do. It is false for an empty text.
 func IsComparison(operator string) bool {
 	return operator != "" && operator != "=" && operator != "?="
-}
-
-// A StatementDifference is one top statement that two trees of a file write differently. Before
-// and After are its statement in each tree, 0 where that tree has none: an added statement has no
-// Before, and a removed one no After.
-type StatementDifference struct {
-	Key    string
-	Before int32
-	After  int32
-}
-
-// Compare returns the top statements that two trees write differently. It pairs them by their
-// unquoted key, the first of a key in one tree with the first in the other, and a pair differs
-// where their HashStatement does, so a block only laid out anew is no difference. The differences
-// are in the order of the first tree, then those only the second has, in its order.
-func Compare(before, after *Tree) []StatementDifference {
-	unpaired := map[string][]int32{}
-	for statement := range after.Children(0) {
-		key := after.Unquoted(after.Statements[statement].Key)
-		unpaired[key] = append(unpaired[key], statement)
-	}
-
-	var differences []StatementDifference
-	for statement := range before.Children(0) {
-		difference := StatementDifference{Key: before.Unquoted(before.Statements[statement].Key), Before: statement}
-		if rest := unpaired[difference.Key]; len(rest) > 0 {
-			difference.After, unpaired[difference.Key] = rest[0], rest[1:]
-		}
-
-		if difference.After == 0 || before.HashStatement(statement) != after.HashStatement(difference.After) {
-			differences = append(differences, difference)
-		}
-	}
-
-	for statement := range after.Children(0) {
-		// What is left of a key's statements are its last ones, met here in order.
-		key := after.Unquoted(after.Statements[statement].Key)
-		if rest := unpaired[key]; len(rest) > 0 && rest[0] == statement {
-			differences = append(differences, StatementDifference{Key: key, After: statement})
-			unpaired[key] = rest[1:]
-		}
-	}
-
-	return differences
 }
 
 // A ParseError is one place where a text breaks its syntax. It carries no sentence: the words a

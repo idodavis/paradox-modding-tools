@@ -79,13 +79,15 @@ type ShownAddress struct {
 	Address   string `json:"address"`
 }
 
-// OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given in its
-// first editor group, and sends EventAppWindowsChanged. It is an error where one of its name is
-// open.
+// OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given opened in
+// its active editor group as OpenTab opens each, the last one shown, and sends
+// EventAppWindowsChanged. It is an error where one of its name is open.
 func (s *Service) OpenAppWindow(appWindow AppWindow, tabs []Tab) error {
 	if len(tabs) > 0 {
 		editorGroup, _ := findTargetGroup(&appWindow, 0) // the active one is always found or made
-		editorGroup.Tabs = append(editorGroup.Tabs, tabs...)
+		for _, tab := range tabs {
+			showTab(editorGroup, tab, len(editorGroup.Tabs))
+		}
 		trimEditorGroups(&appWindow)
 	}
 
@@ -169,12 +171,7 @@ func (s *Service) ListAppWindows() []AppWindow {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var appWindows []AppWindow
-	for _, appWindow := range s.appWindows {
-		appWindows = append(appWindows, cloneAppWindow(appWindow))
-	}
-
-	return appWindows
+	return cloneAppWindows(s.appWindows)
 }
 
 // FindPageHolder returns the name of the app window that holds a page: the page's own where it has

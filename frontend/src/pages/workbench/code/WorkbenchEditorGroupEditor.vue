@@ -1,30 +1,25 @@
 <script setup lang="ts">
+import type { ContextMenuItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
 import { Clipboard } from "@wailsio/runtime";
 import * as monaco from "monaco-editor/editor/editor.api";
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  useTemplateRef,
-  watch,
-  watchEffect,
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 
+import { describeShortcut } from "@/app/commands";
 import { useCommands } from "@/app/useCommands";
-import { useSettings } from "@/app/useSettings";
+import { useMonaco } from "@/app/useMonaco";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { makeSendEdit } from "@/lib/file";
 import { formatError } from "@/lib/format";
-import { describeOrigin, ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
+import { ORIGIN_AGENT_FOLDER } from "@/lib/origin";
 import { joinPath } from "@/lib/path";
-import { useMonaco } from "@/lib/useMonaco";
+import { didSettle } from "@/lib/query";
+import { makeCompareTab, makeFileTab } from "@/lib/tabs";
 import { useToasts } from "@/lib/useToasts";
-import { fixesQuery } from "@/queries/editor";
+import { caretQuery, fixesQuery } from "@/queries/editor";
+import type { TextPosition } from "@/queries/editor";
 import { placeQuery, useApplyEdit, useResetText, useSaveTexts } from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
-import type { ModelSync } from "@/stores/models";
 import { useWorkbenchStore } from "@/stores/workbench";
 import type { Site } from "@internal/document";
 import { Format, HidingRule } from "@internal/files";
@@ -32,10 +27,11 @@ import { EditWork } from "@internal/loadorder";
 import type { FindingList } from "@services/editor";
 import type { Mod } from "@services/workspace";
 
-import { makeCompareTab, makeFileTab } from "./tabs";
 import { useCaret } from "./useCaret";
-import type { FilePosition } from "./useCaret";
-import { useHoveredWord } from "./useHoveredWord";
+import { useChangedLines } from "./useChangedLines";
+import { listFindingsAt } from "./useFindings";
+import { SITE_ACTIONS, useHoveredWord } from "./useHoveredWord";
+import { useOpenModel } from "./useOpenModel";
 import WorkbenchEditorGroupEditorHoverCard from "./WorkbenchEditorGroupEditorHoverCard.vue";
 
 const { path, editorGroupId, isActive, findingList } = defineProps<{
@@ -56,35 +52,16 @@ const emit = defineEmits<{
 }>();
 
 /** Where the caret is in the file, and undefined while the editor shows none. */
-const caretPosition = defineModel<FilePosition>("caretPosition");
+const caretPosition = defineModel<Omit<TextPosition, "version">>("caretPosition");
 
 const modelsStore = useModelsStore();
 const workbenchStore = useWorkbenchStore();
-const { openWorkspace } = useSettings();
+const { openWorkspace, ownMods, describeOrigin } = useOpenedWorkspace();
 const { editorOptions } = useMonaco();
 const { copyText } = useToasts();
-const { commands, runCommand } = useCommands();
+const { listMenuItems } = useCommands();
 
-// The file's model is open while its tab shows, by a sync that stays the file's own where the
-// file moves.
-const sync = shallowRef<ModelSync>();
-
-watch(
-  () => path,
-  (newPath) => {
-    const left = sync.value;
-
-    sync.value = newPath === "" ? undefined : modelsStore.openModel(newPath);
-    if (left !== undefined) {
-      void modelsStore.closeModel(left);
-    }
-  },
-  { immediate: true },
-);
-
-const open = computed(() => sync.value && modelsStore.openModels.get(sync.value.path));
-const model = computed(() => open.value?.model);
-const failure = computed(() => (sync.value && modelsStore.openFailures.get(sync.value.path)) ?? "");
+const { model, textState, failure } = useOpenModel(() => path);
 
 // One editor shows each file tab of its editor group in turn, and keeps where each was left.
 const container = useTemplateRef("container");
@@ -103,6 +80,21 @@ function followCaret() {
   caretPosition.value = position
     ? { path, line: position.lineNumber, column: position.column }
     : undefined;
+}
+
+// Monaco has no act that lists every reference in Search, which PMT's own act is.
+async function findAllReferences(shown: monaco.editor.ICodeEditor) {
+  const shownModel = shown.getModel();
+  const position = shown.getPosition();
+  const caret =
+    shownModel && position && (await modelsStore.askAt(shownModel, position, caretQuery));
+  if (caret?.definition) {
+    workbenchStore.findReferences({
+      database: caret.definition.database,
+      definitionKey: caret.definition.key,
+      askedFrom: path,
+    });
+  }
 }
 
 onMounted(() => {
@@ -124,14 +116,15 @@ onMounted(() => {
     }
   });
   created.onDidChangeCursorPosition(followCaret);
+  created.addAction({
+    id: "pmt.findAllReferences",
+    label: "Find all references",
+    keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.F12],
+    run: findAllReferences,
+  });
   editor.value = created;
 });
-onBeforeUnmount(() => {
-  editor.value?.dispose();
-  if (sync.value !== undefined) {
-    void modelsStore.closeModel(sync.value);
-  }
-});
+onBeforeUnmount(() => editor.value?.dispose());
 
 // A model the editor leaves is kept as it was left, by the path its file had, and the one it
 // takes is shown as that path's was left: a moved file's new model as its old one. The editor
@@ -151,17 +144,18 @@ watch([() => editor.value, model, () => path], ([created, shown], [, , leftPath]
 });
 
 // Once the file shows, the editor takes the range Go said to show.
-watch(
-  [() => editor.value, model, () => workbenchStore.shownRange],
-  ([created, shown]) => {
-    const range = shown && workbenchStore.takeShownRange(editorGroupId, path);
-    if (range) {
-      created?.setSelection(range);
-      created?.revealRangeInCenterIfOutsideViewport(range);
-      created?.focus();
-    }
+workbenchStore.takeRequests(
+  "shownRange",
+  ({ range }) => {
+    editor.value?.setSelection(range);
+    editor.value?.revealRangeInCenterIfOutsideViewport(range);
+    editor.value?.focus();
   },
-  { flush: "post" },
+  (shown) =>
+    shown.editorGroup === editorGroupId &&
+    shown.path === path &&
+    editor.value !== undefined &&
+    model.value !== undefined,
 );
 
 // The site the user is at is this editor's while its editor group is the active one. A range
@@ -178,20 +172,25 @@ watch(
   { flush: "post" },
 );
 
+useChangedLines(
+  () => editor.value,
+  () => path,
+);
+
 const { data: place } = useQuery(() => ({ ...placeQuery(path), enabled: path !== "" }));
 const readOnlyReason = computed(() => formatError(place.value?.readOnlyReason ?? ""));
 
-watchEffect(() =>
-  editor.value?.updateOptions({
-    ...editorOptions.value,
-    readOnly: readOnlyReason.value !== "",
-    readOnlyMessage: { value: readOnlyReason.value },
+watch([() => editor.value, editorOptions, readOnlyReason], ([created, options, reason]) =>
+  created?.updateOptions({
+    ...options,
+    readOnly: reason !== "",
+    readOnlyMessage: { value: reason },
   }),
 );
 
 // A file changed or deleted on disk under unsaved text waits for the user's word.
-const isStale = computed(() => open.value?.textState.isStale && open.value.textState.isUnsaved);
-const isGone = computed(() => open.value?.textState.diskHash === "");
+const isStale = computed(() => textState.value?.isStale && textState.value.isUnsaved);
+const isGone = computed(() => textState.value?.diskHash === "");
 const { mutate: saveTexts } = useSaveTexts();
 const { mutate: resetText } = useResetText();
 
@@ -199,32 +198,37 @@ function compareWithDisk() {
   void workbenchStore.openTab(makeCompareTab({ path, isOnDisk: true }, { path, isOnDisk: false }));
 }
 
-// What the game does with a file it does not read, by the rule that hides it. A file it does
-// not load where it is names no root: it is a mod's own outside every stage, or the agent
-// folder's.
-const HIDING_SENTENCES: Record<string, string> = {
-  [HidingRule.HidingShadowed]: "Replaced by",
-  [HidingRule.HidingReplacePath]: "Not read by the game: its folder is replaced by",
-  [HidingRule.HidingUnmounted]: "The game won't load this file here.",
+/**
+ * What the game does with a file it does not read, by the rule that hides it, and whether the
+ * sentence goes on with the root whose copy it reads instead.
+ */
+const HIDINGS: Record<string, { sentence: string; namesRoot: boolean }> = {
+  [HidingRule.HidingShadowed]: { sentence: "Replaced by", namesRoot: true },
+  [HidingRule.HidingReplacePath]: {
+    sentence: "Not read by the game: its folder is replaced by",
+    namesRoot: true,
+  },
+  [HidingRule.HidingUnmounted]: {
+    sentence: "The game won't load this file here.",
+    namesRoot: false,
+  },
 };
+
+// A file the game does not load where it is is a mod's own outside every stage, or the agent
+// folder's, which a mod's same path would load.
 const hiding = computed(() => {
   const found = place.value?.hiding;
-  if (!found || openWorkspace.value == null) {
+  const said = found && HIDINGS[found.hidingRule];
+  if (!found || !said || openWorkspace.value == null) {
     return undefined;
   }
 
   const copy = place.value?.copies?.find((other) => other.origin === found.root.origin);
   const advice =
     place.value?.origin === ORIGIN_AGENT_FOLDER ? "Move it to the same path in a mod." : "";
-  const after =
-    found.hidingRule === HidingRule.HidingUnmounted
-      ? advice
-      : describeOrigin(openWorkspace.value, found.root.origin).name;
+  const after = said.namesRoot ? describeOrigin(found.root.origin).name : advice;
 
-  return {
-    sentence: `${HIDING_SENTENCES[found.hidingRule] ?? ""} ${after}`,
-    copyPath: copy?.path ?? "",
-  };
+  return { sentence: `${said.sentence} ${after}`.trim(), copyPath: copy?.path ?? "" };
 });
 
 function compareWithCopy(copyPath: string) {
@@ -233,22 +237,13 @@ function compareWithCopy(copyPath: string) {
   );
 }
 
-// The findings of the file that stand at a range of it, each by its first site.
-function listFindingsAt(range: monaco.IRange) {
-  return (findingList?.findings ?? []).filter((finding) => {
-    const site = finding.sites?.at(0);
-
-    return site?.path === path && monaco.Range.areIntersectingOrTouching(site.range, range);
-  });
-}
-
 // The hover card of the word the pointer rests on, in place of Monaco's own.
-const { hoveredWord, holdCard, dismiss } = useHoveredWord(
+const { hoveredWord, holdHoverCard, dismiss } = useHoveredWord(
   () => editor.value,
-  (range) => listFindingsAt(range).length > 0,
+  (range) => listFindingsAt(findingList, path, range).length > 0,
 );
 const hoveredFindings = computed(() =>
-  hoveredWord.value === undefined ? [] : listFindingsAt(hoveredWord.value.range),
+  hoveredWord.value === undefined ? [] : listFindingsAt(findingList, path, hoveredWord.value.range),
 );
 
 function openSite(site: Site) {
@@ -263,7 +258,9 @@ const isMenuOpen = ref(false);
 const caretFindings = computed(() => {
   const { line = 0, column = 0 } = caretPosition.value ?? {};
 
-  return isMenuOpen.value ? listFindingsAt(new monaco.Range(line, column, line, column)) : [];
+  return isMenuOpen.value
+    ? listFindingsAt(findingList, path, new monaco.Range(line, column, line, column))
+    : [];
 });
 const { data: fixes } = useQuery(() => ({
   ...fixesQuery(caretFindings.value),
@@ -283,12 +280,12 @@ function runAction(id: string) {
 }
 
 function readSelected() {
-  const model = editor.value?.getModel();
+  const shown = editor.value?.getModel();
   const selections = editor.value?.getSelections() ?? [];
 
   return selections
-    .map((selection) => model?.getValueInRange(selection) ?? "")
-    .join(model?.getEOL());
+    .map((selection) => shown?.getValueInRange(selection) ?? "")
+    .join(shown?.getEOL());
 }
 
 function replaceSelected(text: string) {
@@ -302,43 +299,37 @@ function replaceSelected(text: string) {
   editor.value?.pushUndoStop();
 }
 
-// Copying the whole file into a mod of the user's own, from a file that cannot be changed. A
-// refusal is said by the mutation.
+// Copying the whole file into a mod of the user's own, from a file that cannot be changed.
 const { mutateAsync: applyEdit } = useApplyEdit();
 
 async function copyFileTo(mod: Mod) {
   const copied = place.value;
-  if (copied == null) {
-    return;
-  }
-
-  const isCopied = await applyEdit(makeSendEdit(EditWork.WorkCopy, [copied], mod)).then(
-    () => true,
-    () => false,
-  );
-  if (isCopied) {
+  if (
+    copied != null &&
+    (await didSettle(applyEdit(makeSendEdit(EditWork.WorkCopy, [copied], mod))))
+  ) {
     void workbenchStore.openTab(makeFileTab(joinPath(mod.folder, copied.relativePath), false));
   }
 }
 
+/** A row of the menu on a word, which shows where it applies. */
+interface WordMenuItem extends ContextMenuItem {
+  shows?: boolean;
+}
+
 const menu = computed(() => {
   const definition = caret.value?.definition;
+  const word = caret.value?.word ?? "";
   const copied = caret.value?.override;
-  const ownMods = (openWorkspace.value?.mods ?? []).filter((mod) => !mod.isExternal);
-  const isOthers =
-    openWorkspace.value != null &&
-    place.value != null &&
-    describeOrigin(openWorkspace.value, place.value.origin).isReadOnly;
   const hasDefinition = Boolean(definition?.copies?.length);
-  const gameCopy =
-    place.value?.origin === ORIGIN_VANILLA
-      ? undefined
-      : place.value?.copies?.find((other) => other.origin === ORIGIN_VANILLA);
+  const hasImage = Boolean(caret.value?.hoverCard?.image);
   const canType = readOnlyReason.value === "";
-  const palette = commands.value.find((listed) => listed.command.id === "palette.open");
-  const formatCommand = commands.value.find((listed) => listed.command.id === "text.format");
-
-  return [
+  const canCopy = ownMods.value.length > 0;
+  // Go lays out what it reads as script, which the other formats of script are not.
+  const canFormat = [Format.FormatScript, Format.FormatGUI].includes(
+    place.value?.format ?? Format.$zero,
+  );
+  const groups: WordMenuItem[][] = [
     (fixes.value ?? []).flatMap((fix) =>
       fix === null
         ? []
@@ -350,114 +341,69 @@ const menu = computed(() => {
             },
           ],
     ),
-    ownMods.length === 0
-      ? []
-      : [
-          ...(copied
-            ? [
-                {
-                  label: `Override ${copied.key} in a mod`,
-                  icon: "i-lucide-copy-plus",
-                  onSelect: () => workbenchStore.overrideDefinition(copied),
-                },
-              ]
-            : []),
-          ...(isOthers
-            ? [
-                {
-                  label: "Copy this file into a mod…",
-                  icon: "i-lucide-copy-plus",
-                  onSelect: () =>
-                    workbenchStore.pickMod("Choose the mod to copy the file into", copyFileTo),
-                },
-              ]
-            : []),
-        ],
     [
-      ...(hasDefinition || caret.value?.hoverCard?.image
-        ? [
-            {
-              label: "Go to definition",
-              kbds: ["F12"],
-              onSelect: () => runAction("editor.action.revealDefinition"),
-            },
-            {
-              label: "Peek definition",
-              kbds: ["alt", "F12"],
-              onSelect: () => runAction("editor.action.peekDefinition"),
-            },
-          ]
-        : []),
-      ...(hasDefinition
-        ? [
-            {
-              label: "Peek references",
-              kbds: ["shift", "F12"],
-              // Monaco's "go to references" jumps to a lone reference and shows no peek.
-              onSelect: () => runAction("editor.action.referenceSearch.trigger"),
-            },
-            {
-              label: "Find all references",
-              onSelect: () =>
-                workbenchStore.findReferences({
-                  database: definition?.database ?? "",
-                  definitionKey: definition?.key ?? "",
-                  askedFrom: path,
-                }),
-            },
-          ]
-        : []),
-      ...(caret.value?.canRename
-        ? [{ label: "Rename", kbds: ["F2"], onSelect: () => runAction("editor.action.rename") }]
-        : []),
+      {
+        label: `Override ${copied?.key} in a mod`,
+        icon: "i-lucide-copy-plus",
+        shows: canCopy && Boolean(copied),
+        onSelect: () => copied && workbenchStore.overrideDefinition(copied),
+      },
+      {
+        label: "Copy this file into a mod…",
+        icon: "i-lucide-copy-plus",
+        shows: canCopy && place.value != null && describeOrigin(place.value.origin).isReadOnly,
+        onSelect: () =>
+          void workbenchStore.pickMod("Select the mod to copy the file into", copyFileTo),
+      },
     ],
-    gameCopy === undefined
-      ? []
-      : [
-          {
-            label: "Compare with the game's copy",
-            onSelect: () => compareWithCopy(gameCopy.path),
-          },
-        ],
     [
-      // Go lays out what it reads as script, which the other formats of script are not.
-      ...([Format.FormatScript, Format.FormatGUI].includes(place.value?.format ?? Format.$zero)
-        ? [
-            {
-              label: "Format document",
-              kbds: formatCommand?.shortcuts.at(0)?.split("_"),
-              isTyping: true,
-              onSelect: () => void runCommand("text.format"),
-            },
-          ]
-        : []),
+      ...SITE_ACTIONS.map((siteAction) => ({
+        label: siteAction.label,
+        kbds: [describeShortcut(siteAction.shortcut)],
+        shows: hasDefinition || (siteAction.takesImage && hasImage),
+        onSelect: () => runAction(siteAction.action),
+      })),
+      {
+        label: "Rename",
+        kbds: [describeShortcut("f2")],
+        shows: caret.value?.canRename,
+        onSelect: () => runAction("editor.action.rename"),
+      },
+    ],
+    [
+      {
+        label: "Look up in the wiki",
+        shows: word !== "",
+        onSelect: () => void workbenchStore.showInWiki(word),
+      },
+    ],
+    [
+      ...listMenuItems(["text.format"]).map((item) => ({ ...item, shows: canType && canFormat })),
       { label: "Copy path", onSelect: () => void copyText("Path", path) },
       {
         label: "Cut",
-        kbds: ["ctrl", "X"],
-        isTyping: true,
+        kbds: [describeShortcut("ctrl_x")],
+        shows: canType,
         onSelect: () => void Clipboard.SetText(readSelected()).then(() => replaceSelected("")),
       },
       {
         label: "Copy",
-        kbds: ["ctrl", "C"],
+        kbds: [describeShortcut("ctrl_c")],
         onSelect: () => void Clipboard.SetText(readSelected()),
       },
       {
         label: "Paste",
-        kbds: ["ctrl", "V"],
-        isTyping: true,
+        kbds: [describeShortcut("ctrl_v")],
+        shows: canType,
         onSelect: () => void Clipboard.Text().then(replaceSelected),
       },
-    ].filter((item) => canType || !item.isTyping),
-    [
-      {
-        label: "Command palette",
-        kbds: palette?.shortcuts.at(0)?.split("_"),
-        onSelect: () => void runCommand("palette.open"),
-      },
     ],
-  ].filter((items) => items.length > 0);
+    listMenuItems(["palette.open"]),
+  ];
+
+  return groups
+    .map((items) => items.filter((item) => item.shows ?? true))
+    .filter((items) => items.length > 0);
 });
 </script>
 
@@ -465,17 +411,28 @@ const menu = computed(() => {
   <div class="flex h-full min-h-0 flex-col">
     <div
       v-if="isStale"
-      class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-default bg-elevated px-3 py-1 text-12"
+      class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-default bg-warning/10 px-3 py-1 text-12"
     >
       <UIcon class="size-3.5 shrink-0 text-warning" name="i-lucide-triangle-alert" />
       <span class="min-w-40 flex-1">
-        {{ isGone ? "This file is gone from disk." : "This file changed on disk." }}
+        {{
+          isGone
+            ? "This file is gone from disk."
+            : "This file changed on disk while you have unsaved text here."
+        }}
       </span>
-      <UButton v-if="!isGone" label="Compare the two" size="xs" @click="compareWithDisk" />
-      <UButton label="Keep mine" size="xs" @click="saveTexts({ paths: [path] })" />
+      <UButton
+        v-if="!isGone"
+        icon="i-lucide-git-compare"
+        label="Compare the two"
+        size="xs"
+        @click="compareWithDisk"
+      />
+      <UButton label="Keep mine" size="xs" variant="ghost" @click="saveTexts({ paths: [path] })" />
       <UButton
         :label="isGone ? 'Close without saving' : 'Take the disk\'s'"
         size="xs"
+        variant="ghost"
         @click="resetText(path)"
       />
     </div>
@@ -492,10 +449,14 @@ const menu = computed(() => {
         @click="compareWithCopy(hiding.copyPath)"
       />
     </div>
-    <div v-if="failure" class="flex flex-col gap-1 p-4 text-13">
-      <p class="text-highlighted">PMT can't show this file.</p>
-      <p class="text-dimmed">{{ failure }}</p>
-    </div>
+    <UEmpty
+      v-if="failure"
+      class="flex-1"
+      :description="failure"
+      icon="i-lucide-file-x"
+      title="PMT can't show this file."
+      variant="naked"
+    />
     <UContextMenu :items="menu" @update:open="setMenuOpen">
       <!-- The menu takes its child as its own, so the editor's element stands inside it. -->
       <div v-show="!failure" class="min-h-0 flex-1">
@@ -507,8 +468,15 @@ const menu = computed(() => {
       :hovered-word="hoveredWord"
       :severities="findingList?.severities ?? undefined"
       @dismiss="dismiss"
-      @hold="holdCard"
+      @hold="holdHoverCard"
       @open="openSite"
     />
   </div>
 </template>
+
+<style scoped>
+/* The current line is marked at its left edge in the accent, as the board draws it. */
+:deep(.margin-view-overlays .current-line-margin) {
+  box-shadow: inset 2px 0 var(--accent);
+}
+</style>

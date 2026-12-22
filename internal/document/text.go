@@ -37,6 +37,7 @@ func (w *walk) walkLocalizations(encoding files.Encoding) {
 			Database: schema.ValueLocalization, Key: localization.Key, Role: RoleLocalizes,
 			Site: w.makeSite(localization.KeySpan), Holder: noHolder, Hash: hashText(localization.Text),
 		}).Position
+		w.categorizeLocalization(localization.KeySpan, CategoryDefinition)
 
 		for _, segment := range localization.Segments {
 			w.walkSegment(segment, localization.Key)
@@ -46,19 +47,28 @@ func (w *walk) walkLocalizations(encoding files.Encoding) {
 	w.holder = noHolder
 }
 
-// segmentDatabases holds the database a key that a text writes is of, by the class of its segment.
-var segmentDatabases = map[loc.SegmentClass]string{
-	loc.SegmentKey:    schema.ValueLocalization,
-	loc.SegmentFormat: schema.TextFormatting,
-	loc.SegmentIcon:   schema.TextIcons,
+// A segmentRow is what a segment of a localization's text is: the database of the key it writes,
+// and its category. Plain text and a line break have no row.
+type segmentRow struct {
+	database string
+	category Category
+}
+
+// segmentRows holds the row of each class of segment.
+var segmentRows = map[loc.SegmentClass]segmentRow{
+	loc.SegmentKey:      {database: schema.ValueLocalization, category: CategoryParameter},
+	loc.SegmentDataCall: {category: CategoryDataCall},
+	loc.SegmentFormat:   {database: schema.TextFormatting, category: CategoryFormat},
+	loc.SegmentIcon:     {database: schema.TextIcons, category: CategoryIcon},
 }
 
 // walkSegment adds a reference for each key a segment of a localization's text names. A data call
 // that is one key alone names a game concept, as [culture|E] does. One without the E may be the
 // game's own word, as a saved scope's is, but where the key begins as every concept's does.
 func (w *walk) walkSegment(segment loc.Segment, localizationKey string) {
+	w.categorizeLocalization(segment.Span, segmentRows[segment.SegmentClass].category)
 	for _, key := range loc.ListKeys(segment) {
-		w.addReference(segmentDatabases[key.SegmentClass], key.TextSpan, localizationKey)
+		w.addReference(segmentRows[key.SegmentClass].database, key.TextSpan, localizationKey)
 	}
 
 	if segment.DataCall == nil {
@@ -76,6 +86,13 @@ func (w *walk) walkSegment(segment loc.Segment, localizationKey string) {
 	w.isOptional = !hasPrefix && !strings.ContainsAny(segment.DataCall.Suffix, "Ee")
 	w.addReference(database.Key, step.Span, localizationKey)
 	w.isOptional = false
+}
+
+// categorizeLocalization keeps the category of a word of a localization file, where it has one.
+func (w *walk) categorizeLocalization(span jomini.Span, category Category) {
+	if category != 0 {
+		w.document.localizationCategories = append(w.document.localizationCategories, spanCategory{span, category})
+	}
 }
 
 // walkTableRows adds the occurrence that defines each row of a table file that is a database, at

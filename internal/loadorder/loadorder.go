@@ -1,8 +1,9 @@
 // Package loadorder answers for a game and a list of mods read together: what a definition is,
 // which of its copies the game uses and why, where it is referred to, what is wrong with the mods
-// and which edit fixes it, and what a GUI window or a coat of arms comes to with all it is made
-// from applied. It works every answer out from the indexes of the roots, and no package above it
-// reads the rules of a game again. It writes no file: an edit is for its caller to apply.
+// and which edit fixes it, what a GUI window or a coat of arms comes to with all it is made from
+// applied, and the hover card of a word of a file. It works every answer out from the indexes of
+// the roots, and no package above it reads the rules of a game again. It writes no file: an edit
+// is for its caller to apply.
 //
 // A LoadOrder changes none of what it is built from, so another order of the same mods is another
 // LoadOrder over the same indexes, with nothing scanned. Refresh gives the one that holds after
@@ -22,7 +23,6 @@ import (
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/install"
-	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/internal/schema"
@@ -89,6 +89,9 @@ type LoadOrder struct {
 	localizations *schema.Database
 
 	walked *walkedFiles
+
+	// fieldUses are those BuildDefinition has read, kept until the load order changes.
+	fieldUses *keptFieldUses
 }
 
 // Build returns the load order of the given options.
@@ -97,12 +100,15 @@ func Build(options BuildOptions) *LoadOrder {
 		options.Languages = append(slices.Clone(options.Languages), loc.BaseLanguage)
 	}
 
+	localizations := &schema.Database{
+		Field: schema.Field{Key: schema.ValueLocalization}, Folder: loc.LocalizationFolder,
+		WinnerRule: cmp.Or(options.Schema.LocalizationWinnerRule, options.Schema.WinnerRule),
+	}
+	localizations.FillLabels()
+
 	return &LoadOrder{
-		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*walkedFile{}}, ranks: rankFiles(options.Mounts),
-		localizations: &schema.Database{
-			Field: schema.Field{Key: schema.ValueLocalization}, Label: schema.ValueLocalization, Folder: loc.LocalizationFolder,
-			WinnerRule: cmp.Or(options.Schema.LocalizationWinnerRule, options.Schema.WinnerRule),
-		},
+		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*walkedFile{}},
+		ranks: rankFiles(options.Mounts), localizations: localizations, fieldUses: &keptFieldUses{},
 	}
 }
 
@@ -196,32 +202,17 @@ func (l *LoadOrder) ReadText(filePath string) (files.Text, error) {
 	return files.ReadText(filePath)
 }
 
-// ReadLines returns the line of code each site begins on, with no white space around it, for a
-// list that shows a site without its file open. A site of a file that cannot be read has "".
-func (l *LoadOrder) ReadLines(sites []document.Site) []string {
-	type readFile struct {
-		text  string
-		lines jomini.Lines
-	}
-	read := map[string]readFile{}
-
-	siteLines := make([]string, len(sites))
+// ReadSnippets returns the line of code each site begins on, as it is written, for a list that
+// shows a site without its file open. A site of a file that cannot be read, as one gone since the
+// site was found, has "".
+func (l *LoadOrder) ReadSnippets(sites []document.Site) []string {
+	reader := lineReader{loadOrder: l, byPath: map[string]textLines{}}
+	snippets := make([]string, len(sites))
 	for position, site := range sites {
-		file, ok := read[site.Path]
-		if !ok {
-			// A file that cannot be read has no line, as one that is gone since the site was found.
-			text, _ := l.ReadText(site.Path)
-			file = readFile{text: text.Text, lines: jomini.NewLines(text.Text)}
-			read[site.Path] = file
-		}
-
-		if line := site.Range.StartLine - 1; line >= 0 && line < file.lines.Count() {
-			span := file.lines.Span(line)
-			siteLines[position] = strings.TrimSpace(file.text[span.Start:span.End])
-		}
+		snippets[position], _ = reader.readLine(site.Path, site.Range.StartLine)
 	}
 
-	return siteLines
+	return snippets
 }
 
 // Filter returns the load order of the game and of those mods alone whose origins are given.
@@ -289,6 +280,7 @@ func (l *LoadOrder) ListDependencies(origin string) []string {
 func (l *LoadOrder) readChanged(changed map[string]bool) {
 	l.Indexes = l.refreshIndexes(changed)
 	l.walked = l.walked.filter(func(filePath string) bool { return !changed[files.FoldPath(filePath)] })
+	l.fieldUses = &keptFieldUses{}
 }
 
 // refreshIndexes returns the indexes without the files at the folded paths that changed, and then
@@ -305,7 +297,7 @@ func (l *LoadOrder) refreshIndexes(changed map[string]bool) []*index.Index {
 	byFolder := map[string][]files.File{}
 	for foldedPath := range changed {
 		position, ok := l.Mounts.FindFile(foldedPath)
-		if ok && index.IsScanned(l.Mounts.Files[position], nil) {
+		if ok && index.IsScanned(l.Mounts.Files[position], l.Languages) {
 			root, _ := l.Mounts.FindRoot(foldedPath)
 			byFolder[root.Folder] = append(byFolder[root.Folder], l.Mounts.Files[position])
 		}
@@ -366,6 +358,18 @@ func (l *LoadOrder) lookupDatabase(key string) (*schema.Database, bool) {
 	database, ok := l.Schema.Databases[key]
 
 	return database, ok
+}
+
+// isOwnMod reports whether an origin is a mod of the user's own, whose files PMT may change.
+func (l *LoadOrder) isOwnMod(origin string) bool {
+	mod, ok := l.FindMod(origin)
+
+	return ok && !mod.IsExternal
+}
+
+// findRoot returns the position of an origin's root in the mounts, and -1 where they have none.
+func (l *LoadOrder) findRoot(origin string) int {
+	return slices.IndexFunc(l.Mounts.Roots, func(root files.Root) bool { return root.Origin == origin })
 }
 
 // A Copy is one copy of a definition or of a localization key.
@@ -453,11 +457,16 @@ func rankFiles(mounts *files.Mounts) []int32 {
 	return ranks
 }
 
-// describeDatabase returns a database's label, and the words for what a path names.
+// describeDatabase returns a database's label, the words for what a path names, and the key itself
+// where the schema has no database of it.
 func (l *LoadOrder) describeDatabase(key string) string {
+	if key == schema.ValueFile {
+		return "the files the game reads"
+	}
+
 	if database, ok := l.lookupDatabase(key); ok {
 		return database.Label
 	}
 
-	return "the files the game reads"
+	return key
 }

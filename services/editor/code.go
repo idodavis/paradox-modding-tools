@@ -30,8 +30,8 @@ type FileColor struct {
 // ListTokens returns the words of a file that begin on the lines from first to last, as an editor
 // counts them, each with what it is, the way an editor takes semantic tokens: five numbers a word.
 // They are how many lines it is below the word before it, how many columns it begins after that
-// word, or after the start of its line where that is another, its length, the place of what it is
-// among ListCategories, and 0. A file that is no script, GUI or localization file has none.
+// word, or after the start of its line where that is another, its length, its document.Category
+// less one, and 0. A file that is no script, GUI or localization file has none.
 func (s *Service) ListTokens(path string, first, last int) ([]uint32, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
@@ -56,19 +56,6 @@ func (s *Service) ListTokens(path string, first, last int) ([]uint32, error) {
 	return numbers, nil
 }
 
-// ListCategories returns what a word of ListTokens may be, in the order its numbers count them
-// from 0, each a document.Category. They are numbers, since JSON writes a list of a type that is a
-// byte as one text.
-func (s *Service) ListCategories() []int {
-	// CategoryIcon is the last of them.
-	categories := make([]int, document.CategoryIcon)
-	for position := range categories {
-		categories[position] = position + 1
-	}
-
-	return categories
-}
-
 // ListHints returns what an editor shows beside the code of a script or GUI file, for the lines
 // from first to last: after each localization key, its text, unless Settings turns those off, and
 // after each date given to a key that takes one, the date in words, by the calendar of the file's
@@ -85,7 +72,7 @@ func (s *Service) ListHints(path string, first, last int) ([]Hint, error) {
 	}
 
 	hints := listDateHints(walked.Records, first, last, findCalendar(open, path))
-	if !readSetting[bool](s.config.Config(), open, app.TextHintsSetting) {
+	if !app.ReadWorkspaceSetting[bool](s.config.Config(), open.ID, app.TextHintsSetting) {
 		return hints, nil
 	}
 
@@ -163,7 +150,7 @@ func listDateHints(records []document.Record, first, last int, calendar app.Mod)
 			continue
 		}
 
-		if date, ok := findDate(record); ok {
+		if date, ok := loadorder.FindDate(record); ok {
 			hints = append(hints, Hint{Line: at.EndLine, Column: at.EndColumn, Text: describeDate(calendar, date)})
 		}
 
@@ -183,14 +170,6 @@ func findCalendar(open *workspace.OpenWorkspace, path string) app.Mod {
 	}
 
 	return open.Mods[position].Mod
-}
-
-// findDate returns the date a record's plain value writes where its key takes one, and false for
-// any other value and for a date no calendar has.
-func findDate(record document.Record) (jomini.GameDate, bool) {
-	date, ok := jomini.ParseGameDate(record.Value)
-
-	return date, ok && date.IsValid() && record.Field != nil && record.Field.Value == schema.ValueDate
 }
 
 // describeDate returns a date in words, as 15 September 1066, with the months and the era of a

@@ -7,17 +7,24 @@ export {
 };
 
 export type {
-    Caret,
     Completion,
     CompletionList,
-    DefinitionGroup,
     DefinitionList,
     DefinitionOptions,
     FileColor,
     FileFinding,
     FindingList,
     Hint,
-    HoverCard,
     ListedDatabase,
-    Signature
+    Sheet,
+    SheetCell,
+    SheetColumn,
+    SheetFilter,
+    SheetHeading,
+    SheetOptions,
+    SheetQuery,
+    SheetRow,
+    SheetRows,
+    Signature,
+    Subgroup
 } from "./models.js";

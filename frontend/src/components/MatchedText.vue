@@ -16,7 +16,7 @@ const pieces = computed(() => splitMatched(text, ranges));
 <template>
   <span>
     <template v-for="(piece, position) in pieces" :key="position">
-      <mark v-if="piece.isMatched" class="rounded-xs bg-secondary/20 text-highlighted">
+      <mark v-if="piece.isMatched" class="bg-transparent font-semibold text-highlighted">
         {{ piece.text }}
       </mark>
       <template v-else>{{ piece.text }}</template>

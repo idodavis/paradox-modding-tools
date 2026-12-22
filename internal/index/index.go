@@ -14,7 +14,6 @@
 package index
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -97,11 +96,8 @@ const (
 	textDatabase = iota
 	textKey
 	textRole
-
-	// textField is a reference's field. A defining occurrence has none, and its definition group
-	// stands there: a text more would make each of the millions eight bytes longer.
 	textField
-
+	textSubgroup
 	textParameters
 	textEntryMode
 	textDate
@@ -298,32 +294,26 @@ func (i *Index) makeOccurrence(file File, position int32) document.Occurrence {
 		parameters = strings.Split(written, parameterSeparator)
 	}
 
-	role := i.Texts[kept.Texts[textRole]]
-	field, definitionGroup := i.Texts[kept.Texts[textField]], ""
-	if role == document.RoleDefines {
-		field, definitionGroup = "", field
-	}
-
 	return document.Occurrence{
 		Database: i.Texts[kept.Texts[textDatabase]],
 		Key:      i.Texts[kept.Texts[textKey]],
-		Role:     role,
+		Role:     i.Texts[kept.Texts[textRole]],
 		Site: document.Site{Path: file.Path, Range: jomini.Range{
 			StartLine: int(kept.StartLine), StartColumn: int(kept.StartColumn),
 			EndLine: int(kept.EndLine), EndColumn: int(kept.EndColumn),
 		}},
-		Position:        position - file.Start,
-		Holder:          kept.Holder,
-		Field:           field,
-		Own:             kept.Own,
-		Optional:        kept.Optional,
-		Parameters:      parameters,
-		EntryMode:       i.Texts[kept.Texts[textEntryMode]],
-		Priority:        kept.Priority,
-		Hash:            kept.Hash,
-		Local:           kept.Local,
-		Date:            date,
-		DefinitionGroup: definitionGroup,
+		Position:   position - file.Start,
+		Holder:     kept.Holder,
+		Field:      i.Texts[kept.Texts[textField]],
+		Own:        kept.Own,
+		Optional:   kept.Optional,
+		Parameters: parameters,
+		EntryMode:  i.Texts[kept.Texts[textEntryMode]],
+		Priority:   kept.Priority,
+		Hash:       kept.Hash,
+		Local:      kept.Local,
+		Date:       date,
+		Subgroup:   i.Texts[kept.Texts[textSubgroup]],
 	}
 }
 
@@ -340,7 +330,8 @@ func (i *Index) keepOccurrence(occurrence document.Occurrence) {
 			textDatabase:   i.intern(occurrence.Database),
 			textKey:        i.intern(occurrence.Key),
 			textRole:       i.intern(occurrence.Role),
-			textField:      i.intern(cmp.Or(occurrence.Field, occurrence.DefinitionGroup)),
+			textField:      i.intern(occurrence.Field),
+			textSubgroup:   i.intern(occurrence.Subgroup),
 			textParameters: i.intern(strings.Join(occurrence.Parameters, parameterSeparator)),
 			textEntryMode:  i.intern(occurrence.EntryMode),
 			textDate:       i.intern(date),

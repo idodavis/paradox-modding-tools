@@ -27,14 +27,6 @@ export function CloseAppWindow(name: string): $CancellablePromise<void> {
 }
 
 /**
- * CloseFileTabs closes every tab of a file, or of a file below a folder, in every app window: a
- * compare of it too.
- */
-export function CloseFileTabs(path: string): $CancellablePromise<void> {
-    return $Call.ByID(2450996415, path);
-}
-
-/**
  * CloseTabs closes the tabs at the positions given of an editor group. An editor group left with
  * no tab closes too, but the last one of its app window.
  */
@@ -75,6 +67,16 @@ export function FindUpdate(): $CancellablePromise<string> {
 }
 
 /**
+ * FollowFiles has the tabs of files that were moved or deleted follow them, in every app window.
+ * moved maps the path of a file or of a folder to where it is now, and to "" where it is gone. A
+ * tab of a gone file closes, a compare of it too, and so does a tab that comes to show what
+ * another tab of its editor group does.
+ */
+export function FollowFiles(moved: { [_ in string]?: string } | null): $CancellablePromise<void> {
+    return $Call.ByID(2749925497, moved);
+}
+
+/**
  * HasCrashed reports whether the run before this one never closed. A dev build, which is stopped
  * each time it is built again, reports none.
  */
@@ -98,6 +100,15 @@ export function InstallRelease(version: string): $CancellablePromise<void> {
  */
 export function ListAppWindows(): $CancellablePromise<$models.AppWindow[] | null> {
     return $Call.ByID(2733797715);
+}
+
+/**
+ * ListClosingFiles returns the files that the tabs at the positions given of an editor group show
+ * and no other tab of any app window does, so that closing those tabs leaves each in none. It is
+ * an error where the app window, the editor group or a tab is not there.
+ */
+export function ListClosingFiles(appWindowName: string, groupID: number, positions: number[] | null): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3104372789, appWindowName, groupID, positions);
 }
 
 /**
@@ -143,14 +154,6 @@ export function LookupAppWindow(name: string): $CancellablePromise<$models.AppWi
 }
 
 /**
- * MoveFileTabs has every tab of a file that was moved, or of a file below a folder that was, show
- * it where it is now. A tab that then shows what another tab of its editor group does closes.
- */
-export function MoveFileTabs(path: string, newPath: string): $CancellablePromise<void> {
-    return $Call.ByID(3936862632, path, newPath);
-}
-
-/**
  * MoveTab moves a tab along its editor group, into another one, or into a new one at a side of one,
  * in its app window or in another. The tab is kept, and shows where it lands. Where the editor
  * group it goes to has it open already, that one shows and the moved one closes.
@@ -160,9 +163,9 @@ export function MoveTab(move: $models.TabMove): $CancellablePromise<void> {
 }
 
 /**
- * OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given in its
- * first editor group, and sends EventAppWindowsChanged. It is an error where one of its name is
- * open.
+ * OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given opened in
+ * its active editor group as OpenTab opens each, the last one shown, and sends
+ * EventAppWindowsChanged. It is an error where one of its name is open.
  */
 export function OpenAppWindow(appWindow: $models.AppWindow, tabs: $models.Tab[] | null): $CancellablePromise<void> {
     return $Call.ByID(3217036758, appWindow, tabs);
@@ -245,6 +248,14 @@ export function ShowInFileManager(path: string): $CancellablePromise<void> {
  */
 export function ShowTab(appWindowName: string, groupID: number, position: number): $CancellablePromise<void> {
     return $Call.ByID(3893650693, appWindowName, groupID, position);
+}
+
+/**
+ * ShowTabView has the tab at a position of an editor group show its file in a view: "" for its
+ * text, ViewSheet or ViewRichText.
+ */
+export function ShowTabView(appWindowName: string, groupID: number, position: number, view: $models.TabView): $CancellablePromise<void> {
+    return $Call.ByID(1980065880, appWindowName, groupID, position, view);
 }
 
 /**

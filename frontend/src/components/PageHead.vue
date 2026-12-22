@@ -25,7 +25,7 @@ defineSlots<{
       variant="ghost"
     />
     <div class="flex min-w-0 flex-col">
-      <h1 class="truncate text-20 text-highlighted">{{ heading }}</h1>
+      <h1 class="truncate text-20 font-semibold text-highlighted">{{ heading }}</h1>
       <p v-if="summary" class="truncate text-13 text-dimmed">{{ summary }}</p>
     </div>
     <div class="ml-auto flex shrink-0 items-center gap-2">

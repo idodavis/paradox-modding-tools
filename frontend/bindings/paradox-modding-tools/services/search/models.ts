@@ -15,6 +15,20 @@ import * as loadorder$0 from "../../internal/loadorder/models.js";
 import * as match$0 from "../../internal/match/models.js";
 
 /**
+ * DefinitionHits are what a typed text finds among the load order's definitions and localization
+ * keys, the best first. A hit's ranges are its title's, then its key's.
+ */
+export interface DefinitionHits {
+    "definitions": match$0.Hit<loadorder$0.Definition>[] | null;
+
+    /**
+     * Texts are the localization keys, each with its text as its Title and, as its TextOf, the
+     * definition whose title or description the text is.
+     */
+    "texts": match$0.Hit<loadorder$0.Definition>[] | null;
+}
+
+/**
  * A FileHits is one file with the hits of a search in it, in the order written.
  */
 export interface FileHits {
@@ -47,20 +61,6 @@ export interface FileHits {
 }
 
 /**
- * A Found is what a typed text finds among the load order's definitions and localization keys, the
- * best first. A hit's ranges are its title's, then its key's.
- */
-export interface Found {
-    "definitions": match$0.Hit<loadorder$0.Definition>[] | null;
-
-    /**
-     * Texts are the localization keys, each with its text as its Title and, as its TextOf, the
-     * definition whose title or description the text is.
-     */
-    "texts": match$0.Hit<loadorder$0.Definition>[] | null;
-}
-
-/**
  * A Hit is one place a search found.
  */
 export interface Hit {
@@ -68,7 +68,7 @@ export interface Hit {
 
     /**
      * Line is the line the hit is on without the white space it opens with, and LineRange where
-     * the hit is in it. A long line is trimmed around the hit.
+     * the hit is in it. A long line is trimmed around the hit, and "…" marks a trimmed start.
      */
     "line": string;
     "lineRange": jomini$0.Range;

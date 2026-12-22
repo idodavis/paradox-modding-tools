@@ -8,6 +8,8 @@
 game:
   name: Crusader Kings III
   short_name: CK3
+  # The interface's red, gfx/interface/colors/red.dds, as gui/shared/colors.gui:198 uses it.
+  interface_color: "#b23131"
   descriptor: descriptor.mod
   launcher_descriptor: true
   steam_app_id: 1158310
@@ -102,8 +104,13 @@ schema:
     # PMT would take game_concept_%s for the title, which is a game concept's.
     character_backgrounds: {folder: common/character_backgrounds, title_key: none}
 
-    # PMT would take %s_request for the title, which is what the contract asks for.
-    task_contracts: {folder: common/task_contracts, title_key: none, group_field: group}
+    # PMT would take %s_request for the title, which is what the contract asks for. See
+    # common/task_contracts/_task_contracts.info.
+    task_contracts:
+      folder: common/task_contracts
+      title_key: none
+      subgroup_field: group
+      text_keys: {task_contract_request: "%s_request"}
 
     # Script writes duchy and county for a tier, and never for a flavorization.
     flavorization: {folder: common/flavorization, text_only: yes}
@@ -111,40 +118,56 @@ schema:
     # A concept's other names, written inside it: counties for county. A text links to either.
     # See common/game_concepts/_game_concepts.info.
     alias:
+      singular_label: alias
       folder: common/game_concepts
       nested_in: ["*/alias"]
       taken_as: game_concepts
       text_only: yes
 
+    # The same in the singular as in the plural.
+    county_potential_trade_goods:
+      folder: common/trade/county_potential_trade_goods
+      singular_label: county potential trade goods
+
     # These have files in folders below too.
     buildings: {folder: common/buildings, subfolders: yes}
-    decisions: {folder: common/decisions, subfolders: yes, group_field: decision_group_type}
+    # A decision's other texts have keys of their own, each made from the decision's key. See
+    # common/decisions/_decisions.info.
+    decisions:
+      folder: common/decisions
+      subfolders: yes
+      subgroup_field: decision_group_type
+      text_keys: {selection_tooltip: "%s_tooltip", confirm_text: "%s_confirm"}
     opinion_modifiers: {folder: common/opinion_modifiers, subfolders: yes}
 
     # What the game lists the definitions of each of these under: the key nearly every one writes,
     # with a few values among them all. The explorer lists them the same way.
-    artifacts_types: {folder: common/artifacts/types, group_field: slot}
-    bookmarks: {folder: common/bookmarks/bookmarks, group_field: group}
-    casus_belli_types: {folder: common/casus_belli_types, group_field: group}
-    character_interactions: {folder: common/character_interactions, group_field: category}
-    colored_emblems: {folder: gfx/coat_of_arms/colored_emblems, group_field: category}
-    council_tasks: {folder: common/council_tasks, group_field: position}
-    culture_cultures: {folder: common/culture/cultures, group_field: heritage}
-    doctrine_group_types: {folder: common/religion/doctrine_group_types, group_field: category}
-    dynasty_perks: {folder: common/dynasty_perks, group_field: legacy}
-    features: {folder: common/artifacts/features, group_field: group}
-    focuses: {folder: common/focuses, group_field: lifestyle}
-    innovations: {folder: common/culture/innovations, group_field: culture_era}
-    laws: {folder: common/laws, group_field: law_group_type}
-    legend_seeds: {folder: common/legends/legend_seeds, group_field: type}
-    lifestyle_perks: {folder: common/lifestyle_perks, group_field: lifestyle}
-    men_at_arms_types: {folder: common/men_at_arms_types, group_field: type}
-    message_filter_types: {folder: common/message_filter_types, group_field: group}
-    pillars: {folder: common/culture/pillars, group_field: type}
-    scheme_types: {folder: common/schemes/scheme_types, group_field: category}
-    situation_situations: {folder: common/situation/situations, group_field: situation_group_type}
-    traditions: {folder: common/culture/traditions, group_field: category}
-    tutorial_lessons: {folder: common/tutorial_lessons, group_field: chain}
+    artifacts_types: {folder: common/artifacts/types, subgroup_field: slot}
+    bookmarks: {folder: common/bookmarks/bookmarks, subgroup_field: group}
+    casus_belli_types: {folder: common/casus_belli_types, subgroup_field: group}
+    character_interactions: {folder: common/character_interactions, subgroup_field: category}
+    colored_emblems: {folder: gfx/coat_of_arms/colored_emblems, subgroup_field: category}
+    council_tasks: {folder: common/council_tasks, subgroup_field: position}
+    # See common/culture/cultures/_cultures.info for the two keys.
+    culture_cultures:
+      folder: common/culture/cultures
+      subgroup_field: heritage
+      text_keys: {collective_noun: "%s_collective_noun", prefix: "%s_prefix"}
+    doctrine_group_types: {folder: common/religion/doctrine_group_types, subgroup_field: category}
+    dynasty_perks: {folder: common/dynasty_perks, subgroup_field: legacy}
+    features: {folder: common/artifacts/features, subgroup_field: group}
+    focuses: {folder: common/focuses, subgroup_field: lifestyle}
+    innovations: {folder: common/culture/innovations, subgroup_field: culture_era}
+    laws: {folder: common/laws, subgroup_field: law_group_type}
+    legend_seeds: {folder: common/legends/legend_seeds, subgroup_field: type}
+    lifestyle_perks: {folder: common/lifestyle_perks, subgroup_field: lifestyle}
+    men_at_arms_types: {folder: common/men_at_arms_types, subgroup_field: type}
+    message_filter_types: {folder: common/message_filter_types, subgroup_field: group}
+    pillars: {folder: common/culture/pillars, subgroup_field: type}
+    scheme_types: {folder: common/schemes/scheme_types, subgroup_field: category}
+    situation_situations: {folder: common/situation/situations, subgroup_field: situation_group_type}
+    traditions: {folder: common/culture/traditions, subgroup_field: category}
+    tutorial_lessons: {folder: common/tutorial_lessons, subgroup_field: chain}
 
     # The game joins all copies of an on action. Only one copy may write trigger, and one effect.
     # See common/on_action/_on_actions.info.
@@ -245,7 +268,7 @@ schema:
 
     # A trait's block holds modifiers beside its own keys. A trait with one track is named in the
     # track's place: lifestyle_reveler_xp_gain_mult. See common/traits/_traits.info.
-    traits: {folder: common/traits, value: modifiers, taken_as: tracks, group_field: category}
+    traits: {folder: common/traits, value: modifiers, taken_as: tracks, subgroup_field: category}
 
     # A trait makes a group by naming it: group = education_martial. Many traits name the same one,
     # so every copy counts. A group can be named in a trait's place, as has_trait does.

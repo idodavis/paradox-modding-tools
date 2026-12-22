@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import { pickPath } from "@/lib/dialog";
-import { formatAgo, formatCount } from "@/lib/format";
+import { formatCount, formatScan } from "@/lib/format";
 import { InstallState } from "@internal/install";
 import type { Game } from "@internal/install";
 import type { Install, OpenWorkspace } from "@services/workspace";
@@ -21,7 +21,7 @@ const {
   canPick?: boolean;
   /** Whether an install is added here: one a store knows, or another folder. */
   canAdd?: boolean;
-  /** The open workspace, whose install's row says what the game's documentation lists. */
+  /** The open workspace, whose install's line says what the game's documentation lists. */
   openWorkspace?: OpenWorkspace | null;
 }>();
 
@@ -35,8 +35,19 @@ const emit = defineEmits<{
 /** The id of the install that is picked, and "" where none is. */
 const pickedId = defineModel<string>({ default: "" });
 
-// An install that is not added is listed only where it can be.
-const listed = computed(() => installs.filter((install) => canAdd || install.id !== ""));
+const added = computed(() => installs.filter((install) => install.id !== ""));
+const found = computed(() => installs.filter((install) => install.store !== ""));
+
+// A card per added install, lit while picked. Where none is picked here the cards are shown alone,
+// so the group is held back without looking it.
+const ADDED_UI = {
+  fieldset: "gap-2",
+  item: "bg-elevated py-2.5 pe-2 opacity-100",
+  container: "h-4.5",
+  wrapper: "flex min-w-0 flex-col gap-0.5",
+  label: "cursor-default",
+  description: "cursor-default",
+};
 
 // What a store says of an install's files, in words.
 const INSTALL_STATE_LABELS: Record<string, string> = {
@@ -45,29 +56,38 @@ const INSTALL_STATE_LABELS: Record<string, string> = {
   [InstallState.InstallUpdating]: "being updated",
 };
 
-function describeScan(install: Install) {
-  return install.id === "" ? "not added" : `scanned ${formatAgo(install.scannedAt, Date.now())}`;
+function describeStore(install: Install) {
+  return `${install.store}: ${INSTALL_STATE_LABELS[install.installState]}`;
 }
 
 // The three counts are the open workspace's, so only the install it uses has them.
-function describeCounts(install: Install) {
+function describeInstall(install: Install) {
   const counts = openWorkspace?.definitionCounts;
-  if (!counts || install.id === "" || install.id !== openWorkspace?.installId) {
-    return "";
+  const scan = formatScan(install, Date.now());
+  if (!counts || install.id !== openWorkspace?.installId) {
+    return `${scan}.`;
   }
 
   const effects = formatCount(counts.effects ?? 0, "effect");
   const triggers = formatCount(counts.triggers ?? 0, "trigger");
-  const scopeTypes = formatCount(counts.scope_types ?? 0, "scope type");
 
-  return `The game's documentation lists ${effects}, ${triggers} and ${scopeTypes}.`;
+  return `${scan}. ${effects}, ${triggers}, ${formatCount(counts.scope_types ?? 0, "scope type")}.`;
 }
 
-async function addFolder() {
-  const folder = await pickPath("folder", `The folder ${game.name} is installed in`, "");
-  if (folder !== "") {
-    emit("save", { id: "", game: game.id, name: "", folder, version: "" });
-  }
+function listMenu(install: Install) {
+  return [
+    {
+      label: "Change folder…",
+      icon: "i-lucide-folder",
+      onSelect: () => void changeFolder(install),
+    },
+    {
+      label: "Delete install",
+      icon: "i-lucide-trash-2",
+      color: "error" as const,
+      onSelect: () => emit("remove", install),
+    },
+  ];
 }
 
 async function changeFolder(install: Install) {
@@ -77,93 +97,122 @@ async function changeFolder(install: Install) {
   }
 }
 
-function listMenu(install: Install) {
-  return [
-    {
-      label: "Change folder…",
-      icon: "i-lucide-folder-input",
-      onSelect: () => void changeFolder(install),
-    },
-    {
-      label: "Delete from PMT…",
-      icon: "i-lucide-trash-2",
-      color: "error" as const,
-      onSelect: () => emit("remove", install),
-    },
-  ];
+// Another folder, with the name and version the user gives it; Go fills in either left empty.
+const folder = ref("");
+const name = ref("");
+const version = ref("");
+
+async function browse() {
+  const picked = await pickPath("folder", `The folder ${game.name} is installed in`, folder.value);
+  if (picked !== "") {
+    folder.value = picked;
+  }
+}
+
+function addFolder() {
+  emit("save", {
+    id: "",
+    game: game.id,
+    name: name.value,
+    folder: folder.value,
+    version: version.value,
+  });
+  folder.value = name.value = version.value = "";
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <p v-if="listed.length === 0" class="text-13 text-dimmed">
-      PMT has no install of {{ game.name }}{{ canAdd ? ", and found none on this computer" : "" }}.
-    </p>
-    <ul
-      v-else
-      class="flex flex-col divide-y divide-default overflow-hidden rounded-tile ring ring-default"
-      role="radiogroup"
-    >
-      <li
-        v-for="install in listed"
-        :key="install.id || install.folder"
-        class="flex items-center gap-3 bg-muted px-3 py-2"
+  <div class="grid gap-6" :class="{ 'grid-cols-2': canAdd }">
+    <section class="flex min-w-0 flex-col gap-2">
+      <h3 class="text-13 font-medium text-highlighted">Added installs</h3>
+      <p v-if="added.length === 0" class="text-13 text-dimmed">
+        PMT has no install of {{ game.name }} yet.
+      </p>
+      <URadioGroup
+        v-else
+        v-model="pickedId"
+        :disabled="!canPick"
+        :indicator="canPick ? 'start' : 'hidden'"
+        :items="added"
+        :ui="ADDED_UI"
+        value-key="id"
+        variant="card"
       >
-        <button
-          :aria-checked="install.id !== '' && install.id === pickedId"
-          class="group flex min-w-0 flex-1 items-center gap-3 text-left"
-          :disabled="!canPick || install.id === ''"
-          role="radio"
-          type="button"
-          @click="pickedId = install.id"
-        >
-          <UIcon
-            v-if="canPick"
-            class="size-4 shrink-0 text-dimmed group-aria-checked:text-primary"
-            :name="
-              install.id === pickedId && install.id !== ''
-                ? 'i-lucide-circle-check'
-                : 'i-lucide-circle'
-            "
-          />
-          <span class="flex min-w-0 flex-col gap-0.5">
-            <span class="flex items-center gap-2 text-13 text-highlighted">
-              <span class="truncate">{{ install.name }} {{ install.version }}</span>
-              <UBadge v-if="install.isMissing" color="error" label="Folder not found" />
-              <UBadge
-                v-else-if="install.store"
-                :color="install.installState === InstallState.InstallWhole ? 'neutral' : 'warning'"
-                :label="`${install.store}: ${INSTALL_STATE_LABELS[install.installState]}`"
+        <template #label="{ item: install }">
+          <span class="flex items-center gap-2">
+            <span class="truncate text-13 font-medium text-highlighted">{{ install.name }}</span>
+            <UBadge v-if="install.isMissing" color="error" label="Folder not found" size="md" />
+            <UBadge
+              v-else-if="install.store"
+              :color="install.installState === InstallState.InstallWhole ? 'success' : 'warning'"
+              :label="describeStore(install)"
+              size="md"
+            />
+            <UDropdownMenu :content="{ align: 'end' }" :items="listMenu(install)">
+              <UButton
+                :aria-label="`More for ${install.name}`"
+                class="ms-auto"
+                icon="i-lucide-ellipsis"
+                size="xs"
+                square
+                variant="ghost"
               />
-              <span class="shrink-0 text-12 text-dimmed">{{ describeScan(install) }}</span>
+            </UDropdownMenu>
+          </span>
+        </template>
+        <template #description="{ item: install }">
+          <span class="block truncate font-mono text-12 text-dimmed" :title="install.folder">
+            {{ install.folder }}
+          </span>
+          <span class="block text-12 text-toned">{{ describeInstall(install) }}</span>
+        </template>
+      </URadioGroup>
+    </section>
+
+    <section v-if="canAdd" class="flex min-w-0 flex-col gap-3">
+      <h3 class="text-13 font-medium text-highlighted">Add an install</h3>
+      <UCard v-if="found.length > 0" :ui="{ body: 'flex flex-col gap-2' }">
+        <p class="text-12 text-dimmed">Found on this computer</p>
+        <div v-for="install in found" :key="install.folder" class="flex items-center gap-3">
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-13 font-medium text-highlighted">
+              {{ install.name }} {{ install.version }}
             </span>
             <span class="truncate font-mono text-12 text-dimmed" :title="install.folder">
               {{ install.folder }}
             </span>
-            <span v-if="describeCounts(install)" class="text-12 text-toned">
-              {{ describeCounts(install) }}
-            </span>
           </span>
-        </button>
-        <UButton v-if="install.id === ''" label="Add" size="sm" @click="emit('save', install)" />
-        <UDropdownMenu v-else :content="{ align: 'end' }" :items="listMenu(install)">
-          <UButton
-            :aria-label="`More for ${install.name}`"
-            icon="i-lucide-ellipsis"
-            size="sm"
-            square
-            variant="ghost"
-          />
-        </UDropdownMenu>
-      </li>
-    </ul>
-    <UButton
-      v-if="canAdd"
-      class="self-start"
-      icon="i-lucide-folder-plus"
-      label="Add another folder…"
-      size="sm"
-      @click="addFolder"
-    />
+          <UBadge v-if="install.id !== ''" label="Added" size="md" />
+          <UButton v-else label="Add" size="sm" @click="emit('save', install)" />
+        </div>
+      </UCard>
+      <UFormField label="Another folder">
+        <div class="flex gap-2">
+          <UInput v-model="folder" class="flex-1" />
+          <UButton label="Browse" @click="browse" />
+        </div>
+      </UFormField>
+      <UFormField label="Name">
+        <UInput
+          v-model="name"
+          class="w-full"
+          placeholder="Shown in the Library and the added installs"
+        />
+      </UFormField>
+      <UFormField label="Version">
+        <UInput
+          v-model="version"
+          class="w-full"
+          placeholder="Read from the install when left empty"
+        />
+      </UFormField>
+      <UButton
+        class="self-end"
+        :disabled="folder === ''"
+        icon="i-lucide-plus"
+        label="Add install"
+        @click="addFolder"
+      />
+    </section>
   </div>
 </template>

@@ -7,54 +7,65 @@ import { Category } from "@internal/document";
 import { Format } from "@internal/files";
 
 /**
- * The token each of Go's categories is drawn as. With the grammars' comment, string and operator,
- * sixteen are drawn in twelve colors: a choice and an icon as a number, a format as a comment, and
- * a parameter and a constant alike.
+ * The token each of Go's categories is drawn as, the boards' eleven colors of script and one of
+ * yes and no's own, with the grammars' comment, string and operator: what runs alike, a definition
+ * and its references alike, a parameter and a constant as a variable, an icon as a choice, and a
+ * format as a comment.
  */
 const CATEGORY_TOKENS: Record<Category, string> = {
   [Category.$zero]: "",
   [Category.CategoryKeyword]: "keyword",
-  [Category.CategoryCommand]: "command",
-  [Category.CategoryLink]: "link",
+  [Category.CategoryEffect]: "effect",
+  [Category.CategoryTrigger]: "effect",
+  [Category.CategoryScriptedDefinition]: "effect",
+  [Category.CategoryDataCall]: "effect",
+  [Category.CategoryEventTarget]: "scope",
   [Category.CategoryField]: "field",
-  [Category.CategoryDefinition]: "name",
-  [Category.CategoryReference]: "reference",
-  [Category.CategoryParameter]: "macro",
-  [Category.CategoryConstant]: "macro",
-  [Category.CategoryCall]: "call",
-  [Category.CategoryChoice]: "number",
+  [Category.CategoryDefinition]: "definition",
+  [Category.CategoryReference]: "definition",
+  [Category.CategoryParameter]: "variable",
+  [Category.CategoryConstant]: "variable",
+  [Category.CategoryChoice]: "choice",
+  [Category.CategoryIcon]: "choice",
   [Category.CategoryNumber]: "number",
+  [Category.CategoryBoolean]: "boolean",
   [Category.CategoryFormat]: "comment",
-  [Category.CategoryIcon]: "number",
+};
+
+/** The legend of Go's colors: the token of each number that tokensQuery gives. */
+export const LEGEND: monaco.languages.SemanticTokensLegend = {
+  // Go counts from the first category after none, and a Record's number keys run in order.
+  tokenTypes: Object.values(CATEGORY_TOKENS).slice(1),
+  tokenModifiers: [],
 };
 
 /** Each token of script and of Monaco's own languages, as the variable of themes.css it takes. */
 export const TOKEN_COLORS: Record<string, string> = {
   "": "fg-1",
-  comment: "syn-comment",
-  string: "syn-string",
-  number: "syn-number",
-  operator: "syn-operator",
   keyword: "syn-keyword",
-  command: "syn-command",
-  call: "syn-call",
-  link: "syn-link",
+  effect: "syn-effect",
+  scope: "syn-scope",
   field: "syn-field",
-  name: "syn-name",
-  type: "syn-name",
-  reference: "syn-reference",
-  macro: "syn-macro",
-  // Monaco's own names for the parts of a JSON file. A value takes the reference color, as a
+  definition: "syn-definition",
+  type: "syn-definition",
+  variable: "syn-variable",
+  choice: "syn-choice",
+  number: "syn-number",
+  boolean: "syn-boolean",
+  string: "syn-string",
+  comment: "syn-comment",
+  operator: "syn-operator",
+  // Monaco's own names for the parts of a JSON file. A value takes the definition's color, as a
   // .mod descriptor's does.
   "string.key.json": "syn-field",
-  "string.value.json": "syn-reference",
-  "number.json": "syn-reference",
-  "keyword.json": "syn-reference",
+  "string.value.json": "syn-definition",
+  "number.json": "syn-definition",
+  "keyword.json": "syn-definition",
 };
 
 // The grammars color what needs no reading of the games: comments, quoted text, operators,
-// braces, a key before its operator and a number. Go colors every word over that where it reads
-// the file.
+// braces, a key before its operator, a number, yes and no. Go colors every word over that where it
+// reads the file.
 const SCRIPT_GRAMMAR: monaco.languages.IMonarchLanguage = {
   brackets: [{ open: "{", close: "}", token: "delimiter.curly" }],
   tokenizer: {
@@ -62,7 +73,8 @@ const SCRIPT_GRAMMAR: monaco.languages.IMonarchLanguage = {
       [/#.*$/, "comment"],
       [/"/, "string", "@quoted"],
       [/[\w.:@$|'-]+(?=\s*(?:[!<>?]?=|[<>]))/, "field"],
-      [/-?\d[\d.]*%?(?![\w:])|\b(?:yes|no)\b/, "number"],
+      [/-?\d[\d.]*%?(?![\w:])/, "number"],
+      [/\b(?:yes|no)\b/, "boolean"],
       [/[!=<>?]=|[=<>]/, "operator"],
       [/[{}]/, "@brackets"],
     ],
@@ -74,7 +86,7 @@ const SCRIPT_GRAMMAR: monaco.languages.IMonarchLanguage = {
   },
 };
 
-// Go colors nothing in a .mod file: a value takes the reference color, quoted or not, since a
+// Go colors nothing in a .mod file: a value takes the definition's color, quoted or not, since a
 // field beside a string would be two greens in most themes.
 const DESCRIPTOR_GRAMMAR: monaco.languages.IMonarchLanguage = {
   brackets: SCRIPT_GRAMMAR.brackets,
@@ -82,7 +94,7 @@ const DESCRIPTOR_GRAMMAR: monaco.languages.IMonarchLanguage = {
     root: [
       [/#.*$/, "comment"],
       [/[\w.-]+(?=\s*=)/, "field"],
-      [/"[^"]*"?|[\w.*-]+/, "reference"],
+      [/"[^"]*"?|[\w.*-]+/, "definition"],
       [/=/, "operator"],
       [/[{}]/, "@brackets"],
     ],
@@ -94,7 +106,7 @@ const LOCALIZATION_GRAMMAR: monaco.languages.IMonarchLanguage = {
     root: [
       [/#.*$/, "comment"],
       [/^\s*l_\w+:/, "field"],
-      [/^(\s*)([^\s:#"]+)(:\d*)/, ["", "name", "number"]],
+      [/^(\s*)([^\s:#"]+)(:\d*)/, ["", "definition", "number"]],
       [/"/, "string", "@text"],
     ],
     // The last quote on a line closes the text, so a text may quote.
@@ -208,19 +220,16 @@ export function findLanguage(format: Format) {
   return LANGUAGES.find((language) => language.formats.includes(format))?.id;
 }
 
+/** Returns script as HTML in the theme's colors, as its grammar alone draws it. */
+export function colorizeScript(script: string) {
+  return monaco.editor.colorize(script, findLanguage(Format.FormatScript) ?? "", {});
+}
+
 /** Returns a language's name in words, as "Paradox Script" or "Markdown". */
 export function describeLanguage(id: string) {
   const language = monaco.languages.getLanguages().find((other) => other.id === id);
 
   return language?.aliases?.[0] ?? "Plain text";
-}
-
-/** Returns the legend of Go's colors: the token of each number that tokensQuery gives. */
-export function makeLegend(categories: Category[]): monaco.languages.SemanticTokensLegend {
-  return {
-    tokenTypes: categories.map((category) => CATEGORY_TOKENS[category]),
-    tokenModifiers: [],
-  };
 }
 
 /** Returns the color an editor draws a category's words in, as CSS, and none for no category. */
@@ -236,17 +245,13 @@ export function findCategoryColor(category: Category) {
  * first is shown in its colors and scrolls in them. Monaco offers no way to do it, so this reaches
  * inside it.
  */
-export function paintModel(
-  model: monaco.editor.ITextModel,
-  legend: monaco.languages.SemanticTokensLegend,
-  numbers: number[],
-) {
+export function paintModel(model: monaco.editor.ITextModel, numbers: number[]) {
   if (model.isDisposed()) {
     return;
   }
 
   const styling = StandaloneServices.get(ISemanticTokensStylingService).getStyling({
-    getLegend: () => legend,
+    getLegend: () => LEGEND,
   });
   const tokens = toMultilineTokens2(
     { data: Uint32Array.from(numbers) },

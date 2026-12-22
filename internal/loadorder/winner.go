@@ -145,12 +145,20 @@ func (l *LoadOrder) applyEntryModes(
 // compareCopies orders two plain copies of a database's key, the one the game would rather use
 // first.
 func (l *LoadOrder) compareCopies(database *schema.Database, current, other Copy) int {
-	ruled := l.compareRead(current, other)
-	switch database.WinnerRule {
+	roots := l.Mounts.CompareRoots(current.file, other.file)
+
+	return orderCopies(database.WinnerRule, current, other, l.compareRead(current, other), roots)
+}
+
+// orderCopies orders two plain copies of a key by a winner rule, the one the game would rather use
+// first, given how the game reads them, read, and how their roots stand in the load order, roots.
+func orderCopies(winnerRule string, current, other Copy, read, roots int) int {
+	ruled := read
+	switch winnerRule {
 	case winnerRuleLast:
-		ruled = -ruled
+		ruled = -read
 	case winnerRuleLastInLoadOrder:
-		ruled = cmp.Or(l.Mounts.CompareRoots(other.file, current.file), -ruled)
+		ruled = cmp.Or(-roots, -read)
 	}
 
 	replacing := 0

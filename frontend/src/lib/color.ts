@@ -18,9 +18,14 @@ export function writeCssColor(color: string) {
  * @param block A theme's block, as "pmt-dark".
  * @param names The variables' names without their dashes, as "bg-0".
  */
-export function readThemeColors<Name extends string>(block: string, names: readonly Name[]) {
+export function readThemeColors<Name extends string>(
+  block: string,
+  isHighContrast: boolean,
+  names: readonly Name[],
+) {
   const probe = document.body.appendChild(document.createElement("div"));
   probe.dataset.theme = block;
+  probe.dataset.contrast = isHighContrast ? "high" : "normal";
 
   const colors = names.map((name) => {
     probe.style.color = `var(--${name})`;

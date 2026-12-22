@@ -36,11 +36,11 @@ export function formatDate(time: string) {
 
 /**
  * Returns how long ago a time of Go's was, by the days between: "today", "yesterday", "12 d ago",
- * and its date past 30 days. Go's zero time is "never".
+ * and its date past 30 days. Go's zero time, or none, is "never".
  */
-export function formatAgo(time: string, now: number) {
-  const then = new Date(time);
-  if (then.getFullYear() <= 1) {
+export function formatAgo(time: string | undefined, now: number) {
+  const then = new Date(time ?? 0);
+  if (time === undefined || then.getFullYear() <= 1) {
     return "never";
   }
 

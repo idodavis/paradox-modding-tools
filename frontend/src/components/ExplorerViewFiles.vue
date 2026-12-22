@@ -1,30 +1,41 @@
 <script setup lang="ts">
 import type { ContextMenuItem } from "@nuxt/ui";
-import { useOverlay } from "@nuxt/ui/composables";
-import { FileTree, preparePresortedFileTreeInput } from "@pierre/trees";
-import type { FileTreeDensityKeyword, FileTreeRowDecoration } from "@pierre/trees";
-import { useDebounceFn } from "@vueuse/core";
+import { FileTree } from "@pierre/trees";
+import type { FileTreeRowDecoration } from "@pierre/trees";
+import { useQuery } from "@pinia/colada";
+import { useDebounceFn, useElementSize } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 
+import { useFrame } from "@/app/useFrame";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
+import { askConfirm } from "@/lib/dialog";
 import { makeEditPart, makeSendEdit } from "@/lib/file";
-import { formatCount } from "@/lib/format";
-import { readKept, writeKept } from "@/lib/kept";
-import { describeOrigin, ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
-import { joinPath, listNamesWithin, splitPath } from "@/lib/path";
+import { TREE_FILE_ICONS } from "@/lib/fileIcons";
+import { formatList } from "@/lib/format";
+import { ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
+import { findRootOf, joinPath, listNamesWithin, splitPath } from "@/lib/path";
 import { readQuery } from "@/lib/query";
+import { useKept } from "@/lib/useKept";
 import { useToasts } from "@/lib/useToasts";
 import { useShowInFileManager } from "@/queries/app";
-import { folderQuery, newFileQuery, useApplyEdit, useSaveMods } from "@/queries/workspace";
+import { GIT_LETTERS, gitStatusQuery, useRunGitAct } from "@/queries/git";
+import { docFileQuery } from "@/queries/wiki";
+import {
+  folderQuery,
+  newFileQuery,
+  placeQuery,
+  useApplyEdit,
+  useSaveMods,
+} from "@/queries/workspace";
 import { WorkspaceFilesChanged } from "@events";
 import type { Root } from "@internal/files";
 import { EditWork } from "@internal/loadorder";
 import type { FileEdit } from "@internal/loadorder";
 import { SettingKey } from "@services/app";
+import { Act } from "@services/git";
 import type { Mod, Place } from "@services/workspace";
-
-import ConfirmDialog from "./ConfirmDialog.vue";
 
 const {
   name,
@@ -32,8 +43,8 @@ const {
   isReadOnly,
   namesFolders = false,
   activePath,
-  revealedPath,
   fileMenu,
+  found = undefined,
 } = defineProps<{
   /** Names the tree for what it keeps of itself: its open folders. */
   name: string;
@@ -44,10 +55,13 @@ const {
   namesFolders?: boolean;
   /** The file the user works in, which the tree selects by a setting. */
   activePath: string;
-  /** A file or a folder the tree is to show now, and "" for none. */
-  revealedPath: string;
   /** Gives the page's own acts on the files of a menu, by their paths. */
   fileMenu: (paths: string[]) => ContextMenuItem[][];
+  /**
+   * The paths of the files the find box found, which the tree lists alone, their folders open.
+   * Undefined while nothing is sought.
+   */
+  found?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -55,14 +69,18 @@ const emit = defineEmits<{
   open: [path: string, isPreview: boolean];
   /** The user asked for a folder in an app window of its own. */
   openWindow: [folder: string];
+  /** The user selected a row, for which the explorer's other trees let go of theirs. */
+  pick: [];
 }>();
 
-const { openWorkspace, workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { openWorkspace, workspaceId, ownMods, describeOrigin } = useOpenedWorkspace();
+const { pickFrom } = useFrame();
 const { showToast, copyText } = useToasts();
-const confirmDialog = useOverlay().create(ConfirmDialog);
 const { mutateAsync: applyFileEdit } = useApplyEdit();
 const { mutateAsync: saveMods } = useSaveMods();
 const { mutate: showInFileManager } = useShowInFileManager();
+const { mutate: runGitAct } = useRunGitAct();
 
 // A row of the tree is a path with its root's label first and a slash after each folder. The tree
 // reads a "/" as a folder, so a name writes it as a slash that only looks like one, and the
@@ -71,9 +89,8 @@ const rootRows = computed(() => {
   const counts = new Map<string, number>();
 
   return roots.map((root) => {
-    const origin = openWorkspace.value ? describeOrigin(openWorkspace.value, root.origin) : null;
-    const isNamedForFolder =
-      namesFolders || [ORIGIN_VANILLA, ORIGIN_AGENT_FOLDER].includes(root.origin) || !origin?.name;
+    const origin = describeOrigin(root.origin);
+    const isNamedForFolder = namesFolders || root.origin === ORIGIN_AGENT_FOLDER || !origin.name;
     const label = (isNamedForFolder ? splitPath(root.folder).name : origin.name).replaceAll(
       "/",
       "∕",
@@ -86,28 +103,77 @@ const rootRows = computed(() => {
   });
 });
 
-// A root's row is bold with a bar in its origin color, and a dot folder with all it holds dimmed.
-const rowStyles = computed(() =>
+/** Returns the row of a path on disk, a folder's with a slash at its end, where a root holds it. */
+function findTreeRow(path: string, isFolder: boolean) {
+  const within = findRootOf(roots, path);
+  if (within === undefined) {
+    return undefined;
+  }
+
+  const end = isFolder && within.names.length > 0 ? "/" : "";
+
+  return `${rootRows.value[within.position]}${within.names.join("/")}${end}`;
+}
+
+const foundRows = computed(() => found?.flatMap((path) => findTreeRow(path, false) ?? []));
+
+// The app's styles cannot reach into the tree, so these stand in its own. It takes the height of
+// its rows, which its section caps; a folder held over the rows has an edge; the input that names
+// a row has the app's border, its text where the row's was; a folder that holds a change of git's
+// is in git's color, which its dot alone does not tell; a dot folder is dimmed.
+const TREE_CSS = `
+:host([data-file-tree-virtualized="true"]),
+[data-file-tree-virtualized-wrapper="true"],
+[data-file-tree-virtualized-root="true"] { height: auto; }
+[data-file-tree-virtualized-scroll="true"] { flex: 1 1 auto; }
+[data-file-tree-sticky-overlay-content="true"] { box-shadow: 0 1px 0 var(--ui-border-accented); }
+[data-item-rename-input] {
+  margin-inline-start: -7px;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--trees-input-bg);
+}
+[data-item-rename-input]::selection { background: var(--line-2); color: var(--fg-1); }
+[data-item-contains-git-change="true"] > [data-item-section="content"] {
+  color: var(--trees-git-modified-color);
+}
+[data-item-path*="/."] { color: var(--ui-text-dimmed); }
+`;
+
+// A root's row is bold, with a bar in its origin color and its name in that color where the
+// settings say so. The game's own files take their color always: no setting is of the game.
+const treeCSS = computed(() =>
   [
+    TREE_CSS,
     ...roots.map((root, position) => {
-      const color = openWorkspace.value && describeOrigin(openWorkspace.value, root.origin).color;
+      const isGame = root.origin === ORIGIN_VANILLA;
+      const { color } = describeOrigin(root.origin);
+      const barColor = isGame || readSetting(SettingKey.ModColorsSetting) ? color : "transparent";
+      const nameColor = isGame || readSetting(SettingKey.ModNamesSetting) ? color : "";
 
       return `[data-item-path="${CSS.escape(rootRows.value[position] ?? "")}"] {
-        font-weight: 600; border-radius: 0; box-shadow: inset 3px 0 0 ${color || "transparent"};
+        font-weight: 600; border-radius: 0; box-shadow: inset 3px 0 0 ${barColor};
+        ${nameColor ? `color: ${nameColor};` : ""}
       }`;
     }),
-    '[data-item-path*="/."] { color: var(--ui-text-dimmed); }',
   ].join("\n"),
 );
 
 const folderOptions = computed(() => {
-  const shown = readSetting<string[]>(SettingKey.ExplorerShownSetting, ["binaries", "dotFolders"]);
+  const shown = readSetting<string[]>(SettingKey.ExplorerShownSetting);
 
   return {
     noDotFolders: !shown.includes("dotFolders"),
     noBinaryFiles: !shown.includes("binaries"),
   };
 });
+
+// The tree's rows are the theme's tree rows, which follow the text size and the density. A
+// hidden tree measures nothing, and keeps the height it had.
+const gauge = useTemplateRef("gauge");
+const { height: gaugeHeight } = useElementSize(gauge);
+const rowHeight = computed<number>((previous = 0) =>
+  gaugeHeight.value > 0 ? Math.round(gaugeHeight.value) : previous,
+);
 
 const host = useTemplateRef("host");
 const tree = shallowRef<FileTree>();
@@ -118,9 +184,11 @@ let reopenedRows = new Set<string>();
 /** The row of a new file or folder while it is named, which the disk does not have yet. */
 let namedRow: string | undefined;
 
-function nameKept() {
-  return `explorer.${name}.openFolders`;
-}
+const openFolders = useKept<string[]>(
+  () => ({ workspace: workspaceId.value }),
+  `explorer.${name}.openFolders`,
+  [],
+);
 
 function isRootRow(treeRow: string) {
   return rootRows.value.includes(treeRow);
@@ -135,9 +203,13 @@ function splitRow(treeRow: string) {
   };
 }
 
+function findRootPosition(treeRow: string) {
+  return rootRows.value.findIndex((rootRow) => treeRow.startsWith(rootRow));
+}
+
 /** Returns the path on disk of a row: the names below its root's row, in its root's folder. */
 function findPath(treeRow: string) {
-  const position = rootRows.value.findIndex((rootRow) => treeRow.startsWith(rootRow));
+  const position = findRootPosition(treeRow);
   const folder = roots[position]?.folder ?? "";
   const names = treeRow.slice(rootRows.value[position]?.length).replace(/\/$/, "");
 
@@ -195,47 +267,50 @@ const builtFrom = computed(() =>
     rootRows.value,
     roots.map((root) => root.folder),
     isReadOnly,
-    rowStyles.value,
+    treeCSS.value,
     folderOptions.value,
-    readSetting<FileTreeDensityKeyword>(SettingKey.DensitySetting, "default"),
-    readSetting(SettingKey.StickyFoldersSetting, true),
+    readSetting(SettingKey.StickyFoldersSetting),
+    rowHeight.value,
+    foundRows.value,
   ]),
 );
 
 function build() {
   // The open folders are read before the tree that keeps them goes.
-  const kept = readKept<string[]>({ workspace: workspaceId.value }, nameKept(), []);
+  const kept = openFolders.value;
 
   tree.value?.getFileTreeContainer()?.remove();
   tree.value?.cleanUp();
   tree.value = undefined;
   places.clear();
   namedRow = undefined;
-  if (host.value === null || roots.length === 0) {
+  if (host.value === null || roots.length === 0 || rowHeight.value === 0) {
     return;
   }
 
+  const isFinding = foundRows.value !== undefined;
   reopenedRows = new Set(
-    kept.filter((keptRow) => rootRows.value.some((rootRow) => keptRow.startsWith(rootRow))),
+    isFinding ? [] : kept.filter((keptRow) => findRootPosition(keptRow) !== -1),
   );
 
   const built = new FileTree({
     // The roots stay in load order, and the tree sorts what each one holds.
-    preparedInput: preparePresortedFileTreeInput(rootRows.value),
-    unloadedDirectories: rootRows.value,
-    initialExpansion: "closed",
+    paths: foundRows.value ?? rootRows.value,
+    rootOrder: rootRows.value.map((rootRow) => rootRow.slice(0, -1)),
+    unloadedDirectories: isFinding ? [] : rootRows.value,
+    initialExpansion: isFinding ? "open" : "closed",
     flattenEmptyDirectories: true,
-    density: readSetting<FileTreeDensityKeyword>(SettingKey.DensitySetting, "default"),
-    stickyFolders: readSetting(SettingKey.StickyFoldersSetting, true),
-    unsafeCSS: rowStyles.value,
+    itemHeight: rowHeight.value,
+    stickyFolders: readSetting<boolean>(SettingKey.StickyFoldersSetting),
+    unsafeCSS: treeCSS.value,
+    icons: TREE_FILE_ICONS,
     renderRowDecoration: ({ item }) => describeRowMark(item.path),
+    onSelectionChange: (selected) => selected.length > 0 && emit("pick"),
     // The folders still to be opened again stay kept, so that a tree built again opens them too.
-    // A tree that is gone keeps nothing.
+    // A tree that is gone keeps nothing, nor does one of what was found.
     onExpandedChange: () => {
-      if (tree.value === built) {
-        writeKept({ workspace: workspaceId.value }, nameKept(), [
-          ...new Set([...built.getExpandedPaths(), ...reopenedRows]),
-        ]);
+      if (tree.value === built && !isFinding) {
+        openFolders.value = [...new Set([...built.getExpandedPaths(), ...reopenedRows])];
       }
     },
     renaming: !isReadOnly && {
@@ -278,6 +353,32 @@ onMounted(build);
 onBeforeUnmount(() => tree.value?.cleanUp());
 watch(builtFrom, build);
 
+// What git says of the workspace's own files stands on their rows: a letter on a changed one,
+// and an ignored one dimmed. The tree draws both from its own names for git's letters.
+const { data: gitStatus } = useQuery(() => ({
+  ...gitStatusQuery,
+  enabled: !isReadOnly && workspaceId.value !== "",
+}));
+
+const gitEntries = computed(() =>
+  (gitStatus.value?.repositories ?? []).flatMap((repository) =>
+    [
+      ...(repository.changedFiles ?? []).map((file) => ({
+        path: file.path,
+        status: GIT_LETTERS[file.worktreeStatus || file.indexStatus]?.treeStatus ?? "modified",
+      })),
+      ...(repository.ignoredPaths ?? []).map((path) => ({ path, status: "ignored" as const })),
+    ].flatMap(({ path, status }) => {
+      // Git gives a folder's path with a slash at its end.
+      const treeRow = findTreeRow(path.replace(/\/$/, ""), path.endsWith("/"));
+
+      return treeRow === undefined ? [] : [{ path: treeRow, status }];
+    }),
+  ),
+);
+
+watch([tree, gitEntries], ([shown, entries]) => shown?.setGitStatus(entries), { immediate: true });
+
 /**
  * Returns the mark at the end of a row: quiet words on the agent folder, a lock on a root that is
  * read only, and "not in a mod" on a file the game would read if a mod held it.
@@ -303,7 +404,9 @@ function describeRowMark(treeRow: string): FileTreeRowDecoration | null {
 }
 
 // A change of the files on disk lists again every open folder, and leaves a closed one to be
-// listed when it next opens. It waits while a new row is named, which no listing has.
+// listed when it next opens. It waits while a new row is named, which no listing has. Go's own
+// event is heard here, not a query it renews: the tree asks for each folder as it opens, and holds
+// no query's answer.
 const refresh = useDebounceFn(async () => {
   const shown = tree.value;
   const expanded = new Set(shown?.getExpandedPaths());
@@ -312,7 +415,7 @@ const refresh = useDebounceFn(async () => {
     .sort((one, other) => one.length - other.length);
 
   for (const treeRow of folderRows) {
-    if (shown === undefined || tree.value !== shown || namedRow !== undefined) {
+    if (shown === undefined || tree.value !== shown || namedRow !== undefined || found) {
       return;
     }
 
@@ -356,17 +459,22 @@ async function openRow(shown: FileTree, treeRow: string) {
   return true;
 }
 
+function clearSelection() {
+  const shown = tree.value;
+
+  shown?.getSelectedPaths().forEach((selected) => shown.getItem(selected)?.deselect());
+}
+
 /** Opens the folders down to a file or a folder of one of the roots, and selects its row. */
 async function showPath(path: string) {
   const shown = tree.value;
-  const position = roots.findIndex((root) => listNamesWithin(root.folder, path));
-  const names = listNamesWithin(roots[position]?.folder ?? "", path);
-  if (shown === undefined || names === undefined) {
+  const within = findRootOf(roots, path);
+  if (shown === undefined || within === undefined) {
     return;
   }
 
-  let treeRow = rootRows.value[position] ?? "";
-  for (const rowName of names) {
+  let treeRow = rootRows.value[within.position] ?? "";
+  for (const rowName of within.names) {
     if (!(await openRow(shown, treeRow))) {
       return;
     }
@@ -374,40 +482,33 @@ async function showPath(path: string) {
     treeRow = `${treeRow}${rowName}${shown.getItem(`${treeRow}${rowName}/`) === null ? "" : "/"}`;
   }
 
-  shown.getSelectedPaths().forEach((selected) => shown.getItem(selected)?.deselect());
+  clearSelection();
   shown.getItem(treeRow)?.select();
   shown.scrollToPath(treeRow, { offset: "nearest" });
 }
 
+// The active file is selected where a setting says so, and never among what the find box found.
 function followActive(path: string) {
-  const follows = readSetting<string[]>(SettingKey.FollowSetting, ["explorer"]).includes(
-    "explorer",
-  );
+  const follows = readSetting<string[]>(SettingKey.FollowSetting).includes("explorer");
 
-  return path !== "" && follows ? showPath(path) : undefined;
+  return path !== "" && follows && !found ? showPath(path) : undefined;
 }
 
 watch(() => activePath, followActive);
-watch(
-  () => revealedPath,
-  (path) => path !== "" && void showPath(path),
-);
 
 // A file act is one file edit, and what undoes it is kept to step back and forward through.
 const undos: FileEdit[] = [];
 const redos: FileEdit[] = [];
 
-/** Does a file edit and returns whether it was done: a refusal is said by the mutation. */
-function applyEdit(edit: FileEdit) {
-  return applyFileEdit(edit).then(
-    (undo) => {
-      undos.push(undo);
-      redos.length = 0;
+/** Does a file edit and returns what undoes it, or undefined where the mutation said no. */
+async function applyEdit(edit: FileEdit) {
+  const undo = await applyFileEdit(edit).catch(() => undefined);
+  if (undo !== undefined) {
+    undos.push(undo);
+    redos.length = 0;
+  }
 
-      return true;
-    },
-    () => false,
-  );
+  return undo;
 }
 
 /** Takes back the last file act, or does again the one taken back last. */
@@ -422,7 +523,20 @@ async function stepEdits(isUndo: boolean) {
   }
 }
 
-/** Moves a file or a folder to where the tree shows its row already, and puts a refused row back. */
+/** Takes back one file act, as its toast's Undo asks, where no step back has taken it already. */
+async function undoEdit(undo: FileEdit) {
+  const at = undos.indexOf(undo);
+  if (at !== -1) {
+    undos.splice(at, 1);
+    await applyFileEdit(undo).catch(() => undefined);
+  }
+}
+
+function showUndoToast(title: string, undo: FileEdit) {
+  showToast({ title, actions: [{ label: "Undo", onClick: () => void undoEdit(undo) }] });
+}
+
+/** Moves a file or a folder to where the tree shows its row already; a refused row goes back. */
 async function moveRow(treeRow: string, newRow: string) {
   const shown = tree.value;
   const isFolder = newRow.endsWith("/");
@@ -435,26 +549,58 @@ async function moveRow(treeRow: string, newRow: string) {
     shown?.remove(newRow, { recursive: isFolder });
   }
 
-  const isMoved = await applyEdit({
+  const undo = await applyEdit({
     label: `Rename ${splitRow(treeRow).name}`,
     parts: [makeEditPart(EditWork.WorkMove, findPath(treeRow), findPath(newRow))],
   });
-  if (!isMoved && isListed) {
+  if (undo === undefined && isListed) {
     shown?.move(newRow, treeRow);
-  } else if (!isMoved) {
+  } else if (undo === undefined) {
     shown?.replaceChildren(parent, await listRows(parent));
   }
 }
 
-/** Moves or copies rows to the same relative path in a mod of the user's own, and says so. */
-async function sendToMod(rows: string[], mod: Mod, work: EditWork) {
-  const sent = rows.map((treeRow) => places.get(treeRow)).filter((place) => place !== undefined);
+/**
+ * Moves or copies rows to the same relative path in the mod of the user's own that they pick, and
+ * says so. A row the find box found was listed by no folder, so Go is asked what it is.
+ */
+function sendToMod(rows: string[], work: EditWork) {
+  const isCopy = work === EditWork.WorkCopy;
 
-  if (await applyEdit(makeSendEdit(work, sent, mod))) {
-    showToast({
-      title: `${work === EditWork.WorkCopy ? "Copied" : "Moved"} to ${mod.name}`,
-      offers: [{ label: "Undo", run: () => stepEdits(true) }],
-    });
+  async function send(mod: Mod) {
+    const sent = await Promise.all(
+      rows.map(
+        async (treeRow) => places.get(treeRow) ?? (await readQuery(placeQuery(findPath(treeRow)))),
+      ),
+    );
+    const undo = await applyEdit(
+      makeSendEdit(
+        work,
+        sent.filter((place) => place !== undefined),
+        mod,
+      ),
+    );
+    if (undo !== undefined) {
+      showUndoToast(`${isCopy ? "Copied" : "Moved"} to ${mod.name}`, undo);
+    }
+  }
+
+  pickFrom({
+    id: "mods",
+    label: `Select the mod to ${isCopy ? "copy" : "move"} into`,
+    noun: "mod",
+    items: () =>
+      ownMods.value.map((mod) => ({ id: mod.id, label: mod.name, run: () => send(mod) })),
+  });
+}
+
+/** Opens the game's own notes on the folder of a file, which Go finds by the file's path. */
+async function openDocFile(path: string) {
+  const docFile = await readQuery(docFileQuery(path));
+  if (docFile) {
+    emit("open", docFile, false);
+  } else {
+    showToast({ title: "The game has no readme or info for this folder" });
   }
 }
 
@@ -488,12 +634,12 @@ async function nameNewRow(folderRow: string, isFolder: boolean) {
 async function createRow(treeRow: string) {
   const isFolder = treeRow.endsWith("/");
   const path = findPath(treeRow);
-  const isCreated = await applyEdit({
+  const undo = await applyEdit({
     label: isFolder ? "New folder" : "New file",
     parts: [makeEditPart(isFolder ? EditWork.WorkCreateFolder : EditWork.WorkCreate, path)],
   });
 
-  if (!isCreated) {
+  if (undo === undefined) {
     tree.value?.remove(treeRow, { recursive: isFolder });
   } else if (!isFolder) {
     emit("open", path, false);
@@ -526,12 +672,16 @@ function endNaming(domEvent: Event) {
   });
 }
 
+// A row is named in the confirm and the toast by its path within its root, which tells apart two
+// files of one name.
 async function deleteRows(rows: string[]) {
-  const names = rows.map((treeRow) => splitRow(treeRow).name);
-  const isConfirmed = await confirmDialog.open({
-    title: rows.length === 1 ? `Delete ${names.at(0)}?` : `Delete the ${rows.length} selected?`,
-    description:
-      rows.length === 1 ? "It goes to PMT's trash." : `${names.join(", ")} go to PMT's trash.`,
+  const named = formatList(
+    rows.map((treeRow) => findRootOf(roots, findPath(treeRow))?.names.join("/") ?? ""),
+  );
+  const isOne = rows.length === 1;
+  const isConfirmed = await askConfirm({
+    title: "Delete?",
+    description: `${named} ${isOne ? "goes" : "go"} to PMT's trash.`,
     confirmLabel: "Delete",
     isDestructive: true,
   });
@@ -539,16 +689,11 @@ async function deleteRows(rows: string[]) {
     return;
   }
 
-  const label = rows.length === 1 ? `Delete ${names.at(0)}` : `Delete ${rows.length} selected`;
+  const label = isOne ? `Delete ${named}` : `Delete ${rows.length} selected`;
   const parts = rows.map((treeRow) => makeEditPart(EditWork.WorkDelete, findPath(treeRow)));
-  if (await applyEdit({ label, parts })) {
-    showToast({
-      title:
-        rows.length === 1
-          ? `${names.at(0)} is in PMT's trash`
-          : `${formatCount(rows.length, "file")} and folders are in PMT's trash`,
-      offers: [{ label: "Undo", run: () => stepEdits(true) }],
-    });
+  const undo = await applyEdit({ label, parts });
+  if (undo !== undefined) {
+    showUndoToast(`${named} ${isOne ? "is" : "are"} in PMT's trash`, undo);
   }
 }
 
@@ -558,7 +703,7 @@ async function deleteRows(rows: string[]) {
  */
 async function removeMod(mod: Mod, deletesFolder: boolean) {
   const mods = openWorkspace.value?.mods ?? [];
-  const isConfirmed = await confirmDialog.open({
+  const isConfirmed = await askConfirm({
     title: deletesFolder
       ? `Delete ${mod.name}'s folder?`
       : `Remove ${mod.name} from the workspace?`,
@@ -568,31 +713,42 @@ async function removeMod(mod: Mod, deletesFolder: boolean) {
     confirmLabel: deletesFolder ? "Delete" : "Remove",
     isDestructive: true,
   });
-  const label = `Delete ${mod.name}'s folder`;
-  const parts = [makeEditPart(EditWork.WorkDelete, mod.folder)];
-  if (!isConfirmed || (deletesFolder && !(await applyEdit({ label, parts })))) {
+  if (!isConfirmed) {
     return;
   }
 
-  await saveMods({ workspaceId: workspaceId.value, mods: mods.filter((other) => other !== mod) });
+  const undo = deletesFolder
+    ? await applyEdit({
+        label: `Delete ${mod.name}'s folder`,
+        parts: [makeEditPart(EditWork.WorkDelete, mod.folder)],
+      })
+    : undefined;
+  if (deletesFolder && undo === undefined) {
+    return;
+  }
+
+  await saveMods({
+    workspaceId: workspaceId.value,
+    mods: mods.filter((other) => other.id !== mod.id),
+  });
   showToast({
     title: deletesFolder ? `${mod.name}'s folder is in PMT's trash` : `${mod.name} is removed`,
     // nothing else in the open workspace puts a mod back
-    stays: true,
-    offers: [
+    duration: 0,
+    actions: [
       {
         label: "Undo",
-        run: async () => {
-          await saveMods({ workspaceId: workspaceId.value, mods });
-          await (deletesFolder && stepEdits(true));
-        },
+        onClick: () =>
+          void saveMods({ workspaceId: workspaceId.value, mods }).then(
+            () => undo && undoEdit(undo),
+          ),
       },
     ],
   });
 }
 
 // What a click, a key and a drag do with the row under them.
-function findRow(domEvent: Event) {
+function findEventRow(domEvent: Event) {
   return domEvent
     .composedPath()
     .find(
@@ -608,7 +764,7 @@ function listSelectedRows(treeRow: string | undefined) {
 }
 
 function openClicked(mouseEvent: MouseEvent, isPreview: boolean) {
-  const treeRow = findRow(mouseEvent);
+  const treeRow = findEventRow(mouseEvent);
   const isSelecting = mouseEvent.ctrlKey || mouseEvent.shiftKey || mouseEvent.metaKey;
   if (treeRow !== undefined && !treeRow.endsWith("/") && !isSelecting) {
     emit("open", findPath(treeRow), isPreview);
@@ -639,18 +795,19 @@ function pressKey(keyboardEvent: KeyboardEvent) {
 
 /** Gives what is dragged out of the tree its paths as text, as for an agent's prompt box. */
 function tagDrag(dragEvent: DragEvent) {
-  const paths = listSelectedRows(findRow(dragEvent)).map(findPath);
+  const paths = listSelectedRows(findEventRow(dragEvent)).map(findPath);
 
   dragEvent.dataTransfer?.setData("text/plain", paths.join("\n"));
 }
 
 // The menu is of the row under the pointer, or of every selected row where that is one of them.
-// An act that types in the tree waits until the menu has closed and let go of the keyboard.
+// An act that types in the tree, or opens the palette, waits until the menu has closed and let go
+// of the keyboard.
 const menu = shallowRef<ContextMenuItem[][]>([]);
 let afterMenu: (() => unknown) | undefined;
 
 function pickMenu(mouseEvent: MouseEvent) {
-  const treeRow = findRow(mouseEvent);
+  const treeRow = findEventRow(mouseEvent);
   if (treeRow === undefined) {
     mouseEvent.preventDefault();
     mouseEvent.stopPropagation();
@@ -675,10 +832,13 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
   const isFolder = first.endsWith("/");
   const folderRow = isFolder ? first : splitRow(first).parent;
   const below = rows.filter((treeRow) => !isRootRow(treeRow));
-  // The user's own mods that do not hold every row already.
-  const otherMods = (openWorkspace.value?.mods ?? []).filter(
-    (mod) => !mod.isExternal && below.some((treeRow) => places.get(treeRow)?.origin !== mod.id),
-  );
+  // The rows of the user's own mods are not copied or moved into a mod: they are in theirs.
+  const isOutsideMods = rows.every((treeRow) => {
+    const origin = roots[findRootPosition(treeRow)]?.origin;
+
+    return !ownMods.value.some((mod) => mod.id === origin);
+  });
+  const canSend = ownMods.value.length > 0 && below.length > 0 && isOutsideMods;
   // The mod whose folder a lone root's row is, which a folder in its own window is not.
   const root = isOne ? roots[rootRows.value.indexOf(first)] : undefined;
   const rootMod = openWorkspace.value?.mods?.find(
@@ -688,20 +848,19 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
     rows.filter((treeRow) => !treeRow.endsWith("/")).map(findPath),
   );
 
-  function listMods(work: EditWork) {
-    return otherMods.map((mod) => ({
-      label: mod.name,
-      onSelect: () => void sendToMod(below, mod, work),
-    }));
-  }
-
   // Each of the tree's own items stands after what these rows must be to have it.
-  const ownWindow: (ContextMenuItem | false)[] = [
+  const showing: (ContextMenuItem | false)[] = [
     isOne &&
       isFolder && {
         label: "Show the folder in its own window",
         icon: "i-lucide-app-window",
         onSelect: () => emit("openWindow", findPath(first)),
+      },
+    isOne &&
+      !isFolder && {
+        label: "Open the game's readme/info",
+        icon: "i-lucide-book-open",
+        onSelect: () => void openDocFile(findPath(first)),
       },
   ];
   const own: (ContextMenuItem | false)[] = [
@@ -715,6 +874,13 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
       icon: "i-lucide-folder-plus",
       onSelect: () => void (afterMenu = () => nameNewRow(folderRow, true)),
     },
+    !isReadOnly &&
+      rootMod !== undefined && {
+        label: "Delete the mod's folder",
+        icon: "i-lucide-trash-2",
+        color: "error",
+        onSelect: () => void removeMod(rootMod, true),
+      },
     !isReadOnly &&
       isOne &&
       below.length === 1 && {
@@ -739,23 +905,33 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
       icon: "i-lucide-folder-open",
       onSelect: () => showInFileManager(findPath(first)),
     },
-    otherMods.length > 0 && {
-      label: "Copy into a mod",
-      icon: "i-lucide-copy-plus",
-      children: listMods(EditWork.WorkCopy),
-    },
-    !isReadOnly &&
-      otherMods.length > 0 && {
-        label: "Move into a mod",
-        icon: "i-lucide-folder-input",
-        children: listMods(EditWork.WorkMove),
+    root !== undefined &&
+      (gitStatus.value?.otherFolders ?? []).some(
+        (folder) => listNamesWithin(folder, root.folder)?.length === 0,
+      ) && {
+        label: "Initialize a git repository",
+        icon: "i-lucide-git-branch",
+        onSelect: () =>
+          runGitAct({
+            act: Act.ActInit,
+            folder: root.folder,
+            paths: null,
+            name: "",
+            target: "",
+            commitMessage: "",
+            isConfirmed: false,
+          }),
       },
-    !isReadOnly &&
-      rootMod !== undefined && {
-        label: "Delete the mod's folder",
-        icon: "i-lucide-trash-2",
-        color: "error",
-        onSelect: () => void removeMod(rootMod, true),
+    canSend && {
+      label: "Copy into a mod…",
+      icon: "i-lucide-copy-plus",
+      onSelect: () => void (afterMenu = () => sendToMod(below, EditWork.WorkCopy)),
+    },
+    canSend &&
+      !isReadOnly && {
+        label: "Move into a mod…",
+        icon: "i-lucide-folder-input",
+        onSelect: () => void (afterMenu = () => sendToMod(below, EditWork.WorkMove)),
       },
   ];
   const leaving: (ContextMenuItem | false)[] = [
@@ -766,7 +942,7 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
     },
   ];
 
-  return [opening, ownWindow, own, leaving, ...comparing]
+  return [opening, showing, own, leaving, ...comparing]
     .map((items) => items.filter((item) => item !== false))
     .filter((items) => items.length > 0);
 }
@@ -775,17 +951,24 @@ function listMenu(rows: string[]): ContextMenuItem[][] {
 function collapseAll() {
   reopenedRows.clear();
   tree.value?.setExpandedPaths([]);
-  writeKept({ workspace: workspaceId.value }, nameKept(), []);
+  openFolders.value = [];
 }
 
-defineExpose({ collapseAll });
+defineExpose({
+  collapseAll,
+  /** Selects a file or a folder of the tree's roots, its folders opened, and scrolls to it. */
+  showPath,
+  /** Lets go of the tree's selected rows, as another tree of the explorer has the user's. */
+  clearSelection,
+});
 </script>
 
 <template>
+  <span ref="gauge" class="invisible absolute h-tree-row" />
   <UContextMenu :content="{ onCloseAutoFocus: resumeAfterMenu }" :items="menu">
     <div
       ref="host"
-      class="explorer-view-files h-full min-h-0"
+      class="flex min-h-0 flex-col"
       @click="openClicked($event, true)"
       @contextmenu.capture="pickMenu"
       @dblclick="openClicked($event, false)"
@@ -796,19 +979,3 @@ defineExpose({ collapseAll });
     />
   </UContextMenu>
 </template>
-
-<style scoped>
-/* The tree is drawn in the app's own colors and in the panels' text size. */
-.explorer-view-files {
-  --trees-bg-override: var(--ui-bg-muted);
-  --trees-fg-override: var(--ui-text-toned);
-  --trees-fg-muted-override: var(--ui-text-dimmed);
-  --trees-selected-bg-override: var(--ui-bg-accented);
-  --trees-selected-fg-override: var(--ui-text-highlighted);
-  --trees-accent-override: var(--ui-primary);
-  --trees-border-color-override: var(--ui-border);
-  --trees-focus-ring-color-override: var(--ui-primary);
-  --trees-font-family-override: var(--font-sans);
-  --trees-font-size-override: var(--panel-text-size);
-}
-</style>

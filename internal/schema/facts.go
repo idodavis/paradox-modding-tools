@@ -23,12 +23,7 @@ import (
 func decodeFacts(id install.ID) (*Schema, error) {
 	decoded := &Schema{Databases: map[string]*Database{}}
 	for _, name := range listFactsFiles(id) {
-		content, err := facts.Files.ReadFile(name)
-		if err != nil {
-			return nil, err
-		}
-
-		stated, err := decodeFactsFile(content)
+		stated, err := decodeFactsFile(name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -48,12 +43,7 @@ func listFactsFiles(id install.ID) []string {
 // ListChecks returns each check PMT makes, by its id, for what lists them with no game open. They
 // are PMT's own, so every game's schema has the same.
 func ListChecks() (map[string]*Check, error) {
-	content, err := facts.Files.ReadFile("pmt.yaml")
-	if err != nil {
-		return nil, err
-	}
-
-	stated, err := decodeFactsFile(content)
+	stated, err := decodeFactsFile("pmt.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -61,12 +51,17 @@ func ListChecks() (map[string]*Check, error) {
 	return stated.Checks, nil
 }
 
-// decodeFactsFile returns the schema one file of facts writes. Two of its sections are written
-// another way than the schema keeps them. The entry modes are rows keyed by the entry mode, in
-// the order the game applies them, which only a node keeps. The scripted databases stand apart
-// from the databases, and each is one: a definition of one whose own key is a word of script
+// decodeFactsFile returns the schema the file of facts of a name writes. Two of its sections are
+// written another way than the schema keeps them. The entry modes are rows keyed by the entry
+// mode, in the order the game applies them, which only a node keeps. The scripted databases stand
+// apart from the databases, and each is one: a definition of one whose own key is a word of script
 // holds what that word is, as a scripted trigger's block is triggers.
-func decodeFactsFile(content []byte) (*Schema, error) {
+func decodeFactsFile(name string) (*Schema, error) {
+	content, err := facts.Files.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+
 	// The other sections are those of other packages.
 	var file struct {
 		Schema struct {
@@ -131,7 +126,6 @@ func (s *Schema) merge(stated *Schema) {
 	s.TitleFields = pickList(stated.TitleFields, s.TitleFields)
 	s.DescriptionFields = pickList(stated.DescriptionFields, s.DescriptionFields)
 	s.IconFields = pickList(stated.IconFields, s.IconFields)
-	s.IconNames = pickList(stated.IconNames, s.IconNames)
 	s.EmptyValues = pickList(stated.EmptyValues, s.EmptyValues)
 	mergeFacts(&s.Leads, stated.Leads)
 	mergeFacts(&s.Placeholders, stated.Placeholders)
@@ -146,6 +140,7 @@ func (s *Schema) merge(stated *Schema) {
 	mergeFacts(&s.ValueLabels, stated.ValueLabels)
 	mergeFacts(&s.BlockLabels, stated.BlockLabels)
 	mergeFacts(&s.Differences, stated.Differences)
+	s.WikiTopics = pickList(stated.WikiTopics, s.WikiTopics)
 	mergeFacts(&s.DumpsStates, stated.DumpsStates)
 	for key, database := range stated.Databases {
 		s.buildDatabase(key).merge(database)
@@ -157,7 +152,6 @@ func (d *Database) merge(stated *Database) {
 	d.Field.merge(&stated.Field)
 	d.Label = cmp.Or(stated.Label, d.Label)
 	d.SingularLabel = cmp.Or(stated.SingularLabel, d.SingularLabel)
-	d.IconName = cmp.Or(stated.IconName, d.IconName)
 	d.Folder = cmp.Or(stated.Folder, d.Folder)
 	d.Subfolders = d.Subfolders || stated.Subfolders
 	d.File = cmp.Or(stated.File, d.File)
@@ -171,11 +165,12 @@ func (d *Database) merge(stated *Database) {
 	d.NeedsNamespace = d.NeedsNamespace || stated.NeedsNamespace
 	d.PriorityField = cmp.Or(stated.PriorityField, d.PriorityField)
 	d.PriorityJoinsDated = d.PriorityJoinsDated || stated.PriorityJoinsDated
-	d.GroupField = cmp.Or(stated.GroupField, d.GroupField)
+	d.SubgroupField = cmp.Or(stated.SubgroupField, d.SubgroupField)
 	d.ScopeField = cmp.Or(stated.ScopeField, d.ScopeField)
 	mergeFacts(&d.ScopeValues, stated.ScopeValues)
 	d.TitleKey = cmp.Or(stated.TitleKey, d.TitleKey)
 	d.DescriptionKey = cmp.Or(stated.DescriptionKey, d.DescriptionKey)
+	mergeFacts(&d.TextKeys, stated.TextKeys)
 	d.Icon = cmp.Or(stated.Icon, d.Icon)
 	d.WinnerRule = cmp.Or(stated.WinnerRule, d.WinnerRule)
 	d.TakesEntryModes = cmp.Or(stated.TakesEntryModes, d.TakesEntryModes)
@@ -278,8 +273,8 @@ func listStaleFacts(gameSchema, stated *Schema, read *vanilla, isWritten func(fi
 			stale = append(stale, key+": no definition writes its scope field, "+fact.ScopeField)
 		}
 
-		if fact.GroupField != "" && database.Fields[fact.GroupField] == nil {
-			stale = append(stale, key+": no definition writes its group field, "+fact.GroupField)
+		if fact.SubgroupField != "" && database.Fields[fact.SubgroupField] == nil {
+			stale = append(stale, key+": no definition writes its subgroup field, "+fact.SubgroupField)
 		}
 
 		stale = append(stale, listStaleFields(key+" definition", database.Definitions, fact.Definitions, isWritten)...)

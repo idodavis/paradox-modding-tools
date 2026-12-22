@@ -43,10 +43,10 @@ func ToRelativePath(folder, path string) (string, bool) {
 	return strings.SplitN(toSlash(path), "/", depth+1)[depth], true
 }
 
-// MovePath returns where a file is once a file or a folder at a path has moved to a new one: the
-// new path for that file itself, its place below the new path for one below the folder, and the
-// path it has for any other.
-func MovePath(filePath, path, newPath string) string {
+// ToMovedPath returns where a file is once a file or a folder at a path has moved to a new one:
+// the new path for that file itself, its place below the new path for one below the folder, and
+// the path it has for any other.
+func ToMovedPath(filePath, path, newPath string) string {
 	if relativePath, ok := ToRelativePath(path, filePath); ok {
 		return Join(newPath, relativePath)
 	}

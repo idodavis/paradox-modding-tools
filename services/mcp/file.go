@@ -153,16 +153,8 @@ func (s *Service) findFiles(request findRequest) (string, error) {
 	}
 
 	mounts := open.LoadOrder.Mounts
-	listed := func(yield func(files.File) bool) {
-		for position, file := range mounts.Files {
-			if mounts.IsListed(int32(position)) && !yield(file) {
-				return
-			}
-		}
-	}
-	listTexts := func(file files.File) []string { return []string{file.RelativePath} }
-
-	hits := match.List(match.ParseSearch(request.Query), listed, listTexts, nil, len(mounts.Files))
+	isAny := func(files.File) bool { return true }
+	hits := mounts.SearchFiles(match.ParseSearch(request.Query), isAny, len(mounts.Files))
 	if len(hits) == 0 {
 		return "", fmt.Errorf("no file of the mods or the game fits %q; list_folder lists a folder", request.Query)
 	}

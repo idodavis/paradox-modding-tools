@@ -115,9 +115,9 @@ type Install struct {
 	Folder string     `json:"folder"`
 
 	// Version is the version PMT last found in the folder, and ScannedAt when it last read the
-	// game's files, the zero time for never.
+	// game's files, left out for never. PMT alone sets ScannedAt: SaveInstall reads none.
 	Version   install.Version `json:"version"`
-	ScannedAt time.Time       `json:"scannedAt"`
+	ScannedAt time.Time       `json:"scannedAt,omitzero"`
 }
 
 // A Workspace is a game install and the mods the user works on, or with, in their load order.

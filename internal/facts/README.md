@@ -63,7 +63,6 @@ a database gives its `folder` or its `file`, in whichever file it is written.
 | `entry_modes_folder` | the folder whose databases take every entry mode, for a definition at the top of a file | a folder |
 | `entry_modes_winner_rule` | which plain copy is kept in a database that takes entry modes | `first` |
 | `title_fields`, `description_fields`, `icon_fields` | the keys a definition writes its title, description and texture under | a list of keys, the first written wins |
-| `icon_names` | the icon PMT draws a database with | a list of rows, the first that takes a database first: an icon's `name`, and the `words` that take it, each a database's key or one word of a key. A row with no words takes every database |
 | `empty_values` | the values that mean nothing, as `none` in `holding = none`, and link to no definition | a list of values |
 | `defines_folder` | the folder of the defines | a folder |
 | `namespace_key` | the key a file of events declares a namespace under | a key |
@@ -162,16 +161,15 @@ block's database takes the folder of its files in front (`setup_countries`).
 | `needs_namespace` | its files declare a namespace above their definitions, under `namespace_key` | `yes` |
 | `priority_field` | the key a definition writes its override priority under | a key |
 | `priority_joins_dated` | the copy with the highest priority replaces the definition's own fields alone, and what the dated blocks of every copy write is joined, so an override leaves the dated blocks out | `yes` |
-| `group_field` | the key a definition writes what the game lists it under, as a building's `building_group`. The explorer lists a database's definitions by it. A database whose files declare a namespace needs none: its definitions are listed by namespace | a key |
-| `label` | what PMT calls the database, where its key in plain words is not it | words, as a sentence writes them |
-| `singular_label` | what PMT calls one of the database's definitions, where its label with its last word in the singular is not it | words, as a sentence writes them |
-| `icon_name` | the icon PMT draws the database with, where `icon_names` gives it another | an icon's name |
+| `subgroup_field` | the key a definition writes its subgroup under, what the game lists it under, as a building's `building_group`. The explorer lists a database's definitions by subgroup. A database whose files declare a namespace needs none: each namespace is a subgroup | a key |
+| `singular_label` | what PMT calls one of the database's definitions, where its key in plain words with its last word in the singular is not it, as `coat of arms` | words, as a sentence writes them |
 | `scope_field` | the key a definition writes the scope its script starts in under | a key |
 | `scope_values` | the scope each value of that key gives, where the value is not the scope type itself | the value, then a scope type |
 | `output_scopes` | the scope its script starts in where the definition writes none | a list of scope types |
 | `winner_rule` | which copy the game uses, where it is not the game's default | `last`, `first`, `last_in_load_order` or `merged` |
 | `takes_entry_modes` | which entry modes it takes, where it differs from `entry_modes_folder` | `all`, `replace` or `none` |
 | `title_key`, `description_key` | the localization key of a definition's title and description | a key with `%s` where the definition's stands, or `none` |
+| `text_keys` | the localization keys the game works out for a definition's other texts | the field that may name another, then a key with `%s` where the definition's stands |
 | `icon` | the texture of a definition | a path with `%s` where the definition's key stands |
 | `triggers`, `effects`, `numbers`, `modifiers` | the words each definition makes for script | a list of keys with `%s` where the definition's stands |
 | `texts` | the same for the game's texts, as EU5's `[policy_with_icon\|e]` for the concept `policy` | a list of keys with `%s` where the definition's stands |
@@ -245,6 +243,7 @@ Where a mod may name the keys of a block as it likes, as it names its own animat
 |---|---|---|
 | `name` | the game's full name, which is also its folder under `Documents/Paradox Interactive` | a name |
 | `short_name` | the short name the app shows | a name |
+| `interface_color` | a color of the game's own interface, which the theme draws the game's files in | `"#rrggbb"`, with the file it is read from in a comment |
 | `stages` | the folders the game mounts in turn below each root | a list of folders |
 | `descriptor` | the file that describes a mod | a path from the mod's folder |
 | `descriptor_keys` | what each key of a descriptor means, for a hover card | the key, then a sentence |

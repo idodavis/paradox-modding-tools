@@ -15,7 +15,7 @@ const {
 } = defineProps<{
   /** The name of the mod, or of the game. */
   name: string;
-  /** The path of its thumbnail, and "" where it has none, which draws a dot. */
+  /** The path of its thumbnail, and "" where it has none, which draws an empty picture. */
   picture?: string;
   /** Its origin color, and "" for a mod that is in no workspace yet. */
   color?: string;
@@ -26,7 +26,7 @@ const {
 
 // How large a picture is drawn, and the side its image is asked at, which is twice that.
 const PICTURE_SIZES = {
-  sm: { box: "size-4 rounded-xs", fit: 32 },
+  sm: { box: "size-4.5 rounded-sm", fit: 36 },
   md: { box: "size-6 rounded-chip", fit: 48 },
   lg: { box: "size-9 rounded-md", fit: 72 },
 };
@@ -34,25 +34,30 @@ const PICTURE_SIZES = {
 const { readSetting } = useSettings();
 const cssColor = computed(() => (color === "" ? undefined : writeCssColor(color)));
 const markColor = computed(() =>
-  readSetting(SettingKey.ModColorsSetting, true) ? cssColor.value : undefined,
+  readSetting(SettingKey.ModColorsSetting) ? cssColor.value : undefined,
 );
 const nameColor = computed(() =>
-  readSetting(SettingKey.ModNamesSetting, false) ? cssColor.value : undefined,
+  readSetting(SettingKey.ModNamesSetting) ? cssColor.value : undefined,
 );
 </script>
 
 <template>
   <span class="inline-flex min-w-0 items-center gap-2" :title="hasName ? undefined : name">
-    <span class="flex shrink-0 items-center justify-center" :class="PICTURE_SIZES[size].box">
-      <img
-        v-if="picture"
-        alt=""
-        class="size-full border border-accented object-cover"
-        :class="PICTURE_SIZES[size].box"
-        :src="toFileAddress(picture, PICTURE_SIZES[size].fit)"
-        :style="{ borderColor: markColor }"
-      />
-      <span v-else class="size-2 rounded-full bg-accented" :style="{ background: markColor }" />
+    <img
+      v-if="picture"
+      alt=""
+      class="shrink-0 border border-accented object-cover"
+      :class="PICTURE_SIZES[size].box"
+      :src="toFileAddress(picture, PICTURE_SIZES[size].fit)"
+      :style="{ borderColor: markColor }"
+    />
+    <span
+      v-else
+      class="flex shrink-0 items-center justify-center border border-accented bg-accented text-dimmed"
+      :class="PICTURE_SIZES[size].box"
+      :style="{ borderColor: markColor }"
+    >
+      <UIcon class="size-3/5" name="i-lucide-image" />
     </span>
     <span v-if="hasName" class="truncate" :style="{ color: nameColor }">{{ name }}</span>
   </span>

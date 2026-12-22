@@ -1,4 +1,3 @@
-import { useQueryCache } from "@pinia/colada";
 import { createSharedComposable, useEventListener } from "@vueuse/core";
 import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -9,16 +8,15 @@ import "monaco-editor/languages/definitions/python/register";
 import "monaco-editor/languages/definitions/typescript/register";
 import "monaco-editor/languages/definitions/yaml/register";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
-import { computed, watchEffect } from "vue";
+import { computed, onScopeDispose, watch, watchEffect } from "vue";
 
 import { describeTheme } from "@/app/themes";
-import { useSettings } from "@/app/useSettings";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
+import { makeCodeFontFamily, useSettings } from "@/app/useSettings";
 import type { Indent } from "@/app/useSettings";
 import { readThemeColors } from "@/lib/color";
-import { describePath } from "@/lib/origin";
 import { splitPath, toFilePath } from "@/lib/path";
 import { registerLanguages, TOKEN_COLORS } from "@/lib/syntax";
-import { rootsQuery } from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
 import { SettingKey } from "@services/app";
 
@@ -33,12 +31,14 @@ const EDITOR_COLORS: Record<string, string> = {
   "editorLineNumber.foreground": "fg-3",
   "editorLineNumber.activeForeground": "fg-1",
   "editorCursor.foreground": "accent",
-  "editor.lineHighlightBackground": "bg-3",
+  "editor.lineHighlightBackground": "line-current",
   "editor.lineHighlightBorder": "bg-0/00",
   "editor.selectionBackground": "accent/40",
   "editor.inactiveSelectionBackground": "accent/26",
   "editor.selectionHighlightBackground": "accent/1f",
   "editor.wordHighlightBackground": "fg-3/33",
+  "editor.wordHighlightStrongBackground": "fg-3/33",
+  "editor.wordHighlightTextBackground": "fg-3/33",
   "editor.findMatchBackground": "accent/66",
   "editor.findMatchHighlightBackground": "accent/33",
   "editorIndentGuide.background1": "line-1",
@@ -46,9 +46,10 @@ const EDITOR_COLORS: Record<string, string> = {
   "editorWhitespace.foreground": "line-2",
   "editorInlayHint.foreground": "fg-3",
   "editorInlayHint.background": "bg-0/00",
-  "editorBracketHighlight.foreground1": "bracket-1",
-  "editorBracketHighlight.foreground2": "bracket-2",
-  "editorBracketHighlight.foreground3": "bracket-3",
+  // Braces by their depth, in three of the theme's colors of script far apart.
+  "editorBracketHighlight.foreground1": "syn-operator",
+  "editorBracketHighlight.foreground2": "syn-keyword",
+  "editorBracketHighlight.foreground3": "syn-definition",
   "editorBracketMatch.background": "accent/26",
   "editorBracketMatch.border": "accent/80",
   "editorError.foreground": "red",
@@ -57,16 +58,38 @@ const EDITOR_COLORS: Record<string, string> = {
   "editorLink.activeForeground": "link",
   "editorOverviewRuler.border": "bg-0/00",
   "editorStickyScroll.background": "bg-0",
+  "editorStickyScroll.border": "line-1",
+  "editorStickyScroll.shadow": "line-2",
   "editorStickyScrollHover.background": "bg-3",
+  "editorMarkerNavigation.background": "bg-2",
+  "editorMarkerNavigationError.background": "red",
+  "editorMarkerNavigationWarning.background": "orange",
+  "editorMarkerNavigationInfo.background": "blue",
   "editorWidget.background": "bg-3",
   "editorWidget.foreground": "fg-1",
   "editorWidget.border": "line-2",
+  "editorSuggestWidget.background": "bg-3",
+  "editorSuggestWidget.border": "line-2",
+  "editorSuggestWidget.foreground": "fg-1",
+  "editorSuggestWidget.selectedBackground": "accent/26",
+  "editorSuggestWidget.highlightForeground": "accent",
+  "editorHoverWidget.background": "bg-3",
+  "editorHoverWidget.foreground": "fg-1",
+  "editorHoverWidget.border": "line-2",
+  // The parameter the caret is at in the signature help.
+  "editorHoverWidget.highlightForeground": "accent",
+  // The message that a file takes no typing.
+  "inputValidation.infoBackground": "bg-3",
+  "inputValidation.infoBorder": "line-2",
   "input.background": "bg-0",
   "input.border": "line-2",
   "input.foreground": "fg-1",
   "inputOption.activeBorder": "accent",
   "inputOption.activeBackground": "accent/26",
-  focusBorder: "accent",
+  // A field of Monaco's, as the rename box, has a grey frame and selection, as the app's have.
+  focusBorder: "line-2",
+  "selection.background": "fg-3/4d",
+  descriptionForeground: "fg-3",
   "list.hoverBackground": "bg-4",
   "list.activeSelectionBackground": "accent/26",
   "list.activeSelectionForeground": "fg-1",
@@ -89,15 +112,15 @@ const EDITOR_COLORS: Record<string, string> = {
   "peekViewEditor.background": "bg-0",
   "peekViewEditorGutter.background": "bg-0",
   "peekViewEditor.matchHighlightBackground": "accent/40",
-  "diffEditor.insertedLineBackground": "diff-add/33",
-  "diffEditor.removedLineBackground": "diff-del/33",
-  "diffEditor.insertedTextBackground": "diff-add/33",
-  "diffEditor.removedTextBackground": "diff-del/33",
+  "diffEditor.insertedLineBackground": "green/33",
+  "diffEditor.removedLineBackground": "red/33",
+  "diffEditor.insertedTextBackground": "green/33",
+  "diffEditor.removedTextBackground": "red/33",
   // Monaco paints no gutter without these two.
-  "diffEditorGutter.insertedLineBackground": "diff-add/33",
-  "diffEditorGutter.removedLineBackground": "diff-del/33",
-  "diffEditorOverview.insertedForeground": "diff-add/cc",
-  "diffEditorOverview.removedForeground": "diff-del/cc",
+  "diffEditorGutter.insertedLineBackground": "green/33",
+  "diffEditorGutter.removedLineBackground": "red/33",
+  "diffEditorOverview.insertedForeground": "green/cc",
+  "diffEditorOverview.removedForeground": "red/cc",
   "diffEditor.border": "line-2",
   "diffEditor.diagonalFill": "line-2",
   "diffEditor.unchangedRegionBackground": "bg-2",
@@ -109,28 +132,18 @@ const EDITOR_COLORS: Record<string, string> = {
 
 /**
  * Sets Monaco up, with PMT's own languages and in the app's theme from then on, and returns the
- * options every editor takes from the settings and the block of themes.css that is the theme now.
- * The same to every caller.
+ * options every editor takes from the settings and the name of Monaco's theme now. The same to
+ * every caller.
  */
 export const useMonaco = createSharedComposable(() => {
-  const { openWorkspace, readSetting } = useSettings();
-  const queryCache = useQueryCache();
-
-  // Names a file or a folder a peek lists by its origin and its relative path.
-  function describeUri(uri: monaco.Uri) {
-    const path = toFilePath(uri);
-    const roots = queryCache.getQueryData(rootsQuery.key) ?? [];
-    const described =
-      openWorkspace.value == null ? undefined : describePath(openWorkspace.value, roots, path);
-
-    return described === undefined
-      ? path
-      : [described.name, described.relativePath].filter(Boolean).join(" · ");
-  }
+  const { readSetting } = useSettings();
+  const { openWorkspace, describePlace } = useOpenedWorkspace();
+  const modelsStore = useModelsStore();
 
   self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
   // Monaco takes its services from the first editor made, so one that shows nothing gives it the
-  // app's own, for a peek.
+  // app's own, for a peek: the models' store opens a file it shows, and a file or a folder it
+  // lists is named by its origin and its relative path.
   monaco.editor
     .create(
       document.createElement("div"),
@@ -138,7 +151,7 @@ export const useMonaco = createSharedComposable(() => {
       {
         textModelService: { createModelReference: referModel },
         labelService: {
-          getUriLabel: describeUri,
+          getUriLabel: (uri: monaco.Uri) => describePlace(toFilePath(uri)),
           getUriBasenameLabel: (uri: monaco.Uri) => splitPath(uri.path).name,
         },
       },
@@ -151,19 +164,23 @@ export const useMonaco = createSharedComposable(() => {
 
   const theme = computed(() =>
     describeTheme(
-      readSetting(SettingKey.ThemeSetting, "pmt"),
-      readSetting(SettingKey.ModeSetting, "dark"),
+      readSetting<string>(SettingKey.ThemeSetting),
+      readSetting<string>(SettingKey.ModeSetting),
       openWorkspace.value?.game ?? "",
     ),
   );
-  const themeBlock = computed(() => theme.value.block);
+  // Monaco's own name for the theme, which high contrast makes another.
+  const monacoTheme = computed(
+    () => `${theme.value.block}${theme.value.isHighContrast ? "-contrast" : ""}`,
+  );
 
   watchEffect(() => {
-    const { block, isDark } = theme.value;
+    const { block, isDark, isHighContrast } = theme.value;
     const used = [...Object.values(EDITOR_COLORS), ...Object.values(TOKEN_COLORS)];
-    const colors = readThemeColors(block, [...new Set(used.map((color) => color.split("/")[0]))]);
+    const names = [...new Set(used.map((color) => color.split("/")[0]))];
+    const colors = readThemeColors(block, isHighContrast, names);
 
-    monaco.editor.defineTheme(block, {
+    monaco.editor.defineTheme(monacoTheme.value, {
       base: isDark ? "vs-dark" : "vs",
       inherit: true,
       rules: Object.entries(TOKEN_COLORS).map(([token, name]) => ({
@@ -179,26 +196,29 @@ export const useMonaco = createSharedComposable(() => {
         }),
       ),
     });
-    monaco.editor.setTheme(block);
+    monaco.editor.setTheme(monacoTheme.value);
   });
+  watch(monacoTheme, () => modelsStore.repaintModels());
 
-  const drawn = computed(() => readSetting<string[]>(SettingKey.DrawnSetting, []));
+  const drawn = computed(() => readSetting<string[]>(SettingKey.DrawnSetting));
   const closing = computed(() =>
-    readSetting(SettingKey.CloseBracketsSetting, true) ? "languageDefined" : "never",
+    readSetting<boolean>(SettingKey.CloseBracketsSetting) ? "languageDefined" : "never",
   );
-  const completes = computed(() => readSetting(SettingKey.CompletionSetting, true));
-  const indent = computed(() =>
-    readSetting<Indent>(SettingKey.IndentSetting, { with: "tabs", size: 4 }),
-  );
+  const completes = computed(() => readSetting<boolean>(SettingKey.CompletionSetting));
+  const indent = computed(() => readSetting<Indent>(SettingKey.IndentSetting));
   const editorOptions = computed<monaco.editor.IEditorOptions & monaco.editor.IGlobalEditorOptions>(
     () => ({
       // Where a file has no indentation of its own, which Monaco finds out.
       tabSize: indent.value.size,
       insertSpaces: indent.value.with === "spaces",
-      fontFamily: `"${readSetting(SettingKey.FontSetting, "Geist Mono").replaceAll('"', "")}", "Geist Mono", monospace`,
-      fontSize: readSetting(SettingKey.TextSizeSetting, 14),
-      lineHeight: readSetting(SettingKey.LineHeightSetting, 1.35),
-      padding: { top: 6 },
+      fontFamily: makeCodeFontFamily(readSetting<string>(SettingKey.FontSetting)),
+      // Monaco sizes in pixels, which the interface's scale does not reach by itself.
+      fontSize:
+        (readSetting<number>(SettingKey.TextSizeSetting) *
+          readSetting<number>(SettingKey.ScaleSetting)) /
+        100,
+      lineHeight: readSetting<number>(SettingKey.LineHeightSetting),
+      padding: { top: 2 },
       lineNumbersMinChars: 4,
       automaticLayout: true,
       // The menu on a word and the hover card are PMT's own.
@@ -213,7 +233,7 @@ export const useMonaco = createSharedComposable(() => {
       // Go's colors are drawn over the grammar's.
       "semanticHighlighting.enabled": true,
       unicodeHighlight: { ambiguousCharacters: false, invisibleCharacters: false },
-      wordWrap: readSetting(SettingKey.WordWrapSetting, false) ? "on" : "off",
+      wordWrap: readSetting<boolean>(SettingKey.WordWrapSetting) ? "on" : "off",
       autoClosingBrackets: closing.value,
       autoClosingQuotes: closing.value,
       // The list is Go's alone, with no icons, and a path is typed in quotes.
@@ -221,42 +241,46 @@ export const useMonaco = createSharedComposable(() => {
       suggestOnTriggerCharacters: completes.value,
       wordBasedSuggestions: "off",
       suggest: { showIcons: false },
-      parameterHints: { enabled: readSetting(SettingKey.SignatureHelpSetting, true) },
-      minimap: { enabled: readSetting(SettingKey.MinimapSetting, true) },
-      folding: readSetting(SettingKey.FoldingSetting, true),
+      parameterHints: { enabled: readSetting<boolean>(SettingKey.SignatureHelpSetting) },
+      minimap: { enabled: readSetting<boolean>(SettingKey.MinimapSetting) },
+      folding: readSetting<boolean>(SettingKey.FoldingSetting),
       guides: { indentation: drawn.value.includes("indentGuides"), bracketPairs: false },
       bracketPairColorization: { enabled: drawn.value.includes("bracketColors") },
       renderWhitespace: drawn.value.includes("whitespace") ? "all" : "selection",
     }),
   );
 
-  return { editorOptions, themeBlock };
+  // Gives Monaco the model of a file that a peek shows, which the models' store opens as it does
+  // for a tab.
+  async function referModel(uri: monaco.Uri) {
+    // A model that is no file's, as a compare's of the text on disk, is held by what made it.
+    const held = uri.scheme === "file" ? null : monaco.editor.getModel(uri);
+    if (held !== null) {
+      return { object: { textEditorModel: held }, dispose: () => undefined };
+    }
+
+    const sync = modelsStore.openModel(toFilePath(uri));
+
+    await sync.opening;
+
+    const open = modelsStore.openModels.get(sync.path);
+    if (open === undefined) {
+      const failure = modelsStore.openFailures.get(sync.path);
+
+      void modelsStore.closeModel(sync);
+      throw new Error(failure);
+    }
+
+    return {
+      object: { textEditorModel: open.model },
+      dispose: () => void modelsStore.closeModel(sync),
+    };
+  }
+
+  return { editorOptions, monacoTheme };
 });
 
-// Gives Monaco the model of a file that a peek shows, which the models' store opens as it does
-// for a tab.
-async function referModel(uri: monaco.Uri) {
-  // A model that is no file's, as a compare's of the text on disk, is held by what made it.
-  const held = uri.scheme === "file" ? null : monaco.editor.getModel(uri);
-  if (held !== null) {
-    return { object: { textEditorModel: held }, dispose: () => undefined };
-  }
-
-  const modelsStore = useModelsStore();
-  const sync = modelsStore.openModel(toFilePath(uri));
-
-  await sync.opening;
-
-  const open = modelsStore.openModels.get(sync.path);
-  if (open === undefined) {
-    const failure = modelsStore.openFailures.get(sync.path);
-
-    void modelsStore.closeModel(sync);
-    throw new Error(failure);
-  }
-
-  return {
-    object: { textEditorModel: open.model },
-    dispose: () => void modelsStore.closeModel(sync),
-  };
+/** Disposes of what was registered with Monaco once the caller's scope ends. */
+export function disposeOnScope(registered: monaco.IDisposable[]) {
+  onScopeDispose(() => registered.forEach((made) => made.dispose()));
 }

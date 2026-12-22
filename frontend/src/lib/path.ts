@@ -41,3 +41,18 @@ export function listNamesWithin(folder: string, path: string) {
     ? path.slice(folder.length + 1).split(/[\\/]/)
     : undefined;
 }
+
+/**
+ * Returns the first of the roots that holds a path, with its position among them and the names
+ * from it down to the path, and undefined where none holds it.
+ */
+export function findRootOf<Held extends { folder: string }>(roots: Held[], path: string) {
+  for (const [position, root] of roots.entries()) {
+    const names = listNamesWithin(root.folder, path);
+    if (names !== undefined) {
+      return { root, position, names };
+    }
+  }
+
+  return undefined;
+}

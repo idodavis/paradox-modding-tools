@@ -1,23 +1,21 @@
 <script setup lang="ts">
-import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
-import { computed, onActivated, ref, watch } from "vue";
+import { useSortable } from "@vueuse/integrations/useSortable";
+import { omit } from "es-toolkit";
+import { computed, onActivated, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { useFrame } from "@/app/useFrame";
 import { useInstalls } from "@/app/useInstalls";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
-import AddModsDialog from "@/components/AddModsDialog.vue";
 import InstallPicker from "@/components/InstallPicker.vue";
-import ModGameVersion from "@/components/ModGameVersion.vue";
-import ModList from "@/components/ModList.vue";
-import NewModForm from "@/components/NewModForm.vue";
 import OriginPicture from "@/components/OriginPicture.vue";
 import PageHead from "@/components/PageHead.vue";
 import StepNumber from "@/components/StepNumber.vue";
 import TipStrip from "@/components/TipStrip.vue";
-import { formatError } from "@/lib/format";
+import { formatCount, formatError } from "@/lib/format";
 import { findGameIcon } from "@/lib/game";
 import { splitPath } from "@/lib/path";
 import {
@@ -34,7 +32,9 @@ import { SettingKey } from "@services/app";
 import type { Install } from "@services/app";
 import type { AddedMod } from "@services/workspace";
 
+import NewWorkspaceAddModsDialog from "./NewWorkspaceAddModsDialog.vue";
 import NewWorkspaceModFiles from "./NewWorkspaceModFiles.vue";
+import NewWorkspaceNewModForm from "./NewWorkspaceNewModForm.vue";
 
 const { game = ID.$zero, mods = "" } = defineProps<{
   /** The id of the game the page opens on, from its address. */
@@ -45,20 +45,22 @@ const { game = ID.$zero, mods = "" } = defineProps<{
 
 const router = useRouter();
 const frame = useFrame();
-const { openWorkspace, readSetting, writeSetting } = useSettings();
+const { readSetting, writeSetting } = useSettings();
+const { openWorkspace } = useOpenedWorkspace();
 const { enterWorkspace } = useWorkspaces();
 
 const hasTips = computed({
-  get: () => readSetting(SettingKey.TipsSetting, true),
+  get: () => readSetting<boolean>(SettingKey.TipsSetting),
   set: (newHasTips) => writeSetting(SettingKey.TipsSetting, newHasTips),
 });
 
 // 1. The game and its install: the game of the open workspace until one is picked, and its first
-// added install until another is.
+// added install until another is. The installs are shown under the games while asked for.
 const { data: games } = useQuery(gamesQuery);
 const { listGameInstalls, saveInstall, removeInstall } = useInstalls();
 const pickedGameId = ref(ID.$zero);
 const pickedInstallId = ref("");
+const isPickingInstall = ref(false);
 const gameId = computed(() => pickedGameId.value || (openWorkspace.value?.game ?? ID.$zero));
 const pickedGame = computed(() => games.value?.find((other) => other.id === gameId.value));
 const gameInstalls = computed(() => listGameInstalls(gameId.value));
@@ -73,19 +75,27 @@ const installId = computed({
     pickedInstallId.value = newInstallId;
   },
 });
+
+// A card per game, the one picked lit, one with no install on this computer faint.
+const GAME_UI = {
+  fieldset: "grid grid-cols-3 gap-2.5",
+  item: "h-14 items-center rounded-tile bg-muted px-3.25 py-0",
+  wrapper: "min-w-0 items-stretch text-start",
+};
 const gameCards = computed(() =>
   (games.value ?? []).map((other) => {
     const [first] = listGameInstalls(other.id);
 
     return {
+      value: other.id,
       game: other,
-      isFound: first !== undefined,
-      summary: first === undefined ? "Not found on this computer" : first.version,
+      summary: first?.version ?? "Not found on this computer",
+      class: first === undefined ? "opacity-60" : "",
     };
   }),
 );
 
-async function addInstall(saved: Omit<Install, "scannedAt">) {
+async function addInstall(saved: Install) {
   const id = await saveInstall(saved);
   if (id !== "") {
     pickedInstallId.value = id;
@@ -144,12 +154,7 @@ const asked = computed(() => ({
         ? {}
         : { [SettingKey.LanguageSetting]: pickedLanguage.value },
   },
-  mods: listed.value.map((mod) => ({
-    folder: mod.folder,
-    isExternal: mod.isExternal,
-    new: mod.new,
-    thumbnail: mod.thumbnail,
-  })),
+  mods: listed.value.map((mod) => omit(mod, ["id"])),
   playsets: addedPlaysets.value,
 }));
 const {
@@ -162,14 +167,25 @@ const {
   placeholderData: (previous) => previous,
 }));
 
-// A mod on disk is found by its folder and not by its place, since Go's answer is a moment behind
-// a list that was just reordered.
+// What is made: each new mod with what Go says it is made of, none until Go has answered. Go
+// answers the new mods in their order, and a mod on disk by its folder, since its answer is a
+// moment behind a list that was just reordered.
+const newMods = computed(() =>
+  listed.value
+    .flatMap((mod) => (mod.new ? [{ id: mod.id, options: mod.new }] : []))
+    .map((newMod, position) => ({ ...newMod, made: described.value?.newMods?.at(position) })),
+);
+const describedNewMods = computed(() =>
+  (described.value?.mods ?? []).filter((other) => other.folder === ""),
+);
+
 const rows = computed({
   get: () =>
-    listed.value.map((mod, position) => {
+    listed.value.map((mod) => {
       const known = mod.new
         ? undefined
-        : described.value?.mods.find((other) => other.folder === mod.folder);
+        : described.value?.mods?.find((other) => other.folder === mod.folder);
+      const newPosition = newMods.value.findIndex((newMod) => newMod.id === mod.id);
 
       return {
         id: mod.id,
@@ -177,7 +193,7 @@ const rows = computed({
           ? mod.new.name.trim() || "New mod"
           : (known?.name ?? splitPath(mod.folder).name),
         thumbnail: known?.thumbnail ?? "",
-        color: described.value?.mods.at(position)?.color ?? "",
+        color: (known ?? describedNewMods.value.at(newPosition))?.color ?? "",
         mod,
         known,
       };
@@ -187,15 +203,27 @@ const rows = computed({
   },
 });
 
-/** Returns the mods on disk above a place of the list, each as a descriptor names a dependency. */
-function listDependencyChoices(position: number) {
+// A row is dragged by its grip.
+useSortable(useTemplateRef("modList"), rows, { animation: 150, handle: ".mod-list-grip" });
+
+/** Returns the mods on disk above a place of the list that a descriptor can name. */
+function listModsAbove(position: number) {
   return rows.value
     .slice(0, position)
-    .flatMap(({ known, color }) =>
-      known?.descriptor.name
-        ? [{ id: known.descriptor.id, name: known.descriptor.name, color }]
-        : [],
-    );
+    .flatMap(({ known }) => (known?.descriptor.name ? [known] : []));
+}
+
+// A refusal is said at a new mod's name once it has one: an empty name is no fault yet.
+function findRefusal(id: string, options: NewModOptions) {
+  const refusal = newMods.value.find((newMod) => newMod.id === id)?.made?.refusal ?? "";
+
+  return options.name.trim() === "" ? "" : formatError(refusal);
+}
+
+function describeOwner(isInWorkshop = false) {
+  return isInWorkshop
+    ? "Steam's own copy is always external: read only, never published"
+    : "Switch between yours, to edit and publish, and external, which PMT never changes";
 }
 
 function setMod(id: string, changed: Partial<AddedMod>) {
@@ -235,6 +263,7 @@ function addNewMod() {
 }
 
 // The Add mods dialog picks among the mods this computer has and the launcher's playsets.
+const isAddingMods = ref(false);
 const { data: knownMods } = useQuery(() => ({
   ...knownModsQuery(installId.value),
   enabled: installId.value !== "",
@@ -243,24 +272,28 @@ const { data: playsets } = useQuery(() => ({
   ...playsetsQuery(installId.value),
   enabled: installId.value !== "",
 }));
-const addModsDialog = useOverlay().create(AddModsDialog);
+const listedFolders = computed(() => listed.value.flatMap((mod) => (mod.new ? [] : [mod.folder])));
 
-async function pickMods() {
-  const added = await addModsDialog.open({
-    knownMods: knownMods.value ?? [],
-    playsets: playsets.value ?? [],
-    listedFolders: listed.value.flatMap((mod) => (mod.new ? [] : [mod.folder])),
-  });
-  if (added) {
-    addMods(added.folders);
-    addedPlaysets.value = [...new Set([...addedPlaysets.value, ...added.playsets])];
-  }
+function addPicked(folders: string[], picked: Playset[]) {
+  addMods(folders);
+  addedPlaysets.value = [...new Set([...addedPlaysets.value, ...picked])];
 }
 
-function describeOwner(isInWorkshop = false) {
-  return isInWorkshop
-    ? "Steam's own copy is always external: read only, never published"
-    : "Switch between yours, to edit and publish, and external, which PMT never changes";
+// Worth a look: the mods made for another version than the install's, by that version, and the
+// mods a playset added switched off.
+const otherVersions = computed(() => {
+  const ofOtherVersion = rows.value.flatMap(({ known }) =>
+    known?.isForOtherVersion ? [known] : [],
+  );
+
+  return [...Map.groupBy(ofOtherVersion, (mod) => mod.descriptor.gameVersion)];
+});
+const leftOut = computed(() => described.value?.leftOut ?? []);
+
+function describeOtherVersion(gameVersion: string, count: number) {
+  const made = `${formatCount(count, "mod")} ${count === 1 ? "is" : "are"} made for ${gameVersion}`;
+
+  return `${made}, and the game is ${install.value?.version}`;
 }
 
 // 3. The workspace: under the name Go gives it until the user types one, and again once they clear
@@ -292,37 +325,6 @@ const languageChoices = computed(() =>
 const languageLabel = computed(
   () => languageChoices.value.find((choice) => choice.value === language.value)?.label ?? "",
 );
-
-// What is made: each new mod with what Go says it is made of, none until Go has answered.
-const newMods = computed(() =>
-  listed.value
-    .flatMap((mod) => (mod.new ? [{ id: mod.id, options: mod.new }] : []))
-    .map((newMod, position) => ({ ...newMod, made: described.value?.newMods.at(position) })),
-);
-const worthLooks = computed(() => {
-  const ofOtherVersion = rows.value.filter(({ known }) => known?.isForOtherVersion);
-  const byVersion = Map.groupBy(ofOtherVersion, ({ known }) => known?.descriptor.gameVersion ?? "");
-  const otherVersions = [...byVersion].map(([gameVersion, made]) => ({
-    id: gameVersion,
-    heading: `${made.length === 1 ? "1 mod is" : `${made.length} mods are`} made for ${gameVersion}, and the game is ${install.value?.version}`,
-    text: "",
-    mods: made,
-    addedFolder: "",
-  }));
-  const switchedOff = (described.value?.leftOut ?? []).map((mod) => {
-    const playset = addedPlaysets.value.find((other) => other.offFolders?.includes(mod.folder));
-
-    return {
-      id: mod.folder,
-      heading: `${mod.name} was left out`,
-      text: `It is switched off in ${playset?.name}.`,
-      mods: [],
-      addedFolder: mod.folder,
-    };
-  });
-
-  return [...otherVersions, ...switchedOff];
-});
 
 const { mutateAsync: createWorkspace, isLoading: isMaking } = useCreateWorkspace();
 const heldBack = computed(() => {
@@ -356,6 +358,7 @@ onActivated(() => {
   pickedLanguage.value = undefined;
   pickedGameId.value = ID.$zero;
   pickedInstallId.value = "";
+  isPickingInstall.value = false;
 
   if (game !== ID.$zero) {
     void pickGame(game);
@@ -370,17 +373,18 @@ watch(() => mods, takeNewMod);
 function takeNewMod() {
   if (mods === "new") {
     addNewMod();
-    void router.replace({ query: { ...router.currentRoute.value.query, mods: undefined } });
+    void router.replace({ query: game === ID.$zero ? {} : { game } });
   }
 }
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex h-full flex-col bg-(--bg-0)">
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-297 px-6">
         <PageHead class="h-18" back-to="library" heading="New workspace">
-          <USwitch v-model="hasTips" label="I'm new to modding, show tips" />
+          <span class="text-13 text-highlighted">I'm new to modding, show tips</span>
+          <USwitch v-model="hasTips" aria-label="I'm new to modding, show tips" />
         </PageHead>
 
         <div class="grid grid-cols-[minmax(0,1fr)_24rem] items-start gap-9">
@@ -389,53 +393,52 @@ function takeNewMod() {
               <StepNumber class="mt-0.5" :step="1" />
               <div>
                 <div class="mb-2.5 flex h-6 items-center gap-2.25">
-                  <h2 class="flex-1 text-16 text-highlighted">Game</h2>
-                  <UPopover :content="{ align: 'end' }">
-                    <UButton
-                      :disabled="pickedGame === undefined"
-                      label="Another install…"
-                      variant="ghost"
-                    />
-                    <template #content>
-                      <InstallPicker
-                        v-if="pickedGame"
-                        v-model="installId"
-                        can-add
-                        can-pick
-                        class="w-128 p-3"
-                        :game="pickedGame"
-                        :installs="gameInstalls"
-                        :open-workspace="openWorkspace"
-                        @remove="removeInstall"
-                        @save="addInstall"
+                  <h2 class="flex-1 text-16 font-semibold text-highlighted">Game</h2>
+                  <UButton
+                    :disabled="pickedGame === undefined"
+                    label="Another install…"
+                    variant="ghost"
+                    @click="isPickingInstall = !isPickingInstall"
+                  />
+                </div>
+                <URadioGroup
+                  indicator="hidden"
+                  :items="gameCards"
+                  :model-value="gameId"
+                  :ui="GAME_UI"
+                  variant="card"
+                  @update:model-value="pickGame"
+                >
+                  <template #label="{ item: gameCard }">
+                    <span class="flex items-center gap-2.75">
+                      <img
+                        alt=""
+                        class="size-7.5 shrink-0 rounded-md"
+                        :src="findGameIcon(gameCard.value)"
                       />
-                    </template>
-                  </UPopover>
-                </div>
-                <div class="grid grid-cols-3 gap-2.5" role="radiogroup">
-                  <button
-                    v-for="gameCard in gameCards"
-                    :key="gameCard.game.id"
-                    :aria-checked="gameCard.game.id === gameId"
-                    class="flex h-14 min-w-0 items-center gap-2.75 rounded-tile bg-muted px-3.25 text-left ring ring-default ring-inset hover:bg-elevated aria-checked:bg-(--accent-soft) aria-checked:ring-primary"
-                    :class="gameCard.isFound ? '' : 'opacity-60'"
-                    role="radio"
-                    type="button"
-                    @click="pickGame(gameCard.game.id)"
-                  >
-                    <img
-                      alt=""
-                      class="size-7.5 shrink-0 rounded-md"
-                      :src="findGameIcon(gameCard.game.id)"
-                    />
-                    <span class="flex min-w-0 flex-col">
-                      <span class="truncate text-13 font-medium text-highlighted">
-                        {{ gameCard.game.name }}
+                      <span class="flex min-w-0 flex-col">
+                        <span class="truncate text-13 font-medium text-highlighted">
+                          {{ gameCard.game.name }}
+                        </span>
+                        <span class="truncate text-12 font-normal text-dimmed">
+                          {{ gameCard.summary }}
+                        </span>
                       </span>
-                      <span class="truncate text-12 text-dimmed">{{ gameCard.summary }}</span>
                     </span>
-                  </button>
-                </div>
+                  </template>
+                </URadioGroup>
+                <UCard v-if="isPickingInstall && pickedGame" class="mt-3">
+                  <InstallPicker
+                    v-model="installId"
+                    can-add
+                    can-pick
+                    :game="pickedGame"
+                    :installs="gameInstalls"
+                    :open-workspace="openWorkspace"
+                    @remove="removeInstall"
+                    @save="addInstall"
+                  />
+                </UCard>
               </div>
             </section>
 
@@ -443,11 +446,10 @@ function takeNewMod() {
               <StepNumber class="mt-0.5" :step="2" />
               <div>
                 <div class="mb-2.5 flex h-6 items-center gap-2.25 text-12 text-dimmed">
-                  <h2 class="text-16 text-highlighted">Mods</h2>
+                  <h2 class="text-16 font-semibold text-highlighted">Mods</h2>
                   <span class="min-w-0 flex-1 truncate">
                     They load top to bottom, after the game
                   </span>
-                  <span v-if="rows.length > 0">{{ rows.length }}</span>
                 </div>
                 <p
                   v-if="rows.length === 0"
@@ -455,45 +457,75 @@ function takeNewMod() {
                 >
                   None yet. A workspace can also hold the game's files alone.
                 </p>
-                <ModList v-else v-model="rows" can-drag>
-                  <template #default="{ row }">
-                    <UBadge v-if="row.mod.new" color="primary" label="New" />
-                    <span v-else-if="row.known?.isMissing" class="shrink-0 text-12 text-error">
-                      No mod in this folder
-                    </span>
-                    <ModGameVersion v-else-if="row.known" class="w-18" :mod="row.known" />
-                    <UButton
-                      v-if="row.known"
-                      class="w-15.5 justify-start px-0"
-                      :class="row.known.isExternal ? 'text-dimmed' : 'text-highlighted'"
-                      :disabled="row.known.isInWorkshop"
-                      :label="row.known.isExternal ? 'External' : 'Yours'"
-                      size="xs"
-                      :title="describeOwner(row.known.isInWorkshop)"
-                      variant="link"
-                      @click="setMod(row.id, { isExternal: !row.known.isExternal })"
-                    />
-                    <UButton
-                      :aria-label="`Take ${row.name} out of the list`"
-                      icon="i-lucide-x"
-                      size="xs"
-                      variant="ghost"
-                      @click="removeMod(row.id)"
-                    />
-                  </template>
-                  <template #below="{ row, position }">
-                    <NewModForm
+                <ol
+                  v-else
+                  ref="modList"
+                  class="flex flex-col divide-y divide-default overflow-hidden rounded-tile bg-muted ring ring-default"
+                >
+                  <li v-for="(row, position) in rows" :key="row.id" class="flex flex-col">
+                    <div class="flex h-9 items-center gap-2.5 px-2.5 hover:bg-elevated">
+                      <UIcon
+                        class="mod-list-grip size-3.5 shrink-0 cursor-grab text-dimmed"
+                        name="i-lucide-grip-vertical"
+                      />
+                      <span class="w-4.25 shrink-0 text-end text-11.5 text-dimmed tabular-nums">
+                        {{ position + 1 }}
+                      </span>
+                      <OriginPicture
+                        class="flex-1 text-13 text-highlighted"
+                        :color="row.color"
+                        :name="row.name"
+                        :picture="row.thumbnail"
+                      />
+                      <UBadge v-if="row.mod.new" color="primary" label="New" size="md" />
+                      <span v-else-if="row.known?.isMissing" class="shrink-0 text-12 text-error">
+                        No mod in this folder
+                      </span>
+                      <span
+                        v-else-if="row.known"
+                        class="w-18 shrink-0 truncate text-12 tabular-nums"
+                        :class="row.known.isForOtherVersion ? 'text-warning' : 'text-dimmed'"
+                        :title="
+                          row.known.isForOtherVersion
+                            ? 'Made for another version of the game'
+                            : undefined
+                        "
+                      >
+                        {{ row.known.descriptor.gameVersion || "no version" }}
+                      </span>
+                      <UButton
+                        v-if="row.known"
+                        class="w-15.5 justify-start px-0"
+                        :class="row.known.isExternal ? 'text-dimmed' : 'text-highlighted'"
+                        :disabled="row.known.isInWorkshop"
+                        :label="row.known.isExternal ? 'External' : 'Yours'"
+                        size="xs"
+                        :title="describeOwner(row.known.isInWorkshop)"
+                        variant="link"
+                        @click="setMod(row.id, { isExternal: !row.known.isExternal })"
+                      />
+                      <UButton
+                        :aria-label="`Take ${row.name} out of the list`"
+                        icon="i-lucide-x"
+                        size="xs"
+                        square
+                        variant="ghost"
+                        @click="removeMod(row.id)"
+                      />
+                    </div>
+                    <NewWorkspaceNewModForm
                       v-if="row.mod.new && pickedGame"
                       class="pt-1 pr-4 pb-4 pl-12.5"
-                      :dependency-choices="listDependencyChoices(position)"
                       :game="pickedGame"
+                      :mods-above="listModsAbove(position)"
                       :options="row.mod.new"
+                      :refusal="findRefusal(row.id, row.mod.new)"
                       :thumbnail="row.mod.thumbnail"
                       @update:options="setMod(row.id, { new: $event })"
                       @update:thumbnail="setMod(row.id, { thumbnail: $event })"
                     />
-                  </template>
-                </ModList>
+                  </li>
+                </ol>
                 <div class="mt-2.5 flex gap-2">
                   <UButton
                     :disabled="installId === ''"
@@ -505,7 +537,7 @@ function takeNewMod() {
                     :disabled="installId === ''"
                     icon="i-lucide-layers"
                     label="Add mods…"
-                    @click="pickMods"
+                    @click="isAddingMods = true"
                   />
                 </div>
               </div>
@@ -514,18 +546,14 @@ function takeNewMod() {
             <section class="mb-5.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5">
               <StepNumber class="mt-0.5" :step="3" />
               <div>
-                <h2 class="mb-2.5 flex h-6 items-center text-16 text-highlighted">Workspace</h2>
+                <h2 class="mb-2.5 flex h-6 items-center text-16 font-semibold text-highlighted">
+                  Workspace
+                </h2>
                 <div class="grid grid-cols-2 gap-4">
-                  <UFormField>
-                    <template #label>
-                      Name <span class="text-dimmed">{{ nameNote }}</span>
-                    </template>
+                  <UFormField :hint="nameNote" label="Name">
                     <UInput v-model="name" class="w-full" :placeholder="described?.name" />
                   </UFormField>
-                  <UFormField>
-                    <template #label>
-                      Language <span class="text-dimmed">of the text you write</span>
-                    </template>
+                  <UFormField hint="of the text you write" label="Language">
                     <USelect
                       class="w-full"
                       :disabled="languageChoices.length === 0"
@@ -540,70 +568,75 @@ function takeNewMod() {
             </section>
           </div>
 
-          <aside
-            v-if="newMods.length > 0 || worthLooks.length > 0"
-            class="min-w-0 overflow-hidden rounded-xl bg-muted ring ring-default"
-          >
-            <template v-if="newMods.length > 0">
-              <h2 class="px-4.25 pt-3.5 pb-0.75 text-14 font-semibold text-highlighted">
-                What it makes
-              </h2>
-              <p v-if="describedState.status === 'error'" class="px-4.25 py-1.5 text-12 text-error">
-                {{ formatError(describedState.error) }}
-              </p>
-              <template v-else-if="pickedGame && installId !== ''">
-                <NewWorkspaceModFiles
-                  v-for="newMod in newMods"
-                  :key="newMod.id"
-                  class="pb-1.5"
-                  :game="pickedGame"
-                  :has-tips="hasTips"
-                  :language-label="languageLabel"
-                  :new-mod="newMod.made"
-                  :options="newMod.options"
-                  @update:options="setMod(newMod.id, { new: $event })"
-                />
-              </template>
-              <hr class="mt-1.5 border-default" />
+          <aside class="min-w-0 overflow-hidden rounded-xl bg-default ring ring-default">
+            <h2 class="px-4.25 pt-3.5 pb-0.75 text-14 font-semibold text-highlighted">
+              What it makes
+            </h2>
+            <p v-if="describedState.status === 'error'" class="px-4.25 py-1.5 text-12 text-error">
+              {{ formatError(describedState.error) }}
+            </p>
+            <p v-else-if="newMods.length === 0" class="px-4.25 py-1.5 text-12 text-dimmed">
+              The workspace alone. A new mod's folders and files are listed here before anything is
+              made.
+            </p>
+            <template v-else-if="pickedGame && installId !== ''">
+              <NewWorkspaceModFiles
+                v-for="newMod in newMods"
+                :key="newMod.id"
+                class="pb-1.5"
+                :game="pickedGame"
+                :has-tips="hasTips"
+                :language-label="languageLabel"
+                :new-mod="newMod.made"
+                :options="newMod.options"
+                @update:options="setMod(newMod.id, { new: $event })"
+              />
             </template>
-            <template v-if="worthLooks.length > 0">
+            <template v-if="otherVersions.length > 0 || leftOut.length > 0">
+              <hr class="mt-1.5 border-default" />
               <h2 class="px-4.25 pt-3.5 pb-0.75 text-14 font-semibold text-highlighted">
                 Worth a look
               </h2>
               <div
-                v-for="worthLook in worthLooks"
-                :key="worthLook.id"
+                v-for="[gameVersion, made] in otherVersions"
+                :key="gameVersion"
                 class="flex items-start gap-2.5 px-4.25 pt-2 pb-2.5 text-12 text-toned"
               >
                 <UIcon
-                  class="mt-0.5 size-3.5 shrink-0"
-                  :class="worthLook.addedFolder ? 'text-dimmed' : 'text-warning'"
-                  :name="worthLook.addedFolder ? 'i-lucide-list' : 'i-lucide-triangle-alert'"
+                  class="mt-0.5 size-3.5 shrink-0 text-warning"
+                  name="i-lucide-triangle-alert"
                 />
                 <div class="min-w-0 flex-1">
-                  <p class="font-medium text-highlighted">{{ worthLook.heading }}</p>
-                  <p v-if="worthLook.text">{{ worthLook.text }}</p>
-                  <p v-else class="flex flex-wrap gap-x-2.5">
+                  <p class="font-medium text-highlighted">
+                    {{ describeOtherVersion(gameVersion, made.length) }}
+                  </p>
+                  <p class="flex flex-wrap gap-x-2.5">
                     <OriginPicture
-                      v-for="mod in worthLook.mods"
-                      :key="mod.id"
+                      v-for="mod in made"
+                      :key="mod.folder"
                       :color="mod.color"
                       :name="mod.name"
                       size="sm"
                     />
                   </p>
                 </div>
-                <UButton
-                  v-if="worthLook.addedFolder"
-                  label="Add it"
-                  size="sm"
-                  @click="addMods([worthLook.addedFolder])"
-                />
               </div>
-              <hr class="mt-1.5 border-default" />
+              <div
+                v-for="mod in leftOut"
+                :key="mod.folder"
+                class="flex items-start gap-2.5 px-4.25 pt-2 pb-2.5 text-12 text-toned"
+              >
+                <UIcon class="mt-0.5 size-3.5 shrink-0 text-dimmed" name="i-lucide-list" />
+                <div class="min-w-0 flex-1">
+                  <p class="font-medium text-highlighted">{{ mod.name }} was left out</p>
+                  <p>It is switched off in the playset.</p>
+                </div>
+                <UButton label="Add it" size="sm" @click="addMods([mod.folder])" />
+              </div>
             </template>
+            <hr class="mt-1.5 border-default" />
             <button
-              class="flex h-10 w-full items-center gap-2 px-4.25 text-12 text-primary hover:underline"
+              class="flex h-10 w-full items-center gap-2 px-4.25 text-12 text-secondary hover:underline"
               type="button"
               @click="frame.openModWorks(gameId, newMods.at(0)?.options.name ?? '')"
             >
@@ -633,5 +666,13 @@ function takeNewMod() {
       A <strong>workspace</strong> is a collection of mods, yours and ones from the Workshop, tied
       to one install of the game and its version.
     </TipStrip>
+
+    <NewWorkspaceAddModsDialog
+      v-model:open="isAddingMods"
+      :known-mods="knownMods ?? []"
+      :listed-folders="listedFolders"
+      :playsets="playsets ?? []"
+      @add="addPicked"
+    />
   </div>
 </template>

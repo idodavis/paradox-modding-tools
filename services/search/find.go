@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -8,11 +9,12 @@ import (
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/loadorder"
 	"paradox-modding-tools/internal/match"
+	"paradox-modding-tools/services/workspace"
 )
 
-// A Found is what a typed text finds among the load order's definitions and localization keys, the
-// best first. A hit's ranges are its title's, then its key's.
-type Found struct {
+// DefinitionHits are what a typed text finds among the load order's definitions and localization
+// keys, the best first. A hit's ranges are its title's, then its key's.
+type DefinitionHits struct {
 	Definitions []match.Hit[loadorder.Definition] `json:"definitions"`
 
 	// Texts are the localization keys, each with its text as its Title and, as its TextOf, the
@@ -20,25 +22,25 @@ type Found struct {
 	Texts []match.Hit[loadorder.Definition] `json:"texts"`
 }
 
-// FindDefinitions returns up to a limit of the definitions that fit what was typed by their key or
-// their title, and as many of the localization keys that fit by their key or their text. Nothing
-// typed finds nothing.
-func (s *Service) FindDefinitions(typed string, limit int) (Found, error) {
+// SearchDefinitions returns up to a limit of the definitions that fit what was typed by their key
+// or their title, and as many of the localization keys that fit by their key or their text.
+// Nothing typed finds nothing.
+func (s *Service) SearchDefinitions(typed string, limit int) (DefinitionHits, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil || strings.TrimSpace(typed) == "" {
-		return Found{}, err
+		return DefinitionHits{}, err
 	}
 
 	definitions, texts := open.LoadOrder.Find(match.ParseSearch(typed), limit)
 
-	return Found{Definitions: definitions, Texts: texts}, nil
+	return DefinitionHits{Definitions: definitions, Texts: texts}, nil
 }
 
-// FindReferences returns the files that refer to a definition, each with a hit at each of its
+// ListReferenceHits returns the files that refer to a definition, each with a hit at each of its
 // references, in the order of the load order: what the Search view lists in place of a search's
 // hits. askedFrom is the path of the file the key is written in, whose own definitions stand
 // before every other, and "" for none.
-func (s *Service) FindReferences(database, definitionKey, askedFrom string) ([]FileHits, error) {
+func (s *Service) ListReferenceHits(database, definitionKey, askedFrom string) ([]FileHits, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
 		return nil, err
@@ -71,39 +73,33 @@ func (s *Service) FindReferences(database, definitionKey, askedFrom string) ([]F
 	return found, nil
 }
 
-// FindFiles returns up to a limit of the files of the given origins whose relative path fits what
-// was typed, the best first, and of two that fit alike the one of the mod that loads later, so a
-// mod's before the game's. A hit's ranges are its relative path's. A folder given keeps it to the
-// files below that folder, and "" to none.
-func (s *Service) FindFiles(typed string, origins []string, folder string, limit int) ([]match.Hit[files.File], error) {
+// SearchFiles returns up to a limit of the files of the given origins whose relative path fits
+// what was typed, the best first, and of two that fit alike the one of the mod that loads later,
+// so a mod's before the game's and the agent folder's last. A hit's ranges are its relative
+// path's. A folder given keeps it to the files below that folder, and "" to none.
+func (s *Service) SearchFiles(typed string, origins []string, folder string, limit int) ([]match.Hit[files.File], error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
 		return nil, err
 	}
 
-	mounts := open.LoadOrder.Mounts
-	listed := func(yield func(int32) bool) {
-		for position, file := range mounts.Files {
-			isListed := mounts.IsListed(int32(position)) && slices.Contains(origins, file.Origin)
-			isBelow := folder == "" || files.IsUnder(folder, file.Path)
-			if isListed && isBelow && !yield(int32(position)) {
-				return
-			}
-		}
+	search := match.ParseSearch(typed)
+	fits := func(file files.File) bool {
+		return slices.Contains(origins, file.Origin) && (folder == "" || files.IsUnder(folder, file.Path))
+	}
+	found := open.LoadOrder.Mounts.SearchFiles(search, fits, limit)
+	if !slices.Contains(origins, workspace.OriginAgentFolder) {
+		return found, nil
 	}
 
-	texts := make([]string, 1)
-	listTexts := func(position int32) []string {
-		texts[0] = mounts.Files[position].RelativePath
-
-		return texts
-	}
-	compare := func(position, other int32) int { return mounts.CompareRoots(other, position) }
-
-	var found []match.Hit[files.File]
-	for _, hit := range match.List(match.ParseSearch(typed), listed, listTexts, compare, limit) {
-		found = append(found, match.Hit[files.File]{Choice: mounts.Files[hit.Choice], Fit: hit.Fit, Ranges: hit.Ranges})
+	// An agent folder that is not made yet has no files.
+	agentMounts, err := files.Mount([]files.Root{open.AgentRoot()})
+	if err != nil {
+		return found, nil
 	}
 
-	return found, nil
+	found = append(found, agentMounts.SearchFiles(search, fits, limit)...)
+	slices.SortStableFunc(found, func(hit, other match.Hit[files.File]) int { return cmp.Compare(other.Fit, hit.Fit) })
+
+	return found[:min(len(found), limit)], nil
 }

@@ -18,6 +18,46 @@ import * as loc$0 from "../loc/models.js";
 import * as schema$0 from "../schema/models.js";
 
 /**
+ * A Caret is what stands at one position of a file.
+ */
+export interface Caret {
+    /**
+     * Word is the word there as it is written, and Range where it stands. A prefix and the name
+     * after its colon are one word, the name. Word is "" where no word stands there.
+     */
+    "word": string;
+    "range": jomini$0.Range;
+
+    /**
+     * HoverCard is what PMT says of the word, and nil where it has nothing to say.
+     */
+    "hoverCard"?: HoverCard | null;
+
+    /**
+     * Definition is the definition the word names, its copies with the one the game uses first,
+     * and nil for a word that names none.
+     */
+    "definition"?: Definition | null;
+
+    /**
+     * CanRename is whether Rename can give the definition another key: every copy of it is in a
+     * mod of the user's own.
+     */
+    "canRename": boolean;
+
+    /**
+     * Override is the definition around the position that Override copies into a mod, and nil
+     * where the file is of a mod of the user's own or no such definition is around.
+     */
+    "override"?: document$0.Occurrence | null;
+
+    /**
+     * Keys are the keys of the blocks around the position, the outermost first.
+     */
+    "keys": string[] | null;
+}
+
+/**
  * A Copy is one copy of a definition or of a localization key.
  */
 export interface Copy {
@@ -68,10 +108,10 @@ export interface Copy {
     "priority"?: number;
 
     /**
-     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
-     * writes under its database's GroupField, or its namespace where its files declare one.
+     * Subgroup is the subgroup a defining occurrence's definition is listed under: the value it
+     * writes under its database's SubgroupField, or its namespace where its files declare one.
      */
-    "definitionGroup"?: string;
+    "subgroup"?: string;
 
     /**
      * Hash is the hash of what is written after the key: a definition's block, a table row's other
@@ -226,10 +266,10 @@ export interface DefinitionSetup {
     "priority"?: number;
 
     /**
-     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
-     * writes under its database's GroupField, or its namespace where its files declare one.
+     * Subgroup is the subgroup a defining occurrence's definition is listed under: the value it
+     * writes under its database's SubgroupField, or its namespace where its files declare one.
      */
-    "definitionGroup"?: string;
+    "subgroup"?: string;
 
     /**
      * Hash is the hash of what is written after the key: a definition's block, a table row's other
@@ -336,6 +376,22 @@ export enum EditWork {
 };
 
 /**
+ * A FieldValue is a value for one field of a definition's own block.
+ */
+export interface FieldValue {
+    /**
+     * Defining is the occurrence that defines the definition, as a Copy has it.
+     */
+    "defining": document$0.Occurrence;
+    "field": string;
+
+    /**
+     * Value is what the field is given, as script writes it, and "" for a field to take out.
+     */
+    "value": string;
+}
+
+/**
  * A FileEdit is one act of the user on any number of files.
  */
 export interface FileEdit {
@@ -369,11 +425,227 @@ export interface Fix {
 }
 
 /**
+ * A HoverCard is what PMT says of one word of a file, beside what the definition it names says of
+ * itself. Its words are the game's own, and where PMT words a thing, a row of the facts'.
+ */
+export interface HoverCard {
+    /**
+     * Label is what the word is, as trait, effect or keyword, and Category what an editor colors it
+     * as, none where it colors it as nothing.
+     */
+    "label": string;
+    "category": document$0.Category;
+
+    /**
+     * Sentence is what the game's documentation says of the word, and Short the hover card in one
+     * line, for the tip.
+     */
+    "sentence"?: string;
+    "short"?: string;
+
+    /**
+     * Comment is the comment lines above the word's definition, without their number signs.
+     */
+    "comment"?: string;
+
+    /**
+     * UnknownCause says why PMT does not know the scope the word is written in, or what it takes,
+     * and is "" where it knows both.
+     */
+    "unknownCause"?: string;
+
+    /**
+     * Facts are the facts of the word, in the order the schema's HoverCardFacts lists them, each
+     * with its words as its sentence.
+     */
+    "facts"?: schema$0.Label[] | null;
+
+    /**
+     * Source is the source that says what the word takes, as schema.SourceVanilla where only the
+     * game's own files show it.
+     */
+    "source"?: string;
+
+    /**
+     * Color is the color the word's block writes, and Image the path on disk of the image the word
+     * names.
+     */
+    "color"?: jomini$0.Color | null;
+    "image"?: string;
+
+    /**
+     * Taken are the records a widget of a GUI file takes from its type and its templates, and
+     * Replaced those of a line's key that the line stands over, in the order the game applies
+     * them. Each is without what its block holds.
+     */
+    "taken"?: document$0.Record[] | null;
+    "replaced"?: document$0.Record[] | null;
+}
+
+/**
  * A NamedColor is a color that script can write by its key.
  */
 export interface NamedColor {
     "key": string;
     "color": jomini$0.Color;
+}
+
+/**
+ * A NewDefinition is a definition as BuildDefinition writes it, with what its database lets it
+ * start with.
+ */
+export interface NewDefinition {
+    "key": string;
+
+    /**
+     * Texts are the texts a player reads of it, its title first.
+     */
+    "texts": NewText[] | null;
+
+    /**
+     * Fields are the fields of its own block: those it starts with, then the others, the most
+     * written first. GameCount is how many definitions of its database the game has.
+     */
+    "fields": NewField[] | null;
+    "gameCount": number;
+
+    /**
+     * Path is the script file it is added to, and Lines what is added there, with no indentation.
+     * LocalizationPath is the file its texts are added to.
+     */
+    "path": string;
+    "lines": string[] | null;
+    "localizationPath": string;
+
+    /**
+     * Pictures are its fields that name a picture or an icon, in the order of its Fields.
+     */
+    "pictures": NewPicture[] | null;
+
+    /**
+     * Refusal says why it cannot be written as it is, and is "" where Fix is the edit that
+     * writes it.
+     */
+    "refusal": string;
+    "fix": Fix;
+}
+
+/**
+ * NewDefinitionOptions say which definition BuildDefinition writes. What is left empty takes what
+ * PMT offers.
+ */
+export interface NewDefinitionOptions {
+    "database": string;
+    "origin": string;
+
+    /**
+     * Name is the title a player reads of it, which its key is made from.
+     */
+    "name": string;
+
+    /**
+     * Texts are its other texts, each by the key of the field it is of.
+     */
+    "texts": { [_ in string]?: string } | null;
+
+    /**
+     * Fields are the keys of the fields it starts with.
+     */
+    "fields": string[] | null;
+
+    /**
+     * Values are what it starts fields with, in place of what the game's definitions write there
+     * most, each by the keys that lead to its field from its own block: picture/reference.
+     */
+    "values": { [_ in string]?: string } | null;
+
+    /**
+     * Path is the script file it is added to.
+     */
+    "path": string;
+}
+
+/**
+ * A NewField is a field a new definition may start with. Its MostWritten is what the options'
+ * Values give the field, where they give it one.
+ */
+export interface NewField {
+    "key": string;
+
+    /**
+     * Count is how many of them write the field.
+     */
+    "count": number;
+
+    /**
+     * MostWritten is the plain value most of them give it, with schema.KeyPlace where the
+     * definition's own key begins it, and "" where most write a block.
+     */
+    "mostWritten": string;
+
+    /**
+     * Fields are the fields of its block as they write them, the most written first, where the
+     * block holds no script.
+     */
+    "fields": WrittenField[] | null;
+
+    /**
+     * Field is what the schema says of the field, and nil where no source says.
+     */
+    "field"?: schema$0.Field | null;
+
+    /**
+     * IsTicked is whether the options name it, and IsDefault whether PMT offers it: a field that
+     * has to be set, or that every definition of the game's writes.
+     */
+    "isTicked": boolean;
+    "isDefault": boolean;
+}
+
+/**
+ * A NewPicture is a field of a new definition that names a picture or an icon.
+ */
+export interface NewPicture {
+    /**
+     * Field is the field, as the options' Values name one, and Texture the path on disk of the
+     * picture the definition starts with there, "" where it names none.
+     */
+    "field": string;
+    "texture": string;
+
+    /**
+     * Textures are the pictures the game's definitions name there, the most written first.
+     */
+    "textures": NewTexture[] | null;
+}
+
+/**
+ * A NewText is one text a new definition shows.
+ */
+export interface NewText {
+    /**
+     * Field is the key of the field that names the text's localization key, and Label what the
+     * text is called.
+     */
+    "field": string;
+    "label": string;
+
+    /**
+     * Key is its localization key. IsWritten is whether the definition names it by the field,
+     * since the game does not work the key out from the definition's own.
+     */
+    "key": string;
+    "isWritten": boolean;
+    "text": string;
+}
+
+/**
+ * A NewTexture is a texture a new definition may start with: the value that names it in script,
+ * and its path on disk.
+ */
+export interface NewTexture {
+    "value": string;
+    "path": string;
 }
 
 /**
@@ -427,10 +699,10 @@ export interface Reference {
     "priority"?: number;
 
     /**
-     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
-     * writes under its database's GroupField, or its namespace where its files declare one.
+     * Subgroup is the subgroup a defining occurrence's definition is listed under: the value it
+     * writes under its database's SubgroupField, or its namespace where its files declare one.
      */
-    "definitionGroup"?: string;
+    "subgroup"?: string;
 
     /**
      * Hash is the hash of what is written after the key: a definition's block, a table row's other
@@ -460,4 +732,28 @@ export interface Reference {
      * nothing.
      */
     "definition"?: document$0.Occurrence | null;
+}
+
+/**
+ * A WrittenField is how some definitions of a database write one field.
+ */
+export interface WrittenField {
+    "key": string;
+
+    /**
+     * Count is how many of them write the field.
+     */
+    "count": number;
+
+    /**
+     * MostWritten is the plain value most of them give it, with schema.KeyPlace where the
+     * definition's own key begins it, and "" where most write a block.
+     */
+    "mostWritten": string;
+
+    /**
+     * Fields are the fields of its block as they write them, the most written first, where the
+     * block holds no script.
+     */
+    "fields": WrittenField[] | null;
 }

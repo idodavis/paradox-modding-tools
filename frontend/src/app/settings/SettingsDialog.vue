@@ -3,8 +3,9 @@ import { useQuery } from "@pinia/colada";
 import { computed, ref, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
-import { NO_PAGE } from "@/app/router";
-import { useSettings } from "@/app/useSettings";
+import { PAGES } from "@/app/pages";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
+import { makeCodeFontFamily, useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
 import { formatCount } from "@/lib/format";
 import { findGameIcon } from "@/lib/game";
@@ -25,7 +26,8 @@ const emit = defineEmits<{ close: [] }>();
 const shown = defineModel<string>("shown", { required: true });
 
 const router = useRouter();
-const { workspaceId, settings, readSetting } = useSettings();
+const { settings, findSetting, readSetting } = useSettings();
+const { workspaceId } = useOpenedWorkspace();
 const { workspacesState, removeWorkspace } = useWorkspaces();
 const { mutate: saveSetting } = useSaveSetting();
 const { mutate: resetSettings } = useResetSettings();
@@ -222,9 +224,7 @@ const { data: hits } = useQuery(() => ({
 
 // What is shown: the page of the setting asked for, else the page picked, or the rows found. What
 // is asked for may name a page and no setting, so it is read as text.
-const shownSetting = computed(() =>
-  settings.value.find((setting) => (setting.key as string) === shown.value),
-);
+const shownSetting = computed(() => findSetting(shown.value as SettingKey));
 const pickedSection = ref<PageSection>(SettingSection.GeneralSection);
 const shownSection = computed(() => {
   const section = shownSetting.value?.section ?? pickedSection.value;
@@ -261,6 +261,9 @@ const title = computed(() =>
     ? namePage(shownSection.value)
     : formatCount(listedRows.value.length, "setting"),
 );
+const emptyText = computed(() =>
+  sought.value === "" ? "You have changed no setting." : `No setting matches “${sought.value}”.`,
+);
 const canReset = computed(
   () =>
     sought.value === "" &&
@@ -268,7 +271,8 @@ const canReset = computed(
 );
 
 // The list of pages has the shown page's headings under it. While Find is used, it has how many
-// rows each page has among those found, and a page that has none is dimmed.
+// rows each page has among those found, and a page that has none is dimmed. What the user changed
+// is counted and never dimmed.
 const settingsPages = computed(() => {
   const changedCount = listPageRows(CHANGED_SECTION).length;
 
@@ -278,6 +282,7 @@ const settingsPages = computed(() => {
     const { section } = settingsPage;
     const isShown = sought.value === "" && section === shownSection.value;
     const isWorkspaces = section === SettingSection.WorkspaceSection;
+    const isChanged = section === CHANGED_SECTION;
     const headings = settings.value
       .filter((setting) => setting.section === section)
       .map((setting) => setting.heading);
@@ -286,8 +291,8 @@ const settingsPages = computed(() => {
     ).length;
 
     let trailing = isWorkspaces && !isShown ? "this workspace" : "";
-    if (section === CHANGED_SECTION) {
-      trailing = String(changedCount || "");
+    if (isChanged) {
+      trailing = String(changedCount);
     } else if (sought.value !== "") {
       trailing = String(foundCount || "");
     }
@@ -297,7 +302,7 @@ const settingsPages = computed(() => {
       title: namePage(section),
       picture: isWorkspaces ? findGameIcon(workspace.value?.game ?? "") : undefined,
       isShown,
-      isDimmed: sought.value !== "" && trailing === "",
+      isDimmed: sought.value !== "" && !isChanged && trailing === "",
       trailing,
       headings: isShown ? [...new Set(headings)].filter(Boolean) : [],
     };
@@ -305,13 +310,15 @@ const settingsPages = computed(() => {
 });
 const shownPage = computed(() => settingsPages.value.find((settingsPage) => settingsPage.isShown));
 
-// The heading lit in the list is the last one scrolled past, and the first until then.
+// The heading lit in the list is the one picked there, until the page is scrolled from where that
+// took it; then it is the last one scrolled past, and the first until then.
 const pageBox = useTemplateRef("pageBox");
 const passedHeading = ref("");
+const pickedTop = ref(-1);
 
 function lightHeading() {
   const box = pageBox.value;
-  if (!box) {
+  if (!box || box.scrollTop === pickedTop.value) {
     return;
   }
 
@@ -323,6 +330,7 @@ function lightHeading() {
     (heading) => isAtEnd || heading.getBoundingClientRect().top <= top + height / 3,
   );
 
+  pickedTop.value = -1;
   passedHeading.value = passed.at(-1)?.id ?? "";
 }
 
@@ -344,11 +352,16 @@ function showPage(section: PageSection) {
   shown.value = "";
   sought.value = "";
   isHelpOpen.value = false;
+  passedHeading.value = "";
   pageBox.value?.scrollTo({ top: 0 });
 }
 
 function showHeading(heading: string) {
-  document.getElementById(nameHeadingId(heading))?.scrollIntoView();
+  const id = nameHeadingId(heading);
+
+  document.getElementById(id)?.scrollIntoView();
+  passedHeading.value = id;
+  pickedTop.value = pageBox.value?.scrollTop ?? -1;
 }
 
 // The row Settings was opened at is lit until the next click, which leaves its page shown.
@@ -373,12 +386,7 @@ const ownableGroups = computed(() =>
       id: settingsPage.section,
       label: settingsPage.title,
       items: settings.value
-        .filter(
-          (setting) =>
-            setting.section === settingsPage.section &&
-            setting.owner === SettingOwner.$zero &&
-            !setting.isOwn,
-        )
+        .filter((setting) => setting.section === settingsPage.section && setting.canOwn)
         .map((setting) => ({
           label: setting.label,
           suffix: setting.heading,
@@ -398,7 +406,7 @@ const ownableGroups = computed(() =>
 async function remove() {
   if (workspace.value && (await removeWorkspace(workspace.value))) {
     emit("close");
-    await router.push({ name: NO_PAGE, params: { address: [] } });
+    await router.push({ name: PAGES[0].name });
   }
 }
 
@@ -407,7 +415,7 @@ async function remove() {
 const SAMPLE_START = 8;
 const SAMPLE_LINES = [
   [
-    ["qe_vanilla_events.0001", "syn-name"],
+    ["qe_vanilla_events.0001", "syn-definition"],
     [" = ", "syn-operator"],
     ["{", "fg-1"],
   ],
@@ -419,7 +427,7 @@ const SAMPLE_LINES = [
   [
     ["    title", "syn-field"],
     [" = ", "syn-operator"],
-    ["spymaster_task.0347.t", "syn-name"],
+    ["spymaster_task.0347.t", "syn-definition"],
   ],
   [
     ["    theme", "syn-field"],
@@ -429,244 +437,252 @@ const SAMPLE_LINES = [
   [["}", "fg-1"]],
 ];
 const sampleStyle = computed(() => ({
-  fontFamily: `"${readSetting(SettingKey.FontSetting, "Geist Mono")}", var(--font-mono)`,
-  fontSize: `${readSetting(SettingKey.TextSizeSetting, 14)}px`,
-  lineHeight: readSetting(SettingKey.LineHeightSetting, 1.35),
+  fontFamily: makeCodeFontFamily(readSetting<string>(SettingKey.FontSetting)),
+  fontSize: `${readSetting<number>(SettingKey.TextSizeSetting)}px`,
+  lineHeight: readSetting<number>(SettingKey.LineHeightSetting),
 }));
+
+// Settings stands 34px from the top bar and from the status bar.
+const DIALOG_UI = {
+  content: "top-19.5 h-[calc(100dvh-137px)] max-h-none sm:max-h-none sm:max-w-275",
+  body: "flex min-h-0 flex-1 overflow-hidden p-0 sm:p-0",
+};
 </script>
 
 <template>
-  <UModal
-    description="How PMT looks and behaves. Every change saves as you make it."
-    title="Settings"
-    :ui="{ content: 'sm:max-w-275' }"
-  >
-    <template #content>
-      <div class="flex h-[86vh] flex-col" @click.capture="unlight">
-        <header
-          class="flex h-13 shrink-0 items-center gap-2.5 border-b border-default bg-muted pr-3 pl-5"
-        >
-          <h2 class="text-14 font-semibold text-highlighted">Settings</h2>
-          <span class="flex-1 text-12 text-dimmed">Saved as you change them</span>
-          <UPopover v-model:open="isHelpOpen" :content="{ align: 'end' }">
-            <UButton icon="i-lucide-circle-help" label="Help" variant="ghost" />
-            <template #content>
-              <div class="w-160 p-4">
-                <p class="mb-2 px-2 text-12 text-muted">
-                  Every change saves as you make it. A setting is everyone's, and its row's menu
-                  sets it again for the open workspace alone. Pick a page to open it.
-                </p>
-                <div class="grid grid-cols-2 gap-x-3">
-                  <button
-                    v-for="settingsPage in settingsPages"
-                    :key="settingsPage.section"
-                    class="rounded-md px-2 py-1.5 text-left hover:bg-accented"
-                    type="button"
-                    @click="showPage(settingsPage.section)"
-                  >
-                    <span class="block text-13 font-medium text-highlighted">
-                      {{ settingsPage.title }}
-                    </span>
-                    <span class="block text-12 text-dimmed">{{ settingsPage.description }}</span>
-                  </button>
-                </div>
-              </div>
-            </template>
-          </UPopover>
-          <UButton aria-label="Close" icon="i-lucide-x" variant="ghost" @click="emit('close')" />
-        </header>
-
-        <div class="flex min-h-0 flex-1">
-          <nav
-            class="flex w-57 shrink-0 flex-col overflow-y-auto border-r border-default bg-muted px-3 pt-3.5 pb-3"
-          >
-            <UInput
-              v-model="sought"
-              class="mb-3 shrink-0"
-              icon="i-lucide-search"
-              placeholder="Find a setting"
-            >
-              <template v-if="sought" #trailing>
-                <UButton
-                  aria-label="Clear"
-                  icon="i-lucide-x"
-                  size="xs"
-                  variant="link"
-                  @click="sought = ''"
-                />
-              </template>
-            </UInput>
-            <template v-for="settingsPage in settingsPages" :key="settingsPage.section">
-              <hr
-                v-if="settingsPage.section === SettingSection.WorkspaceSection"
-                class="my-2.5 w-full shrink-0 border-default"
-              />
+  <UModal description="Saved as you change them" title="Settings" :ui="DIALOG_UI">
+    <template #actions>
+      <UPopover v-model:open="isHelpOpen" :content="{ align: 'end' }">
+        <UButton icon="i-lucide-circle-help" label="Help" variant="ghost" />
+        <template #content>
+          <div class="w-160 p-4">
+            <p class="mb-2 px-2 text-12 text-muted">
+              A setting is everyone's, and its row's menu sets it again for the open workspace
+              alone. Pick a page to open it.
+            </p>
+            <div class="grid grid-cols-2 gap-x-3">
               <button
-                class="flex h-8.5 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-13 text-muted"
-                :class="{
-                  'bg-(--accent-soft) font-semibold text-highlighted': settingsPage.isShown,
-                  'hover:bg-accented': !settingsPage.isShown,
-                  'opacity-45': settingsPage.isDimmed,
-                  'mt-auto': settingsPage.section === CHANGED_SECTION,
-                }"
+                v-for="settingsPage in settingsPages"
+                :key="settingsPage.section"
+                class="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-accented"
                 type="button"
                 @click="showPage(settingsPage.section)"
               >
                 <img
                   v-if="settingsPage.picture"
                   alt=""
-                  class="size-4.5 rounded-sm"
+                  class="mt-0.5 size-4 rounded-sm"
                   :src="settingsPage.picture"
                 />
                 <UIcon
                   v-else
-                  class="size-4 shrink-0"
-                  :class="settingsPage.isShown ? 'text-primary' : 'text-dimmed'"
+                  class="mt-0.5 size-4 shrink-0 text-dimmed"
                   :name="settingsPage.icon"
                 />
-                <span class="min-w-0 truncate">{{ settingsPage.title }}</span>
-                <span class="min-w-0 flex-1 truncate text-right text-12 font-normal text-dimmed">
-                  {{ settingsPage.trailing }}
+                <span>
+                  <span class="block text-13 font-medium text-highlighted">
+                    {{ settingsPage.title }}
+                  </span>
+                  <span class="block text-12 text-dimmed">{{ settingsPage.description }}</span>
                 </span>
               </button>
-              <button
-                v-for="(heading, position) in settingsPage.headings"
-                :key="heading"
-                class="h-7 shrink-0 truncate pr-2.5 pl-9.5 text-left text-12 hover:text-highlighted"
-                :class="isHeadingLit(heading, position) ? 'text-highlighted' : 'text-dimmed'"
-                type="button"
-                @click="showHeading(heading)"
-              >
-                {{ heading }}
-              </button>
-            </template>
-          </nav>
+            </div>
+          </div>
+        </template>
+      </UPopover>
+    </template>
 
-          <section
-            ref="pageBox"
-            class="flex min-w-0 flex-1 flex-col overflow-y-auto px-8.5 pt-5"
-            @scroll="lightHeading"
+    <template #body>
+      <div class="flex min-h-0 flex-1" @click.capture="unlight">
+        <nav
+          class="flex w-57 shrink-0 flex-col overflow-y-auto border-r border-default bg-muted px-3 pt-3.5 pb-3"
+        >
+          <UInput
+            v-model="sought"
+            class="mb-3 shrink-0"
+            icon="i-lucide-search"
+            placeholder="Find a setting"
           >
-            <div class="mb-0.5 flex shrink-0 items-center gap-3">
-              <img
-                v-if="shownPage?.picture"
-                alt=""
-                class="size-7.5 rounded-md"
-                :src="shownPage.picture"
-              />
-              <h2 class="text-20 text-highlighted">{{ title }}</h2>
-              <span v-if="sought" class="text-12 text-dimmed">for “{{ sought }}”</span>
+            <template v-if="sought" #trailing>
               <UButton
-                v-if="canReset"
-                class="ml-auto"
-                label="Reset this section"
-                size="sm"
-                variant="ghost"
-                @click="resetSection"
+                aria-label="Clear"
+                icon="i-lucide-x"
+                size="xs"
+                variant="link"
+                @click="sought = ''"
               />
-            </div>
+            </template>
+          </UInput>
+          <template v-for="settingsPage in settingsPages" :key="settingsPage.section">
+            <hr
+              v-if="settingsPage.section === SettingSection.WorkspaceSection"
+              class="my-2.5 w-full shrink-0 border-default"
+            />
+            <button
+              class="flex h-8.5 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-13 text-muted"
+              :class="{
+                'bg-primary/15 font-semibold text-highlighted': settingsPage.isShown,
+                'hover:bg-accented': !settingsPage.isShown,
+                'opacity-45': settingsPage.isDimmed,
+                'mt-auto': settingsPage.section === CHANGED_SECTION,
+              }"
+              type="button"
+              @click="showPage(settingsPage.section)"
+            >
+              <img
+                v-if="settingsPage.picture"
+                alt=""
+                class="size-4.5 rounded-sm"
+                :src="settingsPage.picture"
+              />
+              <UIcon
+                v-else
+                class="size-4 shrink-0"
+                :class="settingsPage.isShown ? 'text-primary' : 'text-dimmed'"
+                :name="settingsPage.icon"
+              />
+              <span class="min-w-0 truncate">{{ settingsPage.title }}</span>
+              <span class="ms-auto shrink-0 text-12 font-normal text-dimmed">
+                {{ settingsPage.trailing }}
+              </span>
+            </button>
+            <button
+              v-for="(heading, position) in settingsPage.headings"
+              :key="heading"
+              class="h-7 shrink-0 truncate pr-2.5 pl-9.5 text-left text-12 hover:text-highlighted"
+              :class="isHeadingLit(heading, position) ? 'text-highlighted' : 'text-dimmed'"
+              type="button"
+              @click="showHeading(heading)"
+            >
+              {{ heading }}
+            </button>
+          </template>
+        </nav>
 
-            <div class="shrink-0 pb-3">
-              <template
-                v-for="listedGroup in listedGroups"
-                :key="`${listedGroup.heading} ${listedGroup.headingNote}`"
+        <section
+          ref="pageBox"
+          class="flex min-w-0 flex-1 flex-col overflow-y-auto bg-default px-8.5 pt-5"
+          @scroll="lightHeading"
+        >
+          <div class="mb-0.5 flex shrink-0 items-center gap-3">
+            <img
+              v-if="shownPage?.picture"
+              alt=""
+              class="size-7.5 rounded-md"
+              :src="shownPage.picture"
+            />
+            <h2 class="text-20 font-semibold text-highlighted">{{ title }}</h2>
+            <span v-if="sought" class="text-12 text-dimmed">for “{{ sought }}”</span>
+            <UButton
+              v-if="canReset"
+              class="ml-auto"
+              icon="i-lucide-rotate-ccw"
+              label="Reset this section"
+              size="sm"
+              variant="ghost"
+              @click="resetSection"
+            />
+          </div>
+
+          <div class="shrink-0 pb-3">
+            <template
+              v-for="listedGroup in listedGroups"
+              :key="`${listedGroup.heading} ${listedGroup.headingNote}`"
+            >
+              <h3
+                v-if="listedGroup.heading"
+                :id="nameHeadingId(listedGroup.heading)"
+                class="mt-4.5 mb-0.5 flex scroll-mt-5 items-baseline gap-2.25 text-12 font-semibold text-primary"
               >
-                <h3
-                  v-if="listedGroup.heading"
-                  :id="nameHeadingId(listedGroup.heading)"
-                  class="mt-4.5 mb-0.5 flex items-baseline gap-2.25 text-12 font-semibold text-primary"
-                >
-                  {{ listedGroup.heading }}
-                  <span v-if="listedGroup.headingNote" class="font-normal text-dimmed">
-                    {{ listedGroup.headingNote }}
-                  </span>
-                </h3>
-                <div
-                  :class="
-                    listedGroup.isSampled ? 'grid grid-cols-[minmax(0,1fr)_21rem] gap-6.5' : ''
-                  "
-                >
-                  <div>
-                    <template
-                      v-for="listedRow in listedGroup.listedRows"
-                      :key="listedRow.setting?.key ?? listedRow.workspaceRow?.name"
-                    >
-                      <SettingsSetting
-                        v-if="listedRow.setting"
-                        :description-ranges="listedRow.ranges?.[1] ?? []"
-                        :is-compact="sought !== ''"
-                        :is-different="listedRow.isDifferent"
-                        :is-lit="listedRow.setting === shownSetting"
-                        :label-ranges="listedRow.ranges?.[0] ?? []"
-                        :setting="listedRow.setting"
-                        @show-workspace="showPage(SettingSection.WorkspaceSection)"
-                      />
-                      <SettingsWorkspace
-                        v-else-if="listedRow.workspaceRow && workspace"
-                        :description="sought && listedRow.workspaceRow.description"
-                        :description-ranges="listedRow.ranges?.[1] ?? []"
-                        :label="listedRow.workspaceRow.label"
-                        :label-ranges="listedRow.ranges?.[0] ?? []"
-                        :workspace="workspace"
-                        :workspace-row="listedRow.workspaceRow.name"
-                      />
-                    </template>
-                  </div>
-                  <pre
-                    v-if="listedGroup.isSampled"
-                    class="self-center overflow-hidden rounded-md bg-(--bg-0) py-2.25"
-                    :style="sampleStyle"
-                  ><span
-                    v-for="(sampleLine, position) in SAMPLE_LINES"
-                    :key="position"
-                    class="block"
-                  ><span class="inline-block w-8.5 pr-3 text-right text-dimmed">{{ SAMPLE_START + position }}</span><span
-                    v-for="[word, color] in sampleLine"
-                    :key="word"
-                    :style="{ color: `var(--${color})` }"
-                  >{{ word }}</span></span></pre>
-                </div>
-              </template>
-              <p v-if="listedRows.length === 0 && !sought" class="py-3 text-dimmed">
-                You have changed no setting.
-              </p>
-            </div>
-
-            <template v-if="isWorkspaceShown && workspace">
-              <div class="shrink-0 pb-3.25">
-                <UPopover v-model:open="isPickerOpen" :content="{ align: 'start' }">
-                  <UButton
-                    icon="i-lucide-plus"
-                    :label="`Set something only for ${workspace.name}`"
-                  />
-                  <template #content>
-                    <UCommandPalette
-                      class="h-80 w-96"
-                      :close="false"
-                      :groups="ownableGroups"
-                      placeholder="Find a setting"
-                      :ui="{ input: '[&>input]:h-9 [&>input]:text-13' }"
+                {{ listedGroup.heading }}
+                <span v-if="listedGroup.headingNote" class="font-normal text-dimmed">
+                  {{ listedGroup.headingNote }}
+                </span>
+              </h3>
+              <div
+                :class="listedGroup.isSampled ? 'grid grid-cols-[minmax(0,1fr)_21rem] gap-6.5' : ''"
+              >
+                <div>
+                  <template
+                    v-for="listedRow in listedGroup.listedRows"
+                    :key="listedRow.setting?.key ?? listedRow.workspaceRow?.name"
+                  >
+                    <SettingsSetting
+                      v-if="listedRow.setting"
+                      :description-ranges="listedRow.ranges?.[1] ?? []"
+                      :is-compact="sought !== ''"
+                      :is-different="listedRow.isDifferent"
+                      :is-lit="listedRow.setting === shownSetting"
+                      :label-ranges="listedRow.ranges?.[0] ?? []"
+                      :setting="listedRow.setting"
+                      @show-workspace="showPage(SettingSection.WorkspaceSection)"
+                    />
+                    <SettingsWorkspace
+                      v-else-if="listedRow.workspaceRow && workspace"
+                      :description="sought && listedRow.workspaceRow.description"
+                      :description-ranges="listedRow.ranges?.[1] ?? []"
+                      :label="listedRow.workspaceRow.label"
+                      :label-ranges="listedRow.ranges?.[0] ?? []"
+                      :workspace="workspace"
+                      :workspace-row="listedRow.workspaceRow.name"
                     />
                   </template>
-                </UPopover>
+                </div>
+                <pre
+                  v-if="listedGroup.isSampled"
+                  class="self-center overflow-hidden rounded-md bg-(--bg-0) py-2.25"
+                  :style="sampleStyle"
+                ><span
+                  v-for="(sampleLine, position) in SAMPLE_LINES"
+                  :key="position"
+                  class="block"
+                ><span class="inline-block w-8.5 pr-3 text-right text-dimmed">{{ SAMPLE_START + position }}</span><span
+                  v-for="[word, color] in sampleLine"
+                  :key="word"
+                  :style="{ color: `var(--${color})` }"
+                >{{ word }}</span></span></pre>
               </div>
-              <footer
-                class="mt-auto flex h-14 shrink-0 items-center gap-3 border-t border-default text-12 text-dimmed"
-              >
-                <span class="flex-1">
-                  Removing a workspace leaves its mods' folders on your disk.
-                </span>
-                <UButton
-                  color="error"
-                  icon="i-lucide-trash-2"
-                  label="Remove this workspace"
-                  variant="soft"
-                  @click="remove"
-                />
-              </footer>
             </template>
-          </section>
-        </div>
+            <p v-if="listedRows.length === 0" class="py-3 text-dimmed">
+              {{ emptyText }}
+            </p>
+          </div>
+
+          <template v-if="isWorkspaceShown && workspace">
+            <div class="shrink-0 pb-3.25">
+              <UPopover v-model:open="isPickerOpen" :content="{ align: 'start' }">
+                <UButton
+                  icon="i-lucide-plus"
+                  :label="`Set something only for ${workspace.name}`"
+                  size="sm"
+                />
+                <template #content>
+                  <UCommandPalette
+                    class="h-80 w-96"
+                    :close="false"
+                    :groups="ownableGroups"
+                    placeholder="Find a setting"
+                    :ui="{ input: '[&>input]:h-9 [&>input]:text-13' }"
+                  />
+                </template>
+              </UPopover>
+            </div>
+            <footer
+              class="mt-auto flex h-14 shrink-0 items-center gap-3 border-t border-default text-12 text-dimmed"
+            >
+              <span class="flex-1"
+                >Removing a workspace leaves its mods' folders on your disk.</span
+              >
+              <UButton
+                color="error"
+                icon="i-lucide-trash-2"
+                label="Remove this workspace"
+                variant="soft"
+                @click="remove"
+              />
+            </footer>
+          </template>
+        </section>
       </div>
     </template>
   </UModal>

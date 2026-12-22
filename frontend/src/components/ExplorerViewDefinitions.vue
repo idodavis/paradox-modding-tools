@@ -3,26 +3,46 @@ import type { TreeItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
 import { computed, ref, watch } from "vue";
 
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { formatNumber } from "@/lib/format";
-import { readKept, writeKept } from "@/lib/kept";
-import { describeOrigin, ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
+import { findDatabaseIcon } from "@/lib/game";
+import { ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
+import { useKept } from "@/lib/useKept";
 import { databasesQuery, definitionListsQuery } from "@/queries/editor";
 import type { Site } from "@internal/document";
 import type { Root } from "@internal/files";
+import type { Range } from "@internal/jomini";
 import type { Definition } from "@internal/loadorder";
-import type { DefinitionOptions } from "@services/editor";
+import type { Hit } from "@internal/match";
+import { SettingKey } from "@services/app";
+import type { DefinitionOptions, ListedDatabase } from "@services/editor";
 
-const { name, roots } = defineProps<{
+import MatchedText from "./MatchedText.vue";
+
+const {
+  name,
+  roots,
+  found = undefined,
+} = defineProps<{
   /** Names the tree for what it keeps of itself: its open rows. */
   name: string;
   /** The roots whose definitions it lists, in load order. */
   roots: Root[];
+  /**
+   * The definitions the find box found, which the tree lists alone, each under its origin and its
+   * database. Undefined while nothing is sought.
+   */
+  found?: Hit<Definition>[];
 }>();
 
 const emit = defineEmits<{
-  /** The user opened a definition at the site a root's file writes it: for a look, or to keep its tab. */
+  /** The user opened a definition where a root's file writes it: for a look, or to keep its tab. */
   open: [definition: Definition, site: Site, isPreview: boolean];
+  /** The user asked for the definitions a root's files define of a database, as a Sheet. */
+  openSheet: [database: string, origin: string];
+  /** The user selected a row, for which the explorer's other trees let go of theirs. */
+  pick: [];
 }>();
 
 /** A row as Nuxt UI's tree takes one, with what PMT draws on it. */
@@ -31,25 +51,31 @@ interface ListedItem extends TreeItem {
   id: string;
   children?: ListedItem[];
   /** What stands dimmed at its end: how many it holds, or the end of a definition's key. */
-  words?: string;
-  /** The origin color of a root's. */
-  color?: string;
+  trailing?: string;
+  /** Where what is typed in the find box fits the label. */
+  ranges?: Range[];
+  /** A mod's origin color, for its row's bar and its name, each where a setting says so. */
+  barColor?: string;
+  nameColor?: string;
+  /** The database and the origin of a database's row, which opens as a Sheet. */
+  sheet?: [database: string, origin: string];
 }
 
 /** How many definitions a list shows at first, and how many more each time it is asked. */
 const FEW = 8;
 const MORE = 200;
 
-const { openWorkspace, workspaceId } = useSettings();
+const { readSetting } = useSettings();
+const { workspaceId, describeOrigin } = useOpenedWorkspace();
 
 function makeId(...parts: string[]) {
   return JSON.stringify(parts);
 }
 
 function makeListId(options: DefinitionOptions) {
-  const { origin, database, groupName } = options;
+  const { origin, database, subgroup } = options;
 
-  return groupName === "" ? makeId(origin, database) : makeId(origin, database, groupName);
+  return subgroup === "" ? makeId(origin, database) : makeId(origin, database, subgroup);
 }
 
 // The agent folder is no root of the game's, so nothing it holds is a definition.
@@ -58,52 +84,38 @@ const origins = computed(() => [
 ]);
 
 // The open rows are kept with the workspace. A root's is its origin, a database's has its origin
-// before it, and a group's both.
-const expanded = ref<string[]>([]);
+// before it, and a subgroup's both.
+const expanded = useKept<string[]>(
+  () => ({ workspace: workspaceId.value }),
+  `explorer.${name}.openDefinitions`,
+  [],
+);
 const limits = ref<Record<string, number>>({});
 
-function nameKept() {
-  return `explorer.${name}.openDefinitions`;
-}
+watch(workspaceId, () => (limits.value = {}));
 
-watch(
-  workspaceId,
-  (id) => {
-    expanded.value = readKept({ workspace: id }, nameKept(), []);
-    limits.value = {};
-  },
-  { immediate: true },
-);
-
-function setExpanded(ids: string[]) {
-  expanded.value = ids;
-  writeKept({ workspace: workspaceId.value }, nameKept(), ids);
-}
-
-// Go is asked once for every open root, and once for every open database and group below one.
-// The game has no row to open: its databases stand straight under its section's header.
+// Go is asked once for every open root, and once for every open database and subgroup below one.
+// The game has no row to open: its databases stand straight under its section's header. What the
+// find box found is listed under the databases of every root.
 const openOrigins = computed(() =>
   origins.value.filter(
     (origin) => origin === ORIGIN_VANILLA || expanded.value.includes(makeId(origin)),
   ),
 );
-const asked = computed(() =>
-  expanded.value.flatMap((id): DefinitionOptions[] => {
-    const [origin = "", database, groupName = ""] = JSON.parse(id) as string[];
-    const isShown =
-      openOrigins.value.includes(origin) &&
-      (groupName === "" || expanded.value.includes(makeId(origin, database ?? "")));
-
-    return database === undefined || !isShown
-      ? []
-      : [{ origin, database, groupName, limit: limits.value[id] ?? FEW }];
-  }),
-);
 // What was listed stays while Go is asked again, so that opening one row does not empty the others.
 const { data: databases } = useQuery(() => ({
-  ...databasesQuery(openOrigins.value),
+  ...databasesQuery(found ? origins.value : openOrigins.value),
   placeholderData: (previous) => previous,
 }));
+const asked = computed(() => {
+  const open = new Set(expanded.value);
+
+  return openOrigins.value.flatMap((origin) =>
+    (databases.value?.[origin] ?? []).flatMap((database) =>
+      listAsked({ origin, database: database.key, subgroup: "", limit: 0 }, open),
+    ),
+  );
+});
 const { data: definitionLists } = useQuery(() => ({
   ...definitionListsQuery(asked.value),
   placeholderData: (previous) => previous,
@@ -111,6 +123,21 @@ const { data: definitionLists } = useQuery(() => ({
 const listsById = computed(
   () => new Map((definitionLists.value ?? []).map((listed) => [makeListId(listed), listed])),
 );
+
+/** Returns the lists to ask Go for of an open database or subgroup, and of its open subgroups. */
+function listAsked(options: DefinitionOptions, open: Set<string>): DefinitionOptions[] {
+  const listId = makeListId(options);
+  if (!open.has(listId)) {
+    return [];
+  }
+
+  return [
+    { ...options, limit: limits.value[listId] ?? FEW },
+    ...(listsById.value.get(listId)?.subgroups ?? []).flatMap((subgroup) =>
+      listAsked({ ...options, subgroup: subgroup.key }, open),
+    ),
+  ];
+}
 
 function showMore(listId: string) {
   limits.value = { ...limits.value, [listId]: (limits.value[listId] ?? FEW) + MORE };
@@ -121,23 +148,25 @@ function listPending(id: string): ListedItem[] {
   return [{ id: makeId(id, "pending"), label: "Listing…", disabled: true }];
 }
 
-/** A row's words in the code's font, as a key is written, and a row's label in it. */
-const CODE_WORDS = { linkTrailing: "font-mono text-11" };
-const CODE_LABEL = { linkLabel: "font-mono text-11" };
-
-function makeDefinitionItem(definition: Definition, options: DefinitionOptions): ListedItem {
+function makeDefinitionItem(
+  definition: Definition,
+  options: DefinitionOptions,
+  ranges: Range[] = [],
+): ListedItem {
   // The row opens the copy the root's own file writes, which is not the first where it loses.
   const copy = definition.copies?.find((other) => other.origin === options.origin);
-  // Under a group the key is said by what it adds to the group's name, as ".02" of a namespace.
-  const keyEnd = definition.key.startsWith(options.groupName)
-    ? definition.key.slice(options.groupName.length)
+  // Under a subgroup a key is said by what it adds to the subgroup's key, as ".02" of a namespace.
+  const keyEnd = definition.key.startsWith(options.subgroup)
+    ? definition.key.slice(options.subgroup.length)
     : definition.key;
 
   return {
-    id: makeId(options.origin, options.database, options.groupName, definition.key),
+    id: makeId(options.origin, options.database, options.subgroup, definition.key),
     label: definition.title || definition.key,
-    words: definition.title ? keyEnd : "",
-    ui: CODE_WORDS,
+    trailing: definition.title ? keyEnd : "",
+    ranges,
+    // A key is in the code's font, at the end of a row or as its label where it has no title.
+    ui: definition.title ? { linkTrailing: "font-mono" } : { linkLabel: "font-mono text-11" },
     onSelect: (selectEvent) => {
       if (copy !== undefined) {
         // The second click of a double click keeps the tab.
@@ -158,14 +187,14 @@ function listRows(options: DefinitionOptions): ListedItem[] {
   const rest = listed.count - definitions.length;
 
   return [
-    ...(listed.groups ?? []).map((definitionGroup) => {
-      const within = { ...options, groupName: definitionGroup.name };
+    ...(listed.subgroups ?? []).map((subgroup) => {
+      const within = { ...options, subgroup: subgroup.key };
 
       return {
         id: makeListId(within),
-        label: definitionGroup.title || definitionGroup.name,
-        ui: definitionGroup.title ? undefined : CODE_LABEL,
-        words: formatNumber(definitionGroup.count),
+        label: subgroup.title || subgroup.key,
+        ui: subgroup.title ? undefined : { linkLabel: "font-mono text-11" },
+        trailing: formatNumber(subgroup.count),
         children: listRows(within),
       };
     }),
@@ -186,75 +215,193 @@ function listRows(options: DefinitionOptions): ListedItem[] {
   ];
 }
 
-function listDatabaseItems(origin: string): ListedItem[] {
-  if (databases.value === undefined || !openOrigins.value.includes(origin)) {
-    return listPending(origin);
-  }
-
-  return (databases.value[origin] ?? []).map((database) => ({
+function makeDatabaseItem(
+  origin: string,
+  database: ListedDatabase,
+  children: ListedItem[],
+): ListedItem {
+  return {
     id: makeId(origin, database.key),
     label: database.label,
-    icon: database.iconName,
-    words: formatNumber(database.count),
+    icon: findDatabaseIcon(database.key),
+    trailing: formatNumber(database.count),
+    sheet: [database.key, origin],
     ui: { linkLabel: "block first-letter:uppercase" },
-    children: listRows({ origin, database: database.key, groupName: "", limit: 0 }),
-  }));
+    children,
+  };
 }
 
-const items = computed<ListedItem[]>(() =>
-  origins.value.flatMap((origin) => {
-    const described = openWorkspace.value ? describeOrigin(openWorkspace.value, origin) : null;
+// A mod's row is bold, with a bar in its origin color and its name in that color where the
+// settings say so, as in the files' tree. The game has no row: its databases stand for it.
+function listOriginItems(origin: string, children: ListedItem[]): ListedItem[] {
+  const { name: label, color } = describeOrigin(origin);
 
-    return origin === ORIGIN_VANILLA
-      ? listDatabaseItems(origin)
-      : {
+  return origin === ORIGIN_VANILLA
+    ? children
+    : [
+        {
           id: makeId(origin),
-          label: described?.name ?? "",
-          color: described?.color,
+          label,
           class: "font-semibold",
-          children: listDatabaseItems(origin),
-        };
+          barColor: readSetting(SettingKey.ModColorsSetting) ? color : "",
+          nameColor: readSetting(SettingKey.ModNamesSetting) ? color : "",
+          children,
+        },
+      ];
+}
+
+const listedItems = computed(() =>
+  origins.value.flatMap((origin) => {
+    const databaseItems =
+      databases.value === undefined || !openOrigins.value.includes(origin)
+        ? listPending(origin)
+        : (databases.value[origin] ?? []).map((database) =>
+            makeDatabaseItem(
+              origin,
+              database,
+              listRows({ origin, database: database.key, subgroup: "", limit: 0 }),
+            ),
+          );
+
+    return listOriginItems(origin, databaseItems);
   }),
 );
 
-function findId(item: ListedItem) {
-  return item.id;
+// What the find box found stands under the copy a root of the tree's writes, in the order of the
+// databases Go lists.
+const foundItems = computed(() => {
+  const byOrigin = new Map<string, Map<string, ListedItem[]>>();
+  for (const { choice, ranges } of found ?? []) {
+    const copy = choice.copies?.find((other) => origins.value.includes(other.origin));
+    if (copy === undefined) {
+      continue;
+    }
+
+    const byDatabase = byOrigin.get(copy.origin) ?? new Map<string, ListedItem[]>();
+    const options = { origin: copy.origin, database: choice.database, subgroup: "", limit: 0 };
+    // Go gives where the search fits the title, then where it fits the key.
+    const labelRanges = ranges?.at(choice.title ? 0 : 1) ?? [];
+
+    byOrigin.set(copy.origin, byDatabase);
+    byDatabase.set(choice.database, [
+      ...(byDatabase.get(choice.database) ?? []),
+      makeDefinitionItem(choice, options, labelRanges),
+    ]);
+  }
+
+  return origins.value.flatMap((origin) => {
+    const byDatabase = byOrigin.get(origin);
+
+    return byDatabase === undefined
+      ? []
+      : listOriginItems(
+          origin,
+          (databases.value?.[origin] ?? []).flatMap((database) => {
+            const definitionItems = byDatabase.get(database.key);
+
+            return definitionItems === undefined
+              ? []
+              : makeDatabaseItem(origin, database, definitionItems);
+          }),
+        );
+  });
+});
+
+const items = computed(() => (found ? foundItems.value : listedItems.value));
+
+// What was found stands open, but for the rows the user folds, which are not kept.
+const foldedFound = ref<string[]>([]);
+const foundOpenIds = computed(() => foundItems.value.flatMap(listOpenIds));
+const shownExpanded = computed({
+  get: () =>
+    found ? foundOpenIds.value.filter((id) => !foldedFound.value.includes(id)) : expanded.value,
+  set: (ids: string[]) => {
+    if (found) {
+      foldedFound.value = foundOpenIds.value.filter((id) => !ids.includes(id));
+    } else {
+      expanded.value = ids;
+    }
+  },
+});
+
+function listOpenIds(item: ListedItem): string[] {
+  return item.children ? [item.id, ...item.children.flatMap(listOpenIds)] : [];
+}
+
+const selected = ref<ListedItem>();
+
+function pick(item: ListedItem | undefined) {
+  if (item !== undefined) {
+    emit("pick");
+  }
+}
+
+function clearSelection() {
+  selected.value = undefined;
 }
 
 /** Folds every row of the tree. */
 function collapseAll() {
-  setExpanded([]);
+  expanded.value = [];
 }
 
-defineExpose({ collapseAll });
+defineExpose({
+  collapseAll,
+  /** Lets go of the tree's selected row, as another tree of the explorer has the user's. */
+  clearSelection,
+});
 </script>
 
 <template>
+  <!-- A row is no button, so that a database's row can hold its own. -->
   <UTree
-    class="h-full min-h-0"
-    color="neutral"
-    :expanded="expanded"
-    :get-key="findId"
+    v-model="selected"
+    v-model:expanded="shownExpanded"
+    :as="{ link: 'div' }"
+    class="min-h-0"
+    :get-key="(item) => item.id"
     :items="items"
-    size="xs"
-    :ui="{ link: 'text-(length:--panel-text-size) text-toned', linkTrailing: 'ps-2 text-dimmed' }"
+    :ui="{
+      link: 'focus-visible:before:bg-accented focus-visible:before:outline-none',
+      linkTrailing: 'text-11',
+    }"
     virtualize
-    @update:expanded="setExpanded"
+    @update:model-value="pick"
   >
     <template #item-leading="{ item, expanded: isExpanded }">
+      <span
+        v-if="item.barColor"
+        class="absolute inset-y-0 start-0 w-0.75"
+        :style="{ background: item.barColor }"
+      />
       <UIcon
         v-if="item.children"
         class="size-3.5 shrink-0 text-dimmed"
         :name="isExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
       />
       <span v-else class="w-3.5 shrink-0" />
-      <span
-        v-if="item.color"
-        class="h-3.5 w-0.75 shrink-0 rounded-full"
-        :style="{ background: item.color }"
-      />
       <UIcon v-if="item.icon" class="size-3.5 shrink-0" :name="item.icon" />
     </template>
-    <template #item-trailing="{ item }">{{ item.words }}</template>
+    <template #item-label="{ item }">
+      <MatchedText
+        :ranges="item.ranges"
+        :style="{ color: item.nameColor || undefined }"
+        :text="item.label ?? ''"
+      />
+    </template>
+    <template #item-trailing="{ item }">
+      <UButton
+        v-if="item.sheet"
+        :aria-label="`Open ${item.label} as a Sheet`"
+        class="-my-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+        color="neutral"
+        icon="i-lucide-table"
+        size="xs"
+        title="Open as a Sheet"
+        variant="ghost"
+        @click.stop="emit('openSheet', ...item.sheet)"
+      />
+      {{ item.trailing }}
+    </template>
   </UTree>
 </template>

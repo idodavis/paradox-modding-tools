@@ -63,22 +63,18 @@ const GUIDE_COLUMNS = [
 const { context, findCommand, runCommand } = useCommands();
 const launch = computed(() => findCommand("workspace.launch"));
 const gameName = computed(() => context.value.install?.name ?? "The game");
-const dumpsLabel = computed(() => context.value.openWorkspace?.dumpsLabel);
 </script>
 
 <template>
   <UModal
     title="Get the game's documentation"
-    :ui="{ content: 'sm:max-w-2xl', footer: 'justify-end' }"
+    :ui="{ content: 'sm:max-w-185', footer: 'justify-end' }"
   >
     <template #body>
       <div class="flex flex-col gap-5 text-13">
         <p class="text-toned">
           {{ gameName }} writes a list of every effect, trigger and scope type it has when its
           console is told to. PMT reads it for completion, hover cards and Health's checks.
-        </p>
-        <p v-if="dumpsLabel?.label" class="rounded-tile bg-muted p-3 text-toned ring ring-default">
-          <span class="text-highlighted">{{ dumpsLabel.label }}.</span> {{ dumpsLabel.sentence }}
         </p>
 
         <ol class="flex flex-col gap-3">
@@ -89,11 +85,11 @@ const dumpsLabel = computed(() => context.value.openWorkspace?.dumpsLabel);
           >
             <StepNumber :step="position + 1" />
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p class="text-highlighted">
+              <p class="font-semibold text-highlighted">
                 {{ guideStep.title }}
                 <template v-for="(typed, typedPosition) in guideStep.typed" :key="typed">
                   {{ typedPosition > 0 ? ", then " : "" }}
-                  <code class="rounded-sm bg-(--bg-0) px-1.5 py-0.5 font-mono text-12 text-error">{{
+                  <code class="rounded-sm bg-default px-1.5 py-0.5 font-mono text-12 font-normal">{{
                     typed
                   }}</code>
                 </template>

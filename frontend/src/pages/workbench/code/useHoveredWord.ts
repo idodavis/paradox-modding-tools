@@ -6,20 +6,58 @@ import type { MaybeRefOrGetter } from "vue";
 import { useSettings } from "@/app/useSettings";
 import { caretQuery } from "@/queries/editor";
 import { useModelsStore } from "@/stores/models";
+import type { Caret } from "@internal/loadorder";
 import { SettingKey } from "@services/app";
 
-import type { FilePosition } from "./useCaret";
+/**
+ * The acts that go to a word's sites, by Monaco's actions and PMT's own, each with its shortcut
+ * and the word the hover card says it by. One the card does not show has no word.
+ */
+export const SITE_ACTIONS = [
+  {
+    label: "Go to definition",
+    action: "editor.action.revealDefinition",
+    shortcut: "f12",
+    cardWord: "definition",
+    takesImage: true,
+  },
+  {
+    label: "Peek definition",
+    action: "editor.action.peekDefinition",
+    shortcut: "alt_f12",
+    cardWord: "peek",
+    takesImage: true,
+  },
+  {
+    label: "Peek references",
+    // Monaco's "go to references" jumps to a lone reference and shows no peek.
+    action: "editor.action.referenceSearch.trigger",
+    shortcut: "shift_f12",
+    cardWord: "references",
+    takesImage: false,
+  },
+  {
+    label: "Find all references",
+    action: "pmt.findAllReferences",
+    shortcut: "shift_alt_f12",
+    cardWord: "",
+    takesImage: false,
+  },
+];
 
 /**
- * How long the pointer rests on a word before its hover card shows, and how long it is off the
- * word and the card before the card goes, in milliseconds.
+ * How long the pointer rests on a word before Go is asked of it, in milliseconds. Go answers in
+ * about a millisecond, so this is what the hover card waits for.
  */
-const HOVER_DELAY = 300;
+const REST_DELAY = 100;
+
+/** How long the pointer is off the word and its hover card before it goes, in milliseconds. */
+const LEAVE_DELAY = 300;
 
 /** The word a hover card shows for. */
 export interface HoveredWord {
-  /** Where the pointer came to rest in the word. */
-  position: FilePosition;
+  /** What Go says of the word. */
+  caret: Caret;
   /** Where the word stands in its file, and on the screen. */
   range: monaco.IRange;
   bounds: DOMRect;
@@ -28,7 +66,7 @@ export interface HoveredWord {
 /**
  * Returns the word of an editor that the pointer rests on, once Go has something to say of it or
  * a finding stands there. The word stays while the pointer is on it or on its hover card, which
- * holdCard is told of, and goes at once on a click, a key, a scroll or dismiss.
+ * holdHoverCard is told of, and goes at once on a click, a key, a scroll or dismiss.
  * @param hasFinding Whether a finding stands at a range of the editor's file.
  */
 export function useHoveredWord(
@@ -41,16 +79,16 @@ export function useHoveredWord(
   const hoveredWord = shallowRef<HoveredWord>();
   // Where the pointer is in the text, as Monaco told of it last.
   let pointed: monaco.Position | undefined;
-  let isOverCard = false;
+  let isOverHoverCard = false;
 
-  const showing = useTimeoutFn(() => void show(), HOVER_DELAY, { immediate: false });
+  const showing = useTimeoutFn(() => void show(), REST_DELAY, { immediate: false });
   const leaving = useTimeoutFn(
     () => {
-      if (!isOverCard) {
+      if (!isOverHoverCard) {
         hoveredWord.value = undefined;
       }
     },
-    HOVER_DELAY,
+    LEAVE_DELAY,
     { immediate: false },
   );
 
@@ -63,12 +101,12 @@ export function useHoveredWord(
       return;
     }
 
-    const { lineNumber: line, column } = position;
-    const caret = await modelsStore.askModel(model, (text) =>
-      caretQuery({ ...text, line, column }),
-    );
+    const caret = await modelsStore.askAt(model, position, caretQuery);
     const range = caret?.word ? caret.range : monaco.Range.fromPositions(position);
-    if (pointed !== position || isOverCard || (!caret?.hoverCard && !hasFinding(range))) {
+    if (!caret || pointed !== position || isOverHoverCard) {
+      return;
+    }
+    if (!caret.hoverCard && !hasFinding(range)) {
       return;
     }
 
@@ -81,7 +119,7 @@ export function useHoveredWord(
 
     leaving.stop();
     hoveredWord.value = {
-      position: { path: modelsStore.findPath(model), line, column },
+      caret,
       range,
       bounds: new DOMRect(
         box.left + start.left,
@@ -96,13 +134,13 @@ export function useHoveredWord(
     showing.stop();
     leaving.stop();
     pointed = undefined;
-    isOverCard = false;
+    isOverHoverCard = false;
     hoveredWord.value = undefined;
   }
 
   /** Keeps the word while the pointer is over its hover card, and lets it go a moment after. */
-  function holdCard(isOver: boolean) {
-    isOverCard = isOver;
+  function holdHoverCard(isOver: boolean) {
+    isOverHoverCard = isOver;
     if (!isOver) {
       leaving.start();
     }
@@ -120,7 +158,7 @@ export function useHoveredWord(
 
     pointed = position;
     leaving.start();
-    if (position && readSetting(SettingKey.HoverCardsSetting, true)) {
+    if (position && readSetting(SettingKey.HoverCardsSetting)) {
       showing.start();
     } else {
       showing.stop();
@@ -150,5 +188,5 @@ export function useHoveredWord(
     { immediate: true },
   );
 
-  return { hoveredWord, holdCard, dismiss };
+  return { hoveredWord, holdHoverCard, dismiss };
 }

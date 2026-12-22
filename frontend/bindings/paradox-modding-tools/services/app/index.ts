@@ -13,7 +13,9 @@ export {
     SettingKey,
     SettingOwner,
     SettingSection,
-    SplitSide
+    SplitSide,
+    TabType,
+    TabView
 } from "./models.js";
 
 export type {

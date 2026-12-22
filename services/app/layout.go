@@ -14,29 +14,54 @@ import (
 // A Tab is one tab of an editor group, which shows what its id names among those of its type.
 type Tab struct {
 	// TabType is the row of the frontend's table of tabs that draws it, and ID what it shows of
-	// that type: a file's path for TabFile, and "" for TabCompare, which shows its Sides.
-	TabType string `json:"tabType"`
-	ID      string `json:"id"`
+	// that type: a file's path for TabFile, "" for TabCompare, which shows its Sides, and a
+	// database's key for TabSheet.
+	TabType TabType `json:"tabType"`
+	ID      string  `json:"id"`
 
 	// Sides are the two sides of a TabCompare, the left one first.
 	Sides []CompareSide `json:"sides"`
+
+	// Origin is the origin whose definitions a TabSheet lists.
+	Origin string `json:"origin"`
+
+	// View is how a TabFile shows its file: "" as its text, or ViewSheet or ViewRichText.
+	View TabView `json:"view"`
 
 	// IsPreview is whether the next tab opened as a preview takes its place.
 	IsPreview bool `json:"isPreview"`
 }
 
-// The types of the tabs that show files, which follow a file that moves and close with one that
-// is gone.
+// A TabType is the type of a tab.
+type TabType string
+
+// The types of the tabs. Those of TabFile and TabCompare follow a file that moves and close with
+// one that is gone. TabSheet is the Sheet of a database's definitions.
 const (
-	TabFile    = "file"
-	TabCompare = "compare"
+	TabFile    TabType = "file"
+	TabCompare TabType = "compare"
+	TabSheet   TabType = "sheet"
 )
 
-// A CompareSide is one side of a compare: a file's text as PMT has it open, or as the disk holds
-// it.
+// A TabView is how a TabFile shows its file, and "" as its text.
+type TabView string
+
+// The other views of a TabFile: the Sheet of a file's definitions, and a Markdown file's rich
+// text.
+const (
+	ViewSheet    TabView = "sheet"
+	ViewRichText TabView = "richText"
+)
+
+// A CompareSide is one side of a compare: a file's text as PMT has it open, as the disk holds it,
+// or as git has it.
 type CompareSide struct {
 	Path     string `json:"path"`
 	IsOnDisk bool   `json:"isOnDisk"`
+
+	// Revision is where git has the text, as its service's ReadFile takes it, and "" for a side
+	// that is not git's.
+	Revision string `json:"revision"`
 }
 
 // An EditorGroup is one column of tabs.
@@ -155,7 +180,7 @@ func (s *Service) LookupAppWindow(name string) (AppWindow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	appWindow, err := s.lookupAppWindow(name)
+	appWindow, err := lookupAppWindow(listAppWindows(&s.mainWindow, s.appWindows), name)
 	if err != nil {
 		return AppWindow{}, err
 	}
@@ -201,16 +226,26 @@ func (s *Service) OpenTab(appWindowName string, tab Tab, options OpenTabOptions)
 // ShowTab shows the tab at a position of an editor group, and makes that editor group the active
 // one.
 func (s *Service) ShowTab(appWindowName string, groupID, position int) error {
-	return s.editLayout([]string{appWindowName}, func(appWindows []*AppWindow) error {
-		editorGroup, err := lookupEditorGroup(appWindows[0], groupID)
-		if err != nil {
-			return err
-		}
+	return s.editEditorGroup(appWindowName, groupID, func(appWindow *AppWindow, editorGroup *EditorGroup) error {
 		if _, err := lookupTab(editorGroup, position); err != nil {
 			return err
 		}
 
-		editorGroup.ActiveTab, appWindows[0].ActiveGroup = position, groupID
+		editorGroup.ActiveTab, appWindow.ActiveGroup = position, groupID
+
+		return nil
+	})
+}
+
+// ShowTabView has the tab at a position of an editor group show its file in a view: "" for its
+// text, ViewSheet or ViewRichText.
+func (s *Service) ShowTabView(appWindowName string, groupID, position int, view TabView) error {
+	return s.editEditorGroup(appWindowName, groupID, func(_ *AppWindow, editorGroup *EditorGroup) error {
+		if _, err := lookupTab(editorGroup, position); err != nil {
+			return err
+		}
+
+		editorGroup.Tabs[position].View = view
 
 		return nil
 	})
@@ -219,12 +254,7 @@ func (s *Service) ShowTab(appWindowName string, groupID, position int) error {
 // CloseTabs closes the tabs at the positions given of an editor group. An editor group left with
 // no tab closes too, but the last one of its app window.
 func (s *Service) CloseTabs(appWindowName string, groupID int, positions []int) error {
-	return s.editLayout([]string{appWindowName}, func(appWindows []*AppWindow) error {
-		editorGroup, err := lookupEditorGroup(appWindows[0], groupID)
-		if err != nil {
-			return err
-		}
-
+	return s.editEditorGroup(appWindowName, groupID, func(_ *AppWindow, editorGroup *EditorGroup) error {
 		for position := len(editorGroup.Tabs) - 1; position >= 0; position-- {
 			if slices.Contains(positions, position) {
 				removeTab(editorGroup, position)
@@ -235,14 +265,54 @@ func (s *Service) CloseTabs(appWindowName string, groupID int, positions []int) 
 	})
 }
 
+// ListClosingFiles returns the files that the tabs at the positions given of an editor group show
+// and no other tab of any app window does, so that closing those tabs leaves each in none. It is
+// an error where the app window, the editor group or a tab is not there.
+func (s *Service) ListClosingFiles(appWindowName string, groupID int, positions []int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	appWindows := listAppWindows(&s.mainWindow, s.appWindows)
+	closingWindow, err := lookupAppWindow(appWindows, appWindowName)
+	if err != nil {
+		return nil, err
+	}
+	closing, err := lookupEditorGroup(closingWindow, groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	tabCounts := map[string]int{}
+	for _, appWindow := range appWindows {
+		for _, editorGroup := range listEditorGroups(appWindow) {
+			for _, tab := range editorGroup.Tabs {
+				tabCounts[files.FoldPath(findTabFile(tab))]++
+			}
+		}
+	}
+
+	var paths []string
+	for _, position := range positions {
+		tab, err := lookupTab(closing, position)
+		if err != nil {
+			return nil, err
+		}
+		tabCounts[files.FoldPath(findTabFile(tab))]--
+		paths = append(paths, findTabFile(tab))
+	}
+
+	paths = slices.DeleteFunc(paths, func(path string) bool {
+		return path == "" || tabCounts[files.FoldPath(path)] > 0
+	})
+	slices.Sort(paths)
+
+	return slices.Compact(paths), nil
+}
+
 // SplitEditorGroup makes an editor group at a side of another, with a copy of that one's active
 // tab, and makes it the active one. It is an error where the editor group holds no tab.
 func (s *Service) SplitEditorGroup(appWindowName string, groupID int, side SplitSide) error {
-	return s.editLayout([]string{appWindowName}, func(appWindows []*AppWindow) error {
-		editorGroup, err := lookupEditorGroup(appWindows[0], groupID)
-		if err != nil {
-			return err
-		}
+	return s.editEditorGroup(appWindowName, groupID, func(appWindow *AppWindow, editorGroup *EditorGroup) error {
 		if len(editorGroup.Tabs) == 0 {
 			return fmt.Errorf("editor group %d holds no tab to split with", groupID)
 		}
@@ -250,7 +320,7 @@ func (s *Service) SplitEditorGroup(appWindowName string, groupID int, side Split
 		tab := editorGroup.Tabs[editorGroup.ActiveTab]
 		tab.IsPreview = false
 
-		return addEditorGroup(appWindows[0], groupID, side, tab)
+		return addEditorGroup(appWindow, groupID, side, tab)
 	})
 }
 
@@ -307,15 +377,11 @@ func (s *Service) MoveTab(move TabMove) error {
 // ShowFile opens a tab of a file in the main window, unless a tab of some app window shows the file
 // already, as a compare with the file at its right does.
 func (s *Service) ShowFile(path string) error {
-	showsFile := func(tab Tab) bool {
-		sides := listTabSides(tab)
-
-		return len(sides) > 0 && files.IsSamePath(sides[len(sides)-1].Path, path)
-	}
+	showsFile := func(tab Tab) bool { return files.IsSamePath(findTabFile(tab), path) }
 
 	s.mu.Lock()
 	isShown := false
-	for _, appWindow := range append([]*AppWindow{&s.mainWindow}, toPointers(s.appWindows)...) {
+	for _, appWindow := range listAppWindows(&s.mainWindow, s.appWindows) {
 		for _, editorGroup := range listEditorGroups(appWindow) {
 			isShown = isShown || slices.ContainsFunc(editorGroup.Tabs, showsFile)
 		}
@@ -329,45 +395,24 @@ func (s *Service) ShowFile(path string) error {
 	return s.OpenTab(MainWindowName, Tab{TabType: TabFile, ID: path}, OpenTabOptions{})
 }
 
-// MoveFileTabs has every tab of a file that was moved, or of a file below a folder that was, show
-// it where it is now. A tab that then shows what another tab of its editor group does closes.
-func (s *Service) MoveFileTabs(path, newPath string) error {
-	return s.editFileTabs(func(tab Tab) (Tab, bool) {
-		sides := listTabSides(tab)
-		for position := range sides {
-			sides[position].Path = files.MovePath(sides[position].Path, path, newPath)
-		}
-
-		return withTabSides(tab, sides), true
-	})
-}
-
-// CloseFileTabs closes every tab of a file, or of a file below a folder, in every app window: a
-// compare of it too.
-func (s *Service) CloseFileTabs(path string) error {
-	return s.editFileTabs(func(tab Tab) (Tab, bool) {
-		isOfPath := func(side CompareSide) bool { return files.IsWithin(path, side.Path) }
-
-		return tab, !slices.ContainsFunc(listTabSides(tab), isOfPath)
-	})
-}
-
-// editFileTabs gives every tab of every app window to an edit, which returns the tab as it is to
-// be and whether it stays open.
-func (s *Service) editFileTabs(edit func(tab Tab) (Tab, bool)) error {
+// FollowFiles has the tabs of files that were moved or deleted follow them, in every app window.
+// moved maps the path of a file or of a folder to where it is now, and to "" where it is gone. A
+// tab of a gone file closes, a compare of it too, and so does a tab that comes to show what
+// another tab of its editor group does.
+func (s *Service) FollowFiles(moved map[string]string) error {
 	return s.editLayout(nil, func(appWindows []*AppWindow) error {
 		for _, appWindow := range appWindows {
 			for _, editorGroup := range listEditorGroups(appWindow) {
 				for position := len(editorGroup.Tabs) - 1; position >= 0; position-- {
-					edited, isOpen := edit(editorGroup.Tabs[position])
-					isSame := func(other Tab) bool { return showsSame(other, edited) }
+					followed, isOpen := followTab(editorGroup.Tabs[position], moved)
+					isSame := func(other Tab) bool { return showsSame(other, followed) }
 					if !isOpen || slices.ContainsFunc(editorGroup.Tabs[position+1:], isSame) {
 						removeTab(editorGroup, position)
 
 						continue
 					}
 
-					editorGroup.Tabs[position] = edited
+					editorGroup.Tabs[position] = followed
 				}
 			}
 		}
@@ -392,7 +437,7 @@ func (s *Service) readLayout(path string, reopensFiles bool) workspaceLayout {
 	}
 
 	kept.MainWindow.Name = MainWindowName
-	for _, appWindow := range append([]*AppWindow{&kept.MainWindow}, toPointers(kept.AppWindows)...) {
+	for _, appWindow := range listAppWindows(&kept.MainWindow, kept.AppWindows) {
 		for _, editorGroup := range listEditorGroups(appWindow) {
 			editorGroup.Tabs = slices.DeleteFunc(editorGroup.Tabs, isGone)
 		}
@@ -403,40 +448,44 @@ func (s *Service) readLayout(path string, reopensFiles bool) workspaceLayout {
 	return kept
 }
 
-// editLayout changes the app windows with the names given, or every one for no names, then closes
-// their empty editor groups, keeps the layout and sends EventLayoutChanged for each. Nothing is
-// kept or sent where the edit fails.
+// editLayout changes copies of the app windows with the names given, or of every one for no names,
+// then closes their empty editor groups, puts the copies in place of the app windows, keeps the
+// layout and sends EventLayoutChanged for each. Nothing changes where the edit fails.
 func (s *Service) editLayout(names []string, edit func(appWindows []*AppWindow) error) error {
 	s.mu.Lock()
 
-	appWindows := append([]*AppWindow{&s.mainWindow}, toPointers(s.appWindows)...)
+	mainWindow, appWindows := cloneAppWindow(s.mainWindow), cloneAppWindows(s.appWindows)
+	edited := listAppWindows(&mainWindow, appWindows)
 	if names != nil {
-		appWindows = appWindows[:0]
+		all := edited
+		edited = nil
 		for _, name := range names {
-			appWindow, err := s.lookupAppWindow(name)
+			appWindow, err := lookupAppWindow(all, name)
 			if err != nil {
 				s.mu.Unlock()
 
 				return err
 			}
 
-			appWindows = append(appWindows, appWindow)
+			edited = append(edited, appWindow)
 		}
 	}
 
-	err := edit(appWindows)
+	if err := edit(edited); err != nil {
+		s.mu.Unlock()
+
+		return err
+	}
+
 	var changed []string
-	for _, appWindow := range appWindows {
+	for _, appWindow := range edited {
 		trimEditorGroups(appWindow)
 		if !slices.Contains(changed, appWindow.Name) {
 			changed = append(changed, appWindow.Name)
 		}
 	}
+	s.mainWindow, s.appWindows = mainWindow, appWindows
 	s.mu.Unlock()
-
-	if err != nil {
-		return err
-	}
 
 	for _, name := range changed {
 		s.app.Event.Emit(EventLayoutChanged, name)
@@ -445,19 +494,18 @@ func (s *Service) editLayout(names []string, edit func(appWindows []*AppWindow) 
 	return s.writeLayout()
 }
 
-// lookupAppWindow returns the app window of a name, the main one for "". The caller holds mu.
-func (s *Service) lookupAppWindow(name string) (*AppWindow, error) {
-	if name == "" || name == MainWindowName {
-		return &s.mainWindow, nil
-	}
-
-	for position := range s.appWindows {
-		if s.appWindows[position].Name == name {
-			return &s.appWindows[position], nil
+// editEditorGroup changes an editor group of an app window, as editLayout changes the app window.
+func (s *Service) editEditorGroup(
+	appWindowName string, groupID int, edit func(appWindow *AppWindow, editorGroup *EditorGroup) error,
+) error {
+	return s.editLayout([]string{appWindowName}, func(appWindows []*AppWindow) error {
+		editorGroup, err := lookupEditorGroup(appWindows[0], groupID)
+		if err != nil {
+			return err
 		}
-	}
 
-	return nil, fmt.Errorf("no app window named %q is open", name)
+		return edit(appWindows[0], editorGroup)
+	})
 }
 
 // writeLayout keeps what is open for the workspace whose layout is open. One runs at a time, so
@@ -468,10 +516,7 @@ func (s *Service) writeLayout() error {
 
 	s.mu.Lock()
 	path := s.layoutPath
-	kept := workspaceLayout{MainWindow: cloneAppWindow(s.mainWindow)}
-	for _, appWindow := range s.appWindows {
-		kept.AppWindows = append(kept.AppWindows, cloneAppWindow(appWindow))
-	}
+	kept := workspaceLayout{MainWindow: cloneAppWindow(s.mainWindow), AppWindows: cloneAppWindows(s.appWindows)}
 	s.mu.Unlock()
 
 	if path == "" {
@@ -481,8 +526,53 @@ func (s *Service) writeLayout() error {
 	return files.WriteJSON(path, kept)
 }
 
+// listAppWindows returns the main window and the app windows beside it, the main one first.
+func listAppWindows(mainWindow *AppWindow, appWindows []AppWindow) []*AppWindow {
+	listed := []*AppWindow{mainWindow}
+	for position := range appWindows {
+		listed = append(listed, &appWindows[position])
+	}
+
+	return listed
+}
+
+// lookupAppWindow returns the app window of a name among those listAppWindows lists, the main one
+// for "".
+func lookupAppWindow(appWindows []*AppWindow, name string) (*AppWindow, error) {
+	if name == "" || name == MainWindowName {
+		return appWindows[0], nil
+	}
+
+	for _, appWindow := range appWindows {
+		if appWindow.Name == name {
+			return appWindow, nil
+		}
+	}
+
+	return nil, fmt.Errorf("no app window named %q is open", name)
+}
+
+// followTab returns a tab with its files where FollowFiles's moved puts them, and false where one
+// of them is gone.
+func followTab(tab Tab, moved map[string]string) (Tab, bool) {
+	sides := listTabSides(tab)
+	for position, side := range sides {
+		for path, newPath := range moved {
+			switch {
+			case !files.IsWithin(path, side.Path):
+			case newPath == "":
+				return tab, false
+			default:
+				sides[position].Path = files.ToMovedPath(side.Path, path, newPath)
+			}
+		}
+	}
+
+	return withTabSides(tab, sides), true
+}
+
 // listTabSides returns the files a tab shows, each as a side: a file tab's own, and the two of a
-// compare. A tab of another type shows none, and neither does a compare whose id cannot be read.
+// compare. A tab of another type shows none.
 func listTabSides(tab Tab) []CompareSide {
 	switch tab.TabType {
 	case TabFile:
@@ -493,6 +583,17 @@ func listTabSides(tab Tab) []CompareSide {
 	}
 
 	return nil
+}
+
+// findTabFile returns the file a tab shows as its editor's, which is a compare's right side, and ""
+// for a tab of another type.
+func findTabFile(tab Tab) string {
+	sides := listTabSides(tab)
+	if len(sides) == 0 {
+		return ""
+	}
+
+	return sides[len(sides)-1].Path
 }
 
 // withTabSides returns a tab that shows other files, given as listTabSides gives a tab's own.
@@ -509,7 +610,9 @@ func withTabSides(tab Tab, sides []CompareSide) Tab {
 
 // showsSame reports whether two tabs show the same.
 func showsSame(tab, other Tab) bool {
-	return tab.TabType == other.TabType && tab.ID == other.ID && slices.Equal(tab.Sides, other.Sides)
+	isSame := tab.TabType == other.TabType && tab.ID == other.ID && tab.Origin == other.Origin
+
+	return isSame && slices.Equal(tab.Sides, other.Sides)
 }
 
 // findTargetGroup returns the editor group of an id, and for 0 the active one, which is made where
@@ -699,11 +802,12 @@ func cloneAppWindow(appWindow AppWindow) AppWindow {
 	return appWindow
 }
 
-func toPointers(appWindows []AppWindow) []*AppWindow {
-	pointers := make([]*AppWindow, len(appWindows))
-	for position := range appWindows {
-		pointers[position] = &appWindows[position]
+// cloneAppWindows returns app windows that share no editor group with the ones given.
+func cloneAppWindows(appWindows []AppWindow) []AppWindow {
+	var cloned []AppWindow
+	for _, appWindow := range appWindows {
+		cloned = append(cloned, cloneAppWindow(appWindow))
 	}
 
-	return pointers
+	return cloned
 }

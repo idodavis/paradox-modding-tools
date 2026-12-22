@@ -3,9 +3,8 @@ import { createSharedComposable } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import { defineAsyncComponent } from "vue";
 
-import type { Frame } from "@/app/commands";
+import type { Frame, PickedList } from "@/app/commands";
 import { FILES_GROUP, WORKSPACES_GROUP } from "@/app/palette";
-import type { PaletteGroup } from "@/app/palette";
 import { invertMode } from "@/app/themes";
 import { useSettings } from "@/app/useSettings";
 import { useUnsavedTexts } from "@/app/useUnsavedTexts";
@@ -35,7 +34,7 @@ export const useFrame = createSharedComposable((): Frame => {
   // What is typed and the group handed over are the palette's props, which it changes through
   // here, so that each call opens it anew whatever it showed. Settings is told what it shows the
   // same way.
-  function openPalette(typed: string, groupId: string, asked?: PaletteGroup) {
+  function openPalette(typed: string, groupId: string, asked?: PickedList) {
     void palette.open({
       typed,
       groupId,
@@ -56,16 +55,20 @@ export const useFrame = createSharedComposable((): Frame => {
         shown: key,
         "onUpdate:shown": (newShown: string) => settings.patch({ shown: newShown }),
       }),
-    openHelp: () => void help.open(),
+    openHelp: (shown) => void help.open({ shown }),
     openModWorks: (game, modName) => void modWorks.open({ game, modName }),
     openDumpsGuide: () => void dumpsGuide.open(),
     openReleases: () => void releases.open(),
     openLicenses: () => void licenses.open(),
     switchMode: () =>
-      writeSetting(SettingKey.ModeSetting, invertMode(readSetting(SettingKey.ModeSetting, "dark"))),
-    switchTips: () =>
-      writeSetting(SettingKey.TipsSetting, !readSetting(SettingKey.TipsSetting, true)),
-    copyBugReport: async () => copyText("Diagnostics", (await Service.DescribeBugReport()).text),
+      writeSetting(SettingKey.ModeSetting, invertMode(readSetting(SettingKey.ModeSetting))),
+    switchTips: () => writeSetting(SettingKey.TipsSetting, !readSetting(SettingKey.TipsSetting)),
+    copyBugReport: async () =>
+      copyText(
+        "The bug report",
+        (await Service.DescribeBugReport()).text,
+        "Paste it into a new issue on PMT's GitHub.",
+      ),
     reportBug: async () => Browser.OpenURL((await Service.DescribeBugReport()).address),
     leaveUnsavedTexts,
   };

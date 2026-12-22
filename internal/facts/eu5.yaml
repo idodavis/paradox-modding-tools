@@ -8,6 +8,10 @@
 game:
   name: Europa Universalis V
   short_name: EU5
+  # The gold of the window frames: the first frame of
+  # loading_screen/gfx/interface/colors/color_frames.dds, as
+  # main_menu/gui/shared/main_menu_buttons.gui:399 uses it.
+  interface_color: "#a98144"
   stages: [loading_screen, main_menu, in_game]
   descriptor: .metadata/metadata.json
   # Every mod of the Workshop writes these keys but game_id, which most do.
@@ -151,6 +155,7 @@ schema:
 
     # A concept's other names, written inside it: policies for policy. A text links to either.
     alias:
+      singular_label: alias
       folder: common/game_concepts
       nested_in: ["*/alias"]
       taken_as: game_concepts
@@ -172,46 +177,46 @@ schema:
 
     # A law's policies are the blocks inside it. custom_tags is a list of words and no policy.
     policy: {folder: common/laws, nested_in: ["*"], fields: {estate_preferences: {keys: estates}}}
-    laws: {folder: common/laws, group_field: law_category, fields: {custom_tags: {value: fields}}}
+    laws: {folder: common/laws, subgroup_field: law_category, fields: {custom_tags: {value: fields}}}
 
     # A language's dialects are inside it. A language with none is named as a dialect itself:
     # dialect:basque_language.
-    languages: {folder: common/languages, taken_as: dialects, group_field: family}
+    languages: {folder: common/languages, taken_as: dialects, subgroup_field: family}
     dialects: {folder: common/languages, nested_in: ["*/dialects"]}
 
     # A god's omens are inside it.
-    omens: {folder: common/gods, nested_in: ["*/omens"], group_field: god}
+    omens: {folder: common/gods, nested_in: ["*/omens"], subgroup_field: god}
 
     # A building type may define its own production methods. Other building types can use them too.
     unique_production_methods:
       folder: common/building_types
       nested_in: ["*/unique_production_methods"]
       taken_as: production_methods
-      group_field: category
+      subgroup_field: category
 
     # tags lists the countries a decision is for.
     decisions:
       folder: common/decisions
-      group_field: decision_category
+      subgroup_field: decision_category
       fields: {tags: {keys: countries}}
 
     # What the game lists the definitions of each of these under: the key nearly every one writes,
     # with a few values among them all. The explorer lists them the same way.
-    avatars: {folder: common/avatars, group_field: god}
-    country_interactions: {folder: common/country_interactions, group_field: category}
-    estate_privileges: {folder: common/estate_privileges, group_field: estate}
-    generic_actions: {folder: common/generic_actions, group_field: type}
-    goods: {folder: common/goods, group_field: category}
-    goods_demand: {folder: common/goods_demand, group_field: category}
-    holy_sites: {folder: common/holy_sites, group_field: type}
-    institution: {folder: common/institution, group_field: age}
-    map_modes: {folder: gfx/map/map_modes, group_field: category}
-    messagetypes: {folder: gui/messagetypes, group_field: message_category}
-    parliament_agendas: {folder: common/parliament_agendas, group_field: estate}
-    parliament_issues: {folder: common/parliament_issues, group_field: estate}
-    religions: {folder: common/religions, group_field: group}
-    traits: {folder: common/traits, group_field: category}
-    wargoals: {folder: common/wargoals, group_field: type}
+    avatars: {folder: common/avatars, subgroup_field: god}
+    country_interactions: {folder: common/country_interactions, subgroup_field: category}
+    estate_privileges: {folder: common/estate_privileges, subgroup_field: estate}
+    generic_actions: {folder: common/generic_actions, subgroup_field: type}
+    goods: {singular_label: goods, folder: common/goods, subgroup_field: category}
+    goods_demand: {folder: common/goods_demand, subgroup_field: category}
+    holy_sites: {folder: common/holy_sites, subgroup_field: type}
+    institution: {folder: common/institution, subgroup_field: age}
+    map_modes: {folder: gfx/map/map_modes, subgroup_field: category}
+    messagetypes: {folder: gui/messagetypes, subgroup_field: message_category}
+    parliament_agendas: {folder: common/parliament_agendas, subgroup_field: estate}
+    parliament_issues: {folder: common/parliament_issues, subgroup_field: estate}
+    religions: {folder: common/religions, subgroup_field: group}
+    traits: {folder: common/traits, subgroup_field: category}
+    wargoals: {folder: common/wargoals, subgroup_field: type}
 
     # read_first: the game must read what the key names before the definition that names it. From
     # the game's wiki.
@@ -221,11 +226,11 @@ schema:
     advances:
       folder: common/advances
       value: modifiers
-      group_field: age
+      subgroup_field: age
       fields: {requires: {read_first: yes}}
     building_types:
       folder: common/building_types
-      group_field: category
+      subgroup_field: category
       fields: {obsolete: {read_first: yes}}
     unit_types:
       folder: common/unit_types

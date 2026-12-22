@@ -143,6 +143,15 @@ export function EditText(path: string, version: number, edits: $models.TextEdit[
 }
 
 /**
+ * FindGameFolder returns the folder of the open workspace's install that holds the game's own
+ * files, the ones a mod's stand over: the root the explorer lists the game's files from. The
+ * engine's folders are roots beside it, and each DLC's is a root within it.
+ */
+export function FindGameFolder(): $CancellablePromise<string> {
+    return $Call.ByID(268730992);
+}
+
+/**
  * FindOpenWorkspace returns the workspace that is open, and nil where none is or one is still being
  * opened.
  */
@@ -206,6 +215,14 @@ export function ListKnownMods(installID: string): $CancellablePromise<$models.Mo
 }
 
 /**
+ * ListLostTexts returns the paths of the unsaved texts that closing the tabs at the positions given
+ * of an editor group would leave in no tab, which the user saves or lets go before they close.
+ */
+export function ListLostTexts(appWindowName: string, groupID: number, positions: number[] | null): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3671918293, appWindowName, groupID, positions);
+}
+
+/**
  * ListPlaysets returns the playsets the launcher keeps for an install's game, the active one
  * first. A mod's folder is spelled as ListKnownMods spells it, which has no mod for a folder that
  * holds none.
@@ -255,7 +272,8 @@ export function OpenWorkspace(id: string): $CancellablePromise<void> {
 }
 
 /**
- * ReadDiskText returns the text of a file as the disk holds it, to compare an unsaved one with.
+ * ReadDiskText returns the text of a file as the disk holds it, to compare another text of it
+ * with. A file that is gone from the disk is an empty text.
  */
 export function ReadDiskText(path: string): $CancellablePromise<files$0.Text> {
     return $Call.ByID(115530015, path);

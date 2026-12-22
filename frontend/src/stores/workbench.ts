@@ -1,17 +1,18 @@
 import { Events } from "@wailsio/runtime";
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { ref, watch } from "vue";
+import type { Ref } from "vue";
 
 import { router } from "@/app/router";
 import { useFrame } from "@/app/useFrame";
-import { useSettings } from "@/app/useSettings";
 import { useUnsavedTexts } from "@/app/useUnsavedTexts";
-import { APP_WINDOW_NAME, describeEditorsWindow } from "@/app/windows";
-import { readKept, writeKept } from "@/lib/kept";
+import { APP_WINDOW_NAME, makeEditorsWindow } from "@/app/windows";
+import { listOwnMods } from "@/lib/origin";
 import { splitPath } from "@/lib/path";
-import { readQuery } from "@/lib/query";
+import { didSettle, readQuery } from "@/lib/query";
+import { findActiveTab, findTabPath, makeFileTab } from "@/lib/tabs";
+import { useKept } from "@/lib/useKept";
 import { useToasts } from "@/lib/useToasts";
-import { findActiveTab, findTabPath, listEveryTab, makeFileTab } from "@/pages/workbench/code/tabs";
 import {
   layoutQuery,
   useCloseTabs,
@@ -21,18 +22,41 @@ import {
 } from "@/queries/app";
 import { caretQuery, useFormatText, useOverrideDefinition } from "@/queries/editor";
 import type { AskedDefinition } from "@/queries/editor";
-import { unsavedTextsQuery, useApplyEdit, useSaveTexts } from "@/queries/workspace";
+import { lexiconKeyQuery, pageSearchQuery } from "@/queries/wiki";
+import {
+  lostTextsQuery,
+  openWorkspaceQuery,
+  unsavedTextsQuery,
+  useApplyEdit,
+  useSaveTexts,
+} from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
 import { AppRangeShown, WorkspaceTextChanged } from "@events";
 import type { Occurrence, Site } from "@internal/document";
 import type { Fix } from "@internal/loadorder";
 import type { EditorGroup, OpenTabOptions, ShownRange, SplitSide, Tab } from "@services/app";
+import type { LexiconKey } from "@services/wiki";
 import type { Mod } from "@services/workspace";
 
-const SIDEBAR_VIEW = "workbench.sidebarView";
+/** A view of the sidebar, by its name. */
+export type SidebarView = "explorer" | "search" | "sourceControl";
 
 /** How many sites an app window keeps to step back through. */
 const VISITED_LIMIT = 50;
+
+/**
+ * What a part of Code is asked to do, by the request's name. A request waits for its part, which
+ * may not be drawn when it is asked: the sidebar is not while folded, and the editor of a tab Go
+ * is opening is not yet.
+ */
+interface CodeRequests {
+  /** Search's box is to take the keyboard, its text selected. */
+  searchFocus: true;
+  /** The explorer is to reveal a file or a folder. */
+  revealedPath: string;
+  /** An editor of this app window is to show a range of its file, as Go said. */
+  shownRange: ShownRange;
+}
 
 /**
  * What Code shows in this app window beside its tabs, which Go keeps, and the acts on its tabs
@@ -50,25 +74,19 @@ export const useWorkbenchStore = defineStore("workbench", () => {
   const { mutateAsync: override } = useOverrideDefinition();
   const modelsStore = useModelsStore();
   const frame = useFrame();
-  const { openWorkspace } = useSettings();
   const { showToast } = useToasts();
 
-  const sidebarView = ref(readKept("app", SIDEBAR_VIEW, "explorer"));
+  const sidebarView = useKept<SidebarView>("app", "workbench.sidebarView", "explorer");
   const isSidebarFolded = ref(false);
 
-  function setSidebarFolded(isFolded: boolean) {
-    isSidebarFolded.value = isFolded;
-  }
-
   /** Shows a view of the sidebar, which unfolds. */
-  function showSidebarView(name: string) {
+  function showSidebarView(name: SidebarView) {
     sidebarView.value = name;
     isSidebarFolded.value = false;
-    writeKept("app", SIDEBAR_VIEW, name);
   }
 
   /** Shows a view of the sidebar, or folds the sidebar where it shows that one. */
-  function toggleSidebarView(name: string) {
+  function toggleSidebarView(name: SidebarView) {
     if (!isSidebarFolded.value && sidebarView.value === name) {
       isSidebarFolded.value = true;
     } else {
@@ -76,12 +94,11 @@ export const useWorkbenchStore = defineStore("workbench", () => {
     }
   }
 
-  /** Whether the Search view is to put the keyboard in its search box, until it has. */
-  const isSearchAwaited = ref(false);
+  const searchFocus = ref<true>();
 
   /** Shows the Search view, ready to be typed in. */
   function showSearch() {
-    isSearchAwaited.value = true;
+    searchFocus.value = true;
     showSidebarView("search");
   }
 
@@ -100,12 +117,50 @@ export const useWorkbenchStore = defineStore("workbench", () => {
   /** Whether the panel under the editor groups shows. It is closed until it is asked for. */
   const isPanelShown = ref(false);
 
-  function setPanelShown(isShown: boolean) {
-    isPanelShown.value = isShown;
+  /** The view the panel shows, by its name in the panel's own table. */
+  const panelView = ref("problems");
+
+  /** Shows a view of the panel, which opens. */
+  function showPanelView(name: string) {
+    panelView.value = name;
+    isPanelShown.value = true;
   }
 
-  /** The path the explorer is to reveal, until it takes it, and "" for none. */
-  const revealedPath = ref("");
+  /** Whether the Terminal has shown, which starts a shell the first time alone. */
+  const hasTerminalShown = ref(false);
+
+  /** Whether the Wiki pane shows at the editors' right. It is closed until it is asked for. */
+  const isWikiShown = ref(false);
+
+  /** The tab the Wiki pane shows: the wiki's pages, or the Lexicon. */
+  const wikiTab = ref<"pages" | "lexicon">("pages");
+
+  /** The title of the wiki page picked, and "" for the best page of the file the user works in. */
+  const wikiTitle = ref("");
+
+  /** The key the Lexicon has open, and undefined for none. */
+  const lexiconKey = ref<Pick<LexiconKey, "tab" | "database" | "key">>();
+
+  /**
+   * Shows a key in the Wiki pane: its row of the Lexicon, or else the first page of the wiki that
+   * holds it. Where neither has it, that is said.
+   */
+  async function showInWiki(key: string) {
+    const found = (await readQuery(lexiconKeyQuery(key))) ?? undefined;
+    const title = found ? "" : (await readQuery(pageSearchQuery(key)))?.at(0);
+    if (found === undefined && title === undefined) {
+      showToast({ title: `Neither the Lexicon nor the wiki has ${key}.` });
+
+      return;
+    }
+
+    lexiconKey.value = found;
+    wikiTitle.value = title ?? wikiTitle.value;
+    wikiTab.value = found ? "lexicon" : "pages";
+    isWikiShown.value = true;
+  }
+
+  const revealedPath = ref<string>();
 
   /** Shows the explorer and has it reveal a file or a folder. */
   function revealInExplorer(path: string) {
@@ -113,7 +168,6 @@ export const useWorkbenchStore = defineStore("workbench", () => {
     revealedPath.value = path;
   }
 
-  /** The range Go said an editor of this app window is to show, until that editor takes it. */
   const shownRange = ref<ShownRange>();
 
   Events.On(AppRangeShown, (appEvent) => {
@@ -122,16 +176,33 @@ export const useWorkbenchStore = defineStore("workbench", () => {
     }
   });
 
-  /** Returns the range that the editor of a file in an editor group is to show, once. */
-  function takeShownRange(editorGroupId: number, path: string) {
-    const shown = shownRange.value;
-    if (shown?.editorGroup !== editorGroupId || shown.path !== path) {
-      return undefined;
-    }
+  const requests: { [Name in keyof CodeRequests]: Ref<CodeRequests[Name] | undefined> } = {
+    searchFocus,
+    revealedPath,
+    shownRange,
+  };
 
-    shownRange.value = undefined;
+  /**
+   * Has the part that calls this act on a request, from now on, each time one waits that the part
+   * fits, and clears it. What `fits` reads, as whether the part is drawn yet, is watched too.
+   */
+  function takeRequests<Name extends keyof CodeRequests>(
+    name: Name,
+    act: (asked: CodeRequests[Name]) => unknown,
+    fits: (asked: CodeRequests[Name]) => boolean = () => true,
+  ) {
+    const request = requests[name];
 
-    return shown.range;
+    watch(
+      () => (request.value !== undefined && fits(request.value) ? request.value : undefined),
+      (asked) => {
+        if (asked !== undefined) {
+          request.value = undefined;
+          void act(asked);
+        }
+      },
+      { immediate: true, flush: "post" },
+    );
   }
 
   /**
@@ -139,13 +210,12 @@ export const useWorkbenchStore = defineStore("workbench", () => {
    * Returns whether it shows: a failure is said by the mutation.
    */
   function openTab(tab: Tab, options: Partial<OpenTabOptions> = {}) {
-    return openLayoutTab({
-      appWindowName: APP_WINDOW_NAME,
-      tab,
-      options: { editorGroup: 0, beside: false, range: null, ...options },
-    }).then(
-      () => true,
-      () => false,
+    return didSettle(
+      openLayoutTab({
+        appWindowName: APP_WINDOW_NAME,
+        tab,
+        options: { editorGroup: 0, beside: false, range: null, ...options },
+      }),
     );
   }
 
@@ -165,8 +235,8 @@ export const useWorkbenchStore = defineStore("workbench", () => {
    * Runs an act with one of the user's own mods: the only one, else the one picked in the
    * palette, under the label given.
    */
-  function pickMod(label: string, run: (mod: Mod) => unknown) {
-    const mods = (openWorkspace.value?.mods ?? []).filter((mod) => !mod.isExternal);
+  async function pickMod(label: string, run: (mod: Mod) => unknown) {
+    const mods = listOwnMods(await readQuery(openWorkspaceQuery));
     if (mods.length === 1) {
       void run(mods[0]);
 
@@ -177,18 +247,7 @@ export const useWorkbenchStore = defineStore("workbench", () => {
       id: "mods",
       label,
       noun: "mod",
-      prefix: "",
-      list: () =>
-        mods.map((mod) => ({
-          id: `mod:${mod.id}`,
-          label: mod.name,
-          icon: "",
-          words: "",
-          description: "",
-          shortcuts: [],
-          isOff: false,
-          act: { label: "Pick", run: () => run(mod) },
-        })),
+      items: () => mods.map((mod) => ({ id: mod.id, label: mod.name, run: () => run(mod) })),
     });
   }
 
@@ -197,11 +256,11 @@ export const useWorkbenchStore = defineStore("workbench", () => {
    * the game uses the copy, and shows the copy. A refusal is said by the mutation.
    */
   function overrideDefinition(copied: Occurrence) {
-    pickMod("Choose the mod to override in", async (mod) => {
-      const fix = await override({ copied, modId: mod.id }).catch(() => undefined);
-      if (fix !== undefined) {
-        await openTab(makeFileTab(fix.caret.path, false), { range: fix.caret.range });
-        showToast({ title: `${copied.key} copied into ${splitPath(fix.caret.path).name}` });
+    void pickMod("Select the mod to override in", async (mod) => {
+      const copy = await override({ copied, modId: mod.id }).catch(() => undefined);
+      if (copy !== undefined) {
+        await openTab(makeFileTab(copy.path, false), { range: copy.range });
+        showToast({ title: `${copied.key} copied into ${splitPath(copy.path).name}` });
       }
     });
   }
@@ -224,10 +283,7 @@ export const useWorkbenchStore = defineStore("workbench", () => {
   function openEditorsWindow(tabs: Tab[]) {
     const { fullPath } = router.resolve({ name: "workbench", query: { explorer: "none" } });
 
-    return openAppWindow({ appWindow: describeEditorsWindow(fullPath), tabs }).then(
-      () => true,
-      () => false,
-    );
+    return didSettle(openAppWindow({ appWindow: makeEditorsWindow(fullPath), tabs }));
   }
 
   /** The sites the user went through, the oldest first, and where among them they are. */
@@ -265,10 +321,6 @@ export const useWorkbenchStore = defineStore("workbench", () => {
   /** The file selected to compare another with, and "" for none. */
   const comparedPath = ref("");
 
-  function selectForCompare(path: string) {
-    comparedPath.value = path;
-  }
-
   // What names a moved file follows it.
   Events.On(WorkspaceTextChanged, (appEvent) => {
     const { path, newPath } = appEvent.data;
@@ -294,89 +346,75 @@ export const useWorkbenchStore = defineStore("workbench", () => {
    * tab would show any more: saved, or let go. A question closed with no answer closes nothing.
    */
   async function closeTabs(editorGroup: EditorGroup, positions: number[]) {
-    const closingPaths = positions.flatMap((position) => {
-      const tab = editorGroup.tabs?.[position];
-
-      return tab === undefined ? [] : [findTabPath(tab)];
-    });
-    const shownPaths = (await listEveryTab()).map(findTabPath);
-    const unsavedPaths = (await readQuery(unsavedTextsQuery)) ?? [];
-    const lostPaths = [...new Set(closingPaths)].filter(
-      (path) =>
-        unsavedPaths.includes(path) &&
-        shownPaths.filter((other) => other === path).length ===
-          closingPaths.filter((other) => other === path).length,
+    const lostPaths = await readQuery(
+      lostTextsQuery({ appWindowName: APP_WINDOW_NAME, editorGroupId: editorGroup.id, positions }),
     );
-    if (!(await askToSave(lostPaths))) {
+    if (lostPaths === undefined || !(await askToSave(lostPaths))) {
       return;
     }
 
-    await closeLayoutTabs({
-      appWindowName: APP_WINDOW_NAME,
-      editorGroupId: editorGroup.id,
-      positions,
-    }).catch(() => undefined);
+    await closeLayoutTabs({ editorGroupId: editorGroup.id, positions }).catch(() => undefined);
   }
 
-  async function findActive() {
-    return findActiveTab(await readQuery(layoutQuery(APP_WINDOW_NAME)));
-  }
-
-  async function saveActiveText() {
-    const { tab } = await findActive();
-    if (tab !== undefined) {
-      saveTexts({ paths: [findTabPath(tab)] });
+  /** Runs an act with the active editor group of this app window and its tab, where it has one. */
+  async function withActiveTab(run: (editorGroup: EditorGroup, tab: Tab) => unknown) {
+    const { editorGroup, tab } = findActiveTab(await readQuery(layoutQuery(APP_WINDOW_NAME)));
+    if (editorGroup !== undefined && tab !== undefined) {
+      await run(editorGroup, tab);
     }
+  }
+
+  function saveActiveText() {
+    return withActiveTab((_, tab) => saveTexts({ paths: [findTabPath(tab)] }));
   }
 
   /** Formats the active tab's file, once Go has all that was typed in it. */
-  async function formatActiveText() {
-    const { tab } = await findActive();
-    if (tab === undefined) {
-      return;
-    }
+  function formatActiveText() {
+    return withActiveTab(async (_, tab) => {
+      const path = findTabPath(tab);
+      const model = modelsStore.openModels.get(path)?.model;
 
-    const path = findTabPath(tab);
-    const model = modelsStore.openModels.get(path)?.model;
-
-    await (model && modelsStore.settleModel(model));
-    formatText(path);
+      await (model && modelsStore.settleModel(model));
+      formatText(path);
+    });
   }
 
-  async function closeActiveTab() {
-    const { editorGroup, tab } = await findActive();
-    if (editorGroup !== undefined && tab !== undefined) {
-      await closeTabs(editorGroup, [editorGroup.activeTab]);
-    }
+  function closeActiveTab() {
+    return withActiveTab((editorGroup) => closeTabs(editorGroup, [editorGroup.activeTab]));
   }
 
   /** Makes an editor group at a side of the active one, with a copy of its active tab. */
-  async function splitActiveGroup(side: SplitSide) {
-    const { editorGroup, tab } = await findActive();
-    if (editorGroup !== undefined && tab !== undefined) {
-      splitEditorGroup({ appWindowName: APP_WINDOW_NAME, editorGroupId: editorGroup.id, side });
-    }
+  function splitActiveGroup(side: SplitSide) {
+    return withActiveTab((editorGroup) =>
+      splitEditorGroup({ editorGroupId: editorGroup.id, side }),
+    );
   }
 
   return {
     sidebarView,
     isSidebarFolded,
-    isSearchAwaited,
+    searchFocus,
     shownReferences,
     isPanelShown,
+    panelView,
+    hasTerminalShown,
+    isWikiShown,
+    wikiTab,
+    wikiTitle,
+    lexiconKey,
     revealedPath,
     shownRange,
     visitedSites,
     sitePosition,
     comparedPath,
-    setSidebarFolded,
     showSidebarView,
     toggleSidebarView,
     showSearch,
     findReferences,
-    setPanelShown,
+    showPanelView,
+    showInWiki,
     revealInExplorer,
-    takeShownRange,
+    takeRequests,
     openTab,
     applyFix,
     pickMod,
@@ -385,7 +423,6 @@ export const useWorkbenchStore = defineStore("workbench", () => {
     openEditorsWindow,
     visitSite,
     stepSite,
-    selectForCompare,
     saveUnsavedTexts,
     closeTabs,
     saveActiveText,

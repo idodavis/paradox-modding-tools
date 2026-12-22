@@ -4,7 +4,6 @@ import (
 	"cmp"
 
 	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/schema"
 )
 
@@ -17,11 +16,15 @@ const (
 	// every_vassal.
 	CategoryKeyword Category = iota + 1
 
-	// CategoryCommand is any other effect or trigger.
-	CategoryCommand
+	// CategoryEffect is any other effect the dumps list.
+	CategoryEffect
 
-	// CategoryLink leads to a scope: an event target, a chain, a saved scope.
-	CategoryLink
+	// CategoryTrigger is any other trigger the dumps list.
+	CategoryTrigger
+
+	// CategoryEventTarget leads to a scope: an event target, a chain that starts with one, and a
+	// saved scope.
+	CategoryEventTarget
 
 	// CategoryField is a key of the block it is written in, and a key no source tells of.
 	CategoryField
@@ -39,15 +42,21 @@ const (
 	// @[name * 2].
 	CategoryConstant
 
-	// CategoryCall is a key a definition of script makes, as a scripted effect's, and a data call,
-	// as [GetName].
-	CategoryCall
+	// CategoryScriptedDefinition is a scripted effect or trigger written as a key, as
+	// my_effect = yes.
+	CategoryScriptedDefinition
+
+	// CategoryDataCall is a data call, as [GetName].
+	CategoryDataCall
 
 	// CategoryChoice is one of the words a field takes, as low in tax_level = low.
 	CategoryChoice
 
-	// CategoryNumber is a number, a date, and yes or no.
+	// CategoryNumber is a number and a date.
 	CategoryNumber
+
+	// CategoryBoolean is yes or no.
+	CategoryBoolean
 
 	// CategoryFormat is a format of a text, as #bold.
 	CategoryFormat
@@ -66,39 +75,19 @@ type Token struct {
 // plain value, each none where it decided nothing.
 type statementCategories struct{ key, value Category }
 
+// A spanCategory is the category the walk decided for a word of a localization file.
+type spanCategory struct {
+	span     jomini.Span
+	category Category
+}
+
 // ListTokens returns each word that begins on the lines from first to last, as an editor counts
-// them, with what it is, in the order written and none over another. A word is a definition
-// where the file defines it there; else what the walk decided of it; else a reference where it
-// names a definition; else what its writing tells, as a number's does. A key that nothing tells
-// of is a field, and a value that nothing tells of is no token.
+// them, with what it is, in the order written and none over another. In script, a word is a
+// definition where the file defines it there, even after an entry mode, as my_law in
+// REPLACE:my_law; else what the walk decided of it; else a reference where it names a definition;
+// else what its writing tells, as a number's does. A key that nothing tells of is a field, and a
+// value that nothing tells of is no token. A file of neither script nor localization has none.
 func (d *Document) ListTokens(first, last int) []Token {
-	roles := map[jomini.Range]string{}
-	for _, occurrence := range d.Occurrences {
-		if at := occurrence.Site.Range; at.StartLine >= first && at.StartLine <= last {
-			roles[at] = occurrence.Role
-		}
-	}
-
-	var tokens []Token
-	add := func(textRange jomini.Range, decided, written Category) {
-		category := cmp.Or(decided, written)
-		switch role := roles[textRange]; {
-		case role == RoleDefines || role == RoleLocalizes:
-			category = CategoryDefinition
-		case role == RoleRefers && decided == 0:
-			category = CategoryReference
-		}
-
-		// An editor colors a word on one line alone. A word written inside another, as a key in a
-		// format's name, is left to the one around it.
-		isWord := textRange.StartLine == textRange.EndLine && textRange.StartColumn < textRange.EndColumn
-		isInside := len(tokens) > 0 && tokens[len(tokens)-1].Range.EndLine == textRange.StartLine &&
-			tokens[len(tokens)-1].Range.EndColumn > textRange.StartColumn
-		if category != 0 && isWord && !isInside {
-			tokens = append(tokens, Token{Range: textRange, Category: category})
-		}
-	}
-
 	text, lines := d.Text.Text, d.SplitLines()
 	first, last = max(first, 1), min(last, lines.Count())
 	if first > last {
@@ -106,31 +95,75 @@ func (d *Document) ListTokens(first, last int) []Token {
 	}
 
 	bounds := jomini.Span{Start: lines.Span(first - 1).Start, End: lines.Span(last-1).End + 1}
+	var tokens []Token
+	add := func(span jomini.Span, category Category) {
+		tokens = addToken(tokens, jomini.ToRange(text, lines, span), category)
+	}
+
 	if d.Tree == nil {
-		for line := first; line <= last; line++ {
-			span := lines.Span(line - 1)
-			localization, _ := loc.ParseLocalization(text[span.Start:span.End], span.Start)
-			add(jomini.ToRange(text, lines, localization.KeySpan), 0, 0)
-			for _, segment := range localization.Segments {
-				add(jomini.ToRange(text, lines, segment.Span), segmentCategories[segment.SegmentClass], 0)
+		for _, decided := range d.localizationCategories {
+			if bounds.Contains(decided.span.Start) {
+				add(decided.span, decided.category)
 			}
+		}
+
+		return tokens
+	}
+
+	// A definition's site ends where its statement's key or value does, and starts after the entry
+	// mode written before it.
+	definitions, references := map[[2]int]jomini.Range{}, map[jomini.Range]bool{}
+	for _, occurrence := range d.Occurrences {
+		at := occurrence.Site.Range
+		switch {
+		case at.StartLine < first || at.StartLine > last:
+		case occurrence.Role == RoleDefines:
+			definitions[[2]int{at.EndLine, at.EndColumn}] = at
+		case occurrence.Role == RoleRefers:
+			references[at] = true
 		}
 	}
 
-	for position := 1; d.Tree != nil && position < len(d.Tree.Statements); position++ {
+	addWord := func(span jomini.Span, decided, written Category) {
+		textRange := jomini.ToRange(text, lines, span)
+		if defined, ok := definitions[[2]int{textRange.EndLine, textRange.EndColumn}]; ok {
+			tokens = addToken(tokens, defined, CategoryDefinition)
+
+			return
+		}
+
+		if references[textRange] && decided == 0 {
+			decided = CategoryReference
+		}
+
+		tokens = addToken(tokens, textRange, cmp.Or(decided, written))
+	}
+
+	for position := 1; position < len(d.Tree.Statements); position++ {
 		statement, decided := d.Tree.Statements[position], d.categories[position]
 		if bounds.Contains(statement.Key.Start) && !statement.Key.IsEmpty() {
 			written := cmp.Or(categorizeWritten(statement.KeyClass, d.Tree.TextAt(statement.Key)), CategoryField)
-			add(jomini.ToRange(text, lines, statement.Key), decided.key, written)
+			addWord(statement.Key, decided.key, written)
 		}
 
 		if value := d.Tree.UnquotedSpan(statement.Value); bounds.Contains(value.Start) && !value.IsEmpty() {
-			written := categorizeWritten(statement.ValueClass, d.Tree.TextAt(value))
-			add(jomini.ToRange(text, lines, value), decided.value, written)
+			addWord(value, decided.value, categorizeWritten(statement.ValueClass, d.Tree.TextAt(value)))
 		}
 	}
 
 	return tokens
+}
+
+// FindCategory returns what an editor colors the word at a line and a column as, and none where
+// it colors none there.
+func (d *Document) FindCategory(line, column int) Category {
+	for _, token := range d.ListTokens(line, line) {
+		if token.Range.Contains(line, column) {
+			return token.Category
+		}
+	}
+
+	return 0
 }
 
 // SplitLines returns the lines of the document's text, which its tree has where it has one.
@@ -142,13 +175,18 @@ func (d *Document) SplitLines() jomini.Lines {
 	return jomini.NewLines(d.Text.Text)
 }
 
-// segmentCategories holds what a segment of a localization's text is, by its class. Plain text and
-// a line break are no token.
-var segmentCategories = map[loc.SegmentClass]Category{
-	loc.SegmentKey:      CategoryParameter,
-	loc.SegmentDataCall: CategoryCall,
-	loc.SegmentFormat:   CategoryFormat,
-	loc.SegmentIcon:     CategoryIcon,
+// addToken returns the tokens with the token of a word added, where it has a category. An editor
+// colors a word on one line alone, and a word written inside the one before it, as a key in a
+// format's name, is left to that one.
+func addToken(tokens []Token, textRange jomini.Range, category Category) []Token {
+	isWord := textRange.StartLine == textRange.EndLine && textRange.StartColumn < textRange.EndColumn
+	isInside := len(tokens) > 0 && tokens[len(tokens)-1].Range.EndLine == textRange.StartLine &&
+		tokens[len(tokens)-1].Range.EndColumn > textRange.StartColumn
+	if category == 0 || !isWord || isInside {
+		return tokens
+	}
+
+	return append(tokens, Token{Range: textRange, Category: category})
 }
 
 // categorizeWritten returns what the writing alone tells a word of script is, and none where it
@@ -162,11 +200,11 @@ func categorizeWritten(tokenClass jomini.TokenClass, text string) Category {
 	case jomini.TokenConstant, jomini.TokenExpression:
 		return CategoryConstant
 	case jomini.TokenDataCall:
-		return CategoryCall
+		return CategoryDataCall
 	}
 
 	if schema.IsBoolean(text) {
-		return CategoryNumber
+		return CategoryBoolean
 	}
 
 	return 0

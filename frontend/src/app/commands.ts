@@ -2,7 +2,6 @@ import { Window } from "@wailsio/runtime";
 
 import type { PaletteGroup } from "@/app/palette";
 import { router } from "@/app/router";
-import { readKept, writeKept } from "@/lib/kept";
 import type { useWorkbenchStore } from "@/stores/workbench";
 import { ID } from "@internal/install";
 import { SettingKey, SplitSide } from "@services/app";
@@ -23,6 +22,11 @@ export interface CommandContext {
   activeTab: Tab | undefined;
 }
 
+/** A list the palette shows alone for one to be picked, as the mod to write in. */
+export interface PickedList extends Pick<PaletteGroup, "id" | "label" | "noun"> {
+  items: () => { id: string; label: string; run: () => unknown }[];
+}
+
 /** The acts of the frame that a command runs. */
 export interface Frame {
   /** Opens the palette with a text typed, as ">" for the commands alone. */
@@ -31,11 +35,12 @@ export interface Frame {
   pickWorkspace: () => void;
   /** Opens the palette on the open workspace's files alone, to open one. */
   pickFile: () => void;
-  /** Opens the palette on a group of the caller's alone, to pick one of its items. */
-  pickFrom: (asked: PaletteGroup) => void;
+  /** Opens the palette on a list of the caller's alone, to pick one of its items. */
+  pickFrom: (asked: PickedList) => void;
   /** Opens Settings at a setting's row by its key, or at its first page for "". */
   openSettings: (key: string) => void;
-  openHelp: () => void;
+  /** Opens Help at its top, or at the words PMT uses for "terms". */
+  openHelp: (shown?: "terms") => void;
   /** Opens How a mod works on a game by its id, with the name of the user's mod. Both may be "". */
   openModWorks: (game: ID, modName: string) => void;
   /** Opens the steps that make the game write its dumps. */
@@ -45,9 +50,8 @@ export interface Frame {
   /** Switches between light and dark, and keeps the contrast. */
   switchMode: () => void;
   switchTips: () => void;
-  /** Copies what a bug report needs, which the frontend calls "diagnostics". */
   copyBugReport: () => unknown;
-  /** Opens a new issue of PMT's tracker, with what a bug report needs filled in. */
+  /** Opens a new issue of PMT's tracker, with the bug report filled in. */
   reportBug: () => unknown;
   /** Asks about the unsaved text before it is left, and returns whether to go on. */
   leaveUnsavedTexts: () => Promise<boolean>;
@@ -59,7 +63,8 @@ interface CommandTest {
   /** The name of the page the test asks to be shown, and "" where it asks for none. */
   page: string;
   failure: string;
-  passes: (context: CommandContext) => boolean;
+  /** Whether it passes, where it asks for no page. */
+  passes?: (context: CommandContext) => boolean;
 }
 
 const COMMAND_TESTS = [
@@ -75,12 +80,7 @@ const COMMAND_TESTS = [
     failure: "The install's folder was not found.",
     passes: (context) => context.isInstallFound,
   },
-  {
-    name: "codeShown",
-    page: "workbench",
-    failure: "Code is not the page shown.",
-    passes: (context) => context.page === "workbench",
-  },
+  { name: "codeShown", page: "workbench", failure: "Code is not the page shown." },
   {
     name: "tabActive",
     page: "",
@@ -94,21 +94,11 @@ export interface Command {
   id: string;
   label: string;
   icon: string;
-  /** Up to two shortcuts, each written as Nuxt UI writes keys: "ctrl_shift_p". */
+  /** Up to two shortcuts, each its keys in the order ctrl, meta, alt, shift: "ctrl_shift_p". */
   shortcuts: string[];
   /** The tests it applies by, all of which must pass. */
   tests: (typeof COMMAND_TESTS)[number]["name"][];
   run: (frame: Frame, context: CommandContext) => unknown;
-}
-
-/**
- * Runs an act of Code's store, which is imported when a command first needs it, so that the frame
- * starts without the editor.
- */
-async function runInCode(run: (workbenchStore: ReturnType<typeof useWorkbenchStore>) => unknown) {
-  const { useWorkbenchStore: useStore } = await import("@/stores/workbench");
-
-  return run(useStore());
 }
 
 /** The frame's own commands, and Code's. */
@@ -172,7 +162,7 @@ export const COMMANDS: Command[] = [
   {
     id: "settings.open",
     label: "Settings",
-    icon: "i-lucide-settings",
+    icon: "i-lucide-sliders-horizontal",
     shortcuts: ["ctrl_,"],
     tests: [],
     run: (frame) => frame.openSettings(""),
@@ -218,14 +208,6 @@ export const COMMANDS: Command[] = [
     run: (frame) => frame.openHelp(),
   },
   {
-    id: "help.words",
-    label: "Words PMT uses",
-    icon: "i-lucide-book-open",
-    shortcuts: [],
-    tests: [],
-    run: (frame) => frame.openHelp(),
-  },
-  {
     id: "help.modWorks",
     label: "How a mod works",
     icon: "i-lucide-layers",
@@ -251,7 +233,7 @@ export const COMMANDS: Command[] = [
   },
   {
     id: "help.copyBugReport",
-    label: "Copy diagnostics",
+    label: "Copy the bug report",
     icon: "i-lucide-clipboard-list",
     shortcuts: [],
     tests: [],
@@ -267,7 +249,7 @@ export const COMMANDS: Command[] = [
   },
   {
     id: "appWindow.reload",
-    label: "Reload the window",
+    label: "Reload the app window",
     icon: "i-lucide-rotate-cw",
     shortcuts: [],
     tests: [],
@@ -293,7 +275,7 @@ export const COMMANDS: Command[] = [
     id: "text.format",
     label: "Format document",
     icon: "i-lucide-align-left",
-    shortcuts: ["shift_alt_f"],
+    shortcuts: ["alt_shift_f"],
     tests: ["codeShown", "tabActive"],
     run: () => runInCode((workbenchStore) => workbenchStore.formatActiveText()),
   },
@@ -353,33 +335,49 @@ export const COMMANDS: Command[] = [
     tests: ["codeShown"],
     run: () => runInCode((workbenchStore) => workbenchStore.showSearch()),
   },
+  {
+    id: "sourceControl.show",
+    label: "Show source control",
+    icon: "i-lucide-git-branch",
+    shortcuts: ["ctrl_shift_g"],
+    tests: ["codeShown"],
+    run: () => runInCode((workbenchStore) => workbenchStore.showSidebarView("sourceControl")),
+  },
+  {
+    id: "panel.toggle",
+    label: "Show or hide the panel",
+    icon: "i-lucide-panel-bottom",
+    shortcuts: ["ctrl_j"],
+    tests: ["codeShown"],
+    run: () =>
+      runInCode((workbenchStore) => (workbenchStore.isPanelShown = !workbenchStore.isPanelShown)),
+  },
+  {
+    id: "wiki.toggle",
+    label: "Show or hide the Wiki pane",
+    icon: "i-lucide-book-open-text",
+    shortcuts: ["ctrl_shift_w"],
+    tests: ["codeShown"],
+    run: () =>
+      runInCode((workbenchStore) => (workbenchStore.isWikiShown = !workbenchStore.isWikiShown)),
+  },
 ];
 
 /** A command as it is now: its shortcuts, and why it does not apply, "" where it does. */
 export interface ListedCommand {
   command: Command;
   shortcuts: string[];
+  /** Its first shortcut in words, as the one key cap a menu and the palette draw. */
+  kbds: string[];
   failure: string;
-}
-
-const RECENT_COMMANDS = "recentCommands";
-
-/** Returns the ids of the five commands used last, the newest first. */
-export function listRecentIds() {
-  return readKept<string[]>("app", RECENT_COMMANDS, []);
-}
-
-/** Keeps a command as the one used last. */
-export function keepRecentId(id: string) {
-  const others = listRecentIds().filter((other) => other !== id);
-
-  writeKept("app", RECENT_COMMANDS, [id, ...others].slice(0, 5));
 }
 
 /** Returns the sentence of the first test a command fails, and "" where the command applies. */
 export function findFailure(command: Command, context: CommandContext) {
   const failed = COMMAND_TESTS.find(
-    (test) => command.tests.includes(test.name) && !test.passes(context),
+    (test) =>
+      command.tests.includes(test.name) &&
+      !("passes" in test ? test.passes(context) : context.page === test.page),
   );
 
   return failed?.failure ?? "";
@@ -396,7 +394,7 @@ export function findCommandPage(command: Command) {
  * Returns the keys of a key press as a shortcut is written, "ctrl_shift_p", and "" while only
  * modifier keys are down.
  */
-export function writeShortcut(event: KeyboardEvent) {
+export function toShortcut(event: KeyboardEvent) {
   if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) {
     return "";
   }
@@ -409,4 +407,32 @@ export function writeShortcut(event: KeyboardEvent) {
   ];
 
   return [...modifiers.filter(Boolean), event.key.toLowerCase()].join("_");
+}
+
+/** The keys whose words are not their names with a capital. */
+const KEY_WORDS: Record<string, string> = {
+  arrowleft: "←",
+  arrowright: "→",
+  arrowup: "↑",
+  arrowdown: "↓",
+  escape: "Esc",
+  delete: "Del",
+};
+
+/** Returns a shortcut in words, as its one key cap shows it: "Ctrl Shift P". */
+export function describeShortcut(shortcut: string) {
+  return shortcut
+    .split("_")
+    .map((key) => KEY_WORDS[key] ?? key.charAt(0).toUpperCase() + key.slice(1))
+    .join(" ");
+}
+
+/**
+ * Runs an act of Code's store, which is imported when a command first needs it, so that the frame
+ * starts without the editor.
+ */
+async function runInCode(run: (workbenchStore: ReturnType<typeof useWorkbenchStore>) => unknown) {
+  const { useWorkbenchStore: useStore } = await import("@/stores/workbench");
+
+  return run(useStore());
 }

@@ -18,9 +18,10 @@ type indent struct {
 	Size int    `json:"size"`
 }
 
-// Format returns the edit that lays a script or GUI file's text out evenly, in the file's own
-// indentation, and in the setting's where no line of it is indented. It returns an error for a
-// file that is not script and for one with a reading error, whose blocks PMT cannot tell.
+// Format lays a script or GUI file's text out evenly, in the file's own indentation, and in the
+// setting's where no line of it is indented, and returns the edit that undoes it. It returns an
+// error for a file that is not script and for one with a reading error, whose blocks PMT cannot
+// tell.
 func (s *Service) Format(path string) (loadorder.FileEdit, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
@@ -39,7 +40,7 @@ func (s *Service) Format(path string) (loadorder.FileEdit, error) {
 	indentation := tree.Indentation()
 	if indentation == "" {
 		indentation = "\t"
-		if kept := readSetting[indent](s.config.Config(), open, app.IndentSetting); kept.With == "spaces" {
+		if kept := app.ReadWorkspaceSetting[indent](s.config.Config(), open.ID, app.IndentSetting); kept.With == "spaces" {
 			indentation = strings.Repeat(" ", kept.Size)
 		}
 	}
@@ -49,34 +50,55 @@ func (s *Service) Format(path string) (loadorder.FileEdit, error) {
 		return loadorder.FileEdit{}, err
 	}
 
-	return loadorder.FileEdit{
+	return s.workspace.ApplyEdit(loadorder.FileEdit{
 		Label: "Format " + name, Parts: []loadorder.EditPart{{Work: loadorder.WorkEdit, Path: path, Edits: edits}},
-	}, nil
+	})
 }
 
-// Rename returns the edit that gives a definition another key, in every file of the user's own
-// mods that defines it, refers to it or writes a word it makes. The definition and askedFrom are as
-// ListReferences takes them. It returns an error for an empty key, and where a Caret's CanRename is
-// false of the definition.
+// Rename gives a definition another key, in every file of the user's own mods that defines it,
+// refers to it or writes a word it makes, and returns the edit that undoes it. The definition and
+// askedFrom are as ListReferences takes them. It returns an error for an empty key, and where a
+// Caret's CanRename is false of the definition.
 func (s *Service) Rename(database, definitionKey, askedFrom, newKey string) (loadorder.FileEdit, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
 		return loadorder.FileEdit{}, err
 	}
 
-	return open.LoadOrder.BuildRename(database, definitionKey, askedFrom, newKey)
+	return s.apply(open.LoadOrder.BuildRename(database, definitionKey, askedFrom, newKey))
 }
 
-// Override returns the edit that copies a definition into a mod of the user's own so that the game
-// uses the copy, with the caret at the copy. copied is a Caret's Override. It returns an error
-// where the mod defines the key already, and where no file name makes the copy win.
-func (s *Service) Override(copied document.Occurrence, modID string) (loadorder.Fix, error) {
+// Override copies a definition into a mod of the user's own so that the game uses the copy, and
+// returns where the copy is. copied is a Caret's Override. It returns an error where the mod
+// defines the key already, and where no file name makes the copy win.
+func (s *Service) Override(copied document.Occurrence, modID string) (document.Site, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
-		return loadorder.Fix{}, err
+		return document.Site{}, err
 	}
 
-	return open.LoadOrder.BuildOverride(copied, modID)
+	fix, err := open.LoadOrder.BuildOverride(copied, modID)
+	if err != nil {
+		return document.Site{}, err
+	}
+	if _, err := s.workspace.ApplyEdit(fix.FileEdit); err != nil {
+		return document.Site{}, err
+	}
+
+	return fix.Caret, nil
+}
+
+// Define returns a new definition of a database in a mod of the user's own as the New dialog
+// shows it while its fields are typed: its key, the fields it may start with, the lines and the
+// localizations it adds and where, and the fix that writes it or why it cannot be written. It
+// returns an error where the open workspace has no such database or no such mod of the user's.
+func (s *Service) Define(options loadorder.NewDefinitionOptions) (loadorder.NewDefinition, error) {
+	open, err := s.workspace.VerifyOpen()
+	if err != nil {
+		return loadorder.NewDefinition{}, err
+	}
+
+	return open.LoadOrder.BuildDefinition(options)
 }
 
 // Recolor returns the text that writes a color in place of the color block at a range of a file,
@@ -93,17 +115,27 @@ func (s *Service) Recolor(path string, at jomini.Range, color jomini.Color) (str
 		return "", nil
 	}
 
-	for statement := int32(1); int(statement) < len(tree.Statements); statement++ {
-		written := tree.Statements[statement].ResolveValueSpan()
-		if jomini.ToRange(tree.Text, tree.Lines, written) != at {
-			continue
-		}
-
-		block, _ := tree.ToColorBlock(statement)
-		if recolored, ok := block.Recolor(color); ok {
-			return recolored.ToText(), nil
-		}
+	statement := tree.LocateStatement(jomini.ToOffset(tree.Text, tree.Lines, at.StartLine, at.StartColumn))
+	written := tree.Statements[statement].ResolveValueSpan()
+	if statement == 0 || jomini.ToRange(tree.Text, tree.Lines, written) != at {
+		return "", nil
 	}
 
-	return "", nil
+	block, _ := tree.ToColorBlock(statement)
+	recolored, ok := block.Recolor(color)
+	if !ok {
+		return "", nil
+	}
+
+	return recolored.ToText(), nil
+}
+
+// apply makes an edit the LoadOrder built, as the user's own, and returns the edit that undoes it.
+// It returns the error the edit was built with, where it was.
+func (s *Service) apply(edit loadorder.FileEdit, err error) (loadorder.FileEdit, error) {
+	if err != nil {
+		return loadorder.FileEdit{}, err
+	}
+
+	return s.workspace.ApplyEdit(edit)
 }

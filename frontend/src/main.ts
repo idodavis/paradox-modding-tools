@@ -5,7 +5,9 @@ import { createApp } from "vue";
 
 import AppShell from "@/app/AppShell.vue";
 import { router } from "@/app/router";
+import { readQuery } from "@/lib/query";
 import { useToasts } from "@/lib/useToasts";
+import { settingsQuery } from "@/queries/app";
 import { Service } from "@services/app";
 
 import "@/styles/main.css";
@@ -43,5 +45,7 @@ app
     mutationOptions: { onError: (error) => showError("PMT could not do that", error) },
   })
   .use(router)
-  .use(ui)
-  .mount("#app");
+  .use(ui);
+
+// The settings are read first, so that the frontend never draws with a setting it does not know.
+void app.runWithContext(() => readQuery(settingsQuery(""))).then(() => app.mount("#app"));

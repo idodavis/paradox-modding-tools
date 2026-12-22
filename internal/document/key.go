@@ -15,10 +15,10 @@ type block struct {
 	// field is the field the block is written for, whose own keys it may hold.
 	field *schema.Field
 
-	// holds is what the block holds, schema.ValueTriggers or one of the values beside it, and ""
-	// where nothing tells. source is the source that says so, and "" where the block is only taken
-	// to hold what the script around it holds.
-	holds, source string
+	// shape is the block's shape, schema.ValueTriggers or one of the values beside it, and "" where
+	// nothing tells. source is the source that says so, and "" where the block is only taken to
+	// have the shape of the script around it.
+	shape, source string
 
 	// scope is the scope script acts on in the block, root the one script started in and previous
 	// the one before the last change.
@@ -34,7 +34,7 @@ type block struct {
 }
 
 func (b block) holdsScript() bool {
-	return b.holds == schema.ValueTriggers || b.holds == schema.ValueEffects || b.holds == schema.ValueNumber
+	return b.shape == schema.ValueTriggers || b.shape == schema.ValueEffects || b.shape == schema.ValueNumber
 }
 
 // isDeclared reports whether the dumps, a doc file or PMT's facts say what the block holds. A
@@ -53,14 +53,14 @@ func (b block) findOwn(key string) *schema.Field {
 	return cmp.Or(b.field.Fields[key], b.field.Fields[schema.CaseKey])
 }
 
-// resolveHolds returns what the block of a statement holds, and the source that says so, by what
+// resolveShape returns the shape of the block of a statement, and the source that says so, by what
 // the statement's key takes and the block it is written in: what the field says; else, among
 // script, what the script around it holds, which no source says. Where a number is worked out no
 // effect runs, and the block of a listed effect or trigger that takes script, as if and
 // every_vassal, and of a switch's case, works the number out too. A key that takes a plain value
 // and has fields of its own is written both ways, as trigger_event is, and its block holds those
 // fields.
-func (b block) resolveHolds(field *schema.Field, isListed bool) (holds, source string) {
+func (b block) resolveShape(field *schema.Field, isListed bool) (shape, source string) {
 	value := ""
 	if field != nil {
 		value = field.Value
@@ -68,7 +68,7 @@ func (b block) resolveHolds(field *schema.Field, isListed bool) (holds, source s
 
 	switch value {
 	case schema.ValueTriggers, schema.ValueEffects:
-		if b.holds == schema.ValueNumber && (value == schema.ValueEffects || isListed && field.Phrase == "") {
+		if b.shape == schema.ValueNumber && (value == schema.ValueEffects || isListed && field.Phrase == "") {
 			return schema.ValueNumber, field.Source
 		}
 
@@ -82,7 +82,7 @@ func (b block) resolveHolds(field *schema.Field, isListed bool) (holds, source s
 	}
 
 	if b.holdsScript() {
-		return b.holds, ""
+		return b.shape, ""
 	}
 
 	return "", ""
@@ -111,13 +111,13 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 	// its name where it is one: culture leads to the culture in culture = { }, whatever counting
 	// or a doc file's example made of the key.
 	isTarget := own != nil && in.holdsScript() && (own.Value == schema.ValueTriggers || own.Value == schema.ValueEffects)
-	switch isOwn := in.holds == schema.ValueFields || in.holds == schema.ValueModifiers; {
+	switch isOwn := in.shape == schema.ValueFields || in.shape == schema.ValueModifiers; {
 	case current.Key.IsEmpty():
 		return nil, in
 	case current.KeyClass.IsNumberKey():
 		field = in.findOwn(jomini.NumberKey)
 		w.findWrongDateKey(current)
-	case in.holds == schema.ValueModifiers && !current.IsBlock():
+	case in.shape == schema.ValueModifiers && !current.IsBlock():
 		field = cmp.Or(w.modifiers[key], own)
 	case isOwn && (own != nil || current.KeyClass == jomini.TokenIdentifier):
 		field = own
@@ -125,7 +125,7 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 	case isOwn || (own == nil || isTarget) && w.isChain(current, key):
 		inside, field := w.followChain(in, current.Key)
 		if inside.scope.scopeType == schema.NumberScopeType || jomini.IsComparison(w.tree.TextAt(current.Operator)) {
-			inside.holds = schema.ValueNumber
+			inside.shape = schema.ValueNumber
 		}
 
 		inside.hasUnknownKeys = current.KeyClass == jomini.TokenParameter
@@ -151,7 +151,7 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isListed bool, in block) block {
 	inside := in
 	inside.field, inside.hasUnknownKeys = field, false
-	inside.holds, inside.source = in.resolveHolds(field, isListed)
+	inside.shape, inside.source = in.resolveShape(field, isListed)
 	madeList := ""
 	if field == nil {
 		madeList = w.findMadeList(current, field, in)
@@ -162,12 +162,12 @@ func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isLis
 		len(w.schema.Databases[schema.ScriptedLists].ListStarKeyMatches(madeList, w.tree.TextAt(current.Key))) > 0
 	switch {
 	case field == nil && jomini.IsComparison(w.tree.TextAt(current.Operator)):
-		inside.holds = schema.ValueNumber
+		inside.shape = schema.ValueNumber
 	case isOfList:
 		inside.source, inside.hasUnknownKeys = in.source, true
 	case madeList != "":
-		inside.holds = schema.ValueFields
-	case in.holds == schema.ValueNumber && inside.holds == schema.ValueNumber && !hasOwnKeys(field, isListed):
+		inside.shape = schema.ValueFields
+	case in.shape == schema.ValueNumber && inside.shape == schema.ValueNumber && !hasOwnKeys(field, isListed):
 		// What works a number out goes on in the block, as an else does at any depth.
 		inside.field = in.field
 	}
@@ -232,11 +232,11 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	current := w.tree.Statements[statement]
 	key := w.tree.TextAt(current.Key)
 	own := in.findOwn(key)
-	if shared := w.sharedFields[in.holds][key]; shared != nil && (own == nil || own.Source == schema.SourceVanilla) {
+	if shared := w.sharedFields[in.shape][key]; shared != nil && (own == nil || own.Source == schema.SourceVanilla) {
 		own = shared
 	}
 
-	if in.holds == schema.ValueNumber {
+	if in.shape == schema.ValueNumber {
 		number := w.scriptValues.Fields[key]
 		if number != nil && number.Value != "" || own == nil {
 			own = number
@@ -248,7 +248,7 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	}
 
 	held, other := findListed(w.effects, key), findListed(w.triggers, key)
-	switch in.holds {
+	switch in.shape {
 	case schema.ValueTriggers:
 		held, other = other, held
 	case schema.ValueNumber:
@@ -259,7 +259,7 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	switch {
 	case isOwn:
 		return own, false
-	case held == nil && other == nil && in.holds == schema.ValueEffects && in.findOwn(weightKey) != nil:
+	case held == nil && other == nil && in.shape == schema.ValueEffects && in.findOwn(weightKey) != nil:
 		return cmp.Or(w.scriptValues.Fields[key], w.eventTargets[strings.ToLower(key)]), false
 	case held == nil && other == nil:
 		return w.eventTargets[strings.ToLower(key)], false
@@ -277,23 +277,31 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 }
 
 // categorizeKey returns what the key of a statement written in a block is, by the field the walk
-// took for it, and none where the walk took none, or the key is no plain word and no chain. An
-// event target is a link. A key written among script whose own block holds script is a keyword, as
-// if, limit and every_vassal. Any other key the dumps list is a command, and the rest are fields.
-func (w *walk) categorizeKey(statement int32, field *schema.Field, in block) Category {
+// took for it. isCall says the key is a scripted effect or trigger that no field takes. A key the
+// walk took no field for has none, and so has one that is neither a plain word nor a chain. A key
+// written among script whose own block holds script is a keyword, as if, limit and every_vassal.
+// Any other effect or trigger the dumps list is one, and the rest are fields.
+func (w *walk) categorizeKey(statement int32, field *schema.Field, in block, isCall bool) Category {
 	current := w.tree.Statements[statement]
-	key := w.tree.TextAt(current.Key)
 	switch {
+	case isCall:
+		return CategoryScriptedDefinition
 	case current.KeyClass == jomini.TokenChain:
 		return w.categorizeChain(current.KeyClass, current.Key)
 	case field == nil || current.KeyClass != jomini.TokenIdentifier:
 		return 0
-	case field == w.eventTargets[strings.ToLower(key)]:
-		return CategoryLink
+	case field == w.eventTargets[strings.ToLower(w.tree.TextAt(current.Key))]:
+		return CategoryEventTarget
 	case in.holdsScript() && (field.Value == schema.ValueTriggers || field.Value == schema.ValueEffects):
 		return CategoryKeyword
-	case field == findListed(w.effects, key) || field == findListed(w.triggers, key):
-		return CategoryCommand
+	}
+
+	list, _ := w.schema.FindList(field)
+	switch {
+	case list != nil && list.Key == schema.Effects:
+		return CategoryEffect
+	case list != nil && list.Key == schema.Triggers:
+		return CategoryTrigger
 	}
 
 	return CategoryField
@@ -339,11 +347,11 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 	key := w.tree.TextAt(current.Key)
 	list, listed := "", (*schema.Field)(nil)
 	switch {
-	case in.holds == schema.ValueTriggers:
+	case in.shape == schema.ValueTriggers:
 		list, listed = schema.Triggers, findListed(w.triggers, key)
-	case in.holds == schema.ValueEffects || in.holds == schema.ValueNumber:
+	case in.shape == schema.ValueEffects || in.shape == schema.ValueNumber:
 		list, listed = schema.Effects, findListed(w.effects, key)
-	case in.holds == schema.ValueModifiers && !current.IsBlock():
+	case in.shape == schema.ValueModifiers && !current.IsBlock():
 		list, listed = schema.Modifiers, w.modifiers[key]
 	}
 
@@ -352,7 +360,7 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 	}
 
 	isNumber := jomini.IsComparison(w.tree.TextAt(current.Operator)) || current.ValueClass == jomini.TokenNumber
-	if field == nil && in.holds == schema.ValueTriggers && isNumber {
+	if field == nil && in.shape == schema.ValueTriggers && isNumber {
 		return w.scriptValues.Key
 	}
 
@@ -365,7 +373,7 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 // block that definitions are written in, as colors is in a file of named colors.
 func (w *walk) findCause(statement int32, record Record, at block) string {
 	current := w.tree.Statements[statement]
-	isUntold := current.IsBlock() && at.holds == "" && record.Field != nil && record.Field.Value == ""
+	isUntold := current.IsBlock() && at.shape == "" && record.Field != nil && record.Field.Value == ""
 	isUnknown := current.KeyClass == jomini.TokenIdentifier && record.Field == nil && record.Reference == nil
 	switch {
 	case isUnknown && !w.holdsDefinition(statement):

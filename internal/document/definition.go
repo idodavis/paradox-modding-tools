@@ -58,9 +58,9 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 		defining.Priority = int32(written)
 	}
 
-	defining.DefinitionGroup, _ = w.tree.FindChildValue(statement, database.GroupField)
+	defining.Subgroup, _ = w.tree.FindChildValue(statement, database.SubgroupField)
 	if database.NeedsNamespace {
-		defining.DefinitionGroup, _, _ = strings.Cut(key, ".")
+		defining.Subgroup, _, _ = strings.Cut(key, ".")
 	}
 
 	// A lead names what a top statement defines, and nothing of the file itself.
@@ -87,7 +87,7 @@ func (w *walk) walkDefinition(statement int32, database *schema.Database) Record
 	}
 
 	inside := block{
-		field: &database.Field, holds: cmp.Or(database.Value, schema.ValueFields),
+		field: &database.Field, shape: cmp.Or(database.Value, schema.ValueFields),
 		source: cmp.Or(database.Source, schema.SourceVanilla),
 	}
 

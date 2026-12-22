@@ -75,11 +75,10 @@ type Fit uint8
 
 // The ways a term fits a text, the best last. A text's name is what follows its last slash.
 const (
-	FitLetters Fit = iota + 1 // the text has its letters in order, with others between
-	FitInside                 // it is inside the text
-	FitPrefix                 // it begins a word of the text
-	FitStart                  // it begins the name
-	FitWhole                  // it is the whole name
+	FitInside Fit = iota + 1 // it is inside the text
+	FitPrefix                // it begins a word of the text
+	FitStart                 // it begins the name
+	FitWhole                 // it is the whole name
 )
 
 // A Hit is a choice that fits a search.
@@ -92,25 +91,23 @@ type Hit[Choice any] struct {
 }
 
 // List returns up to a limit of the choices that fit a search, the best first: by their fit, then
-// by how few stretches of text they fit in, then by the caller's compare, then the shortest. Where
-// nothing is typed they are in compare's order alone. A nil compare tells none apart.
+// by the caller's compare, then the shortest. Where nothing is typed they are in compare's order
+// alone. A nil compare tells none apart.
 //
 // listTexts gives the texts a choice is found by: its label, then any others. A term may fit any of
-// them, and a term's letters may stand apart in the label alone, since a long text has the letters
-// of nearly any word. The texts are read before the next call, so listTexts may give one slice each
-// time.
+// them. The texts are read before the next call, so listTexts may give one slice each time.
 func List[Choice any](
 	search Search, choices iter.Seq[Choice], listTexts func(Choice) []string,
 	compare func(choice, other Choice) int, limit int,
 ) []Hit[Choice] {
 	type rankedChoice struct {
-		choice            Choice
-		fit               Fit
-		spanCount, length int
+		choice Choice
+		fit    Fit
+		length int
 	}
 
 	compareRanked := func(ranked, other rankedChoice) int {
-		order := cmp.Or(cmp.Compare(other.fit, ranked.fit), cmp.Compare(ranked.spanCount, other.spanCount))
+		order := cmp.Compare(other.fit, ranked.fit)
 		if order == 0 && compare != nil {
 			order = compare(ranked.choice, other.choice)
 		}
@@ -136,7 +133,7 @@ func List[Choice any](
 	for choice := range choices {
 		texts := listTexts(choice)
 		fit := search.match(texts, spans)
-		ranked := rankedChoice{choice: choice, fit: fit, spanCount: spans.count(), length: len(texts[0])}
+		ranked := rankedChoice{choice: choice, fit: fit, length: len(texts[0])}
 		if fit == 0 || isTrimmed && compareRanked(ranked, listed[limit-1]) >= 0 {
 			continue
 		}
@@ -177,15 +174,6 @@ func (t *textSpans) reset(texts []string) {
 	}
 }
 
-func (t *textSpans) count() int {
-	count := 0
-	for position := range t.folded {
-		count += len(t.spans[position])
-	}
-
-	return count
-}
-
 // toRanges returns the ranges of the spans of each text, in order, with those that overlap as one.
 func (t *textSpans) toRanges(texts []string) [][]jomini.Range {
 	ranges := make([][]jomini.Range, len(texts))
@@ -219,7 +207,7 @@ func (s Search) match(texts []string, spans *textSpans) Fit {
 	for _, term := range s.terms {
 		top, topPosition, topSpans := Fit(0), 0, []jomini.Span(nil)
 		for position, folded := range spans.folded {
-			fit, found := term.match(folded, position == 0, spans.spans[position])
+			fit, found := term.match(folded, spans.spans[position])
 			if fit > top {
 				top, topPosition, topSpans = fit, position, found
 			}
@@ -238,7 +226,7 @@ func (s Search) match(texts []string, spans *textSpans) Fit {
 
 // match returns how the term fits a text in lower case, with where added to the given spans, and 0
 // where it does not.
-func (t searchTerm) match(text string, isLabel bool, spans []jomini.Span) (Fit, []jomini.Span) {
+func (t searchTerm) match(text string, spans []jomini.Span) (Fit, []jomini.Span) {
 	addFrom := func(start int) []jomini.Span {
 		return append(spans, jomini.Span{Start: start, End: start + len(t.text)})
 	}
@@ -267,42 +255,9 @@ func (t searchTerm) match(text string, isLabel bool, spans []jomini.Span) (Fit, 
 		return FitPrefix, addFrom(prefix)
 	case inside >= 0:
 		return FitInside, addFrom(inside)
-	case !isLabel || t.isQuoted || t.isNot:
-		return 0, nil
 	}
 
-	return addLetters(text, t.text, spans)
-}
-
-// addLetters adds the spans of a text that hold the given letters in order, and returns 0 where it
-// does not have them. Of several places it takes the one that begins last.
-func addLetters(text, letters string, spans []jomini.Span) (Fit, []jomini.Span) {
-	start := len(text)
-	for rest := letters; rest != ""; {
-		_, size := utf8.DecodeLastRuneInString(rest)
-		start = strings.LastIndex(text[:start], rest[len(rest)-size:])
-		if start < 0 {
-			return 0, nil
-		}
-
-		rest = rest[:len(rest)-size]
-	}
-
-	// Read again from there, so that the last letters are the nearest and not the text's last.
-	first := len(spans)
-	for offset, rest := start, letters; rest != ""; {
-		_, size := utf8.DecodeRuneInString(rest)
-		offset += strings.Index(text[offset:], rest[:size])
-		if last := len(spans) - 1; last >= first && spans[last].End == offset {
-			spans[last].End += size
-		} else {
-			spans = append(spans, jomini.Span{Start: offset, End: offset + size})
-		}
-
-		offset, rest = offset+size, rest[size:]
-	}
-
-	return FitLetters, spans
+	return 0, nil
 }
 
 // foldCase returns a text in lower case, and as it is where that has another length, so that a span

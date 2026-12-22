@@ -19,7 +19,8 @@ const FACTS_ICONS = readdirSync(FACTS_FOLDER)
     (name) => readFileSync(`${FACTS_FOLDER}/${name}`, "utf8").match(/\bi-[a-z0-9-]+/g) ?? [],
   );
 
-// A field is 28 or 32 high, on the editor's floor.
+// A field is 28 or 32 high, on the editor's floor, with the accent's border and a ring around it
+// while it has the keyboard.
 const FIELD = {
   sizes: {
     sm: { base: "h-7 gap-2 px-2 py-0 text-12", leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
@@ -31,7 +32,11 @@ const FIELD = {
   },
   variant: { outline: "bg-(--bg-0) ring-accented" },
   compoundVariants: [
-    { color: "primary", variant: "outline", class: "outline-primary/15 focus-visible:outline-2" },
+    {
+      color: "primary",
+      variant: "outline",
+      class: "focus-visible:ring-primary focus-visible:outline-2 focus-visible:outline-primary/15",
+    },
     { leading: true, size: "sm", class: "ps-7.5" },
     { leading: true, size: "md", class: "ps-8" },
     // Nuxt UI changes the text size above md, and a field keeps its own.
@@ -40,18 +45,23 @@ const FIELD = {
   ],
 };
 
-// A menu has 8px corners, the theme's shadow and rows 28 high.
+// A menu is at least 224 wide, with 10px corners, the theme's shadow and rows 30 high. A row's
+// shortcut is plain words at its end, apart from its label, at every width of the app window. A
+// checked row has the accent's ground and its tick in the accent.
 const MENU_SLOTS = {
-  content: "rounded-lg bg-elevated shadow-(--shadow) ring-0",
+  content: "min-w-56 rounded-tile bg-elevated shadow-(--shadow) ring-0",
   group: "p-1",
   separator: "mx-1.5 my-1",
-  item: "items-center before:inset-0 before:rounded-sm data-highlighted:not-data-disabled:before:bg-(--accent-soft)",
+  item: "items-center before:inset-0 before:rounded-sm data-highlighted:not-data-disabled:before:bg-primary/15 data-[state=checked]:before:bg-primary/15",
+  itemTrailing: "ps-6",
+  itemTrailingKbds: "inline-flex shrink-0 items-center gap-1",
 };
 const MENU_ITEM = {
   label: "px-2.5 pt-2 pb-1 text-11 font-medium text-dimmed",
-  item: "h-7 gap-2.5 px-2.5 py-0 text-13",
+  item: "h-7.5 gap-2.5 px-2.5 py-0 text-13",
   itemLeadingIcon: "size-3.5 text-dimmed",
-  itemTrailingIcon: "size-3.5",
+  itemTrailingIcon: "size-3.5 group-data-[state=checked]:text-primary",
+  itemTrailingKbdsSize: "sm",
 };
 const LISTBOX = {
   slots: MENU_SLOTS,
@@ -77,19 +87,22 @@ export default defineConfig({
         clientBundle: { icons: FACTS_ICONS, scan: { globInclude: ["**/*.{vue,ts}"] } },
       },
       ui: {
-        // The names of the app's text sizes and corners, so that merged classes keep them.
+        // The names of the app's text sizes, corners and row heights, so that merged classes keep
+        // them.
         tv: {
           twMergeConfig: {
             extend: {
               theme: {
-                text: ["11", "11.5", "12", "13", "14", "16", "18", "20", "tiny"],
+                text: ["11", "11.5", "12", "13", "14", "15", "16", "20", "tiny", "panel"],
                 radius: ["chip", "tile"],
+                spacing: ["row", "tree-row"],
               },
             },
           },
         },
         // 24, 28 and 32 high, with icons of 14 beside a label.
         button: {
+          slots: { base: "font-medium disabled:opacity-45 aria-disabled:opacity-45" },
           variants: {
             size: {
               xs: { base: "h-6 gap-1.5 px-2 py-0 text-12", ...BUTTON_ICONS },
@@ -113,7 +126,12 @@ export default defineConfig({
               variant: "solid",
               class: "text-(--accent-ink) hover:bg-primary/85",
             },
-            { color: "error", variant: "soft", class: "bg-(--red-soft) hover:bg-(--red-soft)" },
+            // A button that destroys is drawn one way: red words on dim red.
+            {
+              color: "error",
+              variant: ["solid", "soft"],
+              class: "bg-error/15 text-error hover:bg-error/20",
+            },
             // A button of an icon alone has it at 16.
             { square: true, class: { leadingIcon: "size-4" } },
             { square: true, size: "xs", class: "w-6 justify-center px-0" },
@@ -126,23 +144,100 @@ export default defineConfig({
           variants: { size: FIELD.sizes, variant: FIELD.variant },
           compoundVariants: FIELD.compoundVariants,
         },
+        textarea: {
+          variants: { variant: FIELD.variant },
+          compoundVariants: FIELD.compoundVariants,
+        },
+        // A field's label is the text's own size and weight, and what it adds is fainter.
+        formField: {
+          slots: {
+            label: "text-13 font-normal text-toned",
+            description: "text-12 text-dimmed",
+            hint: "text-12 text-dimmed",
+            help: "text-12 text-dimmed",
+          },
+        },
         inputNumber: {
           variants: { size: { sm: { base: "h-7 text-12" }, md: { base: "h-8 text-13" } } },
           compoundVariants: FIELD.compoundVariants.filter((variant) => "fixed" in variant),
         },
         select: LISTBOX,
         selectMenu: LISTBOX,
+        inputMenu: LISTBOX,
         dropdownMenu: MENU,
         contextMenu: MENU,
         // A popover and a dialog have 12px corners and the theme's shadow, with no ring.
         popover: {
           slots: { content: "overflow-hidden rounded-xl bg-elevated shadow-(--shadow) ring-0" },
         },
-        toast: { slots: { root: "shadow-(--shadow) ring-0" } },
-        modal: {
-          slots: { content: "bg-elevated" },
-          variants: { fullscreen: { false: { content: "rounded-xl shadow-(--shadow) ring-0" } } },
+        tooltip: {
+          slots: {
+            content: "h-auto rounded-md bg-elevated px-2 py-1 text-12 shadow-(--shadow) ring-0",
+          },
         },
+        // A toast says something in the neutral color unless it is told another, with no bar of
+        // the time it has left, above the status bar.
+        toast: {
+          slots: { root: "bg-elevated shadow-(--shadow) ring-0", progress: "hidden" },
+          defaultVariants: { color: "neutral" },
+        },
+        toaster: { slots: { viewport: "mb-6" } },
+        // A dialog is drawn on the sidebar's floor near the top of the app window, its title at
+        // 16, its head 50 high and its foot 54 with its buttons at the end. Its description leaves
+        // the close button room.
+        modal: {
+          slots: {
+            content: "bg-muted",
+            header: "min-h-12.5 px-5 py-2.5 sm:px-5",
+            title: "text-16",
+            description: "pe-6 text-13",
+            footer: "min-h-13.5 justify-end px-5 py-2.5 sm:px-5",
+          },
+          variants: { fullscreen: { false: { content: "rounded-xl shadow-(--shadow) ring-0" } } },
+          compoundVariants: [
+            {
+              scrollable: false,
+              fullscreen: false,
+              class: { content: "top-10.5 translate-y-0 sm:max-h-[calc(100dvh-5rem)]" },
+            },
+          ],
+        },
+        // A tile: a box on the sidebar's floor with a ring and 10px corners.
+        card: {
+          slots: { root: "rounded-tile", body: "p-3 sm:p-3" },
+          variants: { variant: { subtle: { root: "bg-muted ring ring-default" } } },
+          defaultVariants: { variant: "subtle" },
+        },
+        // A banner and a tip: the text's size, a small icon.
+        alert: {
+          slots: { root: "gap-2.5 rounded-md p-3", title: "text-13", description: "text-13" },
+          variants: { orientation: { horizontal: { root: "items-center" } } },
+          compoundVariants: [{ variant: "soft", color: "neutral", class: { root: "bg-elevated" } }],
+        },
+        // The lists of the panels: rows that follow the panels' text size and row density, each
+        // as wide as the list, lit on hover and filled with the accent while picked.
+        tree: {
+          slots: {
+            link: "text-toned before:rounded-none",
+            linkTrailing: "ps-2 text-dimmed",
+          },
+          variants: {
+            size: {
+              xs: {
+                link: "h-tree-row gap-1.5 px-2 py-0 text-panel",
+                linkLeadingIcon: "size-[1.1em]",
+                linkTrailingIcon: "size-[1.1em]",
+              },
+            },
+            selected: { true: { link: "before:bg-primary/15" } },
+          },
+          compoundVariants: [
+            { selected: false, disabled: false, class: { link: "hover:before:bg-accented" } },
+          ],
+          defaultVariants: { color: "neutral", size: "xs" },
+        },
+        // A table with no rows says so at its start, as the app's other lists do.
+        table: { slots: { empty: "py-3 text-start text-13 text-dimmed" } },
         // 30 by 18.
         switch: {
           slots: {
@@ -169,6 +264,16 @@ export default defineConfig({
           },
         },
         checkboxGroup: { slots: { fieldset: "gap-x-4.5 gap-y-1.5" } },
+        // A card lights on hover, and the picked one in the accent.
+        radioGroup: {
+          variants: {
+            variant: {
+              card: {
+                item: "hover:bg-accented has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/15",
+              },
+            },
+          },
+        },
         // A search of 50, and rows of 34 that a line under the label makes 44.
         commandPalette: {
           slots: {
@@ -176,12 +281,13 @@ export default defineConfig({
             item: "items-center rounded-md",
             itemLabel: "font-medium text-highlighted",
             itemDescription: "truncate text-12 text-dimmed",
+            itemTrailingKbds: "inline-flex shrink-0 items-center gap-1",
             footer: "px-4 py-2",
           },
           variants: {
             // The row the keys or the pointer stand on, which Nuxt UI colors in this variant.
             active: {
-              false: { item: "data-highlighted:not-data-disabled:before:bg-(--accent-soft)" },
+              false: { item: "data-highlighted:not-data-disabled:before:bg-primary/15" },
             },
             size: {
               md: {
@@ -221,6 +327,18 @@ export default defineConfig({
               variant: "pill",
               class: { root: "items-start", list: "w-fit" },
             },
+            // A link tab heads a panel or a pane, as tall as its head, the picked one underlined in
+            // the accent.
+            {
+              orientation: "horizontal",
+              variant: "link",
+              class: {
+                root: "h-full min-w-0",
+                list: "-mb-0 h-full w-fit gap-0 border-b-0 p-0",
+                trigger: "h-full px-2 text-13 data-[state=active]:text-highlighted",
+                indicator: "bottom-0 h-0.5 bg-primary",
+              },
+            },
           ],
           defaultVariants: { color: "neutral" },
         },
@@ -234,9 +352,21 @@ export default defineConfig({
           },
           defaultVariants: { color: "neutral", variant: "soft" },
         },
+        // A key cap 18 high in the sidebar's floor and its border, and at sm the plain words a
+        // menu's row ends in.
         kbd: {
-          base: "rounded-sm font-mono capitalize",
-          variants: { size: { md: "h-4.5 min-w-4.5 px-1.25 text-tiny" } },
+          base: "rounded-sm font-mono font-normal normal-case",
+          variants: {
+            size: {
+              sm: "h-auto min-w-0 px-0 text-11",
+              md: "h-4.5 min-w-4.5 px-1.25 text-tiny",
+            },
+          },
+          compoundVariants: [
+            { color: "neutral", variant: "outline", class: "bg-muted text-dimmed ring-accented" },
+            { size: "sm", class: "bg-transparent ring-0" },
+          ],
+          defaultVariants: { color: "neutral", variant: "outline" },
         },
       },
     }),

@@ -3,17 +3,19 @@ package editor
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/loadorder"
+	"paradox-modding-tools/internal/schema"
 )
 
 // A ListedDatabase is a database that the files of an origin define definitions of.
 type ListedDatabase struct {
-	Key      string `json:"key"`
-	Label    string `json:"label"`
-	IconName string `json:"iconName"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+
+	// SingularLabel is what one of its definitions is called.
+	SingularLabel string `json:"singularLabel"`
 
 	// Count is how many of its definitions the origin's files define.
 	Count int `json:"count"`
@@ -32,25 +34,25 @@ func (s *Service) ListDatabases(origins []string) (map[string][]ListedDatabase, 
 		for key, count := range open.LoadOrder.CountDefinitions(origin) {
 			// The localization keys are no database of the schema: Files lists their files.
 			if database, ok := open.LoadOrder.Schema.Databases[key]; ok {
-				listed[origin] = append(listed[origin],
-					ListedDatabase{Key: key, Label: database.Label, IconName: database.IconName, Count: count})
+				listed[origin] = append(listed[origin], listDatabase(database, count))
 			}
 		}
 		slices.SortFunc(listed[origin], func(database, other ListedDatabase) int {
-			return cmp.Or(compareNames(database.Label, other.Label), cmp.Compare(database.Key, other.Key))
+			return cmp.Or(schema.CompareNames(database.Label, other.Label), cmp.Compare(database.Key, other.Key))
 		})
 	}
 
 	return listed, nil
 }
 
-// A DefinitionGroup is what the game's files list some definitions of a database under: the value
-// they write under the database's GroupField, or their namespace.
-type DefinitionGroup struct {
-	Name string `json:"name"`
+// A Subgroup is one subgroup of a database's definitions.
+type Subgroup struct {
+	// Key is the value its definitions write under the database's SubgroupField, or their
+	// namespace.
+	Key string `json:"key"`
 
-	// Title is what a player reads of the definition the name is the key of, and "" where it is
-	// the key of none.
+	// Title is what a player reads of the definition the key is the key of, and "" where it is the
+	// key of none.
 	Title string `json:"title"`
 
 	// Count is how many definitions an origin's files define in it.
@@ -62,25 +64,25 @@ type DefinitionOptions struct {
 	Database string `json:"database"`
 	Origin   string `json:"origin"`
 
-	// GroupName is the name of the group they are listed under, and "" for those in none.
-	GroupName string `json:"groupName"`
+	// Subgroup is the key of the subgroup they are in, and "" for those in none.
+	Subgroup string `json:"subgroup"`
 
 	// Limit is the most definitions it gives.
 	Limit int `json:"limit"`
 }
 
-// A DefinitionList is what the explorer lists under a database, or under one of its groups, with
-// the options it was asked by.
+// A DefinitionList is what the explorer lists under a database, or under one of its subgroups,
+// with the options it was asked by.
 type DefinitionList struct {
 	DefinitionOptions
 
-	// Groups are the groups of a database's definitions, in the order of what the explorer names
-	// each by, and none under a group.
-	Groups []DefinitionGroup `json:"groups"`
+	// Subgroups are the subgroups of a database's definitions, in the order of what the explorer
+	// names each by, and none under a subgroup.
+	Subgroups []Subgroup `json:"subgroups"`
 
-	// Definitions are the first of those that are in the group asked for, or in none, in the same
-	// order: each is named by its title, or by its key where it has none. Count is how many there
-	// are of them.
+	// Definitions are the first of those that are in the subgroup asked for, or in none, in the
+	// same order: each is named by its title, or by its key where it has none. Count is how many
+	// there are of them.
 	Definitions []loadorder.Definition `json:"definitions"`
 	Count       int                    `json:"count"`
 }
@@ -93,7 +95,7 @@ func (s *Service) ListDefinitions(asked []DefinitionOptions) ([]DefinitionList, 
 		return nil, err
 	}
 
-	// Several groups of one database are asked for at once, and its definitions are listed once.
+	// Several subgroups of one database are asked for at once, and its definitions are listed once.
 	type source struct{ database, origin string }
 	listed := map[source][]loadorder.Definition{}
 
@@ -118,20 +120,22 @@ func (s *Service) ListFileDefinitions(path string) ([]document.Occurrence, error
 		return nil, err
 	}
 
-	var defining []document.Occurrence
-	for _, occurrence := range open.LoadOrder.FindDocument(path).Occurrences {
-		if occurrence.Role == document.RoleDefines {
-			defining = append(defining, occurrence)
-		}
-	}
+	return open.LoadOrder.FindDocument(path).ListDefining(), nil
+}
 
-	return defining, nil
+// listDatabase returns a database of the schema as a list names it, with how many of its
+// definitions the list is of.
+func listDatabase(database *schema.Database, count int) ListedDatabase {
+	return ListedDatabase{
+		Key: database.Key, Label: database.Label,
+		SingularLabel: database.SingularLabel, Count: count,
+	}
 }
 
 // makeDefinitionList returns what the options ask for of a database's definitions.
 func makeDefinitionList(loadOrder *loadorder.LoadOrder, definitions []loadorder.Definition, options DefinitionOptions) DefinitionList {
 	counts := map[string]int{}
-	var inGroup []loadorder.Definition
+	var inSubgroup []loadorder.Definition
 	for _, definition := range definitions {
 		// One the dumps list has no copy, and so no file of an origin.
 		if len(definition.Copies) == 0 {
@@ -139,44 +143,43 @@ func makeDefinitionList(loadOrder *loadorder.LoadOrder, definitions []loadorder.
 		}
 
 		// A definition is listed under what the copy the game uses names.
-		name := definition.Copies[0].DefinitionGroup
-		counts[name]++
-		if name == options.GroupName {
-			inGroup = append(inGroup, definition)
+		subgroup := definition.Copies[0].Subgroup
+		counts[subgroup]++
+		if subgroup == options.Subgroup {
+			inSubgroup = append(inSubgroup, definition)
 		}
 	}
-	slices.SortStableFunc(inGroup, func(definition, other loadorder.Definition) int {
-		return compareNames(cmp.Or(definition.Title, definition.Key), cmp.Or(other.Title, other.Key))
+	slices.SortStableFunc(inSubgroup, func(definition, other loadorder.Definition) int {
+		return schema.CompareNames(cmp.Or(definition.Title, definition.Key), cmp.Or(other.Title, other.Key))
 	})
 
 	made := DefinitionList{
 		DefinitionOptions: options,
-		Definitions:       inGroup[:min(options.Limit, len(inGroup))],
-		Count:             len(inGroup),
+		Definitions:       inSubgroup[:min(options.Limit, len(inSubgroup))],
+		Count:             len(inSubgroup),
 	}
-	if options.GroupName != "" {
+	if options.Subgroup != "" {
 		return made
 	}
 
-	// A group is itself a definition where the field that names it takes a database's keys.
-	var groupDatabase string
-	if database := loadOrder.Schema.Databases[options.Database]; database != nil && database.Fields[database.GroupField] != nil {
-		groupDatabase = database.Fields[database.GroupField].Value
+	// A subgroup is itself a definition where the field that names it takes a database's keys.
+	var subgroupDatabase string
+	if database := loadOrder.Schema.Databases[options.Database]; database != nil && database.Fields[database.SubgroupField] != nil {
+		subgroupDatabase = database.Fields[database.SubgroupField].Value
 	}
 
 	delete(counts, "")
-	for name, count := range counts {
-		named, _ := loadOrder.Lookup(groupDatabase, name, "")
-		made.Groups = append(made.Groups, DefinitionGroup{Name: name, Title: named.Title, Count: count})
+	var named []document.Occurrence
+	for key, count := range counts {
+		made.Subgroups = append(made.Subgroups, Subgroup{Key: key, Count: count})
+		named = append(named, document.Occurrence{Database: subgroupDatabase, Key: key})
 	}
-	slices.SortFunc(made.Groups, func(listed, other DefinitionGroup) int {
-		return cmp.Or(compareNames(cmp.Or(listed.Title, listed.Name), cmp.Or(other.Title, other.Name)), cmp.Compare(listed.Name, other.Name))
+	for position, title := range loadOrder.ListTitles(named) {
+		made.Subgroups[position].Title = title
+	}
+	slices.SortFunc(made.Subgroups, func(subgroup, other Subgroup) int {
+		return cmp.Or(schema.CompareNames(cmp.Or(subgroup.Title, subgroup.Key), cmp.Or(other.Title, other.Key)), cmp.Compare(subgroup.Key, other.Key))
 	})
 
 	return made
-}
-
-// compareNames compares two names as a list of the explorer orders them, in any letter case.
-func compareNames(name, other string) int {
-	return cmp.Compare(strings.ToLower(name), strings.ToLower(other))
 }

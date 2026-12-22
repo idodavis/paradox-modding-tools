@@ -7,8 +7,8 @@ export {
 };
 
 export type {
+    DefinitionHits,
     FileHits,
-    Found,
     Hit,
     TextSearch
 } from "./models.js";

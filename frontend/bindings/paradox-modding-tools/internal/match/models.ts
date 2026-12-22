@@ -17,29 +17,24 @@ export enum Fit {
     /**
      * The ways a term fits a text, the best last. A text's name is what follows its last slash.
      *
-     * the text has its letters in order, with others between
-     */
-    FitLetters = 1,
-
-    /**
      * it is inside the text
      */
-    FitInside = 2,
+    FitInside = 1,
 
     /**
      * it begins a word of the text
      */
-    FitPrefix = 3,
+    FitPrefix = 2,
 
     /**
      * it begins the name
      */
-    FitStart = 4,
+    FitStart = 3,
 
     /**
      * it is the whole name
      */
-    FitWhole = 5,
+    FitWhole = 4,
 };
 
 /**

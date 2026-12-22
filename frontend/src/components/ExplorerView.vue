@@ -4,26 +4,25 @@ import { useQuery } from "@pinia/colada";
 import { refDebounced } from "@vueuse/core";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { findExplorerWindow } from "@/app/windows";
-import { formatCount } from "@/lib/format";
-import { readKept, writeKept } from "@/lib/kept";
-import { FIND_REST, shiftRanges } from "@/lib/match";
-import { describeOrigin, ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
-import { listNamesWithin, splitPath } from "@/lib/path";
-import { appWindowsQuery, useCloseAppWindow, useShowAppWindow } from "@/queries/app";
+import { formatCount, formatError } from "@/lib/format";
+import { TYPING_REST } from "@/lib/match";
+import { ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
+import { findRootOf, splitPath } from "@/lib/path";
+import { useKept } from "@/lib/useKept";
+import { appWindowsQuery } from "@/queries/app";
 import { foundDefinitionsQuery, foundFilesQuery } from "@/queries/search";
-import { placeQuery, rootsQuery, workspacesQuery } from "@/queries/workspace";
+import { gameFolderQuery, placeQuery, rootsQuery, workspacesQuery } from "@/queries/workspace";
 import type { Site } from "@internal/document";
-import type { File, Root } from "@internal/files";
-import type { Range } from "@internal/jomini";
+import type { Root } from "@internal/files";
 import type { Definition } from "@internal/loadorder";
-import type { Hit } from "@internal/match";
 import { SettingKey } from "@services/app";
 
+import AppWindowPlaceholder from "./AppWindowPlaceholder.vue";
 import ExplorerViewDefinitions from "./ExplorerViewDefinitions.vue";
 import ExplorerViewFiles from "./ExplorerViewFiles.vue";
-import MatchedText from "./MatchedText.vue";
 
 const { explored, activePath, fileMenu } = defineProps<{
   /** What it lists: every section for "", one section by its name, or one folder by its path. */
@@ -42,12 +41,13 @@ const emit = defineEmits<{
   open: [path: string, isPreview: boolean];
   /** The user opened a definition, at the site of one copy of it. */
   openSite: [site: Site, isPreview: boolean];
+  /** The user asked for the definitions a root's files define of a database, as a Sheet. */
+  openSheet: [database: string, origin: string];
+  /** The user asked to make a new definition. */
+  define: [];
   /** The user asked for a section, by its name, or a folder, by its path, in its own app window. */
   openWindow: [explored: string, title: string];
 }>();
-
-/** A file or a folder the explorer is to show now, which it takes. */
-const revealedPath = defineModel<string>("revealedPath", { required: true });
 
 /** A section of the explorer: the roots of one owner, under a header. */
 interface Section {
@@ -62,22 +62,22 @@ const SECTIONS: Section[] = [
   { name: "game", label: "Game files", isReadOnly: true },
 ];
 
-const FOLDED_SECTIONS = "explorer.foldedSections";
-
-const { openWorkspace, workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { openWorkspace, workspaceId, ownMods } = useOpenedWorkspace();
 const { data: roots } = useQuery(rootsQuery);
+const { data: gameFolder } = useQuery(gameFolderQuery);
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: appWindows } = useQuery(appWindowsQuery);
-const { mutate: closeAppWindow } = useCloseAppWindow();
-const { mutate: showAppWindow } = useShowAppWindow();
 
 function makeRoot(folder: string, origin: string): Root {
   return { folder, origin, stages: null, replacePaths: null };
 }
 
+// Of the game's roots, its section lists the folder of the game's own files alone: the engine's
+// folders are not a mod's to stand over, and each DLC's folder is within it.
 function findSectionName(root: Root) {
   if (root.origin === ORIGIN_VANILLA) {
-    return "game";
+    return root.folder === gameFolder.value ? "game" : "";
   }
 
   const mod = openWorkspace.value?.mods?.find((other) => other.id === root.origin);
@@ -94,13 +94,12 @@ const { data: exploredPlace } = useQuery(() => ({
   enabled: isFolderExplored.value,
 }));
 
-const foldedNames = ref(readKept<string[]>("app", FOLDED_SECTIONS, []));
+const foldedNames = useKept<string[]>("app", "explorer.foldedSections", []);
 
 function setFolded(name: string, isFolded: boolean) {
   const others = foldedNames.value.filter((other) => other !== name);
 
   foldedNames.value = isFolded ? [...others, name] : others;
-  writeKept("app", FOLDED_SECTIONS, foldedNames.value);
 }
 
 const listedSections = computed(() => {
@@ -118,9 +117,7 @@ const listedSections = computed(() => {
     ];
   }
 
-  const hasGame = readSetting<string[]>(SettingKey.ExplorerShownSetting, ["gameFiles"]).includes(
-    "gameFiles",
-  );
+  const hasGame = readSetting<string[]>(SettingKey.ExplorerShownSetting).includes("gameFiles");
   // The agent folder is listed once it is on disk, which the workspaces' list alone tells.
   const listed = workspaces.value?.find((other) => other.id === openWorkspace.value?.id);
   const ownRoots = listed?.hasAgentFolder
@@ -139,38 +136,34 @@ const listedSections = computed(() => {
   }));
 });
 
-const sections = computed(() =>
-  listedSections.value
-    .filter((section) => section.name !== "external" || section.roots.length > 0)
-    .map((section) => {
-      const modCount = section.roots.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length;
-
-      return {
-        ...section,
-        isFolded: foldedNames.value.includes(section.name),
-        // A section shown in an app window of its own is not drawn here.
-        ownWindow:
-          explored === "" ? findExplorerWindow(appWindows.value ?? [], section.name) : undefined,
-        words: section.name === "workspace" ? formatCount(modCount, "mod") : "",
-        hasNoMods: section.name === "workspace" && modCount === 0,
-      };
-    }),
-);
-
 // Every section lists its roots' files, or the definitions those write. A folder explored by
 // itself has files alone.
 const SIDES = [
   { label: "Files", value: "files" },
   { label: "Definitions", value: "definitions" },
 ];
-const SIDE = "explorer.side";
-const side = ref(readKept<string | number>("app", SIDE, "files"));
+const side = useKept<string | number>("app", "explorer.side", "files");
 const isOnDefinitions = computed(() => side.value === "definitions" && !isFolderExplored.value);
 
-function setSide(shown: string | number) {
-  side.value = shown;
-  writeKept("app", SIDE, shown);
-}
+// A section of mods counts them on the Files side, and External mods says where it has none.
+const sections = computed(() =>
+  listedSections.value.map((section) => {
+    const modCount = section.roots.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length;
+    const isOfMods = section.name === "workspace" || section.name === "external";
+    const isCounted = isOfMods && modCount > 0 && !isOnDefinitions.value;
+    const isEmptyExternal = section.name === "external" && modCount === 0;
+
+    return {
+      ...section,
+      isFolded: foldedNames.value.includes(section.name),
+      // A section shown in an app window of its own is not drawn here.
+      ownWindow:
+        explored === "" ? findExplorerWindow(appWindows.value ?? [], section.name) : undefined,
+      modsLabel: isCounted ? formatCount(modCount, "mod") : isEmptyExternal ? "none here" : "",
+      hasNoMods: section.name === "workspace" && modCount === 0,
+    };
+  }),
+);
 
 /** A definition the user opened from the explorer, as it is kept to be opened again. */
 interface OpenedDefinition {
@@ -181,14 +174,11 @@ interface OpenedDefinition {
 }
 
 // The definitions opened last are kept with the workspace, the latest first.
-const OPENED_DEFINITIONS = "explorer.openedDefinitions";
 const OPENED_LIMIT = 8;
-const openedDefinitions = ref<OpenedDefinition[]>([]);
-
-watch(
-  workspaceId,
-  (id) => (openedDefinitions.value = readKept({ workspace: id }, OPENED_DEFINITIONS, [])),
-  { immediate: true },
+const openedDefinitions = useKept<OpenedDefinition[]>(
+  () => ({ workspace: workspaceId.value }),
+  "explorer.openedDefinitions",
+  [],
 );
 
 function openDefinition(definition: Definition, site: Site, isPreview: boolean) {
@@ -198,23 +188,22 @@ function openDefinition(definition: Definition, site: Site, isPreview: boolean) 
   );
 
   openedDefinitions.value = [{ database, key, title, site }, ...others].slice(0, OPENED_LIMIT);
-  writeKept({ workspace: workspaceId.value }, OPENED_DEFINITIONS, openedDefinitions.value);
   emit("openSite", site, isPreview);
 }
 
 // What is typed in the find box is asked of Go once the typing rests, and what Go finds stands in
-// the sections' place: the definitions and the files of the roots listed, the best first. A folder
-// explored by itself has the files below it alone.
+// each section's tree in place of all it holds: the files of the roots listed on the Files side,
+// their definitions on the other. A folder explored by itself has the files below it alone.
 const FOUND_LIMIT = 50;
 const typed = ref("");
-const restedTyped = refDebounced(typed, FIND_REST);
+const restedTyped = refDebounced(typed, TYPING_REST);
 const isFinding = computed(() => typed.value.trim() !== "" && restedTyped.value.trim() !== "");
 const origins = computed(() => [
   ...new Set(listedSections.value.flatMap((section) => section.roots.map((root) => root.origin))),
 ]);
 const { state: definitionsState } = useQuery(() => ({
   ...foundDefinitionsQuery({ typed: restedTyped.value.trim(), limit: FOUND_LIMIT }),
-  enabled: isFinding.value && !isFolderExplored.value,
+  enabled: isFinding.value && isOnDefinitions.value,
   placeholderData: (shownBefore) => shownBefore,
 }));
 const { state: filesState } = useQuery(() => ({
@@ -224,129 +213,70 @@ const { state: filesState } = useQuery(() => ({
     origins: origins.value,
     folder: isFolderExplored.value ? explored : "",
   }),
-  enabled: isFinding.value,
+  enabled: isFinding.value && !isOnDefinitions.value,
   placeholderData: (shownBefore) => shownBefore,
 }));
+const foundDefinitions = computed(() =>
+  isFinding.value ? (definitionsState.value.data?.definitions ?? []) : undefined,
+);
+const foundPaths = computed(() =>
+  isFinding.value ? (filesState.value.data ?? []).map((hit) => hit.choice.path) : undefined,
+);
 
-/** A row of a list above the sections or in their place: a definition or a file. */
-interface ListedRow {
-  id: string;
-  icon: string;
-  label: string;
-  /** Where what is typed fits the label. */
-  ranges: Range[];
-  /** What stands dimmed at its end: a definition's key, or a file's origin and folder. */
-  words: string;
-  /** Where what is typed fits those words, which is told of a key alone. */
-  wordsRanges: Range[];
-  /** Whether those words are a key, which stands in the code font. */
-  isKey: boolean;
-  open: (isPreview: boolean) => void;
-}
-
-function listDefinition({ choice, ranges }: Hit<Definition>): ListedRow[] {
-  const copy = choice.copies?.at(0);
-  if (copy === undefined || !origins.value.includes(copy.origin)) {
-    return [];
+// What the sections say in their rows' place while the find box is used: that Go is asked, why it
+// failed, or that it found nothing.
+const findStatus = computed(() => {
+  const { status, error } = isOnDefinitions.value ? definitionsState.value : filesState.value;
+  const foundCount = (isOnDefinitions.value ? foundDefinitions.value : foundPaths.value)?.length;
+  if (!isFinding.value) {
+    return "";
   }
-
-  return [
-    {
-      id: `${choice.database} ${choice.key}`,
-      icon: "i-lucide-braces",
-      label: choice.title || choice.key,
-      // Go gives where the search fits the title, then where it fits the key.
-      ranges: ranges?.at(choice.title ? 0 : 1) ?? [],
-      words: choice.title ? choice.key : "",
-      wordsRanges: ranges?.at(1) ?? [],
-      isKey: true,
-      open: (isPreview) => openDefinition(choice, copy.site, isPreview),
-    },
-  ];
-}
-
-function listFile({ choice, ranges }: Hit<File>): ListedRow {
-  const { parent, name } = splitPath(choice.relativePath);
-  const origin = openWorkspace.value && describeOrigin(openWorkspace.value, choice.origin).name;
-
-  return {
-    id: choice.path,
-    icon: "i-lucide-file",
-    label: name,
-    ranges: shiftRanges(ranges?.at(0) ?? [], choice.relativePath.length - name.length),
-    words: [origin, parent].filter(Boolean).join(" › "),
-    wordsRanges: [],
-    isKey: false,
-    open: (isPreview) => emit("open", choice.path, isPreview),
-  };
-}
-
-/**
- * Returns what a list says in its rows' place: that Go is asked, why it failed, or that it found
- * nothing.
- */
-function describeEmpty(status: string, error: Error | null) {
+  if (status === "error") {
+    return formatError(error);
+  }
   if (status === "pending") {
     return "Finding…";
   }
 
-  return status === "error" ? (error?.message ?? "") : "Nothing fits.";
-}
-
-const listedGroups = computed(() => {
-  if (isFinding.value) {
-    const { data: found, status, error } = definitionsState.value;
-    const files = filesState.value;
-    const definitions = {
-      label: "Definitions",
-      rows: (found?.definitions ?? []).flatMap(listDefinition),
-      emptyWords: describeEmpty(status, error),
-    };
-    const fileGroup = {
-      label: "Files",
-      rows: (files.data ?? []).map(listFile),
-      emptyWords: describeEmpty(files.status, files.error),
-    };
-
-    return isFolderExplored.value ? [fileGroup] : [definitions, fileGroup];
-  }
-
-  const lately = openedDefinitions.value.map((opened): ListedRow => ({
-    id: `${opened.database} ${opened.key}`,
-    icon: "i-lucide-clock",
-    label: opened.title || opened.key,
-    ranges: [],
-    words: opened.title ? opened.key : "",
-    wordsRanges: [],
-    isKey: true,
-    open: (isPreview) => emit("openSite", opened.site, isPreview),
-  }));
-
-  return isOnDefinitions.value && lately.length > 0
-    ? [{ label: "Lately", rows: lately, emptyWords: "" }]
-    : [];
+  return foundCount === 0 ? "Nothing found." : "";
 });
 
 const trees = useTemplateRef("trees");
 const definitionTrees = useTemplateRef("definitionTrees");
 
+function listTrees() {
+  return [...(trees.value ?? []), ...(definitionTrees.value ?? [])];
+}
+
+// One row is selected in the whole explorer: a tree the user picks in has the others let go.
+function keepPick(name: string) {
+  listTrees().forEach((tree) => tree?.$props.name !== name && tree?.clearSelection());
+}
+
+/** Shows a file or a folder: its section unfolds first, so that its tree can show it. */
+async function reveal(path: string) {
+  const section = findSectionOf(path);
+  if (section === undefined) {
+    return;
+  }
+
+  setFolded(section.name, false);
+  await nextTick();
+  trees.value?.forEach((tree) => void tree?.showPath(path));
+}
+
 function collapseAll() {
-  [...(trees.value ?? []), ...(definitionTrees.value ?? [])].forEach((tree) => tree?.collapseAll());
+  listTrees().forEach((tree) => tree?.collapseAll());
 }
 
 defineExpose({
   /** Folds every folder and every database of every section. */
   collapseAll,
+  reveal,
 });
 
-function openFolderWindow(folder: string) {
-  emit("openWindow", folder, splitPath(folder).name);
-}
-
 function findSectionOf(path: string) {
-  return sections.value.find((section) =>
-    section.roots.some((root) => listNamesWithin(root.folder, path)),
-  );
+  return sections.value.find((section) => findRootOf(section.roots, path) !== undefined);
 }
 
 // Game files unfolds when the active file is the game's.
@@ -358,31 +288,22 @@ watch(
     }
   },
 );
-
-// The section of what is to be shown unfolds, and its tree takes the path before it is cleared.
-watch(revealedPath, async (path) => {
-  const section = findSectionOf(path);
-  if (path === "") {
-    return;
-  }
-
-  if (section !== undefined) {
-    setFolded(section.name, false);
-  }
-  await nextTick();
-  revealedPath.value = "";
-});
 </script>
 
 <template>
   <div class="flex min-h-0 w-full flex-col">
-    <div v-if="!isFolderExplored" class="flex h-10 shrink-0 items-center px-2.5">
-      <UTabs
-        :content="false"
-        :items="SIDES"
-        :model-value="side"
-        variant="pill"
-        @update:model-value="setSide"
+    <div v-if="!isFolderExplored" class="flex h-10 shrink-0 items-center gap-2 px-2.5">
+      <UTabs v-model="side" :content="false" :items="SIDES" variant="pill" />
+      <span class="flex-1" />
+      <UButton
+        v-if="ownMods.length > 0"
+        color="primary"
+        icon="i-lucide-plus"
+        label="New"
+        size="sm"
+        title="New definition"
+        variant="solid"
+        @click="emit('define')"
       />
     </div>
     <div
@@ -394,55 +315,54 @@ watch(revealedPath, async (path) => {
         v-model="typed"
         class="w-full"
         icon="i-lucide-search"
-        :placeholder="isFolderExplored ? 'Find a file' : 'Find a file or a definition'"
+        :placeholder="isOnDefinitions ? 'Find a definition' : 'Find a file'"
         size="xs"
       />
     </div>
-    <div :class="isFinding ? 'min-h-0 flex-1 overflow-y-auto' : 'shrink-0'">
-      <section v-for="group in listedGroups" :key="group.label" class="pb-1">
-        <header
-          class="flex h-7 items-center px-2 text-11 font-semibold tracking-wide text-muted uppercase"
+    <section
+      v-if="isOnDefinitions && !isFinding && openedDefinitions.length > 0"
+      class="shrink-0 pb-1"
+    >
+      <header class="flex h-7 items-center px-2.5 text-11 tracking-wide text-dimmed uppercase">
+        Lately
+      </header>
+      <!-- The second click of a double click keeps the tab the first one opened for a look. -->
+      <UButton
+        v-for="opened in openedDefinitions"
+        :key="`${opened.database} ${opened.key}`"
+        block
+        class="justify-start"
+        color="neutral"
+        icon="i-lucide-clock"
+        size="xs"
+        variant="ghost"
+        @click="emit('openSite', opened.site, $event.detail < 2)"
+      >
+        <span
+          class="min-w-0 flex-1 truncate text-start"
+          :class="{ 'font-mono text-11': !opened.title }"
         >
-          {{ group.label }}
-        </header>
-        <!-- The second click of a double click keeps the tab the first one opened for a look. -->
-        <UButton
-          v-for="row in group.rows"
-          :key="row.id"
-          block
-          class="justify-start"
-          color="neutral"
-          :icon="row.icon"
-          size="xs"
-          variant="ghost"
-          @click="row.open($event.detail < 2)"
-        >
-          <MatchedText
-            class="min-w-0 flex-1 truncate text-start"
-            :ranges="row.ranges"
-            :text="row.label"
-          />
-          <!-- Words too long for the row are cut at their start, since their end tells them apart. -->
-          <template v-if="row.words" #trailing>
-            <span
-              class="max-w-1/2 truncate text-11 text-dimmed [direction:rtl]"
-              :class="{ 'font-mono': row.isKey }"
-            >
-              <bdi><MatchedText :ranges="row.wordsRanges" :text="row.words" /></bdi>
-            </span>
-          </template>
-        </UButton>
-        <p v-if="group.rows.length === 0" class="px-3 py-1 text-12 text-dimmed">
-          {{ group.emptyWords }}
-        </p>
-      </section>
-    </div>
+          {{ opened.title || opened.key }}
+        </span>
+        <!-- A key too long for the row is cut at its start, since its end tells it apart. -->
+        <template v-if="opened.title" #trailing>
+          <span class="max-w-1/2 truncate font-mono text-11 text-dimmed [direction:rtl]">
+            <bdi>{{ opened.key }}</bdi>
+          </span>
+        </template>
+      </UButton>
+    </section>
+    <p v-if="findStatus" class="shrink-0 px-3 py-1 text-12 text-dimmed">{{ findStatus }}</p>
+    <!-- Each open section takes what its rows need, and shares what is short with the others;
+      Workspace stands at the top and the others at the foot. -->
     <section
       v-for="section in sections"
-      v-show="!isFinding"
       :key="section.name"
       class="flex min-h-0 flex-col"
-      :class="section.isFolded ? 'shrink-0' : 'flex-1'"
+      :class="[
+        section.isFolded ? 'shrink-0' : 'max-h-max flex-1',
+        { 'mb-auto': section.name === 'workspace' },
+      ]"
     >
       <header
         class="flex h-7 shrink-0 items-center gap-1 border-t border-default pr-1.5 text-11 text-dimmed"
@@ -457,56 +377,60 @@ watch(revealedPath, async (path) => {
           variant="ghost"
           @click="setFolded(section.name, !section.isFolded)"
         />
-        <span v-if="section.words" class="shrink-0">{{ section.words }}</span>
+        <span v-if="section.modsLabel" class="shrink-0">{{ section.modsLabel }}</span>
         <span v-if="section.isReadOnly" class="shrink-0">read only</span>
         <span class="flex-1" />
-        <UButton
+        <UTooltip
           v-if="explored === '' && section.isReadOnly && !section.ownWindow"
-          :aria-label="`Open ${section.label} in a new window`"
-          color="neutral"
-          icon="i-lucide-app-window"
-          size="xs"
-          title="Open in a new window"
-          variant="ghost"
-          @click="emit('openWindow', section.name, section.label)"
-        />
+          text="Open in its own window"
+        >
+          <UButton
+            :aria-label="`Open ${section.label} in its own window`"
+            color="neutral"
+            icon="i-lucide-app-window"
+            size="xs"
+            square
+            variant="ghost"
+            @click="emit('openWindow', section.name, section.label)"
+          />
+        </UTooltip>
       </header>
-      <div
+      <AppWindowPlaceholder
         v-if="section.ownWindow"
         v-show="!section.isFolded"
-        class="flex items-center gap-1.5 px-3 py-2 text-12 text-dimmed"
-      >
-        <span class="min-w-0 flex-1">In its own window.</span>
-        <UButton label="Bring back" size="xs" @click="closeAppWindow(section.ownWindow.name)" />
-        <UButton label="Show window" size="xs" @click="showAppWindow(section.ownWindow.name)" />
-      </div>
+        :name="section.ownWindow.name"
+      />
       <!-- Neither tree has an element of its own for v-show to hide, so each stands in one. -->
       <template v-else>
-        <div v-show="!section.isFolded && !isOnDefinitions" class="min-h-0 flex-1">
+        <div v-show="!section.isFolded && !isOnDefinitions" class="flex min-h-0 flex-col">
           <ExplorerViewFiles
             ref="trees"
             :active-path="activePath"
             :file-menu="fileMenu"
+            :found="foundPaths"
             :is-read-only="section.isReadOnly"
             :name="section.name"
             :names-folders="isFolderExplored"
-            :revealed-path="revealedPath"
             :roots="section.roots"
             @open="(path, isPreview) => emit('open', path, isPreview)"
-            @open-window="openFolderWindow"
+            @open-window="(folder) => emit('openWindow', folder, splitPath(folder).name)"
+            @pick="keepPick(section.name)"
           />
         </div>
-        <div v-if="isOnDefinitions" v-show="!section.isFolded" class="min-h-0 flex-1">
+        <div v-if="isOnDefinitions" v-show="!section.isFolded" class="flex min-h-0 flex-col">
           <ExplorerViewDefinitions
             ref="definitionTrees"
+            :found="foundDefinitions"
             :name="section.name"
             :roots="section.roots"
             @open="openDefinition"
+            @open-sheet="(database, origin) => emit('openSheet', database, origin)"
+            @pick="keepPick(section.name)"
           />
         </div>
       </template>
       <p
-        v-if="section.hasNoMods && !section.isFolded"
+        v-if="section.hasNoMods && !section.isFolded && !isFinding"
         class="shrink-0 px-3 py-2 text-12 text-dimmed"
       >
         No mods yet.

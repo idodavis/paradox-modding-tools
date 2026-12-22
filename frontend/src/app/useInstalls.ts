@@ -1,14 +1,7 @@
-import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
 
-import ConfirmDialog from "@/components/ConfirmDialog.vue";
-import { readQuery } from "@/lib/query";
-import {
-  deletedPathsQuery,
-  installsQuery,
-  useDeleteInstall,
-  useSaveInstall,
-} from "@/queries/workspace";
+import { askConfirm } from "@/lib/dialog";
+import { installsQuery, useDeleteInstall, useSaveInstall } from "@/queries/workspace";
 import type { ID } from "@internal/install";
 import type { Install } from "@services/app";
 
@@ -17,23 +10,22 @@ export function useInstalls() {
   const { state: installsState } = useQuery(installsQuery);
   const { mutateAsync: save } = useSaveInstall();
   const { mutate: deleteInstall } = useDeleteInstall();
-  const confirmDialog = useOverlay().create(ConfirmDialog);
 
   /**
    * Adds an install, where it has no id, or changes the one that has it. Returns its id, and ""
    * where Go refused it, which the mutation says.
    */
-  function saveInstall(saved: Omit<Install, "scannedAt">) {
+  function saveInstall(saved: Install) {
     return save(saved).catch(() => "");
   }
 
-  /** Deletes an install once the user has read what goes with it and said so. */
-  async function removeInstall(install: Omit<Install, "scannedAt">) {
-    const paths = (await readQuery(deletedPathsQuery(install.id))) ?? [];
-    const isConfirmed = await confirmDialog.open({
+  /** Deletes an install once the user has said so. */
+  async function removeInstall(install: Install) {
+    const isConfirmed = await askConfirm({
       title: `Delete ${install.name} ${install.version} from PMT?`,
-      description: `PMT forgets this install and deletes what it read of it: ${paths.join(", ")}. The game and its files stay as they are.`,
-      confirmLabel: "Delete",
+      description:
+        "PMT forgets this install and deletes what it read of it. The game and its files stay as they are.",
+      confirmLabel: "Delete install",
       isDestructive: true,
     });
 

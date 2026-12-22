@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as document$0 from "../../internal/document/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../internal/files/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,41 +28,33 @@ import * as match$0 from "../../internal/match/models.js";
 import * as $models from "./models.js";
 
 /**
- * FindDefinitions returns up to a limit of the definitions that fit what was typed by their key or
- * their title, and as many of the localization keys that fit by their key or their text. Nothing
- * typed finds nothing.
- */
-export function FindDefinitions(typed: string, limit: number): $CancellablePromise<$models.Found> {
-    return $Call.ByID(821143415, typed, limit);
-}
-
-/**
- * FindFiles returns up to a limit of the files of the given origins whose relative path fits what
- * was typed, the best first, and of two that fit alike the one of the mod that loads later, so a
- * mod's before the game's. A hit's ranges are its relative path's. A folder given keeps it to the
- * files below that folder, and "" to none.
- */
-export function FindFiles(typed: string, origins: string[] | null, folder: string, limit: number): $CancellablePromise<match$0.Hit<files$0.File>[] | null> {
-    return $Call.ByID(3842564010, typed, origins, folder, limit);
-}
-
-/**
- * FindReferences returns the files that refer to a definition, each with a hit at each of its
+ * ListReferenceHits returns the files that refer to a definition, each with a hit at each of its
  * references, in the order of the load order: what the Search view lists in place of a search's
  * hits. askedFrom is the path of the file the key is written in, whose own definitions stand
  * before every other, and "" for none.
  */
-export function FindReferences(database: string, definitionKey: string, askedFrom: string): $CancellablePromise<$models.FileHits[] | null> {
-    return $Call.ByID(2293489345, database, definitionKey, askedFrom);
+export function ListReferenceHits(database: string, definitionKey: string, askedFrom: string): $CancellablePromise<$models.FileHits[] | null> {
+    return $Call.ByID(1681241763, database, definitionKey, askedFrom);
 }
 
 /**
- * Replace returns the edit that writes a text in place of every hit of a search in the files of
- * the user's own mods, those open in an editor too. In place of a regular expression's hit, $1 in
- * the text is what its first group matched. It returns an error where it would change nothing.
+ * Replace writes a text in place of the hits of a search at the sites given, which are those the
+ * Search view still shows: one hit, a file's or all of them. Only the files of the user's own mods
+ * change, those open in an editor too, as [workspace.Service.ApplySavedEdit] has it, and it returns
+ * the edit that undoes it. In place of a regular expression's hit, $1 in the text is what its
+ * first group matched. It returns an error where it would change nothing.
  */
-export function Replace(search: $models.TextSearch, replacement: string): $CancellablePromise<loadorder$0.FileEdit> {
-    return $Call.ByID(826116896, search, replacement);
+export function Replace(search: $models.TextSearch, replacement: string, shown: document$0.Site[] | null): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(826116896, search, replacement, shown);
+}
+
+/**
+ * SearchDefinitions returns up to a limit of the definitions that fit what was typed by their key
+ * or their title, and as many of the localization keys that fit by their key or their text.
+ * Nothing typed finds nothing.
+ */
+export function SearchDefinitions(typed: string, limit: number): $CancellablePromise<$models.DefinitionHits> {
+    return $Call.ByID(90276650, typed, limit);
 }
 
 /**
@@ -68,4 +63,14 @@ export function Replace(search: $models.TextSearch, replacement: string): $Cance
  */
 export function SearchFile(search: $models.TextSearch, path: string): $CancellablePromise<$models.FileHits> {
     return $Call.ByID(667912098, search, path);
+}
+
+/**
+ * SearchFiles returns up to a limit of the files of the given origins whose relative path fits
+ * what was typed, the best first, and of two that fit alike the one of the mod that loads later,
+ * so a mod's before the game's. A hit's ranges are its relative path's. A folder given keeps it to
+ * the files below that folder, and "" to none.
+ */
+export function SearchFiles(typed: string, origins: string[] | null, folder: string, limit: number): $CancellablePromise<match$0.Hit<files$0.File>[] | null> {
+    return $Call.ByID(2092092931, typed, origins, folder, limit);
 }

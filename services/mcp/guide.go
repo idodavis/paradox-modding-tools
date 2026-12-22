@@ -165,7 +165,7 @@ func (s *Service) describeWorkspace(open *workspace.OpenWorkspace) string {
 		"The agent folder, for your own files: " + open.AgentFolder,
 		fmt.Sprintf("The language the user reads the game in: %s", loadOrder.Languages[0]),
 	}
-	if app.ReadSetting[bool](app.TipsSetting, s.config.Config().Settings) {
+	if app.ReadWorkspaceSetting[bool](s.config.Config(), open.ID, app.TipsSetting) {
 		lines = append(lines, "The user is new to modding: explain the game's terms when you use them.")
 	}
 

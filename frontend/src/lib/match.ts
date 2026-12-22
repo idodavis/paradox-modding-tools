@@ -6,8 +6,11 @@ interface TextPiece {
   isMatched: boolean;
 }
 
-/** How long typing rests, in milliseconds, before Go is asked to find what fits it. */
-export const FIND_REST = 200;
+/**
+ * How long typing rests, in milliseconds, before what follows the typed text is asked of Go again:
+ * what fits a find, the findings and a search of a changed text.
+ */
+export const TYPING_REST = 300;
 
 /**
  * Returns the ranges Go matched in a text of one line as they stand in its end, which begins after

@@ -290,21 +290,6 @@ func TestFindSteamSharedLibraryNone(t *testing.T) {
 	}
 }
 
-func TestReadChecksum(t *testing.T) {
-	installFolder := t.TempDir()
-	writeFile(t, installFolder, "binaries/checksum.txt", " 1a2b3c \n")
-
-	if got := ReadChecksum(installFolder); got != "1a2b3c" {
-		t.Errorf("ReadChecksum() = %q, want %q", got, "1a2b3c")
-	}
-}
-
-func TestReadChecksumNone(t *testing.T) {
-	if got := ReadChecksum(t.TempDir()); got != "" {
-		t.Errorf("ReadChecksum() of an install with no checksum = %q, want none", got)
-	}
-}
-
 func TestReadInstallUpdatedAt(t *testing.T) {
 	binariesTime := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	laterTime := binariesTime.Add(72 * time.Hour)

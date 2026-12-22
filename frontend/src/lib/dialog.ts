@@ -1,5 +1,7 @@
+import { useOverlay } from "@nuxt/ui/composables";
 import { Dialogs } from "@wailsio/runtime";
 
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Service } from "@services/app";
 
 /**
@@ -23,4 +25,17 @@ export async function pickPath(picked: "folder" | "file", title: string, from: s
     }
     throw error;
   }
+}
+
+// One question dialog for the whole frontend: Nuxt UI keeps every overlay made for good.
+const confirmDialog = useOverlay().create(ConfirmDialog);
+
+/**
+ * Asks the user a question in PMT's own dialog. Returns true to go ahead, false for the other way,
+ * and undefined where the dialog was closed with no answer.
+ */
+export async function askConfirm(
+  props: Parameters<typeof confirmDialog.open>[0],
+): Promise<boolean | undefined> {
+  return confirmDialog.open(props);
 }

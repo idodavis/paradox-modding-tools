@@ -8,13 +8,15 @@ const text = ref("");
 const titled = shallowRef<Element>();
 
 let timer = 0;
+// An element pressed shows its tooltip again only once the pointer has left it.
+let pressed: Element | undefined;
 
 // The title is taken off its element while the pointer rests there, so that the system draws no
 // tooltip of its own, and put back as the pointer leaves.
 function rest(event: PointerEvent) {
   const element = event.target instanceof Element ? event.target.closest("[title]") : null;
   const title = element?.getAttribute("title");
-  if (!element || !title) {
+  if (!element || !title || element === pressed) {
     return;
   }
 
@@ -37,8 +39,23 @@ function leave() {
   titled.value = undefined;
 }
 
+function press() {
+  pressed = titled.value;
+  leave();
+}
+
+function pass(event: PointerEvent) {
+  const isStillIn = event.relatedTarget instanceof Node && pressed?.contains(event.relatedTarget);
+  if (!isStillIn) {
+    pressed = undefined;
+  }
+  leave();
+}
+
 useEventListener(document, "pointerover", rest);
-useEventListener(document, ["pointerout", "pointerdown", "keydown"], leave);
+useEventListener(document, "pointerout", pass);
+useEventListener(document, "pointerdown", press);
+useEventListener(document, "keydown", leave);
 </script>
 
 <template>

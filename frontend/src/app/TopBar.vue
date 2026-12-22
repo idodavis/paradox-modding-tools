@@ -7,43 +7,51 @@ import { useRoute, useRouter } from "vue-router";
 
 import { findPage, listTabs, PAGES } from "@/app/pages";
 import type { Page } from "@/app/pages";
-import { findLastAddress, NO_PAGE } from "@/app/router";
+import { findLastAddress } from "@/app/router";
+import { describeTheme } from "@/app/themes";
 import { useCommands } from "@/app/useCommands";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
-import { describePageWindow, IS_MAIN_WINDOW } from "@/app/windows";
-import logo from "@/assets/PMT-Logo-Icon.svg";
+import { findOwnWindow, IS_MAIN_WINDOW, makePageWindow } from "@/app/windows";
+import logo from "@/assets/PMT-SquareIcon-Mint.png";
 import { findGameIcon } from "@/lib/game";
 import { appWindowsQuery, useCloseAppWindow, useOpenAppWindow } from "@/queries/app";
+import { gamesQuery } from "@/queries/workspace";
 import { SettingKey } from "@services/app";
 
 const route = useRoute();
 const router = useRouter();
 const { findCommand, listMenuItems, runCommand } = useCommands();
-const { openWorkspace, workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { openWorkspace, workspaceId } = useOpenedWorkspace();
 
 const shownPage = computed(() => findPage(route.name));
 
-// The logo opens the first page that needs no workspace, which is the Library.
-const startPage = computed(() => PAGES.find((page) => !page.needsWorkspace));
-
-// The logo and a page's tab are as high as the bar, and the one shown has the accent's line under
-// it.
-const TAB_CLASS = "h-full shrink-0 rounded-none border-b-2 border-transparent hover:bg-transparent";
-const SHOWN_TAB_CLASS = "border-primary text-highlighted";
-
-// The workspace switcher lists every workspace with its game's icon, and makes a new one.
+// The workspace switcher lists the workspaces under their games, and makes a new one.
 const { workspacesState, enterWorkspace } = useWorkspaces();
-const workspaceMenu = computed(() => [
-  (workspacesState.value.data ?? []).map((workspace) => ({
-    type: "checkbox" as const,
-    label: workspace.name,
-    avatar: { src: findGameIcon(workspace.game), class: "rounded-sm bg-transparent" },
-    checked: workspace.id === workspaceId.value,
-    onSelect: () => void enterWorkspace(workspace.id),
-  })),
-  listMenuItems(["workspace.create"]),
-]);
+const { data: games } = useQuery(gamesQuery);
+const workspaceMenu = computed(() => {
+  const byGame = Map.groupBy(workspacesState.value.data ?? [], (workspace) => workspace.game);
+  const gameGroups = (games.value ?? [])
+    .filter((game) => byGame.has(game.id))
+    .map((game) => [
+      {
+        type: "label" as const,
+        label: game.name,
+        avatar: { src: findGameIcon(game.id), class: "rounded-sm bg-transparent" },
+      },
+      ...(byGame.get(game.id) ?? []).map((workspace) => ({
+        type: "checkbox" as const,
+        label: workspace.name,
+        class: "ps-8",
+        checked: workspace.id === workspaceId.value,
+        onSelect: () => void enterWorkspace(workspace.id),
+      })),
+    ]);
+
+  return [...gameGroups, listMenuItems(["workspace.create"])];
+});
 
 // A tab goes back to where its page was last shown. A page in an app window of its own keeps its
 // tab, which brings that app window to the front: the router hands its address to Go.
@@ -51,8 +59,11 @@ const { data: appWindows } = useQuery(appWindowsQuery);
 const { mutateAsync: openAppWindow } = useOpenAppWindow();
 const { mutateAsync: closeAppWindow } = useCloseAppWindow();
 const tabs = computed(() =>
-  openWorkspace.value ? listTabs(readSetting<string[]>(SettingKey.PagesSetting, [])) : [],
+  openWorkspace.value ? listTabs(readSetting<string[]>(SettingKey.PagesSetting)) : [],
 );
+
+// An app window beside the main one is titled as it was named when it opened.
+const ownWindow = computed(() => findOwnWindow(appWindows.value));
 
 function findHolder(page: Page) {
   return appWindows.value?.find((appWindow) => appWindow.page === page.name);
@@ -62,15 +73,16 @@ function showTab(page: Page) {
   return router.push(findLastAddress(page.name, workspaceId.value));
 }
 
+// The page moved out leaves its place to another tab, or to the first page where it has none.
 async function movePageOut(page: Page) {
   await openAppWindow({
-    appWindow: describePageWindow(page, findLastAddress(page.name, workspaceId.value)),
+    appWindow: makePageWindow(page, findLastAddress(page.name, workspaceId.value)),
   });
 
   if (shownPage.value === page) {
     const other = tabs.value.find((tab) => tab !== page);
 
-    await (other ? showTab(other) : router.push({ name: NO_PAGE, params: { address: [] } }));
+    await (other ? showTab(other) : router.push({ name: PAGES[0].name }));
   }
 }
 
@@ -85,45 +97,81 @@ function listTabMenu(page: Page) {
   return holder === undefined
     ? [
         {
-          label: "Open in a new window",
+          label: "Open in a new app window",
           icon: "i-lucide-app-window",
           onSelect: () => void movePageOut(page),
         },
       ]
     : [
-        { label: "Show window", onSelect: () => void showTab(page) },
         {
-          label: "Back into the main window",
+          label: "Show its app window",
+          icon: "i-lucide-app-window",
+          onSelect: () => void showTab(page),
+        },
+        {
+          label: "Back into the main app window",
+          icon: "i-lucide-undo-2",
           onSelect: () => void movePageBack(page, holder.name),
         },
       ];
 }
 
-const searchKeys = computed(() =>
-  findCommand("palette.open")?.shortcuts.at(0)?.replaceAll("_", " "),
-);
+const searchShortcut = computed(() => findCommand("palette.open")?.kbds.at(0));
 
-// The gear's menu is commands, each with its own label and icon, and Help apart under a rule.
-const gearMenu = computed(() => [
-  listMenuItems(["settings.open", "settings.theme", "settings.mode", "settings.shortcuts"]),
-  listMenuItems(["help.open"]),
-]);
+// The gear's menu is commands, and Help apart under a rule. The switch of the mode names the mode
+// it goes to.
+const gearMenu = computed(() => {
+  const { isDark } = describeTheme(
+    readSetting<string>(SettingKey.ThemeSetting),
+    readSetting<string>(SettingKey.ModeSetting),
+    "",
+  );
+  const [settings, theme, mode, shortcuts] = listMenuItems([
+    "settings.open",
+    "settings.theme",
+    "settings.mode",
+    "settings.shortcuts",
+  ]);
+
+  return [
+    [
+      settings,
+      theme,
+      isDark
+        ? { ...mode, label: "Switch to light", icon: "i-lucide-sun" }
+        : { ...mode, label: "Switch to dark", icon: "i-lucide-moon" },
+      shortcuts,
+    ],
+    listMenuItems(["help.open"]),
+  ];
+});
 
 // The window's own buttons are square and as high as the bar on Windows, and round on Linux. Each
-// is a thin glyph drawn in a square of ten.
+// is a thin glyph drawn in a square of ten, lit on hover, Close in its own red.
 const IS_SQUARE = System.IsWindows();
 const isMaximised = ref(false);
 const readMaximised = useDebounceFn(async () => {
   isMaximised.value = await Window.IsMaximised();
 }, 100);
 const windowButtons = computed(() => [
-  { label: "Minimize", glyph: "M0 5.5h10", run: () => Window.Minimise() },
+  {
+    label: "Minimize",
+    glyph: "M0 5.5h10",
+    hover: "hover:bg-accented hover:text-highlighted",
+    run: () => Window.Minimise(),
+  },
   {
     label: isMaximised.value ? "Restore" : "Maximize",
     glyph: isMaximised.value ? "M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z" : "M.5.5h9v9h-9z",
+    hover: "hover:bg-accented hover:text-highlighted",
     run: () => Window.ToggleMaximise(),
   },
-  { label: "Close", glyph: "M.5.5l9 9M9.5.5l-9 9", run: () => Window.Close() },
+  {
+    label: "Close",
+    glyph: "M.5.5l9 9M9.5.5l-9 9",
+    hover: "hover:bg-(--window-close) hover:text-white",
+    run: () => Window.Close(),
+  },
 ]);
 
 void readMaximised();
@@ -136,16 +184,16 @@ useEventListener(window, "resize", () => void readMaximised());
        drop their words. A stretch to drag the window by always stays. Narrower than all of that,
        the bar is cut off before the window's buttons, which never give way. -->
   <header class="@container/bar flex h-11 shrink-0 border-b border-default bg-muted">
-    <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-1.5 pl-2">
+    <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden pr-1.5 pl-3.5">
       <UButton
-        :class="[TAB_CLASS, shownPage === startPage ? SHOWN_TAB_CLASS : '']"
-        :disabled="!IS_MAIN_WINDOW || startPage === undefined"
+        class="shrink-0 font-semibold text-highlighted"
+        :disabled="!IS_MAIN_WINDOW"
         :label="IS_MAIN_WINDOW ? 'PMT' : undefined"
-        :to="startPage && { name: startPage.name }"
+        :to="{ name: PAGES[0].name }"
         variant="ghost"
       >
         <template #leading>
-          <img alt="" class="size-5" :src="logo" />
+          <img alt="" class="size-5 rounded-chip" :src="logo" />
         </template>
       </UButton>
 
@@ -155,15 +203,15 @@ useEventListener(window, "resize", () => void readMaximised());
           :items="workspaceMenu"
           :ui="{ content: 'min-w-(--reka-dropdown-menu-trigger-width)' }"
         >
-          <UButton class="w-56 min-w-28 shrink-100" trailing-icon="i-lucide-chevron-down">
+          <UButton class="w-56 min-w-28 shrink-100" size="sm" trailing-icon="i-lucide-chevron-down">
             <img
               v-if="openWorkspace"
               alt=""
-              class="size-4 shrink-0"
+              class="size-4.5 shrink-0"
               :src="findGameIcon(openWorkspace.game)"
             />
             <span class="min-w-0 flex-1 truncate text-start">
-              {{ openWorkspace?.name ?? "Choose a workspace" }}
+              {{ openWorkspace?.name ?? "Select a workspace" }}
             </span>
           </UButton>
         </UDropdownMenu>
@@ -171,22 +219,21 @@ useEventListener(window, "resize", () => void readMaximised());
         <nav class="flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden">
           <UContextMenu v-for="tab in tabs" :key="tab.name" :items="listTabMenu(tab)">
             <UButton
-              :class="[TAB_CLASS, tab === shownPage ? SHOWN_TAB_CLASS : '']"
+              class="h-full shrink-0 rounded-none border-b-2 border-transparent hover:bg-transparent"
+              :class="{ 'border-primary text-highlighted': tab === shownPage }"
               :icon="tab.icon"
-              :title="findHolder(tab) ? `${tab.title}, in a window of its own` : tab.title"
+              :title="findHolder(tab) ? `${tab.title}, in an app window of its own` : tab.title"
               :trailing-icon="findHolder(tab) ? 'i-lucide-app-window' : undefined"
               variant="ghost"
               @click="showTab(tab)"
             >
-              <span :class="tab === shownPage ? '' : '@max-[69rem]/bar:hidden'">{{
-                tab.title
-              }}</span>
+              <span class="@max-[69rem]/bar:hidden">{{ tab.title }}</span>
             </UButton>
           </UContextMenu>
         </nav>
       </template>
       <p v-else class="min-w-0 truncate text-highlighted">
-        {{ shownPage?.title }}
+        {{ ownWindow?.title ?? shownPage?.title }}
         <span class="text-dimmed">{{ openWorkspace?.name }}</span>
       </p>
 
@@ -197,13 +244,13 @@ useEventListener(window, "resize", () => void readMaximised());
       <span class="@container flex w-45 min-w-7 shrink-1000">
         <UButton
           aria-label="Search"
-          class="w-full justify-start overflow-hidden text-dimmed"
+          class="w-full justify-start overflow-hidden bg-default text-dimmed hover:bg-accented"
           icon="i-lucide-search"
           size="sm"
           @click="runCommand('palette.open')"
         >
           <span class="grow truncate text-start @max-[5rem]:hidden">Search</span>
-          <UKbd class="@max-[11rem]:hidden">{{ searchKeys }}</UKbd>
+          <UKbd class="@max-[11rem]:hidden" :value="searchShortcut" />
         </UButton>
       </span>
 
@@ -211,7 +258,7 @@ useEventListener(window, "resize", () => void readMaximised());
         <UButton
           aria-label="Settings and help"
           class="shrink-0"
-          icon="i-lucide-settings"
+          icon="i-lucide-sliders-horizontal"
           square
           variant="ghost"
         />
@@ -224,12 +271,7 @@ useEventListener(window, "resize", () => void readMaximised());
         :key="windowButton.label"
         :aria-label="windowButton.label"
         class="flex items-center justify-center text-toned"
-        :class="[
-          IS_SQUARE ? 'w-11.5' : 'size-6 rounded-full bg-accented',
-          windowButton.label === 'Close'
-            ? 'hover:bg-(--window-close) hover:text-white'
-            : 'hover:bg-accented hover:text-highlighted',
-        ]"
+        :class="[IS_SQUARE ? 'w-11.5' : 'size-6 rounded-full bg-accented', windowButton.hover]"
         type="button"
         @click="windowButton.run()"
       >

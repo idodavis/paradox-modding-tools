@@ -1,18 +1,19 @@
 import { useQuery } from "@pinia/colada";
 import * as monaco from "monaco-editor/editor/editor.api";
-import { computed, onScopeDispose, watchEffect } from "vue";
+import { computed, watch } from "vue";
 
+import { disposeOnScope } from "@/app/useMonaco";
 import { MAIN_WINDOW_NAME } from "@/app/windows";
 import { joinSentence } from "@/lib/format";
 import { readQuery } from "@/lib/query";
+import { listEditorGroups } from "@/lib/tabs";
 import { appWindowsQuery, layoutQuery } from "@/queries/app";
 import { findingsQuery, fixesQuery } from "@/queries/editor";
 import { useModelsStore } from "@/stores/models";
 import { useWorkbenchStore } from "@/stores/workbench";
 import type { Fix } from "@internal/loadorder";
-import type { FileFinding } from "@services/editor";
-
-import { listEditorGroups, TAB_FILE } from "./tabs";
+import { TabType } from "@services/app";
+import type { FileFinding, FindingList } from "@services/editor";
 
 /** The name Monaco knows the findings' markers and the command of their fixes by. */
 const FINDINGS_OWNER = "pmt.findings";
@@ -28,7 +29,7 @@ const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
 /**
  * Returns the findings of the files that a tab of any app window shows. From then on the editors
  * of this app window underline each at its first site, where its file is, and their light bulb
- * offers PMT's fix for the ones under the caret.
+ * offers PMT's fix for the ones at the caret.
  */
 export function useFindings() {
   const modelsStore = useModelsStore();
@@ -41,7 +42,7 @@ export function useFindings() {
       [mainWindow.value, ...(appWindows.value ?? [])]
         .flatMap(listEditorGroups)
         .flatMap((editorGroup) => editorGroup.tabs ?? [])
-        .filter((tab) => tab.tabType === TAB_FILE)
+        .filter((tab) => tab.tabType === TabType.TabFile)
         .map((tab) => tab.id),
     ),
   ]);
@@ -51,37 +52,30 @@ export function useFindings() {
     placeholderData: (previous) => previous,
   }));
 
-  function listFileFindings(path: string) {
-    return (findingList.value?.findings ?? []).filter(
-      (finding) => finding.sites?.at(0)?.path === path,
-    );
-  }
+  // The markers are set by each answer and each model opened alone: between two answers Monaco
+  // moves them with the typing, which the last answer's sites would undo.
+  watch(
+    [findingList, () => [...modelsStore.openModels.keys()].join("\n")],
+    () => {
+      for (const [path, { model }] of modelsStore.openModels) {
+        const findings = listFindingsAt(findingList.value, path, model.getFullModelRange());
 
-  watchEffect(() => {
-    for (const [path, { model }] of modelsStore.openModels) {
-      monaco.editor.setModelMarkers(model, FINDINGS_OWNER, listFileFindings(path).map(makeMarker));
-    }
-  });
+        monaco.editor.setModelMarkers(model, FINDINGS_OWNER, findings.map(makeMarker));
+      }
+    },
+    { immediate: true },
+  );
 
-  const registered = [
+  disposeOnScope([
     monaco.editor.registerCommand(FINDINGS_OWNER, (_accessor, fix: Fix, fixedPath: string) => {
       void workbenchStore.applyFix(fix, fixedPath).catch(() => undefined);
     }),
     monaco.languages.registerCodeActionProvider("*", {
-      async provideCodeActions(model, _range, { markers }) {
+      async provideCodeActions(model, range) {
         const path = modelsStore.findPath(model);
-        const marked = listFileFindings(path).filter((finding) => {
-          const made = makeMarker(finding);
-
-          return markers.some(
-            (marker) =>
-              marker.message === made.message &&
-              marker.startLineNumber === made.startLineNumber &&
-              marker.startColumn === made.startColumn,
-          );
-        });
+        const findings = listFindingsAt(findingList.value, path, range);
         // Monaco asks at every move of the caret, and Go is asked only where a finding is.
-        const fixes = marked.length === 0 ? [] : ((await readQuery(fixesQuery(marked))) ?? []);
+        const fixes = findings.length === 0 ? [] : ((await readQuery(fixesQuery(findings))) ?? []);
 
         return {
           actions: fixes.flatMap((fix) =>
@@ -100,11 +94,22 @@ export function useFindings() {
         };
       },
     }),
-  ];
-
-  onScopeDispose(() => registered.forEach((made) => made.dispose()));
+  ]);
 
   return { findingList };
+}
+
+/** Returns the findings whose first site is in the file at a path and meets a range of it. */
+export function listFindingsAt(
+  findingList: FindingList | undefined,
+  path: string,
+  range: monaco.IRange,
+) {
+  return (findingList?.findings ?? []).filter((finding) => {
+    const site = finding.sites?.at(0);
+
+    return site?.path === path && monaco.Range.areIntersectingOrTouching(site.range, range);
+  });
 }
 
 function makeMarker(finding: FileFinding): monaco.editor.IMarkerData {

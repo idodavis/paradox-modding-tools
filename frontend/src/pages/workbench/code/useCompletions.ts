@@ -1,6 +1,6 @@
 import * as monaco from "monaco-editor/editor/editor.api";
-import { onScopeDispose } from "vue";
 
+import { disposeOnScope } from "@/app/useMonaco";
 import { useSettings } from "@/app/useSettings";
 import { SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
 import { completionsQuery, signatureQuery } from "@/queries/editor";
@@ -14,8 +14,8 @@ interface ListedCompletion extends monaco.languages.CompletionItem {
   image?: string;
 }
 
-/** The widest a completion's picture is drawn, in pixels. */
-const PICTURE_WIDTH = 96;
+/** The side of the square a completion's picture is fitted in, in pixels. */
+const PICTURE_SIDE = 96;
 
 const SHOW_DETAILS_ACTION = "pmt.showCompletionDetails";
 
@@ -30,13 +30,7 @@ export function useCompletions() {
   const modelsStore = useModelsStore();
   const { readSetting } = useSettings();
 
-  function askCompletions(model: monaco.editor.ITextModel, position: monaco.Position) {
-    return modelsStore.askModel(model, (text) =>
-      completionsQuery({ ...text, line: position.lineNumber, column: position.column }),
-    );
-  }
-
-  const registered = [
+  disposeOnScope([
     // Monaco opens the details beside its list only when asked, and a picture is shown there.
     monaco.editor.addEditorAction({
       id: SHOW_DETAILS_ACTION,
@@ -47,7 +41,7 @@ export function useCompletions() {
     monaco.languages.registerCompletionItemProvider(SCRIPT_LANGUAGE_IDS, {
       triggerCharacters: [".", "@", "$", ":", "["],
       async provideCompletionItems(model, position) {
-        const list = await askCompletions(model, position);
+        const list = await modelsStore.askAt(model, position, completionsQuery);
         if (!list) {
           return { suggestions: [] };
         }
@@ -60,7 +54,7 @@ export function useCompletions() {
           // Monaco asks again as typing narrows a list that Go trimmed.
           incomplete: list.isTrimmed,
           suggestions: list.completions.map((completion, place): ListedCompletion => ({
-            label: completion.name,
+            label: completion.text,
             // Monaco shows it on the picked row alone, and at the head of the details.
             detail: completion.label,
             kind: monaco.languages.CompletionItemKind.Text,
@@ -74,7 +68,7 @@ export function useCompletions() {
       },
       async resolveCompletionItem(item: ListedCompletion) {
         const picture =
-          item.image && readSetting(SettingKey.CompletionPicturesSetting, true)
+          item.image && readSetting(SettingKey.CompletionPicturesSetting)
             ? await readPicture(item.image)
             : "";
         if (picture === "") {
@@ -94,8 +88,8 @@ export function useCompletions() {
     monaco.languages.registerInlineCompletionsProvider(SCRIPT_LANGUAGE_IDS, {
       groupId: "pmt",
       async provideInlineCompletions(model, position) {
-        const list = readSetting<string[]>(SettingKey.GreyTextSetting, []).includes("pmt")
-          ? await askCompletions(model, position)
+        const list = readSetting<string[]>(SettingKey.GreyTextSetting).includes("pmt")
+          ? await modelsStore.askAt(model, position, completionsQuery)
           : undefined;
         const typed = list ? model.getValueInRange(list.range) : "";
         const first = list?.completions[0];
@@ -104,8 +98,8 @@ export function useCompletions() {
         );
 
         // The likeliest word is the first Go lists, where it goes on from what is typed.
-        return list && first && typed !== "" && isAtWordEnd && first.name.startsWith(typed)
-          ? { items: [{ insertText: first.name, range: list.range }] }
+        return list && first && typed !== "" && isAtWordEnd && first.text.startsWith(typed)
+          ? { items: [{ insertText: first.text, range: list.range }] }
           : { items: [] };
       },
       disposeInlineCompletions: () => undefined,
@@ -113,10 +107,8 @@ export function useCompletions() {
     monaco.languages.registerSignatureHelpProvider(SCRIPT_LANGUAGE_IDS, {
       signatureHelpTriggerCharacters: [" ", "="],
       async provideSignatureHelp(model, position) {
-        const signature = await modelsStore.askModel(model, (text) =>
-          signatureQuery({ ...text, line: position.lineNumber, column: position.column }),
-        );
-        if (!signature?.name) {
+        const signature = await modelsStore.askAt(model, position, signatureQuery);
+        if (!signature?.key) {
           return null;
         }
 
@@ -126,7 +118,7 @@ export function useCompletions() {
           value: {
             signatures: [
               {
-                label: `${signature.name}(${parameters.join(", ")})`,
+                label: `${signature.key}(${parameters.join(", ")})`,
                 parameters: parameters.map((label) => ({ label })),
               },
             ],
@@ -138,9 +130,7 @@ export function useCompletions() {
         };
       },
     }),
-  ];
-
-  onScopeDispose(() => registered.forEach((made) => made.dispose()));
+  ]);
 }
 
 /**
@@ -150,25 +140,25 @@ export function useCompletions() {
  * unless it is typed in some.
  */
 function writeCompletion(
-  { name, isKey, takesBlock }: Completion,
+  { text, isKey, takesBlock }: Completion,
   isQuoted: boolean,
 ): Pick<monaco.languages.CompletionItem, "insertText" | "insertTextRules" | "command"> {
   if (isKey && takesBlock) {
     return {
-      insertText: `${name.replaceAll("$", "\\$")} = {\n\t$0\n}`,
+      insertText: `${text.replaceAll("$", "\\$")} = {\n\t$0\n}`,
       insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
     };
   }
 
   if (isKey) {
-    return { insertText: `${name} = `, command: SUGGEST_AGAIN };
+    return { insertText: `${text} = `, command: SUGGEST_AGAIN };
   }
 
-  if (name.endsWith(":")) {
-    return { insertText: name, command: SUGGEST_AGAIN };
+  if (text.endsWith(":")) {
+    return { insertText: text, command: SUGGEST_AGAIN };
   }
 
-  return { insertText: name.includes(" ") && !isQuoted ? `"${name}"` : name };
+  return { insertText: text.includes(" ") && !isQuoted ? `"${text}"` : text };
 }
 
 /**
@@ -176,21 +166,16 @@ function writeCompletion(
  * other, and "" for a file that cannot be read.
  */
 async function readPicture(path: string) {
-  const response = await fetch(toFileAddress(path, PICTURE_WIDTH));
-  const bitmap = response.ok
-    ? await createImageBitmap(await response.blob()).catch(() => null)
-    : null;
-  if (bitmap === null) {
+  const response = await fetch(toFileAddress(path, PICTURE_SIDE));
+  if (!response.ok) {
     return "";
   }
 
-  const scale = Math.min(1, PICTURE_WIDTH / bitmap.width);
-  const canvas = document.createElement("canvas");
+  const reader = new FileReader();
+  const read = new Promise((resolve) => (reader.onloadend = resolve));
 
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
+  reader.readAsDataURL(await response.blob());
+  await read;
 
-  return canvas.toDataURL();
+  return typeof reader.result === "string" ? reader.result : "";
 }

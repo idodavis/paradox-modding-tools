@@ -40,35 +40,39 @@ export function findLastAddress(page: string, workspaceId: string) {
   return readKept({ workspace: workspaceId }, nameKept(page), `/${page}`);
 }
 
+/** Returns whether this app window holds a page, as the main window and a page's own do. */
+async function isPageHolder() {
+  const appWindows = (await readQuery(appWindowsQuery)) ?? [];
+
+  return holdsPage(appWindows.find((appWindow) => appWindow.name === APP_WINDOW_NAME));
+}
+
 // A page shows in one app window: its own where it has one, and else the main window. An address
 // of a page that another app window shows is handed to Go, which tells that one. An app window
-// that holds no page, as one of editors, shows the address it opened on.
+// that holds no page, as one of editors, shows the address it opened on. Where an address has no
+// page, or its page needs a workspace and none is open, the first page shows, which needs none.
 router.beforeEach(async (to) => {
   const page = findPage(to.name);
   if (page === undefined) {
-    const first = PAGES.at(0);
-
-    return first === undefined || to.name !== NO_PAGE ? true : { name: first.name };
+    return to.name === NO_PAGE ? { name: PAGES[0].name } : true;
   }
 
-  const appWindows = (await readQuery(appWindowsQuery)) ?? [];
-  const own = appWindows.find((appWindow) => appWindow.name === APP_WINDOW_NAME);
-  if (holdsPage(own) && (await AppService.FindPageHolder(page.name)) !== APP_WINDOW_NAME) {
+  if ((await isPageHolder()) && (await AppService.FindPageHolder(page.name)) !== APP_WINDOW_NAME) {
     await AppService.ShowAddress(page.name, to.fullPath);
 
     return false;
   }
 
   if (page.needsWorkspace && !(await readQuery(openWorkspaceQuery))) {
-    const open = PAGES.find((other) => !other.needsWorkspace);
-
-    return open === undefined ? { name: NO_PAGE, params: { address: [] } } : { name: open.name };
+    return { name: PAGES[0].name };
   }
 
   return true;
 });
 
 // Go is told what the user looks at, for the agents, and the address is kept for the page's tab.
+// An app window that holds no page keeps none: its address, as Code's with no explorer, would be
+// the tab's, and the main window would then show Code with nothing in it.
 router.afterEach(async (to) => {
   void McpService.SetView({
     appWindow: APP_WINDOW_NAME,
@@ -77,7 +81,12 @@ router.afterEach(async (to) => {
   });
 
   const openWorkspace = await readQuery(openWorkspaceQuery);
-  if (openWorkspace && typeof to.name === "string" && to.name !== NO_PAGE) {
+  if (
+    openWorkspace &&
+    typeof to.name === "string" &&
+    to.name !== NO_PAGE &&
+    (await isPageHolder())
+  ) {
     writeKept({ workspace: openWorkspace.id }, nameKept(to.name), to.fullPath);
   }
 });

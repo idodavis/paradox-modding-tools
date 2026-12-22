@@ -25,14 +25,12 @@
   --text-13--line-height: 1.25rem;
   --text-14: 0.875rem;
   --text-14--line-height: 1.375rem;
+  --text-15: 0.9375rem;
+  --text-15--line-height: 1.5rem;
   --text-16: 1rem;
   --text-16--line-height: 1.5rem;
   --text-16--font-weight: 600;
   --text-16--letter-spacing: -0.01em;
-  --text-18: 1.125rem;
-  --text-18--line-height: 1.625rem;
-  --text-18--font-weight: 600;
-  --text-18--letter-spacing: -0.01em;
   --text-20: 1.25rem;
   --text-20--line-height: 1.75rem;
   --text-20--font-weight: 600;
@@ -43,38 +41,30 @@
   --radius-tile: 0.625rem;
 }
 
-/* The colors of script, of its braces by their depth, and of what a compare added and removed, that
-   a theme takes from its own colors unless it sets them. A theme sets its own keyword, field and
-   operator. */
-[data-theme] {
-  --diff-add: var(--green);
-  --diff-del: var(--red);
-  --syn-name: var(--purple);
-  --syn-macro: var(--red);
-  --syn-string: var(--green);
-  --syn-number: var(--orange);
-  --syn-command: var(--blue);
-  --syn-comment: var(--fg-3);
-  --syn-link: var(--link);
-  --syn-call: color-mix(in oklab, var(--syn-command) 55%, var(--syn-string));
-  --syn-reference: color-mix(in oklab, var(--syn-name) 60%, var(--fg-1));
-  --bracket-1: var(--syn-operator);
-  --bracket-2: color-mix(in oklab, var(--syn-operator) 62%, var(--syn-macro));
-  --bracket-3: color-mix(in oklab, var(--syn-operator) 55%, var(--syn-comment));
+/* The lists of the panels, the explorer and Problems among them, follow the setting of their text
+   size, and their rows follow it and the setting of row density: a row is 26 and a tree's row 22
+   at the text's 13. */
+@theme inline {
+  --text-panel: var(--panel-text-size);
+  --text-panel--line-height: 1.5;
+  --spacing-row: calc(var(--panel-text-size) * 2 * var(--density));
+  --spacing-tree-row: calc(var(--panel-text-size) * 1.7 * var(--density));
 }
 
-[data-theme="pmt-dark"],
-[data-theme="pmt-light"] {
-  --syn-reference: var(--purple);
-  --syn-field: var(--link);
-  --syn-keyword: var(--accent);
-  --syn-command: var(--red);
-  --syn-call: var(--red);
-  --syn-link: var(--blue);
-  --syn-macro: var(--accent);
-  --syn-operator: var(--fg-2);
+:root {
+  --panel-text-size: 0.8125rem;
+  --density: 1;
 }
 
+[data-density="compact"] {
+  --density: 0.85;
+}
+
+[data-density="relaxed"] {
+  --density: 1.15;
+}
+
+/* PMT's own, after the boards. */
 [data-theme="pmt-dark"] {
   --bg-0: #0f1116;
   --bg-1: #13161c;
@@ -94,6 +84,18 @@
   --blue: #6fb7f0;
   --green: #5ccb8f;
   --purple: #b19cf5;
+  --syn-keyword: #6fb7f0;
+  --syn-effect: #6fb7f0;
+  --syn-definition: #b19cf5;
+  --syn-field: #acd2f1;
+  --syn-scope: #62d3e8;
+  --syn-variable: #f0716b;
+  --syn-choice: #e8c96a;
+  --syn-string: #79cb83;
+  --syn-number: #f0a04b;
+  --syn-boolean: #c6b6fe;
+  --syn-comment: #7f8a98;
+  --syn-operator: #56d6c5;
   --ansi-black: #1e232c;
   --ansi-red: #f0716b;
   --ansi-green: #5ccb8f;
@@ -135,6 +137,18 @@
   --blue: #2568b8;
   --green: #1f8a4c;
   --purple: #6b4fd1;
+  --syn-keyword: #2568b8;
+  --syn-effect: #2568b8;
+  --syn-definition: #6b4fd1;
+  --syn-field: #204470;
+  --syn-scope: #0e7f9a;
+  --syn-variable: #c4372f;
+  --syn-choice: #8a6500;
+  --syn-string: #1f8a4c;
+  --syn-number: #b8650e;
+  --syn-boolean: #5e3fc0;
+  --syn-comment: #6b7684;
+  --syn-operator: #007a75;
   --ansi-black: #1a1f27;
   --ansi-red: #c4372f;
   --ansi-green: #1f8a4c;
@@ -178,13 +192,17 @@
   --green: #a6e3a1;
   --purple: #b4befe;
   --syn-keyword: #cba6f7;
-  --syn-command: #89b4fa;
-  --syn-name: #f9e2af;
-  --syn-operator: #89dceb;
+  --syn-effect: #89b4fa;
+  --syn-definition: #f9e2af;
   --syn-field: #b4befe;
-  --syn-link: #94e2d5;
-  --syn-macro: #eba0ac;
+  --syn-scope: #94e2d5;
+  --syn-variable: #eba0ac;
+  --syn-choice: #f2cdcd;
+  --syn-string: #a6e3a1;
+  --syn-number: #fab387;
+  --syn-boolean: #f38ba8;
   --syn-comment: #7f849c;
+  --syn-operator: #89dceb;
   --ansi-black: #45475a;
   --ansi-red: #f38ba8;
   --ansi-green: #a6e3a1;
@@ -227,13 +245,17 @@
   --green: #40a02b;
   --purple: #7287fd;
   --syn-keyword: #8839ef;
-  --syn-command: #1e66f5;
-  --syn-name: #96620a;
-  --syn-operator: #0085bc;
+  --syn-effect: #1e66f5;
+  --syn-definition: #96620a;
   --syn-field: #5d6fd8;
-  --syn-link: #179299;
-  --syn-macro: #e64553;
+  --syn-scope: #179299;
+  --syn-variable: #e64553;
+  --syn-choice: #dd7878;
+  --syn-string: #40a02b;
+  --syn-number: #c9550a;
+  --syn-boolean: #d20f39;
   --syn-comment: #8c8fa1;
+  --syn-operator: #0085bc;
   --ansi-black: #5c5f77;
   --ansi-red: #d20f39;
   --ansi-green: #40a02b;
@@ -278,11 +300,17 @@
   --green: #98c379;
   --purple: #c678dd;
   --syn-keyword: #c678dd;
-  --syn-command: #61afef;
-  --syn-name: #e5c07b;
-  --syn-operator: #d7dae0;
+  --syn-effect: #61afef;
+  --syn-definition: #e5c07b;
   --syn-field: #abb2bf;
-  --syn-link: #56b6c2;
+  --syn-scope: #56b6c2;
+  --syn-variable: #e06c75;
+  --syn-choice: #d19a66;
+  --syn-string: #98c379;
+  --syn-number: #d19a66;
+  --syn-boolean: #be5046;
+  --syn-comment: #7f848e;
+  --syn-operator: #d7dae0;
   --ansi-black: #3f4451;
   --ansi-red: #e05561;
   --ansi-green: #8cc265;
@@ -325,12 +353,17 @@
   --green: #367a36;
   --purple: #a024a0;
   --syn-keyword: #a024a0;
-  --syn-command: #2f62d6;
-  --syn-name: #b45000;
-  --syn-operator: #383a42;
+  --syn-effect: #2f62d6;
+  --syn-definition: #b45000;
   --syn-field: #573c7f;
-  --syn-link: #007980;
+  --syn-scope: #007980;
+  --syn-variable: #c8133f;
+  --syn-choice: #946300;
+  --syn-string: #367a36;
+  --syn-number: #946300;
+  --syn-boolean: #0184bc;
   --syn-comment: #686b75;
+  --syn-operator: #383a42;
   --ansi-black: #383a42;
   --ansi-red: #e45649;
   --ansi-green: #50a14f;
@@ -374,17 +407,18 @@
   --blue: #69b1ff;
   --green: #60d199;
   --purple: #9d6afb;
-  --diff-add: #07c480;
-  --diff-del: #ff2e3f;
   --syn-keyword: #ffd452;
-  --syn-command: #69b1ff;
-  --syn-name: #ba8ffd;
-  --syn-operator: #5cd5c7;
+  --syn-effect: #69b1ff;
+  --syn-definition: #ba8ffd;
   --syn-field: #b8d4f5;
-  --syn-link: #ffba82;
+  --syn-scope: #ffba82;
+  --syn-variable: #ff6762;
+  --syn-choice: #96d9f6;
   --syn-string: #8cda94;
   --syn-number: #96d9f6;
+  --syn-boolean: #ff91a8;
   --syn-comment: #636363;
+  --syn-operator: #5cd5c7;
   --ansi-black: #171717;
   --ansi-red: #ff2e3f;
   --ansi-green: #0dbe4e;
@@ -415,9 +449,9 @@
   --bg-4: #e5e5e5;
   --line-1: #ededed;
   --line-2: #d4d4d4;
-  --fg-1: #525252;
-  --fg-2: #737373;
-  --fg-3: #8a8a8a;
+  --fg-1: #3d3d3d;
+  --fg-2: #5c5c5c;
+  --fg-3: #6e6e6e;
   --accent: #009fff;
   --accent-ink: #ffffff;
   --link: #1a85d4;
@@ -426,17 +460,18 @@
   --blue: #009fff;
   --green: #07c480;
   --purple: #7b43f8;
-  --diff-add: #18a46c;
-  --diff-del: #d52c36;
   --syn-keyword: #9a7400;
-  --syn-command: #1a6fd4;
-  --syn-name: #9d6afb;
-  --syn-operator: #00877c;
+  --syn-effect: #1a6fd4;
+  --syn-definition: #9d6afb;
   --syn-field: #2a4e7d;
-  --syn-link: #fe8c2c;
-  --syn-macro: #e5243b;
+  --syn-scope: #fe8c2c;
+  --syn-variable: #e5243b;
+  --syn-choice: #08c0ef;
   --syn-string: #0dbe4e;
   --syn-number: #08c0ef;
+  --syn-boolean: #a631be;
+  --syn-comment: #8a8a8a;
+  --syn-operator: #00877c;
   --ansi-black: #1d1d1d;
   --ansi-red: #ff2e3f;
   --ansi-green: #0dbe4e;
@@ -469,8 +504,8 @@
   --bg-4: #4e5254;
   --line-1: #323232;
   --line-2: #515151;
-  --fg-1: #a9b7c6;
-  --fg-2: #919aa6;
+  --fg-1: #bbc7d4;
+  --fg-2: #a9b7c6;
   --fg-3: #8c9096;
   --accent: #4a88c7;
   --accent-ink: #0d1722;
@@ -481,14 +516,17 @@
   --green: #629755;
   --purple: #9876aa;
   --syn-keyword: #cc7832;
-  --syn-command: #ffc66d;
-  --syn-name: #bbb529;
-  --syn-operator: #a9b7c6;
+  --syn-effect: #ffc66d;
+  --syn-definition: #bbb529;
   --syn-field: #9876aa;
-  --syn-link: #299999;
+  --syn-scope: #299999;
+  --syn-variable: #ff6b68;
+  --syn-choice: #6897bb;
   --syn-string: #6a8759;
   --syn-number: #6897bb;
+  --syn-boolean: #93a629;
   --syn-comment: #808080;
+  --syn-operator: #a9b7c6;
   --ansi-black: #3c3f41;
   --ansi-red: #ff6b68;
   --ansi-green: #5fad65;
@@ -531,14 +569,17 @@
   --green: #208a3c;
   --purple: #871094;
   --syn-keyword: #0033b3;
-  --syn-command: #00627a;
-  --syn-name: #9e880d;
-  --syn-operator: #080808;
+  --syn-effect: #00627a;
+  --syn-definition: #9e880d;
   --syn-field: #871094;
-  --syn-link: #b8570a;
+  --syn-scope: #b8570a;
+  --syn-variable: #c93b3b;
+  --syn-choice: #1750eb;
   --syn-string: #067d17;
   --syn-number: #1750eb;
+  --syn-boolean: #800000;
   --syn-comment: #8c8c8c;
+  --syn-operator: #080808;
   --ansi-black: #080808;
   --ansi-red: #c93b3b;
   --ansi-green: #208a3c;
@@ -578,20 +619,20 @@
   --accent-ink: #ffffff;
   --link: #9cdcfe;
   --red: #f14c4c;
-  --orange: #ce9178;
+  --orange: #cca700;
   --blue: #4daafc;
   --green: #89d185;
   --purple: #c586c0;
-  --syn-name: #4ec9b0;
-  --syn-reference: #4ec9b0;
-  --syn-field: #9cdcfe;
   --syn-keyword: #c586c0;
-  --syn-command: #dcdcaa;
-  --syn-call: #dcdcaa;
-  --syn-link: #569cd6;
-  --syn-number: #b5cea8;
+  --syn-effect: #dcdcaa;
+  --syn-definition: #4ec9b0;
+  --syn-field: #9cdcfe;
+  --syn-scope: #569cd6;
+  --syn-variable: #4fc1ff;
+  --syn-choice: #b5cea8;
   --syn-string: #ce9178;
-  --syn-macro: #4fc1ff;
+  --syn-number: #b5cea8;
+  --syn-boolean: #d16969;
   --syn-comment: #6a9955;
   --syn-operator: #d4d4d4;
   --ansi-black: #000000;
@@ -631,20 +672,20 @@
   --accent-ink: #ffffff;
   --link: #001080;
   --red: #cd3131;
-  --orange: #a31515;
+  --orange: #bf8803;
   --blue: #0451a5;
   --green: #098658;
   --purple: #af00db;
-  --syn-name: #267f99;
-  --syn-reference: #267f99;
-  --syn-field: #001080;
   --syn-keyword: #af00db;
-  --syn-command: #795e26;
-  --syn-call: #795e26;
-  --syn-link: #0000ff;
-  --syn-number: #098658;
+  --syn-effect: #795e26;
+  --syn-definition: #267f99;
+  --syn-field: #001080;
+  --syn-scope: #0000ff;
+  --syn-variable: #0070c1;
+  --syn-choice: #098658;
   --syn-string: #a31515;
-  --syn-macro: #0070c1;
+  --syn-number: #098658;
+  --syn-boolean: #811f3f;
   --syn-comment: #008000;
   --syn-operator: #3b3b3b;
   --ansi-black: #000000;
@@ -669,7 +710,7 @@
   color-scheme: light;
 }
 
-/* Crusader Kings */
+/* Crusader Kings, after the boards. */
 [data-theme="ck3-dark"] {
   --bg-0: #140f0e;
   --bg-1: #1a1312;
@@ -689,13 +730,18 @@
   --blue: #86a9d6;
   --green: #8fbf7a;
   --purple: #c29ad6;
-  --syn-keyword: #7f9fe6;
-  --syn-command: #e0a36b;
-  --syn-operator: #c7b8a3;
+  --syn-keyword: #e0a36b;
+  --syn-effect: #e0a36b;
+  --syn-definition: #c29ad6;
   --syn-field: #e8c4a1;
+  --syn-scope: #8fbfc4;
+  --syn-variable: #e2665e;
+  --syn-choice: #e8c87a;
   --syn-string: #a9c48c;
   --syn-number: #76c3ab;
+  --syn-boolean: #d9b0ed;
   --syn-comment: #8a7a69;
+  --syn-operator: #7f9fe6;
   --ansi-black: #2a1f1d;
   --ansi-red: #e2665e;
   --ansi-green: #8fbf7a;
@@ -737,13 +783,18 @@
   --blue: #365a89;
   --green: #46702f;
   --purple: #77448b;
-  --syn-keyword: #2c50b0;
-  --syn-command: #94491a;
-  --syn-operator: #5a463a;
+  --syn-keyword: #94491a;
+  --syn-effect: #94491a;
+  --syn-definition: #77448b;
   --syn-field: #603318;
+  --syn-scope: #26666d;
+  --syn-variable: #a32d27;
+  --syn-choice: #86600f;
   --syn-string: #4a6e2c;
   --syn-number: #117555;
+  --syn-boolean: #284c7a;
   --syn-comment: #766452;
+  --syn-operator: #2c50b0;
   --ansi-black: #2b1d16;
   --ansi-red: #a32d27;
   --ansi-green: #46702f;
@@ -766,7 +817,7 @@
   color-scheme: light;
 }
 
-/* Europa Universalis */
+/* Europa Universalis, after the boards. */
 [data-theme="eu5-dark"] {
   --bg-0: #0c1119;
   --bg-1: #10161f;
@@ -786,15 +837,18 @@
   --blue: #6fb4dd;
   --green: #6cc494;
   --purple: #a99cf0;
-  --syn-keyword: #e8dc7a;
-  --syn-command: #7fb2e6;
-  --syn-name: #b3a2f0;
-  --syn-operator: #a9b6c7;
+  --syn-keyword: #7fb2e6;
+  --syn-effect: #7fb2e6;
+  --syn-definition: #b3a2f0;
   --syn-field: #b3cfec;
-  --syn-link: #69cee6;
+  --syn-scope: #69cee6;
+  --syn-variable: #ec6f68;
+  --syn-choice: #e8dc7a;
   --syn-string: #8fcf9c;
   --syn-number: #e0a867;
+  --syn-boolean: #c8bbff;
   --syn-comment: #7a889b;
+  --syn-operator: #6fd3be;
   --ansi-black: #1a2330;
   --ansi-red: #ec6f68;
   --ansi-green: #6cc494;
@@ -836,14 +890,18 @@
   --blue: #235ca2;
   --green: #25704a;
   --purple: #5c4cb3;
-  --syn-keyword: #5f6b00;
-  --syn-name: #6549b8;
-  --syn-operator: #44546a;
+  --syn-keyword: #235ca2;
+  --syn-effect: #235ca2;
+  --syn-definition: #6549b8;
   --syn-field: #1d3e69;
-  --syn-link: #0b6f8c;
+  --syn-scope: #0b6f8c;
+  --syn-variable: #b0352d;
+  --syn-choice: #5f6b00;
   --syn-string: #2a7344;
   --syn-number: #97560f;
+  --syn-boolean: #11613c;
   --syn-comment: #617085;
+  --syn-operator: #0d736a;
   --ansi-black: #162030;
   --ansi-red: #b0352d;
   --ansi-green: #25704a;
@@ -866,7 +924,7 @@
   color-scheme: light;
 }
 
-/* Victoria */
+/* Victoria, after the boards. */
 [data-theme="vic3-dark"] {
   --bg-0: #0d1312;
   --bg-1: #111917;
@@ -886,14 +944,18 @@
   --blue: #7aa8d8;
   --green: #78c38a;
   --purple: #b59bd9;
-  --syn-keyword: #e6cf7a;
-  --syn-command: #5fbfa6;
-  --syn-operator: #a8b8b0;
+  --syn-keyword: #5fbfa6;
+  --syn-effect: #5fbfa6;
+  --syn-definition: #b59bd9;
   --syn-field: #a3d6c7;
-  --syn-link: #72b8e8;
-  --syn-macro: #e88fb5;
+  --syn-scope: #72b8e8;
+  --syn-variable: #e88fb5;
+  --syn-choice: #71d0d5;
   --syn-string: #a8c47a;
   --syn-number: #e0a060;
+  --syn-boolean: #e3685d;
+  --syn-comment: #7e8f87;
+  --syn-operator: #e6cf7a;
   --ansi-black: #1c2825;
   --ansi-red: #e3685d;
   --ansi-green: #78c38a;
@@ -935,14 +997,18 @@
   --blue: #2f5f9e;
   --green: #2f7a3e;
   --purple: #6f4a9e;
-  --syn-keyword: #796006;
-  --syn-command: #1f6b5c;
-  --syn-operator: #5a4f40;
+  --syn-keyword: #1f6b5c;
+  --syn-effect: #1f6b5c;
+  --syn-definition: #6f4a9e;
   --syn-field: #25483c;
-  --syn-link: #2f5f9e;
-  --syn-macro: #a3407a;
+  --syn-scope: #2f5f9e;
+  --syn-variable: #a3407a;
+  --syn-choice: #13787a;
   --syn-string: #5f7a1f;
+  --syn-number: #a8610f;
+  --syn-boolean: #a2271f;
   --syn-comment: #8a7e6a;
+  --syn-operator: #796006;
   --ansi-black: #2a241b;
   --ansi-red: #b3382e;
   --ansi-green: #2f7a3e;
@@ -965,34 +1031,54 @@
   color-scheme: light;
 }
 
-/* High contrast, for any theme: its faint text becomes its plain text, and its lines its faint
-   text. */
+/* High contrast, for any theme (DF25): black or white grounds, the text at full strength, faint
+   text near it, and lines as strong as faint text was. */
+[data-theme$="-dark"][data-contrast="high"] {
+  --bg-0: #000000;
+  --bg-1: #000000;
+  --bg-2: #0a0a0a;
+  --bg-3: #141414;
+  --bg-4: #242424;
+  --fg-1: #ffffff;
+}
+
+[data-theme$="-light"][data-contrast="high"] {
+  --bg-0: #ffffff;
+  --bg-1: #ffffff;
+  --bg-2: #f5f5f5;
+  --bg-3: #ffffff;
+  --bg-4: #e6e6e6;
+  --fg-1: #000000;
+}
+
 [data-contrast="high"] {
   --fg-2: var(--fg-1);
-  --fg-3: color-mix(in oklab, var(--fg-1) 82%, var(--bg-1));
-  --line-1: color-mix(in oklab, var(--fg-1) 45%, var(--bg-1));
-  --line-2: color-mix(in oklab, var(--fg-1) 70%, var(--bg-1));
+  --fg-3: color-mix(in oklab, var(--fg-1) 85%, var(--bg-1));
+  --line-1: color-mix(in oklab, var(--fg-1) 55%, var(--bg-1));
+  --line-2: color-mix(in oklab, var(--fg-1) 80%, var(--bg-1));
+  --syn-comment: var(--fg-3);
 }
 
 /* What is made from a theme's colors, once for every theme. A theme sets none of these. */
 [data-theme] {
   --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
-  --link-soft: color-mix(in srgb, var(--link) 14%, transparent);
-  --red-soft: color-mix(in srgb, var(--red) 16%, transparent);
-  --orange-soft: color-mix(in srgb, var(--orange) 16%, transparent);
-  --blue-soft: color-mix(in srgb, var(--blue) 16%, transparent);
-  --green-soft: color-mix(in srgb, var(--green) 16%, transparent);
-  --purple-soft: color-mix(in srgb, var(--purple) 16%, transparent);
 
-  /* The four severities of a finding, the worst first. */
+  /* The line under the caret, which every theme sets apart from the editor's ground. */
+  --line-current: color-mix(in oklab, var(--fg-1) 7%, var(--bg-0));
+
+  /* The four severities of a finding, the worst first. The two that break the mod share the
+     boards' serious red, and their icons tell them apart. */
   --severity-critical: var(--red);
-  --severity-error: color-mix(in oklab, var(--red) 55%, var(--orange));
+  --severity-error: var(--red);
   --severity-warning: var(--orange);
   --severity-info: var(--blue);
 
   /* The origin colors share one lightness and chroma in a theme, each with a hue far from the
-     theme's accent and its colors of script. 9 to 16 repeat 1 to 8 darker. */
-  --game: oklch(var(--ol) 0.025 220);
+     theme's accent and its colors of script. 9 to 16 repeat 1 to 8 darker. The game's is the hue
+     of its own interface, a little darker and greyer, and a grey while no game is known: with no
+     --game-interface, --game-tinted is no value and gives way to it. */
+  --game-tinted: oklch(from var(--game-interface) calc(var(--ol) - 0.03) calc(var(--oc) * 0.85) h);
+  --game: var(--game-tinted, oklch(var(--ol) 0.025 220));
   --o1: oklch(var(--ol) calc(var(--oc) * 0.91) 165);
   --o2: oklch(var(--ol) calc(var(--oc) * 1.04) 345);
   --o3: oklch(var(--ol) calc(var(--oc) * 1.27) 135);
@@ -1039,42 +1125,52 @@
 }
 
 @layer base {
-  html,
-  body,
-  #app {
-    height: 100%;
-  }
-  body {
-    line-height: 1.45;
-  }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
 
-  /* Thin scrollbars that show a thumb only while their scroller is hovered. */
+  /* Thin scrollbars with a faint thumb, which a hovered scroller makes plain, so that a list that
+     scrolls always says so. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
+    scrollbar-color: var(--line-1) transparent;
   }
   *:hover {
     scrollbar-color: var(--line-2) transparent;
   }
+
+  /* High contrast outlines what is picked or current, a tab, a row or a segment, as VS Code's
+     does. */
+  [data-contrast="high"]
+    :is(
+      [aria-selected="true"],
+      [aria-current="page"],
+      [aria-current="true"],
+      [data-state="active"],
+      [data-state="checked"]
+    ) {
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+  }
+
+  /* Selected text, in a field as in a page, on a grey ground. */
+  ::selection {
+    background: var(--line-2);
+    color: var(--fg-1);
+  }
+
+  /* The same for WebKit on Linux, which reads these alone. */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   ::-webkit-scrollbar-button {
     display: none;
-    width: 0;
-    height: 0;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background: transparent;
+    background: var(--line-1);
   }
   *:hover::-webkit-scrollbar-thumb {
     background: var(--line-2);

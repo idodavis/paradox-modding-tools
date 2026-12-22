@@ -81,6 +81,13 @@ linters:
       - path: services/agent/file\.go
         linters: [revive]
         text: 'agent\.AgentFile'
+      # the rows of git's acts and the questions put to git repeat git's own words as data
+      - path: services/git/(act|log)\.go
+        linters: [goconst]
+      # the dictionary says a git ref whole, since a bare "ref" is Vue's
+      - path: services/git/status\.go
+        linters: [revive]
+        text: 'git\.GitRef'
 
 formatters:
   enable:

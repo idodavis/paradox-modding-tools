@@ -1,7 +1,23 @@
 import { defineMutation, defineQueryOptions } from "@pinia/colada";
 
+import { APP_WINDOW_NAME } from "@/app/windows";
 import { Service } from "@services/app";
-import type { AppWindow, OpenTabOptions, SettingKey, SplitSide, Tab, TabMove } from "@services/app";
+import type {
+  AppWindow,
+  OpenTabOptions,
+  SettingKey,
+  SplitSide,
+  Tab,
+  TabMove,
+  TabView,
+} from "@services/app";
+
+/** What a search asks Go's match: the words typed, and each choice as the texts it is found by. */
+interface MatchSearch {
+  typed: string;
+  choices: string[][];
+  limit: number;
+}
 
 export const APP_QUERY_KEYS = {
   root: ["app"] as const,
@@ -16,6 +32,7 @@ export const APP_QUERY_KEYS = {
   layout: (appWindowName: string) => [...APP_QUERY_KEYS.layouts(), appWindowName] as const,
   releases: () => [...APP_QUERY_KEYS.root, "releases"] as const,
   update: () => [...APP_QUERY_KEYS.root, "update"] as const,
+  matches: (search: MatchSearch) => [...APP_QUERY_KEYS.root, "matches", search] as const,
 };
 
 /** The release of PMT that runs, or "dev" for a dev build. */
@@ -24,14 +41,10 @@ export const versionQuery = defineQueryOptions({
   query: () => Service.Version(),
 });
 
-/** Why config.json could not be read, and "" where it could. */
+/** Fails with why config.json could not be read, where it could not. */
 export const configErrorQuery = defineQueryOptions({
   key: APP_QUERY_KEYS.configError(),
-  query: () =>
-    Service.VerifyConfig().then(
-      () => "",
-      (error: Error) => error.message,
-    ),
+  query: () => Service.VerifyConfig(),
 });
 
 /** Whether the run before this one never closed. */
@@ -84,16 +97,9 @@ export const updateQuery = defineQueryOptions({
   query: () => Service.FindUpdate(),
 });
 
-/** What a search asks Go's match: the words typed, and each choice as the texts it is found by. */
-interface MatchSearch {
-  typed: string;
-  choices: string[][];
-  limit: number;
-}
-
 /** The choices a search fits, each by its position among the choices, the best fit first. */
 export const matchesQuery = defineQueryOptions((search: MatchSearch) => ({
-  key: [...APP_QUERY_KEYS.root, "matches", search.typed, search.limit, search.choices] as const,
+  key: APP_QUERY_KEYS.matches(search),
   query: async () => (await Service.ListMatches(search.typed, search.choices, search.limit)) ?? [],
 }));
 
@@ -147,20 +153,28 @@ export const useOpenTab = defineMutation({
     Service.OpenTab(opened.appWindowName, opened.tab, opened.options),
 });
 
+// The mutations below act on an editor group of the app window that calls them.
+
 export const useShowTab = defineMutation({
-  mutation: (shown: { appWindowName: string; editorGroupId: number; position: number }) =>
-    Service.ShowTab(shown.appWindowName, shown.editorGroupId, shown.position),
+  mutation: (shown: { editorGroupId: number; position: number }) =>
+    Service.ShowTab(APP_WINDOW_NAME, shown.editorGroupId, shown.position),
+});
+
+/** Has a tab show its file in a view: "" for its text, else as a Sheet or as rich text. */
+export const useShowTabView = defineMutation({
+  mutation: (shown: { editorGroupId: number; position: number; view: TabView }) =>
+    Service.ShowTabView(APP_WINDOW_NAME, shown.editorGroupId, shown.position, shown.view),
 });
 
 export const useCloseTabs = defineMutation({
-  mutation: (closed: { appWindowName: string; editorGroupId: number; positions: number[] }) =>
-    Service.CloseTabs(closed.appWindowName, closed.editorGroupId, closed.positions),
+  mutation: (closed: { editorGroupId: number; positions: number[] }) =>
+    Service.CloseTabs(APP_WINDOW_NAME, closed.editorGroupId, closed.positions),
 });
 
 /** Makes an editor group at a side of another, with a copy of that one's active tab. */
 export const useSplitEditorGroup = defineMutation({
-  mutation: (split: { appWindowName: string; editorGroupId: number; side: SplitSide }) =>
-    Service.SplitEditorGroup(split.appWindowName, split.editorGroupId, split.side),
+  mutation: (split: { editorGroupId: number; side: SplitSide }) =>
+    Service.SplitEditorGroup(APP_WINDOW_NAME, split.editorGroupId, split.side),
 });
 
 export const useMoveTab = defineMutation({

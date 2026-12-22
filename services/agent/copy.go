@@ -212,7 +212,7 @@ func (c *folderCopy) move(path, newPath string) bool {
 
 		moved = true
 		c.mounts.Remove(file.FoldedPath)
-		filePath := files.MovePath(file.Path, path, newPath)
+		filePath := files.ToMovedPath(file.Path, path, newPath)
 		if root, ok := c.mounts.FindRoot(filePath); ok {
 			movedFile, _ := files.ToFile(root, filePath)
 			movedFile.Hash, movedFile.Size, movedFile.ChangedAt = file.Hash, file.Size, file.ChangedAt

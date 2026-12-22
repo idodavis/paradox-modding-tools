@@ -174,8 +174,32 @@ func (s *Service) ListUnsavedTexts() []string {
 	return paths
 }
 
-// ReadDiskText returns the text of a file as the disk holds it, to compare an unsaved one with.
-func (s *Service) ReadDiskText(path string) (files.Text, error) { return files.ReadText(path) }
+// ListLostTexts returns the paths of the unsaved texts that closing the tabs at the positions given
+// of an editor group would leave in no tab, which the user saves or lets go before they close.
+func (s *Service) ListLostTexts(appWindowName string, groupID int, positions []int) ([]string, error) {
+	closing, err := s.layout.ListClosingFiles(appWindowName, groupID, positions)
+	if err != nil {
+		return nil, err
+	}
+
+	unsaved := s.ListUnsavedTexts()
+	isSaved := func(path string) bool {
+		return !slices.ContainsFunc(unsaved, func(other string) bool { return files.IsSamePath(path, other) })
+	}
+
+	return slices.DeleteFunc(closing, isSaved), nil
+}
+
+// ReadDiskText returns the text of a file as the disk holds it, to compare another text of it
+// with. A file that is gone from the disk is an empty text.
+func (s *Service) ReadDiskText(path string) (files.Text, error) {
+	text, err := files.ReadText(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return files.NewText(path, ""), nil
+	}
+
+	return text, err
+}
 
 // SaveTexts writes open texts to their files by their paths, whether or not a tab shows them, in
 // the encoding given or each in its own for "". One that cannot be saved stays unsaved and is an
@@ -213,7 +237,7 @@ func (s *Service) SaveTexts(paths []string, encoding files.Encoding) error {
 		textChanges = append(textChanges, text.toChange())
 	}
 
-	s.followDisk(&saved, fileChanges, textChanges)
+	s.followDisk(&saved, fileChanges, textChanges, nil)
 
 	return errors.Join(saveErrors...)
 }
@@ -294,14 +318,17 @@ func (s *Service) lookupText(path string) (*OpenWorkspace, openText, error) {
 // them. The caller holds mu.
 func (s *Service) followTexts(open *OpenWorkspace, texts map[string]openText, textChanges []TextChange) {
 	s.open.Store(open.refresh(nil, texts))
-	s.sendTextChanges(textChanges)
+	s.sendTextChanges(textChanges, nil)
 	s.app.Event.Emit(EventFilesChanged, FilesChange{})
 }
 
-// sendTextChanges tells of the changes of open texts, and has the tabs follow each: unsaved text
-// that no tab shows gets one, and a file that is gone with nothing unsaved loses its tabs. The tabs
-// of a file that moved follow the edit that moved it.
-func (s *Service) sendTextChanges(textChanges []TextChange) {
+// sendTextChanges tells of the changes of open texts, and has the tabs follow them and the parts
+// of the edit that made them, whether or not a text of theirs is open. Unsaved text that no tab
+// shows gets one. The tabs of what a part moved show it where it is now. Those of what a part
+// deleted, and of an open text whose file is gone, close, unless unsaved text is left there. A
+// move into PMT's trash is a delete. The caller holds mu.
+func (s *Service) sendTextChanges(textChanges []TextChange, editParts []loadorder.EditPart) {
+	moved := map[string]string{}
 	for _, textChange := range textChanges {
 		s.app.Event.Emit(EventTextChanged, textChange)
 
@@ -310,10 +337,28 @@ func (s *Service) sendTextChanges(textChanges []TextChange) {
 		case textChange.IsUnsaved:
 			s.showUnsavedText(textChange.Path)
 		case textChange.DiskHash == "":
-			if err := s.layout.CloseFileTabs(textChange.Path); err != nil {
-				s.app.Logger.Error("close the tabs of a file that is gone", "path", textChange.Path, "error", err)
-			}
+			moved[textChange.Path] = ""
 		}
+	}
+
+	unsavedPaths := s.ListUnsavedTexts()
+	for _, editPart := range editParts {
+		isDeleted := editPart.Work == loadorder.WorkDelete || files.IsUnder(s.folders.Trash, editPart.NewPath)
+		isLeft := slices.ContainsFunc(unsavedPaths, func(path string) bool { return files.IsWithin(editPart.Path, path) })
+		switch {
+		case isDeleted && !isLeft:
+			moved[editPart.Path] = ""
+		case !isDeleted && editPart.Work == loadorder.WorkMove:
+			moved[editPart.Path] = editPart.NewPath
+		}
+	}
+
+	if len(moved) == 0 {
+		return
+	}
+
+	if err := s.layout.FollowFiles(moved); err != nil {
+		s.app.Logger.Error("have the tabs follow the files", "error", err)
 	}
 }
 

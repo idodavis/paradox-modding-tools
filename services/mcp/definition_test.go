@@ -40,8 +40,7 @@ func TestService_definitionTools(t *testing.T) {
 			name:      "lookup_definition_of_an_effect",
 			tool:      "lookup_definition",
 			arguments: map[string]any{"database": "effects", "key": "add_gold"},
-			want: "add_gold, of the database effects\nThe game says of it: Adds gold\nIt works in the scopes " +
-				"character",
+			want:      "add_gold, of the database effects\nThe game says of it: Adds gold\nSupported scopes: character",
 		},
 		{
 			name:      "lookup_definition_of_a_localization",

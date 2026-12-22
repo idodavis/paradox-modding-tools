@@ -12,6 +12,11 @@ const { hasFindButton = false } = defineProps<{
   hasFindButton?: boolean;
 }>();
 
+const emit = defineEmits<{
+  /** The user followed a link whose data-opens names something of the app, which it carries. */
+  open: [opened: string];
+}>();
+
 defineSlots<{
   /** What is read: an article's HTML, or elements written as an article's are. */
   default: () => unknown;
@@ -53,16 +58,19 @@ function step(by: number) {
   }
 }
 
-// A link to a heading scrolls to it, and any other opens in the system's browser.
+// A link to something of the app is its user's to open, one to a heading scrolls to it, and any
+// other opens in the system's browser.
 function openLink(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest("a") : null;
   const address = link?.getAttribute("href");
-  if (!address) {
+  if (!link || !address) {
     return;
   }
 
   event.preventDefault();
-  if (address.startsWith("#")) {
+  if (link.dataset.opens) {
+    emit("open", link.dataset.opens);
+  } else if (address.startsWith("#")) {
     document.getElementById(address.slice(1))?.scrollIntoView();
   } else {
     void Browser.OpenURL(address);

@@ -5,10 +5,17 @@ import type { Playset } from "@internal/install";
 import type { FileEdit } from "@internal/loadorder";
 import type { Install, Mod, Workspace } from "@services/app";
 import { Service } from "@services/workspace";
-import type { AddedMod, FolderOptions } from "@services/workspace";
+import type { AddedMod, DeleteOptions, FolderOptions } from "@services/workspace";
+
+/** Tabs of an editor group of an app window that are to close, by their positions. */
+interface ClosingTabs {
+  appWindowName: string;
+  editorGroupId: number;
+  positions: number[];
+}
 
 /** A workspace to make: what the user says of it, its mods in load order and the playsets ticked. */
-export interface NewWorkspaceOptions {
+interface NewWorkspaceOptions {
   workspace: Workspace;
   mods: AddedMod[];
   playsets: Playset[];
@@ -34,6 +41,8 @@ export const WORKSPACE_QUERY_KEYS = {
   place: (path: string) => [...WORKSPACE_QUERY_KEYS.files(), "place", path] as const,
   diskText: (path: string) => [...WORKSPACE_QUERY_KEYS.files(), "disk-text", path] as const,
   unsavedTexts: () => [...WORKSPACE_QUERY_KEYS.files(), "unsaved-texts"] as const,
+  lostTexts: (closing: ClosingTabs) =>
+    [...WORKSPACE_QUERY_KEYS.unsavedTexts(), "lost", { ...closing }] as const,
 };
 
 /** The open workspace, and null where none is open. */
@@ -103,6 +112,12 @@ export const rootsQuery = defineQueryOptions({
   query: async () => (await Service.ListRoots()) ?? [],
 });
 
+/** The folder of the game's own files, which the explorer lists the game's files from. */
+export const gameFolderQuery = defineQueryOptions({
+  key: [...WORKSPACE_QUERY_KEYS.roots(), "game"] as const,
+  query: () => Service.FindGameFolder(),
+});
+
 /** The places of what a folder holds, its folders first. */
 export const folderQuery = defineQueryOptions(
   (asked: { folder: string; options: FolderOptions }) => ({
@@ -136,6 +151,21 @@ export const unsavedTextsQuery = defineQueryOptions({
 });
 
 /**
+ * The paths of the unsaved texts that closing tabs would leave in no tab. It is never taken as
+ * fresh, since the tabs change with no event of this service.
+ */
+export const lostTextsQuery = defineQueryOptions((closing: ClosingTabs) => ({
+  key: WORKSPACE_QUERY_KEYS.lostTexts(closing),
+  query: async () =>
+    (await Service.ListLostTexts(
+      closing.appWindowName,
+      closing.editorGroupId,
+      closing.positions,
+    )) ?? [],
+  staleTime: 0,
+}));
+
+/**
  * Returns the address the service gives a file of an install or of a mod at: an image no larger
  * than a square of so many pixels a side needs.
  */
@@ -166,17 +196,13 @@ export const useSaveMods = defineMutation({
 
 /** Removes a workspace's record. Its mods' folders stay on disk. */
 export const useDeleteWorkspace = defineMutation({
-  mutation: (removed: { id: string; withAgentFolder: boolean }) =>
-    Service.DeleteWorkspace(removed.id, { withAgentFolder: removed.withAgentFolder }),
+  mutation: (removed: { id: string; options: DeleteOptions }) =>
+    Service.DeleteWorkspace(removed.id, removed.options),
 });
 
-/**
- * Adds an install, where it has no id, or changes the one that has it. Gives its id. When it was
- * scanned is Go's own to keep, so the zero time is sent.
- */
+/** Adds an install, where it has no id, or changes the one that has it. Gives its id. */
 export const useSaveInstall = defineMutation({
-  mutation: ({ id, game, name, folder, version }: Omit<Install, "scannedAt">) =>
-    Service.SaveInstall({ id, game, name, folder, version, scannedAt: "0001-01-01T00:00:00Z" }),
+  mutation: (saved: Install) => Service.SaveInstall(saved),
 });
 
 export const useDeleteInstall = defineMutation({

@@ -49,6 +49,21 @@ export const AppLayoutChanged = "app:layout-changed";
 export const AppRangeShown = "app:range-shown";
 
 /**
+ * Name of the custom event "git:changed".
+ */
+export const GitChanged = "git:changed";
+
+/**
+ * Name of the custom event "terminal:shells-changed".
+ */
+export const TerminalShellsChanged = "terminal:shells-changed";
+
+/**
+ * Name of the custom event "wiki:changed".
+ */
+export const WikiChanged = "wiki:changed";
+
+/**
  * Name of the custom event "workspace:files-changed".
  */
 export const WorkspaceFilesChanged = "workspace:files-changed";

@@ -16,6 +16,11 @@ import (
 // none of the game or of another mod is at the same relative path. In a database's folder and
 // below a localization folder the file is named for the mod's folder.
 func (l *LoadOrder) BuildNewPath(folder string) string {
+	return l.buildNewPath(folder, l.hasFileAt)
+}
+
+// buildNewPath returns the first path BuildNewPath names that is not taken.
+func (l *LoadOrder) buildNewPath(folder string, isTaken func(root files.Root, filePath string) bool) string {
 	root, _ := l.Mounts.FindRoot(folder)
 	file, _ := files.ToFile(root, filepath.Join(folder, "new.yml"))
 
@@ -29,7 +34,7 @@ func (l *LoadOrder) BuildNewPath(folder string) string {
 	}
 
 	newPath := filepath.Join(folder, name+ending)
-	for count := 2; l.hasFileAt(root, newPath); count++ {
+	for count := 2; isTaken(root, newPath); count++ {
 		newPath = filepath.Join(folder, name+"_"+strconv.Itoa(count)+ending)
 	}
 
@@ -102,6 +107,15 @@ func (l *LoadOrder) hasFileAt(root files.Root, filePath string) bool {
 	_, _, ok := l.Mounts.FindLoaded(file.RelativePath)
 
 	return ok
+}
+
+// hasOtherFileAt reports whether the game reads a file of another root at the relative path a
+// path below a root has, so that a file there would stand in its place.
+func (l *LoadOrder) hasOtherFileAt(root files.Root, filePath string) bool {
+	file, _ := files.ToFile(root, filePath)
+	loaded, _, ok := l.Mounts.FindLoaded(file.RelativePath)
+
+	return ok && loaded.Origin != root.Origin
 }
 
 // nameFromFolder returns a mod's folder as the beginning of a file's name or of an event's key.

@@ -1,4 +1,4 @@
-import { useQuery } from "@pinia/colada";
+import { useQuery, useQueryCache } from "@pinia/colada";
 import { computed } from "vue";
 
 import { settingsQuery, useSaveSetting } from "@/queries/app";
@@ -13,32 +13,44 @@ export interface Indent {
   size: number;
 }
 
-/** Returns the value in force of a setting among those listed, and the fallback for none. */
-export function findSettingValue<Value>(settings: Setting[], key: SettingKey, fallback: Value) {
-  const found = settings.find((setting) => setting.key === key);
+/** Returns the value in force of a setting among those listed: its own, else the catalog's default. */
+export function findSettingValue<Value>(settings: Setting[], key: SettingKey) {
+  return settings.find((setting) => setting.key === key)?.value as Value;
+}
 
-  return found === undefined ? fallback : (found.value as Value);
+/** Returns the CSS font family of the code font a setting names, with the app's own after it. */
+export function makeCodeFontFamily(name: string) {
+  return `"${name.replaceAll('"', "")}", "Geist Mono", monospace`;
 }
 
 /**
- * Returns the open workspace and the catalog with the values in force for it, or for the app
- * alone where no workspace is open.
+ * Returns the catalog with the values in force for the open workspace, or for the app alone
+ * where none is open. The app's are read before the frontend starts (main.ts), and stand while a
+ * workspace's are read, so a setting always has its value.
  */
 export function useSettings() {
+  const queryCache = useQueryCache();
   const { data: openWorkspace } = useQuery(openWorkspaceQuery);
   const workspaceId = computed(() => openWorkspace.value?.id ?? "");
-  const { state: settingsState } = useQuery(() => settingsQuery(workspaceId.value));
+  const { data: allSettings } = useQuery(() => ({
+    ...settingsQuery(workspaceId.value),
+    placeholderData: (previous: Setting[] | undefined) =>
+      previous ?? queryCache.getQueryData(settingsQuery("").key),
+  }));
   // A setting that only a workspace sets is listed while one is open.
   const settings = computed(() =>
-    (settingsState.value.data ?? []).filter(
+    (allSettings.value ?? []).filter(
       (setting) => workspaceId.value !== "" || setting.owner !== SettingOwner.OwnerWorkspace,
     ),
   );
   const { mutate: saveSetting } = useSaveSetting();
 
-  /** Returns the value in force of a setting by its key, and the fallback until it is read. */
-  function readSetting<Value>(key: SettingKey, fallback: Value) {
-    return findSettingValue(settings.value, key, fallback);
+  function findSetting(key: SettingKey) {
+    return allSettings.value?.find((setting) => setting.key === key);
+  }
+
+  function readSetting<Value>(key: SettingKey) {
+    return findSettingValue<Value>(allSettings.value ?? [], key);
   }
 
   /**
@@ -46,11 +58,8 @@ export function useSettings() {
    * has its own, else for the app.
    */
   function writeSetting(key: SettingKey, value: unknown) {
-    const found = settings.value.find((setting) => setting.key === key);
-    const isWorkspaces = found?.isOwn || found?.owner === SettingOwner.OwnerWorkspace;
-
-    saveSetting({ key, value, workspaceId: isWorkspaces ? workspaceId.value : "" });
+    saveSetting({ key, value, workspaceId: findSetting(key)?.workspaceId ?? "" });
   }
 
-  return { openWorkspace, workspaceId, settings, readSetting, writeSetting };
+  return { settings, findSetting, readSetting, writeSetting };
 }

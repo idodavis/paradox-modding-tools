@@ -7,6 +7,8 @@
 game:
   name: Victoria 3
   short_name: Vic3
+  # The text format blue, color {0.41, 0.67, 0.74}, of gui/textformatting.gui:70.
+  interface_color: "#69abbd"
   descriptor: .metadata/metadata.json
   # Every mod of the Workshop writes these keys, and all of them have multiplayer_synchronized.
   new_descriptor: |
@@ -195,25 +197,32 @@ schema:
     # A building group takes from its parent_group what it does not write itself.
     building_groups: {folder: common/building_groups, fields: {parent_group: {relation: parent}}}
 
+    # The same in the singular as in the plural.
+    prestige_goods: {folder: common/prestige_goods, singular_label: prestige goods}
+
     # What the game lists the definitions of each of these under: the key nearly every one writes,
     # with a few values among them all. The explorer lists them the same way.
-    buildings: {folder: common/buildings, group_field: building_group}
-    character_traits: {folder: common/character_traits, group_field: type}
-    combat_unit_types: {folder: common/combat_unit_types, group_field: group}
-    country_definitions: {folder: common/country_definitions, group_field: country_type}
-    discrimination_traits: {folder: common/discrimination_traits, group_field: type}
-    goods: {folder: common/goods, group_field: category}
-    journal_entries: {folder: common/journal_entries, group_field: group}
-    law_groups: {folder: common/law_groups, group_field: law_group_category}
-    laws: {folder: common/laws, group_field: group}
-    mobilization_options: {folder: common/mobilization_options, group_field: group}
-    objective_subgoals: {folder: common/objective_subgoals, group_field: category}
-    political_movements: {folder: common/political_movements, group_field: category}
-    ship_modifications: {folder: common/ship_modifications, group_field: type}
-    ship_types: {folder: common/ship_types, group_field: ship_group}
-    technologies: {folder: common/technology/technologies, group_field: category}
-    themes: {folder: common/themes, group_field: category}
-    tutorial_lessons: {folder: common/tutorial_lessons, group_field: chain}
+    buildings: {folder: common/buildings, subgroup_field: building_group}
+    character_traits: {folder: common/character_traits, subgroup_field: type}
+    combat_unit_types: {folder: common/combat_unit_types, subgroup_field: group}
+    country_definitions: {folder: common/country_definitions, subgroup_field: country_type}
+    discrimination_traits: {folder: common/discrimination_traits, subgroup_field: type}
+    goods: {singular_label: goods, folder: common/goods, subgroup_field: category}
+    # See common/journal_entries/journal_entries.md for the three keys.
+    journal_entries:
+      folder: common/journal_entries
+      subgroup_field: group
+      text_keys: {reason: "%s_reason", status_desc: "%s_status", progress_desc: "%s_progress"}
+    law_groups: {folder: common/law_groups, subgroup_field: law_group_category}
+    laws: {folder: common/laws, subgroup_field: group}
+    mobilization_options: {folder: common/mobilization_options, subgroup_field: group}
+    objective_subgoals: {folder: common/objective_subgoals, subgroup_field: category}
+    political_movements: {folder: common/political_movements, subgroup_field: category}
+    ship_modifications: {folder: common/ship_modifications, subgroup_field: type}
+    ship_types: {folder: common/ship_types, subgroup_field: ship_group}
+    technologies: {folder: common/technology/technologies, subgroup_field: category}
+    themes: {folder: common/themes, subgroup_field: category}
+    tutorial_lessons: {folder: common/tutorial_lessons, subgroup_field: chain}
 
     # Every block has the same word, macro or category. Its key is in the block.
     data_binding: {folder: data_binding, keyed_by: definition}

@@ -43,7 +43,12 @@ func (s *Service) lookupDefinition(request definitionRequest) (string, error) {
 		lines = append(lines, "Its description: "+definition.Description)
 	}
 	if field := definition.Field; field != nil {
-		lines = append(lines, describeField(field)...)
+		if field.Description != "" {
+			lines = append(lines, "The game says of it: "+field.Description)
+		}
+		for _, fact := range document.ListFieldFacts(asked.loadOrder.Schema, field, true) {
+			lines = append(lines, fact.Label+": "+fact.Sentence)
+		}
 	}
 
 	if len(definition.WinnerReason) > 0 {
@@ -68,22 +73,6 @@ func (s *Service) lookupDefinition(request definitionRequest) (string, error) {
 	}
 
 	return strings.Join(lines, "\n"), nil
-}
-
-// describeField returns what the dumps say of a key, a line for each thing they do.
-func describeField(field *schema.Field) []string {
-	var lines []string
-	if field.Description != "" {
-		lines = append(lines, "The game says of it: "+field.Description)
-	}
-	if len(field.Scopes) > 0 {
-		lines = append(lines, "It works in the scopes "+strings.Join(field.Scopes, ", "))
-	}
-	if len(field.OutputScopes) > 0 {
-		lines = append(lines, "It leads to the scopes "+strings.Join(field.OutputScopes, ", "))
-	}
-
-	return lines
 }
 
 type referencesRequest struct {

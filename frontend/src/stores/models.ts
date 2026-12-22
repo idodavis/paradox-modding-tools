@@ -2,21 +2,21 @@ import type { UseQueryOptions } from "@pinia/colada";
 import { Events } from "@wailsio/runtime";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { defineStore } from "pinia";
-import { nextTick, shallowRef, triggerRef, watch } from "vue";
+import { nextTick, shallowRef, triggerRef } from "vue";
 
 import { formatError } from "@/lib/format";
 import { readQuery } from "@/lib/query";
-import { findLanguage, makeLegend, paintModel, SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
-import { useMonaco } from "@/lib/useMonaco";
-import { categoriesQuery, tokensQuery } from "@/queries/editor";
-import type { TextVersion } from "@/queries/editor";
+import { findLanguage, paintModel, SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
+import { useToasts } from "@/lib/useToasts";
+import { tokensQuery } from "@/queries/editor";
+import type { TextLines, TextPosition, TextVersion } from "@/queries/editor";
 import { WorkspaceTextChanged } from "@events";
 import type { Encoding } from "@internal/files";
 import { Service } from "@services/workspace";
 import type { TextChange, TextEdit, TextState } from "@services/workspace";
 
 /** One open file's model, with how its text stands to its file. */
-export interface OpenModel {
+interface OpenModel {
   model: monaco.editor.ITextModel;
   textState: TextState;
   encoding: Encoding;
@@ -71,14 +71,14 @@ export const useModelsStore = defineStore("models", () => {
     }
   });
 
-  // Monaco keeps a theme's colors with each word, so every model is painted again in a new theme.
-  const { themeBlock } = useMonaco();
+  const { showError } = useToasts();
 
-  watch(themeBlock, () => {
+  /** Paints every model again, as a new theme asks: Monaco keeps a theme's colors with each word. */
+  function repaintModels() {
     for (const { model } of openModels.value.values()) {
       void repaintModel(model);
     }
-  });
+  }
 
   /**
    * Opens a file's model for one tab, and returns its sync, which the tab gives to closeModel. The
@@ -166,6 +166,31 @@ export const useModelsStore = defineStore("models", () => {
     return text && readQuery(makeOptions(text));
   }
 
+  /** Asks Go, as askModel does, of a position of a model's text, as Monaco gives one. */
+  function askAt<Answer>(
+    model: monaco.editor.ITextModel,
+    { lineNumber: line, column }: monaco.IPosition,
+    makeOptions: (text: TextPosition) => UseQueryOptions<Answer>,
+  ) {
+    return askModel(model, (text) => makeOptions({ ...text, line, column }));
+  }
+
+  /** Asks Go, as askModel does, of the lines of a range of a model's text, as Monaco gives one. */
+  function askLines<Answer>(
+    model: monaco.editor.ITextModel,
+    { startLineNumber: first, endLineNumber: last }: monaco.IRange,
+    makeOptions: (text: TextLines) => UseQueryOptions<Answer>,
+  ) {
+    return askModel(model, (text) => makeOptions({ ...text, first, last }));
+  }
+
+  /** Returns an open file's path with the version its text is at now, and undefined for any other. */
+  function findText(path: string): TextVersion | undefined {
+    const version = openModels.value.get(path)?.textState.version;
+
+    return version === undefined ? undefined : { path, version };
+  }
+
   async function openText(sync: ModelSync) {
     try {
       const opened = await Service.OpenText(sync.path);
@@ -191,8 +216,10 @@ export const useModelsStore = defineStore("models", () => {
     }
   }
 
-  // Makes a model for a sync's path, which sends Go what is typed in it. Without a language Monaco
-  // tells one by the path's ending.
+  /**
+   * Makes a model for a sync's path, which sends Go what is typed in it. Without a language Monaco
+   * tells one by the path's ending.
+   */
   function makeModel(
     sync: ModelSync,
     text: string,
@@ -218,7 +245,7 @@ export const useModelsStore = defineStore("models", () => {
     return model;
   }
 
-  // Has a model be the one of a sync's path, in place of the one that path has.
+  /** Has a model be the one of a sync's path, in place of the one that path has. */
   function setModel(
     sync: ModelSync,
     model: monaco.editor.ITextModel,
@@ -228,21 +255,22 @@ export const useModelsStore = defineStore("models", () => {
     triggerRef(openModels);
   }
 
-  // Sets Go's colors on a whole model, for its text at a version. Monaco asks for the colors of the
-  // lines in view alone, a moment after they show, so a model painted whole shows and scrolls in
-  // its colors.
+  /**
+   * Sets Go's colors on a whole model, for its text at a version. Monaco asks for the colors of the
+   * lines in view alone, a moment after they show, so a model painted whole shows and scrolls in
+   * its colors.
+   */
   async function paintWhole(model: monaco.editor.ITextModel, text: TextVersion) {
     if (!SCRIPT_LANGUAGE_IDS.includes(model.getLanguageId())) {
       return;
     }
 
     const typed = model.getVersionId();
-    const categories = await readQuery(categoriesQuery);
     const numbers = await readQuery(tokensQuery({ ...text, first: 1, last: model.getLineCount() }));
 
     // What was typed while Go was asked has moved the words, and Monaco asks for those in view.
-    if (categories && numbers && model.getVersionId() === typed) {
-      paintModel(model, makeLegend(categories), numbers);
+    if (numbers && model.getVersionId() === typed) {
+      paintModel(model, numbers);
     }
   }
 
@@ -254,7 +282,7 @@ export const useModelsStore = defineStore("models", () => {
     }
   }
 
-  // Keeps how a text stands to its file, and its encoding where that is told with it.
+  /** Keeps how a text stands to its file, and its encoding where that is told with it. */
   function setTextState(
     sync: ModelSync,
     { version, isUnsaved, diskHash, isStale }: TextState,
@@ -273,8 +301,10 @@ export const useModelsStore = defineStore("models", () => {
     triggerRef(openModels);
   }
 
-  // Sends what was typed, one change of the model at a time, each in the text of the version
-  // before it.
+  /**
+   * Sends what was typed, one change of the model at a time, each in the text of the version
+   * before it. Where Go refuses one, the model takes Go's text, and the refusal is said.
+   */
   async function sendEdits(sync: ModelSync) {
     if (sync.sending !== undefined) {
       return;
@@ -290,12 +320,9 @@ export const useModelsStore = defineStore("models", () => {
         setTextState(sync, await Service.EditText(sync.path, version, edits));
       }
     } catch (error) {
-      // Go has another text than the one this was typed in, or the file takes no change, so the
-      // model takes Go's text.
       sync.unsentEdits = [];
       await resetModel(sync);
-
-      throw error;
+      showError("What was typed could not be kept", error);
     } finally {
       sync.sending = undefined;
       applyWaitingChanges(sync);
@@ -309,8 +336,10 @@ export const useModelsStore = defineStore("models", () => {
     }
   }
 
-  // Takes what Go tells of a text: its edits where they are not this app window's own typing, and
-  // how it stands to its file.
+  /**
+   * Takes what Go tells of a text: its edits where they are not this app window's own typing, and
+   * how it stands to its file.
+   */
   function applyChange(sync: ModelSync, textChange: TextChange) {
     const open = openModels.value.get(sync.path);
     if (open === undefined || textChange.version < open.textState.version) {
@@ -334,8 +363,10 @@ export const useModelsStore = defineStore("models", () => {
     setTextState(sync, textChange, textChange.encoding);
   }
 
-  // Monaco names a model by its path for good, so a moved file gets a new one with the same text.
-  // Go tells of the move before any tab can ask for the file at its new path.
+  /**
+   * Gives a moved file's text a new model, with the same text: Monaco names a model by its path
+   * for good. Go tells of the move before any tab can ask for the file at its new path.
+   */
   function moveModel(sync: ModelSync, open: OpenModel, textChange: TextChange) {
     syncs.delete(sync.path);
     openModels.value.delete(sync.path);
@@ -344,15 +375,15 @@ export const useModelsStore = defineStore("models", () => {
     syncs.set(sync.path, sync);
     const { model } = open;
     const moved = makeModel(sync, model.getValue(), model.getEOL(), model.getLanguageId());
+    const { version, isUnsaved, diskHash, isStale, encoding } = textChange;
 
-    setModel(sync, moved, { textState: textChange, encoding: textChange.encoding });
-    setTextState(sync, textChange);
+    setModel(sync, moved, { textState: { version, isUnsaved, diskHash, isStale }, encoding });
     void repaintModel(moved);
     // The editors that show the old model take the new one first.
     void nextTick(() => open.model.dispose());
   }
 
-  // Gives a model the text Go has, as one edit that undo takes back.
+  /** Gives a model the text Go has, as one edit that undo takes back. */
   async function resetModel(sync: ModelSync) {
     const opened = await Service.OpenText(sync.path);
     await Service.CloseText(sync.path);
@@ -374,5 +405,17 @@ export const useModelsStore = defineStore("models", () => {
     isApplying = false;
   }
 
-  return { openModels, openFailures, openModel, closeModel, findPath, settleModel, askModel };
+  return {
+    openModels,
+    openFailures,
+    openModel,
+    closeModel,
+    findPath,
+    findText,
+    settleModel,
+    askModel,
+    askAt,
+    askLines,
+    repaintModels,
+  };
 });

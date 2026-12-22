@@ -3,24 +3,12 @@ import type { QueryCache } from "@pinia/colada";
 
 import { readStream } from "@/lib/stream";
 import type { AskedDefinition } from "@/queries/editor";
+import type { Site } from "@internal/document";
 import { Service } from "@services/search";
 import type { FileHits, TextSearch } from "@services/search";
-import { Service as WorkspaceService } from "@services/workspace";
 
 /** The name of the stream Go searches the files' text on, which is its search.StreamSearch. */
 const STREAM_SEARCH = "search";
-
-export const SEARCH_QUERY_KEYS = {
-  root: ["search"] as const,
-  texts: () => [...SEARCH_QUERY_KEYS.root, "texts"] as const,
-  text: (search: TextSearch) => [...SEARCH_QUERY_KEYS.texts(), { ...search }] as const,
-  definitions: ({ typed, limit }: TypedSearch) =>
-    [...SEARCH_QUERY_KEYS.root, "definitions", typed, limit] as const,
-  files: ({ typed, limit, origins, folder }: FileSearch) =>
-    [...SEARCH_QUERY_KEYS.root, "files", typed, limit, origins, folder] as const,
-  references: ({ database, definitionKey, askedFrom }: AskedDefinition) =>
-    [...SEARCH_QUERY_KEYS.root, "references", database, definitionKey, askedFrom] as const,
-};
 
 /** What is typed to find something by its name, and the most Go is to find of it. */
 interface TypedSearch {
@@ -35,17 +23,26 @@ interface FileSearch extends TypedSearch {
   folder: string;
 }
 
+export const SEARCH_QUERY_KEYS = {
+  root: ["search"] as const,
+  texts: () => [...SEARCH_QUERY_KEYS.root, "texts"] as const,
+  text: (search: TextSearch) => [...SEARCH_QUERY_KEYS.texts(), search] as const,
+  definitions: (asked: TypedSearch) => [...SEARCH_QUERY_KEYS.root, "definitions", asked] as const,
+  files: (asked: FileSearch) => [...SEARCH_QUERY_KEYS.root, "files", asked] as const,
+  references: (asked: AskedDefinition) => [...SEARCH_QUERY_KEYS.root, "references", asked] as const,
+};
+
 /** The definitions and the localization keys that fit what is typed, the best first. */
 export const foundDefinitionsQuery = defineQueryOptions((asked: TypedSearch) => ({
   key: SEARCH_QUERY_KEYS.definitions(asked),
-  query: () => Service.FindDefinitions(asked.typed, asked.limit),
+  query: () => Service.SearchDefinitions(asked.typed, asked.limit),
 }));
 
 /** The files asked for whose relative path fits what is typed, the best first. */
 export const foundFilesQuery = defineQueryOptions((asked: FileSearch) => ({
   key: SEARCH_QUERY_KEYS.files(asked),
   query: async () =>
-    (await Service.FindFiles(asked.typed, asked.origins, asked.folder, asked.limit)) ?? [],
+    (await Service.SearchFiles(asked.typed, asked.origins, asked.folder, asked.limit)) ?? [],
 }));
 
 /**
@@ -64,15 +61,22 @@ export const textSearchQuery = defineQueryOptions((search: TextSearch) => ({
 export const referenceHitsQuery = defineQueryOptions((asked: AskedDefinition) => ({
   key: SEARCH_QUERY_KEYS.references(asked),
   query: async () =>
-    (await Service.FindReferences(asked.database, asked.definitionKey, asked.askedFrom)) ?? [],
+    (await Service.ListReferenceHits(asked.database, asked.definitionKey, asked.askedFrom)) ?? [],
 }));
 
 /**
  * Asks again for the hits of one file whose text changed, in every text search that has an
  * answer, and puts them in that answer in the file's place: at its end for a file that had none.
+ * A search still streaming runs again whole, since its stream would write over the file's place.
  */
 export function refreshFileHits(queryCache: QueryCache, path: string) {
-  for (const { key } of queryCache.getEntries({ key: SEARCH_QUERY_KEYS.texts() })) {
+  for (const entry of queryCache.getEntries({ key: SEARCH_QUERY_KEYS.texts() })) {
+    const { key } = entry;
+    if (entry.asyncStatus.value === "loading") {
+      void queryCache.invalidateQueries({ key, exact: true });
+      continue;
+    }
+
     const found = queryCache.getQueryData<FileHits[]>(key);
     if (found === undefined) {
       continue;
@@ -97,10 +101,11 @@ export function refreshFileHits(queryCache: QueryCache, path: string) {
 }
 
 /**
- * Writes a text in place of every hit of a search in the user's own mods, as one file edit, and
- * gives the file edit that undoes it. An open file that had nothing unsaved is saved.
+ * Writes a text in place of the hits of a search at the sites given, those the Search view still
+ * shows, in the user's own mods, as one file edit, and gives the file edit that undoes it. An open
+ * file that had nothing unsaved is saved.
  */
 export const useReplaceAll = defineMutation({
-  mutation: async (replaced: { search: TextSearch; replacement: string }) =>
-    WorkspaceService.ApplySavedEdit(await Service.Replace(replaced.search, replaced.replacement)),
+  mutation: (replaced: { search: TextSearch; replacement: string; shown: Site[] }) =>
+    Service.Replace(replaced.search, replaced.replacement, replaced.shown),
 });

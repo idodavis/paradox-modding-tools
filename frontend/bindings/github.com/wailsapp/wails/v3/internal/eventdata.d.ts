@@ -23,6 +23,9 @@ declare module "@wailsio/runtime" {
             "app:job-changed": app$0.JobProgress;
             "app:layout-changed": string;
             "app:range-shown": app$0.ShownRange;
+            "git:changed": void;
+            "terminal:shells-changed": void;
+            "wiki:changed": void;
             "workspace:files-changed": workspace$0.FilesChange;
             "workspace:game-closed": workspace$0.ClosedGame;
             "workspace:open-workspace-changed": void;

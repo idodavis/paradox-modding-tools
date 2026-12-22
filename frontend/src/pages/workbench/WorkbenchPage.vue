@@ -1,71 +1,120 @@
 <script setup lang="ts">
+import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
 import { useEventListener } from "@vueuse/core";
-import { computed, onActivated, onDeactivated, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onActivated,
+  onDeactivated,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { useRouter } from "vue-router";
 
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import type { Indent } from "@/app/useSettings";
-import { APP_WINDOW_NAME, describeExplorerWindow } from "@/app/windows";
+import {
+  APP_WINDOW_NAME,
+  IS_MAIN_WINDOW,
+  makeExplorerWindow,
+  MAIN_WINDOW_NAME,
+} from "@/app/windows";
 import ExplorerView from "@/components/ExplorerView.vue";
 import FindingTally from "@/components/FindingTally.vue";
+import StatusBarItems from "@/components/StatusBarItems.vue";
 import TipStrip from "@/components/TipStrip.vue";
 import { ENCODING_LABELS } from "@/lib/file";
+import { formatCount } from "@/lib/format";
 import { makeKeptStorage } from "@/lib/kept";
+import { listNamesWithin } from "@/lib/path";
 import { useSavedPixelSize } from "@/lib/splitter";
 import { describeLanguage } from "@/lib/syntax";
-import { layoutQuery, useCloseAppWindow, useOpenAppWindow } from "@/queries/app";
+import {
+  findActivePath,
+  findActiveTab,
+  listCompareSides,
+  makeCompareTab,
+  makeFileTab,
+  makeSheetTab,
+  nameCompareSide,
+} from "@/lib/tabs";
+import {
+  layoutQuery,
+  useCloseAppWindow,
+  useOpenAppWindow,
+  useOpenTab,
+  useShowAppWindow,
+} from "@/queries/app";
+import { gitStatusQuery, nameGitHead } from "@/queries/git";
+import { useRefreshWiki, wikiQuery } from "@/queries/wiki";
 import { placeQuery, useSaveTexts } from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
 import { useWorkbenchStore } from "@/stores/workbench";
 import type { Site } from "@internal/document";
 import { Encoding } from "@internal/files";
-import { SettingKey } from "@services/app";
+import { SettingKey, TabType } from "@services/app";
 import type { EditorGroup } from "@services/app";
 
-import {
-  findActiveTab,
-  findTabPath,
-  listCompareSides,
-  makeCompareTab,
-  makeFileTab,
-  nameCompareSide,
-  TAB_COMPARE,
-  TAB_FILE,
-} from "./code/tabs";
 import { useCaret } from "./code/useCaret";
 import { useCompletions } from "./code/useCompletions";
 import { useFindings } from "./code/useFindings";
+import { useMergeConflicts } from "./code/useMergeConflicts";
 import { useSites } from "./code/useSites";
 import { useSyntax } from "./code/useSyntax";
 import WorkbenchEditorGroup from "./code/WorkbenchEditorGroup.vue";
 import WorkbenchPanel from "./code/WorkbenchPanel.vue";
 import WorkbenchSearchView from "./WorkbenchSearchView.vue";
 import WorkbenchSidebarViews from "./WorkbenchSidebarViews.vue";
+import WorkbenchSourceControlView from "./WorkbenchSourceControlView.vue";
+import WorkbenchWikiPane from "./WorkbenchWikiPane.vue";
 
-const { explorer = "" } = defineProps<{
+const { explorer = "", alone = "" } = defineProps<{
   /**
    * What this app window's explorer lists, as the address says it: every section for none given,
    * no explorer for "none", else one section by its name or one folder by its path.
    */
   explorer?: string;
+  /**
+   * What of Code this app window shows alone: "wiki" for the Wiki pane, a view of the panel by
+   * its name, as "terminal", and "" for all of Code.
+   */
+  alone?: string;
 }>();
 
 const router = useRouter();
 const modelsStore = useModelsStore();
 const workbenchStore = useWorkbenchStore();
-const { workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { workspaceId } = useOpenedWorkspace();
 const { mutateAsync: openAppWindow } = useOpenAppWindow();
 const { mutate: closeAppWindow } = useCloseAppWindow();
+const { mutate: showAppWindow } = useShowAppWindow();
+const { mutateAsync: openLayoutTab } = useOpenTab();
 const { mutate: saveTexts } = useSaveTexts();
 
 const hasSidebar = computed(() => explorer !== "none");
+// An app window of one explorer has neither the sidebar's other views nor what Code says of the
+// whole workspace, and is brought back from its own head.
+const isExplorerWindow = computed(() => hasSidebar.value && explorer !== "");
 const explorerView = useTemplateRef("explorerView");
 
+workbenchStore.takeRequests(
+  "revealedPath",
+  (path) => explorerView.value?.reveal(path),
+  () => explorerView.value != null,
+);
+
 // The sidebar is as wide as it was left, in pixels, and folds to a strip of its views' buttons.
+// The Wiki pane at the editors' right is as wide as it was left too, and closes when folded shut.
 const SIDEBAR_SIZE = "pmt.app.workbench.sidebarSize";
+const WIKI_SIZE = "pmt.app.workbench.wikiSize";
 const splitter = useTemplateRef("splitter");
 const sidebarSize = useSavedPixelSize(splitter, 0, SIDEBAR_SIZE, 280);
+const wikiPane = explorer === "none" ? 1 : 2;
+const wikiSize = useSavedPixelSize(splitter, wikiPane, WIKI_SIZE, 520);
 const panes = computed(() => [
   ...(hasSidebar.value
     ? [
@@ -82,6 +131,20 @@ const panes = computed(() => [
       ]
     : []),
   { id: "editors", slot: "editors" as const, order: 1 },
+  ...(workbenchStore.isWikiShown
+    ? [
+        {
+          id: "wiki",
+          slot: "wiki" as const,
+          order: 2,
+          sizeUnit: "px" as const,
+          defaultSize: wikiSize.size(),
+          minSize: 320,
+          collapsible: true,
+          collapsedSize: 0,
+        },
+      ]
+    : []),
 ]);
 
 watch(
@@ -97,10 +160,22 @@ watch(
   },
 );
 
-function setSidebarFolded(pane: number, isFolded: boolean) {
+function setPaneFolded(pane: number, isFolded: boolean) {
   if (hasSidebar.value && pane === 0) {
-    workbenchStore.setSidebarFolded(isFolded);
+    workbenchStore.isSidebarFolded = isFolded;
+  } else if (pane === wikiPane && isFolded) {
+    workbenchStore.isWikiShown = false;
   }
+}
+
+function keepPaneSizes(sizes: number[]) {
+  sidebarSize.keep(sizes);
+  wikiSize.keep(sizes);
+}
+
+function savePaneSizes(handle: number, isDragging: boolean) {
+  sidebarSize.save(handle, isDragging);
+  wikiSize.save(handle, isDragging);
 }
 
 // The editor groups are Go's, as rows of columns. An app window with none yet shows one that is
@@ -160,28 +235,30 @@ const { findingList } = useFindings();
 useSyntax();
 useSites();
 useCompletions();
+useMergeConflicts();
 
 function closeFoldedPanel(pane: number) {
   if (pane === 1) {
-    workbenchStore.setPanelShown(false);
+    workbenchStore.isPanelShown = false;
   }
 }
 
-// An app window of editors alone closes with its last tab.
+// An app window of editors alone closes with its last tab. The main window never closes so.
 const tabCount = computed(
   () => groupRows.value.flat().flatMap((editorGroup) => editorGroup.tabs ?? []).length,
 );
 watch(tabCount, (count) => {
-  if (!hasSidebar.value && count === 0) {
+  if (!IS_MAIN_WINDOW && !hasSidebar.value && count === 0) {
     closeAppWindow(APP_WINDOW_NAME);
   }
 });
 
+// A workspace's Code opens with its panel on the problems.
+workbenchStore.panelView = "problems";
+
 // What the explorer asks for is done with this app window's tabs.
 const active = computed(() => findActiveTab(appWindow.value));
-const activePath = computed(() =>
-  active.value.tab === undefined ? "" : findTabPath(active.value.tab),
-);
+const activePath = computed(() => findActivePath(appWindow.value));
 
 function openFile(path: string, isPreview: boolean) {
   void workbenchStore.openTab(makeFileTab(path, isPreview));
@@ -191,10 +268,40 @@ function openSite(site: Site, isPreview: boolean) {
   void workbenchStore.openTab(makeFileTab(site.path, isPreview), { range: site.range });
 }
 
+function openSheet(database: string, origin: string) {
+  void workbenchStore.openTab(makeSheetTab(database, origin));
+}
+
+const overlay = useOverlay();
+const NewDefinitionDialog = defineAsyncComponent(
+  () => import("./WorkbenchNewDefinitionDialog.vue"),
+);
+
+/**
+ * Asks for a new definition, writes the one asked for and shows it in its file. The dialog is
+ * made anew each time, and goes when it closes.
+ */
+async function defineNew() {
+  const fix = await overlay.create(NewDefinitionDialog, { destroyOnClose: true }).open();
+  if (fix !== undefined) {
+    await workbenchStore.applyFix(fix, fix.caret.path);
+  }
+}
+
+// An app window of one part of Code alone has no editors: a file picked there shows in the main
+// one, at the site's range where a site is picked.
+function openInMainWindow({ path, range }: Pick<Site, "path"> & Partial<Site>) {
+  void openLayoutTab({
+    appWindowName: MAIN_WINDOW_NAME,
+    tab: makeFileTab(path, false),
+    options: { editorGroup: 0, beside: false, range: range ?? null },
+  }).then(() => showAppWindow(MAIN_WINDOW_NAME));
+}
+
 function openExplorerWindow(explored: string, title: string) {
   const { fullPath } = router.resolve({ name: "workbench", query: { explorer: explored } });
 
-  void openAppWindow({ appWindow: describeExplorerWindow(fullPath, explored, title) });
+  void openAppWindow({ appWindow: makeExplorerWindow(fullPath, explored, title) });
 }
 
 function compare(leftPath: string, rightPath: string) {
@@ -210,10 +317,33 @@ function listFileMenu(paths: string[]) {
     return [];
   }
 
+  // An act on several rows says how many files it opens.
+  const opened = paths.length === 1 ? "" : ` ${formatCount(paths.length, "file")}`;
+  const compareItems =
+    paths.length === 1
+      ? [
+          { label: "Select for compare", onSelect: () => (workbenchStore.comparedPath = first) },
+          {
+            label: "Compare with selected",
+            icon: "i-lucide-git-compare",
+            disabled: selected === "" || selected === first,
+            onSelect: () => compare(selected, first),
+          },
+        ]
+      : paths.length === 2 && second !== undefined
+        ? [
+            {
+              label: "Compare the two selected",
+              icon: "i-lucide-git-compare",
+              onSelect: () => compare(first, second),
+            },
+          ]
+        : [];
+
   return [
     [
       {
-        label: "Open to the side",
+        label: `Open${opened} to the side`,
         icon: "i-lucide-columns-2",
         onSelect: () =>
           paths.forEach(
@@ -221,23 +351,13 @@ function listFileMenu(paths: string[]) {
           ),
       },
       {
-        label: "Open in a new window",
+        label: `Open${opened} in a new app window`,
         icon: "i-lucide-app-window",
         onSelect: () =>
           void workbenchStore.openEditorsWindow(paths.map((path) => makeFileTab(path, false))),
       },
     ],
-    [
-      ...(paths.length === 1
-        ? [{ label: "Select for compare", onSelect: () => workbenchStore.selectForCompare(first) }]
-        : []),
-      ...(paths.length === 1 && selected !== "" && selected !== first
-        ? [{ label: "Compare with selected", onSelect: () => compare(selected, first) }]
-        : []),
-      ...(paths.length === 2 && second !== undefined
-        ? [{ label: "Compare the two selected", onSelect: () => compare(first, second) }]
-        : []),
-    ],
+    compareItems,
   ];
 }
 
@@ -252,40 +372,65 @@ const { data: activePlace } = useQuery(() => ({
   ...placeQuery(activePath.value),
   enabled: activePath.value !== "",
 }));
+// The status bar has the branch of the repository the active file is in, or else of the first.
+const { data: gitStatus } = useQuery(() => ({
+  ...gitStatusQuery,
+  enabled: workspaceId.value !== "",
+}));
+const repository = computed(() => {
+  const repositories = gitStatus.value?.repositories ?? [];
+
+  return (
+    repositories.find((listed) => listNamesWithin(listed.folder, activePath.value) !== undefined) ??
+    repositories.at(0)
+  );
+});
+// The status bar says where the wiki's last refresh did not fetch every page, and fetches again.
+const { data: wiki } = useQuery(() => ({ ...wikiQuery, enabled: workspaceId.value !== "" }));
+const { mutate: refreshWiki } = useRefreshWiki();
 // A file's text is saved in another encoding where the file takes typing.
 const canSaveAs = computed(
-  () => active.value.tab?.tabType === TAB_FILE && activePlace.value?.readOnlyReason === "",
+  () => active.value.tab?.tabType === TabType.TabFile && activePlace.value?.readOnlyReason === "",
 );
+// The caret is the site the user is at, where that is in the active file's tab.
+const caretSite = computed(() => {
+  const site = workbenchStore.visitedSites[workbenchStore.sitePosition];
+
+  return site?.path === activePath.value && active.value.tab?.tabType === TabType.TabFile
+    ? site
+    : undefined;
+});
 const items = computed(() => {
   const { tab } = active.value;
-  if (tab?.tabType === TAB_COMPARE) {
+  if (tab?.tabType === TabType.TabCompare) {
     const [left, right] = listCompareSides(tab).map(nameCompareSide);
 
     return [`Comparing ${left} with ${right}`];
   }
-  if (tab?.tabType !== TAB_FILE || activeOpen.value === undefined) {
+  if (tab?.tabType !== TabType.TabFile || activeOpen.value === undefined) {
     return [];
   }
 
-  const site = workbenchStore.visitedSites[workbenchStore.sitePosition];
-  const caret = site?.path === activePath.value ? site.range : undefined;
-  const indent = readSetting<Indent>(SettingKey.IndentSetting, { with: "tabs", size: 4 });
+  const range = caretSite.value?.range;
+  const indent = readSetting<Indent>(SettingKey.IndentSetting);
 
   return [
-    caret === undefined ? "" : `Ln ${caret.startLineNumber}, Col ${caret.startColumn}`,
+    range === undefined ? "" : `Ln ${range.startLineNumber}, Col ${range.startColumn}`,
     indent.with === "tabs" ? `Tabs: ${indent.size}` : `Spaces: ${indent.size}`,
     describeLanguage(activeOpen.value.model.getLanguageId()),
     canSaveAs.value ? "" : ENCODING_LABELS[activeOpen.value.encoding],
   ].filter(Boolean);
 });
 // The tip says what the word at the caret does and whom it acts on, in its hover card's words.
-const { caret } = useCaret(() => {
-  const site = workbenchStore.visitedSites[workbenchStore.sitePosition];
-
-  return site?.path === activePath.value && active.value.tab?.tabType === TAB_FILE
-    ? { path: site.path, line: site.range.startLineNumber, column: site.range.startColumn }
-    : undefined;
-});
+const { caret } = useCaret(() =>
+  caretSite.value === undefined
+    ? undefined
+    : {
+        path: caretSite.value.path,
+        line: caretSite.value.range.startLineNumber,
+        column: caretSite.value.range.startColumn,
+      },
+);
 
 /** The key of the fact that says whom a word acts on, a row of the facts' hover_card_facts. */
 const FACT_ACTS_ON = "acts-on";
@@ -323,9 +468,23 @@ useEventListener(window, "mouseup", (mouseEvent) => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <div class="flex min-h-0 flex-1">
+    <WorkbenchWikiPane
+      v-if="alone === 'wiki'"
+      is-alone
+      @close="closeAppWindow(APP_WINDOW_NAME)"
+      @open="openInMainWindow"
+      @open-file="openInMainWindow({ path: $event })"
+    />
+    <WorkbenchPanel
+      v-else-if="alone !== ''"
+      :alone-view="alone"
+      :finding-list="findingList"
+      @close="closeAppWindow(APP_WINDOW_NAME)"
+      @open="openInMainWindow"
+    />
+    <div v-else class="flex min-h-0 flex-1">
       <nav
-        v-if="hasSidebar && workbenchStore.isSidebarFolded"
+        v-if="hasSidebar && !isExplorerWindow && workbenchStore.isSidebarFolded"
         class="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-default bg-muted py-1.5"
       >
         <WorkbenchSidebarViews />
@@ -334,43 +493,51 @@ useEventListener(window, "mouseup", (mouseEvent) => {
         ref="splitter"
         class="min-w-0 flex-1"
         :items="panes"
-        @collapse="setSidebarFolded($event, true)"
-        @dragging="sidebarSize.save"
-        @expand="setSidebarFolded($event, false)"
-        @layout="sidebarSize.keep"
+        @collapse="setPaneFolded($event, true)"
+        @dragging="savePaneSizes"
+        @expand="setPaneFolded($event, false)"
+        @layout="keepPaneSizes"
       >
         <template #sidebar>
           <div class="flex h-full min-h-0 w-full flex-col bg-muted">
             <nav class="flex h-10 shrink-0 items-center gap-0.5 pr-1.5 pl-2">
-              <WorkbenchSidebarViews />
+              <WorkbenchSidebarViews v-if="!isExplorerWindow" />
               <span class="flex-1" />
               <UButton
                 v-if="workbenchStore.sidebarView === 'explorer'"
                 aria-label="Collapse all"
-                color="neutral"
-                icon="i-lucide-copy-minus"
+                icon="i-lucide-chevrons-down-up"
                 title="Collapse all"
                 variant="ghost"
                 @click="explorerView?.collapseAll()"
               />
               <UButton
+                v-if="isExplorerWindow"
+                icon="i-lucide-undo-2"
+                label="Bring back"
+                title="Back into the main app window"
+                variant="ghost"
+                @click="closeAppWindow(APP_WINDOW_NAME)"
+              />
+              <UButton
+                v-else
                 aria-label="Close the sidebar"
-                color="neutral"
                 icon="i-lucide-x"
                 title="Close the sidebar"
                 variant="ghost"
-                @click="workbenchStore.setSidebarFolded(true)"
+                @click="workbenchStore.isSidebarFolded = true"
               />
             </nav>
             <ExplorerView
               v-show="workbenchStore.sidebarView === 'explorer'"
               ref="explorerView"
-              v-model:revealed-path="workbenchStore.revealedPath"
               :active-path="activePath"
               class="min-h-0 flex-1"
               :explored="explorer"
               :file-menu="listFileMenu"
+              @define="defineNew"
               @open="openFile"
+              @open-sheet="openSheet"
               @open-site="openSite"
               @open-window="openExplorerWindow"
             />
@@ -378,6 +545,10 @@ useEventListener(window, "mouseup", (mouseEvent) => {
               v-show="workbenchStore.sidebarView === 'search'"
               class="min-h-0 flex-1"
               @open="openSite"
+            />
+            <WorkbenchSourceControlView
+              v-show="workbenchStore.sidebarView === 'sourceControl'"
+              class="min-h-0 flex-1"
             />
           </div>
         </template>
@@ -412,6 +583,10 @@ useEventListener(window, "mouseup", (mouseEvent) => {
                           :editor-group="groupPane.editorGroup"
                           :finding-list="findingList"
                           :has-explorer="hasSidebar"
+                          :has-wiki-button="
+                            rowPane.order === 0 &&
+                            groupPane.order === rowPane.editorGroups.length - 1
+                          "
                           :is-active="isActiveGroup(groupPane.editorGroup)"
                         />
                       </template>
@@ -422,14 +597,14 @@ useEventListener(window, "mouseup", (mouseEvent) => {
               <template #panel>
                 <WorkbenchPanel
                   :finding-list="findingList"
-                  @close="workbenchStore.setPanelShown(false)"
+                  @close="workbenchStore.isPanelShown = false"
                   @open="openSite"
                 />
               </template>
             </USplitter>
             <TipStrip>
               <template v-if="caret && tipSentence">
-                <code class="font-mono text-12 text-(--syn-name)">{{ caret.word }}</code>
+                <code class="font-mono text-12 text-(--syn-definition)">{{ caret.word }}</code>
                 {{ tipSentence }}
                 <template v-if="actsOn">
                   Here that is <strong class="text-highlighted">{{ actsOn.sentence }}</strong>.
@@ -442,24 +617,63 @@ useEventListener(window, "mouseup", (mouseEvent) => {
             </TipStrip>
           </div>
         </template>
+        <template #wiki>
+          <WorkbenchWikiPane
+            @close="workbenchStore.isWikiShown = false"
+            @open="openSite($event, false)"
+            @open-file="openFile($event, false)"
+          />
+        </template>
       </USplitter>
     </div>
 
-    <Teleport v-if="isShown" defer to="#status-bar-items">
-      <UButton
-        v-if="findingList"
-        aria-label="Problems"
-        size="xs"
-        title="Problems"
-        variant="ghost"
-        @click="workbenchStore.setPanelShown(!workbenchStore.isPanelShown)"
-      >
-        <FindingTally :severities="findingList.severities ?? []" :tally="findingList.tally ?? {}" />
-      </UButton>
+    <!-- An app window of one part of Code alone says nothing of Code in the status bar. -->
+    <StatusBarItems v-if="isShown && alone === ''">
+      <template v-if="!isExplorerWindow">
+        <UButton
+          v-if="findingList"
+          aria-label="Problems"
+          size="xs"
+          title="Problems"
+          variant="ghost"
+          @click="workbenchStore.isPanelShown = !workbenchStore.isPanelShown"
+        >
+          <FindingTally
+            :severities="findingList.severities ?? []"
+            :tally="findingList.tally ?? {}"
+          />
+        </UButton>
+        <UButton
+          v-if="repository"
+          icon="i-lucide-git-branch"
+          :label="nameGitHead(repository)"
+          size="xs"
+          title="Source control"
+          variant="ghost"
+          @click="workbenchStore.showSidebarView('sourceControl')"
+        />
+      </template>
+      <UPopover v-if="wiki?.failure">
+        <UButton
+          color="warning"
+          icon="i-lucide-triangle-alert"
+          label="Wiki not fetched"
+          size="xs"
+          variant="ghost"
+        />
+        <template #content>
+          <div class="flex w-80 flex-col items-start gap-2 p-3 text-12 text-toned">
+            <p class="wrap-break-word">{{ wiki.failure }}</p>
+            <UButton icon="i-lucide-refresh-cw" label="Retry" size="xs" @click="refreshWiki()" />
+          </div>
+        </template>
+      </UPopover>
+    </StatusBarItems>
+    <StatusBarItems v-if="isShown && alone === ''" place="end">
       <span v-for="item in items" :key="item">{{ item }}</span>
       <UDropdownMenu v-if="activeOpen && canSaveAs" :items="encodingMenu">
         <UButton :label="ENCODING_LABELS[activeOpen.encoding]" size="xs" variant="ghost" />
       </UDropdownMenu>
-    </Teleport>
+    </StatusBarItems>
   </div>
 </template>

@@ -1,23 +1,10 @@
 import { joinPath } from "@/lib/path";
-import { Encoding, Format } from "@internal/files";
+import type { Site } from "@internal/document";
+import { Encoding } from "@internal/files";
+import type { Range } from "@internal/jomini";
 import { EditWork } from "@internal/loadorder";
 import type { EditPart, FileEdit } from "@internal/loadorder";
 import type { Mod, Place } from "@services/workspace";
-
-/** The icon name of each format that has its own. */
-const FORMAT_ICON_NAMES: Partial<Record<Format, string>> = {
-  [Format.FormatScript]: "i-lucide-file-code",
-  [Format.FormatGUI]: "i-lucide-layout-template",
-  [Format.FormatLocalization]: "i-lucide-languages",
-  [Format.FormatImage]: "i-lucide-image",
-  [Format.FormatWebImage]: "i-lucide-image",
-  [Format.FormatTable]: "i-lucide-table",
-  [Format.FormatDescriptor]: "i-lucide-file-cog",
-  [Format.FormatReadme]: "i-lucide-file-text",
-  [Format.FormatMarkdown]: "i-lucide-file-text",
-  [Format.FormatText]: "i-lucide-file-text",
-  [Format.FormatFont]: "i-lucide-type",
-};
 
 /** The encodings a text file is saved in, by the words for each. */
 export const ENCODING_LABELS: Record<string, string> = {
@@ -41,7 +28,14 @@ export function makeSendEdit(work: EditWork, sent: Place[], mod: Mod): FileEdit 
   };
 }
 
-/** Returns the icon name of a file by its format, and a plain file's for any other. */
-export function findIconName(format: Format | undefined) {
-  return (format && FORMAT_ICON_NAMES[format]) ?? "i-lucide-file";
+/** Returns whether a site begins on a line of a range of its own file. */
+export function startsInRange(site: Site | undefined, range: Range) {
+  const line = site?.range.startLineNumber ?? 0;
+
+  return line >= range.startLineNumber && line <= range.endLineNumber;
+}
+
+/** Returns whether a site begins on a line of another site of its file. */
+export function startsWithin(site: Site | undefined, outer: Site) {
+  return site?.path === outer.path && startsInRange(site, outer.range);
 }

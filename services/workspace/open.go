@@ -168,7 +168,7 @@ func (s *Service) refreshOpen(id string) error {
 		return s.openFromDisk(id)
 	}
 
-	job := app.JobProgress{Title: "Opening " + workspace.Name}
+	job := app.JobProgress{Title: "Scanning " + workspace.Name}
 
 	return s.jobs.Run(s.app.Context(), job, func(ctx context.Context, report func(description string, percent int)) error {
 		return s.mountMods(ctx, open, *workspace, report)
@@ -502,7 +502,7 @@ func (s *Service) watchFolders(open *OpenWorkspace) error {
 			return
 		}
 		if changes = slices.DeleteFunc(changes, open.isOwnSave); len(changes) > 0 {
-			s.followDisk(open, changes, nil)
+			s.followDisk(open, changes, nil, nil)
 		}
 	})
 	if err != nil {
@@ -527,9 +527,12 @@ func (s *Service) closeWatch(watch *files.Watcher) {
 	})
 }
 
-// followDisk puts an open workspace in place after changes on disk, and tells of them and of the
-// changes of its texts that came with them. The caller holds mu.
-func (s *Service) followDisk(open *OpenWorkspace, fileChanges []files.FileChange, textChanges []TextChange) {
+// followDisk puts an open workspace in place after changes on disk, tells of them and of the
+// changes of its texts that came with them, and has the tabs follow them and the parts of the edit
+// that made them, nil where no edit did. The caller holds mu.
+func (s *Service) followDisk(
+	open *OpenWorkspace, fileChanges []files.FileChange, textChanges []TextChange, editParts []loadorder.EditPart,
+) {
 	texts, diskChanges := open.refreshTexts(fileChanges)
 	next := open.refresh(fileChanges, texts)
 	s.open.Store(next)
@@ -544,6 +547,6 @@ func (s *Service) followDisk(open *OpenWorkspace, fileChanges []files.FileChange
 		s.app.Logger.Error("follow the files of the workspace", "error", err)
 	}
 
-	s.sendTextChanges(slices.Concat(textChanges, diskChanges))
+	s.sendTextChanges(slices.Concat(textChanges, diskChanges), editParts)
 	s.app.Event.Emit(EventFilesChanged, FilesChange{IsOnDisk: true})
 }

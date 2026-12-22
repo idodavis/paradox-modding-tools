@@ -39,7 +39,7 @@ const settingsRow = useTemplateRef("settingsRow");
 
 onMounted(() => {
   if (isLit) {
-    settingsRow.value?.scrollIntoView({ block: "center" });
+    settingsRow.value?.scrollIntoView({ block: "start" });
   }
 });
 </script>
@@ -47,12 +47,13 @@ onMounted(() => {
 <template>
   <div
     ref="settingsRow"
-    class="group relative border-b border-default py-1.75 last:border-b-0"
-    :class="isLit ? 'rounded-md bg-elevated ring ring-primary' : ''"
+    class="group relative scroll-mt-5 border-b border-default py-1.75 last:border-b-0"
+    :class="isLit ? '-mx-2.5 rounded-md bg-elevated px-2.5 ring ring-secondary' : ''"
   >
     <span
       v-if="isChanged"
-      class="absolute top-5.5 -left-3.75 size-1.5 rounded-full bg-primary"
+      class="absolute top-5.5 size-1.5 rounded-full bg-primary"
+      :class="isLit ? '-left-1.25' : '-left-3.75'"
       title="Changed by you"
     />
     <div class="flex min-h-9 items-center gap-5">

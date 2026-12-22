@@ -12,14 +12,15 @@ import (
 
 // walkValue returns the reference a plain statement's value makes, and nil where it makes none:
 // a definition's key or a localization key, where the statement's field takes one, and a script
-// value's key where it takes a number and no word of the field's own is written. It keeps the scope
-// a statement saves, and judges the value by what a declared field takes: a key of the block's own,
+// value's key where it takes a number and no word of the field's own is written. It returns the
+// value's category where the field tells it, and none where it does not. It keeps the scope a
+// statement saves, and judges the value by what a declared field takes: a key of the block's own,
 // or one read as script where a source says the block holds script.
-func (w *walk) walkValue(statement int32, field *schema.Field, in block) *Occurrence {
+func (w *walk) walkValue(statement int32, field *schema.Field, in block) (*Occurrence, Category) {
 	current := w.tree.Statements[statement]
 	span := w.tree.UnquotedSpan(current.Value)
 	value := w.tree.TextAt(span)
-	takes := cmp.Or(field.PlainValue, field.Value)
+	takes := field.TakenValue()
 	if in.findOwn(w.tree.TextAt(current.Key)) == field || in.isDeclared() {
 		w.findWrongValue(current, field, value)
 	}
@@ -27,42 +28,43 @@ func (w *walk) walkValue(statement int32, field *schema.Field, in block) *Occurr
 	// Among an effect's own keys, what is saved is the scope of what the effect makes, which no
 	// source tells.
 	saved := in.scope
-	if in.holds == schema.ValueFields {
+	if in.shape == schema.ValueFields {
 		saved = scope{}
 	}
 
-	decided := &w.document.categories[statement].value
 	switch {
 	case field.Value == schema.ValueSavedScope:
 		saveScope(w.saving, value, saved)
 		delete(w.temporaryScopes, value)
-		*decided = CategoryDefinition
+
+		return nil, CategoryDefinition
 	case field.Value == schema.ValueTemporaryScope:
 		saveScope(w.temporaryScopes, value, saved)
-		*decided = CategoryDefinition
+
+		return nil, CategoryDefinition
 	case strings.HasSuffix(field.Key, ":"):
 		// A prefix names what is written after its colon. Its value is a scope it is compared with,
 		// as this is in c:FRA = this.
 	case slices.Contains(field.Choices, value):
 		// A word of the field's own and a scope name no definition.
-		*decided = CategoryChoice
+		return nil, CategoryChoice
 	case w.schema.IsScope(field, value):
-		*decided = CategoryLink
+		return nil, CategoryEventTarget
 	case w.namesFile(current, field, value):
-		return w.addReference(schema.ValueFile, span, field.Key)
+		return w.addReference(schema.ValueFile, span, field.Key), 0
 	case w.namesDefinition(current, takes):
-		return w.addReference(takes, span, field.Key)
+		return w.addReference(takes, span, field.Key), 0
 	case w.namesIcon(current, field, value):
-		return w.addReference(schema.ValueFile, span, field.Key)
+		return w.addReference(schema.ValueFile, span, field.Key), 0
 	case current.ValueClass != jomini.TokenIdentifier || w.scriptValues.Key == "":
 	case takes == schema.ValueNumber && w.triggers[value] == nil && w.eventTargets[strings.ToLower(value)] == nil:
 		// A key that takes words of its own beside a number may take one vanilla never writes.
 		w.isOptional = w.isOptional || len(field.Choices) > 0
 
-		return w.addReference(w.scriptValues.Key, span, field.Key)
+		return w.addReference(w.scriptValues.Key, span, field.Key), 0
 	}
 
-	return nil
+	return nil, 0
 }
 
 // namesFile reports whether a statement's plain value is the path of a file: one its field takes,

@@ -7,7 +7,7 @@ defineProps<{
 
 <template>
   <span
-    class="flex size-5 shrink-0 items-center justify-center rounded-full bg-accented text-11 text-highlighted"
+    class="flex size-5.5 shrink-0 items-center justify-center rounded-full bg-elevated text-11 font-semibold text-toned ring ring-accented"
   >
     {{ step }}
   </span>

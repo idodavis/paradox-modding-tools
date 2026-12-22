@@ -12,20 +12,21 @@ const [THIRD_PARTY_NOTICES] = Object.values(
     eager: true,
   }),
 );
+const LICENSE_TEXTS = [NOTICE, LICENSE, THIRD_PARTY_NOTICES].filter(Boolean);
 </script>
 
 <template>
   <UModal
     description="PMT's own license, then the packages it is made with, each used under the license shown."
     title="Licenses"
-    :ui="{ content: 'sm:max-w-3xl', body: 'p-0 sm:p-0' }"
+    :ui="{ content: 'sm:max-w-247', body: 'p-0 sm:p-0' }"
   >
     <template #body>
       <ArticleView class="h-[70vh]">
-        <pre>{{ NOTICE }}</pre>
-        <pre>{{ LICENSE }}</pre>
-        <pre v-if="THIRD_PARTY_NOTICES">{{ THIRD_PARTY_NOTICES }}</pre>
-        <p v-else>
+        <p v-for="(text, position) in LICENSE_TEXTS" :key="position" class="whitespace-pre-wrap">
+          {{ text }}
+        </p>
+        <p v-if="!THIRD_PARTY_NOTICES">
           A release build lists the third-party packages here. This build was made without them.
         </p>
       </ArticleView>

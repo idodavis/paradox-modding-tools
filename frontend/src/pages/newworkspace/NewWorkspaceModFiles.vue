@@ -2,7 +2,7 @@
 import { xor } from "es-toolkit";
 import { computed } from "vue";
 
-import { formatCount, formatError, formatList } from "@/lib/format";
+import { formatCount, formatList } from "@/lib/format";
 import { splitPath } from "@/lib/path";
 import type { Game, ModFolder, NewMod, NewModOptions } from "@internal/install";
 
@@ -24,6 +24,22 @@ const made = computed(() => (isNamed.value && !newMod?.refusal ? newMod : undefi
 const folder = computed(() => splitPath(made.value?.folder ?? ""));
 const launcherDescriptor = computed(() => splitPath(made.value?.launcherDescriptorPath ?? ""));
 const isBesideFolder = computed(() => launcherDescriptor.value.parent === folder.value.parent);
+const launcherDescriptorLine = computed(() =>
+  isBesideFolder.value
+    ? "Beside the mod's folder, not in it. The launcher finds your mod through this file, so it is always put here."
+    : `Points the launcher at ${made.value?.folder}`,
+);
+
+// A folder is said by its last names alone, so that it reads whole in the narrow column; its
+// whole path is its title.
+const SHOWN_NAMES = 4;
+
+function shortenPath(path: string) {
+  const names = path.split(/[\\/]/);
+  const separator = path.includes("\\") ? "\\" : "/";
+
+  return names.length <= SHOWN_NAMES ? path : ["…", ...names.slice(-SHOWN_NAMES)].join(separator);
+}
 
 const folders = computed(
   () => options.value.folders ?? (game.modFolders ?? []).map((modFolder) => modFolder.folder),
@@ -46,7 +62,7 @@ function describeFolder(modFolder: ModFolder) {
 
 const descriptorLine = computed(() => {
   const gameVersion = made.value?.gameVersion ?? "";
-  const dependencyCount = made.value?.dependencies?.length ?? 0;
+  const dependencyCount = options.value.dependencies?.length ?? 0;
 
   return formatList(
     [
@@ -63,11 +79,10 @@ const descriptorLine = computed(() => {
   <div class="text-12">
     <p v-if="!isNamed" class="px-4.25 py-1.5 text-dimmed">Name the mod to see where it is made.</p>
     <p v-else-if="newMod === undefined" class="px-4.25 py-1.5 text-dimmed">Asking where it goes…</p>
-    <p v-else-if="newMod.refusal" class="px-4.25 py-1.5 text-error">
-      {{ formatError(newMod.refusal) }}
-    </p>
-    <template v-else>
-      <p class="truncate px-4.25 pb-1 text-dimmed" :title="folder.parent">In {{ folder.parent }}</p>
+    <template v-else-if="made">
+      <p class="px-4.25 pb-1 break-words text-dimmed" :title="folder.parent">
+        In {{ shortenPath(folder.parent) }}
+      </p>
       <div class="flex items-start gap-2.25 px-4.25 py-1.5">
         <UIcon class="mt-0.5 size-3.5 shrink-0 text-dimmed" name="i-lucide-folder" />
         <span class="flex min-w-0 flex-col">
@@ -105,22 +120,16 @@ const descriptorLine = computed(() => {
       <template v-if="launcherDescriptor.name">
         <p
           v-if="!isBesideFolder"
-          class="truncate px-4.25 pt-2.5 pb-1 text-dimmed"
+          class="px-4.25 pt-2.5 pb-1 break-words text-dimmed"
           :title="launcherDescriptor.parent"
         >
-          In {{ launcherDescriptor.parent }}
+          In {{ shortenPath(launcherDescriptor.parent) }}
         </p>
         <div class="flex items-start gap-2.25 px-4.25 py-1.5">
           <UIcon class="mt-0.5 size-3.5 shrink-0 text-dimmed" name="i-lucide-file-text" />
           <span class="flex min-w-0 flex-col">
             <span class="font-mono text-highlighted">{{ launcherDescriptor.name }}</span>
-            <span class="wrap-anywhere text-dimmed">
-              {{
-                isBesideFolder
-                  ? "Beside the mod's folder, not in it. The launcher finds your mod through this file, so it is always put here."
-                  : `Points the launcher at ${made.folder}`
-              }}
-            </span>
+            <span class="wrap-anywhere text-dimmed">{{ launcherDescriptorLine }}</span>
           </span>
         </div>
       </template>

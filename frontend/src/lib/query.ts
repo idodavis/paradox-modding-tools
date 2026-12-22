@@ -13,3 +13,14 @@ export async function readQuery<Answer>(options: UseQueryOptions<Answer>) {
     () => undefined,
   );
 }
+
+/**
+ * Returns whether a mutation was done, for a caller that goes on only where it was. A refusal is
+ * not thrown on, since the mutation has said it.
+ */
+export function didSettle(mutation: Promise<unknown>) {
+  return mutation.then(
+    () => true,
+    () => false,
+  );
+}

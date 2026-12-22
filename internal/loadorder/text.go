@@ -97,20 +97,44 @@ func placeKey(text, key string) string {
 	return strings.ReplaceAll(text, schema.KeyPlace, key)
 }
 
-// A textReader reads the texts of localization keys for one answer, each file once.
-type textReader struct {
-	loadOrder *LoadOrder
-	byPath    map[string]textLines
-}
-
 // textLines is the text of a file with where its lines are.
 type textLines struct {
 	text  string
 	lines jomini.Lines
 }
 
+// A lineReader reads the lines of files for one answer, each file once.
+type lineReader struct {
+	loadOrder *LoadOrder
+	byPath    map[string]textLines
+}
+
+// readLine returns a line of a file as it is written, counted from one, and false where the file
+// has no such line. A file that cannot be read has none.
+func (r *lineReader) readLine(filePath string, line int) (string, bool) {
+	read, ok := r.byPath[filePath]
+	if !ok {
+		text, _ := r.loadOrder.ReadText(filePath)
+		read = textLines{text: text.Text, lines: jomini.NewLines(text.Text)}
+		r.byPath[filePath] = read
+	}
+
+	if line < 1 || line > read.lines.Count() {
+		return "", false
+	}
+
+	span := read.lines.Span(line - 1)
+
+	return read.text[span.Start:span.End], true
+}
+
+// A textReader reads the texts of localization keys for one answer, each file once.
+type textReader struct {
+	lineReader
+}
+
 func newTextReader(l *LoadOrder) *textReader {
-	return &textReader{loadOrder: l, byPath: map[string]textLines{}}
+	return &textReader{lineReader{loadOrder: l, byPath: map[string]textLines{}}}
 }
 
 // findFirst returns the first of the given localization keys that has a text, with the text a
@@ -166,21 +190,12 @@ func (t *textReader) find(key string, found map[string]bool) (string, bool) {
 // readLocalization returns the localization a copy is, and false where its file has no such line
 // any more.
 func (t *textReader) readLocalization(current Copy) (loc.Localization, bool) {
-	read, ok := t.byPath[current.Site.Path]
+	line, ok := t.readLine(current.Site.Path, current.Site.Range.StartLine)
 	if !ok {
-		// A file that cannot be read has no line.
-		text, _ := t.loadOrder.ReadText(current.Site.Path)
-		read = textLines{text: text.Text, lines: jomini.NewLines(text.Text)}
-		t.byPath[current.Site.Path] = read
-	}
-
-	line := current.Site.Range.StartLine - 1
-	if line >= read.lines.Count() {
 		return loc.Localization{}, false
 	}
 
-	span := read.lines.Span(line)
-	localization, ok := loc.ParseLocalization(read.text[span.Start:span.End], 0)
+	localization, ok := loc.ParseLocalization(line, 0)
 
 	return localization, ok && localization.Key == current.Key
 }

@@ -1,17 +1,10 @@
-import { useQuery } from "@pinia/colada";
 import * as monaco from "monaco-editor/editor/editor.api";
-import { computed, onScopeDispose, watch, watchEffect } from "vue";
+import { watch } from "vue";
 
+import { disposeOnScope } from "@/app/useMonaco";
 import { useSettings } from "@/app/useSettings";
-import { makeLegend, SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
-import {
-  categoriesQuery,
-  colorsQuery,
-  foldsQuery,
-  hintsQuery,
-  recoloredQuery,
-  tokensQuery,
-} from "@/queries/editor";
+import { LEGEND, SCRIPT_LANGUAGE_IDS } from "@/lib/syntax";
+import { colorsQuery, foldsQuery, hintsQuery, recoloredQuery, tokensQuery } from "@/queries/editor";
 import { useModelsStore } from "@/stores/models";
 import { SettingKey } from "@services/app";
 
@@ -23,45 +16,29 @@ import { SettingKey } from "@services/app";
 export function useSyntax() {
   const modelsStore = useModelsStore();
   const { readSetting } = useSettings();
-  const { data: categories } = useQuery(categoriesQuery);
-  const legend = computed(() => categories.value && makeLegend(categories.value));
-
-  watchEffect((onCleanup) => {
-    const told = legend.value;
-    if (told === undefined) {
-      return;
-    }
-
-    const made = monaco.languages.registerDocumentRangeSemanticTokensProvider(SCRIPT_LANGUAGE_IDS, {
-      getLegend: () => told,
-      async provideDocumentRangeSemanticTokens(model, { startLineNumber, endLineNumber }) {
-        const numbers = await modelsStore.askModel(model, (text) =>
-          tokensQuery({ ...text, first: startLineNumber, last: endLineNumber }),
-        );
-
-        return numbers ? { data: Uint32Array.from(numbers) } : null;
-      },
-    });
-
-    onCleanup(() => made.dispose());
-  });
 
   // Monaco asks for the hints again where the setting that hides a key's text changes.
   const hintsChanged = new monaco.Emitter<void>();
 
   watch(
-    () => readSetting(SettingKey.TextHintsSetting, true),
+    () => readSetting<boolean>(SettingKey.TextHintsSetting),
     () => hintsChanged.fire(),
   );
 
-  const registered = [
+  disposeOnScope([
     hintsChanged,
+    monaco.languages.registerDocumentRangeSemanticTokensProvider(SCRIPT_LANGUAGE_IDS, {
+      getLegend: () => LEGEND,
+      async provideDocumentRangeSemanticTokens(model, range) {
+        const numbers = await modelsStore.askLines(model, range, tokensQuery);
+
+        return numbers ? { data: Uint32Array.from(numbers) } : null;
+      },
+    }),
     monaco.languages.registerInlayHintsProvider(SCRIPT_LANGUAGE_IDS, {
       onDidChangeInlayHints: hintsChanged.event,
-      async provideInlayHints(model, { startLineNumber, endLineNumber }) {
-        const hints = await modelsStore.askModel(model, (text) =>
-          hintsQuery({ ...text, first: startLineNumber, last: endLineNumber }),
-        );
+      async provideInlayHints(model, range) {
+        const hints = await modelsStore.askLines(model, range, hintsQuery);
 
         return {
           // An em space sets a hint further from the code than Monaco's own padding does.
@@ -106,7 +83,5 @@ export function useSyntax() {
         return text ? [{ label: text, textEdit: { range, text } }] : [];
       },
     }),
-  ];
-
-  onScopeDispose(() => registered.forEach((made) => made.dispose()));
+  ]);
 }

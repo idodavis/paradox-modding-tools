@@ -137,47 +137,6 @@ func TestIsComparison(t *testing.T) {
 	}
 }
 
-func TestCompare(t *testing.T) {
-	tests := []struct {
-		before, after string
-		want          []StatementDifference
-	}{
-		{
-			before: "a = { x = 1 }\nb = 2\nc = 3\n",
-			after:  "a = {\n\tx = 1\n}\nb = 5\nd = 4\n",
-			want: []StatementDifference{
-				{Key: "b", Before: 3, After: 3},
-				{Key: "c", Before: 4},
-				{Key: "d", After: 4},
-			},
-		},
-		{
-			before: "k = 1\nk = 2\n",
-			after:  "k = 1\n",
-			want:   []StatementDifference{{Key: "k", Before: 2}},
-		},
-		{
-			before: "k = 1\n",
-			after:  "k = 1\nk = 2\n",
-			want:   []StatementDifference{{Key: "k", After: 2}},
-		},
-		{
-			before: "a = { b = 1 } # one",
-			after:  "a = {\n\tb = 1\n}",
-		},
-		{
-			before: "pair = 1",
-			after:  `"pair" = 1`,
-		},
-	}
-
-	for _, test := range tests {
-		if got := Compare(Parse(test.before), Parse(test.after)); !slices.Equal(got, test.want) {
-			t.Errorf("Compare of %q and %q = %+v, want %+v", test.before, test.after, got, test.want)
-		}
-	}
-}
-
 func TestLines_Count(t *testing.T) {
 	tests := []struct {
 		text string

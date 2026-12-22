@@ -25,23 +25,37 @@ import * as loadorder$0 from "../../internal/loadorder/models.js";
 import * as $models from "./models.js";
 
 /**
+ * Define returns a new definition of a database in a mod of the user's own as the New dialog
+ * shows it while its fields are typed: its key, the fields it may start with, the lines and the
+ * localizations it adds and where, and the fix that writes it or why it cannot be written. It
+ * returns an error where the open workspace has no such database or no such mod of the user's.
+ */
+export function Define(options: loadorder$0.NewDefinitionOptions): $CancellablePromise<loadorder$0.NewDefinition> {
+    return $Call.ByID(2331972048, options);
+}
+
+/**
+ * DeleteDefinitions deletes a Sheet's rows from their files, each named by its Defining, and
+ * returns the edit that undoes it.
+ */
+export function DeleteDefinitions(defining: document$0.Occurrence[] | null): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(804675518, defining);
+}
+
+/**
  * DescribeCaret returns what stands at a line and a column of a file, both as an editor counts
  * them, in the file's text as it is typed: the word there, PMT's hover card of it, the definition
- * it names and the keys around it. The hover card, the word's menu, go to definition and the tip
- * all read this one answer.
- * 
- * The word is found one way for all of them. It is the shortest key of a definition written there,
- * and on a prefix the name after its colon, as bob anywhere on character:bob. Else it is the step
- * of a chain or of a data call there, and else the key or the value of the statement there.
+ * it names and the keys around it. A date is said in the calendar of the file's mod. The hover
+ * card, the word's menu, go to definition and the tip all read this one answer.
  */
-export function DescribeCaret(path: string, line: number, column: number): $CancellablePromise<$models.Caret> {
+export function DescribeCaret(path: string, line: number, column: number): $CancellablePromise<loadorder$0.Caret> {
     return $Call.ByID(313126233, path, line, column);
 }
 
 /**
  * DescribeSignature returns what the scripted definition takes whose call a line and a column of
  * a file are in, both as an editor counts them, for the signature help: that of the innermost
- * block there whose key calls a definition that uses parameters. Its Name is "" where there is
+ * block there whose key calls a definition that uses parameters. Its Key is "" where there is
  * none.
  */
 export function DescribeSignature(path: string, line: number, column: number): $CancellablePromise<$models.Signature> {
@@ -49,30 +63,13 @@ export function DescribeSignature(path: string, line: number, column: number): $
 }
 
 /**
- * FindFixes returns PMT's fix for each of the findings given, as ListFindings told them, for the
- * texts as they are now, in their order. A finding PMT has no fix for, or that is gone by now, has
- * nil.
- */
-export function FindFixes(findings: document$0.Finding[] | null): $CancellablePromise<(loadorder$0.Fix | null)[] | null> {
-    return $Call.ByID(2918062275, findings);
-}
-
-/**
- * Format returns the edit that lays a script or GUI file's text out evenly, in the file's own
- * indentation, and in the setting's where no line of it is indented. It returns an error for a
- * file that is not script and for one with a reading error, whose blocks PMT cannot tell.
+ * Format lays a script or GUI file's text out evenly, in the file's own indentation, and in the
+ * setting's where no line of it is indented, and returns the edit that undoes it. It returns an
+ * error for a file that is not script and for one with a reading error, whose blocks PMT cannot
+ * tell.
  */
 export function Format(path: string): $CancellablePromise<loadorder$0.FileEdit> {
     return $Call.ByID(456518804, path);
-}
-
-/**
- * ListCategories returns what a word of ListTokens may be, in the order its numbers count them
- * from 0, each a document.Category. They are numbers, since JSON writes a list of a type that is a
- * byte as one text.
- */
-export function ListCategories(): $CancellablePromise<number[] | null> {
-    return $Call.ByID(3848074991);
 }
 
 /**
@@ -85,8 +82,8 @@ export function ListColors(path: string): $CancellablePromise<$models.FileColor[
 /**
  * ListCompletions returns what may be written at a line and a column of a file, both as an editor
  * counts them, in the file's text as it is typed. At a key it is what the block around it holds,
- * and at a value what its key takes. After a dot it is the links that run in the scope the chain
- * so far leads to, and after a prefix's colon the names the prefix takes. The list holds what
+ * and at a value what its key takes. After a dot it is the event targets that run in the scope the
+ * chain so far leads to, and after a prefix's colon the keys the prefix takes. The list holds what
  * has the typed word in it, and nothing for a file that is no script and for a number.
  */
 export function ListCompletions(path: string, line: number, column: number): $CancellablePromise<$models.CompletionList> {
@@ -127,6 +124,15 @@ export function ListFindings(paths: string[] | null): $CancellablePromise<$model
 }
 
 /**
+ * ListFixes returns PMT's fix for each of the findings given, as ListFindings told them, for the
+ * texts as they are now, in their order. A finding PMT has no fix for, or that is gone by now, has
+ * nil.
+ */
+export function ListFixes(findings: document$0.Finding[] | null): $CancellablePromise<(loadorder$0.Fix | null)[] | null> {
+    return $Call.ByID(1270727734, findings);
+}
+
+/**
  * ListFolds returns the range of each block of a script or GUI file that spans lines.
  */
 export function ListFolds(path: string): $CancellablePromise<jomini$0.Range[] | null> {
@@ -153,23 +159,78 @@ export function ListReferences(database: string, definitionKey: string, askedFro
 }
 
 /**
+ * ListSheetDefinitions returns the defining occurrence of every row of a Sheet that fits a query,
+ * in its order, for an act on them all, as Select all. It reads no First and no Count.
+ */
+export function ListSheetDefinitions(query: $models.SheetQuery): $CancellablePromise<document$0.Occurrence[] | null> {
+    return $Call.ByID(2264192884, query);
+}
+
+/**
+ * ListSheetRows returns the rows of a Sheet that fit a query, in its order, from its First for its
+ * Count, each whole, with how many fit in all.
+ */
+export function ListSheetRows(query: $models.SheetQuery): $CancellablePromise<$models.SheetRows> {
+    return $Call.ByID(499203451, query);
+}
+
+/**
  * ListTokens returns the words of a file that begin on the lines from first to last, as an editor
  * counts them, each with what it is, the way an editor takes semantic tokens: five numbers a word.
  * They are how many lines it is below the word before it, how many columns it begins after that
- * word, or after the start of its line where that is another, its length, the place of what it is
- * among ListCategories, and 0. A file that is no script, GUI or localization file has none.
+ * word, or after the start of its line where that is another, its length, its document.Category
+ * less one, and 0. A file that is no script, GUI or localization file has none.
  */
 export function ListTokens(path: string, first: number, last: number): $CancellablePromise<number[] | null> {
     return $Call.ByID(1251436825, path, first, last);
 }
 
 /**
- * Override returns the edit that copies a definition into a mod of the user's own so that the game
- * uses the copy, with the caret at the copy. copied is a Caret's Override. It returns an error
- * where the mod defines the key already, and where no file name makes the copy win.
+ * MoveDefinitions moves a Sheet's rows to the end of another file of a mod of the user's own,
+ * which it makes where there is none, and returns the edit that undoes it.
  */
-export function Override(copied: document$0.Occurrence, modID: string): $CancellablePromise<loadorder$0.Fix> {
+export function MoveDefinitions(defining: document$0.Occurrence[] | null, newPath: string): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(386445360, defining, newPath);
+}
+
+/**
+ * OpenSheet returns the Sheet of the options, from the files' texts as they are now.
+ */
+export function OpenSheet(options: $models.SheetOptions): $CancellablePromise<$models.Sheet> {
+    return $Call.ByID(4119354586, options);
+}
+
+/**
+ * OpenSheetBlock returns the statements of the block a cell of a Sheet stands for, by where the
+ * cell is written. A Sheet holds no block whole, since most are never opened.
+ */
+export function OpenSheetBlock(site: document$0.Site): $CancellablePromise<$models.SheetCell[] | null> {
+    return $Call.ByID(2890521311, site);
+}
+
+/**
+ * Override copies a definition into a mod of the user's own so that the game uses the copy, and
+ * returns where the copy is. copied is a Caret's Override. It returns an error where the mod
+ * defines the key already, and where no file name makes the copy win.
+ */
+export function Override(copied: document$0.Occurrence, modID: string): $CancellablePromise<document$0.Site> {
     return $Call.ByID(250908115, copied, modID);
+}
+
+/**
+ * PasteDefinitions adds copied script at the end of a file of a mod of the user's own, as the
+ * script of definitions pasted in a Sheet, and returns the edit that undoes it.
+ */
+export function PasteDefinitions(path: string, script: string): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(3448190404, path, script);
+}
+
+/**
+ * ReadDefinitions returns the script of a Sheet's rows as their files write it, each by its Site,
+ * with a blank line between two.
+ */
+export function ReadDefinitions(sites: document$0.Site[] | null): $CancellablePromise<string> {
+    return $Call.ByID(1936667763, sites);
 }
 
 /**
@@ -182,11 +243,21 @@ export function Recolor(path: string, at: jomini$0.Range, color: jomini$0.Color)
 }
 
 /**
- * Rename returns the edit that gives a definition another key, in every file of the user's own
- * mods that defines it, refers to it or writes a word it makes. The definition and askedFrom are as
- * ListReferences takes them. It returns an error for an empty key, and where a Caret's CanRename is
- * false of the definition.
+ * Rename gives a definition another key, in every file of the user's own mods that defines it,
+ * refers to it or writes a word it makes, and returns the edit that undoes it. The definition and
+ * askedFrom are as ListReferences takes them. It returns an error for an empty key, and where a
+ * Caret's CanRename is false of the definition.
  */
 export function Rename(database: string, definitionKey: string, askedFrom: string, newKey: string): $CancellablePromise<loadorder$0.FileEdit> {
     return $Call.ByID(1582266273, database, definitionKey, askedFrom, newKey);
+}
+
+/**
+ * WriteValues writes values in the cells of a Sheet, each a field of a row: typed, pasted, filled,
+ * cleared by a value of "", or set on every ticked row. It returns the edit that undoes it, under
+ * the label the act is called by. It returns an error for a row its file no longer has, and for a
+ * field the row writes as a block.
+ */
+export function WriteValues(label: string, values: loadorder$0.FieldValue[] | null): $CancellablePromise<loadorder$0.FileEdit> {
+    return $Call.ByID(2888063588, label, values);
 }

@@ -14,7 +14,7 @@ const SEVERITY_ICONS: Record<string, string> = {
 
 <template>
   <UIcon
-    class="size-3.5 shrink-0"
+    class="size-[1.1em] shrink-0"
     :name="SEVERITY_ICONS[severity] ?? 'i-lucide-info'"
     :style="{ color: `var(--severity-${severity})` }"
   />

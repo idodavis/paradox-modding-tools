@@ -1,0 +1,33 @@
+/* The file tree of @pierre/trees, which draws in a shadow root of its own, takes the theme's colors
+   by its override variables, and the panels' text size. A row is as wide as the tree, lit on hover
+   and filled with the accent while picked, with no box around it and no guides beside it. A row
+   the keyboard is on has a quiet ring. Its indent is 18 at every density; its height is the one
+   ExplorerViewFiles gives the tree. */
+file-tree-container {
+  --trees-bg-override: var(--ui-bg-muted);
+  --trees-bg-muted-override: var(--ui-bg-accented);
+  --trees-fg-override: var(--ui-text-toned);
+  --trees-fg-muted-override: var(--ui-text-dimmed);
+  --trees-selected-bg-override: var(--accent-soft);
+  --trees-selected-fg-override: var(--ui-text-highlighted);
+  --trees-selected-focused-border-color-override: transparent;
+  --trees-border-radius-override: 0;
+  --trees-item-margin-x-override: 0;
+  --trees-input-bg-override: var(--bg-0);
+  --trees-accent-override: var(--ui-primary);
+  --trees-border-color-override: var(--ui-border-accented);
+  --trees-focus-ring-color-override: var(--ui-border-accented);
+  --trees-indent-guide-bg-override: transparent;
+  --trees-font-family-override: var(--font-sans);
+  --trees-font-size-override: var(--panel-text-size);
+  --trees-icon-width-override: calc(var(--panel-text-size) * 1.25);
+  --trees-item-padding-x-override: 0.5rem;
+  --trees-item-row-gap-override: 0.375rem;
+  --trees-level-gap-override: calc(1.125rem - 0.375rem - var(--trees-icon-width-override) / 2);
+  --trees-git-added-color-override: var(--green);
+  --trees-git-untracked-color-override: var(--green);
+  --trees-git-modified-color-override: var(--orange);
+  --trees-git-renamed-color-override: var(--blue);
+  --trees-git-deleted-color-override: var(--red);
+  --trees-git-ignored-color-override: var(--fg-3);
+}

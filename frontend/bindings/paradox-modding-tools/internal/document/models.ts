@@ -25,66 +25,82 @@ export enum Category {
     CategoryKeyword = 1,
 
     /**
-     * CategoryCommand is any other effect or trigger.
+     * CategoryEffect is any other effect the dumps list.
      */
-    CategoryCommand = 2,
+    CategoryEffect = 2,
 
     /**
-     * CategoryLink leads to a scope: an event target, a chain, a saved scope.
+     * CategoryTrigger is any other trigger the dumps list.
      */
-    CategoryLink = 3,
+    CategoryTrigger = 3,
+
+    /**
+     * CategoryEventTarget leads to a scope: an event target, a chain that starts with one, and a
+     * saved scope.
+     */
+    CategoryEventTarget = 4,
 
     /**
      * CategoryField is a key of the block it is written in, and a key no source tells of.
      */
-    CategoryField = 4,
+    CategoryField = 5,
 
     /**
      * CategoryDefinition is a key where it is defined.
      */
-    CategoryDefinition = 5,
+    CategoryDefinition = 6,
 
     /**
      * CategoryReference is a key where it is named.
      */
-    CategoryReference = 6,
+    CategoryReference = 7,
 
     /**
      * CategoryParameter is a parameter, as $NAME$, and a key a text takes another text by.
      */
-    CategoryParameter = 7,
+    CategoryParameter = 8,
 
     /**
      * CategoryConstant is a script variable, as @name, and what is worked out from some, as
      * @[name * 2].
      */
-    CategoryConstant = 8,
+    CategoryConstant = 9,
 
     /**
-     * CategoryCall is a key a definition of script makes, as a scripted effect's, and a data call,
-     * as [GetName].
+     * CategoryScriptedDefinition is a scripted effect or trigger written as a key, as
+     * my_effect = yes.
      */
-    CategoryCall = 9,
+    CategoryScriptedDefinition = 10,
+
+    /**
+     * CategoryDataCall is a data call, as [GetName].
+     */
+    CategoryDataCall = 11,
 
     /**
      * CategoryChoice is one of the words a field takes, as low in tax_level = low.
      */
-    CategoryChoice = 10,
+    CategoryChoice = 12,
 
     /**
-     * CategoryNumber is a number, a date, and yes or no.
+     * CategoryNumber is a number and a date.
      */
-    CategoryNumber = 11,
+    CategoryNumber = 13,
+
+    /**
+     * CategoryBoolean is yes or no.
+     */
+    CategoryBoolean = 14,
 
     /**
      * CategoryFormat is a format of a text, as #bold.
      */
-    CategoryFormat = 12,
+    CategoryFormat = 15,
 
     /**
      * CategoryIcon is an icon in a text, as @gold_icon!.
      */
-    CategoryIcon = 13,
+    CategoryIcon = 16,
 };
 
 /**
@@ -150,10 +166,10 @@ export interface Occurrence {
     "priority"?: number;
 
     /**
-     * DefinitionGroup is what a defining occurrence's definition is listed under: the value it
-     * writes under its database's GroupField, or its namespace where its files declare one.
+     * Subgroup is the subgroup a defining occurrence's definition is listed under: the value it
+     * writes under its database's SubgroupField, or its namespace where its files declare one.
      */
-    "definitionGroup"?: string;
+    "subgroup"?: string;
 
     /**
      * Hash is the hash of what is written after the key: a definition's block, a table row's other
@@ -197,10 +213,10 @@ export interface Record {
     "scope"?: string;
 
     /**
-     * Holds is what the statement's block holds, schema.ValueTriggers or one of the values beside
+     * Shape is the shape of the statement's block, schema.ValueTriggers or one of the values beside
      * it, and "" for a plain statement and where nothing tells.
      */
-    "holds"?: string;
+    "shape"?: string;
 
     /**
      * UnknownCause is the id of why the scope or the field is not known, the field's where both

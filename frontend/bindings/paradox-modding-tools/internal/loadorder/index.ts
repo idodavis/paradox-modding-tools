@@ -6,12 +6,22 @@ export {
 } from "./models.js";
 
 export type {
+    Caret,
     Copy,
     Definition,
     DefinitionSetup,
     EditPart,
+    FieldValue,
     FileEdit,
     Fix,
+    HoverCard,
     NamedColor,
-    Reference
+    NewDefinition,
+    NewDefinitionOptions,
+    NewField,
+    NewPicture,
+    NewText,
+    NewTexture,
+    Reference,
+    WrittenField
 } from "./models.js";

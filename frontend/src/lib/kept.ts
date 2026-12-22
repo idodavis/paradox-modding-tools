@@ -2,9 +2,10 @@
  * What a value of the frontend is kept for: every workspace, one workspace by its id, or one app
  * window by its name.
  */
-type KeptFor = "app" | { workspace: string } | { appWindow: string };
+export type KeptFor = "app" | { workspace: string } | { appWindow: string };
 
-function nameKept(keptFor: KeptFor, name: string) {
+/** Returns the name in the browser's storage that a value kept for something is kept under. */
+export function nameKept(keptFor: KeptFor, name: string) {
   if (keptFor === "app") {
     return `pmt.app.${name}`;
   }

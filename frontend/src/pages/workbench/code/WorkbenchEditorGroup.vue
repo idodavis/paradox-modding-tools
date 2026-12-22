@@ -1,27 +1,41 @@
 <script setup lang="ts">
+import { useQuery } from "@pinia/colada";
 import { computed, ref, useTemplateRef } from "vue";
 
 import { useCommands } from "@/app/useCommands";
 import { APP_WINDOW_NAME } from "@/app/windows";
-import { useMoveTab, useShowTab, useSplitEditorGroup } from "@/queries/app";
+import { makeFileTab, showsSheet, TAB_DRAG_TYPE, toTabKey } from "@/lib/tabs";
+import { useMoveTab, useShowTab, useShowTabView, useSplitEditorGroup } from "@/queries/app";
+import type { TextPosition } from "@/queries/editor";
+import { placeQuery } from "@/queries/workspace";
 import { useWorkbenchStore } from "@/stores/workbench";
-import { SplitSide } from "@services/app";
+import type { Site } from "@internal/document";
+import { Format } from "@internal/files";
+import { SplitSide, TabType, TabView } from "@services/app";
 import type { EditorGroup, TabMove } from "@services/app";
 import type { FindingList } from "@services/editor";
 
-import { findTabPath, TAB_COMPARE, TAB_DRAG_TYPE, TAB_FILE, toTabKey } from "./tabs";
-import type { FilePosition } from "./useCaret";
 import WorkbenchEditorGroupBreadcrumbs from "./WorkbenchEditorGroupBreadcrumbs.vue";
 import WorkbenchEditorGroupCompare from "./WorkbenchEditorGroupCompare.vue";
 import WorkbenchEditorGroupEditor from "./WorkbenchEditorGroupEditor.vue";
+import WorkbenchEditorGroupRichText from "./WorkbenchEditorGroupRichText.vue";
+import WorkbenchEditorGroupSheet from "./WorkbenchEditorGroupSheet.vue";
 import WorkbenchEditorGroupTab from "./WorkbenchEditorGroupTab.vue";
 
-const { editorGroup, isActive, hasExplorer, findingList } = defineProps<{
+const {
+  editorGroup,
+  isActive,
+  hasExplorer,
+  hasWikiButton = false,
+  findingList,
+} = defineProps<{
   editorGroup: EditorGroup;
   /** Whether it is the editor group the user works in. */
   isActive: boolean;
   /** Whether its app window has an explorer, for a tab to reveal its file in. */
   hasExplorer: boolean;
+  /** Whether its strip has the Wiki pane's button, as the top right editor group's does. */
+  hasWikiButton?: boolean;
   /** The findings of the open files, and undefined until Go has told them. */
   findingList: FindingList | undefined;
 }>();
@@ -30,17 +44,84 @@ const workbenchStore = useWorkbenchStore();
 const { mutate: showLayoutTab } = useShowTab();
 const { mutate: splitEditorGroup } = useSplitEditorGroup();
 const { mutate: moveTab } = useMoveTab();
+const { mutateAsync: showTabView } = useShowTabView();
 
 const tabs = computed(() => editorGroup.tabs ?? []);
 const shownTab = computed(() => tabs.value[editorGroup.activeTab]);
-const filePath = computed(() => (shownTab.value?.tabType === TAB_FILE ? shownTab.value.id : ""));
-const here = computed(() => ({ appWindowName: APP_WINDOW_NAME, editorGroupId: editorGroup.id }));
+const shownFile = computed(() =>
+  shownTab.value?.tabType === TabType.TabFile ? shownTab.value : undefined,
+);
+// The editor shows a file's text, and nothing while the file's tab shows it another way.
+const filePath = computed(() =>
+  shownFile.value?.view === TabView.$zero ? shownFile.value.id : "",
+);
+
+/** A way other than as its text that a file's tab shows its file, by its button's words. */
+interface OtherView {
+  view: TabView;
+  label: string;
+  icon: string;
+  /** What the button that goes back to the text says. */
+  text: string;
+}
+
+/** The one other view of a file of each format that has one. */
+const OTHER_VIEWS: Partial<Record<Format, OtherView>> = {
+  [Format.FormatScript]: {
+    view: TabView.ViewSheet,
+    label: "Sheet",
+    icon: "i-lucide-table",
+    text: "Script",
+  },
+  [Format.FormatMarkdown]: {
+    view: TabView.ViewRichText,
+    label: "Rich text",
+    icon: "i-lucide-text",
+    text: "Markdown",
+  },
+};
+
+const { data: place } = useQuery(() => ({
+  ...placeQuery(shownFile.value?.id ?? ""),
+  enabled: shownFile.value !== undefined,
+}));
+const otherView = computed(() => OTHER_VIEWS[place.value?.format ?? Format.$zero]);
+const sheetOptions = computed(() => {
+  const tab = shownTab.value;
+  if (tab === undefined || !showsSheet(tab)) {
+    return undefined;
+  }
+
+  return tab.tabType === TabType.TabSheet
+    ? { path: "", database: tab.id, origin: tab.origin }
+    : { path: tab.id, database: "", origin: "" };
+});
+
+// The Sheet puts its controls at the end of the file's row, by this element's id.
+const sheetControlsId = computed(() => `sheet-controls-${editorGroup.id}`);
+
+function showView(view: TabView) {
+  return showTabView({ editorGroupId: editorGroup.id, position: editorGroup.activeTab, view });
+}
+
+/** Shows the script that writes a site, in this editor group: its file's text, at the site. */
+async function showScript(site: Site) {
+  if (shownFile.value?.id === site.path) {
+    await showView(TabView.$zero);
+  }
+
+  await workbenchStore.openTab(makeFileTab(site.path, false), {
+    editorGroup: editorGroup.id,
+    range: site.range,
+  });
+}
+
 // Where the caret is in the file its editor shows, for the breadcrumbs to name the keys around it.
-const caretPosition = ref<FilePosition>();
+const caretPosition = ref<Omit<TextPosition, "version">>();
 
 function makeActive() {
   if (!isActive && shownTab.value !== undefined) {
-    showLayoutTab({ ...here.value, position: editorGroup.activeTab });
+    showLayoutTab({ editorGroupId: editorGroup.id, position: editorGroup.activeTab });
   }
 }
 
@@ -54,35 +135,30 @@ function keepShownTab() {
   }
 }
 
-function closeOthers() {
-  const others = tabs.value.map((_, position) => position);
-
+/** Closes the tabs of the editor group at the positions a test passes. */
+function closeWhere(passes: (position: number) => boolean) {
   void workbenchStore.closeTabs(
     editorGroup,
-    others.filter((position) => position !== editorGroup.activeTab),
+    tabs.value.flatMap((_, position) => (passes(position) ? [position] : [])),
   );
 }
 
 const { findCommand } = useCommands();
-const splitKeys = computed(() => findCommand("editorGroup.split")?.shortcuts.at(0)?.split("_"));
 const menu = computed(() => [
   [
     {
       label: "Split right",
       icon: "i-lucide-columns-2",
-      kbds: splitKeys.value,
+      kbds: findCommand("editorGroup.split")?.kbds,
       disabled: shownTab.value === undefined,
-      onSelect: () => splitEditorGroup({ ...here.value, side: SplitSide.SideRight }),
-    },
-    { label: "Close the others", onSelect: closeOthers },
-    {
-      label: "Close all",
       onSelect: () =>
-        void workbenchStore.closeTabs(
-          editorGroup,
-          tabs.value.map((_, position) => position),
-        ),
+        splitEditorGroup({ editorGroupId: editorGroup.id, side: SplitSide.SideRight }),
     },
+    {
+      label: "Close the others",
+      onSelect: () => closeWhere((position) => position !== editorGroup.activeTab),
+    },
+    { label: "Close all", onSelect: () => closeWhere(() => true) },
   ],
 ]);
 
@@ -168,10 +244,13 @@ function leaveDrag(dragEvent: DragEvent) {
 function moveDragged(dragEvent: DragEvent) {
   const dragged = dragEvent.dataTransfer?.getData(TAB_DRAG_TYPE);
   if (dragged) {
+    // A dragged tab carries the first three fields of a tab move, as its tab wrote them.
+    const from: Pick<TabMove, "appWindow" | "editorGroup" | "position"> = JSON.parse(dragged);
+
     dragEvent.preventDefault();
     dragEvent.stopPropagation();
     moveTab({
-      ...(JSON.parse(dragged) as Pick<TabMove, "appWindow" | "editorGroup" | "position">),
+      ...from,
       toAppWindow: APP_WINDOW_NAME,
       toEditorGroup: editorGroup.id,
       toPosition: dragPosition.value ?? tabs.value.length,
@@ -186,7 +265,7 @@ function moveDragged(dragEvent: DragEvent) {
 
 <template>
   <div class="flex h-full min-h-0 w-full min-w-0 flex-col" @pointerdown.capture="makeActive">
-    <div class="flex h-8 shrink-0 items-stretch border-b border-default bg-muted">
+    <div class="flex h-9 shrink-0 items-stretch border-b border-default bg-muted">
       <div
         ref="strip"
         class="relative flex min-w-0 flex-1 [scrollbar-width:none] items-stretch overflow-x-auto"
@@ -201,8 +280,8 @@ function moveDragged(dragEvent: DragEvent) {
           :key="toTabKey(tab)"
           :editor-group="editorGroup"
           :has-explorer="hasExplorer"
+          :is-group-active="isActive"
           :position="position"
-          :split-keys="splitKeys"
           :tab="tab"
         />
         <UContextMenu :items="menu">
@@ -224,12 +303,44 @@ function moveDragged(dragEvent: DragEvent) {
           variant="ghost"
         />
       </UDropdownMenu>
+      <UButton
+        v-if="hasWikiButton"
+        aria-label="Wiki"
+        :aria-pressed="workbenchStore.isWikiShown"
+        class="mx-1 self-center"
+        :color="workbenchStore.isWikiShown ? 'primary' : 'neutral'"
+        icon="i-lucide-book-open-text"
+        size="xs"
+        title="Wiki"
+        :variant="workbenchStore.isWikiShown ? 'soft' : 'ghost'"
+        @click="workbenchStore.isWikiShown = !workbenchStore.isWikiShown"
+      />
     </div>
+    <!-- A file's row ends in a Sheet's Columns and find, then the button of its other view. A
+         compare names its two sides in its own header, and has no row. -->
     <WorkbenchEditorGroupBreadcrumbs
-      v-if="shownTab"
-      :caret-position="caretPosition"
+      v-if="shownFile"
+      :caret-position="sheetOptions ? undefined : caretPosition"
       :editor-group-id="editorGroup.id"
-      :path="findTabPath(shownTab)"
+      :path="shownFile.id"
+    >
+      <div class="ml-auto flex min-w-0 items-center gap-2 ps-2">
+        <div v-if="sheetOptions" :id="sheetControlsId" class="flex min-w-0 items-center gap-2" />
+        <UButton
+          v-if="otherView"
+          color="neutral"
+          :icon="shownFile.view === TabView.$zero ? otherView.icon : 'i-lucide-code'"
+          :label="shownFile.view === TabView.$zero ? otherView.label : otherView.text"
+          size="xs"
+          variant="ghost"
+          @click="showView(shownFile.view === TabView.$zero ? otherView.view : TabView.$zero)"
+        />
+      </div>
+    </WorkbenchEditorGroupBreadcrumbs>
+    <div
+      v-else-if="sheetOptions"
+      :id="sheetControlsId"
+      class="flex h-7.5 shrink-0 items-center justify-end gap-2 px-2.5 text-12 text-dimmed"
     />
     <div
       class="relative min-h-0 flex-1"
@@ -248,9 +359,22 @@ function moveDragged(dragEvent: DragEvent) {
         @focus="makeActive"
       />
       <WorkbenchEditorGroupCompare
-        v-if="shownTab?.tabType === TAB_COMPARE"
+        v-if="shownTab?.tabType === TabType.TabCompare"
         :key="toTabKey(shownTab)"
         :tab="shownTab"
+      />
+      <WorkbenchEditorGroupSheet
+        v-if="shownTab && sheetOptions"
+        :key="toTabKey(shownTab)"
+        :controls-target="`#${sheetControlsId}`"
+        :options="sheetOptions"
+        @show-script="showScript"
+      />
+      <WorkbenchEditorGroupRichText
+        v-if="shownFile?.view === TabView.ViewRichText"
+        :key="shownFile.id"
+        :path="shownFile.id"
+        @edit="keepShownTab"
       />
       <p v-if="!shownTab" class="p-4 text-13 text-dimmed">Open a file from the explorer.</p>
       <div

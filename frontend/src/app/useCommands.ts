@@ -2,13 +2,14 @@ import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 
-import { COMMANDS, findFailure } from "@/app/commands";
+import { COMMANDS, describeShortcut, findFailure } from "@/app/commands";
 import type { CommandContext, ListedCommand } from "@/app/commands";
 import { useFrame } from "@/app/useFrame";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { APP_WINDOW_NAME } from "@/app/windows";
+import { findActiveTab } from "@/lib/tabs";
 import { useToasts } from "@/lib/useToasts";
-import { findActiveTab } from "@/pages/workbench/code/tabs";
 import { layoutQuery } from "@/queries/app";
 import { installsQuery } from "@/queries/workspace";
 import { SettingKey } from "@services/app";
@@ -16,7 +17,8 @@ import { SettingKey } from "@services/app";
 /** Returns what the commands' tests ask about, every command as it is now, and what runs one. */
 export function useCommands() {
   const frame = useFrame();
-  const { openWorkspace, readSetting } = useSettings();
+  const { readSetting } = useSettings();
+  const { openWorkspace } = useOpenedWorkspace();
   const { data: installs } = useQuery(installsQuery);
   const { data: appWindow } = useQuery(layoutQuery(APP_WINDOW_NAME));
   const route = useRoute();
@@ -34,14 +36,19 @@ export function useCommands() {
     };
   });
   const changedShortcuts = computed(() =>
-    readSetting<Record<string, string[]>>(SettingKey.ShortcutsSetting, {}),
+    readSetting<Record<string, string[]>>(SettingKey.ShortcutsSetting),
   );
   const commands = computed<ListedCommand[]>(() =>
-    COMMANDS.map((command) => ({
-      command,
-      shortcuts: changedShortcuts.value[command.id] ?? command.shortcuts,
-      failure: findFailure(command, context.value),
-    })),
+    COMMANDS.map((command) => {
+      const shortcuts = changedShortcuts.value[command.id] ?? command.shortcuts;
+
+      return {
+        command,
+        shortcuts,
+        kbds: shortcuts.length > 0 ? [describeShortcut(shortcuts[0])] : [],
+        failure: findFailure(command, context.value),
+      };
+    }),
   );
 
   function findCommand(id: string) {
@@ -70,7 +77,7 @@ export function useCommands() {
       .map((listed) => ({
         label: listed.command.label,
         icon: listed.command.icon,
-        kbds: listed.shortcuts.at(0)?.split("_"),
+        kbds: listed.kbds,
         disabled: listed.failure !== "",
         onSelect: () => void runCommand(listed.command.id),
       }));

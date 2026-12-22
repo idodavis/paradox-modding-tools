@@ -55,12 +55,18 @@ export interface BugReport {
 }
 
 /**
- * A CompareSide is one side of a compare: a file's text as PMT has it open, or as the disk holds
- * it.
+ * A CompareSide is one side of a compare: a file's text as PMT has it open, as the disk holds it,
+ * or as git has it.
  */
 export interface CompareSide {
     "path": string;
     "isOnDisk": boolean;
+
+    /**
+     * Revision is where git has the text, as its service's ReadFile takes it, and "" for a side
+     * that is not git's.
+     */
+    "revision": string;
 }
 
 /**
@@ -116,10 +122,10 @@ export interface Install {
 
     /**
      * Version is the version PMT last found in the folder, and ScannedAt when it last read the
-     * game's files, the zero time for never.
+     * game's files, left out for never. PMT alone sets ScannedAt: SaveInstall reads none.
      */
     "version": install$0.Version;
-    "scannedAt": string;
+    "scannedAt"?: string;
 }
 
 /**
@@ -299,6 +305,13 @@ export interface Setting {
      */
     "isChanged": boolean;
     "isOwn": boolean;
+
+    /**
+     * CanOwn is whether the workspace asked for may still set the setting for itself, and
+     * WorkspaceID the workspace that SaveSetting sets the value in force for, "" for the app.
+     */
+    "canOwn": boolean;
+    "workspaceId": string;
 }
 
 /**
@@ -469,15 +482,26 @@ export enum SplitSide {
 export interface Tab {
     /**
      * TabType is the row of the frontend's table of tabs that draws it, and ID what it shows of
-     * that type: a file's path for TabFile, and "" for TabCompare, which shows its Sides.
+     * that type: a file's path for TabFile, "" for TabCompare, which shows its Sides, and a
+     * database's key for TabSheet.
      */
-    "tabType": string;
+    "tabType": TabType;
     "id": string;
 
     /**
      * Sides are the two sides of a TabCompare, the left one first.
      */
     "sides": CompareSide[] | null;
+
+    /**
+     * Origin is the origin whose definitions a TabSheet lists.
+     */
+    "origin": string;
+
+    /**
+     * View is how a TabFile shows its file: "" as its text, or ViewSheet or ViewRichText.
+     */
+    "view": TabView;
 
     /**
      * IsPreview is whether the next tab opened as a preview takes its place.
@@ -502,6 +526,41 @@ export interface TabMove {
     "toPosition": number;
     "toSide": SplitSide;
 }
+
+/**
+ * A TabType is the type of a tab.
+ */
+export enum TabType {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The types of the tabs. Those of TabFile and TabCompare follow a file that moves and close with
+     * one that is gone. TabSheet is the Sheet of a database's definitions.
+     */
+    TabFile = "file",
+    TabCompare = "compare",
+    TabSheet = "sheet",
+};
+
+/**
+ * A TabView is how a TabFile shows its file, and "" as its text.
+ */
+export enum TabView {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The other views of a TabFile: the Sheet of a file's definitions, and a Markdown file's rich
+     * text.
+     */
+    ViewSheet = "sheet",
+    ViewRichText = "richText",
+};
 
 /**
  * A Workspace is a game install and the mods the user works on, or with, in their load order.

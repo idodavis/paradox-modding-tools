@@ -37,9 +37,9 @@ func (l *LoadOrder) Resolve(record document.Record) document.Record {
 	return r.readValue(r.resolveWidget(record, typeKey, writtenIn, nil), nil)
 }
 
-// ListApplied returns what a record of a GUI file holds once its type and its templates are
-// applied, in the order the game applies it. Each record is as it is written: Resolve works out
-// the block of each in turn too, and the values, which for a window is all it holds.
+// ListApplied returns the records a widget of a GUI file is made of: its type's before its own,
+// and each template's in place of what names it. Each is as it is written, where Resolve gives the
+// one block the game reads from them all.
 func (l *LoadOrder) ListApplied(record document.Record) []document.Record {
 	typeKey, writtenIn := findType(record)
 	applied, _ := newResolver(l).applyWidget(record, typeKey, writtenIn, nil)

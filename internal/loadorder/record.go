@@ -26,15 +26,46 @@ func (l *LoadOrder) FillRecords(definitions []Definition) {
 		definition := &definitions[position]
 		definition.Records = nil
 		for _, current := range definition.listTaken() {
-			definition.Records = append(definition.Records, walked[current.Site.Path].findRecords(current)...)
+			record, _ := walked[current.Site.Path].findRecord(current.Occurrence)
+			definition.Records = append(definition.Records, record.Records...)
 		}
 	}
+}
+
+// ListDefiningRecords returns the record of the statement each occurrence defines, in their order,
+// by walking the files they are in, each once. A file that is one definition gives a record of the
+// whole file. One its file no longer has gets the zero Record. The files walked are kept as
+// FillRecords keeps them.
+func (l *LoadOrder) ListDefiningRecords(defining []document.Occurrence) []document.Record {
+	var paths []string
+	for _, occurrence := range defining {
+		paths = append(paths, occurrence.Site.Path)
+	}
+
+	walked := l.walkFiles(paths)
+	records := make([]document.Record, len(defining))
+	for position, occurrence := range defining {
+		records[position], _ = walked[occurrence.Site.Path].findRecord(occurrence)
+	}
+
+	return records
 }
 
 // FindDocument returns the document of the file at a path, an open file's as it is typed, and an
 // empty one where no file can be read there.
 func (l *LoadOrder) FindDocument(filePath string) *document.Document {
 	return l.findWalked(filePath).document
+}
+
+// FindDocuments returns the document of the file at each of the given paths, by path, each as
+// FindDocument gives it. They are kept in place of the files walked last.
+func (l *LoadOrder) FindDocuments(paths []string) map[string]*document.Document {
+	documents := map[string]*document.Document{}
+	for filePath, walked := range l.walkFiles(paths) {
+		documents[filePath] = walked.document
+	}
+
+	return documents
 }
 
 // FindRecord returns the record of the copy the game uses of a key, and false where it uses none.
@@ -45,12 +76,7 @@ func (l *LoadOrder) FindRecord(database, key, askedFrom string) (document.Record
 		return document.Record{}, false
 	}
 
-	record, ok := l.findWalked(taken.Site.Path).definitions[taken.Position]
-	if !ok {
-		return document.Record{}, false
-	}
-
-	return *record, true
+	return l.findWalked(taken.Site.Path).findRecord(taken.Occurrence)
 }
 
 // findTaken returns the copy the game uses of a key, the first of those it joins.
@@ -164,18 +190,25 @@ func (l *LoadOrder) walkFile(filePath string) *walkedFile {
 	return walked
 }
 
-// findRecords returns the records of a copy's block. A file that is one definition is its own
-// block, and is defined at its start.
-func (w *walkedFile) findRecords(current Copy) []document.Record {
-	if record, ok := w.definitions[current.Position]; ok {
-		return record.Records
+// findRecord returns the record of the statement an occurrence of the file defines, and false
+// where the file's text has none by now. A file that is one definition is defined at its start,
+// and its record is the whole file's, which holds the file's records.
+func (w *walkedFile) findRecord(defining document.Occurrence) (document.Record, bool) {
+	if record, ok := w.definitions[defining.Position]; ok {
+		return *record, true
 	}
 
-	if current.Site.Range == jomini.ToLineRange(1) {
-		return w.document.Records
+	if defining.Site.Range != jomini.ToLineRange(1) {
+		return document.Record{}, false
 	}
 
-	return nil
+	text := w.document.Text.Text
+	whole := jomini.ToRange(text, w.document.SplitLines(), jomini.Span{End: len(text)})
+
+	return document.Record{
+		Reference: &defining, Site: document.Site{Path: defining.Site.Path, Range: whole},
+		Records: w.document.Records,
+	}, true
 }
 
 // findStatement returns the statement of the definition that an occurrence of the file defines,

@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { useQueryCache } from "@pinia/colada";
+import { useQuery, useQueryCache } from "@pinia/colada";
 import { useEventListener } from "@vueuse/core";
 import { computed, onScopeDispose, watchEffect } from "vue";
 import { RouterView, useRoute } from "vue-router";
 
-import { writeShortcut } from "@/app/commands";
+import { toShortcut } from "@/app/commands";
 import { listenToAppEvents } from "@/app/events";
-import { PAGES } from "@/app/pages";
-import { NO_PAGE } from "@/app/router";
+import { findPage, PAGES } from "@/app/pages";
 import { describeTheme } from "@/app/themes";
 import { useCommands } from "@/app/useCommands";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { useStartToasts } from "@/app/useStartToasts";
 import { IS_MAIN_WINDOW } from "@/app/windows";
+import { gamesQuery } from "@/queries/workspace";
 import { SettingKey } from "@services/app";
 import { Service } from "@services/mcp";
 
@@ -21,15 +22,20 @@ import TitleTooltip from "./TitleTooltip.vue";
 import TopBar from "./TopBar.vue";
 
 const route = useRoute();
-const { openWorkspace, workspaceId, readSetting } = useSettings();
+const { readSetting } = useSettings();
+const { openWorkspace, workspaceId } = useOpenedWorkspace();
 
 // A page that shows the open workspace is drawn while one is open: between two workspaces it
 // would ask Go for what no workspace answers, and keep what it keeps under no workspace's id.
-const isPageDrawn = computed(() => {
-  const page = PAGES.find((other) => other.name === route.name);
+const isPageDrawn = computed(
+  () => !findPage(route.name)?.needsWorkspace || workspaceId.value !== "",
+);
 
-  return !page?.needsWorkspace || workspaceId.value !== "";
-});
+// A dialog that opens puts the keyboard on itself and not on its first button, which would be
+// drawn lit as though the user had gone to it.
+const THEMED_PROPS = {
+  modal: { content: { onOpenAutoFocus: (event: Event) => event.preventDefault() } },
+};
 
 onScopeDispose(listenToAppEvents(useQueryCache()));
 
@@ -47,24 +53,28 @@ if (IS_MAIN_WINDOW) {
 }
 
 // The look is put on the frontend's root: the theme's block, the mode, the scale as the root's
-// font size, and the panels' text size and row density for the lists that read them.
+// font size, the panels' text size and row density for the lists that read them, and the open
+// game's interface color, which "" takes away while no game is open.
+const { data: games } = useQuery(gamesQuery);
 watchEffect(() => {
   const root = document.documentElement;
+  const game = games.value?.find((other) => other.id === openWorkspace.value?.game);
   const theme = describeTheme(
-    readSetting(SettingKey.ThemeSetting, "pmt"),
-    readSetting(SettingKey.ModeSetting, "dark"),
+    readSetting<string>(SettingKey.ThemeSetting),
+    readSetting<string>(SettingKey.ModeSetting),
     openWorkspace.value?.game ?? "",
   );
 
   root.dataset.theme = theme.block;
   root.dataset.contrast = theme.isHighContrast ? "high" : "normal";
-  root.dataset.density = readSetting(SettingKey.DensitySetting, "default");
+  root.dataset.density = readSetting<string>(SettingKey.DensitySetting);
   root.classList.toggle("dark", theme.isDark);
-  root.style.fontSize = `${readSetting(SettingKey.ScaleSetting, 100)}%`;
+  root.style.fontSize = `${readSetting<number>(SettingKey.ScaleSetting)}%`;
   root.style.setProperty(
     "--panel-text-size",
-    `${readSetting(SettingKey.PanelTextSizeSetting, 13) / 16}rem`,
+    `${readSetting<number>(SettingKey.PanelTextSizeSetting) / 16}rem`,
   );
+  root.style.setProperty("--game-interface", game?.interfaceColor ?? "");
 });
 
 // A shortcut runs its command while that applies, before what holds the keyboard hears the keys:
@@ -74,7 +84,7 @@ useEventListener(
   document,
   "keydown",
   (keyEvent) => {
-    const keys = writeShortcut(keyEvent);
+    const keys = toShortcut(keyEvent);
     const listed = commands.value.find(
       (other) => other.failure === "" && other.shortcuts.includes(keys),
     );
@@ -89,21 +99,22 @@ useEventListener(
 </script>
 
 <template>
-  <UApp :tooltip="{ delayDuration: 500 }">
-    <div class="flex h-full flex-col">
-      <TopBar />
-      <main class="min-h-0 flex-1">
-        <p v-if="route.name === NO_PAGE" class="p-6 text-dimmed">PMT has no page here.</p>
-        <!-- A workspace's pages stay as they were left behind the one shown, and all go with the
-             workspace, so that none asks the next one for the last one's names. -->
-        <RouterView v-else-if="isPageDrawn" v-slot="{ Component }">
-          <KeepAlive :key="workspaceId">
-            <component :is="Component" />
-          </KeepAlive>
-        </RouterView>
-      </main>
-      <StatusBar />
-    </div>
-    <TitleTooltip />
-  </UApp>
+  <UTheme :props="THEMED_PROPS">
+    <UApp :tooltip="{ delayDuration: 500 }">
+      <div class="flex h-full flex-col">
+        <TopBar />
+        <main class="min-h-0 flex-1">
+          <!-- A workspace's pages stay as they were left behind the one shown, and all go with the
+               workspace, so that none asks the next one for the last one's names. -->
+          <RouterView v-if="isPageDrawn" v-slot="{ Component }">
+            <KeepAlive :key="workspaceId">
+              <component :is="Component" />
+            </KeepAlive>
+          </RouterView>
+        </main>
+        <StatusBar />
+      </div>
+      <TitleTooltip />
+    </UApp>
+  </UTheme>
 </template>

@@ -2,11 +2,13 @@ package editor
 
 import (
 	"slices"
+	"strings"
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/loadorder"
 	"paradox-modding-tools/internal/schema"
 	"paradox-modding-tools/services/app"
+	"paradox-modding-tools/services/workspace"
 )
 
 // A FileFinding is a finding of a file, with what a list and an editor show of it.
@@ -19,7 +21,8 @@ type FileFinding struct {
 	Advice   string `json:"advice"`
 	Severity string `json:"severity"`
 
-	// Lines are the lines of code its sites begin on, in their order.
+	// Lines are the lines of code its sites begin on, in their order, without the white space
+	// around them.
 	Lines []string `json:"lines"`
 }
 
@@ -42,39 +45,13 @@ func (s *Service) ListFindings(paths []string) (FindingList, error) {
 		return FindingList{}, err
 	}
 
-	hidden := readSetting[[]string](s.config.Config(), open, app.FindingsSetting)
-	list := FindingList{Severities: open.LoadOrder.Schema.Severities, Tally: map[string]int{}}
-	for _, path := range paths {
-		judged := slices.DeleteFunc(open.LoadOrder.JudgeFile(path), func(finding document.Finding) bool {
-			return slices.Contains(hidden, finding.Check)
-		})
-
-		// The lines of a file's findings are read together, so that each file is read once.
-		var sites []document.Site
-		for _, finding := range judged {
-			sites = append(sites, finding.Sites...)
-		}
-		lines := open.LoadOrder.ReadLines(sites)
-
-		for _, finding := range judged {
-			check := open.LoadOrder.Schema.Checks[finding.Check]
-
-			list.Tally[check.Severity]++
-			list.Findings = append(list.Findings, FileFinding{
-				Finding: finding, Title: check.Title, Advice: check.Advice, Severity: check.Severity,
-				Lines: lines[:len(finding.Sites)],
-			})
-			lines = lines[len(finding.Sites):]
-		}
-	}
-
-	return list, nil
+	return s.listFindings(open, paths), nil
 }
 
-// FindFixes returns PMT's fix for each of the findings given, as ListFindings told them, for the
+// ListFixes returns PMT's fix for each of the findings given, as ListFindings told them, for the
 // texts as they are now, in their order. A finding PMT has no fix for, or that is gone by now, has
 // nil.
-func (s *Service) FindFixes(findings []document.Finding) ([]*loadorder.Fix, error) {
+func (s *Service) ListFixes(findings []document.Finding) ([]*loadorder.Fix, error) {
 	open, err := s.workspace.VerifyOpen()
 	if err != nil {
 		return nil, err
@@ -88,4 +65,39 @@ func (s *Service) FindFixes(findings []document.Finding) ([]*loadorder.Fix, erro
 	}
 
 	return fixes, nil
+}
+
+// listFindings returns the findings of the files at the given paths, as ListFindings does.
+func (s *Service) listFindings(open *workspace.OpenWorkspace, paths []string) FindingList {
+	loadOrder := open.LoadOrder
+	hidden := app.ReadWorkspaceSetting[[]string](s.config.Config(), open.ID, app.FindingsSetting)
+	list := FindingList{Severities: loadOrder.Schema.Severities, Tally: map[string]int{}}
+	for _, path := range paths {
+		judged := slices.DeleteFunc(loadOrder.JudgeFile(path), func(finding document.Finding) bool {
+			return slices.Contains(hidden, finding.Check)
+		})
+
+		// The lines of a file's findings are read together, so that each file is read once.
+		var sites []document.Site
+		for _, finding := range judged {
+			sites = append(sites, finding.Sites...)
+		}
+		lines := loadOrder.ReadSnippets(sites)
+
+		for _, finding := range judged {
+			check := loadOrder.Schema.Checks[finding.Check]
+			snippets := lines[:len(finding.Sites)]
+			for position, snippet := range snippets {
+				snippets[position] = strings.TrimSpace(snippet)
+			}
+
+			list.Tally[check.Severity]++
+			list.Findings = append(list.Findings, FileFinding{
+				Finding: finding, Title: check.Title, Advice: check.Advice, Severity: check.Severity, Lines: snippets,
+			})
+			lines = lines[len(finding.Sites):]
+		}
+	}
+
+	return list
 }

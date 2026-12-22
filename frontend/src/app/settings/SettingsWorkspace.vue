@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { useInstalls } from "@/app/useInstalls";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import ColorPicker from "@/components/ColorPicker.vue";
 import InstallPicker from "@/components/InstallPicker.vue";
-import { writeCssColor } from "@/lib/color";
 import { pickPath } from "@/lib/dialog";
+import { ORIGIN_AGENT_FOLDER } from "@/lib/origin";
 import { useAutosave } from "@/lib/useAutosave";
 import { gamesQuery, useSaveWorkspace } from "@/queries/workspace";
 import type { Range } from "@internal/jomini";
@@ -36,14 +37,29 @@ const {
 }>();
 
 const { mutate: saveWorkspace } = useSaveWorkspace();
+const { openWorkspace, describeOrigin } = useOpenedWorkspace();
 
 // The record is saved whole, with what the user changed of it.
 function save(changed: Partial<Workspace>) {
   saveWorkspace({ ...workspace, ...changed });
 }
 
+// The name is the row's own while the user types it, and a name given elsewhere takes its place.
 const name = ref(workspace.name);
-useAutosave(name, (newName) => save({ name: newName }), 400);
+
+watch(
+  () => workspace.name,
+  (newName) => (name.value = newName),
+);
+useAutosave(
+  name,
+  (newName) => {
+    if (newName !== workspace.name) {
+      save({ name: newName });
+    }
+  },
+  400,
+);
 
 // The install is picked among those of the workspace's game that PMT has.
 const { data: games } = useQuery(gamesQuery);
@@ -65,10 +81,11 @@ const shownLabel = computed(() => {
   if (workspaceRow !== "install") {
     return label;
   }
+  if (!install.value) {
+    return `${label}: none`;
+  }
 
-  return install.value
-    ? `${label}: ${game.value?.name} ${install.value.version}`
-    : `${label}: none`;
+  return [`${label}:`, game.value?.name, install.value.version].filter(Boolean).join(" ");
 });
 const path = computed(() => {
   if (workspaceRow === "name") {
@@ -87,9 +104,9 @@ const path = computed(() => {
     :label="shownLabel"
     :label-ranges="labelRanges"
   >
-    <UInput v-if="workspaceRow === 'name'" v-model="name" class="w-65" />
+    <UInput v-if="workspaceRow === 'name'" v-model="name" class="w-65" size="sm" />
     <UPopover v-else-if="workspaceRow === 'install'" :content="{ align: 'end' }">
-      <UButton :disabled="game === undefined" label="Change…" />
+      <UButton :disabled="game === undefined" label="Change…" size="sm" />
       <template #content>
         <InstallPicker
           v-if="game"
@@ -98,6 +115,7 @@ const path = computed(() => {
           :game="game"
           :installs="gameInstalls"
           :model-value="workspace.installId"
+          :open-workspace="openWorkspace"
           @remove="removeInstall"
           @save="saveInstall"
           @update:model-value="save({ installId: $event })"
@@ -109,19 +127,19 @@ const path = computed(() => {
         <button
           aria-label="Its color in the explorer"
           class="size-4.5 rounded-chip ring ring-accented"
-          :style="{ background: writeCssColor(workspace.agentFolderColor) }"
+          :style="{ background: describeOrigin(ORIGIN_AGENT_FOLDER).color }"
           title="Its color in the explorer"
           type="button"
         />
         <template #content>
           <ColorPicker
-            class="max-w-72 p-3"
+            heading="Color of the agent folder"
             :model-value="workspace.agentFolderColor"
             @update:model-value="save({ agentFolderColor: $event })"
           />
         </template>
       </UPopover>
-      <UButton label="Change…" @click="changeAgentFolder" />
+      <UButton label="Change…" size="sm" @click="changeAgentFolder" />
     </template>
   </SettingsRow>
 </template>

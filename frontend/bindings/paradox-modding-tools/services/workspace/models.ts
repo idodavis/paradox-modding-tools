@@ -91,10 +91,10 @@ export interface Install {
 
     /**
      * Version is the version PMT last found in the folder, and ScannedAt when it last read the
-     * game's files, the zero time for never.
+     * game's files, left out for never. PMT alone sets ScannedAt: SaveInstall reads none.
      */
     "version": install$0.Version;
-    "scannedAt": string;
+    "scannedAt"?: string;
 
     /**
      * Store is the name of the store that knows it, as Steam, and InstallState what that says of

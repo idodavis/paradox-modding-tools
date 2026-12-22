@@ -1,14 +1,11 @@
-import { useOverlay } from "@nuxt/ui/composables";
-
-import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import { askConfirm } from "@/lib/dialog";
 import { formatCount } from "@/lib/format";
 import { splitPath } from "@/lib/path";
-import { readQuery } from "@/lib/query";
+import { didSettle, readQuery } from "@/lib/query";
 import { unsavedTextsQuery, useResetText, useSaveTexts } from "@/queries/workspace";
 
 /** Returns what asks about unsaved text before it would be lost. */
 export function useUnsavedTexts() {
-  const confirmDialog = useOverlay().create(ConfirmDialog);
   const { mutateAsync: saveTexts } = useSaveTexts();
   const { mutateAsync: resetText } = useResetText();
 
@@ -23,7 +20,7 @@ export function useUnsavedTexts() {
     }
 
     const names = paths.map((path) => splitPath(path).name);
-    const isSaved: boolean | undefined = await confirmDialog.open({
+    const isSaved = await askConfirm({
       title:
         names.length === 1 ? `Save ${names.at(0)}?` : `Save ${formatCount(names.length, "file")}?`,
       description: `${names.join(", ")}: unsaved text is lost where it is not saved.`,
@@ -34,10 +31,7 @@ export function useUnsavedTexts() {
       return false;
     }
     if (isSaved) {
-      return saveTexts({ paths }).then(
-        () => true,
-        () => false,
-      );
+      return didSettle(saveTexts({ paths }));
     }
 
     await Promise.allSettled(paths.map((path) => resetText(path)));

@@ -1,8 +1,11 @@
 import type { Component } from "vue";
 
+import { findSettingValue } from "@/app/useSettings";
 import { LIBRARY_HELP, LIBRARY_STEPS } from "@/pages/library/help";
 import { NEW_WORKSPACE_HELP, NEW_WORKSPACE_STEPS } from "@/pages/newworkspace/help";
 import { WORKBENCH_HELP, WORKBENCH_STEPS } from "@/pages/workbench/help";
+import { SettingKey } from "@services/app";
+import type { Setting } from "@services/app";
 
 /** One heading of a page's help, with the text under it. */
 export interface HelpSection {
@@ -58,7 +61,7 @@ export const PAGES: Page[] = [
     title: "Code",
     icon: "i-lucide-code",
     component: () => import("@/pages/workbench/WorkbenchPage.vue"),
-    holds: ["explorer"],
+    holds: ["explorer", "alone"],
     needsWorkspace: true,
     isTab: true,
     steps: WORKBENCH_STEPS,
@@ -80,11 +83,12 @@ export function listTabs(hidden: string[]) {
 }
 
 /**
- * Returns the page a workspace opens on: the one its setting names where that page has a tab, else
- * the first page that has one.
+ * Returns the page a workspace opens on, from its settings: the one they name where that page has
+ * a tab, else the first page that has one.
  */
-export function findOpeningPage(opensOn: string, hidden: string[]) {
-  const tabs = listTabs(hidden);
+export function findOpeningPage(settings: Setting[]) {
+  const tabs = listTabs(findSettingValue<string[]>(settings, SettingKey.PagesSetting));
+  const opensOn = findSettingValue<string>(settings, SettingKey.OpensOnSetting);
 
   return tabs.find((page) => page.name === opensOn) ?? tabs.at(0);
 }

@@ -15,53 +15,13 @@ import * as loadorder$0 from "../../internal/loadorder/models.js";
 import * as schema$0 from "../../internal/schema/models.js";
 
 /**
- * A Caret is what stands at one position of a file.
- */
-export interface Caret {
-    /**
-     * Word is the word there as it is written, and Range where it stands. A prefix and the name
-     * after its colon are one word, the name. Word is "" where no word stands there.
-     */
-    "word": string;
-    "range": jomini$0.Range;
-
-    /**
-     * HoverCard is what PMT says of the word, and nil where it has nothing to say.
-     */
-    "hoverCard"?: HoverCard | null;
-
-    /**
-     * Definition is the definition the word names, its copies with the one the game uses first,
-     * and nil for a word that names none.
-     */
-    "definition"?: loadorder$0.Definition | null;
-
-    /**
-     * CanRename is whether Rename can give the definition another key: every copy of it is in a
-     * mod of the user's own.
-     */
-    "canRename": boolean;
-
-    /**
-     * Override is the definition around the position that Override copies into a mod, and nil
-     * where the file is of a mod of the user's own or no such definition is around.
-     */
-    "override"?: document$0.Occurrence | null;
-
-    /**
-     * Keys are the keys of the blocks around the position, the outermost first.
-     */
-    "keys": string[] | null;
-}
-
-/**
  * A Completion is one thing the editor offers to write at a position.
  */
 export interface Completion {
     /**
-     * Name is what is listed, and what is written where it is chosen.
+     * Text is what is listed, and what is written where it is chosen.
      */
-    "name": string;
+    "text": string;
 
     /**
      * Label is what it is, as trait or effect, and Sentence what the game's documentation says of
@@ -108,36 +68,17 @@ export interface CompletionList {
 }
 
 /**
- * A DefinitionGroup is what the game's files list some definitions of a database under: the value
- * they write under the database's GroupField, or their namespace.
- */
-export interface DefinitionGroup {
-    "name": string;
-
-    /**
-     * Title is what a player reads of the definition the name is the key of, and "" where it is
-     * the key of none.
-     */
-    "title": string;
-
-    /**
-     * Count is how many definitions an origin's files define in it.
-     */
-    "count": number;
-}
-
-/**
- * A DefinitionList is what the explorer lists under a database, or under one of its groups, with
- * the options it was asked by.
+ * A DefinitionList is what the explorer lists under a database, or under one of its subgroups,
+ * with the options it was asked by.
  */
 export interface DefinitionList {
     "database": string;
     "origin": string;
 
     /**
-     * GroupName is the name of the group they are listed under, and "" for those in none.
+     * Subgroup is the key of the subgroup they are in, and "" for those in none.
      */
-    "groupName": string;
+    "subgroup": string;
 
     /**
      * Limit is the most definitions it gives.
@@ -145,15 +86,15 @@ export interface DefinitionList {
     "limit": number;
 
     /**
-     * Groups are the groups of a database's definitions, in the order of what the explorer names
-     * each by, and none under a group.
+     * Subgroups are the subgroups of a database's definitions, in the order of what the explorer
+     * names each by, and none under a subgroup.
      */
-    "groups": DefinitionGroup[] | null;
+    "subgroups": Subgroup[] | null;
 
     /**
-     * Definitions are the first of those that are in the group asked for, or in none, in the same
-     * order: each is named by its title, or by its key where it has none. Count is how many there
-     * are of them.
+     * Definitions are the first of those that are in the subgroup asked for, or in none, in the
+     * same order: each is named by its title, or by its key where it has none. Count is how many
+     * there are of them.
      */
     "definitions": loadorder$0.Definition[] | null;
     "count": number;
@@ -167,9 +108,9 @@ export interface DefinitionOptions {
     "origin": string;
 
     /**
-     * GroupName is the name of the group they are listed under, and "" for those in none.
+     * Subgroup is the key of the subgroup they are in, and "" for those in none.
      */
-    "groupName": string;
+    "subgroup": string;
 
     /**
      * Limit is the most definitions it gives.
@@ -205,7 +146,8 @@ export interface FileFinding {
     "severity": string;
 
     /**
-     * Lines are the lines of code its sites begin on, in their order.
+     * Lines are the lines of code its sites begin on, in their order, without the white space
+     * around them.
      */
     "lines": string[] | null;
 }
@@ -234,70 +176,16 @@ export interface Hint {
 }
 
 /**
- * A HoverCard is what PMT says of one word of a file, beside what the definition it names says of
- * itself. Its words are the game's own, and where PMT words a thing, a row of the facts'.
- */
-export interface HoverCard {
-    /**
-     * Label is what the word is, as trait, effect or keyword, and Category what an editor colors it
-     * as, none where it colors it as nothing.
-     */
-    "label": string;
-    "category": document$0.Category;
-
-    /**
-     * Sentence is what the game's documentation says of the word, and Short the hover card in one
-     * line, for the tip.
-     */
-    "sentence"?: string;
-    "short"?: string;
-
-    /**
-     * Comment is the comment lines above the word's definition, without their number signs.
-     */
-    "comment"?: string;
-
-    /**
-     * UnknownCause says why PMT does not know the scope the word is written in, or what it takes,
-     * and is "" where it knows both.
-     */
-    "unknownCause"?: string;
-
-    /**
-     * Facts are the facts of the word, in the order the schema's HoverCardFacts lists them, each
-     * with its words as its sentence.
-     */
-    "facts"?: schema$0.Label[] | null;
-
-    /**
-     * Source is the source that says what the word takes, as schema.SourceVanilla where only the
-     * game's own files show it.
-     */
-    "source"?: string;
-
-    /**
-     * Color is the color the word's block writes, and Image the path on disk of the image the word
-     * names.
-     */
-    "color"?: jomini$0.Color | null;
-    "image"?: string;
-
-    /**
-     * Taken are the records a widget of a GUI file takes from its type and its templates, and
-     * Replaced those of a line's key that the line stands over, in the order the game applies
-     * them. Each is without what its block holds.
-     */
-    "taken"?: document$0.Record[] | null;
-    "replaced"?: document$0.Record[] | null;
-}
-
-/**
  * A ListedDatabase is a database that the files of an origin define definitions of.
  */
 export interface ListedDatabase {
     "key": string;
     "label": string;
-    "iconName": string;
+
+    /**
+     * SingularLabel is what one of its definitions is called.
+     */
+    "singularLabel": string;
 
     /**
      * Count is how many of its definitions the origin's files define.
@@ -306,18 +194,237 @@ export interface ListedDatabase {
 }
 
 /**
+ * A Sheet is a table of definitions of one database. ListSheetRows gives its rows a page at a time.
+ */
+export interface Sheet {
+    /**
+     * Database is the database of the rows, whose Count is how many rows there are. It has no key
+     * where the file asked for defines nothing.
+     */
+    "database": ListedDatabase;
+
+    /**
+     * Columns are the fields the rows write in their own blocks, the most written first.
+     */
+    "columns": SheetColumn[] | null;
+
+    /**
+     * Headings are the headings of the file asked for, in the order written. A database's Sheet
+     * has none.
+     */
+    "headings": SheetHeading[] | null;
+
+    /**
+     * CanEdit is whether the rows are in a mod of the user's own.
+     */
+    "canEdit": boolean;
+
+    /**
+     * FoundCount is how many findings the rows have, and FoundRowCount how many rows have one.
+     */
+    "foundCount": number;
+    "foundRowCount": number;
+}
+
+/**
+ * A SheetCell is one statement of a row's block: a field's, or a line of a field's block.
+ */
+export interface SheetCell {
+    "key": string;
+
+    /**
+     * Value is the plain value as written, and "" where IsBlock.
+     */
+    "value": string;
+    "isBlock": boolean;
+
+    /**
+     * KeyTitle is what a player reads of the definition the key names, and the key in plain words
+     * where it names none. ValueTitle is the same of the value, and "" where it names none.
+     */
+    "keyTitle": string;
+    "valueTitle": string;
+
+    /**
+     * Category is what the value is, and 0 where nothing tells.
+     */
+    "category": document$0.Category;
+
+    /**
+     * First is the first statement of a field's block, which stands for the block in its cell,
+     * and LineCount how many statements the block has. OpenSheetBlock gives them all.
+     */
+    "first": SheetCell | null;
+    "lineCount": number;
+
+    /**
+     * Range is where it is written in its row's file.
+     */
+    "range": jomini$0.Range;
+}
+
+/**
+ * A SheetColumn is one field of a Sheet's rows.
+ */
+export interface SheetColumn {
+    "field": string;
+
+    /**
+     * Label is the field's key in plain words, and Description what the schema says of it.
+     */
+    "label": string;
+    "description": string;
+
+    /**
+     * Count is how many rows write the field. IsBlock is whether most of those write a block
+     * there, which is changed in the script and not in a cell.
+     */
+    "count": number;
+    "isBlock": boolean;
+
+    /**
+     * Choices are the words the schema says the field takes one of.
+     */
+    "choices": string[] | null;
+}
+
+/**
+ * A SheetFilter is what a field's value must be for a row to fit: one that holds Value, or that
+ * names a definition whose title does, in any letter case; and with IsSetOnly, one written at all.
+ */
+export interface SheetFilter {
+    "value": string;
+    "isSetOnly": boolean;
+}
+
+/**
+ * A SheetHeading is a heading of a script file: a comment on a line of its own, outside every
+ * definition, that ends in a rule or that a rule stands on the line above or below. A rule is
+ * three or more of #, -, =, * or ~.
+ */
+export interface SheetHeading {
+    "title": string;
+    "line": number;
+}
+
+/**
+ * SheetOptions say which definitions a Sheet lists: those a file defines, or with no path, those
+ * of a database that the files of an origin define.
+ */
+export interface SheetOptions {
+    "path": string;
+    "database": string;
+    "origin": string;
+}
+
+/**
+ * A SheetQuery asks for the rows of a Sheet that fit, in an order, a page at a time.
+ */
+export interface SheetQuery {
+    "path": string;
+    "database": string;
+    "origin": string;
+
+    /**
+     * Search is what a row's title or key holds, in any letter case.
+     */
+    "search": string;
+
+    /**
+     * Filters are what a row's value of a field must be, by the field.
+     */
+    "filters": { [_ in string]?: SheetFilter } | null;
+
+    /**
+     * SortField is the field the rows are sorted by, and "" for the order written. A row that does
+     * not write it comes last either way.
+     */
+    "sortField": string;
+    "isDescending": boolean;
+
+    /**
+     * IsFoundOnly is whether only the rows with a finding fit.
+     */
+    "isFoundOnly": boolean;
+
+    /**
+     * First is the position of the first row wanted among those that fit, and Count how many.
+     */
+    "first": number;
+    "count": number;
+}
+
+/**
+ * A SheetRow is one definition of a Sheet.
+ */
+export interface SheetRow {
+    /**
+     * Defining is the occurrence that defines it, which BuildValues, BuildDeletion and BuildMove
+     * name it by. Site is where its whole statement is written.
+     */
+    "defining": document$0.Occurrence;
+    "site": document$0.Site;
+
+    /**
+     * Title is what a player reads of it, and Icon the path of its texture on disk.
+     */
+    "title": string;
+    "icon": string;
+
+    /**
+     * Cells are what it writes, by the field of each column it writes.
+     */
+    "cells": { [_ in string]?: SheetCell } | null;
+
+    /**
+     * Findings are those whose first site is in its statement.
+     */
+    "findings": FileFinding[] | null;
+}
+
+/**
+ * SheetRows are a page of the rows of a Sheet that fit a SheetQuery, and Count how many fit in all.
+ */
+export interface SheetRows {
+    "rows": SheetRow[] | null;
+    "count": number;
+}
+
+/**
  * A Signature is what the scripted definition takes whose call a position is in.
  */
 export interface Signature {
     /**
-     * Name is the key the definition is called by, "" where the position is in no call, and
+     * Key is the key the definition is called by, "" where the position is in no call, and
      * Parameters each parameter the definition's block uses.
      */
-    "name": string;
+    "key": string;
     "parameters": string[] | null;
 
     /**
      * Active is the place in Parameters of the one the position is in, and -1 for none.
      */
     "active": number;
+}
+
+/**
+ * A Subgroup is one subgroup of a database's definitions.
+ */
+export interface Subgroup {
+    /**
+     * Key is the value its definitions write under the database's SubgroupField, or their
+     * namespace.
+     */
+    "key": string;
+
+    /**
+     * Title is what a player reads of the definition the key is the key of, and "" where it is the
+     * key of none.
+     */
+    "title": string;
+
+    /**
+     * Count is how many definitions an origin's files define in it.
+     */
+    "count": number;
 }

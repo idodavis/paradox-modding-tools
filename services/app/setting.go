@@ -54,6 +54,11 @@ type Setting struct {
 	// of its own.
 	IsChanged bool `json:"isChanged"`
 	IsOwn     bool `json:"isOwn"`
+
+	// CanOwn is whether the workspace asked for may still set the setting for itself, and
+	// WorkspaceID the workspace that SaveSetting sets the value in force for, "" for the app.
+	CanOwn      bool   `json:"canOwn"`
+	WorkspaceID string `json:"workspaceId"`
 }
 
 // A SettingChoice is one value a setting may have, with the words for it.
@@ -202,7 +207,7 @@ var catalog = []Setting{
 	},
 	{
 		Key: ModNamesSetting, Label: "Color mod names too", Section: AppearanceSection, Heading: "Colors",
-		Control: ControlSwitch, Default: false,
+		Control: ControlSwitch, Default: true,
 		Description: "A mod's name in the same color, wherever it is written.",
 		Words:       "origin colors mods names",
 	},
@@ -375,7 +380,7 @@ var catalog = []Setting{
 	},
 	{
 		Key: ShellSetting, Label: "Default shell", Section: CodeSection, Heading: "Terminal", Control: ControlChoice,
-		Default: shellFoundByPMT, List: "shells",
+		Default: ShellFoundByPMT, List: "shells",
 		Description: "The one New shell starts.",
 		Words:       "terminal shell pwsh powershell bash zsh wsl program console",
 	},
@@ -462,6 +467,10 @@ func (s *Service) ListSettings(workspaceID string) ([]Setting, error) {
 
 		_, setting.IsChanged = config.Settings[setting.Key]
 		_, setting.IsOwn = own[setting.Key]
+		setting.CanOwn = workspaceID != "" && setting.Owner == "" && !setting.IsOwn
+		if setting.IsOwn || setting.Owner == OwnerWorkspace {
+			setting.WorkspaceID = workspaceID
+		}
 		setting.AppValue = ReadSetting[any](setting.Key, config.Settings)
 		setting.Value = ReadSetting[any](setting.Key, own, config.Settings)
 	}
@@ -560,6 +569,17 @@ func ReadSetting[T any](key SettingKey, settings ...map[SettingKey]any) T {
 	return none
 }
 
+// ReadWorkspaceSetting returns the value of a setting for the workspace with an id: its own where
+// it has one, else the app's, else the catalog's default. An id no workspace has reads the app's.
+func ReadWorkspaceSetting[T any](config *Config, workspaceID string, key SettingKey) T {
+	var own map[SettingKey]any
+	if workspace, err := config.LookupWorkspace(workspaceID); err == nil {
+		own = workspace.Settings
+	}
+
+	return ReadSetting[T](key, own, config.Settings)
+}
+
 // isValue reports whether a value, as the frontend sends it, is one the setting's control gives.
 func isValue(setting *Setting, value any) bool {
 	switch setting.Control {
@@ -636,13 +656,13 @@ func verifyOwner(setting *Setting, workspaceID string) error {
 	return nil
 }
 
-// shellFoundByPMT is the default shell's value that names no shell. It is not "", which the
-// frontend's control for a choice takes as nothing chosen.
-const shellFoundByPMT = "found"
+// ShellFoundByPMT is the "Default shell" setting's value that names no shell, and leaves it to PMT.
+// It is not "", which the frontend's control for a choice takes as nothing chosen.
+const ShellFoundByPMT = "found"
 
 // listShellChoices returns the shells of this computer, after the choice that leaves it to PMT.
 func listShellChoices() []SettingChoice {
-	choices := []SettingChoice{{Value: shellFoundByPMT, Label: "Found by PMT"}}
+	choices := []SettingChoice{{Value: ShellFoundByPMT, Label: "Found by PMT"}}
 	for _, shell := range program.ListInstalledShells() {
 		choices = append(choices, SettingChoice{Value: shell.Path, Label: shell.Name})
 	}

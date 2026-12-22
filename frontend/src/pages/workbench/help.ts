@@ -13,7 +13,7 @@ export const WORKBENCH_HELP: HelpSection[] = [
   },
   {
     heading: "Tabs",
-    text: "A click opens a file in a preview tab, in italics, which the next file takes over. A double click or an edit keeps it. Drag a tab along the strip, onto a side of an editor to split it, or out of the window for a window of its own.",
+    text: "A click opens a file in a preview tab, in italics, which the next file takes over. A double click or an edit keeps it. Drag a tab along the strip, onto a side of an editor to split it, or out of the app window for an app window of its own.",
   },
   {
     heading: "Unsaved text",

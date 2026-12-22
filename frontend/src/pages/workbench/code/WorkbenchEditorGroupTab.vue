@@ -2,50 +2,45 @@
 import { useQuery } from "@pinia/colada";
 import { computed, useTemplateRef, watchEffect } from "vue";
 
-import { useSettings } from "@/app/useSettings";
+import { useCommands } from "@/app/useCommands";
+import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { APP_WINDOW_NAME, IS_MAIN_WINDOW, MAIN_WINDOW_NAME } from "@/app/windows";
-import { findIconName } from "@/lib/file";
-import { describePath, ORIGIN_VANILLA } from "@/lib/origin";
+import { findFileIcon } from "@/lib/fileIcons";
+import { findDatabaseIcon } from "@/lib/game";
+import { ORIGIN_VANILLA } from "@/lib/origin";
 import { splitPath } from "@/lib/path";
-import { useToasts } from "@/lib/useToasts";
-import { useCloseTabs, useMoveTab, useShowTab, useSplitEditorGroup } from "@/queries/app";
-import { placeQuery, rootsQuery, unsavedTextsQuery } from "@/queries/workspace";
-import { useModelsStore } from "@/stores/models";
-import { useWorkbenchStore } from "@/stores/workbench";
-import { SplitSide } from "@services/app";
-import type { EditorGroup, Tab } from "@services/app";
-
 import {
   findTabPath,
   listCompareSides,
   makeCompareTab,
   nameCompareSide,
-  TAB_COMPARE,
   TAB_DRAG_TYPE,
-} from "./tabs";
+} from "@/lib/tabs";
+import { useToasts } from "@/lib/useToasts";
+import { useCloseTabs, useMoveTab, useShowTab, useSplitEditorGroup } from "@/queries/app";
+import { databasesQuery } from "@/queries/editor";
+import { placeQuery, unsavedTextsQuery } from "@/queries/workspace";
+import { useModelsStore } from "@/stores/models";
+import { useWorkbenchStore } from "@/stores/workbench";
+import { SplitSide, TabType } from "@services/app";
+import type { EditorGroup, Tab } from "@services/app";
 
-const { tab, editorGroup, position, hasExplorer, splitKeys } = defineProps<{
+const { tab, editorGroup, position, isGroupActive, hasExplorer } = defineProps<{
   tab: Tab;
   /** The editor group that holds the tab, at the position given. */
   editorGroup: EditorGroup;
   position: number;
+  /** Whether its editor group is the one the user works in, whose shown tab alone is marked. */
+  isGroupActive: boolean;
   /** Whether its app window has an explorer to reveal the file in. */
   hasExplorer: boolean;
-  /** The keys of the shortcut that splits an editor group to the right, and none where it has none. */
-  splitKeys: string[] | undefined;
 }>();
 
 const modelsStore = useModelsStore();
 const workbenchStore = useWorkbenchStore();
 const { copyText } = useToasts();
-const { openWorkspace } = useSettings();
-const { data: roots } = useQuery(rootsQuery);
-
-function describe(described: string) {
-  return openWorkspace.value == null
-    ? undefined
-    : describePath(openWorkspace.value, roots.value ?? [], described);
-}
+const { describePath } = useOpenedWorkspace();
+const { findCommand } = useCommands();
 
 const path = computed(() => findTabPath(tab));
 const isShown = computed(() => editorGroup.activeTab === position);
@@ -61,28 +56,50 @@ watchEffect(
   { flush: "post" },
 );
 
-const { data: place } = useQuery(() => placeQuery(path.value));
-const title = computed(() =>
-  tab.tabType === TAB_COMPARE
-    ? listCompareSides(tab).map(nameCompareSide).join(" ↔ ")
-    : splitPath(tab.id).name,
+const { data: place } = useQuery(() => ({ ...placeQuery(path.value), enabled: path.value !== "" }));
+// A database's Sheet is named as the explorer names the database.
+const { data: databases } = useQuery(() => ({
+  ...databasesQuery([tab.origin]),
+  enabled: tab.tabType === TabType.TabSheet,
+}));
+const sheetDatabase = computed(() =>
+  databases.value?.[tab.origin]?.find((database) => database.key === tab.id),
 );
-const iconName = computed(() =>
-  tab.tabType === TAB_COMPARE ? "i-lucide-git-compare" : findIconName(place.value?.format),
+const title = computed(() => {
+  if (tab.tabType === TabType.TabSheet) {
+    return sheetDatabase.value?.label ?? tab.id;
+  }
+
+  return tab.tabType === TabType.TabCompare
+    ? listCompareSides(tab).map(nameCompareSide).join(" ↔ ")
+    : splitPath(tab.id).name;
+});
+const iconName = computed(() => {
+  if (tab.tabType === TabType.TabSheet) {
+    return findDatabaseIcon(tab.id);
+  }
+
+  return tab.tabType === TabType.TabCompare ? "i-lucide-git-compare" : "i-lucide-file";
+});
+// A file's tab has the icon its row of the explorer has.
+const fileIcon = computed(() =>
+  tab.tabType === TabType.TabFile ? findFileIcon(tab.id) : undefined,
 );
 
-// A file this app window has open says itself how its text stands. Go says it of the others.
 const { data: unsavedPaths } = useQuery(unsavedTextsQuery);
 
 function isUnsaved(other: Tab) {
-  const otherPath = findTabPath(other);
-
-  return (
-    modelsStore.openModels.get(otherPath)?.textState.isUnsaved ??
-    unsavedPaths.value?.includes(otherPath) ??
-    false
-  );
+  return unsavedPaths.value?.includes(findTabPath(other)) ?? false;
 }
+
+const isTabUnsaved = computed(() => isUnsaved(tab));
+// The active editor group's shown tab has its close button at rest, where no dot of unsaved text
+// stands in its place; every other tab has it under the pointer alone.
+const closeClass = computed(() =>
+  isShown.value && isGroupActive && !isTabUnsaved.value
+    ? ""
+    : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+);
 
 const isStale = computed(() => modelsStore.openModels.get(path.value)?.textState.isStale ?? false);
 
@@ -90,13 +107,8 @@ const { mutate: showLayoutTab, mutateAsync: showLayoutTabFirst } = useShowTab();
 const { mutate: closeLayoutTabs } = useCloseTabs();
 const { mutate: moveTab } = useMoveTab();
 const { mutate: splitEditorGroup } = useSplitEditorGroup();
-const here = computed(() => ({
-  appWindowName: APP_WINDOW_NAME,
-  editorGroupId: editorGroup.id,
-}));
-
 function show() {
-  showLayoutTab({ ...here.value, position });
+  showLayoutTab({ editorGroupId: editorGroup.id, position });
 }
 
 /** Keeps a preview tab, so that the next preview opens beside it. */
@@ -115,14 +127,14 @@ function closeWhere(passes: (other: Tab, otherPosition: number) => boolean) {
 
 // A split copies the tab its editor group shows, so this one shows first.
 async function split(side: SplitSide) {
-  await showLayoutTabFirst({ ...here.value, position });
-  splitEditorGroup({ ...here.value, side });
+  await showLayoutTabFirst({ editorGroupId: editorGroup.id, position });
+  splitEditorGroup({ editorGroupId: editorGroup.id, side });
 }
 
 /** Moves the tab into an app window of its own. Its text stays open, so nothing is asked. */
 async function moveOut() {
   if (await workbenchStore.openEditorsWindow([tab])) {
-    closeLayoutTabs({ ...here.value, positions: [position] });
+    closeLayoutTabs({ editorGroupId: editorGroup.id, positions: [position] });
   }
 }
 
@@ -163,7 +175,7 @@ const menu = computed(() => {
       {
         label: "Split right",
         icon: "i-lucide-columns-2",
-        kbds: splitKeys,
+        kbds: findCommand("editorGroup.split")?.kbds,
         onSelect: () => void split(SplitSide.SideRight),
       },
       {
@@ -176,12 +188,12 @@ const menu = computed(() => {
       ...(gameCopy === undefined
         ? []
         : [{ label: "Compare with the game's copy", onSelect: () => compareWith(gameCopy.path) }]),
-      { label: "Select for compare", onSelect: () => workbenchStore.selectForCompare(path.value) },
+      { label: "Select for compare", onSelect: () => (workbenchStore.comparedPath = path.value) },
       ...(selected === "" || selected === path.value
         ? []
         : [
             {
-              label: `Compare with ${describe(selected)?.relativePath ?? splitPath(selected).name}`,
+              label: `Compare with ${describePath(selected)?.relativePath ?? splitPath(selected).name}`,
               onSelect: () => compareWith(selected),
             },
           ]),
@@ -233,10 +245,13 @@ function endDrag(dragEvent: DragEvent) {
 
 <template>
   <UContextMenu :items="menu">
+    <!-- The shown tab is on the editor's own floor, and the active editor group's has the
+         accent along its bottom, as the panel's selected tab has. -->
     <div
       ref="element"
       :aria-selected="isShown"
-      class="group flex h-full shrink-0 cursor-pointer items-center gap-1.5 border-r border-default px-2.5 text-12 text-muted hover:bg-elevated aria-selected:bg-default aria-selected:text-highlighted"
+      class="group flex h-full shrink-0 cursor-pointer items-center gap-1.75 border-r border-b-2 border-default border-b-transparent ps-3 pe-2.5 text-12 text-dimmed hover:bg-elevated hover:text-toned aria-selected:bg-(--bg-0) aria-selected:text-highlighted"
+      :class="{ 'aria-selected:border-b-primary': isGroupActive }"
       draggable="true"
       role="tab"
       :title="path"
@@ -246,8 +261,20 @@ function endDrag(dragEvent: DragEvent) {
       @dragend="endDrag"
       @dragstart="startDrag"
     >
-      <UIcon class="size-3.5 shrink-0" :name="iconName" />
-      <span class="max-w-60 truncate" :class="{ italic: tab.isPreview }">{{ title }}</span>
+      <img
+        v-if="fileIcon"
+        alt=""
+        class="size-3.5 shrink-0"
+        :class="{ 'opacity-60': !isShown }"
+        :src="fileIcon"
+      />
+      <UIcon
+        v-else
+        class="size-3.5 shrink-0"
+        :class="{ 'opacity-60': !isShown }"
+        :name="iconName"
+      />
+      <span class="max-w-80 truncate" :class="{ italic: tab.isPreview }">{{ title }}</span>
       <UIcon
         v-if="place?.readOnlyReason"
         class="size-3 shrink-0 text-dimmed"
@@ -258,16 +285,18 @@ function endDrag(dragEvent: DragEvent) {
         class="size-1.5 shrink-0 rounded-full bg-warning"
         title="Changed on disk"
       />
+      <!-- The close button keeps its size while it is hidden, under the dot of an unsaved tab. -->
       <span class="relative flex size-4 shrink-0 items-center justify-center">
         <span
-          v-if="isUnsaved(tab)"
-          class="size-2 rounded-full bg-(--ui-text-toned) group-hover:hidden"
+          v-if="isTabUnsaved"
+          class="size-1.75 rounded-full bg-(--ui-text-toned) group-hover:invisible"
           title="Unsaved"
         />
         <UButton
           :aria-label="`Close ${title}`"
-          class="absolute inset-0 hidden p-0 group-hover:flex"
-          :class="{ flex: isShown && !isUnsaved(tab) }"
+          class="absolute inset-0 justify-center p-0"
+          :class="closeClass"
+          color="neutral"
           icon="i-lucide-x"
           size="xs"
           variant="ghost"

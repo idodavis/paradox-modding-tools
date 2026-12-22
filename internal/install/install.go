@@ -67,6 +67,9 @@ type Game struct {
 
 	ShortName string `json:"shortName" yaml:"short_name"`
 
+	// InterfaceColor is a color of the game's own interface, as #rrggbb, that marks its files.
+	InterfaceColor string `json:"interfaceColor" yaml:"interface_color"`
+
 	// Stages are the folders the game mounts in turn below each root, as EU5's main_menu and
 	// in_game. The game's folder and each mod's hold them.
 	Stages []string `json:"-"`
@@ -694,17 +697,6 @@ func ReadInstallUpdatedAt(installFolder string) time.Time {
 	}
 
 	return time.Time{}
-}
-
-// ReadChecksum returns the checksum written beside an install's program, or "" where there is
-// none.
-func ReadChecksum(installFolder string) string {
-	content, err := os.ReadFile(filepath.Join(installFolder, "binaries", "checksum.txt"))
-	if err != nil {
-		return ""
-	}
-
-	return strings.TrimSpace(string(content))
 }
 
 // IsInWorkshop reports whether a folder is below one of the given Workshop folders, once its

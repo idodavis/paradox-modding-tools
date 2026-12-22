@@ -39,7 +39,18 @@ const tally = computed(() => {
       icon="i-lucide-search"
       placeholder="Find"
       size="sm"
-    />
+    >
+      <template v-if="sought" #trailing>
+        <UButton
+          aria-label="Clear the text"
+          class="-me-1.5"
+          icon="i-lucide-x"
+          size="xs"
+          variant="ghost"
+          @click="sought = ''"
+        />
+      </template>
+    </UInput>
     <span class="w-16 text-center text-11 text-dimmed">{{ tally }}</span>
     <UButton
       aria-label="The one before"

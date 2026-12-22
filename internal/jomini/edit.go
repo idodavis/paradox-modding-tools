@@ -229,7 +229,7 @@ func (t *Tree) addBeside(act EditAct, statement int32, lines []string) ([]Edit, 
 	}
 
 	span := t.Statements[statement].Span
-	if !t.isAlone(span) {
+	if !t.IsAlone(span) {
 		joined := strings.Join(lines, " ")
 		if act == AddBefore {
 			return []Edit{{Span: Span{Start: span.Start, End: span.Start}, Text: joined + " "}}, nil
@@ -263,9 +263,9 @@ func (t *Tree) verifyClosed(statement int32) error {
 	return nil
 }
 
-// isAlone reports whether a span has its lines to itself: nothing but white space before it on
+// IsAlone reports whether a span has its lines to itself: nothing but white space before it on
 // its first line and after it on its last.
-func (t *Tree) isAlone(span Span) bool {
+func (t *Tree) IsAlone(span Span) bool {
 	return strings.TrimSpace(t.Text[t.lineStart(span.Start):span.Start]) == "" &&
 		strings.TrimSpace(t.Text[span.End:t.lineEnd(span.End)]) == ""
 }

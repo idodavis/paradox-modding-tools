@@ -401,7 +401,7 @@ func (r *openReviews) move(path, newPath string) bool {
 		}
 
 		delete(r.files, foldedPath)
-		review.Path = files.MovePath(review.Path, path, newPath)
+		review.Path = files.ToMovedPath(review.Path, path, newPath)
 		r.files[files.FoldPath(review.Path)] = review
 		moved, r.isChanged = true, true
 	}

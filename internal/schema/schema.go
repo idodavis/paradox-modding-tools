@@ -44,9 +44,6 @@ type Schema struct {
 	DescriptionFields []string `json:"descriptionFields" yaml:"description_fields"`
 	IconFields        []string `json:"iconFields" yaml:"icon_fields"`
 
-	// IconNames are the icons PMT draws the databases with, the first that takes a database first.
-	IconNames []IconName `json:"iconNames" yaml:"icon_names"`
-
 	// WinnerRule is the winner rule of a database whose row writes none, and
 	// LocalizationWinnerRule that of a localization key, where it is not WinnerRule.
 	WinnerRule             string `json:"winnerRule" yaml:"winner_rule"`
@@ -106,6 +103,10 @@ type Schema struct {
 	// Differences holds the sentence for each thing a game version does to a key or a file, as
 	// added, with braces as a check's has.
 	Differences map[string]string `json:"differences"`
+
+	// WikiTopics are the topics of the game's wiki whose pages belong to a file, beside the pages
+	// of the file's database.
+	WikiTopics []WikiTopic `json:"wikiTopics" yaml:"wiki_topics"`
 
 	// DumpsStates holds the words for each state of the dumps a schema is built from.
 	DumpsStates map[DumpsState]Label `json:"dumpsStates" yaml:"dumps_states"`
@@ -172,13 +173,6 @@ type EntryMode struct {
 	Missing string `json:"missing"`
 }
 
-// An IconName is the name of an icon of the frontend's collection, which PMT draws a database with
-// where Words holds the database's key or one word of it. One with no words takes every database.
-type IconName struct {
-	Name  string   `json:"name"`
-	Words []string `json:"words,omitempty"`
-}
-
 // A Lead is what a statement defines where one word stands before it.
 type Lead struct {
 	Database string `json:"database"`
@@ -193,11 +187,11 @@ type Database struct {
 	Field `yaml:",inline"`
 
 	// Label is what PMT calls it, as a sentence writes it: its key in plain words, as scripted
-	// effects, where its row says no other. SingularLabel is what one of its definitions is called,
-	// as scripted effect. IconName is the name of the icon PMT draws it with.
-	Label         string `json:"label"`
+	// effects, which a row of PMT's facts gives where the key alone misleads, as game rule
+	// settings. SingularLabel is what one of its definitions is called, as scripted effect, which a
+	// row gives where English's endings do not, as coat of arms.
+	Label         string `json:"label" yaml:"label"`
 	SingularLabel string `json:"singularLabel" yaml:"singular_label"`
-	IconName      string `json:"iconName" yaml:"icon_name"`
 
 	// Folder is where its files are below a stage, with the folders below it where Subfolders is
 	// set. File is the one file that is the database, in place of Folder: a script file, or a
@@ -247,9 +241,10 @@ type Database struct {
 	// own fields alone, and the game joins what every copy's dated blocks write.
 	PriorityJoinsDated bool `json:"priorityJoinsDated,omitempty" yaml:"priority_joins_dated"`
 
-	// GroupField is the key a definition writes the group it is listed under, as a building's
-	// building_group is. A database whose files declare a namespace lists each under its own.
-	GroupField string `json:"groupField,omitempty" yaml:"group_field"`
+	// SubgroupField is the key a definition writes the subgroup it is listed under, as a
+	// building's building_group is. A database whose files declare a namespace has a subgroup for
+	// each namespace.
+	SubgroupField string `json:"subgroupField,omitempty" yaml:"subgroup_field"`
 
 	// ScopeField is the key a definition writes the scope its script starts in under, and
 	// ScopeValues the scope type each value of that key gives, where the value is not the scope
@@ -262,6 +257,11 @@ type Database struct {
 	// where the definition's own fields and its own key do not name them.
 	TitleKey       string `json:"titleKey,omitempty" yaml:"title_key"`
 	DescriptionKey string `json:"descriptionKey,omitempty" yaml:"description_key"`
+
+	// TextKeys are the localization keys the game works out for a definition's other texts, each
+	// by the key of the field that may name another, with KeyPlace where the definition's key
+	// stands: a decision's selection_tooltip is %s_tooltip.
+	TextKeys map[string]string `json:"textKeys,omitempty" yaml:"text_keys"`
 
 	// Icon is the path of a definition's texture, with KeyPlace where the definition's key stands.
 	Icon string `json:"icon,omitempty"`
@@ -477,6 +477,16 @@ type Label struct {
 	Key      string `json:"key,omitempty"`
 	Label    string `json:"label"`
 	Sentence string `json:"sentence"`
+}
+
+// A WikiTopic is a topic the game's wiki writes of, and the files its pages belong to: those of a
+// format, or those in a folder below a stage.
+type WikiTopic struct {
+	// Title is the topic as a page's title has it, in lower case.
+	Title string `json:"title"`
+
+	Format files.Format `json:"format,omitempty"`
+	Folder string       `json:"folder,omitempty"`
 }
 
 // Build returns the schema of one game version. The dumps are the dump files as the game wrote
@@ -832,6 +842,20 @@ func (s *Schema) LookupEventTarget(key string) *Field {
 	return s.Databases[EventTargets].Definitions[key]
 }
 
+// LookupDataFunction returns the data function a key names with its data type before it, as
+// Character.GetName, and false where the dumps list none.
+func (s *Schema) LookupDataFunction(key string) (*Field, bool) {
+	typeKey, functionKey, _ := strings.Cut(key, ".")
+	dataType := s.Databases[DataTypes].Definitions[typeKey]
+	if dataType == nil {
+		return nil, false
+	}
+
+	function, ok := dataType.Fields[functionKey]
+
+	return function, ok
+}
+
 // IsScope reports whether a plain value given to a field is a scope and names no definition: an
 // event target that leads to a scope type the field's key leads to, or to one that depends on where
 // it is written, as prev does in has_trait = prev.
@@ -879,11 +903,12 @@ func (s *Schema) ListPrefixedNames(chain string, base int) iter.Seq2[*Field, jom
 // other first step is depends on where the text is shown.
 func (s *Schema) ListUnknownDataFunctions(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.DataCallStep] {
 	return func(yield func(*Field, jomini.DataCallStep) bool) {
-		s.followDataCall(dataCall, func(dataType *Field, step jomini.DataCallStep) bool {
+		for dataType, step := range s.ListDataCallSteps(dataCall) {
 			isKnown := dataType.Key == GlobalDataType || dataType.Fields[step.Text] != nil
-
-			return isKnown || yield(dataType, step)
-		})
+			if !isKnown && !yield(dataType, step) {
+				return
+			}
+		}
 	}
 }
 
@@ -892,55 +917,56 @@ func (s *Schema) ListUnknownDataFunctions(dataCall jomini.DataCall) iter.Seq2[*F
 // of one whose Value is a database.
 func (s *Schema) ListDataCallKeys(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.Span] {
 	return func(yield func(*Field, jomini.Span) bool) {
-		s.followDataCall(dataCall, func(dataType *Field, step jomini.DataCallStep) bool {
+		for dataType, step := range s.ListDataCallSteps(dataCall) {
 			function := dataType.Fields[step.Text]
 			if function == nil || s.Databases[function.Value] == nil || len(step.Arguments) == 0 {
-				return true
+				continue
 			}
 
 			argument := step.Arguments[0]
 			isKey := argument.Quoted && jomini.Classify(argument.Text).IsIdentifier()
-
-			return !isKey || yield(function, argument.Span)
-		})
+			if isKey && !yield(function, argument.Span) {
+				return
+			}
+		}
 	}
 }
 
 // ListDataCallSteps yields each step of a data call with the data type it is called on, as far as
 // the data types are known, and those of each data call among its arguments.
 func (s *Schema) ListDataCallSteps(dataCall jomini.DataCall) iter.Seq2[*Field, jomini.DataCallStep] {
-	return func(yield func(*Field, jomini.DataCallStep) bool) { s.followDataCall(dataCall, yield) }
-}
-
-// followDataCall yields each step of a data call with the data type it is called on, as far as the
-// data types are known, and those of each data call among its arguments. It reports false once
-// yield has.
-func (s *Schema) followDataCall(dataCall jomini.DataCall, yield func(*Field, jomini.DataCallStep) bool) bool {
 	dataTypes := s.Databases[DataTypes].Definitions
-	dataType := dataTypes[GlobalDataType]
-	for _, step := range dataCall.Steps {
-		for _, argument := range step.Arguments {
-			if argument.DataCall != nil && !s.followDataCall(*argument.DataCall, yield) {
-				return false
+
+	return func(yield func(*Field, jomini.DataCallStep) bool) {
+		dataType := dataTypes[GlobalDataType]
+		for _, step := range dataCall.Steps {
+			for _, argument := range step.Arguments {
+				if argument.DataCall == nil {
+					continue
+				}
+
+				for argumentType, argumentStep := range s.ListDataCallSteps(*argument.DataCall) {
+					if !yield(argumentType, argumentStep) {
+						return
+					}
+				}
+			}
+
+			if dataType == nil {
+				continue
+			}
+
+			if !yield(dataType, step) {
+				return
+			}
+
+			function := dataType.Fields[step.Text]
+			dataType = nil
+			if function != nil && len(function.OutputScopes) > 0 {
+				dataType = dataTypes[function.OutputScopes[0]]
 			}
 		}
-
-		if dataType == nil {
-			continue
-		}
-
-		if !yield(dataType, step) {
-			return false
-		}
-
-		function := dataType.Fields[step.Text]
-		dataType = nil
-		if function != nil && len(function.OutputScopes) > 0 {
-			dataType = dataTypes[function.OutputScopes[0]]
-		}
 	}
-
-	return true
 }
 
 // A StarKeyMatch is a definition that makes a key of one of the dumps' lists, by the star key of
@@ -1016,17 +1042,10 @@ func (s *Schema) findFolderDatabase(folder string) *Database {
 // rule. The game takes an entry mode at a file's top alone, so a database whose definitions are
 // written inside a block takes none. Where they are written in another database's files, as a
 // policy in its law, the copy of that one wins and they with it. A database that sets up another's
-// definitions has no winner.
-//
-// Every database is given its two labels and its icon name too, where its row says none.
+// definitions has no winner. Every database is given its labels too.
 func (s *Schema) fillDefaults() {
-	for key, database := range s.Databases {
-		database.Label = cmp.Or(database.Label, strings.ReplaceAll(key, "_", " "))
-		database.SingularLabel = cmp.Or(database.SingularLabel, toSingular(database.Label))
-		database.IconName = cmp.Or(database.IconName, s.findIconName(key))
-	}
-
 	for _, database := range s.Databases {
+		database.FillLabels()
 		isInFolder := strings.HasPrefix(cmp.Or(database.Folder, database.File), s.EntryModesFolder+"/")
 		switch {
 		case database.TakesEntryModes != "" || s.EntryModesFolder == "" || !isInFolder:
@@ -1053,66 +1072,6 @@ func (s *Schema) fillDefaults() {
 			database.WinnerRule = s.WinnerRule
 		}
 	}
-}
-
-// findIconName returns the name of the first icon that takes the database of a key, and "" where
-// none does.
-func (s *Schema) findIconName(key string) string {
-	words := append(strings.Split(key, "_"), key)
-	for _, icon := range s.IconNames {
-		takes := func(word string) bool { return slices.Contains(words, word) }
-		if len(icon.Words) == 0 || slices.ContainsFunc(icon.Words, takes) {
-			return icon.Name
-		}
-	}
-
-	return ""
-}
-
-// A nounEnding is how an English noun ends in the plural, with how it ends in the singular.
-type nounEnding struct {
-	plural, singular string
-}
-
-// nounEndings are the endings a database's label is put in the singular by, which are English's
-// own. The first that fits a label is taken, so an ending stands before any shorter one it ends
-// with.
-var nounEndings = []nounEnding{
-	// The same in the singular and the plural.
-	{plural: "arms", singular: "arms"},
-	{plural: "goods", singular: "goods"},
-	{plural: "belli", singular: "belli"},
-	{plural: "criteria", singular: "criteria"},
-	{plural: "data", singular: "data"},
-	{plural: "alias", singular: "alias"},
-
-	// A y after a vowel only takes an s.
-	{plural: "ays", singular: "ay"},
-	{plural: "eys", singular: "ey"},
-	{plural: "oys", singular: "oy"},
-	{plural: "uys", singular: "uy"},
-	{plural: "ouses", singular: "ouse"},
-	{plural: "eases", singular: "ease"},
-	{plural: "phases", singular: "phase"},
-	{plural: "oes", singular: "o"},
-	{plural: "ies", singular: "y"},
-	{plural: "ses", singular: "s"},
-	{plural: "xes", singular: "x"},
-	{plural: "ches", singular: "ch"},
-	{plural: "shes", singular: "sh"},
-	{plural: "s", singular: ""},
-}
-
-// toSingular returns a label with its last word in the singular, as scripted effect for scripted
-// effects, and the label as it is where that word is in no plural the table knows.
-func toSingular(label string) string {
-	for _, ending := range nounEndings {
-		if stem, ok := strings.CutSuffix(label, ending.plural); ok {
-			return stem + ending.singular
-		}
-	}
-
-	return label
 }
 
 // buildDatabase returns the schema's database of a key, made where the schema has none.
@@ -1179,6 +1138,13 @@ func (d *Database) FoldKey(key string) string {
 	}
 
 	return key
+}
+
+// FillLabels gives the database the labels its row of PMT's facts does not: its key in plain words,
+// and that with its last word in the singular.
+func (d *Database) FillLabels() {
+	d.Label = cmp.Or(d.Label, strings.ReplaceAll(d.Key, "_", " "))
+	d.SingularLabel = cmp.Or(d.SingularLabel, toSingular(d.Label))
 }
 
 // hasOwnFiles reports whether the database has files of its own: its one file, or a folder it is
@@ -1254,6 +1220,13 @@ func buildField(fields *map[string]*Field, key, source string) *Field {
 // TakenValue returns what the field's key is given where it is written with no block.
 func (f *Field) TakenValue() string { return cmp.Or(f.PlainValue, f.Value) }
 
+// IsSupportedIn reports whether the field's key may be written in a scope of a scope type: one the
+// dumps say it is supported in, any where they name none, and any where the scope type is not
+// known, "".
+func (f *Field) IsSupportedIn(scopeType string) bool {
+	return scopeType == "" || len(f.Scopes) == 0 || slices.Contains(f.Scopes, scopeType)
+}
+
 // ListRequired returns the keys the field's block must write, in the order of the keys.
 func (f *Field) ListRequired() []string {
 	var required []string
@@ -1280,4 +1253,71 @@ func (f *Field) resolveValue(value, source string) {
 // The games' own files write them in capitals too, as YES.
 func IsBoolean(value string) bool {
 	return strings.EqualFold(value, "yes") || strings.EqualFold(value, "no")
+}
+
+// A keyWord is one word of a key, between its underscores.
+type keyWord string
+
+// labelWords are the words of the games' keys that a heading writes otherwise: an acronym in
+// capitals, and the games' abbreviation in full.
+var labelWords = map[keyWord]string{"ai": "AI", "desc": "description"}
+
+// ToLabel returns a key in plain words as a heading writes them, its first letter a capital, as
+// Building group for building_group and AI will do for ai_will_do.
+func ToLabel(key string) string {
+	words := strings.Split(key, "_")
+	for position, word := range words {
+		words[position] = cmp.Or(labelWords[keyWord(word)], word)
+	}
+
+	label := strings.Join(words, " ")
+	if label == "" {
+		return ""
+	}
+
+	return strings.ToUpper(label[:1]) + label[1:]
+}
+
+// CompareNames compares two names as the explorer's lists, the Sheet and the Lexicon order them,
+// in any letter case.
+func CompareNames(name, other string) int {
+	return cmp.Compare(strings.ToLower(name), strings.ToLower(other))
+}
+
+// A nounEnding is how an English noun ends in the plural, with how it ends in the singular.
+type nounEnding struct {
+	plural, singular string
+}
+
+// nounEndings are the endings a database's label is put in the singular by, which are English's
+// own. The first that fits a label is taken, so an ending stands before any shorter one it ends
+// with. A label they do not fit is given by its row of PMT's facts.
+var nounEndings = []nounEnding{
+	// A y after a vowel only takes an s.
+	{plural: "ays", singular: "ay"},
+	{plural: "eys", singular: "ey"},
+	{plural: "oys", singular: "oy"},
+	{plural: "uys", singular: "uy"},
+	{plural: "ouses", singular: "ouse"},
+	{plural: "eases", singular: "ease"},
+	{plural: "phases", singular: "phase"},
+	{plural: "oes", singular: "o"},
+	{plural: "ies", singular: "y"},
+	{plural: "ses", singular: "s"},
+	{plural: "xes", singular: "x"},
+	{plural: "ches", singular: "ch"},
+	{plural: "shes", singular: "sh"},
+	{plural: "s", singular: ""},
+}
+
+// toSingular returns a label with its last word in the singular, as scripted effect for scripted
+// effects, and the label as it is where that word is in no plural the table knows.
+func toSingular(label string) string {
+	for _, ending := range nounEndings {
+		if stem, ok := strings.CutSuffix(label, ending.plural); ok {
+			return stem + ending.singular
+		}
+	}
+
+	return label
 }

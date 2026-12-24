@@ -31,8 +31,8 @@ export async function pickPath(picked: "folder" | "file", title: string, from: s
 const confirmDialog = useOverlay().create(ConfirmDialog);
 
 /**
- * Asks the user a question in PMT's own dialog. Returns true to go ahead, false for the other way,
- * and undefined where the dialog was closed with no answer.
+ * Asks the user a question in PMT's own dialog. Returns true to go ahead, false for the other way
+ * on, and undefined where the user cancelled or closed the dialog.
  */
 export async function askConfirm(
   props: Parameters<typeof confirmDialog.open>[0],

@@ -1,6 +1,6 @@
 import { useToast } from "@nuxt/ui/composables";
 import type { Toast } from "@nuxt/ui/composables";
-import { Clipboard } from "@wailsio/runtime";
+import { Call, Clipboard } from "@wailsio/runtime";
 
 import { formatError } from "@/lib/format";
 import { readKept, writeKept } from "@/lib/kept";
@@ -14,6 +14,9 @@ interface ToastOptions extends Partial<Toast> {
 
 const NOT_AGAIN = "toastsNotAgain";
 
+/** How long a refusal stays, in milliseconds. */
+const REFUSAL_DURATION = 10_000;
+
 /** The icon a toast leads with, by its color, unless it is given another. */
 const TOAST_ICONS: Record<string, string> = {
   neutral: "i-lucide-info",
@@ -22,7 +25,7 @@ const TOAST_ICONS: Record<string, string> = {
   error: "i-lucide-circle-x",
 };
 
-/** Returns the ways PMT says something to the user: any toast, a failure, and "(what) copied". */
+/** Returns the ways PMT says something to the user: any toast, an error, and "(what) copied". */
 export function useToasts() {
   const toast = useToast();
 
@@ -49,12 +52,27 @@ export function useToasts() {
     }
   }
 
-  /** Says a failure until it is closed, and writes it to PMT's log. */
+  /**
+   * Says an error, once however many parts tell of it, and writes it to PMT's log. What Go would
+   * not do goes by itself; a failure of the frontend's own stays until it is closed.
+   * @param title What was asked for, and "" where the error alone says it.
+   */
   function showError(title: string, error: unknown) {
-    const description = formatError(error);
+    const text = formatError(error);
+    const isRefusal = !(error instanceof Error) || error instanceof Call.RuntimeError;
+    const heading = title || (isRefusal ? text : "Something in PMT failed");
 
-    showToast({ title, description, color: "error", duration: 0 });
-    void Service.WriteLog(`${title}: ${description}`);
+    showToast({
+      id: text,
+      title: heading,
+      description: heading === text ? "" : text,
+      color: isRefusal ? "warning" : "error",
+      duration: isRefusal ? REFUSAL_DURATION : 0,
+      actions: isRefusal
+        ? []
+        : [{ label: "Copy the bug report", onClick: () => void copyBugReport() }],
+    });
+    void Service.WriteLog(`${heading}: ${error instanceof Error ? error.stack : text}`);
   }
 
   /**
@@ -67,5 +85,11 @@ export function useToasts() {
     showToast({ title: `${what} copied`, description, color: "success" });
   }
 
-  return { showToast, showError, copyText };
+  async function copyBugReport() {
+    const { text } = await Service.DescribeBugReport();
+
+    await copyText("The bug report", text, "Paste it into a new issue on PMT's GitHub.");
+  }
+
+  return { showToast, showError, copyText, copyBugReport };
 }

@@ -1,12 +1,12 @@
 /* An article is HTML that Go made safe, so its elements have no classes and are drawn from here. */
 @layer components {
   .article {
-    @apply text-15 text-default;
+    @apply text-15 text-toned;
   }
   .article > :first-child {
     margin-top: 0;
   }
-  .article :is(h1, h2, h3, b, strong, th, code) {
+  .article :is(h1, h2, h3, h4, h5, h6, b, strong, th, code) {
     @apply text-highlighted;
   }
   .article :is(h1, h2) {
@@ -21,13 +21,8 @@
     @apply text-16;
     margin: 1.5rem 0 0.5rem;
   }
-  .article h3 {
+  .article :is(h3, h4, h5, h6) {
     @apply text-15;
-    font-weight: 600;
-    margin: 1.25rem 0 0.375rem;
-  }
-  .article :is(h4, h5, h6) {
-    @apply text-11 text-dimmed;
     font-weight: 600;
     margin: 1.25rem 0 0.375rem;
   }

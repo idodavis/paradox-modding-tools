@@ -463,7 +463,7 @@ func TestService_TakeUserEdits(t *testing.T) {
 	sent := followEvent(t, service, EventTextChanged)
 	writeFile(t, "", path, "c")
 	waitFor(t, sent)
-	if err := service.SaveTexts([]string{path}, ""); err != nil {
+	if _, err := service.SaveTexts([]string{path}, "", []string{path}); err != nil {
 		t.Fatalf("SaveTexts() returned an error: %v", err)
 	}
 	if err := service.ResetText(path); err != nil {

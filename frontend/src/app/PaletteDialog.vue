@@ -29,11 +29,12 @@ import { useFrame } from "@/app/useFrame";
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
+import { findOwnWindow, holdsPage } from "@/app/windows";
 import MatchedText from "@/components/MatchedText.vue";
 import { formatCount } from "@/lib/format";
 import { TYPING_REST } from "@/lib/match";
 import { makeFileTab } from "@/lib/tabs";
-import { matchesQuery } from "@/queries/app";
+import { appWindowsQuery, matchesQuery } from "@/queries/app";
 import { databasesQuery } from "@/queries/editor";
 import { foundDefinitionsQuery, foundFilesQuery } from "@/queries/search";
 import { useWorkbenchStore } from "@/stores/workbench";
@@ -123,10 +124,15 @@ function describeFile(path: string) {
   return describePath(path)?.relativePath ?? path;
 }
 
+// An app window that holds no page, as the Terminal's, stays on what it shows.
+const { data: appWindows } = useQuery(appWindowsQuery);
+
 function openFile(path: string, range?: Range) {
   void workbenchStore.openTab(makeFileTab(path, false), range === undefined ? {} : { range });
 
-  return router.push(findLastAddress("workbench", workspaceId.value));
+  if (holdsPage(findOwnWindow(appWindows.value))) {
+    void router.push(findLastAddress("workbench", workspaceId.value));
+  }
 }
 
 // Every group's items, by the group's id. A group that Go finds lists none until words are typed,
@@ -139,7 +145,10 @@ const itemsOf = computed<Record<string, PaletteItem[]>>(() => {
     settings: settings.value.map((setting) =>
       makeSettingItem(setting, writeSetting, frame.openSettings),
     ),
-    commands: commands.value.map((listed) => makeCommandItem(listed, runCommand)),
+    // The command that opens the palette is not listed inside it.
+    commands: commands.value
+      .filter(({ command }) => command.id !== "palette.open")
+      .map((listed) => makeCommandItem(listed, runCommand)),
     [WORKSPACES_GROUP]: (workspacesState.value.data ?? []).map((workspace) =>
       makeWorkspaceItem(workspace, workspace.id === workspaceId.value, enterWorkspace),
     ),

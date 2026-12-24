@@ -14,7 +14,7 @@ interface SidebarViewButton {
 const SIDEBAR_VIEWS: SidebarViewButton[] = [
   { name: "explorer", label: "Explorer", iconName: "i-lucide-files" },
   { name: "search", label: "Search", iconName: "i-lucide-search" },
-  { name: "sourceControl", label: "Source control", iconName: "i-lucide-git-branch" },
+  { name: "sourceControl", label: "Source control", iconName: "i-lucide-git-compare" },
 ];
 </script>
 

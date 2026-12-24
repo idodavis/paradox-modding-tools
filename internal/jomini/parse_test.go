@@ -54,18 +54,20 @@ func TestParseList(t *testing.T) {
 	tree := Parse(text)
 
 	want := Statement{
-		Last:       2,
-		Span:       Span{Start: 0, End: 38},
-		Key:        Span{Start: 0, End: 7},
-		Operator:   Span{Start: 8, End: 9},
-		Tag:        Span{Start: 10, End: 14},
-		Value:      Span{Start: 15, End: 38},
-		KeyClass:   TokenIdentifier,
-		TagClass:   TokenIdentifier,
-		ValueClass: TokenIdentifier,
+		tree:         tree,
+		Position:     1,
+		last:         2,
+		Span:         Span{Start: 0, End: 38},
+		KeySpan:      Span{Start: 0, End: 7},
+		OperatorSpan: Span{Start: 8, End: 9},
+		TagSpan:      Span{Start: 10, End: 14},
+		ValueSpan:    Span{Start: 15, End: 38},
+		KeyClass:     TokenIdentifier,
+		TagClass:     TokenIdentifier,
+		ValueClass:   TokenIdentifier,
 	}
-	if got := tree.Statements[1]; got != want {
-		t.Errorf("Parse(%q).Statements[1] = %+v, want %+v", text, got, want)
+	if got := tree.statements[1]; got != want {
+		t.Errorf("Parse(%q) has the statement %+v, want %+v", text, got, want)
 	}
 }
 
@@ -131,7 +133,7 @@ func TestParseDepthLimit(t *testing.T) {
 		t.Errorf("Parse of 1,001 nested blocks has Errors %+v, want %+v", tree.Errors, want)
 	}
 	// The block past the limit is a statement, and what it holds is skipped.
-	if got := len(tree.Statements); got != 1002 {
+	if got := tree.Len(); got != 1002 {
 		t.Errorf("Parse of 1,001 nested blocks has %d statements, want the file and the 1,001 blocks", got)
 	}
 }
@@ -141,8 +143,8 @@ func TestParseNesting(t *testing.T) {
 	tree := Parse(text)
 
 	var parents, lasts []int32
-	for _, statement := range tree.Statements {
-		parents, lasts = append(parents, statement.Parent), append(lasts, statement.Last)
+	for _, statement := range tree.statements {
+		parents, lasts = append(parents, statement.parent), append(lasts, statement.last)
 	}
 
 	if want := []int32{0, 0, 1, 2, 2, 1, 0}; !slices.Equal(parents, want) {
@@ -151,7 +153,7 @@ func TestParseNesting(t *testing.T) {
 	if want := []int32{7, 6, 5, 4, 5, 6, 7}; !slices.Equal(lasts, want) {
 		t.Errorf("Parse(%q) has the lasts %v, want %v", text, lasts, want)
 	}
-	if got, want := tree.TextAt(tree.Statements[2].Span), "b = { c = 1 d = 2 }"; got != want {
+	if got, want := tree.statements[2].Text(), "b = { c = 1 d = 2 }"; got != want {
 		t.Errorf("Parse(%q) has b's span over %q, want %q", text, got, want)
 	}
 }
@@ -160,7 +162,7 @@ func TestParseBlockNotClosed(t *testing.T) {
 	text := "a = {\n\tb = { c = 1 }\n"
 	tree := Parse(text)
 
-	if got, want := tree.Statements[1].Span, (Span{Start: 0, End: len(text)}); got != want {
+	if got, want := tree.statements[1].Span, (Span{Start: 0, End: len(text)}); got != want {
 		t.Errorf("Parse(%q) has a's span %+v, want it to the end of the text, %+v", text, got, want)
 	}
 }
@@ -169,22 +171,22 @@ func TestParseBlockNotClosed(t *testing.T) {
 // indented by its depth, with a block as {}.
 func describeStatements(tree *Tree) []string {
 	var lines []string
-	for i, statement := range tree.Statements[1:] {
+	for statement := range tree.File().Descendants() {
 		depth := 0
-		for parent := statement.Parent; parent > 0; parent = tree.Statements[parent].Parent {
+		for range statement.Ancestors() {
 			depth++
 		}
 
 		texts := []string{
-			tree.TextAt(statement.Key), tree.TextAt(statement.Operator),
-			tree.TextAt(statement.Tag), tree.TextAt(statement.Value),
+			statement.Key(), statement.Operator(), tree.TextAt(statement.TagSpan), tree.TextAt(statement.ValueSpan),
 		}
 		if statement.IsBlock() {
 			texts = append(texts, "{}")
 		}
 
 		texts = slices.DeleteFunc(texts, func(text string) bool { return text == "" })
-		lines = append(lines, fmt.Sprintf("%d:%s%s", i, strings.Repeat("  ", depth), strings.Join(texts, " ")))
+		indentation := strings.Repeat("  ", depth)
+		lines = append(lines, fmt.Sprintf("%d:%s%s", statement.Position-1, indentation, strings.Join(texts, " ")))
 	}
 
 	return lines

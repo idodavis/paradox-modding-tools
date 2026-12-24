@@ -116,12 +116,11 @@ func (s *Service) Recolor(path string, at jomini.Range, color jomini.Color) (str
 	}
 
 	statement := tree.LocateStatement(jomini.ToOffset(tree.Text, tree.Lines, at.StartLine, at.StartColumn))
-	written := tree.Statements[statement].ResolveValueSpan()
-	if statement == 0 || jomini.ToRange(tree.Text, tree.Lines, written) != at {
+	if statement.IsFile() || jomini.ToRange(tree.Text, tree.Lines, statement.ResolveValueSpan()) != at {
 		return "", nil
 	}
 
-	block, _ := tree.ToColorBlock(statement)
+	block, _ := statement.ToColorBlock()
 	recolored, ok := block.Recolor(color)
 	if !ok {
 		return "", nil

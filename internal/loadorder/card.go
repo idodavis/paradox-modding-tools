@@ -98,8 +98,6 @@ type Caret struct {
 
 // A writtenToken is the key or the value of a statement that a position is at.
 type writtenToken struct {
-	statement int32
-
 	// span is where it stands, without the quotes of a value, and empty where the position is at
 	// neither.
 	span       jomini.Span
@@ -121,11 +119,8 @@ func (l *LoadOrder) DescribeCaret(path string, line, column int, describeDate fu
 	text, lines := walked.Text.Text, walked.SplitLines()
 	offset := jomini.ToOffset(text, lines, line, column)
 	around := walked.ListRecordsAt(line, column)
-	written := findWritten(walked.Tree, around, offset)
-	caret := Caret{Keys: listKeysAround(around)}
-	if overridable, ok := l.FindOverridable(path, offset); ok {
-		caret.Override = &overridable
-	}
+	written := findWritten(around, offset)
+	caret := Caret{Keys: listKeysAround(around), Override: l.FindOverridable(path, around)}
 
 	hoverCard := &HoverCard{Category: walked.FindCategory(line, column)}
 
@@ -201,11 +196,10 @@ func (l *LoadOrder) FillNamed(hoverCard *HoverCard, named document.Occurrence) *
 
 	first := definition.Copies[0]
 	addFact(gameSchema, hoverCard, document.FactTakes, ListParameters(first)...)
-	if tree := l.FindDocument(first.Site.Path).Tree; tree != nil {
-		at := first.Site.Range
-		statement := tree.LocateStatement(jomini.ToOffset(tree.Text, tree.Lines, at.StartLine, at.StartColumn))
-		hoverCard.Comment, _ = tree.FindComment(statement)
-		if color, ok := tree.ToColor(statement); ok {
+	record, _ := l.FindDocument(first.Site.Path).FindDefinition(first.Occurrence)
+	if statement := record.Statement; statement != nil {
+		hoverCard.Comment, _ = statement.FindComment()
+		if color, ok := statement.ToColor(); ok {
 			hoverCard.Color = &color
 		}
 	}
@@ -235,7 +229,7 @@ func (l *LoadOrder) fillWritten(
 
 		return fillDataCall(gameSchema, hoverCard, dataCall, offset)
 	case written.isKey:
-		fillKey(gameSchema, hoverCard, tree, around, written.statement)
+		fillKey(gameSchema, hoverCard, around)
 		if l.findFormat(path) == files.FormatGUI {
 			l.fillWidget(hoverCard, around)
 		}
@@ -246,7 +240,7 @@ func (l *LoadOrder) fillWritten(
 			addFact(gameSchema, hoverCard, document.FactDate, describeDate(date))
 		}
 	default:
-		fillValue(gameSchema, hoverCard, tree, record, written.statement)
+		fillValue(gameSchema, hoverCard, record)
 		if date, ok := FindDate(record); ok {
 			addFact(gameSchema, hoverCard, document.FactDate, describeDate(date))
 		}
@@ -391,26 +385,21 @@ func FindDate(record document.Record) (jomini.GameDate, bool) {
 // findWritten returns the key or the value that an offset is at in the innermost of the statements
 // around it, whose records are given the outermost first. Its end counts, so a caret just after a
 // word is at the word.
-func findWritten(tree *jomini.Tree, around []document.Record, offset int) writtenToken {
-	if tree == nil || len(around) == 0 {
+func findWritten(around []document.Record, offset int) writtenToken {
+	if len(around) == 0 || around[len(around)-1].Statement == nil {
 		return writtenToken{}
 	}
 
-	statement, ok := tree.LookupStatementAt(around[len(around)-1].Site.Range)
-	if !ok {
-		return writtenToken{}
-	}
-
-	current := tree.Statements[statement]
-	value := tree.UnquotedSpan(current.Value)
+	statement := around[len(around)-1].Statement
+	value := statement.UnquotedValueSpan()
 	switch {
-	case isAt(current.Key, offset):
-		return writtenToken{statement: statement, span: current.Key, isKey: true, tokenClass: current.KeyClass}
+	case isAt(statement.KeySpan, offset):
+		return writtenToken{span: statement.KeySpan, isKey: true, tokenClass: statement.KeyClass}
 	case isAt(value, offset):
-		return writtenToken{statement: statement, span: value, tokenClass: current.ValueClass}
+		return writtenToken{span: value, tokenClass: statement.ValueClass}
 	}
 
-	return writtenToken{statement: statement}
+	return writtenToken{}
 }
 
 // listKeysAround returns the keys of the blocks among the statements around a position, whose
@@ -501,7 +490,7 @@ func fillStep(
 	eventTargets := gameSchema.Databases[schema.EventTargets]
 	if target := eventTargets.Definitions[document.ToStepKey(tree.Text, step)]; target != nil {
 		hoverCard.Label = eventTargets.SingularLabel
-		isBlock := !isLast || !written.isKey || tree.Statements[written.statement].IsBlock()
+		isBlock := !isLast || !written.isKey || record.Statement.IsBlock()
 		FillField(gameSchema, hoverCard, target, isBlock)
 	}
 
@@ -548,11 +537,9 @@ func fillDataCall(gameSchema *schema.Schema, hoverCard *HoverCard, dataCall jomi
 // target of the dumps, a parameter given to a scripted definition, or a key of its block. It says
 // what the schema says of the key, the scope it acts on or why that is not known, the share of a
 // choice written by its weight in a listed effect's block, and the color of its block.
-func fillKey(
-	gameSchema *schema.Schema, hoverCard *HoverCard, tree *jomini.Tree, around []document.Record, statement int32,
-) {
-	record, current := around[len(around)-1], tree.Statements[statement]
-	words := gameSchema.HoverCardWords
+func fillKey(gameSchema *schema.Schema, hoverCard *HoverCard, around []document.Record) {
+	record := around[len(around)-1]
+	statement, words := record.Statement, gameSchema.HoverCardWords
 	switch hoverCard.Category {
 	case document.CategoryKeyword:
 		hoverCard.Label = words[LabelKeyword]
@@ -565,13 +552,13 @@ func fillKey(
 			hoverCard.Label = list.SingularLabel
 		}
 
-		FillField(gameSchema, hoverCard, record.Field, current.IsBlock())
+		FillField(gameSchema, hoverCard, record.Field, statement.IsBlock())
 	}
 
 	hoverCard.Label = cmp.Or(hoverCard.Label, words[LabelKey])
 	hoverCard.UnknownCause = gameSchema.UnknownCauses[record.UnknownCause]
 	addFact(gameSchema, hoverCard, document.FactActsOn, record.Scope)
-	if color, ok := tree.ToColor(statement); ok {
+	if color, ok := statement.ToColor(); ok {
 		hoverCard.Color = &color
 	}
 
@@ -585,28 +572,23 @@ func fillKey(
 		addFact(gameSchema, hoverCard, document.FactGivenTo, holder.Key)
 	}
 
-	if holder.Field == nil || !current.IsBlock() || current.KeyClass != jomini.TokenNumber {
+	if holder.Field == nil || !statement.IsBlock() || statement.KeyClass != jomini.TokenNumber {
 		return
 	}
 
 	if _, isListed := gameSchema.FindList(holder.Field); isListed {
-		addFact(gameSchema, hoverCard, document.FactWeight, findWeight(tree, statement))
+		addFact(gameSchema, hoverCard, document.FactWeight, findWeight(statement))
 	}
 }
 
 // findWeight returns the share a statement has among the statements of its block whose keys are
 // numbers, in percent, as 25 for 10 beside 30, and "" where it rounds to none.
-func findWeight(tree *jomini.Tree, statement int32) string {
-	own, sum := 0.0, 0.0
-	for sibling := range tree.Children(tree.Statements[statement].Parent) {
-		number, ok := tree.ResolveNumber(tree.Statements[sibling].Key)
-		if !ok {
-			continue
-		}
-
-		sum += number
-		if sibling == statement {
-			own = number
+func findWeight(statement *jomini.Statement) string {
+	own, _ := statement.ResolveKey()
+	sum := 0.0
+	for sibling := range statement.Parent().Children() {
+		if number, ok := sibling.ResolveKey(); ok {
+			sum += number
 		}
 	}
 
@@ -620,16 +602,14 @@ func findWeight(tree *jomini.Tree, statement int32) string {
 // fillValue fills the hover card of a statement's plain value that names no definition, given the
 // statement's record: a parameter, a constant with its number, one of the words its key takes,
 // which is called by that key, or an event target.
-func fillValue(
-	gameSchema *schema.Schema, hoverCard *HoverCard, tree *jomini.Tree, record document.Record, statement int32,
-) {
+func fillValue(gameSchema *schema.Schema, hoverCard *HoverCard, record document.Record) {
 	words := gameSchema.HoverCardWords
 	switch hoverCard.Category {
 	case document.CategoryParameter:
 		hoverCard.Label = words[LabelParameter]
 	case document.CategoryConstant:
 		hoverCard.Label = words[LabelConstant]
-		if number, ok := tree.ResolveNumber(tree.Statements[statement].Value); ok {
+		if number, ok := record.Statement.ResolveValue(); ok {
 			addFact(gameSchema, hoverCard, document.FactNumber, strconv.FormatFloat(number, 'f', -1, 64))
 		}
 	case document.CategoryChoice:

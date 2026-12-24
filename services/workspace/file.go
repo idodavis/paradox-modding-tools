@@ -224,6 +224,15 @@ func (s *Service) applyEdit(edit loadorder.FileEdit, finish func(running *runnin
 		followed = nil
 	}
 
+	// The undo brings a mod's launcher descriptor back once the mod's record no longer names it.
+	for _, editPart := range followed {
+		isNamed := func(mod Mod) bool { return files.IsSamePath(mod.LauncherDescriptorPath, editPart.Path) }
+		if editPart.Work == loadorder.WorkDelete && slices.ContainsFunc(running.open.Mods, isNamed) {
+			s.allowedPaths = append(slices.Clone(s.allowedPaths), editPart.Path)
+			running.open.allowedPaths = s.allowedPaths
+		}
+	}
+
 	finishErr := finish(running)
 	s.followDisk(running.open, running.fileChanges, running.textChanges, followed)
 
@@ -662,7 +671,7 @@ func (o *OpenWorkspace) verifyWritable(path string) error {
 	// A mod whose folder is gone is asked for too, since undoing its delete brings that back.
 	writable := append([]string{o.AgentFolder}, o.allowedPaths...)
 	for _, mod := range o.Mods {
-		writable = append(writable, mod.Folder)
+		writable = append(writable, mod.Folder, mod.LauncherDescriptorPath)
 	}
 	if !slices.ContainsFunc(writable, func(folder string) bool { return files.IsWithin(folder, path) }) {
 		return fmt.Errorf("%s is outside the workspace", path)

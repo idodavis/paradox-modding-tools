@@ -42,13 +42,19 @@
 }
 
 /* The lists of the panels, the explorer and Problems among them, follow the setting of their text
-   size, and their rows follow it and the setting of row density: a row is 26 and a tree's row 22
-   at the text's 13. */
+   size, and a tree's rows follow it and the setting of row density: a row is 22 at the text's 13.
+   Words in a color take the darker or lighter one that is made for words below. */
 @theme inline {
   --text-panel: var(--panel-text-size);
   --text-panel--line-height: 1.5;
-  --spacing-row: calc(var(--panel-text-size) * 2 * var(--density));
+  --text-panel-heading: calc(var(--panel-text-size) * 0.85);
+  --text-panel-heading--line-height: 1.5;
   --spacing-tree-row: calc(var(--panel-text-size) * 1.7 * var(--density));
+  --text-color-primary: var(--accent-text);
+  --text-color-success: var(--green-text);
+  --text-color-warning: var(--orange-text);
+  --text-color-error: var(--red-text);
+  --text-color-info: var(--blue-text);
 }
 
 :root {
@@ -84,18 +90,18 @@
   --blue: #6fb7f0;
   --green: #5ccb8f;
   --purple: #b19cf5;
-  --syn-keyword: #6fb7f0;
-  --syn-effect: #6fb7f0;
+  --syn-keyword: var(--accent);
+  --syn-effect: var(--red);
   --syn-definition: #b19cf5;
-  --syn-field: #acd2f1;
-  --syn-scope: #62d3e8;
-  --syn-variable: #f0716b;
+  --syn-field: var(--link);
+  --syn-scope: var(--blue);
+  --syn-variable: var(--accent);
   --syn-choice: #e8c96a;
   --syn-string: #79cb83;
   --syn-number: #f0a04b;
   --syn-boolean: #c6b6fe;
   --syn-comment: #7f8a98;
-  --syn-operator: #56d6c5;
+  --syn-operator: var(--fg-2);
   --ansi-black: #1e232c;
   --ansi-red: #f0716b;
   --ansi-green: #5ccb8f;
@@ -128,7 +134,7 @@
   --line-2: #cfd4dd;
   --fg-1: #1a1f27;
   --fg-2: #4d5866;
-  --fg-3: #636e7c;
+  --fg-3: #626d7b;
   --accent: #b8860b;
   --accent-ink: #1a1405;
   --link: #138a66;
@@ -137,18 +143,18 @@
   --blue: #2568b8;
   --green: #1f8a4c;
   --purple: #6b4fd1;
-  --syn-keyword: #2568b8;
-  --syn-effect: #2568b8;
+  --syn-keyword: var(--accent);
+  --syn-effect: var(--red);
   --syn-definition: #6b4fd1;
-  --syn-field: #204470;
-  --syn-scope: #0e7f9a;
-  --syn-variable: #c4372f;
+  --syn-field: var(--link);
+  --syn-scope: var(--blue);
+  --syn-variable: var(--accent);
   --syn-choice: #8a6500;
   --syn-string: #1f8a4c;
   --syn-number: #b8650e;
   --syn-boolean: #5e3fc0;
   --syn-comment: #6b7684;
-  --syn-operator: #007a75;
+  --syn-operator: var(--fg-2);
   --ansi-black: #1a1f27;
   --ansi-red: #c4372f;
   --ansi-green: #1f8a4c;
@@ -200,7 +206,7 @@
   --syn-choice: #f2cdcd;
   --syn-string: #a6e3a1;
   --syn-number: #fab387;
-  --syn-boolean: #f38ba8;
+  --syn-boolean: #fab387;
   --syn-comment: #7f849c;
   --syn-operator: #89dceb;
   --ansi-black: #45475a;
@@ -235,7 +241,7 @@
   --line-2: #bcc0cc;
   --fg-1: #4c4f69;
   --fg-2: #5c5f77;
-  --fg-3: #6c6f85;
+  --fg-3: #5f6278;
   --accent: #8839ef;
   --accent-ink: #ffffff;
   --link: #1e66f5;
@@ -250,11 +256,11 @@
   --syn-field: #5d6fd8;
   --syn-scope: #179299;
   --syn-variable: #e64553;
-  --syn-choice: #dd7878;
-  --syn-string: #40a02b;
+  --syn-choice: #d06d6d;
+  --syn-string: #3d9d27;
   --syn-number: #c9550a;
-  --syn-boolean: #d20f39;
-  --syn-comment: #8c8fa1;
+  --syn-boolean: #c9550a;
+  --syn-comment: #86899b;
   --syn-operator: #0085bc;
   --ansi-black: #5c5f77;
   --ansi-red: #d20f39;
@@ -290,7 +296,7 @@
   --line-2: #3e4451;
   --fg-1: #d7dae0;
   --fg-2: #abb2bf;
-  --fg-3: #7f848e;
+  --fg-3: #8e939d;
   --accent: #61afef;
   --accent-ink: #10141a;
   --link: #56b6c2;
@@ -304,17 +310,17 @@
   --syn-definition: #e5c07b;
   --syn-field: #abb2bf;
   --syn-scope: #56b6c2;
-  --syn-variable: #e06c75;
+  --syn-variable: #e88fb5;
   --syn-choice: #d19a66;
   --syn-string: #98c379;
   --syn-number: #d19a66;
-  --syn-boolean: #be5046;
+  --syn-boolean: #c15349;
   --syn-comment: #7f848e;
   --syn-operator: #d7dae0;
   --ansi-black: #3f4451;
   --ansi-red: #e05561;
   --ansi-green: #8cc265;
-  --ansi-yellow: #d18f52;
+  --ansi-yellow: #e5c07b;
   --ansi-blue: #4aa5f0;
   --ansi-magenta: #c162de;
   --ansi-cyan: #42b3c2;
@@ -343,7 +349,7 @@
   --line-2: #c6c6c8;
   --fg-1: #383a42;
   --fg-2: #4f525d;
-  --fg-3: #656873;
+  --fg-3: #646772;
   --accent: #2f62d6;
   --accent-ink: #ffffff;
   --link: #0f73a0;
@@ -357,7 +363,7 @@
   --syn-definition: #b45000;
   --syn-field: #573c7f;
   --syn-scope: #007980;
-  --syn-variable: #c8133f;
+  --syn-variable: #a3407a;
   --syn-choice: #946300;
   --syn-string: #367a36;
   --syn-number: #946300;
@@ -398,7 +404,7 @@
   --line-2: #2c2c2c;
   --fg-1: #d4d4d4;
   --fg-2: #8a8a8a;
-  --fg-3: #737373;
+  --fg-3: #7f7f7f;
   --accent: #69b1ff;
   --accent-ink: #171717;
   --link: #68cdf2;
@@ -412,12 +418,12 @@
   --syn-definition: #ba8ffd;
   --syn-field: #b8d4f5;
   --syn-scope: #ffba82;
-  --syn-variable: #ff6762;
+  --syn-variable: #e88fb5;
   --syn-choice: #96d9f6;
   --syn-string: #8cda94;
   --syn-number: #96d9f6;
   --syn-boolean: #ff91a8;
-  --syn-comment: #636363;
+  --syn-comment: #656565;
   --syn-operator: #5cd5c7;
   --ansi-black: #171717;
   --ansi-red: #ff2e3f;
@@ -464,11 +470,11 @@
   --syn-effect: #1a6fd4;
   --syn-definition: #9d6afb;
   --syn-field: #2a4e7d;
-  --syn-scope: #fe8c2c;
+  --syn-scope: #e57500;
   --syn-variable: #e5243b;
-  --syn-choice: #08c0ef;
-  --syn-string: #0dbe4e;
-  --syn-number: #08c0ef;
+  --syn-choice: #009fcd;
+  --syn-string: #00ab3a;
+  --syn-number: #009fcd;
   --syn-boolean: #a631be;
   --syn-comment: #8a8a8a;
   --syn-operator: #00877c;
@@ -506,7 +512,7 @@
   --line-2: #515151;
   --fg-1: #bbc7d4;
   --fg-2: #a9b7c6;
-  --fg-3: #8c9096;
+  --fg-3: #a5a9b0;
   --accent: #4a88c7;
   --accent-ink: #0d1722;
   --link: #589df6;
@@ -520,7 +526,7 @@
   --syn-definition: #bbb529;
   --syn-field: #9876aa;
   --syn-scope: #299999;
-  --syn-variable: #ff6b68;
+  --syn-variable: #e88fb5;
   --syn-choice: #6897bb;
   --syn-string: #6a8759;
   --syn-number: #6897bb;
@@ -559,7 +565,7 @@
   --line-2: #c9ccd6;
   --fg-1: #080808;
   --fg-2: #4e5157;
-  --fg-3: #6c707e;
+  --fg-3: #666a78;
   --accent: #3574f0;
   --accent-ink: #ffffff;
   --link: #2470b3;
@@ -573,7 +579,7 @@
   --syn-definition: #9e880d;
   --syn-field: #871094;
   --syn-scope: #b8570a;
-  --syn-variable: #c93b3b;
+  --syn-variable: #a3407a;
   --syn-choice: #1750eb;
   --syn-string: #067d17;
   --syn-number: #1750eb;
@@ -614,7 +620,7 @@
   --line-2: #3c3c3c;
   --fg-1: #cccccc;
   --fg-2: #9d9d9d;
-  --fg-3: #6e7681;
+  --fg-3: #7f8792;
   --accent: #0078d4;
   --accent-ink: #ffffff;
   --link: #9cdcfe;
@@ -667,7 +673,7 @@
   --line-2: #cecece;
   --fg-1: #3b3b3b;
   --fg-2: #616161;
-  --fg-3: #767676;
+  --fg-3: #727272;
   --accent: #005fb8;
   --accent-ink: #ffffff;
   --link: #001080;
@@ -730,12 +736,12 @@
   --blue: #86a9d6;
   --green: #8fbf7a;
   --purple: #c29ad6;
-  --syn-keyword: #e0a36b;
+  --syn-keyword: #7f9fe6;
   --syn-effect: #e0a36b;
   --syn-definition: #c29ad6;
   --syn-field: #e8c4a1;
   --syn-scope: #8fbfc4;
-  --syn-variable: #e2665e;
+  --syn-variable: #e88fb5;
   --syn-choice: #e8c87a;
   --syn-string: #a9c48c;
   --syn-number: #76c3ab;
@@ -783,12 +789,12 @@
   --blue: #365a89;
   --green: #46702f;
   --purple: #77448b;
-  --syn-keyword: #94491a;
+  --syn-keyword: #2c50b0;
   --syn-effect: #94491a;
   --syn-definition: #77448b;
   --syn-field: #603318;
   --syn-scope: #26666d;
-  --syn-variable: #a32d27;
+  --syn-variable: #a3407a;
   --syn-choice: #86600f;
   --syn-string: #4a6e2c;
   --syn-number: #117555;
@@ -837,12 +843,12 @@
   --blue: #6fb4dd;
   --green: #6cc494;
   --purple: #a99cf0;
-  --syn-keyword: #7fb2e6;
+  --syn-keyword: #e8dc7a;
   --syn-effect: #7fb2e6;
   --syn-definition: #b3a2f0;
   --syn-field: #b3cfec;
   --syn-scope: #69cee6;
-  --syn-variable: #ec6f68;
+  --syn-variable: #e88fb5;
   --syn-choice: #e8dc7a;
   --syn-string: #8fcf9c;
   --syn-number: #e0a867;
@@ -890,12 +896,12 @@
   --blue: #235ca2;
   --green: #25704a;
   --purple: #5c4cb3;
-  --syn-keyword: #235ca2;
+  --syn-keyword: #5f6b00;
   --syn-effect: #235ca2;
   --syn-definition: #6549b8;
   --syn-field: #1d3e69;
   --syn-scope: #0b6f8c;
-  --syn-variable: #b0352d;
+  --syn-variable: #a3407a;
   --syn-choice: #5f6b00;
   --syn-string: #2a7344;
   --syn-number: #97560f;
@@ -944,7 +950,7 @@
   --blue: #7aa8d8;
   --green: #78c38a;
   --purple: #b59bd9;
-  --syn-keyword: #5fbfa6;
+  --syn-keyword: #e6cf7a;
   --syn-effect: #5fbfa6;
   --syn-definition: #b59bd9;
   --syn-field: #a3d6c7;
@@ -953,7 +959,7 @@
   --syn-choice: #71d0d5;
   --syn-string: #a8c47a;
   --syn-number: #e0a060;
-  --syn-boolean: #e3685d;
+  --syn-boolean: #71d0d5;
   --syn-comment: #7e8f87;
   --syn-operator: #e6cf7a;
   --ansi-black: #1c2825;
@@ -988,7 +994,7 @@
   --line-2: #cbbfa5;
   --fg-1: #2a241b;
   --fg-2: #5a4f40;
-  --fg-3: #6f634f;
+  --fg-3: #6e624e;
   --accent: #1f6b5c;
   --accent-ink: #ffffff;
   --link: #9a4f24;
@@ -997,7 +1003,7 @@
   --blue: #2f5f9e;
   --green: #2f7a3e;
   --purple: #6f4a9e;
-  --syn-keyword: #1f6b5c;
+  --syn-keyword: #796006;
   --syn-effect: #1f6b5c;
   --syn-definition: #6f4a9e;
   --syn-field: #25483c;
@@ -1006,7 +1012,7 @@
   --syn-choice: #13787a;
   --syn-string: #5f7a1f;
   --syn-number: #a8610f;
-  --syn-boolean: #a2271f;
+  --syn-boolean: #13787a;
   --syn-comment: #8a7e6a;
   --syn-operator: #796006;
   --ansi-black: #2a241b;
@@ -1032,7 +1038,8 @@
 }
 
 /* High contrast, for any theme (DF25): black or white grounds, the text at full strength, faint
-   text near it, and lines as strong as faint text was. */
+   text near it, words in a color farther from their ground, and lines as strong as faint text
+   was. */
 [data-theme$="-dark"][data-contrast="high"] {
   --bg-0: #000000;
   --bg-1: #000000;
@@ -1040,6 +1047,7 @@
   --bg-3: #141414;
   --bg-4: #242424;
   --fg-1: #ffffff;
+  --text-darkest: 0.74;
 }
 
 [data-theme$="-light"][data-contrast="high"] {
@@ -1049,29 +1057,45 @@
   --bg-3: #ffffff;
   --bg-4: #e6e6e6;
   --fg-1: #000000;
+  --text-lightest: 0.42;
 }
 
-[data-contrast="high"] {
+[data-theme][data-contrast="high"] {
   --fg-2: var(--fg-1);
   --fg-3: color-mix(in oklab, var(--fg-1) 85%, var(--bg-1));
   --line-1: color-mix(in oklab, var(--fg-1) 55%, var(--bg-1));
   --line-2: color-mix(in oklab, var(--fg-1) 80%, var(--bg-1));
   --syn-comment: var(--fg-3);
+  --line-current-border: var(--line-2);
 }
 
 /* What is made from a theme's colors, once for every theme. A theme sets none of these. */
 [data-theme] {
   --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
 
-  /* The line under the caret, which every theme sets apart from the editor's ground. */
+  /* The line under the caret, which every theme sets apart from the editor's ground, and high
+     contrast alone outlines. */
   --line-current: color-mix(in oklab, var(--fg-1) 7%, var(--bg-0));
+  --line-current-border: transparent;
 
-  /* The four severities of a finding, the worst first. The two that break the mod share the
-     boards' serious red, and their icons tell them apart. */
-  --severity-critical: var(--red);
-  --severity-error: var(--red);
-  --severity-warning: var(--orange);
-  --severity-info: var(--blue);
+  /* A theme's colors as words are drawn in them, no darker and no lighter than the two limits, so
+     that they can be read on its grounds. */
+  --text-darkest: 0;
+  --text-lightest: 1;
+  --red-text: oklch(from var(--red) clamp(var(--text-darkest), l, var(--text-lightest)) c h);
+  --orange-text: oklch(from var(--orange) clamp(var(--text-darkest), l, var(--text-lightest)) c h);
+  --yellow-text: oklch(
+    from var(--ansi-yellow) clamp(var(--text-darkest), l, var(--text-lightest)) c h
+  );
+  --green-text: oklch(from var(--green) clamp(var(--text-darkest), l, var(--text-lightest)) c h);
+  --blue-text: oklch(from var(--blue) clamp(var(--text-darkest), l, var(--text-lightest)) c h);
+  --accent-text: oklch(from var(--accent) clamp(var(--text-darkest), l, var(--text-lightest)) c h);
+
+  /* The four severities of a finding, the worst first, each in a color of its own. */
+  --severity-critical: var(--red-text);
+  --severity-error: var(--orange-text);
+  --severity-warning: var(--yellow-text);
+  --severity-info: var(--blue-text);
 
   /* The origin colors share one lightness and chroma in a theme, each with a hue far from the
      theme's accent and its colors of script. 9 to 16 repeat 1 to 8 darker. The game's is the hue
@@ -1122,6 +1146,12 @@
   --ui-info: var(--blue);
   --ui-warning: var(--orange);
   --ui-error: var(--red);
+}
+
+/* A light theme's words in a color are dark ones. This stands after the block for every theme,
+   whose limit it sets again. */
+[data-theme$="-light"] {
+  --text-lightest: 0.48;
 }
 
 @layer base {

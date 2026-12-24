@@ -130,10 +130,10 @@ func (s *Service) ListColors(path string) ([]FileColor, error) {
 	}
 
 	var colors []FileColor
-	for statement := int32(1); int(statement) < len(tree.Statements); statement++ {
-		if color, ok := tree.ToColor(statement); ok {
-			written := tree.Statements[statement].ResolveValueSpan()
-			colors = append(colors, FileColor{Range: jomini.ToRange(tree.Text, tree.Lines, written), Color: color})
+	for statement := range tree.File().Descendants() {
+		if color, ok := statement.ToColor(); ok {
+			written := jomini.ToRange(tree.Text, tree.Lines, statement.ResolveValueSpan())
+			colors = append(colors, FileColor{Range: written, Color: color})
 		}
 	}
 

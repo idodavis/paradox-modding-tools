@@ -6,7 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestTree_ToColorBlock(t *testing.T) {
+func TestStatement_ToColorBlock(t *testing.T) {
 	tests := []struct {
 		text   string
 		want   ColorBlock
@@ -33,17 +33,17 @@ func TestTree_ToColorBlock(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got, ok := Parse(test.text).ToColorBlock(1)
+		got, ok := Parse(test.text).statements[1].ToColorBlock()
 		if ok != test.wantOK {
-			t.Errorf("ToColorBlock(1) of %q reports %t, want %t", test.text, ok, test.wantOK)
+			t.Errorf("ToColorBlock() of %q reports %t, want %t", test.text, ok, test.wantOK)
 		}
 		if diff := cmp.Diff(test.want, got); diff != "" {
-			t.Errorf("ToColorBlock(1) of %q mismatch (-want +got):\n%s", test.text, diff)
+			t.Errorf("ToColorBlock() of %q mismatch (-want +got):\n%s", test.text, diff)
 		}
 	}
 }
 
-func TestTree_ToColor(t *testing.T) {
+func TestStatement_ToColor(t *testing.T) {
 	tests := []struct {
 		text string
 		want string // the color as CSS, "" for no color
@@ -61,12 +61,12 @@ func TestTree_ToColor(t *testing.T) {
 
 	for _, test := range tests {
 		got := ""
-		if color, ok := Parse(test.text).ToColor(1); ok {
+		if color, ok := Parse(test.text).statements[1].ToColor(); ok {
 			got = color.ToCSS()
 		}
 
 		if got != test.want {
-			t.Errorf("ToColor(1) of %q = %q, want %q", test.text, got, test.want)
+			t.Errorf("ToColor() of %q = %q, want %q", test.text, got, test.want)
 		}
 	}
 }

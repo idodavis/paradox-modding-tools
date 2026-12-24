@@ -27,6 +27,10 @@ type Mod struct {
 	Descriptor     install.Descriptor `json:"descriptor"`
 	DescriptorPath string             `json:"descriptorPath"`
 
+	// LauncherDescriptorPath is the path of the descriptor the launcher finds a mod of the user's
+	// own by, and "" for an external mod and where there is none.
+	LauncherDescriptorPath string `json:"launcherDescriptorPath"`
+
 	// Thumbnail is the path of its thumbnail, and "" where it has none.
 	Thumbnail string `json:"thumbnail"`
 
@@ -91,7 +95,7 @@ func (s *Service) ListKnownMods(installID string) ([]Mod, error) {
 		}
 	}
 
-	described := describeMods(game, mods, loadorder.BuildOptions{InstallVersion: kept.Version})
+	described := describeMods(game, kept.Folder, mods, loadorder.BuildOptions{InstallVersion: kept.Version})
 	for position := range described {
 		described[position].IsExternal = described[position].IsInWorkshop
 	}
@@ -246,12 +250,19 @@ func listKnownFolders(game *install.Game, installFolder string) ([]string, []ins
 
 // describeMods returns the mods with what is true of their folders. Vanilla holds the installed
 // version and the patches, and the zero BuildOptions tells nothing of a mod's version.
-func describeMods(game *install.Game, mods []app.Mod, vanilla loadorder.BuildOptions) []Mod {
+func describeMods(
+	game *install.Game, installFolder string, mods []app.Mod, vanilla loadorder.BuildOptions,
+) []Mod {
 	workshopFolders := install.ListWorkshopFolders(game)
+	launcherDescriptors := install.ListLauncherDescriptors(game, installFolder)
 
 	described := make([]Mod, len(mods))
 	for position, mod := range mods {
-		described[position] = describeMod(game, mod, install.IsInWorkshop(workshopFolders, mod.Folder))
+		made := describeMod(game, mod, install.IsInWorkshop(workshopFolders, mod.Folder))
+		if !made.IsExternal && !made.IsInWorkshop {
+			made.LauncherDescriptorPath = launcherDescriptors[files.FoldPath(mod.Folder)]
+		}
+		described[position] = made
 	}
 
 	for position := range described {
@@ -325,7 +336,7 @@ func (s *Service) addMods(workspace *app.Workspace, added []AddedMod) (created [
 	workshopFolders := install.ListWorkshopFolders(game)
 	for _, mod := range added {
 		if mod.New != nil {
-			above := describeMods(game, workspace.Mods, loadorder.BuildOptions{})
+			above := describeMods(game, kept.Folder, workspace.Mods, loadorder.BuildOptions{})
 			options := completeNewMod(*mod.New, readLanguage(*workspace), above)
 
 			newMod, err := install.BuildNewMod(game, kept.Folder, options)

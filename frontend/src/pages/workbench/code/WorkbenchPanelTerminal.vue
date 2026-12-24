@@ -5,7 +5,7 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
-import { APP_WINDOW_NAME, MAIN_WINDOW_NAME } from "@/app/windows";
+import { APP_WINDOW_NAME } from "@/app/windows";
 import { ORIGIN_VANILLA } from "@/lib/origin";
 import { useSavedPixelSize } from "@/lib/splitter";
 import { findActivePath } from "@/lib/tabs";
@@ -31,8 +31,11 @@ const workbenchStore = useWorkbenchStore();
 const { findSetting } = useSettings();
 const { origins: workspaceOrigins, describeOrigin } = useOpenedWorkspace();
 
-// The file the user works in is the main window's where the terminal has its own.
-const { data: layout } = useQuery(() => layoutQuery(isAlone ? MAIN_WINDOW_NAME : APP_WINDOW_NAME));
+// The file the user works in is that of the app window they last worked in where the terminal has
+// its own.
+const { data: layout } = useQuery(() =>
+  layoutQuery(isAlone ? workbenchStore.workedWindow : APP_WINDOW_NAME),
+);
 const activePath = computed(() => findActivePath(layout.value));
 
 // The shell shown is the one picked, and the newest where that has ended.
@@ -100,6 +103,8 @@ const origins = computed(() =>
     .map((origin) => ({ origin, name: describeOrigin(origin).name })),
 );
 const isOpenInShown = ref(false);
+// The shell a menu starts takes the keyboard, which the menu would give back to its button.
+const MENU_CONTENT = { onCloseAutoFocus: (event: Event) => event.preventDefault() };
 
 function listOpenIn(path: string): DropdownMenuItem[] {
   return [
@@ -211,6 +216,7 @@ const isListFolded = ref(false);
         </UContextMenu>
         <div class="flex items-center">
           <UDropdownMenu
+            :content="MENU_CONTENT"
             :items="listOpenIn('')"
             :open="isOpenInShown"
             @update:open="isOpenInShown = $event && origins.length > 1"
@@ -225,7 +231,7 @@ const isListFolded = ref(false);
               @click="startNewShell"
             />
           </UDropdownMenu>
-          <UDropdownMenu v-if="!isListFolded" :items="installedMenu">
+          <UDropdownMenu v-if="!isListFolded" :content="MENU_CONTENT" :items="installedMenu">
             <UButton
               aria-label="Start another shell"
               icon="i-lucide-chevron-down"

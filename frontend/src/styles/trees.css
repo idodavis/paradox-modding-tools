@@ -24,10 +24,16 @@ file-tree-container {
   --trees-item-padding-x-override: 0.5rem;
   --trees-item-row-gap-override: 0.375rem;
   --trees-level-gap-override: calc(1.125rem - 0.375rem - var(--trees-icon-width-override) / 2);
-  --trees-git-added-color-override: var(--green);
-  --trees-git-untracked-color-override: var(--green);
-  --trees-git-modified-color-override: var(--orange);
-  --trees-git-renamed-color-override: var(--blue);
-  --trees-git-deleted-color-override: var(--red);
+  --trees-git-added-color-override: var(--green-text);
+  --trees-git-untracked-color-override: var(--green-text);
+  --trees-git-modified-color-override: var(--orange-text);
+  --trees-git-renamed-color-override: var(--blue-text);
+  --trees-git-deleted-color-override: var(--red-text);
   --trees-git-ignored-color-override: var(--fg-3);
+}
+
+/* High contrast outlines the picked row, as themes.css does the app's own. ExplorerViewFiles puts
+   the outline on it. */
+[data-contrast="high"] file-tree-container {
+  --picked-outline: 1px dashed var(--accent);
 }

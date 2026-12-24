@@ -139,15 +139,15 @@ func (d *Document) ListTokens(first, last int) []Token {
 		tokens = addToken(tokens, textRange, cmp.Or(decided, written))
 	}
 
-	for position := 1; position < len(d.Tree.Statements); position++ {
-		statement, decided := d.Tree.Statements[position], d.categories[position]
-		if bounds.Contains(statement.Key.Start) && !statement.Key.IsEmpty() {
-			written := cmp.Or(categorizeWritten(statement.KeyClass, d.Tree.TextAt(statement.Key)), CategoryField)
-			addWord(statement.Key, decided.key, written)
+	for statement := range d.Tree.File().Descendants() {
+		decided := d.categories[statement.Position]
+		if bounds.Contains(statement.KeySpan.Start) && !statement.KeySpan.IsEmpty() {
+			written := cmp.Or(categorizeWritten(statement.KeyClass, statement.Key()), CategoryField)
+			addWord(statement.KeySpan, decided.key, written)
 		}
 
-		if value := d.Tree.UnquotedSpan(statement.Value); bounds.Contains(value.Start) && !value.IsEmpty() {
-			addWord(value, decided.value, categorizeWritten(statement.ValueClass, d.Tree.TextAt(value)))
+		if value := statement.UnquotedValueSpan(); bounds.Contains(value.Start) && !value.IsEmpty() {
+			addWord(value, decided.value, categorizeWritten(statement.ValueClass, statement.Value()))
 		}
 	}
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/schema"
 )
 
 // A FileEdit is one act of the user on any number of files.
@@ -148,9 +148,9 @@ func (l *LoadOrder) BuildValues(label string, values []FieldValue) (FileEdit, er
 		defining[position] = value.Defining
 	}
 
-	write := func(tree *jomini.Tree, statement int32, position int) (jomini.EditRequest, error) {
+	write := func(statement *jomini.Statement, position int) (jomini.EditRequest, error) {
 		value := values[position]
-		written, isWritten := tree.FindChild(statement, value.Field)
+		written, isWritten := statement.FindChild(value.Field)
 		switch {
 		case !isWritten && value.Value == "":
 			return jomini.EditRequest{}, nil
@@ -158,7 +158,7 @@ func (l *LoadOrder) BuildValues(label string, values []FieldValue) (FileEdit, er
 			line := value.Field + " = " + value.Value
 
 			return jomini.EditRequest{Act: jomini.AddLast, Statement: statement, Lines: []string{line}}, nil
-		case tree.Statements[written].IsBlock():
+		case written.IsBlock():
 			return jomini.EditRequest{}, fmt.Errorf(
 				"%s of %s is a block, which is changed in the script", value.Field, value.Defining.Key,
 			)
@@ -181,8 +181,8 @@ func (l *LoadOrder) BuildDeletion(label string, defining []document.Occurrence) 
 
 // deleteDefinition is the request that deletes a definition's statement from its file. The file
 // itself, which a definition keyed by its file is, is deleted in the explorer.
-func deleteDefinition(_ *jomini.Tree, statement int32, _ int) (jomini.EditRequest, error) {
-	if statement == 0 {
+func deleteDefinition(statement *jomini.Statement, _ int) (jomini.EditRequest, error) {
+	if statement.IsFile() {
 		return jomini.EditRequest{}, errors.New("a definition that is its whole file is deleted or moved as that file")
 	}
 
@@ -202,7 +202,7 @@ func (l *LoadOrder) BuildAddition(label, filePath, script string) (FileEdit, err
 		lines = append(lines, strings.TrimSpace(line))
 	}
 
-	added, _, err := l.addLines(target, lines, nil)
+	added, _, err := l.addLines(target, lines, nil, nil)
 	if err != nil {
 		return FileEdit{}, err
 	}
@@ -211,9 +211,12 @@ func (l *LoadOrder) BuildAddition(label, filePath, script string) (FileEdit, err
 }
 
 // addLines returns the part of an edit that writes lines at the end of a file of a mod, which it
-// makes where there is none, with the file's text once it is written. A line that declares each of
-// the namespaces the file does not declare yet is written above them.
-func (l *LoadOrder) addLines(target files.File, lines, namespaces []string) (EditPart, string, error) {
+// makes where there is none, with the file's text once it is written. Above them it declares each
+// of the namespaces and of the constants the lines need that the file does not declare yet. It
+// returns an error where the file sets such a constant to another value.
+func (l *LoadOrder) addLines(
+	target files.File, lines, namespaces []string, constants []*jomini.Statement,
+) (EditPart, string, error) {
 	text, err := l.ReadText(target.Path)
 	isNew := errors.Is(err, fs.ErrNotExist)
 	switch {
@@ -223,18 +226,23 @@ func (l *LoadOrder) addLines(target files.File, lines, namespaces []string) (Edi
 		return EditPart{}, "", err
 	}
 
-	tree := jomini.Parse(text.Text)
-	var declared, declaring []string
-	for top := range tree.Children(0) {
-		if statement := tree.Statements[top]; tree.TextAt(statement.Key) == l.Schema.NamespaceKey {
-			declared = append(declared, tree.Unquoted(statement.Value))
-		}
-	}
-
+	var declaring []string
+	tree, declared := jomini.Parse(text.Text), slices.Clone(l.FindDocument(target.Path).Namespaces)
 	for _, namespace := range namespaces {
 		if !slices.Contains(declared, namespace) {
 			declared = append(declared, namespace)
 			declaring = append(declaring, l.Schema.NamespaceKey+" = "+namespace)
+		}
+	}
+
+	for _, constant := range constants {
+		set, isSet := tree.FindConstant(constant.Key())
+		switch {
+		case !isSet:
+			declaring = append(declaring, constant.Text())
+		case set.Value() != constant.Value():
+			return EditPart{}, "", fmt.Errorf("%s already sets %s to %s, and the copy needs %s",
+				path.Base(target.RelativePath), constant.Key(), set.Value(), constant.Value())
 		}
 	}
 
@@ -245,7 +253,7 @@ func (l *LoadOrder) addLines(target files.File, lines, namespaces []string) (Edi
 		lines = slices.Concat([]string{""}, lines)
 	}
 
-	edits, err := tree.Edit(jomini.EditRequest{Act: jomini.AddLast, Lines: lines})
+	edits, err := tree.Edit(jomini.EditRequest{Act: jomini.AddLast, Statement: tree.File(), Lines: lines})
 	if err != nil {
 		return EditPart{}, "", err
 	}
@@ -288,8 +296,8 @@ func (l *LoadOrder) BuildMove(label string, defining []document.Occurrence, newP
 	})
 
 	var lines, namespaces []string
-	move := func(tree *jomini.Tree, statement int32, position int) (jomini.EditRequest, error) {
-		for line := range strings.SplitSeq(tree.TextAt(tree.Statements[statement].Span), "\n") {
+	move := func(statement *jomini.Statement, position int) (jomini.EditRequest, error) {
+		for line := range strings.SplitSeq(statement.Text(), "\n") {
 			lines = append(lines, strings.TrimSpace(line))
 		}
 		lines = append(lines, "")
@@ -299,7 +307,7 @@ func (l *LoadOrder) BuildMove(label string, defining []document.Occurrence, newP
 			namespaces = append(namespaces, moved.Subgroup)
 		}
 
-		return deleteDefinition(tree, statement, 0)
+		return deleteDefinition(statement, 0)
 	}
 
 	edit, err := l.editDefinitions(label, defining, move)
@@ -307,7 +315,7 @@ func (l *LoadOrder) BuildMove(label string, defining []document.Occurrence, newP
 		return FileEdit{}, err
 	}
 
-	added, _, err := l.addLines(target, lines[:len(lines)-1], namespaces)
+	added, _, err := l.addLines(target, lines[:len(lines)-1], namespaces, nil)
 	if err != nil {
 		return FileEdit{}, err
 	}
@@ -318,30 +326,22 @@ func (l *LoadOrder) BuildMove(label string, defining []document.Occurrence, newP
 }
 
 // editDefinitions returns the edit of one request for each definition, a part for each file. The
-// request is made from the file's tree, the definition's statement in it and the definition's
-// position among those given, and one with no act changes nothing. Lines that several requests add
-// to one block are added together.
+// request is made from the definition's statement, the file where it is its whole file, and the
+// definition's position among those given, and one with no act changes nothing. Lines that several
+// requests add to one block are added together.
 func (l *LoadOrder) editDefinitions(
 	label string, defining []document.Occurrence,
-	request func(tree *jomini.Tree, statement int32, position int) (jomini.EditRequest, error),
+	request func(statement *jomini.Statement, position int) (jomini.EditRequest, error),
 ) (FileEdit, error) {
 	requests := map[string][]jomini.EditRequest{}
 	for position, occurrence := range defining {
-		walked := l.findWalked(occurrence.Site.Path)
-		statement, ok := walked.findStatement(occurrence)
-
-		// A definition keyed by its file is the whole of it, which is statement 0.
-		database := l.Schema.Databases[occurrence.Database]
-		if database != nil && database.KeyedBy == schema.KeyedByFile && walked.document.Tree != nil {
-			statement, ok = 0, true
-		}
-		if !ok {
-			return FileEdit{}, fmt.Errorf(
-				"%s is not in %s as it is now", occurrence.Key, filepath.Base(occurrence.Site.Path),
-			)
+		filePath := occurrence.Site.Path
+		record, _ := l.FindDocument(filePath).FindDefinition(occurrence)
+		if record.Statement == nil {
+			return FileEdit{}, fmt.Errorf("%s is not in %s as it is now", occurrence.Key, filepath.Base(filePath))
 		}
 
-		made, err := request(walked.document.Tree, statement, position)
+		made, err := request(record.Statement, position)
 		if err != nil {
 			return FileEdit{}, err
 		}
@@ -349,7 +349,7 @@ func (l *LoadOrder) editDefinitions(
 			continue
 		}
 
-		filePath, isSameBlock := occurrence.Site.Path, func(other jomini.EditRequest) bool {
+		isSameBlock := func(other jomini.EditRequest) bool {
 			return made.Act == jomini.AddLast && other.Act == made.Act && other.Statement == made.Statement
 		}
 		if added := slices.IndexFunc(requests[filePath], isSameBlock); added >= 0 {
@@ -361,7 +361,7 @@ func (l *LoadOrder) editDefinitions(
 
 	edit := FileEdit{Label: label}
 	for _, filePath := range slices.Sorted(maps.Keys(requests)) {
-		edits, err := l.findWalked(filePath).document.Tree.Edit(requests[filePath]...)
+		edits, err := l.FindDocument(filePath).Tree.Edit(requests[filePath]...)
 		if err != nil {
 			return FileEdit{}, err
 		}

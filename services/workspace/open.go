@@ -97,8 +97,8 @@ func (s *Service) VerifyOpen() (*OpenWorkspace, error) {
 }
 
 // openFromDisk opens a workspace from the disk in place of the open one, which may be the same and
-// stays open until then. Where the open is stopped the open one stays as it is, which is no error,
-// and where it fails no workspace is open. The caller holds mu.
+// stays open until then, and whose open texts are then kept. Where the open is stopped the open one
+// stays as it is, which is no error, and where it fails no workspace is open. The caller holds mu.
 func (s *Service) openFromDisk(id string) error {
 	workspace, err := s.config.Config().LookupWorkspace(id)
 	if err != nil {
@@ -107,10 +107,20 @@ func (s *Service) openFromDisk(id string) error {
 
 	before := s.open.Load()
 	job := app.JobProgress{Title: "Opening " + workspace.Name, CanStop: true}
+	if before != nil && before.ID == id {
+		// An install PMT does not have is an error of readGame's.
+		if kept, _, err := s.lookupInstall(workspace.InstallID); err == nil {
+			job.Title = "Scanning " + kept.Name
+		}
+	}
+
 	err = s.jobs.Run(s.app.Context(), job, func(ctx context.Context, report func(description string, percent int)) error {
 		game, err := s.readGame(ctx, *workspace, report)
 		if err != nil {
 			return err
+		}
+		if before != nil && before.ID == id {
+			game.texts = before.texts
 		}
 
 		return s.mountMods(ctx, game, *workspace, report)
@@ -330,7 +340,8 @@ func (s *Service) mountMods(
 ) error {
 	next := *open
 	next.Workspace = Workspace{
-		Workspace: workspace, Game: open.game.ID, Mods: describeMods(open.game, workspace.Mods, open.vanilla),
+		Workspace: workspace, Game: open.game.ID,
+		Mods: describeMods(open.game, open.Install.Folder, workspace.Mods, open.vanilla),
 	}
 	next.AgentFolder = resolveAgentFolder(workspace, s.config.Config().Workspaces)
 
@@ -501,9 +512,19 @@ func (s *Service) watchFolders(open *OpenWorkspace) error {
 		if open == nil || open.watch != watch {
 			return
 		}
-		if changes = slices.DeleteFunc(changes, open.isOwnSave); len(changes) > 0 {
-			s.followDisk(open, changes, nil, nil)
+		changes = slices.DeleteFunc(changes, open.isOwnSave)
+		if len(changes) == 0 {
+			return
 		}
+
+		// The tabs of a file that another program deleted close as those of one PMT deletes.
+		var deletes []loadorder.EditPart
+		for _, fileChange := range changes {
+			if fileChange.Deleted {
+				deletes = append(deletes, loadorder.EditPart{Work: loadorder.WorkDelete, Path: fileChange.Path})
+			}
+		}
+		s.followDisk(open, changes, nil, deletes)
 	})
 	if err != nil {
 		return err
@@ -540,7 +561,8 @@ func (s *Service) followDisk(
 	// A descriptor, a thumbnail or the folder of a mod may be what changed.
 	config := s.config.Config()
 	workspace, err := config.LookupWorkspace(open.ID)
-	if err == nil && !reflect.DeepEqual(describeMods(open.game, workspace.Mods, open.vanilla), open.Mods) {
+	if err == nil &&
+		!reflect.DeepEqual(describeMods(open.game, open.Install.Folder, workspace.Mods, open.vanilla), open.Mods) {
 		err = s.mountMods(s.app.Context(), next, *workspace, func(string, int) {})
 	}
 	if err != nil {

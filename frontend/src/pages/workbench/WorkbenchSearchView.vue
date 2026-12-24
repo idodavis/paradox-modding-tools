@@ -2,17 +2,18 @@
 import type { TreeItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
 import { refThrottled, useDebounceFn } from "@vueuse/core";
-import { computed, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import MatchedText from "@/components/MatchedText.vue";
 import OriginDot from "@/components/OriginDot.vue";
 import { askConfirm } from "@/lib/dialog";
-import { formatCount, formatNumber } from "@/lib/format";
+import { formatCount, formatList, formatNumber } from "@/lib/format";
 import { splitMatched } from "@/lib/match";
 import { joinPlace, ORIGIN_AGENT_FOLDER } from "@/lib/origin";
 import { splitPath } from "@/lib/path";
 import { useKept } from "@/lib/useKept";
+import { useRowHeight } from "@/lib/useRowHeight";
 import { useToasts } from "@/lib/useToasts";
 import { referenceHitsQuery, textSearchQuery, useReplaceAll } from "@/queries/search";
 import { useApplySavedEdit } from "@/queries/workspace";
@@ -63,11 +64,12 @@ const EMPTY_FORM: SearchForm = {
   offOrigins: [],
 };
 
-const { workspaceId, origins: workspaceOrigins, describeOrigin } = useOpenedWorkspace();
+const { workspaceId, ownMods, origins: workspaceOrigins, describeOrigin } = useOpenedWorkspace();
 const { showToast } = useToasts();
 const workbenchStore = useWorkbenchStore();
 const { mutateAsync: replaceAll } = useReplaceAll();
 const { mutateAsync: applyEdit } = useApplySavedEdit();
+const { rowHeight } = useRowHeight();
 
 // The form is the workspace's, and is kept as it is typed.
 const form = useKept<SearchForm>(() => ({ workspace: workspaceId.value }), SEARCH_FORM, EMPTY_FORM);
@@ -94,12 +96,17 @@ const searchedOrigins = computed({
   },
 });
 
-// The command that shows the view puts the keyboard in the search box, with its text selected.
+// The command that shows the view puts the keyboard in the search box, with its text selected, once
+// the view is on screen.
 const searchBox = useTemplateRef("searchBox");
 
 workbenchStore.takeRequests(
   "searchFocus",
-  () => searchBox.value?.inputRef?.select(),
+  async () => {
+    await nextTick();
+    searchBox.value?.inputRef?.focus();
+    searchBox.value?.inputRef?.select();
+  },
   () => searchBox.value != null,
 );
 
@@ -280,6 +287,13 @@ async function replaceEvery() {
       hit ? [{ path: item.id, range: hit.range }] : [],
     ),
   );
+  // The search may run again once the files change, so the user's own files are told before.
+  const shownPaths = new Set(shown.map((site) => site.path));
+  const ownPaths = found.value
+    .filter(
+      ({ path, origin }) => shownPaths.has(path) && ownMods.value.some(({ id }) => id === origin),
+    )
+    .map((fileHits) => fileHits.path);
   const undo = await replaceAll({ search: search.value, replacement, shown }).catch(
     () => undefined,
   );
@@ -291,9 +305,17 @@ async function replaceEvery() {
     (total, editPart) => total + (editPart.edits.edits?.length ?? 0),
     0,
   );
+  const changedPaths = new Set(undo.parts?.map((editPart) => editPart.path));
+  const leftOut = ownPaths
+    .filter((path) => !changedPaths.has(path))
+    .map((path) => splitPath(path).name);
 
   showToast({
     title: count === 1 ? "Replaced 1 match" : `Replaced ${formatNumber(count)} matches`,
+    description:
+      leftOut.length > 0
+        ? `${formatList(leftOut)} changed and ${leftOut.length === 1 ? "was" : "were"} left out.`
+        : undefined,
     color: "success",
     // nothing else takes a replace in many files back
     duration: 0,
@@ -420,6 +442,7 @@ async function replaceEvery() {
       {{ tally }}
     </p>
     <UTree
+      :key="rowHeight"
       class="min-h-0 flex-1"
       collapsed-icon="i-lucide-chevron-right"
       :expanded="expanded"
@@ -427,7 +450,7 @@ async function replaceEvery() {
       :items="items"
       label-key="id"
       :ui="{ linkLabel: 'flex min-w-0 flex-1 items-center gap-2', linkTrailing: 'gap-0.5' }"
-      virtualize
+      :virtualize="{ estimateSize: rowHeight }"
       @update:expanded="setExpanded"
     >
       <template #item-label="{ item }">

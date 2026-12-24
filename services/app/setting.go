@@ -132,12 +132,9 @@ const (
 	ExplorerShownSetting      SettingKey = "code.explorerShown"
 	StickyFoldersSetting      SettingKey = "code.stickyFolders"
 	FollowSetting             SettingKey = "code.follow"
-	CoatsOpenAsSetting        SettingKey = "code.coatsOpenAs"
 	ShellSetting              SettingKey = "code.shell"
 	ShortcutsSetting          SettingKey = "keyboard.shortcuts"
 	PortSetting               SettingKey = "agents.port"
-	FollowingSetting          SettingKey = "agents.following"
-	AllowedSetting            SettingKey = "agents.allowed"
 	ShellAllowedSetting       SettingKey = "agents.shellAllowed"
 	ShellDeniedSetting        SettingKey = "agents.shellDenied"
 	LanguageSetting           SettingKey = "workspace.language"
@@ -288,12 +285,9 @@ var catalog = []Setting{
 	},
 	{
 		Key: GreyTextSetting, Label: "Grey text ahead of the cursor", Section: CodeSection, Heading: "Typing",
-		Control: ControlTicks, Default: []string{"pmt", "copilot"},
-		Choices: []SettingChoice{
-			{Value: "pmt", Label: "PMT"},
-			{Value: "copilot", Label: "GitHub Copilot"},
-		},
-		Description: "PMT's likeliest word, or the next edit from GitHub Copilot. Tab takes it.",
+		Control: ControlTicks, Default: []string{"pmt"},
+		Choices:     []SettingChoice{{Value: "pmt", Label: "PMT"}},
+		Description: "PMT's likeliest word. Tab takes it.",
 		Words:       "inline ghost suggestion predict tab completion ai",
 	},
 	{
@@ -372,13 +366,6 @@ var catalog = []Setting{
 		Words:   "explorer reveal select wiki pages suggestions",
 	},
 	{
-		Key: CoatsOpenAsSetting, Label: "Open them as", Section: CodeSection, Heading: "Coats of arms",
-		Control: ControlChoice, Default: "script",
-		Choices:     []SettingChoice{{Value: "script", Label: "Script"}, {Value: "picture", Label: "Picture"}},
-		Description: "The button on the file's tab switches to the other.",
-		Words:       "visual view coat picture",
-	},
-	{
 		Key: ShellSetting, Label: "Default shell", Section: CodeSection, Heading: "Terminal", Control: ControlChoice,
 		Default: ShellFoundByPMT, List: "shells",
 		Description: "The one New shell starts.",
@@ -399,19 +386,6 @@ var catalog = []Setting{
 		Description: "Fixed, so an agent registers PMT once. PMT's tools listen on 127.0.0.1 only. A new port takes " +
 			"effect when PMT starts again, and each agent is registered again.",
 		Words: "mcp agents server claude copilot codex",
-	},
-	{
-		Key: FollowingSetting, Label: "Show what each session follows", Section: AgentsSection,
-		Control: ControlSwitch, Default: true, Owner: OwnerApp,
-		Description: "Opens each session with a folded line naming the instruction files and skills its agent " +
-			"follows, and the folder it started in.",
-		Words: "agents instructions skills files",
-	},
-	{
-		Key: AllowedSetting, Label: "Allowed without asking", Section: AgentsSection, Control: ControlList,
-		Default: []string{}, Owner: OwnerApp,
-		Description: "The tools an agent may use without asking, after you chose Always allow for them.",
-		Words:       "permissions always allow tools approve",
 	},
 	{
 		Key: ShellAllowedSetting, Label: "Shell commands allowed without asking", Section: AgentsSection,

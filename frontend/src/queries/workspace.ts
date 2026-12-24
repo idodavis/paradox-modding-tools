@@ -229,11 +229,17 @@ export const useApplySavedEdit = defineMutation({
 
 /**
  * Writes texts to their files by their paths, whether or not a tab shows them, in the encoding
- * given or each in its own. One that cannot be saved stays unsaved.
+ * given or each in its own. One that cannot be saved stays unsaved, and so does one whose file
+ * another program changed, whose path it gives, but for those to be written over. Every part
+ * saves by the saveTexts of useUnsavedTexts, which asks the user about those.
  */
 export const useSaveTexts = defineMutation({
-  mutation: (saved: { paths: string[]; encoding?: Encoding }) =>
-    Service.SaveTexts(saved.paths, saved.encoding ?? Encoding.$zero),
+  mutation: async (saved: { paths: string[]; encoding?: Encoding; overwritten?: string[] }) =>
+    (await Service.SaveTexts(
+      saved.paths,
+      saved.encoding ?? Encoding.$zero,
+      saved.overwritten ?? null,
+    )) ?? [],
 });
 
 /** Gives an open text the content its file has on disk. */

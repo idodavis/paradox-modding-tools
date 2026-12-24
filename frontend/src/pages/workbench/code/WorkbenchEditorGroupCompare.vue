@@ -51,12 +51,19 @@ onMounted(() => {
     experimental: { showMoves: true },
     // A change is taken by typing, and its + or - stands apart from the code.
     renderMarginRevertIcon: false,
+    renderGutterMenu: false,
     lineDecorationsWidth: 20,
   });
   created.onDidUpdateDiff(() => (lineChanges.value = created.getLineChanges() ?? []));
   diffEditor.value = created;
 });
-onBeforeUnmount(() => diffEditor.value?.dispose());
+onBeforeUnmount(() => {
+  diffEditor.value?.setModel(null);
+  diffEditor.value?.dispose();
+  // Monaco's lists take their tooltips from the editor made last, and none opens again once that
+  // was a compare that is gone. So a plain editor is made after it, whose own stay.
+  monaco.editor.create(document.createElement("div")).dispose();
+});
 
 // The diff editor is read by a getter, so that a change of its own state runs nothing here.
 watch(
@@ -178,3 +185,13 @@ const lineCounts = computed(() => {
     <div v-show="left.model.value && right.model.value" ref="container" class="min-h-0 flex-1" />
   </div>
 </template>
+
+<style scoped>
+/* Monaco has no theme color for the number of a changed line. */
+:deep(div:has(> .gutter-insert) > .line-numbers) {
+  color: var(--ui-success);
+}
+:deep(div:has(> .gutter-delete) > .line-numbers) {
+  color: var(--ui-error);
+}
+</style>

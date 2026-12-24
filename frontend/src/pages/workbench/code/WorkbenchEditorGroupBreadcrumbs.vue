@@ -8,6 +8,7 @@ import { useSettings } from "@/app/useSettings";
 import OriginDot from "@/components/OriginDot.vue";
 import { splitPath } from "@/lib/path";
 import { makeFileTab } from "@/lib/tabs";
+import { useRowHeight } from "@/lib/useRowHeight";
 import { fileDefinitionsQuery } from "@/queries/editor";
 import type { TextPosition } from "@/queries/editor";
 import { folderQuery, placeQuery } from "@/queries/workspace";
@@ -35,6 +36,7 @@ const modelsStore = useModelsStore();
 const workbenchStore = useWorkbenchStore();
 const { openWorkspace, describeOrigin } = useOpenedWorkspace();
 const { readSetting } = useSettings();
+const { rowHeight } = useRowHeight();
 const { data: place } = useQuery(() => placeQuery(path));
 
 // The file's origin, each folder down to the file, and the file, which has no folder to list. A
@@ -175,11 +177,12 @@ const lastPathPosition = computed(() =>
           </p>
           <UTree
             v-else
+            :key="rowHeight"
             class="max-h-80 w-72 p-1"
             :get-key="(listed) => String(listed.id)"
             :items="breadcrumb.folder ? listedFolderItems : listedDefinitions"
             :ui="{ link: 'text-default' }"
-            virtualize
+            :virtualize="{ estimateSize: rowHeight }"
           />
         </template>
       </UPopover>

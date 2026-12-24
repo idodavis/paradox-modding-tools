@@ -58,7 +58,7 @@
 // A file is read as UTF-8, with or without a byte order mark, and as Windows-1252 where it is not
 // UTF-8. Its line ending is CRLF where any of its lines ends so, else LF, and its hash is taken
 // from the bytes it was decoded from. An unchanged text is written back as the bytes it was read
-// from. Windows-1252 writes a character it cannot hold as ?.
+// from. A text with a letter that Windows-1252 lacks is not written in it.
 //
 // # Ignore rules
 //

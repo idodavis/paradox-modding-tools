@@ -35,7 +35,12 @@ const emit = defineEmits<{
 /** The id of the install that is picked, and "" where none is. */
 const pickedId = defineModel<string>({ default: "" });
 
-const added = computed(() => installs.filter((install) => install.id !== ""));
+// The radio group gives an item an id of its own, so each install stands within its item.
+const added = computed(() =>
+  installs
+    .filter((install) => install.id !== "")
+    .map((install) => ({ value: install.id, install })),
+);
 const found = computed(() => installs.filter((install) => install.store !== ""));
 
 // A card per added install, lit while picked. Where none is picked here the cards are shown alone,
@@ -135,10 +140,9 @@ function addFolder() {
         :indicator="canPick ? 'start' : 'hidden'"
         :items="added"
         :ui="ADDED_UI"
-        value-key="id"
         variant="card"
       >
-        <template #label="{ item: install }">
+        <template #label="{ item: { install } }">
           <span class="flex items-center gap-2">
             <span class="truncate text-13 font-medium text-highlighted">{{ install.name }}</span>
             <UBadge v-if="install.isMissing" color="error" label="Folder not found" size="md" />
@@ -160,7 +164,7 @@ function addFolder() {
             </UDropdownMenu>
           </span>
         </template>
-        <template #description="{ item: install }">
+        <template #description="{ item: { install } }">
           <span class="block truncate font-mono text-12 text-dimmed" :title="install.folder">
             {{ install.folder }}
           </span>

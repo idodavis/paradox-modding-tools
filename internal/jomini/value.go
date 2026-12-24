@@ -2,7 +2,7 @@ package jomini
 
 import (
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -354,10 +354,15 @@ func matchPathParts(keyPath string, keys []string) bool {
 	return fits && fitsRest(keys[1:])
 }
 
-// ResolveNumber returns the number a span's text stands for: a number, a constant declared before
-// it in the file, or an expression @[…] of them. It reports false for any other text, and for an
-// expression it cannot work out, as one that divides by zero.
-func (t *Tree) ResolveNumber(span Span) (float64, bool) {
+// ResolveKey returns the number the statement's key stands for, as ResolveValue does of its value.
+func (s *Statement) ResolveKey() (float64, bool) { return s.tree.resolveNumber(s.KeySpan) }
+
+// ResolveValue returns the number the statement's plain value stands for: a number, a constant
+// declared before it in the file, or an expression @[…] of them. It reports false for any other
+// value, and for an expression it cannot work out, as one that divides by zero.
+func (s *Statement) ResolveValue() (float64, bool) { return s.tree.resolveNumber(s.ValueSpan) }
+
+func (t *Tree) resolveNumber(span Span) (float64, bool) {
 	text := t.TextAt(span)
 	if number, ok := ParseNumber(text); ok {
 		return number, true
@@ -378,7 +383,7 @@ func (t *Tree) ResolveNumber(span Span) (float64, bool) {
 }
 
 // ParseNumber parses a number as script writes one. It reports false for other text, a constant and
-// an expression among it, which ResolveNumber reads, and for a number with a %.
+// an expression among it, which ResolveValue reads, and for a number with a %.
 func ParseNumber(text string) (float64, bool) {
 	if !isNumber(text) {
 		return 0, false
@@ -398,38 +403,13 @@ func ParseNumber(text string) (float64, bool) {
 // resolveConstant returns the number of the last @key = value that ends at or before an offset,
 // and false where there is none or its value is no number.
 func (t *Tree) resolveConstant(key string, offset int) (float64, bool) {
-	declared := "@" + key
-	count := sort.Search(len(t.Statements), func(i int) bool { return t.Statements[i].Span.Start >= offset })
-
-	for statement := count - 1; statement > 0; statement-- {
-		current := t.Statements[statement]
-		if current.Span.End <= offset && t.TextAt(current.Key) == declared && t.TextAt(current.Operator) == "=" {
-			return t.ResolveNumber(current.Value)
+	for _, position := range slices.Backward(t.constants) {
+		if constant := &t.statements[position]; constant.Span.End <= offset && constant.Key() == "@"+key {
+			return constant.ResolveValue()
 		}
 	}
 
 	return 0, false
-}
-
-// ListConstants returns the span of each constant's key in an expression @[…], without its @. It
-// returns nothing for a text that holds anything but numbers, keys, operators and brackets. The
-// base is where the text starts in its file, and the spans are the file's.
-func ListConstants(text string, base int) []Span {
-	var spans []Span
-	for _, span := range splitExpression(text, base) {
-		token := text[span.Start-base : span.End-base]
-
-		switch {
-		// A number, an operator or a bracket names no constant.
-		case isNumber(token), operatorWeight(token) > 0, token == "(", token == ")":
-		case isAlphanumeric(token):
-			spans = append(spans, span)
-		default:
-			return nil
-		}
-	}
-
-	return spans
 }
 
 // splitExpression splits an expression @[…] into the spans of its tokens, with white space left

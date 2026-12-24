@@ -54,9 +54,12 @@ function toggle(commit: Commit) {
   openHash.value = openHash.value === commit.hash ? "" : commit.hash;
 }
 
-function openFile(commit: Commit, { path }: ChangedFile) {
+function openFile(commit: Commit, { path, oldPath }: ChangedFile) {
   void workbenchStore.openTab(
-    makeCompareTab({ path, revision: `${commit.hash}^` }, { path, revision: commit.hash }),
+    makeCompareTab(
+      { path: oldPath || path, revision: `${commit.hash}^` },
+      { path, revision: commit.hash },
+    ),
   );
 }
 
@@ -215,6 +218,7 @@ function drawLane(from: Lane, to: Lane, top: number) {
               <OriginDot class="ms-3" :color="describePath(file.path)?.color ?? ''" />
               <WorkbenchSourceControlViewFile
                 :folder="folder"
+                :old-path="file.oldPath"
                 :path="file.path"
                 :status="file.indexStatus"
               />

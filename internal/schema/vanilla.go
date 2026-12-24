@@ -26,7 +26,14 @@ type script struct {
 
 	// defined holds the database each statement that defines its key defines in, by the
 	// statement. It is listed before the count, by the fields the game and PMT declare alone.
-	defined map[int32]*Database
+	defined map[*jomini.Statement]*Database
+}
+
+// listDefined returns the statements that define a key, in the order written.
+func (s script) listDefined() []*jomini.Statement {
+	return slices.SortedFunc(maps.Keys(s.defined), func(first, second *jomini.Statement) int {
+		return cmp.Compare(first.Position, second.Position)
+	})
 }
 
 // vanilla is what one read of the game's own files holds for the counts.
@@ -159,12 +166,12 @@ func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 		widgets := jomini.Parse(text.Text)
 		read.listWidgetKeys(gameSchema, widgets)
 		for statement, database := range gameSchema.ListDefinitions(widgets, file.PathBelowStage()) {
-			key, _, _ := gameSchema.ReadKey(widgets, statement, database, file.PathBelowStage())
+			key, _, _ := gameSchema.ReadKey(statement, database, file.PathBelowStage())
 			read.definitions[database.Key] = append(read.definitions[database.Key], key)
 		}
 
-		for _, statement := range widgets.Statements {
-			if dataCall, ok := widgets.ParseBracketed(statement.Value); ok {
+		for statement := range widgets.File().Descendants() {
+			if dataCall, ok := widgets.ParseBracketed(statement.ValueSpan); ok {
 				addDataCall(dataCall)
 			}
 		}
@@ -188,24 +195,20 @@ func readVanillaFile(gameSchema *Schema, file files.File) vanillaFile {
 // listWidgetKeys gives the read of a GUI file the keys it writes and the types it defines.
 func (f *vanillaFile) listWidgetKeys(gameSchema *Schema, widgets *jomini.Tree) {
 	f.widgetKeys = map[string]bool{}
-	for position, statement := range widgets.Statements {
-		if position == 0 {
-			continue
-		}
-
-		found, isDefined := gameSchema.FindLead(widgets, int32(position))
+	for statement := range widgets.File().Descendants() {
+		found, isDefined := gameSchema.FindLead(statement)
 		if isDefined {
 			// The word before a type or a template is taken for a key, since a fact may be its.
-			before, _ := widgets.FindLead(int32(position))
-			f.widgetKeys[widgets.TextAt(widgets.Statements[before].Value)] = true
+			before, _ := statement.FindLead()
+			f.widgetKeys[before.Value()] = true
 		}
 
-		key := widgets.TextAt(statement.Key)
+		key := statement.Key()
 		switch {
 		case key == "":
 		case isDefined && found.Database == GUITypes:
 			f.typeKeys = append(f.typeKeys, key)
-			f.widgetKeys[widgets.TextAt(statement.Tag)] = true
+			f.widgetKeys[statement.Tag()] = true
 		case !isDefined:
 			f.widgetKeys[key] = true
 		}
@@ -326,9 +329,9 @@ func (v *vanilla) define(database, key string) {
 func (v *vanilla) defineScripts(gameSchema *Schema) {
 	localized := v.definitions[ValueLocalization]
 	for position, script := range v.scripts {
-		defined := map[int32]*Database{}
+		defined := map[*jomini.Statement]*Database{}
 		for statement, database := range gameSchema.ListDefinitions(script.tree, script.relativePath) {
-			key, _, _ := gameSchema.ReadKey(script.tree, statement, database, script.relativePath)
+			key, _, _ := gameSchema.ReadKey(statement, database, script.relativePath)
 			defined[statement] = database
 
 			// A file whose top statements define nothing is its database's block, with no key.
@@ -340,7 +343,7 @@ func (v *vanilla) defineScripts(gameSchema *Schema) {
 
 			isTitled := localized[key]
 			for _, field := range gameSchema.TitleFields {
-				title, _ := script.tree.FindChildValue(statement, field)
+				title, _ := statement.FindChildValue(field)
 				isTitled = isTitled || localized[title]
 			}
 
@@ -381,7 +384,7 @@ func countVanilla(gameSchema, facts *Schema, read *vanilla) {
 	declareMade(gameSchema, read)
 	c := &counter{
 		gameSchema: gameSchema, read: read, made: listMade(gameSchema, read), tallies: map[*Field]*tally{},
-		required: map[*Field][]string{}, blocks: map[*Field][]writtenBlock{},
+		required: map[*Field][]string{}, blocks: map[*Field][]*jomini.Statement{},
 		effects: gameSchema.buildDatabase(Effects).Definitions, triggers: gameSchema.buildDatabase(Triggers).Definitions,
 		eventTargets: gameSchema.buildDatabase(EventTargets).Definitions,
 		modifiers:    gameSchema.buildDatabase(Modifiers).Definitions,
@@ -390,9 +393,9 @@ func countVanilla(gameSchema, facts *Schema, read *vanilla) {
 
 	for _, script := range read.scripts {
 		c.defined = script.defined
-		for _, statement := range slices.Sorted(maps.Keys(script.defined)) {
-			// Statement 0 is the file, whose block is all of it.
-			if database := script.defined[statement]; statement == 0 || script.tree.Statements[statement].IsBlock() {
+		for _, statement := range script.listDefined() {
+			// The block of a file is all of it.
+			if database := script.defined[statement]; statement.IsFile() || statement.IsBlock() {
 				c.countBlock(script.tree, statement, &database.Field, cmp.Or(database.Value, ValueFields))
 			}
 		}
@@ -452,7 +455,7 @@ type counter struct {
 
 	// defined holds the definitions of the script being counted. One written in a block is
 	// counted as its own database's, and is no key of the block.
-	defined map[int32]*Database
+	defined map[*jomini.Statement]*Database
 
 	tallies map[*Field]*tally
 
@@ -462,13 +465,7 @@ type counter struct {
 
 	// blocks holds every block written for each field that is a block's own, by the field. The
 	// starts are counted over them once what each field holds is known.
-	blocks map[*Field][]writtenBlock
-}
-
-// A writtenBlock is one block of a script file of vanilla.
-type writtenBlock struct {
-	tree  *jomini.Tree
-	block int32
+	blocks map[*Field][]*jomini.Statement
 }
 
 // A tally is what the writings of one field show.
@@ -513,7 +510,7 @@ func (c *counter) buildTally(field *Field) *tally {
 // turn. holds is what the block holds as far as a source has said: its own fields, triggers,
 // effects or modifiers, and "" where none has. A key a doc file says the field's block must write
 // is not required where this block leaves it out: the doc file's sentence said something else.
-func (c *counter) countBlock(tree *jomini.Tree, block int32, field *Field, holds string) {
+func (c *counter) countBlock(tree *jomini.Tree, block *jomini.Statement, field *Field, holds string) {
 	required, ok := c.required[field]
 	if !ok {
 		required = field.ListRequired()
@@ -521,16 +518,16 @@ func (c *counter) countBlock(tree *jomini.Tree, block int32, field *Field, holds
 	}
 
 	for _, key := range required {
-		if _, isWritten := tree.FindChild(block, key); !isWritten {
+		if _, isWritten := block.FindChild(key); !isWritten {
 			field.Fields[key].Required = false
 		}
 	}
 
 	if c.effects[field.Key] != field && c.triggers[field.Key] != field {
-		c.blocks[field] = append(c.blocks[field], writtenBlock{tree: tree, block: block})
+		c.blocks[field] = append(c.blocks[field], block)
 	}
 
-	if c.holdsModifiers(tree, block) {
+	if c.holdsModifiers(block) {
 		c.buildTally(field).modifierBlocks++
 	}
 
@@ -539,12 +536,11 @@ func (c *counter) countBlock(tree *jomini.Tree, block int32, field *Field, holds
 
 // holdsModifiers reports whether a block holds modifiers alone, one at least of them no trigger's
 // and no effect's.
-func (c *counter) holdsModifiers(tree *jomini.Tree, block int32) bool {
+func (c *counter) holdsModifiers(block *jomini.Statement) bool {
 	isHolding := false
-	for child := range tree.Children(block) {
-		statement := tree.Statements[child]
-		key := tree.TextAt(statement.Key)
-		if statement.IsBlock() || !c.isModifier(key) {
+	for child := range block.Children() {
+		key := child.Key()
+		if child.IsBlock() || !c.isModifier(key) {
 			return false
 		}
 
@@ -555,37 +551,36 @@ func (c *counter) holdsModifiers(tree *jomini.Tree, block int32) bool {
 }
 
 // countKeys counts each key written in one block at the block's field, and each value alone.
-func (c *counter) countKeys(tree *jomini.Tree, block int32, field *Field, holds string) {
+func (c *counter) countKeys(tree *jomini.Tree, block *jomini.Statement, field *Field, holds string) {
 	counted := c.buildTally(field)
-	for child := range tree.Children(block) {
-		statement := tree.Statements[child]
-		key := tree.TextAt(statement.Key)
+	for child := range block.Children() {
+		key := child.Key()
 
 		// A writing of a field that keys another database is still a field of this block.
 		if database := c.defined[child]; database != nil && (key == "" || database.KeyedBy != key) {
 			continue
 		}
 
-		c.countChain(tree, statement.KeyClass, statement.Key)
-		c.countChain(tree, statement.ValueClass, tree.UnquotedSpan(statement.Value))
-		if statement.IsValueAlone() {
+		c.countChain(tree, child.KeyClass, child.KeySpan)
+		c.countChain(tree, child.ValueClass, child.UnquotedValueSpan())
+		if child.IsValueAlone() {
 			// A chain, a parameter and a text name no definition.
-			switch statement.ValueClass {
+			switch child.ValueClass {
 			case jomini.TokenIdentifier, jomini.TokenEventID, jomini.TokenNumber:
-				c.countName(&counted.listedNames, tree.Unquoted(statement.Value))
+				c.countName(&counted.listedNames, child.Value())
 			}
 
 			continue
 		}
 
-		if key == "" || c.isChain(tree, statement, field, holds) {
+		if key == "" || c.isChain(child, field, holds) {
 			// A chain's block holds what the block around it holds, in the scope it leads to, but
 			// where the chain is compared with it: that works a number out, and its keys are no
 			// field's. A block written alone is one of a list, and holds what the list's block
 			// holds.
 			switch {
-			case !statement.IsBlock():
-			case jomini.IsComparison(tree.TextAt(statement.Operator)):
+			case !child.IsBlock():
+			case child.IsComparison():
 				c.countKeys(tree, child, &Field{}, ValueNumber)
 			default:
 				c.countKeys(tree, child, field, holds)
@@ -594,11 +589,11 @@ func (c *counter) countKeys(tree *jomini.Tree, block int32, field *Field, holds 
 			continue
 		}
 
-		written := c.countKey(field, counted, tree, child, holds)
+		written := c.countKey(field, counted, child, holds)
 		switch {
 		case written == nil:
-		case !statement.IsBlock():
-			c.countValue(written, tree, statement)
+		case !child.IsBlock():
+			c.countValue(written, child)
 		case slices.Contains([]string{ValueTriggers, ValueEffects, ValueModifiers, ValueFields}, written.Value):
 			c.countBlock(tree, child, written, written.Value)
 		default:
@@ -614,10 +609,8 @@ func (c *counter) countKeys(tree *jomini.Tree, block int32, field *Field, holds 
 // is a key a switch takes as a case. A plain word given a plain value by = is a chain among
 // triggers alone, which compare it. In a block no source has spoken of it is taken for a key of the
 // block's own, as holder is in a title's history, until the count shows the block holds triggers.
-func (c *counter) isChain(tree *jomini.Tree, statement jomini.Statement, field *Field, holds string) bool {
-	key := tree.TextAt(statement.Key)
-	isPlain := statement.KeyClass == jomini.TokenIdentifier
-	isCompared := jomini.IsComparison(tree.TextAt(statement.Operator))
+func (c *counter) isChain(statement *jomini.Statement, field *Field, holds string) bool {
+	key, isPlain := statement.Key(), statement.KeyClass == jomini.TokenIdentifier
 	switch {
 	case statement.KeyClass.IsNumberKey() || field.Fields[key] != nil:
 		return false
@@ -625,7 +618,7 @@ func (c *counter) isChain(tree *jomini.Tree, statement jomini.Statement, field *
 		return !isPlain && field.Fields[CaseKey] == nil
 	case !isPlain:
 		return true
-	case !statement.IsBlock() && !isCompared && (holds == ValueEffects || holds == ""):
+	case !statement.IsBlock() && !statement.IsComparison() && (holds == ValueEffects || holds == ""):
 		return false
 	}
 
@@ -644,15 +637,14 @@ func (c *counter) isOnlyIn(list map[string]*Field, field *Field) bool {
 // block holds, a key the dumps list is counted as the effect or trigger it may be, since which it
 // is cannot be told before the count is done. A key that saves a scope may stand in any block and
 // shows nothing: one written outside script saves what its block makes.
-func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, statement int32, holds string) *Field {
-	current := tree.Statements[statement]
-	key := tree.TextAt(current.Key)
+func (c *counter) countKey(field *Field, counted *tally, statement *jomini.Statement, holds string) *Field {
+	key := statement.Key()
 	effect, trigger, shared := c.effects[key], c.triggers[key], c.gameSchema.Databases[Triggers].Fields[key]
 	isSaving := effect != nil && (effect.Value == ValueSavedScope || effect.Value == ValueTemporaryScope)
 	switch {
-	case holds == ValueModifiers && !current.IsBlock() && c.isModifier(key):
+	case holds == ValueModifiers && !statement.IsBlock() && c.isModifier(key):
 		return c.modifiers[key]
-	case current.KeyClass.IsNumberKey():
+	case statement.KeyClass.IsNumberKey():
 		counted.fields++
 
 		return buildField(&field.Fields, jomini.NumberKey, SourceVanilla)
@@ -665,7 +657,7 @@ func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, stat
 		return own
 	case holds == ValueFields || holds == ValueModifiers:
 		return buildField(&field.Fields, key, SourceVanilla)
-	case holds == "" && c.isOwnKey(field, tree, statement):
+	case holds == "" && c.isOwnKey(field, statement):
 		counted.fields++
 
 		return buildField(&field.Fields, key, SourceVanilla)
@@ -681,7 +673,7 @@ func (c *counter) countKey(field *Field, counted *tally, tree *jomini.Tree, stat
 		// A key of the field's own that is none of what the block holds, as category is in
 		// every_trait_in_category.
 		return field.Fields[key]
-	case trigger != nil || c.made[key] == ValueTriggers || c.made[key] == ValueNumber && !current.IsBlock():
+	case trigger != nil || c.made[key] == ValueTriggers || c.made[key] == ValueNumber && !statement.IsBlock():
 		counted.triggers++
 
 		return trigger
@@ -711,10 +703,8 @@ func (c *counter) isModifier(key string) bool {
 // that takes a number where it is given one by =, as gold is in a cost and age in a gene: a block
 // of triggers holds others beside it, which show what it is. One given a block that writes a key
 // the dumps declare in its own is the trigger, as has_building_levels_in_state_region is.
-func (c *counter) isOwnKey(field *Field, tree *jomini.Tree, statement int32) bool {
-	current := tree.Statements[statement]
-	key := tree.TextAt(current.Key)
-	effect, trigger := c.effects[key], c.triggers[key]
+func (c *counter) isOwnKey(field *Field, statement *jomini.Statement) bool {
+	effect, trigger := c.effects[statement.Key()], c.triggers[statement.Key()]
 	switch {
 	case effect != nil && trigger != nil || isLogic(effect) || isLogic(trigger):
 		return false
@@ -726,13 +716,13 @@ func (c *counter) isOwnKey(field *Field, tree *jomini.Tree, statement int32) boo
 		return true
 	}
 
-	for child := range tree.Children(statement) {
-		if own := trigger.Fields[tree.TextAt(tree.Statements[child].Key)]; own != nil && own.Source == SourceDumps {
+	for child := range statement.Children() {
+		if own := trigger.Fields[child.Key()]; own != nil && own.Source == SourceDumps {
 			return false
 		}
 	}
 
-	return trigger.Value == ValueNumber && tree.TextAt(current.Operator) == "="
+	return trigger.Value == ValueNumber && statement.Operator() == "="
 }
 
 // isLogic reports whether a definition is a logic word, as AND and limit are: a keyword PMT's facts
@@ -745,9 +735,8 @@ func isLogic(definition *Field) bool {
 // no definition and are not counted, but for a chain that is a localization key, as an event's
 // title is in title = feast.1.t. A word the game's files give a field that takes a number, and
 // that names no number, is one the field takes too, as low is in tax_level = low.
-func (c *counter) countValue(field *Field, tree *jomini.Tree, statement jomini.Statement) {
-	value := tree.Unquoted(statement.Value)
-	counted := c.buildTally(field)
+func (c *counter) countValue(field *Field, statement *jomini.Statement) {
+	value, counted := statement.Value(), c.buildTally(field)
 	isKey := statement.ValueClass == jomini.TokenIdentifier || statement.ValueClass == jomini.TokenEventID ||
 		statement.ValueClass == jomini.TokenChain && c.read.definitions[ValueLocalization][value]
 	isNumber, isBoolean := c.isNumber(statement, value), IsBoolean(value)
@@ -820,7 +809,7 @@ func (c *counter) countChain(tree *jomini.Tree, tokenClass jomini.TokenClass, ch
 // isNumber reports whether a plain value is a number: one written as a number, the key of a script
 // value, a trigger the dumps compare with a number, as age, or an event target the dumps lead to
 // a value, as gdp in Victoria 3.
-func (c *counter) isNumber(statement jomini.Statement, value string) bool {
+func (c *counter) isNumber(statement *jomini.Statement, value string) bool {
 	trigger, target := c.triggers[value], c.eventTargets[strings.ToLower(value)]
 	switch {
 	case statement.ValueClass == jomini.TokenNumber || c.made[value] == ValueNumber:
@@ -1229,15 +1218,15 @@ func declareMade(gameSchema *Schema, read *vanilla) {
 
 	triggers, effects := gameSchema.Databases[Triggers].Definitions, gameSchema.Databases[Effects].Definitions
 	for _, script := range read.scripts {
-		for _, statement := range slices.Sorted(maps.Keys(script.defined)) {
+		for _, statement := range script.listDefined() {
 			database := script.defined[statement]
 			parentKey, ok := parentKeys[database]
 			if !ok {
 				continue
 			}
 
-			parent, _ := script.tree.FindChildValue(statement, parentKey)
-			key, _, _ := gameSchema.ReadKey(script.tree, statement, database, script.relativePath)
+			parent, _ := statement.FindChildValue(parentKey)
+			key, _, _ := gameSchema.ReadKey(statement, database, script.relativePath)
 			for _, starKey := range database.Triggers {
 				declareKey(triggers, database.FillStarKey(starKey, key), triggers[database.FillStarKey(starKey, parent)])
 			}
@@ -1282,8 +1271,8 @@ func (c *counter) countStarts() {
 		}
 
 		var scopes []string
-		for _, written := range blocks {
-			scopes = c.gameSchema.FilterScopes(scopes, written.tree, written.block)
+		for _, block := range blocks {
+			scopes = c.gameSchema.FilterScopes(scopes, block)
 		}
 
 		if len(scopes) == 1 {
@@ -1296,16 +1285,15 @@ func (c *counter) countStarts() {
 // one block is supported in. It is given nil for a start no block has filtered yet. It goes on into
 // a block that holds script in the same scope: a logic word's, a numbered one's, and that of an
 // effect or a trigger which leads to no other scope.
-func (s *Schema) FilterScopes(scopes []string, tree *jomini.Tree, block int32) []string {
+func (s *Schema) FilterScopes(scopes []string, block *jomini.Statement) []string {
 	effects, triggers := s.Databases[Effects].Definitions, s.Databases[Triggers].Definitions
-	for child := range tree.Children(block) {
-		statement := tree.Statements[child]
-		key := tree.TextAt(statement.Key)
+	for child := range block.Children() {
+		key := child.Key()
 		listed := cmp.Or(effects[key], triggers[key])
 		switch {
-		case statement.Key.IsEmpty():
+		case key == "":
 			continue
-		case statement.KeyClass.IsNumberKey() || isLogic(listed):
+		case child.KeyClass.IsNumberKey() || isLogic(listed):
 		case listed == nil:
 			continue
 		default:
@@ -1319,8 +1307,8 @@ func (s *Schema) FilterScopes(scopes []string, tree *jomini.Tree, block int32) [
 			}
 		}
 
-		if statement.IsBlock() {
-			scopes = s.FilterScopes(scopes, tree, child)
+		if child.IsBlock() {
+			scopes = s.FilterScopes(scopes, child)
 		}
 	}
 
@@ -1451,15 +1439,15 @@ func countIcons(gameSchema, facts *Schema, read *vanilla) {
 			continue
 		}
 
-		for _, statement := range script.tree.Statements {
-			folder := strings.TrimSuffix(strings.ToLower(script.tree.Unquoted(statement.Value)), "/")
+		for statement := range script.tree.File().Descendants() {
+			folder := strings.TrimSuffix(strings.ToLower(statement.Value()), "/")
 			if folder == "" || read.images[folder] == nil {
 				continue
 			}
 
 			// The define's name opens with the database's, as TRAIT_ICON_PATH does: the longest
 			// opening that names one is taken.
-			name := strings.ToLower(script.tree.TextAt(statement.Key))
+			name := strings.ToLower(statement.Key())
 			for opening := name; opening != ""; opening = opening[:max(strings.LastIndex(opening, "_"), 0)] {
 				database, isShared := findNamedDatabase(named, opening)
 				if database != nil && !isShared && database.Icon == "" {

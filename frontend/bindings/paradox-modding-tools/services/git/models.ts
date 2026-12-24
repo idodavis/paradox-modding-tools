@@ -35,6 +35,7 @@ export enum Act {
     ActCreateBranch = "createBranch",
     ActDetach = "detach",
     ActMerge = "merge",
+    ActAbortMerge = "abortMerge",
     ActDeleteBranch = "deleteBranch",
     ActForceDeleteBranch = "forceDeleteBranch",
     ActAddRemote = "addRemote",
@@ -86,6 +87,11 @@ export interface ActRequest {
  */
 export interface ChangedFile {
     "path": string;
+
+    /**
+     * OldPath is the path a renamed or copied file had, "" for any other.
+     */
+    "oldPath": string;
 
     /**
      * IndexStatus is git's letter for what the index has of it against the last commit, and

@@ -1,6 +1,8 @@
 import { Window } from "@wailsio/runtime";
 
 import type { Page } from "@/app/pages";
+import { splitPath } from "@/lib/path";
+import { findActivePath } from "@/lib/tabs";
 import { Service } from "@services/app";
 import type { AppWindow } from "@services/app";
 
@@ -8,6 +10,8 @@ import type { AppWindow } from "@services/app";
 interface AppWindowType {
   /** Whether its app windows hold a page, which the main window then shows no longer. */
   holdsPage: boolean;
+  /** Whether its app windows have editors of their own. One that holds Code has them besides. */
+  hasEditors: boolean;
 }
 
 /**
@@ -15,11 +19,11 @@ interface AppWindowType {
  * editors, and a part of Code alone, the terminal or the Wiki pane.
  */
 const APP_WINDOW_TYPES = {
-  page: { holdsPage: true },
-  editors: { holdsPage: false },
-  explorer: { holdsPage: false },
-  terminal: { holdsPage: false },
-  wiki: { holdsPage: false },
+  page: { holdsPage: true, hasEditors: false },
+  editors: { holdsPage: false, hasEditors: true },
+  explorer: { holdsPage: false, hasEditors: true },
+  terminal: { holdsPage: false, hasEditors: false },
+  wiki: { holdsPage: false, hasEditors: false },
 } as const satisfies Record<string, AppWindowType>;
 
 /** The name of the main window, which Go gives for no name. */
@@ -43,6 +47,31 @@ export function holdsPage(appWindow: AppWindow | undefined) {
       ([name, windowType]) => name === appWindow.windowType && windowType.holdsPage,
     )
   );
+}
+
+/** Returns the name of the app window that holds Code: its own, else the main one. */
+export function findCodeHolder(appWindows: AppWindow[] | undefined) {
+  return appWindows?.find((other) => other.page === "workbench")?.name ?? MAIN_WINDOW_NAME;
+}
+
+/**
+ * Returns the name of the app window that a tab asked for in this one opens in: this one where it
+ * has editors, else the one that holds Code.
+ */
+export async function findEditorsWindow() {
+  const { windowType } = await Service.LookupAppWindow(APP_WINDOW_NAME);
+  const hasEditors = Object.entries(APP_WINDOW_TYPES).some(
+    ([name, appWindowType]) => name === windowType && appWindowType.hasEditors,
+  );
+
+  return hasEditors ? APP_WINDOW_NAME : Service.FindPageHolder("workbench");
+}
+
+/** Returns what an app window is called: one of editors by the file the user works in there. */
+export function nameAppWindow(appWindow: AppWindow): string {
+  const path = appWindow.windowType === "editors" ? findActivePath(appWindow) : "";
+
+  return splitPath(path).name || appWindow.title;
 }
 
 /** Returns the app window that a page opens in by itself, on an address of the page. */

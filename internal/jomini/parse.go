@@ -6,15 +6,11 @@ import "strings"
 // statements that could be read, and its parse errors in the tree's Errors.
 func Parse(text string) *Tree {
 	tokens, comments := lex(text)
-	tree := &Tree{
-		Text:       text,
-		Statements: []Statement{{Span: Span{End: len(text)}}},
-		Comments:   comments,
-		Lines:      NewLines(text),
-	}
+	tree := &Tree{Text: text, Comments: comments, Lines: NewLines(text)}
+	tree.statements = []Statement{{tree: tree, Span: Span{End: len(text)}}}
 
 	(&parser{tree: tree, tokens: tokens}).parseStatements(0)
-	tree.Statements[0].Last = int32(len(tree.Statements))
+	tree.statements[0].last = int32(len(tree.statements))
 
 	// A quoted text never closed runs to the end of the text, so only the last token can be one.
 	if last := len(tokens) - 1; last >= 0 && text[tokens[last].span.Start] == '"' {
@@ -211,33 +207,37 @@ func (p *parser) parseStatements(parent int32) {
 // parseStatement reads one statement. A key and an operator with no value are an error at the
 // operator.
 func (p *parser) parseStatement(parent int32) {
-	statement := int32(len(p.tree.Statements))
+	position := int32(len(p.tree.statements))
 	first, second := p.peek(0), p.peek(1)
-	p.tree.Statements = append(p.tree.Statements, Statement{Parent: parent, Span: Span{Start: first.span.Start}})
+	p.tree.statements = append(p.tree.statements, Statement{
+		tree: p.tree, Position: position, parent: parent, Span: Span{Start: first.span.Start},
+	})
 
 	keyed := first.syntax == syntaxScalar && second.syntax == syntaxOperator
 	if keyed {
-		p.tree.Statements[statement].Key, p.tree.Statements[statement].Operator = first.span, second.span
+		p.tree.statements[position].KeySpan, p.tree.statements[position].OperatorSpan = first.span, second.span
 		p.cursor += 2
 	}
 
-	p.parseValue(statement)
+	p.parseValue(position)
 
-	current := &p.tree.Statements[statement]
+	current := &p.tree.statements[position]
 	if keyed && current.ResolveValueSpan().IsEmpty() {
-		p.addError(MissingValue, DamageMissing, current.Operator)
+		p.addError(MissingValue, DamageMissing, current.OperatorSpan)
 	}
 
-	current.KeyClass = Classify(p.tree.Unquoted(current.Key))
-	current.TagClass = Classify(p.tree.Unquoted(current.Tag))
-	current.ValueClass = Classify(p.tree.Unquoted(current.Value))
+	current.KeyClass = Classify(p.tree.Unquoted(current.KeySpan))
+	current.TagClass, current.ValueClass = Classify(current.Tag()), Classify(current.Value())
+	if current.KeyClass == TokenConstant && current.Operator() == "=" {
+		p.tree.constants = append(p.tree.constants, position)
+	}
 
-	current.Last = int32(len(p.tree.Statements))
+	current.last = int32(len(p.tree.statements))
 	current.Span.End = p.tokens[p.cursor-1].span.End
 
 	// A block never closed ends at the end of the text, past its last token.
 	if current.IsBlock() {
-		current.Span.End = current.Block.End
+		current.Span.End = current.BlockSpan.End
 	}
 }
 
@@ -250,44 +250,45 @@ func (p *parser) peek(ahead int) token {
 	return p.tokens[p.cursor+ahead]
 }
 
-// parseValue reads the value of a statement from the cursor.
-func (p *parser) parseValue(statement int32) {
+// parseValue reads the value of the statement at a position from the cursor.
+func (p *parser) parseValue(position int32) {
 	first, second := p.peek(0), p.peek(1)
-	current := &p.tree.Statements[statement]
+	current := &p.tree.statements[position]
 
 	switch {
 	// The end of the text or a closing brace leaves the value empty.
 	case first.syntax == 0, first.syntax == syntaxClose:
 
 	case first.syntax == syntaxOpen:
-		p.parseBlock(statement)
+		p.parseBlock(position)
 
 	// An operator written where a value goes is the value.
 	case first.syntax == syntaxOperator:
-		current.Value = first.span
+		current.ValueSpan = first.span
 		p.cursor++
 
 	// A scalar before an operator is the next statement's key.
 	case second.syntax == syntaxOperator:
 
 	case second.syntax == syntaxOpen:
-		current.Tag = first.span
+		current.TagSpan = first.span
 		p.cursor++
-		p.parseBlock(statement)
+		p.parseBlock(position)
 
 	case second.syntax == syntaxScalar && p.tree.TextAt(first.span) == "list" && p.tree.Text[second.span.Start] == '"':
-		current.Tag, current.Value = first.span, second.span
+		current.TagSpan, current.ValueSpan = first.span, second.span
 		p.cursor += 2
 
 	default:
-		current.Value = first.span
+		current.ValueSpan = first.span
 		p.cursor++
 	}
 }
 
-// parseBlock reads the block that opens at the cursor. A block opened too deep is an error and
-// skipped. One never closed is an error at its opening brace, and runs to the end of the text.
-func (p *parser) parseBlock(statement int32) {
+// parseBlock reads the block that opens at the cursor, of the statement at a position. A block
+// opened too deep is an error and skipped. One never closed is an error at its opening brace, and
+// runs to the end of the text.
+func (p *parser) parseBlock(position int32) {
 	// The parser recurses once per level, and a Go stack overflow is fatal.
 	const maxDepth = 1000
 
@@ -300,19 +301,19 @@ func (p *parser) parseBlock(statement int32) {
 		p.addError(DepthLimit, DamageLimit, open)
 		p.skipBlock()
 	default:
-		p.parseStatements(statement)
+		p.parseStatements(position)
 	}
 
 	p.depth--
 
 	if p.cursor < len(p.tokens) {
-		p.tree.Statements[statement].Block = Span{Start: open.Start, End: p.tokens[p.cursor].span.End}
+		p.tree.statements[position].BlockSpan = Span{Start: open.Start, End: p.tokens[p.cursor].span.End}
 		p.cursor++
 
 		return
 	}
 
-	p.tree.Statements[statement].Block = Span{Start: open.Start, End: len(p.tree.Text)}
+	p.tree.statements[position].BlockSpan = Span{Start: open.Start, End: len(p.tree.Text)}
 	p.addError(BlockNotClosed, DamageMissing, open)
 }
 

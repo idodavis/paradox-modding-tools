@@ -4,7 +4,7 @@ import { computed, ref, useTemplateRef } from "vue";
 
 import { useCommands } from "@/app/useCommands";
 import { APP_WINDOW_NAME } from "@/app/windows";
-import { makeFileTab, showsSheet, TAB_DRAG_TYPE, toTabKey } from "@/lib/tabs";
+import { makeFileTab, PATHS_DRAG_TYPE, showsSheet, TAB_DRAG_TYPE, toTabKey } from "@/lib/tabs";
 import { useMoveTab, useShowTab, useShowTabView, useSplitEditorGroup } from "@/queries/app";
 import type { TextPosition } from "@/queries/editor";
 import { placeQuery } from "@/queries/workspace";
@@ -190,6 +190,9 @@ function isTabDrag(dragEvent: DragEvent) {
 }
 
 function dragOverStrip(dragEvent: DragEvent) {
+  if (dragEvent.dataTransfer?.types.includes(PATHS_DRAG_TYPE)) {
+    dragEvent.preventDefault();
+  }
   if (!isTabDrag(dragEvent) || strip.value === null) {
     return;
   }
@@ -208,13 +211,17 @@ function dragOverStrip(dragEvent: DragEvent) {
 }
 
 function dragOverShown(dragEvent: DragEvent) {
-  if (!isTabDrag(dragEvent)) {
+  const isPathsDrag = dragEvent.dataTransfer?.types.includes(PATHS_DRAG_TYPE);
+  if (!isPathsDrag && !isTabDrag(dragEvent)) {
     return;
   }
 
   // Monaco takes what is dragged over it otherwise.
   dragEvent.preventDefault();
   dragEvent.stopPropagation();
+  if (isPathsDrag) {
+    return;
+  }
 
   const bounds = (dragEvent.currentTarget as HTMLElement).getBoundingClientRect();
   const across = (dragEvent.clientX - bounds.left) / bounds.width;
@@ -240,8 +247,21 @@ function leaveDrag(dragEvent: DragEvent) {
   }
 }
 
-/** Moves the tab let go here to where the drag showed it would go. */
-function moveDragged(dragEvent: DragEvent) {
+/** Opens the explorer's files let go here, or moves the tab to where the drag showed it would go. */
+async function moveDragged(dragEvent: DragEvent) {
+  const draggedPaths = dragEvent.dataTransfer?.getData(PATHS_DRAG_TYPE);
+  if (draggedPaths) {
+    const paths: string[] = JSON.parse(draggedPaths);
+
+    dragEvent.preventDefault();
+    dragEvent.stopPropagation();
+    for (const path of paths) {
+      await workbenchStore.openTab(makeFileTab(path, false), { editorGroup: editorGroup.id });
+    }
+
+    return;
+  }
+
   const dragged = dragEvent.dataTransfer?.getData(TAB_DRAG_TYPE);
   if (dragged) {
     // A dragged tab carries the first three fields of a tab move, as its tab wrote them.
@@ -313,7 +333,7 @@ function moveDragged(dragEvent: DragEvent) {
         size="xs"
         title="Wiki"
         :variant="workbenchStore.isWikiShown ? 'soft' : 'ghost'"
-        @click="workbenchStore.isWikiShown = !workbenchStore.isWikiShown"
+        @click="workbenchStore.toggleWiki()"
       />
     </div>
     <!-- A file's row ends in a Sheet's Columns and find, then the button of its other view. A

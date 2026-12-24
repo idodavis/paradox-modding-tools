@@ -50,10 +50,10 @@ func readDLC(path string) DLC {
 	}
 
 	if !isJSON(path) {
-		tree := jomini.Parse(text.Text)
-		name, _ := tree.FindChildValue(0, "name")
-		localizationKey, _ := tree.FindChildValue(0, "localizable_name")
-		steamID, _ := tree.FindChildValue(0, "steam_id")
+		file := jomini.Parse(text.Text).File()
+		name, _ := file.FindChildValue("name")
+		localizationKey, _ := file.FindChildValue("localizable_name")
+		steamID, _ := file.FindChildValue("steam_id")
 
 		return DLC{Name: name, LocalizationKey: localizationKey, SteamID: steamID}
 	}

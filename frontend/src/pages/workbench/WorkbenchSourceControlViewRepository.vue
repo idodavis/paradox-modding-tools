@@ -83,6 +83,16 @@ const menu = computed<DropdownMenuItem[][]>(() => [
       color: "error",
       onSelect: () => run(Act.ActDiscardAll),
     },
+    ...(repository.changedFiles?.some((file) => file.hasMergeConflict)
+      ? [
+          {
+            label: "Abort the merge…",
+            icon: "i-lucide-git-merge",
+            color: "error" as const,
+            onSelect: () => run(Act.ActAbortMerge),
+          },
+        ]
+      : []),
   ],
   [{ label: "Remotes…", icon: "i-lucide-server", onSelect: () => emit("showRemotes") }],
 ]);
@@ -238,19 +248,28 @@ function describeButton(rowButton: RowButton, item: ListedItem) {
   return item.file ? rowButton.label : `${rowButton.label}, of every file`;
 }
 
+// A renamed file is staged as two paths, the old one's deletion with it.
 function runButton(rowButton: RowButton, item: ListedItem) {
   const files = item.file ? [item.file] : (item.children ?? []).map((child) => child.file);
 
   void runAct(rowButton.act, repository.folder, {
-    paths: files.flatMap((file) => (file ? [file.path] : [])),
+    paths: files.flatMap((file) => {
+      if (item.list.id === "staged" && file?.indexStatus === "R") {
+        return [file.path, file.oldPath];
+      }
+
+      return file ? [file.path] : [];
+    }),
   });
 }
 
 // A file opens compared between its list's two revisions, where the right one, the open text,
 // is the disk's for a deleted file, so nothing. A file with a merge conflict, and one git does
-// not track, opens as it is.
-function openChange(file: ChangedFile, { comparedRevisions }: ChangeList) {
+// not track, opens as it is. The last commit has a renamed file under its old path, and the index
+// under its new one.
+function openChange(file: ChangedFile, { id, comparedRevisions }: ChangeList) {
   const { path } = file;
+  const leftPath = id === "staged" ? file.oldPath || path : path;
 
   if (comparedRevisions === undefined || file.worktreeStatus === "?") {
     openFile(file);
@@ -259,7 +278,7 @@ function openChange(file: ChangedFile, { comparedRevisions }: ChangeList) {
     const isOnDisk = right === "" && file.worktreeStatus === "D";
 
     void workbenchStore.openTab(
-      makeCompareTab({ path, revision: left }, { path, revision: right, isOnDisk }),
+      makeCompareTab({ path: leftPath, revision: left }, { path, revision: right, isOnDisk }),
     );
   }
 }
@@ -360,6 +379,7 @@ function openFile(file: ChangedFile) {
           <WorkbenchSourceControlViewFile
             v-if="item.file"
             :folder="repository.folder"
+            :old-path="item.file.oldPath"
             :path="item.file.path"
             :status="item.status ?? ''"
           />

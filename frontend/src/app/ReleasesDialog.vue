@@ -91,7 +91,7 @@ async function install(release: Release) {
             v-if="!isListFolded"
             :items="listed"
             orientation="vertical"
-            :ui="{ linkTrailingIcon: 'hidden' }"
+            :ui="{ link: 'py-1', linkTrailingIcon: 'hidden' }"
           />
         </nav>
         <ArticleView class="min-w-0 flex-1" has-find-button>
@@ -99,6 +99,7 @@ async function install(release: Release) {
             v-for="release in releasesState.data"
             :id="`release-${release.version}`"
             :key="release.version"
+            class="first:[&>h1]:mt-0"
           >
             <h1>{{ release.version }}</h1>
             <p class="flex items-center gap-3">

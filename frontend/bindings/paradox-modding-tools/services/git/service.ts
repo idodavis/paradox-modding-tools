@@ -77,8 +77,9 @@ export function ReadStatus(): $CancellablePromise<$models.Status> {
 /**
  * RunAct runs an act in a repository and returns once git has ended. It returns a question and
  * runs nothing where the act loses work and the request is not confirmed, and where git refused
- * the act and another, which loses work, would do it. A job the user stopped and a merge that
- * stopped on a merge conflict are no error. Any other failure is what git wrote.
+ * the act and another, which loses work, would do it. Where that one loses none it is run. A job
+ * the user stopped is no error, and a merge conflict is told as one to settle. Any other failure
+ * is what git wrote.
  */
 export function RunAct(request: $models.ActRequest): $CancellablePromise<$models.ActQuestion | null> {
     return $Call.ByID(3377152009, request);

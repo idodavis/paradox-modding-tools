@@ -7,6 +7,7 @@ import { PAGES } from "@/app/pages";
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { makeCodeFontFamily, useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
+import { askConfirm } from "@/lib/dialog";
 import { formatCount } from "@/lib/format";
 import { findGameIcon } from "@/lib/game";
 import { matchesQuery, useResetSettings, useSaveSetting } from "@/queries/app";
@@ -20,8 +21,8 @@ import SettingsWorkspace from "./SettingsWorkspace.vue";
 const emit = defineEmits<{ close: [] }>();
 
 /**
- * The setting Settings is opened at, by its key: on its page and lit until the next click. "" is
- * none, and the first page.
+ * What Settings is opened at until the next click: a setting by its key, on its page and lit, or
+ * a page by its section. "" is the first page.
  */
 const shown = defineModel<string>("shown", { required: true });
 
@@ -69,7 +70,7 @@ const SETTINGS_PAGES: SettingsPage[] = [
     section: SettingSection.CodeSection,
     title: "Code",
     icon: "i-lucide-code",
-    description: "Typing and reading script, the explorer, coats of arms and the terminal's shell.",
+    description: "Typing and reading script, the explorer and the terminal's shell.",
   },
   {
     section: SettingSection.KeyboardSection,
@@ -222,12 +223,13 @@ const { data: hits } = useQuery(() => ({
   enabled: sought.value !== "",
 }));
 
-// What is shown: the page of the setting asked for, else the page picked, or the rows found. What
-// is asked for may name a page and no setting, so it is read as text.
+// What is shown: the page of the setting asked for, else the page asked for, else the one picked,
+// or the rows found.
 const shownSetting = computed(() => findSetting(shown.value as SettingKey));
 const pickedSection = ref<PageSection>(SettingSection.GeneralSection);
 const shownSection = computed(() => {
-  const section = shownSetting.value?.section ?? pickedSection.value;
+  const askedPage = SETTINGS_PAGES.find(({ section }) => String(section) === shown.value);
+  const section = shownSetting.value?.section ?? askedPage?.section ?? pickedSection.value;
   const isListed = section !== SettingSection.WorkspaceSection || workspace.value !== undefined;
 
   return isListed ? section : SettingSection.GeneralSection;
@@ -370,11 +372,26 @@ function unlight() {
   shown.value = "";
 }
 
-function resetSection() {
-  resetSettings({
-    keys: listPageRows(shownSection.value).flatMap(({ setting }) => setting?.key ?? []),
-    workspaceId: "",
+const changedKeys = computed(() =>
+  listPageRows(shownSection.value).flatMap(({ setting }) =>
+    setting?.isChanged ? [setting.key] : [],
+  ),
+);
+
+async function resetSection() {
+  const keys = changedKeys.value;
+  const counted = `${formatCount(keys.length, "setting")} ${keys.length === 1 ? "goes" : "go"}`;
+  const isKeyboard = shownSection.value === SettingSection.KeyboardSection;
+  const isConfirmed = await askConfirm({
+    title: `Reset ${title.value}?`,
+    description: `${isKeyboard ? "Your shortcuts go" : counted} back to PMT's own.`,
+    confirmLabel: "Reset",
+    isDestructive: true,
   });
+
+  if (isConfirmed) {
+    resetSettings({ keys, workspaceId: "" });
+  }
 }
 
 // The workspace's page sets any setting that every workspace has for the open one alone, which
@@ -442,9 +459,9 @@ const sampleStyle = computed(() => ({
   lineHeight: readSetting<number>(SettingKey.LineHeightSetting),
 }));
 
-// Settings stands 34px from the top bar and from the status bar.
+// Settings is as high as the app window, less the top bar, the status bar and 34px for each.
 const DIALOG_UI = {
-  content: "top-19.5 h-[calc(100dvh-137px)] max-h-none sm:max-h-none sm:max-w-275",
+  content: "h-[calc(100dvh-137px)] max-h-none sm:max-h-none sm:max-w-275",
   body: "flex min-h-0 flex-1 overflow-hidden p-0 sm:p-0",
 };
 </script>
@@ -576,6 +593,7 @@ const DIALOG_UI = {
             <UButton
               v-if="canReset"
               class="ml-auto"
+              :disabled="changedKeys.length === 0"
               icon="i-lucide-rotate-ccw"
               label="Reset this section"
               size="sm"
@@ -592,10 +610,10 @@ const DIALOG_UI = {
               <h3
                 v-if="listedGroup.heading"
                 :id="nameHeadingId(listedGroup.heading)"
-                class="mt-4.5 mb-0.5 flex scroll-mt-5 items-baseline gap-2.25 text-12 font-semibold text-primary"
+                class="mt-8 mb-1 flex scroll-mt-5 items-baseline gap-2.25 text-15 font-semibold text-primary first:mt-4.5"
               >
                 {{ listedGroup.heading }}
-                <span v-if="listedGroup.headingNote" class="font-normal text-dimmed">
+                <span v-if="listedGroup.headingNote" class="text-12 font-normal text-dimmed">
                   {{ listedGroup.headingNote }}
                 </span>
               </h3>

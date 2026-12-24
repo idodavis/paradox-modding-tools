@@ -32,7 +32,7 @@ const { runCommand } = useCommands();
 const frame = useFrame();
 const { settings } = useSettings();
 const { openWorkspace } = useOpenedWorkspace();
-const { workspacesState, enterWorkspace, removeWorkspace } = useWorkspaces();
+const { workspacesState, gameGroups, enterWorkspace, removeWorkspace } = useWorkspaces();
 const { installsState, listGameInstalls, saveInstall, removeInstall } = useInstalls();
 const { data: games } = useQuery(gamesQuery);
 
@@ -67,31 +67,11 @@ const WAYS_IN = [
 // The open workspace's card goes to the page a workspace opens on.
 const openingPage = computed(() => findOpeningPage(settings.value));
 
-// The workspaces stand under their game, the games by name, and under "No game" where PMT has
-// their install no longer.
 const NO_MODS = "No mods, game files only";
 const WORKSPACE_CARD_UI = {
   root: "group-hover:bg-elevated group-hover:ring-accented",
   body: "flex h-27.5 flex-col pt-3 pr-3 pb-3.5 pl-3.75",
 };
-const gameGroups = computed(() => {
-  const ofGames = (games.value ?? [])
-    .toSorted((one, other) => one.name.localeCompare(other.name))
-    .map((game) => ({
-      id: game.id,
-      name: game.name,
-      hasGame: true,
-      workspaces: workspaces.value.filter((workspace) => workspace.game === game.id),
-    }));
-  const ofNone = {
-    id: ID.$zero,
-    name: "No game",
-    hasGame: false,
-    workspaces: workspaces.value.filter((workspace) => workspace.game === ID.$zero),
-  };
-
-  return ofNone.workspaces.length === 0 ? ofGames : [...ofGames, ofNone];
-});
 
 function describeWorkspace(workspace: Workspace) {
   const install = installs.value.find((other) => other.id === workspace.installId);
@@ -125,10 +105,17 @@ async function openSettings(workspace: Workspace) {
   }
 }
 
+/** Returns the menu of a workspace's card. The open one has a button for its settings instead. */
 function listMenu(workspace: Workspace) {
+  const settingsItem = {
+    label: "Settings",
+    icon: "i-lucide-settings",
+    onSelect: () => void openSettings(workspace),
+  };
+
   return [
     { label: "Launch the game", icon: "i-lucide-play", onSelect: () => void launch(workspace) },
-    { label: "Settings", icon: "i-lucide-settings", onSelect: () => void openSettings(workspace) },
+    ...(workspace.id === openWorkspace.value?.id ? [] : [settingsItem]),
     {
       label: "Remove from PMT…",
       icon: "i-lucide-trash-2",
@@ -167,7 +154,7 @@ async function reset() {
   }
 }
 
-// The status bar holds the page's two links while the page is shown.
+// The status bar holds the count of workspaces and the page's two links while the page is shown.
 const isShown = ref(false);
 onActivated(() => (isShown.value = true));
 onDeactivated(() => (isShown.value = false));
@@ -373,6 +360,9 @@ onDeactivated(() => (isShown.value = false));
         </section>
       </template>
 
+      <StatusBarItems v-if="isShown">
+        <span>{{ formatCount(workspaces.length, "workspace") }}</span>
+      </StatusBarItems>
       <StatusBarItems v-if="isShown" place="end">
         <UButton label="Licenses" size="xs" variant="ghost" @click="runCommand('help.licenses')" />
         <UButton

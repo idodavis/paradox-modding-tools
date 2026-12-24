@@ -10,6 +10,7 @@ import AppWindowPlaceholder from "@/components/AppWindowPlaceholder.vue";
 import FindingSentence from "@/components/FindingSentence.vue";
 import SeverityIcon from "@/components/SeverityIcon.vue";
 import { formatNumber, joinSentence } from "@/lib/format";
+import { useRowHeight } from "@/lib/useRowHeight";
 import { appWindowsQuery, useOpenAppWindow } from "@/queries/app";
 import { gitOutputQuery, gitStatusQuery } from "@/queries/git";
 import { useWorkbenchStore } from "@/stores/workbench";
@@ -71,20 +72,8 @@ const { data: gitOutput } = useQuery(() => ({
   enabled: shownView.value === "gitOutput",
 }));
 
-/** How a severity is drawn: the color of its chip on the tab, and of a file's dot. */
-interface SeverityDisplay {
-  color: "error" | "warning" | "info";
-  dot: string;
-}
-
 // The tab of Problems has a chip for each severity the open files have findings of, and a file's
 // row a dot of its worst.
-const SEVERITY_DISPLAYS: Record<string, SeverityDisplay> = {
-  critical: { color: "error", dot: "bg-error" },
-  error: { color: "error", dot: "bg-error" },
-  warning: { color: "warning", dot: "bg-warning" },
-  info: { color: "info", dot: "bg-info" },
-};
 const severityCounts = computed(() =>
   (findingList?.severities ?? [])
     .map((severity) => ({
@@ -118,11 +107,12 @@ interface ListedItem extends TreeItem {
   children?: ListedItem[];
   /** How many findings a file's row holds, in words. */
   count?: string;
-  /** The class of a file's dot, in the color of its worst severity. */
-  dot?: string;
+  /** The key of a file's worst severity, whose color its dot has. */
+  severity?: string;
   finding?: FileFinding;
 }
 
+const { rowHeight } = useRowHeight();
 const filter = ref("");
 
 // A file is named by its path below its root. The severities are listed the worst first.
@@ -135,7 +125,7 @@ function makeFileItem(path: string, findings: FileFinding[]): ListedItem {
     id: path,
     label: describePath(path)?.relativePath ?? path,
     count: formatNumber(findings.length),
-    dot: SEVERITY_DISPLAYS[worst?.key ?? ""]?.dot ?? "bg-info",
+    severity: worst?.key ?? "info",
     children: findings.map((finding, position) => ({
       id: JSON.stringify([path, position]),
       finding,
@@ -197,9 +187,9 @@ function setExpanded(paths: string[]) {
               v-for="counted in severityCounts"
               :key="counted.key"
               class="tabular-nums"
-              :color="SEVERITY_DISPLAYS[counted.key]?.color ?? 'info'"
               :label="formatNumber(counted.count)"
               size="sm"
+              :style="{ color: `var(--severity-${counted.key})` }"
               :title="`${counted.label}: ${formatNumber(counted.count)}`"
             />
           </template>
@@ -273,17 +263,22 @@ function setExpanded(paths: string[]) {
     <p v-else-if="items.length === 0" class="px-3 py-2 text-12 text-dimmed">{{ emptyWords }}</p>
     <UTree
       v-else
+      :key="rowHeight"
       class="min-h-0 flex-1 py-1"
       :expanded="expanded"
       :get-key="(item) => item.id"
       :items="items"
       :ui="{ linkLabel: 'flex min-w-0 flex-1 items-center gap-2' }"
-      virtualize
+      :virtualize="{ estimateSize: rowHeight }"
       @update:expanded="setExpanded"
     >
       <template #item-leading="{ item }">
         <SeverityIcon v-if="item.finding" class="ms-4" :severity="item.finding.severity" />
-        <span v-else class="size-2 shrink-0 rounded-full" :class="item.dot" />
+        <span
+          v-else
+          class="size-2 shrink-0 rounded-full"
+          :style="{ background: `var(--severity-${item.severity})` }"
+        />
       </template>
       <template #item-label="{ item }">
         <template v-if="item.finding">

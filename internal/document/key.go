@@ -102,9 +102,8 @@ const (
 // Among script a key is one of the block's own field, else a chain, else a trigger or an effect
 // the dumps list. In a block nothing tells of, a key is one of the block's own field or not known.
 // A chain's block, and a block written alone in a list, hold what the block around them holds.
-func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
-	current := w.tree.Statements[statement]
-	key := w.tree.TextAt(current.Key)
+func (w *walk) lookupKey(statement *jomini.Statement, in block) (*schema.Field, block) {
+	key := statement.Key()
 	field, isListed, own := (*schema.Field)(nil), false, in.findOwn(key)
 
 	// Among script, a key of the block's own whose block holds script too is the event target of
@@ -112,23 +111,23 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 	// or a doc file's example made of the key.
 	isTarget := own != nil && in.holdsScript() && (own.Value == schema.ValueTriggers || own.Value == schema.ValueEffects)
 	switch isOwn := in.shape == schema.ValueFields || in.shape == schema.ValueModifiers; {
-	case current.Key.IsEmpty():
+	case key == "":
 		return nil, in
-	case current.KeyClass.IsNumberKey():
+	case statement.KeyClass.IsNumberKey():
 		field = in.findOwn(jomini.NumberKey)
-		w.findWrongDateKey(current)
-	case in.shape == schema.ValueModifiers && !current.IsBlock():
+		w.findWrongDateKey(statement)
+	case in.shape == schema.ValueModifiers && !statement.IsBlock():
 		field = cmp.Or(w.modifiers[key], own)
-	case isOwn && (own != nil || current.KeyClass == jomini.TokenIdentifier):
+	case isOwn && (own != nil || statement.KeyClass == jomini.TokenIdentifier):
 		field = own
-		w.findUnknownKey(current, field, in)
-	case isOwn || (own == nil || isTarget) && w.isChain(current, key):
-		inside, field := w.followChain(in, current.Key)
-		if inside.scope.scopeType == schema.NumberScopeType || jomini.IsComparison(w.tree.TextAt(current.Operator)) {
+		w.findUnknownKey(statement, field, in)
+	case isOwn || (own == nil || isTarget) && w.isChain(statement):
+		inside, field := w.followChain(in, statement.KeySpan)
+		if inside.scope.scopeType == schema.NumberScopeType || statement.IsComparison() {
 			inside.shape = schema.ValueNumber
 		}
 
-		inside.hasUnknownKeys = current.KeyClass == jomini.TokenParameter
+		inside.hasUnknownKeys = statement.KeyClass == jomini.TokenParameter
 
 		return field, inside
 	case !in.holdsScript():
@@ -137,7 +136,7 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 		field, isListed = w.lookupScript(statement, in)
 	}
 
-	return field, w.resolveBlock(current, field, isListed, in)
+	return field, w.resolveBlock(statement, field, isListed, in)
 }
 
 // resolveBlock returns the block the braces of a statement open, given the field of its key: what
@@ -148,20 +147,20 @@ func (w *walk) lookupKey(statement int32, in block) (*schema.Field, block) {
 // key to the scope the dumps declare, and a key of the block's own to the scope counted for it, but
 // where its block works a number out, which no key changes the scope for. Where a list a mod makes
 // leads is not known.
-func (w *walk) resolveBlock(current jomini.Statement, field *schema.Field, isListed bool, in block) block {
+func (w *walk) resolveBlock(statement *jomini.Statement, field *schema.Field, isListed bool, in block) block {
 	inside := in
 	inside.field, inside.hasUnknownKeys = field, false
 	inside.shape, inside.source = in.resolveShape(field, isListed)
 	madeList := ""
 	if field == nil {
-		madeList = w.findMadeList(current, field, in)
+		madeList = w.findMadeList(statement, field, in)
 	}
 
 	// Such a key runs through a list, as every_princely_state does.
 	isOfList := madeList != "" &&
-		len(w.schema.Databases[schema.ScriptedLists].ListStarKeyMatches(madeList, w.tree.TextAt(current.Key))) > 0
+		len(w.schema.Databases[schema.ScriptedLists].ListStarKeyMatches(madeList, statement.Key())) > 0
 	switch {
-	case field == nil && jomini.IsComparison(w.tree.TextAt(current.Operator)):
+	case field == nil && statement.IsComparison():
 		inside.shape = schema.ValueNumber
 	case isOfList:
 		inside.source, inside.hasUnknownKeys = in.source, true
@@ -204,14 +203,15 @@ func hasOwnKeys(field *schema.Field, isListed bool) bool {
 // is no effect and no trigger. A plain word given a plain value leads nowhere, and may be a key of
 // its block's own as type is in any_country_with_special_status_of_type, so it is looked up among
 // script and never judged by its scope.
-func (w *walk) isChain(current jomini.Statement, key string) bool {
-	if current.KeyClass != jomini.TokenIdentifier {
+func (w *walk) isChain(statement *jomini.Statement) bool {
+	if statement.KeyClass != jomini.TokenIdentifier {
 		return true
 	}
 
+	key := statement.Key()
 	isListed := findListed(w.effects, key) != nil || findListed(w.triggers, key) != nil
 
-	return current.IsBlock() && !isListed && w.eventTargets[strings.ToLower(key)] != nil
+	return statement.IsBlock() && !isListed && w.eventTargets[strings.ToLower(key)] != nil
 }
 
 // lookupScript returns the field of a key written among script, and whether the dumps list it.
@@ -225,12 +225,11 @@ func (w *walk) isChain(current jomini.Statement, key string) bool {
 // script value's keys. One of what the block holds is judged by the scope it is written in and by
 // what stands before it, unless the block's own field holds the key too. A key that every block of
 // triggers or of effects may hold is the block's own where no other source says it is.
-func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isListed bool) {
+func (w *walk) lookupScript(statement *jomini.Statement, in block) (field *schema.Field, isListed bool) {
 	// weightKey is the key that changes a weight, which a block holds where it has one.
 	const weightKey = "modifier"
 
-	current := w.tree.Statements[statement]
-	key := w.tree.TextAt(current.Key)
+	key := statement.Key()
 	own := in.findOwn(key)
 	if shared := w.sharedFields[in.shape][key]; shared != nil && (own == nil || own.Source == schema.SourceVanilla) {
 		own = shared
@@ -266,11 +265,11 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 	}
 
 	if held != nil {
-		w.findElseWithoutIf(statement, key)
+		w.findElseWithoutIf(statement)
 	}
 
 	if held != nil && own == nil && in.isDeclared() {
-		w.findWrongScope(current.Key, held, in.scope)
+		w.findWrongScope(statement.KeySpan, held, in.scope)
 	}
 
 	return cmp.Or(held, other), true
@@ -281,16 +280,15 @@ func (w *walk) lookupScript(statement int32, in block) (field *schema.Field, isL
 // walk took no field for has none, and so has one that is neither a plain word nor a chain. A key
 // written among script whose own block holds script is a keyword, as if, limit and every_vassal.
 // Any other effect or trigger the dumps list is one, and the rest are fields.
-func (w *walk) categorizeKey(statement int32, field *schema.Field, in block, isCall bool) Category {
-	current := w.tree.Statements[statement]
+func (w *walk) categorizeKey(statement *jomini.Statement, field *schema.Field, in block, isCall bool) Category {
 	switch {
 	case isCall:
 		return CategoryScriptedDefinition
-	case current.KeyClass == jomini.TokenChain:
-		return w.categorizeChain(current.KeyClass, current.Key)
-	case field == nil || current.KeyClass != jomini.TokenIdentifier:
+	case statement.KeyClass == jomini.TokenChain:
+		return w.categorizeChain(statement.KeyClass, statement.KeySpan)
+	case field == nil || statement.KeyClass != jomini.TokenIdentifier:
 		return 0
-	case field == w.eventTargets[strings.ToLower(w.tree.TextAt(current.Key))]:
+	case field == w.eventTargets[strings.ToLower(statement.Key())]:
 		return CategoryEventTarget
 	case in.holdsScript() && (field.Value == schema.ValueTriggers || field.Value == schema.ValueEffects):
 		return CategoryKeyword
@@ -322,13 +320,17 @@ func findListed(list map[string]*schema.Field, key string) *schema.Field {
 // none. A value alone, and a plain key that is no field of its block's own, written in a block
 // whose keys are the definitions of one database, names one of that database, as brave does in
 // random_traits_list. Any other key names what findMadeList says.
-func (w *walk) findKeyDatabase(current jomini.Statement, field *schema.Field, in block) (database, fieldKey string) {
-	isName := current.KeyClass == jomini.TokenIdentifier && (field == nil || field.Made)
-	if in.field != nil && in.field.Keys != "" && (isName || current.IsValueAlone() && w.namesDefinition(current, in.field.Keys)) {
-		return in.field.Keys, in.field.Key
+func (w *walk) findKeyDatabase(
+	statement *jomini.Statement, field *schema.Field, in block,
+) (database, fieldKey string) {
+	if in.field != nil && in.field.Keys != "" {
+		isName := statement.KeyClass == jomini.TokenIdentifier && (field == nil || field.Made)
+		if isName || statement.IsValueAlone() && w.namesDefinition(statement, in.field.Keys) {
+			return in.field.Keys, in.field.Key
+		}
 	}
 
-	return w.findMadeList(current, field, in), ""
+	return w.findMadeList(statement, field, in), ""
 }
 
 // findMadeList returns the key of the list a statement's key is one of where a definition makes
@@ -339,19 +341,19 @@ func (w *walk) findKeyDatabase(current jomini.Statement, field *schema.Field, in
 // definition to tell. Among triggers, a key no source knows that is compared or given a number is a
 // script value's. Where a number is worked out it is looked for among the effects, in whose place a
 // scripted modifier is named.
-func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in block) string {
-	if current.KeyClass != jomini.TokenIdentifier || in.source == "" {
+func (w *walk) findMadeList(statement *jomini.Statement, field *schema.Field, in block) string {
+	if statement.KeyClass != jomini.TokenIdentifier || in.source == "" {
 		return ""
 	}
 
-	key := w.tree.TextAt(current.Key)
+	key := statement.Key()
 	list, listed := "", (*schema.Field)(nil)
 	switch {
 	case in.shape == schema.ValueTriggers:
 		list, listed = schema.Triggers, findListed(w.triggers, key)
 	case in.shape == schema.ValueEffects || in.shape == schema.ValueNumber:
 		list, listed = schema.Effects, findListed(w.effects, key)
-	case in.shape == schema.ValueModifiers && !current.IsBlock():
+	case in.shape == schema.ValueModifiers && !statement.IsBlock():
 		list, listed = schema.Modifiers, w.modifiers[key]
 	}
 
@@ -359,7 +361,7 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 		return ""
 	}
 
-	isNumber := jomini.IsComparison(w.tree.TextAt(current.Operator)) || current.ValueClass == jomini.TokenNumber
+	isNumber := statement.IsComparison() || statement.ValueClass == jomini.TokenNumber
 	if field == nil && in.shape == schema.ValueTriggers && isNumber {
 		return w.scriptValues.Key
 	}
@@ -371,15 +373,14 @@ func (w *walk) findMadeList(current jomini.Statement, field *schema.Field, in bl
 // "" where both are known or the statement stands outside script. at is the block the record's
 // scope is of. A block that holds no key is a list, which nothing needs to tell of, and so is a
 // block that definitions are written in, as colors is in a file of named colors.
-func (w *walk) findCause(statement int32, record Record, at block) string {
-	current := w.tree.Statements[statement]
-	isUntold := current.IsBlock() && at.shape == "" && record.Field != nil && record.Field.Value == ""
-	isUnknown := current.KeyClass == jomini.TokenIdentifier && record.Field == nil && record.Reference == nil
+func (w *walk) findCause(record Record, at block) string {
+	statement := record.Statement
+	isUntold := statement.IsBlock() && at.shape == "" && record.Field != nil && record.Field.Value == ""
+	isUnknown := statement.KeyClass == jomini.TokenIdentifier && record.Field == nil && record.Reference == nil
 	switch {
 	case isUnknown && !w.holdsDefinition(statement):
 		return causeUnknownKey
-	case isUntold && !w.holdsDefinition(statement) &&
-		slices.ContainsFunc(slices.Collect(w.tree.Children(statement)), w.hasKey):
+	case isUntold && len(w.listKeys(statement)) > 0 && !w.holdsDefinition(statement):
 		return causeUnknownBlock
 	case at.inScript && at.scope.scopeType == "":
 		return at.scope.cause
@@ -388,14 +389,14 @@ func (w *walk) findCause(statement int32, record Record, at block) string {
 	return ""
 }
 
-func (w *walk) hasKey(statement int32) bool {
-	return !w.tree.Statements[statement].Key.IsEmpty()
-}
-
 // holdsDefinition reports whether a definition is written in a statement's block, at any depth.
-func (w *walk) holdsDefinition(statement int32) bool {
-	for position := statement + 1; len(w.defined) > 0 && position < w.tree.Statements[statement].Last; position++ {
-		if _, ok := w.defined[position]; ok {
+func (w *walk) holdsDefinition(statement *jomini.Statement) bool {
+	if len(w.defined) == 0 {
+		return false
+	}
+
+	for inside := range statement.Descendants() {
+		if _, ok := w.defined[inside]; ok {
 			return true
 		}
 	}
@@ -404,11 +405,11 @@ func (w *walk) holdsDefinition(statement int32) bool {
 }
 
 // listKeys returns the keys written straight in a statement's block.
-func (w *walk) listKeys(statement int32) []string {
+func (w *walk) listKeys(statement *jomini.Statement) []string {
 	var keys []string
-	for child := range w.tree.Children(statement) {
-		if w.hasKey(child) {
-			keys = append(keys, w.tree.Unquoted(w.tree.Statements[child].Key))
+	for child := range statement.Children() {
+		if !child.KeySpan.IsEmpty() {
+			keys = append(keys, w.tree.Unquoted(child.KeySpan))
 		}
 	}
 
@@ -431,13 +432,14 @@ func (w *walk) makeReference(database string, span jomini.Span, fieldKey string)
 // findElseWithoutIf adds a finding for an else or an else_if that no if and no else_if stands
 // right before in its block. What is written before the word, as trigger_ in trigger_else, stands
 // before the if too.
-func (w *walk) findElseWithoutIf(statement int32, key string) {
+func (w *walk) findElseWithoutIf(statement *jomini.Statement) {
 	const (
 		ifKey     = "if"
 		elseIfKey = "else_if"
 		elseKey   = "else"
 	)
 
+	key := statement.Key()
 	before, isElse := strings.CutSuffix(key, elseIfKey)
 	if !isElse {
 		before, isElse = strings.CutSuffix(key, elseKey)
@@ -447,27 +449,19 @@ func (w *walk) findElseWithoutIf(statement int32, key string) {
 		return
 	}
 
-	// The statement before this one is the last statement of the block before it, or the block
-	// both are written in.
-	current := w.tree.Statements[statement]
-	previous := statement - 1
-	for previous > current.Parent && w.tree.Statements[previous].Parent != current.Parent {
-		previous = w.tree.Statements[previous].Parent
-	}
-
-	previousKey := w.tree.TextAt(w.tree.Statements[previous].Key)
-	if previous > current.Parent && (previousKey == before+ifKey || previousKey == before+elseIfKey) {
+	previous, ok := statement.FindSiblingBefore()
+	if ok && (previous.Key() == before+ifKey || previous.Key() == before+elseIfKey) {
 		return
 	}
 
-	w.find("else-without-if", current.Key, key, before+ifKey, before+elseIfKey)
+	w.find("else-without-if", statement.KeySpan, key, before+ifKey, before+elseIfKey)
 }
 
 // findUnknownKey adds a finding for a plain key that the field of its block does not hold. It
 // finds one only where a doc file or PMT's facts declare every key the field holds, so that no file
 // of the game writes another. An example of the dumps shows some of the keys alone: that of
 // change_variable writes operation where script writes add.
-func (w *walk) findUnknownKey(current jomini.Statement, field *schema.Field, in block) {
+func (w *walk) findUnknownKey(statement *jomini.Statement, field *schema.Field, in block) {
 	if field != nil || in.field == nil || len(in.field.Fields) == 0 {
 		return
 	}
@@ -478,12 +472,12 @@ func (w *walk) findUnknownKey(current jomini.Statement, field *schema.Field, in 
 		}
 	}
 
-	w.find("unknown-key", current.Key, w.tree.TextAt(current.Key), in.field.Key)
+	w.find("unknown-key", statement.KeySpan, statement.Key(), in.field.Key)
 }
 
 // findMissingKeys adds a finding for each key a statement's block must write, as a doc file says,
 // and does not. Its fix adds the key as the block's last statement.
-func (w *walk) findMissingKeys(statement int32, field *schema.Field) {
+func (w *walk) findMissingKeys(statement *jomini.Statement, field *schema.Field) {
 	required, ok := w.required[field]
 	if !ok {
 		required = field.ListRequired()
@@ -491,11 +485,11 @@ func (w *walk) findMissingKeys(statement int32, field *schema.Field) {
 	}
 
 	for _, key := range required {
-		if _, isWritten := w.tree.FindChild(statement, key); isWritten {
+		if _, isWritten := statement.FindChild(key); isWritten {
 			continue
 		}
 
-		finding := w.find("missing-key", w.tree.Statements[statement].Key, field.Key, key)
+		finding := w.find("missing-key", statement.KeySpan, field.Key, key)
 		finding.Key = key
 		request := jomini.EditRequest{Act: jomini.AddLast, Statement: statement, Lines: []string{key + " = "}}
 		if edits, err := w.tree.Edit(request); err == nil && len(edits.Edits) == 1 {

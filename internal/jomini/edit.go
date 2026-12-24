@@ -76,10 +76,10 @@ type EditRequest struct {
 	Act EditAct
 
 	// Statement is the statement the act is done to or beside. Format takes none.
-	Statement int32
+	Statement *Statement
 
 	// Target is the sibling whose place a moved statement takes.
-	Target int32
+	Target *Statement
 
 	// Value is what ReplaceValue writes.
 	Value string
@@ -106,12 +106,14 @@ const (
 	AddBefore
 	AddAfter
 
-	// AddLast adds lines as a block's last statements, or at the end of the file for statement 0.
-	// Where the closing brace shares its line with other text, they go before it on that line.
+	// AddLast adds lines as the last statements of a block or of the file. Where the closing brace
+	// shares its line with other text, they go before it on that line.
 	AddLast
 
-	// Remove removes a statement, with its lines where it has them to itself.
+	// Remove removes a statement, with its lines where it has them to itself, and
+	// RemoveWithComment the comment after it on its line too.
 	Remove
+	RemoveWithComment
 
 	// Move moves a statement to where a sibling is, the Target: after it where the sibling is
 	// below, before it where it is above. It is a Remove and an AddAfter or AddBefore.
@@ -126,9 +128,9 @@ const (
 
 // Edit works out the edits that make the given changes to the tree's text. Lines are added in the
 // file's own indentation, one level more for each brace opened above them, and joined by its own
-// line ending. It returns an error where a request names a statement the tree does not have, a
-// block it cannot add to, a value it cannot write in the old one's form or a place after a block
-// never closed, and where two requests would change the same text.
+// line ending. It returns an error where a request has no statement of the tree, a block it cannot
+// add to, a value it cannot write in the old one's form or a place after a block never closed, and
+// where two requests would change the same text.
 func (t *Tree) Edit(requests ...EditRequest) (Edits, error) {
 	edits := make([]Edit, 0, len(requests))
 	for _, request := range requests {
@@ -152,24 +154,32 @@ func (t *Tree) Edit(requests ...EditRequest) (Edits, error) {
 	return Edits{Hash: HashText(t.Text), Edits: edits}, nil
 }
 
-// Indentation returns what one level of nesting is indented with in the text, and "" where no
-// statement is indented.
+// Indentation returns what most indented statements of the text have for one level of nesting, the
+// one met first of two equally common, and "" where no statement is indented.
 func (t *Tree) Indentation() string {
-	for statement := int32(1); int(statement) < len(t.Statements); statement++ {
-		start := t.Statements[statement].Span.Start
+	var units []string
+	counts := map[string]int{}
+	for statement := range t.File().Descendants() {
+		start := statement.Span.Start
 		indentation := t.Text[t.lineStart(start):start]
 
 		depth := 0
-		for parent := t.Statements[statement].Parent; parent > 0; parent = t.Statements[parent].Parent {
+		for range statement.Ancestors() {
 			depth++
 		}
 
-		if depth > 0 && indentation != "" && strings.TrimSpace(indentation) == "" {
-			return indentation[:len(indentation)/depth]
+		if depth > 0 && len(indentation) >= depth && strings.TrimSpace(indentation) == "" {
+			unit := indentation[:len(indentation)/depth]
+			units = append(units, unit)
+			counts[unit]++
 		}
 	}
 
-	return ""
+	if len(units) == 0 {
+		return ""
+	}
+
+	return slices.MaxFunc(units, func(first, second string) int { return cmp.Compare(counts[first], counts[second]) })
 }
 
 func (t *Tree) makeEdits(request EditRequest) ([]Edit, error) {
@@ -177,41 +187,44 @@ func (t *Tree) makeEdits(request EditRequest) ([]Edit, error) {
 		return t.format(request.Indentation), nil
 	}
 
-	// Statement 0 is the file, which only AddLast takes.
-	first := int32(1)
-	if request.Act == AddLast {
-		first = 0
-	}
-
-	if request.Statement < first || int(request.Statement) >= len(t.Statements) {
-		return nil, fmt.Errorf("the tree has no statement %d to edit", request.Statement)
+	// The file itself is a statement only AddLast takes.
+	statement := request.Statement
+	if statement == nil || statement.tree != t || statement.IsFile() && request.Act != AddLast {
+		return nil, errors.New("the tree has no such statement to edit")
 	}
 
 	switch request.Act {
 	case ReplaceValue:
-		return t.replaceValue(request.Statement, request.Value)
+		return t.replaceValue(statement, request.Value)
 	case AddBefore, AddAfter:
-		return t.addBeside(request.Act, request.Statement, request.Lines)
+		return t.addBeside(request.Act, statement, request.Lines)
 	case AddLast:
-		return t.addLast(request.Statement, request.Lines)
+		return t.addLast(statement, request.Lines)
 	case Remove:
-		return []Edit{{Span: ToWholeLines(t.Text, t.Lines, t.Statements[request.Statement].Span)}}, nil
+		return []Edit{{Span: ToWholeLines(t.Text, t.Lines, statement.Span)}}, nil
+	case RemoveWithComment:
+		span, end := statement.Span, t.lineEnd(statement.Span.End)
+		if strings.HasPrefix(strings.TrimSpace(t.Text[span.End:end]), "#") {
+			span.End = end
+		}
+
+		return []Edit{{Span: ToWholeLines(t.Text, t.Lines, span)}}, nil
 	case Move:
-		return t.move(request.Statement, request.Target)
+		return t.move(statement, request.Target)
 	}
 
 	return nil, fmt.Errorf("no edit act %d", request.Act)
 }
 
-func (t *Tree) replaceValue(statement int32, value string) ([]Edit, error) {
-	span := t.Statements[statement].ResolveValueSpan()
+func (t *Tree) replaceValue(statement *Statement, value string) ([]Edit, error) {
+	span := statement.ResolveValueSpan()
 	if span.IsEmpty() {
-		return nil, fmt.Errorf("statement %d has no value to replace", statement)
+		return nil, fmt.Errorf("%s has no value to replace", statement.Key())
 	}
 
 	if t.Text[span.Start] == '"' && !strings.HasPrefix(value, `"`) {
 		if strings.Contains(value, `"`) {
-			return nil, fmt.Errorf("the value %q cannot be written in quotes, as statement %d's was", value, statement)
+			return nil, fmt.Errorf("the value %q cannot be written in quotes, as %s has its own", value, statement.Key())
 		}
 
 		value = `"` + value + `"`
@@ -221,14 +234,14 @@ func (t *Tree) replaceValue(statement int32, value string) ([]Edit, error) {
 }
 
 // addBeside returns the edit that adds lines just before or just after a statement.
-func (t *Tree) addBeside(act EditAct, statement int32, lines []string) ([]Edit, error) {
+func (t *Tree) addBeside(act EditAct, statement *Statement, lines []string) ([]Edit, error) {
 	if act == AddAfter {
 		if err := t.verifyClosed(statement); err != nil {
 			return nil, err
 		}
 	}
 
-	span := t.Statements[statement].Span
+	span := statement.Span
 	if !t.IsAlone(span) {
 		joined := strings.Join(lines, " ")
 		if act == AddBefore {
@@ -249,14 +262,12 @@ func (t *Tree) addBeside(act EditAct, statement int32, lines []string) ([]Edit, 
 	return []Edit{{Span: Span{Start: end, End: end}, Text: t.Lines.Ending() + indented}}, nil
 }
 
-// verifyClosed returns an error where a block never closed opens inside a statement, or inside
-// the file for statement 0. Such a block runs to the end of the text, so text placed after the
-// statement would land in it.
-func (t *Tree) verifyClosed(statement int32) error {
-	span := t.Statements[statement].Span
+// verifyClosed returns an error where a block never closed opens inside a statement. Such a block
+// runs to the end of the text, so text placed after the statement would land in it.
+func (t *Tree) verifyClosed(statement *Statement) error {
 	for _, parseError := range t.Errors {
-		if parseError.ID == BlockNotClosed && span.Start <= parseError.Span.Start && parseError.Span.Start < span.End {
-			return fmt.Errorf("statement %d holds a block never closed, which text after it would land in", statement)
+		if parseError.ID == BlockNotClosed && statement.Span.Contains(parseError.Span.Start) {
+			return errors.New("a block there is never closed, and text after it would land in it")
 		}
 	}
 
@@ -280,13 +291,13 @@ func (t *Tree) lineEnd(offset int) int {
 	return t.Lines.Span(t.Lines.ToTextPosition(offset).Line).End
 }
 
-func (t *Tree) addLast(statement int32, lines []string) ([]Edit, error) {
+func (t *Tree) addLast(statement *Statement, lines []string) ([]Edit, error) {
 	if err := t.verifyClosed(statement); err != nil {
 		return nil, err
 	}
 
 	ending := t.Lines.Ending()
-	if statement == 0 {
+	if statement.IsFile() {
 		added := t.indentLines(lines, "") + ending
 		// A text whose last line is not ended has it ended first.
 		if !t.Lines.Span(t.Lines.Count() - 1).IsEmpty() {
@@ -296,12 +307,11 @@ func (t *Tree) addLast(statement int32, lines []string) ([]Edit, error) {
 		return []Edit{{Span: Span{Start: len(t.Text), End: len(t.Text)}, Text: added}}, nil
 	}
 
-	block := t.Statements[statement].Block
-	if block.IsEmpty() {
-		return nil, fmt.Errorf("statement %d has no block to add to", statement)
+	if !statement.IsBlock() {
+		return nil, fmt.Errorf("%s has no block to add to", statement.Key())
 	}
 
-	closing := block.End - 1
+	closing := statement.BlockSpan.End - 1
 	start := t.lineStart(closing)
 	if leading := t.Text[start:closing]; strings.TrimSpace(leading) != "" {
 		added := strings.Join(lines, " ") + " "
@@ -342,9 +352,9 @@ func (t *Tree) indentationUnit() string {
 	return cmp.Or(t.Indentation(), "\t")
 }
 
-func (t *Tree) move(statement, target int32) ([]Edit, error) {
-	if target < 1 || int(target) >= len(t.Statements) || t.Statements[target].Parent != t.Statements[statement].Parent {
-		return nil, fmt.Errorf("statement %d has no sibling %d to move to", statement, target)
+func (t *Tree) move(statement, target *Statement) ([]Edit, error) {
+	if target == nil || target.IsFile() || target.Parent() != statement.Parent() {
+		return nil, fmt.Errorf("%s has no such sibling to move to", statement.Key())
 	}
 
 	if target == statement {
@@ -352,18 +362,18 @@ func (t *Tree) move(statement, target int32) ([]Edit, error) {
 	}
 
 	act := AddBefore
-	if target > statement {
+	if target.Position > statement.Position {
 		act = AddAfter
 	}
 
 	// The moved text is one line to indentLines, so its own lines keep their indentation, which
 	// is already its siblings'.
-	added, err := t.addBeside(act, target, []string{t.TextAt(t.Statements[statement].Span)})
+	added, err := t.addBeside(act, target, []string{statement.Text()})
 	if err != nil {
 		return nil, err
 	}
 
-	return append(added, Edit{Span: ToWholeLines(t.Text, t.Lines, t.Statements[statement].Span)}), nil
+	return append(added, Edit{Span: ToWholeLines(t.Text, t.Lines, statement.Span)}), nil
 }
 
 func (t *Tree) format(indentation string) []Edit {
@@ -434,13 +444,13 @@ func (t *Tree) listTokens() []token {
 // operators follow their key directly, else one space.
 func (t *Tree) operatorGap() string {
 	tight, operators := 0, 0
-	for _, statement := range t.Statements {
-		if statement.Operator.IsEmpty() {
+	for statement := range t.File().Descendants() {
+		if statement.OperatorSpan.IsEmpty() {
 			continue
 		}
 
 		operators++
-		if statement.Key.End == statement.Operator.Start {
+		if statement.KeySpan.End == statement.OperatorSpan.Start {
 			tight++
 		}
 	}

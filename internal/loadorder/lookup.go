@@ -475,7 +475,7 @@ func (l *LoadOrder) findRepeatedKeys(database *schema.Database, definitions []De
 		for _, fieldKey := range fieldKeys {
 			isKey := func(record document.Record) bool { return record.Key == fieldKey }
 			writing := slices.DeleteFunc(definition.listTaken(), func(current Copy) bool {
-				record, _ := walked[current.Site.Path].findRecord(current.Occurrence)
+				record, _ := walked[current.Site.Path].FindDefinition(current.Occurrence)
 
 				return !slices.ContainsFunc(record.Records, isKey)
 			})

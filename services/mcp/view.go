@@ -119,7 +119,7 @@ func (s *Service) show(request showRequest) (string, error) {
 		return "", fmt.Errorf("the address of %s holds no %q; it holds %s", page.Title, held, strings.Join(page.Holds, ", "))
 	}
 
-	if err := s.appService.ShowAddress(page.Name, request.Address); err != nil {
+	if err := s.appService.ShowAddress(s.appService.FindPageHolder(page.Name), request.Address); err != nil {
 		return "", err
 	}
 

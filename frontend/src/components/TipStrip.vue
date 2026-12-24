@@ -14,6 +14,13 @@ const { readSetting, writeSetting } = useSettings();
 const { showToast } = useToasts();
 const hasTips = computed(() => readSetting<boolean>(SettingKey.TipsSetting));
 
+/** Titles the tip with its whole text, which its one line may cut and which its slot alone knows. */
+function titleTip(event: PointerEvent) {
+  const tip = event.currentTarget as HTMLElement;
+
+  tip.title = tip.textContent;
+}
+
 function turnOff() {
   writeSetting(SettingKey.TipsSetting, false);
   showToast({
@@ -37,6 +44,8 @@ function turnOff() {
     variant="soft"
     @update:open="turnOff"
   >
-    <template #description><slot /></template>
+    <template #description>
+      <div class="truncate" @pointerover="titleTip"><slot /></div>
+    </template>
   </UAlert>
 </template>

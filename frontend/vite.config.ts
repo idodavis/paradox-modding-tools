@@ -46,18 +46,19 @@ const FIELD = {
 };
 
 // A menu is at least 224 wide, with 10px corners, the theme's shadow and rows 30 high. A row's
-// shortcut is plain words at its end, apart from its label, at every width of the app window. A
-// checked row has the accent's ground and its tick in the accent.
+// shortcut is plain words at its end, apart from its label, at every width of the app window. The
+// row the keys or the pointer stand on is grey. A checked row has the accent's ground, there too,
+// and its tick in the accent.
 const MENU_SLOTS = {
   content: "min-w-56 rounded-tile bg-elevated shadow-(--shadow) ring-0",
   group: "p-1",
   separator: "mx-1.5 my-1",
-  item: "items-center before:inset-0 before:rounded-sm data-highlighted:not-data-disabled:before:bg-primary/15 data-[state=checked]:before:bg-primary/15",
+  item: "items-center before:inset-0 before:rounded-sm data-highlighted:not-data-disabled:before:bg-accented data-[state=checked]:before:bg-primary/15 data-[state=checked]:data-highlighted:not-data-disabled:before:bg-primary/15",
   itemTrailing: "ps-6",
   itemTrailingKbds: "inline-flex shrink-0 items-center gap-1",
 };
 const MENU_ITEM = {
-  label: "px-2.5 pt-2 pb-1 text-11 font-medium text-dimmed",
+  label: "px-2.5 pt-2 pb-1 text-12 font-semibold text-highlighted",
   item: "h-7.5 gap-2.5 px-2.5 py-0 text-13",
   itemLeadingIcon: "size-3.5 text-dimmed",
   itemTrailingIcon: "size-3.5 group-data-[state=checked]:text-primary",
@@ -87,15 +88,27 @@ export default defineConfig({
         clientBundle: { icons: FACTS_ICONS, scan: { globInclude: ["**/*.{vue,ts}"] } },
       },
       ui: {
-        // The names of the app's text sizes, corners and row heights, so that merged classes keep
+        // The names of the app's text sizes, corners and row height, so that merged classes keep
         // them.
         tv: {
           twMergeConfig: {
             extend: {
               theme: {
-                text: ["11", "11.5", "12", "13", "14", "15", "16", "20", "tiny", "panel"],
+                text: [
+                  "11",
+                  "11.5",
+                  "12",
+                  "13",
+                  "14",
+                  "15",
+                  "16",
+                  "20",
+                  "tiny",
+                  "panel",
+                  "panel-heading",
+                ],
                 radius: ["chip", "tile"],
-                spacing: ["row", "tree-row"],
+                spacing: ["tree-row"],
               },
             },
           },
@@ -126,11 +139,13 @@ export default defineConfig({
               variant: "solid",
               class: "text-(--accent-ink) hover:bg-primary/85",
             },
-            // A button that destroys is drawn one way: red words on dim red.
+            // A button that destroys is drawn one way: dark words on red, or light ones in a light
+            // theme. Nuxt UI dims the red of a soft one that is pressed or off, under those words.
             {
               color: "error",
               variant: ["solid", "soft"],
-              class: "bg-error/15 text-error hover:bg-error/20",
+              class:
+                "bg-(--red-text) text-(--bg-0) hover:bg-(--red-text)/85 active:bg-(--red-text)/85 disabled:bg-(--red-text) aria-disabled:bg-(--red-text)",
             },
             // A button of an icon alone has it at 16.
             { square: true, class: { leadingIcon: "size-4" } },
@@ -170,27 +185,37 @@ export default defineConfig({
         popover: {
           slots: { content: "overflow-hidden rounded-xl bg-elevated shadow-(--shadow) ring-0" },
         },
+        // A tooltip's text wraps at 320. It stands above everything else: Nuxt UI's top layer is a
+        // toast's, at 100.
         tooltip: {
           slots: {
-            content: "h-auto rounded-md bg-elevated px-2 py-1 text-12 shadow-(--shadow) ring-0",
+            content:
+              "z-101 h-auto max-w-80 rounded-md bg-elevated px-2 py-1 text-12 shadow-(--shadow) ring-0",
+            text: "wrap-anywhere whitespace-normal",
           },
         },
         // A toast says something in the neutral color unless it is told another, with no bar of
         // the time it has left, above the status bar.
         toast: {
-          slots: { root: "bg-elevated shadow-(--shadow) ring-0", progress: "hidden" },
+          slots: {
+            root: "bg-elevated shadow-(--shadow) ring-0",
+            title: "wrap-anywhere",
+            description: "wrap-anywhere",
+            progress: "hidden",
+          },
           defaultVariants: { color: "neutral" },
         },
         toaster: { slots: { viewport: "mb-6" } },
-        // A dialog is drawn on the sidebar's floor near the top of the app window, its title at
-        // 16, its head 50 high and its foot 54 with its buttons at the end. Its description leaves
-        // the close button room.
+        // A dialog is drawn on the sidebar's floor, its title at 16, its head 50 high with the close
+        // button level with the title, and its foot 54 with its buttons at the end. Its title and
+        // its description leave the close button room.
         modal: {
           slots: {
             content: "bg-muted",
             header: "min-h-12.5 px-5 py-2.5 sm:px-5",
-            title: "text-16",
-            description: "pe-6 text-13",
+            title: "pe-6 text-16 wrap-anywhere",
+            description: "pe-6 text-13 wrap-anywhere",
+            close: "top-2.25",
             footer: "min-h-13.5 justify-end px-5 py-2.5 sm:px-5",
           },
           variants: { fullscreen: { false: { content: "rounded-xl shadow-(--shadow) ring-0" } } },
@@ -198,7 +223,7 @@ export default defineConfig({
             {
               scrollable: false,
               fullscreen: false,
-              class: { content: "top-10.5 translate-y-0 sm:max-h-[calc(100dvh-5rem)]" },
+              class: { content: "sm:max-h-[calc(100dvh-5rem)]" },
             },
           ],
         },
@@ -274,11 +299,13 @@ export default defineConfig({
             },
           },
         },
-        // A search of 50, and rows of 34 that a line under the label makes 44.
+        // A search of 50, and rows of 34 that a line under the label makes 44. Half the room above and
+        // below the words is their own, so that a row's picture, 30 high, leaves it at 34.
         commandPalette: {
           slots: {
-            label: "flex items-center gap-2 font-semibold text-dimmed",
+            label: "flex items-center gap-2",
             item: "items-center rounded-md",
+            itemWrapper: "py-0.5",
             itemLabel: "font-medium text-highlighted",
             itemDescription: "truncate text-12 text-dimmed",
             itemTrailingKbds: "inline-flex shrink-0 items-center gap-1",
@@ -287,13 +314,13 @@ export default defineConfig({
           variants: {
             // The row the keys or the pointer stand on, which Nuxt UI colors in this variant.
             active: {
-              false: { item: "data-highlighted:not-data-disabled:before:bg-primary/15" },
+              false: { item: "data-highlighted:not-data-disabled:before:bg-accented" },
             },
             size: {
               md: {
                 input: "[&>input]:h-12.5 [&>input]:text-14",
-                label: "px-3 pt-2.5 pb-1 text-11.5",
-                item: "min-h-8.5 gap-3 px-2.5 py-1 text-13",
+                label: "px-3 pt-2.5 pb-1 text-12",
+                item: "min-h-8.5 gap-3 px-2.5 py-0.5 text-13",
                 itemTrailing: "gap-2",
               },
             },

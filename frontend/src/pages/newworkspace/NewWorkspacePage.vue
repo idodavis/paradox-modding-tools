@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
-import { useSortable } from "@vueuse/integrations/useSortable";
+import { moveArrayElement, useSortable } from "@vueuse/integrations/useSortable";
 import { omit } from "es-toolkit";
-import { computed, onActivated, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onActivated, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { useFrame } from "@/app/useFrame";
@@ -102,21 +102,13 @@ async function addInstall(saved: Install) {
   }
 }
 
-/**
- * Picks a game. The mods of the game before it go, and a new mod stays without that game's folders
- * and dependencies. Where the game has no install added and a store knows one, that one is added.
- */
+/** Picks a game. Where it has no install added and a store knows one, that one is added. */
 async function pickGame(id: ID) {
-  if (id !== gameId.value) {
-    listed.value = listed.value.flatMap((mod) =>
-      mod.new
-        ? [{ ...mod, new: { ...mod.new, parentFolder: "", folders: null, dependencies: [] } }]
-        : [],
-    );
-    addedPlaysets.value = [];
+  // A mod added before any game was picked goes with the first one.
+  if (gameId.value === ID.$zero) {
+    listedByGame.value[id] = listed.value;
   }
   pickedGameId.value = id;
-  pickedInstallId.value = "";
 
   const installs = listGameInstalls(id);
   const [first] = installs;
@@ -125,14 +117,26 @@ async function pickGame(id: ID) {
   }
 }
 
-// 2. The mods, in load order.
+// 2. The mods, in load order, kept for each game until its workspace is made.
 /** A mod of the list: one to add, with an id to tell it by while the list is reordered. */
 interface ListedMod extends AddedMod {
   id: string;
 }
 
-const listed = ref<ListedMod[]>([]);
-const addedPlaysets = ref<Playset[]>([]);
+const listedByGame = ref<Partial<Record<ID, ListedMod[]>>>({});
+const playsetsByGame = ref<Partial<Record<ID, Playset[]>>>({});
+const listed = computed({
+  get: () => listedByGame.value[gameId.value] ?? [],
+  set: (newListed) => {
+    listedByGame.value[gameId.value] = newListed;
+  },
+});
+const addedPlaysets = computed({
+  get: () => playsetsByGame.value[gameId.value] ?? [],
+  set: (newPlaysets) => {
+    playsetsByGame.value[gameId.value] = newPlaysets;
+  },
+});
 const typedName = ref<string>();
 const pickedLanguage = ref<Language>();
 
@@ -203,8 +207,23 @@ const rows = computed({
   },
 });
 
-// A row is dragged by its grip.
-useSortable(useTemplateRef("modList"), rows, { animation: 150, handle: ".mod-list-grip" });
+// A row is dragged by its grip, or moved with Alt and the arrows. The list is drawn once it has a
+// mod, so its element is watched for.
+useSortable(useTemplateRef("modList"), rows, {
+  animation: 150,
+  handle: ".mod-list-grip",
+  watchElement: true,
+});
+
+// A row that moves lets go of the keyboard, and takes it again once the list is drawn.
+async function moveMod(position: number, by: number) {
+  const holder = document.activeElement as HTMLElement;
+
+  moveArrayElement(rows, position, position + by);
+  await nextTick(); // the list changes in this one
+  await nextTick();
+  holder.focus();
+}
 
 /** Returns the mods on disk above a place of the list that a descriptor can name. */
 function listModsAbove(position: number) {
@@ -346,20 +365,17 @@ async function make() {
     return;
   }
 
-  await router.push({ name: "library" });
-  await enterWorkspace(id);
-}
-
-// Each time the page is shown it holds what its address says and nothing of the time before.
-onActivated(() => {
   listed.value = [];
   addedPlaysets.value = [];
   typedName.value = undefined;
   pickedLanguage.value = undefined;
-  pickedGameId.value = ID.$zero;
-  pickedInstallId.value = "";
-  isPickingInstall.value = false;
 
+  await router.push({ name: "library" });
+  await enterWorkspace(id);
+}
+
+// Each time the page is shown it takes what its address says, and keeps what was filled in before.
+onActivated(() => {
   if (game !== ID.$zero) {
     void pickGame(game);
   }
@@ -372,7 +388,9 @@ watch(() => mods, takeNewMod);
 
 function takeNewMod() {
   if (mods === "new") {
-    addNewMod();
+    if (!listed.value.some((mod) => mod.new?.name.trim() === "")) {
+      addNewMod();
+    }
     void router.replace({ query: game === ID.$zero ? {} : { game } });
   }
 }
@@ -463,10 +481,15 @@ function takeNewMod() {
                   class="flex flex-col divide-y divide-default overflow-hidden rounded-tile bg-muted ring ring-default"
                 >
                   <li v-for="(row, position) in rows" :key="row.id" class="flex flex-col">
-                    <div class="flex h-9 items-center gap-2.5 px-2.5 hover:bg-elevated">
+                    <div
+                      class="flex h-9 items-center gap-2.5 px-2.5 hover:bg-elevated"
+                      @keydown.alt.down.prevent="moveMod(position, 1)"
+                      @keydown.alt.up.prevent="moveMod(position, -1)"
+                    >
                       <UIcon
                         class="mod-list-grip size-3.5 shrink-0 cursor-grab text-dimmed"
                         name="i-lucide-grip-vertical"
+                        title="Drag it, or press Alt and an arrow"
                       />
                       <span class="w-4.25 shrink-0 text-end text-11.5 text-dimmed tabular-nums">
                         {{ position + 1 }}

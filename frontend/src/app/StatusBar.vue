@@ -6,7 +6,13 @@ import { computed } from "vue";
 import { useCommands } from "@/app/useCommands";
 import { useFrame } from "@/app/useFrame";
 import { useSettings } from "@/app/useSettings";
-import { findOwnWindow, holdsPage, IS_MAIN_WINDOW, MAIN_WINDOW_NAME } from "@/app/windows";
+import {
+  findOwnWindow,
+  holdsPage,
+  IS_MAIN_WINDOW,
+  MAIN_WINDOW_NAME,
+  nameAppWindow,
+} from "@/app/windows";
 import { formatCount, formatDuration, formatScan } from "@/lib/format";
 import {
   appWindowsQuery,
@@ -26,22 +32,27 @@ const { findSetting, readSetting } = useSettings();
 const now = useTimestamp({ scheduler: (update) => useIntervalFn(update, 1000) });
 
 // The install's item names its game and version, and its menu holds the install's commands. The
-// game is launched beside it.
+// game is launched beside it. An install that was never scanned is being scanned while a job runs.
 const { data: games } = useQuery(gamesQuery);
-const installLabel = computed(() => {
+const { data: jobs } = useQuery(jobsQuery);
+const installItem = computed(() => {
   const { install, isInstallFound } = context.value;
-  const game = games.value?.find((other) => other.id === install?.game);
+  if (!install || !isInstallFound) {
+    return { label: "Install not found", dot: "bg-error" };
+  }
 
-  return install && isInstallFound
-    ? `${game?.shortName ?? install.name} ${formatScan(install, now.value)}`
-    : "Install not found";
+  const game = games.value?.find((other) => other.id === install.game);
+  const name = game?.shortName ?? install.name;
+
+  return install.scannedAt === undefined && jobs.value?.length
+    ? { label: `${name} ${install.version}, scanning…`, dot: "bg-warning" }
+    : { label: `${name} ${formatScan(install, now.value)}`, dot: "bg-success" };
 });
 const installMenu = computed(() => listMenuItems(["workspace.rescan", "dumps.guide"]));
 const launch = computed(() => findCommand("workspace.launch"));
 
 // Every job that runs is one row of one list, whatever started it.
 const SLOW_JOB = 10_000;
-const { data: jobs } = useQuery(jobsQuery);
 const { mutate: stopJob } = useStopJob();
 const jobsLabel = computed(() => {
   const [first, ...others] = jobs.value ?? [];
@@ -78,7 +89,7 @@ const appWindowMenu = computed(() => {
         onSelect: () => showAppWindow(MAIN_WINDOW_NAME),
       },
       ...others.map((appWindow) => ({
-        label: appWindow.title,
+        label: nameAppWindow(appWindow),
         icon: "i-lucide-app-window",
         onSelect: () => showAppWindow(appWindow.name),
       })),
@@ -86,7 +97,7 @@ const appWindowMenu = computed(() => {
     [
       { type: "label" as const, label: "Bring back into the main app window" },
       ...others.map((appWindow) => ({
-        label: appWindow.title,
+        label: nameAppWindow(appWindow),
         icon: "i-lucide-undo-2",
         onSelect: () => closeAppWindow(appWindow.name),
       })),
@@ -132,19 +143,16 @@ if (IS_MAIN_WINDOW) {
 </script>
 
 <template>
-  <!-- The bar's buttons are as small and dim as its words, each lit on hover. -->
-  <UTheme :ui="{ button: { base: 'text-11 font-normal text-dimmed' } }">
+  <!-- The bar's buttons are as small as its words, and brighter. -->
+  <UTheme :ui="{ button: { base: 'text-11 font-normal' } }">
     <footer
       class="box-content flex h-6 shrink-0 items-center gap-3.5 border-t border-default bg-muted px-2 text-11 whitespace-nowrap text-dimmed"
     >
       <template v-if="context.openWorkspace && holdsOwnPage">
         <UDropdownMenu :items="installMenu">
-          <UButton :label="installLabel" size="xs" variant="ghost">
+          <UButton :label="installItem.label" size="xs" variant="ghost">
             <template #leading>
-              <span
-                class="size-2 rounded-full"
-                :class="context.isInstallFound ? 'bg-success' : 'bg-error'"
-              />
+              <span class="size-2 rounded-full" :class="installItem.dot" />
             </template>
           </UButton>
         </UDropdownMenu>
@@ -160,9 +168,16 @@ if (IS_MAIN_WINDOW) {
         />
       </template>
 
-      <!-- A page puts its own items in these by a Teleport while it is shown. -->
-      <div id="status-bar-items" class="flex min-w-0 flex-1 items-center gap-3.5" />
-      <div id="status-bar-end" class="flex items-center gap-3.5" />
+      <!-- A page puts its own items in these by a Teleport while it is shown. Those at the end give
+           way first in a narrow app window. -->
+      <div
+        id="status-bar-items"
+        class="flex min-w-0 flex-auto items-center gap-3.5 overflow-hidden"
+      />
+      <div
+        id="status-bar-end"
+        class="flex min-w-0 shrink-100 items-center justify-end gap-3.5 overflow-hidden"
+      />
 
       <UPopover v-if="jobs?.length">
         <UButton
@@ -212,6 +227,7 @@ if (IS_MAIN_WINDOW) {
           :label="hasTips ? undefined : 'Tips off'"
           size="xs"
           :square="hasTips"
+          :title="hasTips ? 'Tips and Help' : undefined"
           variant="ghost"
         />
         <template #tips>
@@ -225,7 +241,7 @@ if (IS_MAIN_WINDOW) {
 
       <UButton
         :class="{ 'text-primary': update }"
-        :icon="update ? 'i-lucide-download' : undefined"
+        :icon="update ? 'i-lucide-download' : 'i-lucide-tag'"
         :label="update ? `Update to ${update}` : version"
         size="xs"
         title="Releases"

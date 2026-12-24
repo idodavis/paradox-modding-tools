@@ -70,25 +70,21 @@ func findWritten(newest newestFile, key string) []jomini.Span {
 		return spans
 	}
 
-	tree := jomini.Parse(newest.text.Text)
-	var find func(records []document.Record)
-	find = func(records []document.Record) {
-		for _, record := range records {
-			defined := record.Reference
-			statement, ok := tree.LookupStatementAt(record.Site.Range)
-			if ok && defined != nil && defined.Role == document.RoleDefines && defined.Key == key {
-				span := tree.Statements[statement].Span
-				if _, ok := newest.loadOrder.Schema.FindLead(tree, statement); ok {
-					lead, _ := tree.FindLead(statement) // the schema's is this one
-					span.Start = tree.Statements[lead].Span.Start
-				}
-				spans = append(spans, span)
-			}
-
-			find(record.Records)
+	walked := newest.loadOrder.FindDocument(newest.Path)
+	for _, defining := range walked.ListDefining() {
+		record, _ := walked.FindDefinition(defining)
+		statement := record.Statement
+		if defining.Key != key || statement == nil || statement.IsFile() {
+			continue
 		}
+
+		span := statement.Span
+		if _, ok := newest.loadOrder.Schema.FindLead(statement); ok {
+			lead, _ := statement.FindLead() // the schema's is this one
+			span.Start = lead.Span.Start
+		}
+		spans = append(spans, span)
 	}
-	find(newest.loadOrder.FindDocument(newest.Path).Records)
 
 	return spans
 }

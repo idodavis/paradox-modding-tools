@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EditorToolbarItem } from "@nuxt/ui";
-import { ref, watch } from "vue";
+import { ref, useTemplateRef, watch } from "vue";
 
 import { useOpenModel } from "./useOpenModel";
 
@@ -60,19 +60,51 @@ watch(
       return;
     }
 
-    markdown.value = opened.getValue();
+    const show = () => (markdown.value = opened.getValue().replaceAll("\r\n", "\n").trimEnd());
+    const listener = opened.onDidChangeContent(show);
 
-    const listener = opened.onDidChangeContent(() => (markdown.value = opened.getValue()));
-
+    show();
     onCleanup(() => listener.dispose());
   },
   { immediate: true },
 );
 
+// The editor writes the whole file as its own Markdown. A file it would write another way, as one
+// with a table or a comment, is not shown: what it lacks would be missing with no word. This is
+// judged before the editor takes the text,
+// since taking it calls write. Text typed here is the editor's own Markdown already.
+const editorBox = useTemplateRef("editorBox");
+const isReadOnly = ref(false);
+
+watch([() => editorBox.value?.editor, markdown], ([editor, text]) => {
+  if (editor?.markdown === undefined) {
+    return;
+  }
+
+  const { markdown: manager } = editor;
+
+  isReadOnly.value =
+    text !== editor.getMarkdown() && text !== manager.serialize(manager.parse(text)).trimEnd();
+  editor.setEditable(!isReadOnly.value);
+});
+
 function write(text: string) {
   const opened = model.value;
-  if (opened !== undefined && text !== opened.getValue()) {
-    opened.pushEditOperations([], [{ range: opened.getFullModelRange(), text }], () => null);
+  if (opened === undefined || isReadOnly.value) {
+    return;
+  }
+
+  const written = opened.getValue().replaceAll("\r\n", "\n");
+  const edited = text.trimEnd() + written.slice(written.trimEnd().length);
+  if (edited !== written) {
+    opened.pushEditOperations(
+      [],
+      [{ range: opened.getFullModelRange(), text: edited }],
+      () => null,
+    );
+    // The editor is given back just what it wrote, or it would take the text again and lose an
+    // empty last line.
+    markdown.value = text;
     emit("edit");
   }
 }
@@ -81,13 +113,21 @@ function write(text: string) {
 <template>
   <UEditor
     v-slot="{ editor }"
+    ref="editorBox"
     class="flex h-full min-h-0 flex-col bg-default"
     content-type="markdown"
     :model-value="markdown"
-    :ui="{ content: 'min-h-0 flex-1 overflow-y-auto', base: ARTICLE_CLASSES }"
+    :ui="{
+      content: isReadOnly ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto',
+      base: ARTICLE_CLASSES,
+    }"
     @update:model-value="write"
   >
+    <p v-if="isReadOnly" class="p-4 text-13 text-dimmed">
+      Rich text would lose a part of this file, as a table or a comment. Edit it as Markdown.
+    </p>
     <UEditorToolbar
+      v-else
       class="shrink-0 border-b border-default px-2 py-1"
       :editor="editor"
       :items="TOOLBAR_ITEMS"

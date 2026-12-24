@@ -151,18 +151,17 @@ func (w *walk) lookupSavedScope(key string) scope {
 // with the one scope type every trigger and effect written in those blocks is supported in. A key
 // whose blocks tell no one scope type is left out. It is what the walk knows of a scope the
 // definition does not save, as scope:actor in an interaction.
-func (w *walk) countSavedScopes(statement int32) map[string]scope {
+func (w *walk) countSavedScopes(statement *jomini.Statement) map[string]scope {
 	filtered := map[string][]string{}
-	for position := statement + 1; position < w.tree.Statements[statement].Last; position++ {
-		current := w.tree.Statements[position]
-		if current.KeyClass != jomini.TokenChain || !current.IsBlock() {
+	for inside := range statement.Descendants() {
+		if inside.KeyClass != jomini.TokenChain || !inside.IsBlock() {
 			continue
 		}
 
-		chain := w.tree.TextAt(current.Key)
+		chain := inside.Key()
 		isSaved := len(chain) > len(SavedStep) && strings.EqualFold(chain[:len(SavedStep)], SavedStep)
 		if key := chain[min(len(SavedStep), len(chain)):]; isSaved && !strings.Contains(key, ".") {
-			filtered[key] = w.schema.FilterScopes(filtered[key], w.tree, position)
+			filtered[key] = w.schema.FilterScopes(filtered[key], inside)
 		}
 	}
 

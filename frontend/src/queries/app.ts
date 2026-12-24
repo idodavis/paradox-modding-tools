@@ -1,6 +1,6 @@
 import { defineMutation, defineQueryOptions } from "@pinia/colada";
 
-import { APP_WINDOW_NAME } from "@/app/windows";
+import { APP_WINDOW_NAME, findEditorsWindow } from "@/app/windows";
 import { Service } from "@services/app";
 import type {
   AppWindow,
@@ -147,10 +147,19 @@ export const useShowInFileManager = defineMutation({
   mutation: (path: string) => Service.ShowInFileManager(path),
 });
 
-/** Shows a tab in an editor group of an app window, the main one for the name "". */
+/**
+ * Shows a tab in an editor group of the app window that findEditorsWindow names, and brings that
+ * one to the front where it is another.
+ */
 export const useOpenTab = defineMutation({
-  mutation: (opened: { appWindowName: string; tab: Tab; options: OpenTabOptions }) =>
-    Service.OpenTab(opened.appWindowName, opened.tab, opened.options),
+  mutation: async (opened: { tab: Tab; options: OpenTabOptions }) => {
+    const appWindowName = await findEditorsWindow();
+
+    await Service.OpenTab(appWindowName, opened.tab, opened.options);
+    if (appWindowName !== APP_WINDOW_NAME) {
+      await Service.ShowAppWindow(appWindowName);
+    }
+  },
 });
 
 // The mutations below act on an editor group of the app window that calls them.

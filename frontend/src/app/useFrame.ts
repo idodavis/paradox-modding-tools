@@ -18,7 +18,7 @@ import { Service, SettingKey } from "@services/app";
 export const useFrame = createSharedComposable((): Frame => {
   const overlay = useOverlay();
   const { readSetting, writeSetting } = useSettings();
-  const { copyText } = useToasts();
+  const { copyBugReport } = useToasts();
   const { leaveUnsavedTexts } = useUnsavedTexts();
 
   const palette = overlay.create(defineAsyncComponent(() => import("./PaletteDialog.vue")));
@@ -31,11 +31,22 @@ export const useFrame = createSharedComposable((): Frame => {
   const releases = overlay.create(defineAsyncComponent(() => import("./ReleasesDialog.vue")));
   const licenses = overlay.create(defineAsyncComponent(() => import("./LicensesDialog.vue")));
 
+  const dialogs = [palette, settings, help, modWorks, dumpsGuide, releases, licenses];
+
+  /** Opens one of the frame's dialogs, and closes any other of them first. */
+  function openAlone<Props>(
+    dialog: { id: symbol; open: (props?: Props) => unknown },
+    props?: NoInfer<Props>,
+  ) {
+    dialogs.filter((other) => other.id !== dialog.id).forEach((other) => other.close());
+    dialog.open(props);
+  }
+
   // What is typed and the group handed over are the palette's props, which it changes through
   // here, so that each call opens it anew whatever it showed. Settings is told what it shows the
   // same way.
   function openPalette(typed: string, groupId: string, asked?: PickedList) {
-    void palette.open({
+    openAlone(palette, {
       typed,
       groupId,
       asked,
@@ -51,24 +62,19 @@ export const useFrame = createSharedComposable((): Frame => {
     pickFile: () => openPalette("", FILES_GROUP),
     pickFrom: (asked) => openPalette("", asked.id, asked),
     openSettings: (key) =>
-      void settings.open({
+      openAlone(settings, {
         shown: key,
         "onUpdate:shown": (newShown: string) => settings.patch({ shown: newShown }),
       }),
-    openHelp: (shown) => void help.open({ shown }),
-    openModWorks: (game, modName) => void modWorks.open({ game, modName }),
-    openDumpsGuide: () => void dumpsGuide.open(),
-    openReleases: () => void releases.open(),
-    openLicenses: () => void licenses.open(),
+    openHelp: (shown) => openAlone(help, { shown }),
+    openModWorks: (game, modName) => openAlone(modWorks, { game, modName }),
+    openDumpsGuide: () => openAlone(dumpsGuide),
+    openReleases: () => openAlone(releases),
+    openLicenses: () => openAlone(licenses),
     switchMode: () =>
       writeSetting(SettingKey.ModeSetting, invertMode(readSetting(SettingKey.ModeSetting))),
     switchTips: () => writeSetting(SettingKey.TipsSetting, !readSetting(SettingKey.TipsSetting)),
-    copyBugReport: async () =>
-      copyText(
-        "The bug report",
-        (await Service.DescribeBugReport()).text,
-        "Paste it into a new issue on PMT's GitHub.",
-      ),
+    copyBugReport,
     reportBug: async () => Browser.OpenURL((await Service.DescribeBugReport()).address),
     leaveUnsavedTexts,
   };

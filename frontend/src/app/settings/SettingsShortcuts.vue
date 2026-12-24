@@ -58,18 +58,24 @@ function resetShortcuts(command: Command) {
 }
 
 // Escape keeps the old keys and Backspace takes them off. Keys that another command has are
-// refused, and the old keys stay. The rest of the frontend hears nothing of the keys taken here.
+// refused, and the old keys stay; the refusal goes at Escape too. The rest of the frontend hears
+// nothing of the keys taken here.
 useEventListener(
   window,
   "keydown",
   (event) => {
     const keys = toShortcut(event);
-    if (taking.value === undefined || keys === "") {
+    const isLettingGo = keys === "escape" && refused.value !== undefined;
+    if ((taking.value === undefined && !isLettingGo) || keys === "") {
       return;
     }
 
     event.preventDefault();
     event.stopPropagation();
+    refused.value = undefined;
+    if (taking.value === undefined) {
+      return;
+    }
 
     const shortcutRow = taking.value;
     const { command, position } = shortcutRow;

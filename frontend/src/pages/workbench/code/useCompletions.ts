@@ -50,6 +50,11 @@ export function useCompletions() {
         const isQuoted =
           startColumn > 1 && model.getLineContent(startLineNumber).charAt(startColumn - 2) === '"';
 
+        const after = model.getLineContent(position.lineNumber).slice(position.column - 1);
+        const [wordEnd] = /^[\w-]*/.exec(after) ?? [""];
+        const range = { ...list.range, endColumn: position.column + wordEnd.length };
+        const hasOperator = /^\s*[=<>!?]/.test(after.slice(wordEnd.length));
+
         return {
           // Monaco asks again as typing narrows a list that Go trimmed.
           incomplete: list.isTrimmed,
@@ -60,9 +65,9 @@ export function useCompletions() {
             kind: monaco.languages.CompletionItemKind.Text,
             documentation: completion.sentence,
             sortText: String(place).padStart(4, "0"),
-            range: list.range,
+            range,
             image: completion.image,
-            ...writeCompletion(completion, isQuoted),
+            ...writeCompletion(completion, isQuoted, hasOperator),
           })),
         };
       },
@@ -136,13 +141,18 @@ export function useCompletions() {
 /**
  * Returns what choosing a completion writes. A key is written with its equals sign, and with its
  * braces and the caret inside them where it takes a block alone. A key with a plain value and a
- * prefix open the list again, for what comes after. A value with a space is written in quotes,
- * unless it is typed in some.
+ * prefix open the list again, for what comes after. A key that has an operator after it already is
+ * written alone. A value with a space is written in quotes, unless it is typed in some.
  */
 function writeCompletion(
   { text, isKey, takesBlock }: Completion,
   isQuoted: boolean,
+  hasOperator: boolean,
 ): Pick<monaco.languages.CompletionItem, "insertText" | "insertTextRules" | "command"> {
+  if (isKey && hasOperator) {
+    return { insertText: text };
+  }
+
   if (isKey && takesBlock) {
     return {
       insertText: `${text.replaceAll("$", "\\$")} = {\n\t$0\n}`,

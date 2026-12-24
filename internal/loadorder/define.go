@@ -30,7 +30,8 @@ type NewDefinitionOptions struct {
 	// Texts are its other texts, each by the key of the field it is of.
 	Texts map[string]string `json:"texts"`
 
-	// Fields are the keys of the fields it starts with.
+	// Fields are the keys of the fields it starts with, and nil for those that have to be set or
+	// that every definition of the game's writes.
 	Fields []string `json:"fields"`
 
 	// Values are what it starts fields with, in place of what the game's definitions write there
@@ -110,10 +111,8 @@ type NewField struct {
 	// Field is what the schema says of the field, and nil where no source says.
 	Field *schema.Field `json:"field,omitempty"`
 
-	// IsTicked is whether the options name it, and IsDefault whether PMT offers it: a field that
-	// has to be set, or that every definition of the game's writes.
-	IsTicked  bool `json:"isTicked"`
-	IsDefault bool `json:"isDefault"`
+	// IsTicked is whether the definition starts with it, by the options' Fields.
+	IsTicked bool `json:"isTicked"`
 }
 
 // A WrittenField is how some definitions of a database write one field.
@@ -414,8 +413,10 @@ func listNewFields(
 			WrittenField: giveValues(findWrittenField(written, key), key, options.Values),
 			Field:        database.Fields[key], IsTicked: slices.Contains(options.Fields, key),
 		}
-		isRequired := field.Field != nil && field.Field.Required
-		field.IsDefault = isRequired || made.GameCount > 0 && field.Count == made.GameCount
+		if options.Fields == nil {
+			isRequired := field.Field != nil && field.Field.Required
+			field.IsTicked = isRequired || made.GameCount > 0 && field.Count == made.GameCount
+		}
 		fields = append(fields, field)
 	}
 
@@ -608,7 +609,7 @@ func (l *LoadOrder) buildNewFix(
 		namespaces = []string{nameFromFolder(modRoot)}
 	}
 
-	written, applied, err := l.addLines(target, made.Lines, namespaces)
+	written, applied, err := l.addLines(target, made.Lines, namespaces, nil)
 	if err != nil {
 		return Fix{}, err
 	}

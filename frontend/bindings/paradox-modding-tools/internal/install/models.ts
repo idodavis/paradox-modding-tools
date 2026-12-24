@@ -216,7 +216,8 @@ export interface NewModOptions {
     "parentFolder": string;
 
     /**
-     * Folders are those of the game's ModFolders to make in it, each as its row names it.
+     * Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
+     * for every one.
      */
     "folders": string[] | null;
 

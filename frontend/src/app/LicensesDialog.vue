@@ -23,7 +23,11 @@ const LICENSE_TEXTS = [NOTICE, LICENSE, THIRD_PARTY_NOTICES].filter(Boolean);
   >
     <template #body>
       <ArticleView class="h-[70vh]">
-        <p v-for="(text, position) in LICENSE_TEXTS" :key="position" class="whitespace-pre-wrap">
+        <p
+          v-for="(text, position) in LICENSE_TEXTS"
+          :key="position"
+          class="font-mono text-12 whitespace-pre-wrap"
+        >
           {{ text }}
         </p>
         <p v-if="!THIRD_PARTY_NOTICES">

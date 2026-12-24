@@ -107,7 +107,7 @@ func Build(options BuildOptions) *LoadOrder {
 	localizations.FillLabels()
 
 	return &LoadOrder{
-		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*walkedFile{}},
+		BuildOptions: options, walked: &walkedFiles{byPath: map[string]*document.Document{}},
 		ranks: rankFiles(options.Mounts), localizations: localizations, fieldUses: &keptFieldUses{},
 	}
 }

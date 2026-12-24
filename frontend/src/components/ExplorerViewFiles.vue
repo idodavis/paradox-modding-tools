@@ -3,7 +3,7 @@ import type { ContextMenuItem } from "@nuxt/ui";
 import { FileTree } from "@pierre/trees";
 import type { FileTreeRowDecoration } from "@pierre/trees";
 import { useQuery } from "@pinia/colada";
-import { useDebounceFn, useElementSize } from "@vueuse/core";
+import { useDebounceFn } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 
@@ -17,7 +17,9 @@ import { formatList } from "@/lib/format";
 import { ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
 import { findRootOf, joinPath, listNamesWithin, splitPath } from "@/lib/path";
 import { readQuery } from "@/lib/query";
+import { PATHS_DRAG_TYPE } from "@/lib/tabs";
 import { useKept } from "@/lib/useKept";
+import { useRowHeight } from "@/lib/useRowHeight";
 import { useToasts } from "@/lib/useToasts";
 import { useShowInFileManager } from "@/queries/app";
 import { GIT_LETTERS, gitStatusQuery, useRunGitAct } from "@/queries/git";
@@ -120,7 +122,8 @@ const foundRows = computed(() => found?.flatMap((path) => findTreeRow(path, fals
 // The app's styles cannot reach into the tree, so these stand in its own. It takes the height of
 // its rows, which its section caps; a folder held over the rows has an edge; the input that names
 // a row has the app's border, its text where the row's was; a folder that holds a change of git's
-// is in git's color, which its dot alone does not tell; a dot folder is dimmed.
+// is in git's color, which its dot alone does not tell; a dot folder is dimmed; the picked row has
+// the outline trees.css gives it in high contrast.
 const TREE_CSS = `
 :host([data-file-tree-virtualized="true"]),
 [data-file-tree-virtualized-wrapper="true"],
@@ -137,6 +140,7 @@ const TREE_CSS = `
   color: var(--trees-git-modified-color);
 }
 [data-item-path*="/."] { color: var(--ui-text-dimmed); }
+[data-item-selected="true"] { outline: var(--picked-outline, none); outline-offset: -1px; }
 `;
 
 // A root's row is bold, with a bar in its origin color and its name in that color where the
@@ -167,14 +171,7 @@ const folderOptions = computed(() => {
   };
 });
 
-// The tree's rows are the theme's tree rows, which follow the text size and the density. A
-// hidden tree measures nothing, and keeps the height it had.
-const gauge = useTemplateRef("gauge");
-const { height: gaugeHeight } = useElementSize(gauge);
-const rowHeight = computed<number>((previous = 0) =>
-  gaugeHeight.value > 0 ? Math.round(gaugeHeight.value) : previous,
-);
-
+const { rowHeight } = useRowHeight();
 const host = useTemplateRef("host");
 const tree = shallowRef<FileTree>();
 /** What Go said of each row a folder listed, by the row. */
@@ -350,7 +347,11 @@ function build() {
 }
 
 onMounted(build);
-onBeforeUnmount(() => tree.value?.cleanUp());
+onBeforeUnmount(() => {
+  tree.value?.cleanUp();
+  // What still waits for a listing then finds its tree gone.
+  tree.value = undefined;
+});
 watch(builtFrom, build);
 
 // What git says of the workspace's own files stands on their rows: a letter on a changed one,
@@ -424,7 +425,11 @@ const refresh = useDebounceFn(async () => {
     } else if (shown.getDirectoryLoadState(treeRow) !== "loaded") {
       continue;
     } else if (expanded.has(treeRow)) {
-      shown.replaceChildren(treeRow, await listRows(treeRow));
+      const listing = await listRows(treeRow);
+      if (tree.value !== shown) {
+        return;
+      }
+      shown.replaceChildren(treeRow, listing);
     } else {
       // The tree takes a folder as not listed only once it holds nothing.
       shown.replaceChildren(treeRow, { paths: [] });
@@ -703,12 +708,14 @@ async function deleteRows(rows: string[]) {
  */
 async function removeMod(mod: Mod, deletesFolder: boolean) {
   const mods = openWorkspace.value?.mods ?? [];
+  const deletedPaths = [mod.folder, mod.launcherDescriptorPath].filter(Boolean);
   const isConfirmed = await askConfirm({
     title: deletesFolder
       ? `Delete ${mod.name}'s folder?`
       : `Remove ${mod.name} from the workspace?`,
     description: deletesFolder
-      ? `${mod.folder} goes to PMT's trash, and the mod leaves the workspace.`
+      ? `${mod.folder} ${mod.launcherDescriptorPath ? "and its .mod file go" : "goes"} to PMT's ` +
+        "trash, and the mod leaves the workspace."
       : "Its folder stays on disk.",
     confirmLabel: deletesFolder ? "Delete" : "Remove",
     isDestructive: true,
@@ -720,7 +727,7 @@ async function removeMod(mod: Mod, deletesFolder: boolean) {
   const undo = deletesFolder
     ? await applyEdit({
         label: `Delete ${mod.name}'s folder`,
-        parts: [makeEditPart(EditWork.WorkDelete, mod.folder)],
+        parts: deletedPaths.map((path) => makeEditPart(EditWork.WorkDelete, path)),
       })
     : undefined;
   if (deletesFolder && undo === undefined) {
@@ -773,8 +780,8 @@ function openClicked(mouseEvent: MouseEvent, isPreview: boolean) {
 
 function pressKey(keyboardEvent: KeyboardEvent) {
   const key = keyboardEvent.key.toLowerCase();
-  const focused = tree.value?.getFocusedPath();
-  const rows = listSelectedRows(undefined).filter((treeRow) => !isRootRow(treeRow));
+  const focused = tree.value?.getFocusedPath() ?? undefined;
+  const rows = listSelectedRows(focused).filter((treeRow) => !isRootRow(treeRow));
   if (keyboardEvent.composedPath().some((node) => node instanceof HTMLInputElement)) {
     return;
   }
@@ -786,18 +793,25 @@ function pressKey(keyboardEvent: KeyboardEvent) {
   } else if (keyboardEvent.ctrlKey && (key === "z" || key === "y")) {
     keyboardEvent.preventDefault();
     void stepEdits(key === "z" && !keyboardEvent.shiftKey);
-  } else if (key === "f2") {
-    tree.value?.startRenaming();
+  } else if (key === "f2" && focused && !isRootRow(focused)) {
+    tree.value?.startRenaming(focused);
   } else if (key === "delete" && rows.length > 0) {
     void deleteRows(rows);
   }
 }
 
-/** Gives what is dragged out of the tree its paths as text, as for an agent's prompt box. */
+/**
+ * Gives what is dragged out of the tree its paths as text, as for an agent's prompt box, and those
+ * of its files for an editor group to open.
+ */
 function tagDrag(dragEvent: DragEvent) {
-  const paths = listSelectedRows(findEventRow(dragEvent)).map(findPath);
+  const rows = listSelectedRows(findEventRow(dragEvent));
+  const filePaths = rows.filter((treeRow) => !treeRow.endsWith("/")).map(findPath);
 
-  dragEvent.dataTransfer?.setData("text/plain", paths.join("\n"));
+  dragEvent.dataTransfer?.setData("text/plain", rows.map(findPath).join("\n"));
+  if (filePaths.length > 0) {
+    dragEvent.dataTransfer?.setData(PATHS_DRAG_TYPE, JSON.stringify(filePaths));
+  }
 }
 
 // The menu is of the row under the pointer, or of every selected row where that is one of them.
@@ -964,7 +978,6 @@ defineExpose({
 </script>
 
 <template>
-  <span ref="gauge" class="invisible absolute h-tree-row" />
   <UContextMenu :content="{ onCloseAutoFocus: resumeAfterMenu }" :items="menu">
     <div
       ref="host"

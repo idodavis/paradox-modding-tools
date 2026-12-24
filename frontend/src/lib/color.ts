@@ -28,7 +28,11 @@ export function readThemeColors<Name extends string>(
   probe.dataset.contrast = isHighContrast ? "high" : "normal";
 
   const colors = names.map((name) => {
-    probe.style.color = `var(--${name})`;
+    // High contrast keeps the colors of script within the limits of words in a color.
+    probe.style.color =
+      isHighContrast && name.startsWith("syn-")
+        ? `oklch(from var(--${name}) clamp(var(--text-darkest), l, var(--text-lightest)) c h)`
+        : `var(--${name})`;
 
     const color = new Color(getComputedStyle(probe).color).to("srgb");
 

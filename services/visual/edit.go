@@ -1,6 +1,7 @@
 package visual
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -30,11 +31,11 @@ func (s *Service) AddLayer(coat document.Site, role LayerRole, after *document.S
 		return loadorder.FileEdit{}, err
 	}
 
-	coatKey := e.tree.Unquoted(e.tree.Statements[block].Key)
-	if !e.tree.Statements[block].IsBlock() {
+	coatKey := e.tree.Unquoted(block.KeySpan)
+	if !block.IsBlock() {
 		return loadorder.FileEdit{}, fmt.Errorf("%s is written as another coat's key", coatKey)
 	}
-	if _, ok := e.tree.FindChild(block, string(RolePattern)); ok && role == RolePattern {
+	if _, ok := block.FindChild(string(RolePattern)); ok && role == RolePattern {
 		return loadorder.FileEdit{}, fmt.Errorf("%s has a pattern already", coatKey)
 	}
 
@@ -51,7 +52,7 @@ func (s *Service) AddLayer(coat document.Site, role LayerRole, after *document.S
 	if err != nil {
 		return loadorder.FileEdit{}, err
 	}
-	if e.tree.Statements[above].Parent != block {
+	if above.Parent() != block {
 		return loadorder.FileEdit{}, fmt.Errorf("a layer of %s can only follow another of its own", coatKey)
 	}
 
@@ -83,9 +84,9 @@ func (s *Service) AddInstances(layers []document.Site) (loadorder.FileEdit, erro
 
 	var requests []jomini.EditRequest
 	for _, statement := range statements {
-		layer, ok := lookupLayer(e.tree, statement, e.facts)
+		layer, ok := e.facts.Layers[LayerRole(statement.Key())]
 		if !ok || layer.NewInstance == "" {
-			return loadorder.FileEdit{}, fmt.Errorf("a %s has no instances", e.tree.Unquoted(e.tree.Statements[statement].Key))
+			return loadorder.FileEdit{}, fmt.Errorf("a %s has no instances", statement.Key())
 		}
 
 		requests = append(requests, jomini.EditRequest{
@@ -139,17 +140,16 @@ func (s *Service) RemoveBlocks(sites []document.Site) (loadorder.FileEdit, error
 		return loadorder.FileEdit{}, err
 	}
 
-	slices.Sort(statements)
+	slices.SortFunc(statements, func(first, second *jomini.Statement) int {
+		return cmp.Compare(first.Position, second.Position)
+	})
 
 	var requests []jomini.EditRequest
-	for _, statement := range slices.Compact(statements) {
-		// One inside another goes with it.
-		holder := e.tree.Statements[statement].Parent
-		for holder > 0 && !slices.Contains(statements, holder) {
-			holder = e.tree.Statements[holder].Parent
-		}
-
-		if holder == 0 {
+	var removed jomini.Span
+	for _, statement := range statements {
+		// One given twice, or inside another, goes with the first.
+		if !removed.Contains(statement.Span.Start) {
+			removed = statement.Span
 			requests = append(requests, jomini.EditRequest{Act: jomini.Remove, Statement: statement})
 		}
 	}
@@ -171,14 +171,14 @@ func (s *Service) PasteCoat(coat document.Site, script string) (loadorder.FileEd
 		return loadorder.FileEdit{}, err
 	}
 
-	written := e.tree.Statements[statements[0]]
+	written := statements[0]
 	head := e.tree.Text[written.Span.Start:written.ResolveValueSpan().Start]
 
 	return e.makeEdit("Paste a coat of arms",
 		jomini.EditRequest{
-			Act: jomini.AddBefore, Statement: statements[0], Lines: slices.Concat([]string{head + "{"}, lines, []string{"}"}),
+			Act: jomini.AddBefore, Statement: written, Lines: slices.Concat([]string{head + "{"}, lines, []string{"}"}),
 		},
-		jomini.EditRequest{Act: jomini.Remove, Statement: statements[0]})
+		jomini.EditRequest{Act: jomini.Remove, Statement: written})
 }
 
 // CreateCoat returns the edit that makes a file of a mod with a coat of a name: the one a script
@@ -200,8 +200,9 @@ func (s *Service) CreateCoat(modID, name, script string) (loadorder.FileEdit, er
 	}
 
 	// An empty file's tree indents the lines as a new file has them.
-	edits, err := jomini.Parse("").Edit(jomini.EditRequest{
-		Act: jomini.AddLast, Lines: slices.Concat([]string{key + " = {"}, lines, []string{"}"}),
+	empty := jomini.Parse("")
+	edits, err := empty.Edit(jomini.EditRequest{
+		Act: jomini.AddLast, Statement: empty.File(), Lines: slices.Concat([]string{key + " = {"}, lines, []string{"}"}),
 	})
 	if err != nil {
 		return loadorder.FileEdit{}, err
@@ -223,19 +224,13 @@ func (s *Service) CopyCoat(coat document.Site, modID string) (loadorder.FileEdit
 		return loadorder.FileEdit{}, err
 	}
 
-	written := e.tree.Statements[statements[0]]
-	text := e.tree.TextAt(written.Span) + "\n"
-
-	// A constant is declared above what uses it, which may be another constant.
-	for _, statement := range slices.Backward(slices.Collect(e.tree.Children(0))) {
-		declared := e.tree.Statements[statement]
-		name, isConstant := strings.CutPrefix(e.tree.TextAt(declared.Key), "@")
-		if isConstant && declared.Span.End <= written.Span.Start && strings.Contains(text, name) {
-			text = e.tree.TextAt(declared.Span) + "\n" + text
-		}
+	var text string
+	written := statements[0]
+	for _, statement := range append(written.ListConstants(), written) {
+		text += statement.Text() + "\n"
 	}
 
-	return makeCoatFile(e.loadOrder, modID, files.ToSlug(e.tree.Unquoted(written.Key)), text)
+	return makeCoatFile(e.loadOrder, modID, files.ToSlug(e.tree.Unquoted(written.KeySpan)), text)
 }
 
 // A coatFile is a file of coats that an edit is made for, as it is typed.
@@ -263,7 +258,7 @@ func (s *Service) openFile(filePath string) (*coatFile, error) {
 }
 
 // openSites returns the file that sites are in, with the statement at each.
-func (s *Service) openSites(sites []document.Site) (*coatFile, []int32, error) {
+func (s *Service) openSites(sites []document.Site) (*coatFile, []*jomini.Statement, error) {
 	if len(sites) == 0 {
 		return nil, nil, errors.New("there is nothing to change")
 	}
@@ -278,8 +273,8 @@ func (s *Service) openSites(sites []document.Site) (*coatFile, []int32, error) {
 	return e, statements, err
 }
 
-func (e *coatFile) findStatements(sites []document.Site) ([]int32, error) {
-	var statements []int32
+func (e *coatFile) findStatements(sites []document.Site) ([]*jomini.Statement, error) {
+	var statements []*jomini.Statement
 	for _, site := range sites {
 		statement, err := e.findStatement(site)
 		if err != nil {
@@ -294,10 +289,10 @@ func (e *coatFile) findStatements(sites []document.Site) ([]int32, error) {
 
 // findStatement returns the statement at a site, and an error where the file has changed since the
 // site was given, or is another.
-func (e *coatFile) findStatement(site document.Site) (int32, error) {
+func (e *coatFile) findStatement(site document.Site) (*jomini.Statement, error) {
 	statement, ok := e.tree.LookupStatementAt(site.Range)
 	if !ok || site.Path != e.path {
-		return 0, fmt.Errorf("%s has changed at line %d", filepath.Base(site.Path), site.Range.StartLine)
+		return nil, fmt.Errorf("%s has changed at line %d", filepath.Base(site.Path), site.Range.StartLine)
 	}
 
 	return statement, nil
@@ -316,9 +311,9 @@ func (e *coatFile) makeEdit(label string, requests ...jomini.EditRequest) (loado
 }
 
 // addFirstLayer returns the request that writes lines above the first layer a coat's block has.
-func (e *coatFile) addFirstLayer(block int32, lines []string) jomini.EditRequest {
-	for child := range e.tree.Children(block) {
-		if _, ok := lookupLayer(e.tree, child, e.facts); ok {
+func (e *coatFile) addFirstLayer(block *jomini.Statement, lines []string) jomini.EditRequest {
+	for child := range block.Children() {
+		if e.facts.isLayer(child) {
 			return jomini.EditRequest{Act: jomini.AddBefore, Statement: child, Lines: lines}
 		}
 	}
@@ -328,9 +323,9 @@ func (e *coatFile) addFirstLayer(block int32, lines []string) jomini.EditRequest
 
 // setProperty returns the request that writes a property in a block, and false where one that is
 // to be taken out is not there.
-func (e *coatFile) setProperty(block int32, property Property) (jomini.EditRequest, bool) {
-	written, isWritten := e.tree.FindChild(block, property.Key)
-	value := e.writeValue(written, property)
+func (e *coatFile) setProperty(block *jomini.Statement, property Property) (jomini.EditRequest, bool) {
+	written, isWritten := block.FindChild(property.Key)
+	value := writeValue(written, property)
 	switch {
 	case value == "":
 		return jomini.EditRequest{Act: jomini.Remove, Statement: written}, isWritten
@@ -341,10 +336,10 @@ func (e *coatFile) setProperty(block int32, property Property) (jomini.EditReque
 	request := jomini.EditRequest{
 		Act: jomini.AddLast, Statement: block, Lines: []string{property.Key + " = " + value},
 	}
-	for child := range e.tree.Children(block) {
-		_, isLayer := lookupLayer(e.tree, child, e.facts)
-		isPattern := isLayer && !e.tree.Statements[child].IsBlock()
-		if isPattern || !isLayer && e.tree.Unquoted(e.tree.Statements[child].Key) != instanceKey {
+	for child := range block.Children() {
+		isLayer := e.facts.isLayer(child)
+		isPattern := isLayer && !child.IsBlock()
+		if isPattern || !isLayer && child.Key() != instanceKey {
 			request.Act, request.Statement = jomini.AddAfter, child
 		}
 	}
@@ -353,14 +348,18 @@ func (e *coatFile) setProperty(block int32, property Property) (jomini.EditReque
 }
 
 // writeValue returns the value of a property as script writes it, and "" for none. written is the
-// statement that has the value now, or 0.
-func (e *coatFile) writeValue(written int32, property Property) string {
+// statement that has the value now, or nil.
+func writeValue(written *jomini.Statement, property Property) string {
 	switch {
 	case property.Text != "":
 		return `"` + property.Text + `"`
 
 	case property.Color != nil:
-		block, _ := e.tree.ToColorBlock(written)
+		var block jomini.ColorBlock
+		if written != nil {
+			block, _ = written.ToColorBlock()
+		}
+
 		recolored, ok := block.Recolor(*property.Color)
 		if !ok {
 			// A color that was a name, or none, is written as rgb out of 255.
@@ -388,13 +387,6 @@ func (e *coatFile) writeValue(written int32, property Property) string {
 // writeNumber returns a number as script writes it, with no more than six decimals.
 func writeNumber(number float64) string {
 	return strconv.FormatFloat(math.Round(number*1e6)/1e6, 'f', -1, 64)
-}
-
-// lookupLayer returns the facts of the layer a statement writes, and false where it writes none.
-func lookupLayer(tree *jomini.Tree, statement int32, facts *coatFacts) (*layerFacts, bool) {
-	layer, ok := facts.Layers[LayerRole(tree.Unquoted(tree.Statements[statement].Key))]
-
-	return layer, ok
 }
 
 // makeLayerLines returns the lines of a new layer of a role, for the coat of a key.
@@ -441,25 +433,18 @@ func readCoatLines(script string, facts *coatFacts) ([]string, error) {
 		return nil, fmt.Errorf("the script has an error in line %d", tree.Lines.ToTextPosition(tree.Errors[0].Span.Start).Line+1)
 	}
 
-	held, block := jomini.Span{End: len(script)}, int32(0)
-	isLayer := func(statement int32) bool {
-		_, ok := lookupLayer(tree, statement, facts)
-
-		return ok
+	held := script
+	statements := slices.Collect(tree.File().Children())
+	if len(statements) == 1 && statements[0].IsBlock() && !facts.isLayer(statements[0]) {
+		held, statements = statements[0].Inside(), slices.Collect(statements[0].Children())
 	}
 
-	statements := slices.Collect(tree.Children(0))
-	if len(statements) == 1 && tree.Statements[statements[0]].IsBlock() && !isLayer(statements[0]) {
-		written := tree.Statements[statements[0]].Block
-		held, block = jomini.Span{Start: written.Start + 1, End: written.End - 1}, statements[0]
-	}
-
-	if !slices.ContainsFunc(slices.Collect(tree.Children(block)), isLayer) {
+	if !slices.ContainsFunc(statements, facts.isLayer) {
 		return nil, errors.New("the script is no coat of arms")
 	}
 
 	var lines []string
-	for line := range strings.Lines(tree.TextAt(held)) {
+	for line := range strings.Lines(held) {
 		if line = strings.TrimSpace(line); line != "" {
 			lines = append(lines, line)
 		}

@@ -195,8 +195,7 @@ func (s *Service) ResolveCoat(filePath string, line int, picks []ListPick) (Coat
 		loadOrder = loadOrder.Filter(nil)
 	}
 
-	walked := loadOrder.FindDocument(filePath)
-	record, ok := findCoat(walked.Records, line)
+	record, ok := findCoat(loadOrder.FindDocument(filePath).Records, line)
 	if !ok {
 		return Coat{}, fmt.Errorf("%s has no coat of arms", filepath.Base(filePath))
 	}
@@ -205,7 +204,7 @@ func (s *Service) ResolveCoat(filePath string, line int, picks []ListPick) (Coat
 		loadOrder: loadOrder, facts: &lookupFacts(open.Game).Coats, picks: picks, site: record.Site,
 	}
 	coat := Coat{
-		Key: record.Reference.Key, Site: record.Site, Script: readScript(walked.Tree, record.Site),
+		Key: record.Reference.Key, Site: record.Site, Script: strings.TrimSpace(record.Statement.Inside()),
 		Layers: r.resolveLayers(loadOrder.Resolve(record)), Shading: r.resolveShading(),
 	}
 	coat.Width, coat.Height = r.findSize()
@@ -231,18 +230,6 @@ func findCoat(records []document.Record, line int) (document.Record, bool) {
 	}
 
 	return found, hasFound
-}
-
-// readScript returns what the block of a coat holds, and "" for a coat with no block.
-func readScript(tree *jomini.Tree, site document.Site) string {
-	coat, ok := tree.LookupStatementAt(site.Range)
-	if !ok || !tree.Statements[coat].IsBlock() {
-		return ""
-	}
-
-	inside := strings.TrimPrefix(tree.TextAt(tree.Statements[coat].Block), "{")
-
-	return strings.TrimSpace(strings.TrimSuffix(inside, "}"))
 }
 
 // A coatResolver works out the layers of one coat, whose site is where it is written.

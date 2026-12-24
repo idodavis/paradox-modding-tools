@@ -22,7 +22,8 @@ type NewModOptions struct {
 	// with a FixedModFolder always takes the launcher's.
 	ParentFolder string `json:"parentFolder"`
 
-	// Folders are those of the game's ModFolders to make in it, each as its row names it.
+	// Folders are those of the game's ModFolders to make in it, each as its row names it, and nil
+	// for every one.
 	Folders []string `json:"folders"`
 
 	// Language is the language of its first localization file, and "" for the base one.
@@ -109,7 +110,7 @@ func BuildNewMod(game *Game, installFolder string, options NewModOptions) (NewMo
 
 	language := cmp.Or(options.Language, loc.BaseLanguage)
 	for _, modFolder := range game.ModFolders {
-		if !slices.Contains(options.Folders, modFolder.Folder) {
+		if options.Folders != nil && !slices.Contains(options.Folders, modFolder.Folder) {
 			continue
 		}
 

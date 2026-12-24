@@ -163,9 +163,14 @@ export function MoveTab(move: $models.TabMove): $CancellablePromise<void> {
 }
 
 /**
- * OpenAppWindow opens an app window, at 1,200 by 800 on its address, with the tabs given opened in
- * its active editor group as OpenTab opens each, the last one shown, and sends
- * EventAppWindowsChanged. It is an error where one of its name is open.
+ * OpenAppWindow opens an app window on its address, with the tabs given opened in its active editor
+ * group as OpenTab opens each, the last one shown, and sends EventAppWindowsChanged. One of Code
+ * with no editor groups takes the main window's. It opens as the last one of its type was left, and
+ * 1,200 by 800 in the middle of the screen the first time, or where that place is on no screen now.
+ * Each open one of its type moves it 32 pixels right and down. It is an error where one of its name
+ * is open.
+ * 
+ * An app window that the user closes gives its tabs to the one that then holds Code.
  */
 export function OpenAppWindow(appWindow: $models.AppWindow, tabs: $models.Tab[] | null): $CancellablePromise<void> {
     return $Call.ByID(3217036758, appWindow, tabs);
@@ -212,11 +217,11 @@ export function SaveSetting(key: $models.SettingKey, value: any, workspaceID: st
 }
 
 /**
- * ShowAddress has the app window that holds a page show an address of it, and brings that one to
- * the front. That app window is told by EventAddressShown.
+ * ShowAddress has an app window show an address, and brings it to the front. The app window is told
+ * by EventAddressShown.
  */
-export function ShowAddress(page: string, address: string): $CancellablePromise<void> {
-    return $Call.ByID(897543646, page, address);
+export function ShowAddress(name: string, address: string): $CancellablePromise<void> {
+    return $Call.ByID(897543646, name, address);
 }
 
 /**
@@ -227,8 +232,8 @@ export function ShowAppWindow(name: string): $CancellablePromise<void> {
 }
 
 /**
- * ShowFile opens a tab of a file in the main window, unless a tab of some app window shows the file
- * already, as a compare with the file at its right does.
+ * ShowFile opens a tab of a file in the app window that holds Code, unless a tab of some app window
+ * shows the file already, as a compare with the file at its right does.
  */
 export function ShowFile(path: string): $CancellablePromise<void> {
     return $Call.ByID(1860815664, path);

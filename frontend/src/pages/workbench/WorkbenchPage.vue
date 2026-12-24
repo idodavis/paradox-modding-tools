@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useOverlay } from "@nuxt/ui/composables";
 import { useQuery } from "@pinia/colada";
-import { useEventListener } from "@vueuse/core";
+import { useElementSize, useEventListener } from "@vueuse/core";
+import { Window } from "@wailsio/runtime";
 import {
   computed,
   defineAsyncComponent,
@@ -13,23 +14,29 @@ import {
 } from "vue";
 import { useRouter } from "vue-router";
 
+import { useMonaco } from "@/app/useMonaco";
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import type { Indent } from "@/app/useSettings";
+import { useUnsavedTexts } from "@/app/useUnsavedTexts";
 import {
   APP_WINDOW_NAME,
+  findCodeHolder,
+  findPartWindow,
   IS_MAIN_WINDOW,
   makeExplorerWindow,
   MAIN_WINDOW_NAME,
+  nameAppWindow,
 } from "@/app/windows";
 import ExplorerView from "@/components/ExplorerView.vue";
 import FindingTally from "@/components/FindingTally.vue";
 import StatusBarItems from "@/components/StatusBarItems.vue";
 import TipStrip from "@/components/TipStrip.vue";
 import { ENCODING_LABELS } from "@/lib/file";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatNumber } from "@/lib/format";
 import { makeKeptStorage } from "@/lib/kept";
 import { listNamesWithin } from "@/lib/path";
+import { readQuery } from "@/lib/query";
 import { useSavedPixelSize } from "@/lib/splitter";
 import { describeLanguage } from "@/lib/syntax";
 import {
@@ -41,16 +48,10 @@ import {
   makeSheetTab,
   nameCompareSide,
 } from "@/lib/tabs";
-import {
-  layoutQuery,
-  useCloseAppWindow,
-  useOpenAppWindow,
-  useOpenTab,
-  useShowAppWindow,
-} from "@/queries/app";
+import { appWindowsQuery, layoutQuery, useCloseAppWindow, useOpenAppWindow } from "@/queries/app";
 import { gitStatusQuery, nameGitHead } from "@/queries/git";
 import { useRefreshWiki, wikiQuery } from "@/queries/wiki";
-import { placeQuery, useSaveTexts } from "@/queries/workspace";
+import { openWorkspaceQuery, placeQuery } from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
 import { useWorkbenchStore } from "@/stores/workbench";
 import type { Site } from "@internal/document";
@@ -71,7 +72,11 @@ import WorkbenchSidebarViews from "./WorkbenchSidebarViews.vue";
 import WorkbenchSourceControlView from "./WorkbenchSourceControlView.vue";
 import WorkbenchWikiPane from "./WorkbenchWikiPane.vue";
 
-const { explorer = "", alone = "" } = defineProps<{
+const {
+  explorer = "",
+  alone = "",
+  look = "",
+} = defineProps<{
   /**
    * What this app window's explorer lists, as the address says it: every section for none given,
    * no explorer for "none", else one section by its name or one folder by its path.
@@ -82,6 +87,8 @@ const { explorer = "", alone = "" } = defineProps<{
    * its name, as "terminal", and "" for all of Code.
    */
   alone?: string;
+  /** The key the Wiki is to show, and "" for none. */
+  look?: string;
 }>();
 
 const router = useRouter();
@@ -91,9 +98,7 @@ const { readSetting } = useSettings();
 const { workspaceId } = useOpenedWorkspace();
 const { mutateAsync: openAppWindow } = useOpenAppWindow();
 const { mutate: closeAppWindow } = useCloseAppWindow();
-const { mutate: showAppWindow } = useShowAppWindow();
-const { mutateAsync: openLayoutTab } = useOpenTab();
-const { mutate: saveTexts } = useSaveTexts();
+const { saveTexts } = useUnsavedTexts();
 
 const hasSidebar = computed(() => explorer !== "none");
 // An app window of one explorer has neither the sidebar's other views nor what Code says of the
@@ -111,7 +116,12 @@ workbenchStore.takeRequests(
 // The Wiki pane at the editors' right is as wide as it was left too, and closes when folded shut.
 const SIDEBAR_SIZE = "pmt.app.workbench.sidebarSize";
 const WIKI_SIZE = "pmt.app.workbench.wikiSize";
+const WIKI_MIN_SIZE = 320;
 const splitter = useTemplateRef("splitter");
+// USplitter's type leaves its element out, which every component has.
+const { width: splitterWidth } = useElementSize(
+  () => (splitter.value as { $el?: HTMLElement } | null)?.$el,
+);
 const sidebarSize = useSavedPixelSize(splitter, 0, SIDEBAR_SIZE, 280);
 const wikiPane = explorer === "none" ? 1 : 2;
 const wikiSize = useSavedPixelSize(splitter, wikiPane, WIKI_SIZE, 520);
@@ -130,7 +140,7 @@ const panes = computed(() => [
         },
       ]
     : []),
-  { id: "editors", slot: "editors" as const, order: 1 },
+  { id: "editors", slot: "editors" as const, order: 1, class: "min-w-[320px]" },
   ...(workbenchStore.isWikiShown
     ? [
         {
@@ -138,8 +148,8 @@ const panes = computed(() => [
           slot: "wiki" as const,
           order: 2,
           sizeUnit: "px" as const,
-          defaultSize: wikiSize.size(),
-          minSize: 320,
+          defaultSize: fitWikiSize(),
+          minSize: WIKI_MIN_SIZE,
           collapsible: true,
           collapsedSize: 0,
         },
@@ -159,6 +169,28 @@ watch(
     }
   },
 );
+
+/**
+ * Returns the width of the Wiki pane: as it was left, or what the sidebar and the editors' 320
+ * pixels leave it. Those are a class, since every pane sized in pixels would grow with the app
+ * window. The splitter has no width while the page is hidden.
+ */
+function fitWikiSize() {
+  const sidebarWidth = hasSidebar.value && !workbenchStore.isSidebarFolded ? sidebarSize.size() : 0;
+
+  return Math.min(wikiSize.size(), (splitterWidth.value || Infinity) - sidebarWidth - 320);
+}
+
+// The Wiki pane narrows with the app window, and folds once it has no room.
+watch(splitterWidth, () => {
+  const size = fitWikiSize();
+
+  if (size < WIKI_MIN_SIZE) {
+    workbenchStore.isWikiShown = false;
+  } else if (workbenchStore.isWikiShown) {
+    splitter.value?.panelsRef.at(wikiPane)?.resize(size);
+  }
+});
 
 function setPaneFolded(pane: number, isFolded: boolean) {
   if (hasSidebar.value && pane === 0) {
@@ -181,6 +213,16 @@ function savePaneSizes(handle: number, isDragging: boolean) {
 // The editor groups are Go's, as rows of columns. An app window with none yet shows one that is
 // empty, which the first tab opened makes.
 const { data: appWindow } = useQuery(() => layoutQuery(APP_WINDOW_NAME));
+// The system's title of an app window of editors is the file the user works in there.
+watch(
+  () => (appWindow.value?.windowType === "editors" ? nameAppWindow(appWindow.value) : ""),
+  (title) => {
+    if (title !== "") {
+      void Window.SetTitle(title);
+    }
+  },
+  { immediate: true },
+);
 const groupRows = computed(() => {
   const kept = (appWindow.value?.editorGroups ?? []).map((groupRow) => groupRow ?? []);
   const empty: EditorGroup = { id: 0, tabs: null, activeTab: 0 };
@@ -214,7 +256,7 @@ const PANEL_SIZE = "pmt.app.workbench.panelSize";
 const editorsSplitter = useTemplateRef("editorsSplitter");
 const panelSize = useSavedPixelSize(editorsSplitter, 1, PANEL_SIZE, 220);
 const editorPanes = computed(() => [
-  { id: "editorGroups", slot: "editorGroups" as const, order: 0 },
+  { id: "editorGroups", slot: "editorGroups" as const, order: 0, class: "min-h-[120px]" },
   ...(workbenchStore.isPanelShown
     ? [
         {
@@ -230,6 +272,10 @@ const editorPanes = computed(() => [
       ]
     : []),
 ]);
+
+// Monaco takes the app's services and colors from here, before anything below starts it.
+useMonaco();
+
 const { findingList } = useFindings();
 
 useSyntax();
@@ -286,16 +332,6 @@ async function defineNew() {
   if (fix !== undefined) {
     await workbenchStore.applyFix(fix, fix.caret.path);
   }
-}
-
-// An app window of one part of Code alone has no editors: a file picked there shows in the main
-// one, at the site's range where a site is picked.
-function openInMainWindow({ path, range }: Pick<Site, "path"> & Partial<Site>) {
-  void openLayoutTab({
-    appWindowName: MAIN_WINDOW_NAME,
-    tab: makeFileTab(path, false),
-    options: { editorGroup: 0, beside: false, range: range ?? null },
-  }).then(() => showAppWindow(MAIN_WINDOW_NAME));
 }
 
 function openExplorerWindow(explored: string, title: string) {
@@ -364,8 +400,66 @@ function listFileMenu(paths: string[]) {
 // The page's own items stand in the status bar while it is shown.
 const isShown = ref(false);
 
-onActivated(() => (isShown.value = true));
+onActivated(() => {
+  isShown.value = true;
+  keepWorkedWindow();
+});
 onDeactivated(() => (isShown.value = false));
+
+// The Wiki and the Terminal, each in an app window of its own, follow the one with editors that
+// the user last worked in, and the one that holds Code once that has closed.
+useEventListener(window, "focus", keepWorkedWindow);
+
+function keepWorkedWindow() {
+  if (isShown.value && alone === "") {
+    workbenchStore.workedWindow = APP_WINDOW_NAME;
+  }
+}
+
+const { data: appWindows } = useQuery(appWindowsQuery);
+const codeHolderName = computed(() => findCodeHolder(appWindows.value));
+
+watch(
+  appWindows,
+  (openWindows) => {
+    const openNames = [MAIN_WINDOW_NAME, ...(openWindows ?? []).map((other) => other.name)];
+    if (
+      openWindows !== undefined &&
+      codeHolderName.value === APP_WINDOW_NAME &&
+      !openNames.includes(workbenchStore.workedWindow)
+    ) {
+      workbenchStore.workedWindow = APP_WINDOW_NAME;
+    }
+  },
+  { immediate: true },
+);
+
+// The Wiki whose own app window closes goes back to the pane beside Code. The workspace that
+// closes takes that app window with it, and leaves no Code to go back to.
+watch(
+  () => findPartWindow(appWindows.value ?? [], "wiki") !== undefined,
+  async (isOpen) => {
+    const isBack = !isOpen && codeHolderName.value === APP_WINDOW_NAME;
+    if (isBack && (await readQuery(openWorkspaceQuery))) {
+      workbenchStore.isWikiShown = true;
+    }
+  },
+);
+
+// A key to show in the Wiki is an order the address gives once. Taken, it leaves the address, so
+// that the same key can be asked for again.
+watch(
+  () => look,
+  (key) => {
+    if (key !== "") {
+      void workbenchStore.showInWiki(key);
+      void router.replace({
+        query: { explorer: explorer || undefined, alone: alone || undefined },
+      });
+    }
+  },
+  { immediate: true },
+);
 
 const activeOpen = computed(() => modelsStore.openModels.get(activePath.value));
 const { data: activePlace } = useQuery(() => ({
@@ -384,6 +478,19 @@ const repository = computed(() => {
     repositories.find((listed) => listNamesWithin(listed.folder, activePath.value) !== undefined) ??
     repositories.at(0)
   );
+});
+const branchLabel = computed(() => {
+  if (repository.value === undefined) {
+    return "";
+  }
+
+  const { ahead, behind, upstream } = repository.value;
+  const distance =
+    upstream !== "" && (ahead > 0 || behind > 0)
+      ? ` ${formatNumber(ahead)}↑ ${formatNumber(behind)}↓`
+      : "";
+
+  return nameGitHead(repository.value) + distance;
 });
 // The status bar says where the wiki's last refresh did not fetch every page, and fetches again.
 const { data: wiki } = useQuery(() => ({ ...wikiQuery, enabled: workspaceId.value !== "" }));
@@ -450,7 +557,7 @@ const encodingMenu = computed(() => [
       type: "checkbox" as const,
       label: ENCODING_LABELS[encoding],
       checked: activeOpen.value?.encoding === encoding,
-      onSelect: () => saveTexts({ paths: [activePath.value], encoding }),
+      onSelect: () => void saveTexts([activePath.value], encoding),
     })),
 ]);
 
@@ -461,7 +568,7 @@ useEventListener(window, "mouseup", (mouseEvent) => {
   const by = MOUSE_STEPS[mouseEvent.button];
   if (isShown.value && by !== undefined) {
     mouseEvent.preventDefault();
-    workbenchStore.stepSite(by);
+    void workbenchStore.stepSite(by);
   }
 });
 </script>
@@ -472,15 +579,15 @@ useEventListener(window, "mouseup", (mouseEvent) => {
       v-if="alone === 'wiki'"
       is-alone
       @close="closeAppWindow(APP_WINDOW_NAME)"
-      @open="openInMainWindow"
-      @open-file="openInMainWindow({ path: $event })"
+      @open="openSite($event, false)"
+      @open-file="openFile($event, false)"
     />
     <WorkbenchPanel
       v-else-if="alone !== ''"
       :alone-view="alone"
       :finding-list="findingList"
       @close="closeAppWindow(APP_WINDOW_NAME)"
-      @open="openInMainWindow"
+      @open="openSite($event, false)"
     />
     <div v-else class="flex min-h-0 flex-1">
       <nav
@@ -646,7 +753,7 @@ useEventListener(window, "mouseup", (mouseEvent) => {
         <UButton
           v-if="repository"
           icon="i-lucide-git-branch"
-          :label="nameGitHead(repository)"
+          :label="branchLabel"
           size="xs"
           title="Source control"
           variant="ghost"

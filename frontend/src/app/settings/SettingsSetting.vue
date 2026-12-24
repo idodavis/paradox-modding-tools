@@ -116,6 +116,14 @@ const ticked = computed({
   set: (newTicked) => (value.value = listTicked(newTicked)),
 });
 
+// One page always stays ticked, so the last one cannot be unticked.
+const isPages = computed(() => setting.key === SettingKey.PagesSetting);
+const tallyChoices = computed(() =>
+  isPages.value && ticked.value.length === 1
+    ? choices.value.map((choice) => ({ ...choice, disabled: choice.value === ticked.value[0] }))
+    : choices.value,
+);
+
 function tickEvery(isTicked: boolean) {
   ticked.value = isTicked ? choices.value.map((choice) => choice.value) : [];
 }
@@ -281,13 +289,19 @@ const gameIcon = computed(() => findGameIcon(openWorkspace.value?.game ?? ""));
             <div class="flex items-center gap-1">
               <p class="flex-1 text-13 font-semibold text-highlighted">{{ setting.label }}</p>
               <UButton label="All" size="xs" variant="ghost" @click="tickEvery(true)" />
-              <UButton label="None" size="xs" variant="ghost" @click="tickEvery(false)" />
+              <UButton
+                v-if="!isPages"
+                label="None"
+                size="xs"
+                variant="ghost"
+                @click="tickEvery(false)"
+              />
             </div>
             <p class="mb-2.5 text-12 text-dimmed">{{ setting.description }}</p>
             <UCheckboxGroup
               v-model="ticked"
               class="max-h-[60vh] overflow-y-auto"
-              :items="choices"
+              :items="tallyChoices"
             />
           </div>
         </template>

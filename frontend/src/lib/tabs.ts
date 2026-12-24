@@ -8,6 +8,9 @@ import type { AppWindow, CompareSide, EditorGroup, Tab } from "@services/app";
  */
 export const TAB_DRAG_TYPE = "application/x-pmt-tab";
 
+/** The type of what a drag out of the explorer carries: the paths of its files in JSON. */
+export const PATHS_DRAG_TYPE = "application/x-pmt-paths";
+
 export function makeFileTab(path: string, isPreview: boolean, view = TabView.$zero): Tab {
   return { tabType: TabType.TabFile, id: path, sides: null, origin: "", view, isPreview };
 }

@@ -3,7 +3,6 @@ package loadorder
 import (
 	"maps"
 	"slices"
-	"strings"
 
 	"paradox-modding-tools/internal/document"
 	"paradox-modding-tools/internal/jomini"
@@ -303,7 +302,7 @@ func (r *resolver) readValue(record document.Record, lists []string) document.Re
 			record.Color = toColor(named)
 		}
 	case isRead:
-		record.Number = r.resolveNumber(record)
+		record.Number = resolveNumber(record)
 	case record.Tag != "":
 		record.Color = toColor(record)
 	}
@@ -367,28 +366,12 @@ func toColor(record document.Record) *jomini.Color {
 	return &color
 }
 
-// resolveNumber returns the number a record's plain value stands for, and nil where that is none. A
-// constant and an expression are worked out from the constants of the record's own file.
-func (r *resolver) resolveNumber(record document.Record) *float64 {
-	if number, ok := jomini.ParseNumber(record.Value); ok {
-		return &number
+// resolveNumber returns the number a record's plain value stands for, and nil where that is none.
+func resolveNumber(record document.Record) *float64 {
+	number, ok := jomini.ParseNumber(record.Value)
+	if !ok && record.Statement != nil {
+		number, ok = record.Statement.ResolveValue()
 	}
-	if !strings.HasPrefix(record.Value, "@") {
-		return nil
-	}
-
-	// The file may be gone since the record was read.
-	tree := r.FindDocument(record.Site.Path).Tree
-	if tree == nil {
-		return nil
-	}
-
-	statement, ok := tree.LookupStatementAt(record.Site.Range)
-	if !ok {
-		return nil
-	}
-
-	number, ok := tree.ResolveNumber(tree.Statements[statement].Value)
 	if !ok {
 		return nil
 	}

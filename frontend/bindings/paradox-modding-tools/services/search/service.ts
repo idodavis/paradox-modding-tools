@@ -41,8 +41,9 @@ export function ListReferenceHits(database: string, definitionKey: string, asked
  * Replace writes a text in place of the hits of a search at the sites given, which are those the
  * Search view still shows: one hit, a file's or all of them. Only the files of the user's own mods
  * change, those open in an editor too, as [workspace.Service.ApplySavedEdit] has it, and it returns
- * the edit that undoes it. In place of a regular expression's hit, $1 in the text is what its
- * first group matched. It returns an error where it would change nothing.
+ * the edit that undoes it. A file that changed on disk under unsaved text is left out. In place of
+ * a regular expression's hit, $1 in the text is what its first group matched. It returns an error
+ * where it would change nothing.
  */
 export function Replace(search: $models.TextSearch, replacement: string, shown: document$0.Site[] | null): $CancellablePromise<loadorder$0.FileEdit> {
     return $Call.ByID(826116896, search, replacement, shown);
@@ -68,8 +69,8 @@ export function SearchFile(search: $models.TextSearch, path: string): $Cancellab
 /**
  * SearchFiles returns up to a limit of the files of the given origins whose relative path fits
  * what was typed, the best first, and of two that fit alike the one of the mod that loads later,
- * so a mod's before the game's. A hit's ranges are its relative path's. A folder given keeps it to
- * the files below that folder, and "" to none.
+ * so a mod's before the game's and the agent folder's last. A hit's ranges are its relative
+ * path's. A folder given keeps it to the files below that folder, and "" to none.
  */
 export function SearchFiles(typed: string, origins: string[] | null, folder: string, limit: number): $CancellablePromise<match$0.Hit<files$0.File>[] | null> {
     return $Call.ByID(2092092931, typed, origins, folder, limit);

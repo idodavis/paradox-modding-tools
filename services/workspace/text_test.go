@@ -94,8 +94,8 @@ func TestService_SaveTexts(t *testing.T) {
 			openTab(t, service, path)
 			typeText(t, service, path, "x")
 
-			if err := service.SaveTexts([]string{path}, test.encoding); err != nil {
-				t.Fatalf("SaveTexts() returned an error: %v", err)
+			if changed, err := service.SaveTexts([]string{path}, test.encoding, nil); err != nil || len(changed) != 0 {
+				t.Fatalf("SaveTexts() = %q, %v, want no path and no error", changed, err)
 			}
 			if got := readFile(t, path); got != test.want {
 				t.Errorf("SaveTexts() wrote %q, want %q", got, test.want)
@@ -115,20 +115,29 @@ func TestService_SaveTextsChangedOnDisk(t *testing.T) {
 
 	sent := followEvent(t, service, EventTextChanged)
 	writeFile(t, "", path, "cold = { }\n")
-	if err := service.SaveTexts([]string{path}, ""); err == nil {
-		t.Error("SaveTexts() over another program's change returned no error, want one")
+
+	save := func(when string) {
+		changed, err := service.SaveTexts([]string{path}, "", nil)
+		if err != nil || !slices.Equal(changed, []string{path}) {
+			t.Errorf("SaveTexts() %s = %q, %v, want the file's path and no error", when, changed, err)
+		}
+		if got := readFile(t, path); got != "cold = { }\n" {
+			t.Errorf("SaveTexts() %s left %q, want what the other program wrote", when, got)
+		}
 	}
+	save("before the change was told")
 
 	textChange := waitFor(t, sent).(TextChange)
 	if !textChange.IsStale || !textChange.IsUnsaved || len(textChange.Edits) != 0 {
 		t.Errorf("after the file changed under unsaved text EventTextChanged carries %+v, want it stale with no edit", textChange)
 	}
 
-	if err := service.SaveTexts([]string{path}, ""); err != nil {
-		t.Errorf("SaveTexts() once the change was told returned an error: %v", err)
+	save("once the change was told")
+	if changed, err := service.SaveTexts([]string{path}, "", []string{path}); err != nil || len(changed) != 0 {
+		t.Errorf("SaveTexts() told to write over the file = %q, %v, want no path and no error", changed, err)
 	}
 	if got := readFile(t, path); got != "xcalm = { }\n" {
-		t.Errorf("SaveTexts() left %q, want the text typed", got)
+		t.Errorf("SaveTexts() told to write over the file left %q, want the text typed", got)
 	}
 }
 

@@ -9,6 +9,7 @@ import { formatNumber } from "@/lib/format";
 import { findDatabaseIcon } from "@/lib/game";
 import { ORIGIN_AGENT_FOLDER, ORIGIN_VANILLA } from "@/lib/origin";
 import { useKept } from "@/lib/useKept";
+import { useRowHeight } from "@/lib/useRowHeight";
 import { databasesQuery, definitionListsQuery } from "@/queries/editor";
 import type { Site } from "@internal/document";
 import type { Root } from "@internal/files";
@@ -67,6 +68,7 @@ const MORE = 200;
 
 const { readSetting } = useSettings();
 const { workspaceId, describeOrigin } = useOpenedWorkspace();
+const { rowHeight } = useRowHeight();
 
 function makeId(...parts: string[]) {
   return JSON.stringify(parts);
@@ -107,15 +109,14 @@ const { data: databases } = useQuery(() => ({
   ...databasesQuery(found ? origins.value : openOrigins.value),
   placeholderData: (previous) => previous,
 }));
-const asked = computed(() => {
-  const open = new Set(expanded.value);
+const asked = computed(() =>
+  expanded.value.flatMap((listId) => {
+    const [origin, database = "", subgroup = ""] = JSON.parse(listId) as string[];
+    const isListed = database !== "" && openOrigins.value.includes(origin);
 
-  return openOrigins.value.flatMap((origin) =>
-    (databases.value?.[origin] ?? []).flatMap((database) =>
-      listAsked({ origin, database: database.key, subgroup: "", limit: 0 }, open),
-    ),
-  );
-});
+    return isListed ? [{ origin, database, subgroup, limit: limits.value[listId] ?? FEW }] : [];
+  }),
+);
 const { data: definitionLists } = useQuery(() => ({
   ...definitionListsQuery(asked.value),
   placeholderData: (previous) => previous,
@@ -123,21 +124,6 @@ const { data: definitionLists } = useQuery(() => ({
 const listsById = computed(
   () => new Map((definitionLists.value ?? []).map((listed) => [makeListId(listed), listed])),
 );
-
-/** Returns the lists to ask Go for of an open database or subgroup, and of its open subgroups. */
-function listAsked(options: DefinitionOptions, open: Set<string>): DefinitionOptions[] {
-  const listId = makeListId(options);
-  if (!open.has(listId)) {
-    return [];
-  }
-
-  return [
-    { ...options, limit: limits.value[listId] ?? FEW },
-    ...(listsById.value.get(listId)?.subgroups ?? []).flatMap((subgroup) =>
-      listAsked({ ...options, subgroup: subgroup.key }, open),
-    ),
-  ];
-}
 
 function showMore(listId: string) {
   limits.value = { ...limits.value, [listId]: (limits.value[listId] ?? FEW) + MORE };
@@ -355,6 +341,7 @@ defineExpose({
 <template>
   <!-- A row is no button, so that a database's row can hold its own. -->
   <UTree
+    :key="rowHeight"
     v-model="selected"
     v-model:expanded="shownExpanded"
     :as="{ link: 'div' }"
@@ -365,7 +352,7 @@ defineExpose({
       link: 'focus-visible:before:bg-accented focus-visible:before:outline-none',
       linkTrailing: 'text-11',
     }"
-    virtualize
+    :virtualize="{ estimateSize: rowHeight }"
     @update:model-value="pick"
   >
     <template #item-leading="{ item, expanded: isExpanded }">
@@ -376,11 +363,11 @@ defineExpose({
       />
       <UIcon
         v-if="item.children"
-        class="size-3.5 shrink-0 text-dimmed"
+        class="size-[1.1em] shrink-0 text-dimmed"
         :name="isExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
       />
-      <span v-else class="w-3.5 shrink-0" />
-      <UIcon v-if="item.icon" class="size-3.5 shrink-0" :name="item.icon" />
+      <span v-else class="w-[1.1em] shrink-0" />
+      <UIcon v-if="item.icon" class="size-[1.1em] shrink-0" :name="item.icon" />
     </template>
     <template #item-label="{ item }">
       <MatchedText

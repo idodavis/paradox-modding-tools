@@ -4,7 +4,8 @@ import type { Install } from "@services/app";
 const NUMBER_FORMAT = new Intl.NumberFormat("en");
 const DATE_FORMAT = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 
 /** Returns a number with its thousands apart, as "19,325". */
 export function formatNumber(count: number) {
@@ -35,8 +36,8 @@ export function formatDate(time: string) {
 }
 
 /**
- * Returns how long ago a time of Go's was, by the days between: "today", "yesterday", "12 d ago",
- * and its date past 30 days. Go's zero time, or none, is "never".
+ * Returns how long ago a time of Go's was: "just now" under a minute, then by the days between,
+ * "today", "yesterday", "12 d ago", and its date past 30 days. Go's zero time, or none, is "never".
  */
 export function formatAgo(time: string | undefined, now: number) {
   const then = new Date(time ?? 0);
@@ -44,7 +45,12 @@ export function formatAgo(time: string | undefined, now: number) {
     return "never";
   }
 
-  const days = Math.floor((now - then.getTime()) / DAY);
+  const age = now - then.getTime();
+  if (age < MINUTE) {
+    return "just now";
+  }
+
+  const days = Math.floor(age / DAY);
   if (days < 1) {
     return "today";
   }

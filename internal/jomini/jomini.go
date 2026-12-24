@@ -5,17 +5,20 @@
 //
 // # The tree
 //
-// A Tree holds the statements of one text in one slice, in the order written. Statement 0 is the
-// file itself, and a block's children sit right after it. A statement knows its Parent and its
-// Last, one past its last descendant, so its children are the statements between it and Last:
+// A Tree holds the statements of one text in the order written. The first is the file itself, whose
+// children are the top statements, and a block's children sit right after it:
 //
 //	a = { b = 1 c = 2 } d = 3
 //
 //	0  the file    children 1, 4
-//	1  a = { … }   Last 4, children 2, 3
-//	2  b = 1       Last 3
-//	3  c = 2       Last 4
-//	4  d = 3       Last 5
+//	1  a = { … }   children 2, 3
+//	2  b = 1
+//	3  c = 2
+//	4  d = 3
+//
+// A reader holds a Statement and asks it: what its parts say, by Key, Value and those beside them,
+// and what stands around it, by Children, Descendants, Ancestors and the Find methods. What Parse
+// sees in a text the tree keeps, its comments and constants too, so no caller searches for them.
 //
 // Every part of a statement is a Span of the text, never a copy. The tree keeps the text, so what
 // lies between two spans, white space and comments, is given back as written. Every offset counts
@@ -97,8 +100,7 @@
 // siblings, and Format, which replaces white space alone. Its answer carries the hash of the text,
 // and applying it to any other text is refused.
 //
-// HashStatement hashes a statement's tokens, so white space and comments change nothing, and
-// Compare pairs two trees' statements by their keys and compares them by that hash.
+// Statement.Hash hashes a statement's tokens, so white space and comments change nothing.
 //
 // # Robustness
 //
@@ -120,6 +122,7 @@ package jomini
 import (
 	"hash/fnv"
 	"iter"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -130,12 +133,22 @@ import (
 // A Tree is the parse of one text, with the text itself. It is not changed once Parse returns
 // it, so it is safe to read from several goroutines.
 type Tree struct {
-	Text       string
-	Statements []Statement
-	Comments   []Span
-	Errors     []ParseError
-	Lines      Lines
+	Text     string
+	Comments []Span
+	Errors   []ParseError
+	Lines    Lines
+
+	statements []Statement
+
+	// constants holds the position of each @key = value among the statements.
+	constants []int32
 }
+
+// File returns the statement that is the whole file.
+func (t *Tree) File() *Statement { return &t.statements[0] }
+
+// Len returns how many statements the tree has, the file among them.
+func (t *Tree) Len() int { return len(t.statements) }
 
 // TextAt returns the text a span covers.
 func (t *Tree) TextAt(span Span) string { return t.Text[span.Start:span.End] }
@@ -164,93 +177,274 @@ func (t *Tree) ParseBracketed(span Span) (DataCall, bool) {
 	return ParseBracketed(t.Unquoted(span), t.UnquotedSpan(span).Start)
 }
 
-// Children yields the direct children of a statement in the order written.
-func (t *Tree) Children(statement int32) iter.Seq[int32] {
-	return func(yield func(int32) bool) {
-		last := t.Statements[statement].Last
-		// A child's Last is where its next sibling starts.
-		for child := statement + 1; child < last; child = t.Statements[child].Last {
-			if !yield(child) {
+// LookupStatementAt returns the statement a range covers, and false where it covers none whole, as
+// the range of a text that has changed since.
+func (t *Tree) LookupStatementAt(textRange Range) (*Statement, bool) {
+	statement := t.LocateStatement(ToOffset(t.Text, t.Lines, textRange.StartLine, textRange.StartColumn))
+
+	return statement, !statement.IsFile() && ToRange(t.Text, t.Lines, statement.Span) == textRange
+}
+
+// LocateStatement returns the innermost statement that covers a byte offset, and the file where no
+// other does.
+func (t *Tree) LocateStatement(offset int) *Statement {
+	// The last statement that starts at or before the offset is the deepest that can cover it.
+	statement := &t.statements[sort.Search(len(t.statements)-1, func(i int) bool {
+		return t.statements[i+1].Span.Start > offset
+	})]
+
+	for !statement.IsFile() && !statement.Span.Contains(offset) {
+		statement = statement.Parent()
+	}
+
+	return statement
+}
+
+// FindConstant returns the @key = value that gives a constant its value, the last one written, and
+// false where none does. The key is given with its @.
+func (t *Tree) FindConstant(key string) (*Statement, bool) {
+	for _, position := range slices.Backward(t.constants) {
+		if constant := &t.statements[position]; constant.Key() == key {
+			return constant, true
+		}
+	}
+
+	return nil, false
+}
+
+// ListFolds returns the span of each block over more than one line, in the order they open.
+func (t *Tree) ListFolds() []Span {
+	var folds []Span
+	for statement := range t.File().Descendants() {
+		block := statement.BlockSpan
+		if statement.IsBlock() && t.Lines.ToTextPosition(block.End).Line > t.Lines.ToTextPosition(block.Start).Line {
+			folds = append(folds, block)
+		}
+	}
+
+	return folds
+}
+
+// A Statement is one statement of a tree: a key, an operator and a value, a value alone, or a
+// block with or without a tag. A part it does not write is an empty span and an empty text.
+type Statement struct {
+	// Position is the statement's place among those of its tree. The file's is 0.
+	Position int32
+
+	Span         Span
+	KeySpan      Span // empty for a value alone
+	OperatorSpan Span
+	TagSpan      Span
+
+	// ValueSpan is a single token's text, quotes and all, and BlockSpan runs from the opening brace
+	// to the closing one. Each is empty where the statement writes the other.
+	ValueSpan Span
+	BlockSpan Span
+
+	// KeyClass, TagClass and ValueClass are what each part is written as, TokenNone for a part
+	// the statement does not write.
+	KeyClass, TagClass, ValueClass TokenClass
+
+	tree *Tree
+
+	// parent is the position of the block that holds the statement, and last one past that of its
+	// last descendant.
+	parent, last int32
+}
+
+// Text returns the whole statement as it is written.
+func (s *Statement) Text() string { return s.tree.TextAt(s.Span) }
+
+// Inside returns what the statement's block holds as it is written, without its braces, and "" for
+// a statement with no block.
+func (s *Statement) Inside() string {
+	return strings.TrimSuffix(strings.TrimPrefix(s.tree.TextAt(s.BlockSpan), "{"), "}")
+}
+
+// Key returns the statement's key as it is written, quotes and all.
+func (s *Statement) Key() string { return s.tree.TextAt(s.KeySpan) }
+
+// Operator returns the statement's operator.
+func (s *Statement) Operator() string { return s.tree.TextAt(s.OperatorSpan) }
+
+// Tag returns the statement's tag without quotes.
+func (s *Statement) Tag() string { return s.tree.Unquoted(s.TagSpan) }
+
+// Value returns the statement's plain value without quotes.
+func (s *Statement) Value() string { return s.tree.Unquoted(s.ValueSpan) }
+
+// UnquotedValueSpan returns where Value is written.
+func (s *Statement) UnquotedValueSpan() Span { return s.tree.UnquotedSpan(s.ValueSpan) }
+
+// IsFile reports whether the statement is the whole file.
+func (s *Statement) IsFile() bool { return s.Position == 0 }
+
+// IsBlock reports whether the statement's value is a block.
+func (s *Statement) IsBlock() bool { return !s.BlockSpan.IsEmpty() }
+
+// IsValueAlone reports whether the statement is a value alone, as a list's items are, and no
+// block.
+func (s *Statement) IsValueAlone() bool { return s.KeySpan.IsEmpty() && !s.IsBlock() }
+
+// IsComparison reports whether the statement compares its key with its value, as >= does, and does
+// not give it one, as = and ?= do.
+func (s *Statement) IsComparison() bool {
+	operator := s.Operator()
+
+	return operator != "" && operator != "=" && operator != "?="
+}
+
+// Parent returns the statement whose block holds this one, the file for a top statement, and nil
+// for the file.
+func (s *Statement) Parent() *Statement {
+	if s.IsFile() {
+		return nil
+	}
+
+	return &s.tree.statements[s.parent]
+}
+
+// Ancestors yields the statements whose blocks this one is written in, the innermost first. The
+// file is none of them.
+func (s *Statement) Ancestors() iter.Seq[*Statement] {
+	return func(yield func(*Statement) bool) {
+		for position := s.parent; position > 0; position = s.tree.statements[position].parent {
+			if !yield(&s.tree.statements[position]) {
 				return
 			}
 		}
 	}
 }
 
-// FindLead returns the value alone just before a statement in its block, as scripted_trigger is
+// Children yields the statements written straight in the statement's block, in the order written.
+func (s *Statement) Children() iter.Seq[*Statement] {
+	return func(yield func(*Statement) bool) {
+		// A child's last is where its next sibling starts.
+		for child := s.Position + 1; child < s.last; child = s.tree.statements[child].last {
+			if !yield(&s.tree.statements[child]) {
+				return
+			}
+		}
+	}
+}
+
+// ChildrenNamed yields the children with a key, in the order written.
+func (s *Statement) ChildrenNamed(key string) iter.Seq[*Statement] {
+	return func(yield func(*Statement) bool) {
+		for child := range s.Children() {
+			if child.Key() == key && !yield(child) {
+				return
+			}
+		}
+	}
+}
+
+// Descendants yields the statements written in the statement's block at any depth, in the order
+// written.
+func (s *Statement) Descendants() iter.Seq[*Statement] {
+	return func(yield func(*Statement) bool) {
+		for position := s.Position + 1; position < s.last; position++ {
+			if !yield(&s.tree.statements[position]) {
+				return
+			}
+		}
+	}
+}
+
+// FindFirstChild returns the first child, and false where the statement has none.
+func (s *Statement) FindFirstChild() (*Statement, bool) {
+	for child := range s.Children() {
+		return child, true
+	}
+
+	return nil, false
+}
+
+// FindChild returns the child with a key, and false where none has it. Where several have it, the
+// last is returned, as the game keeps the last.
+func (s *Statement) FindChild(key string) (*Statement, bool) {
+	var found *Statement
+	for child := range s.ChildrenNamed(key) {
+		found = child
+	}
+
+	return found, found != nil
+}
+
+// FindChildValue returns the value of the child FindChild finds, and false where there is none or
+// the key is "".
+func (s *Statement) FindChildValue(key string) (string, bool) {
+	child, ok := s.FindChild(key)
+	if !ok || key == "" {
+		return "", false
+	}
+
+	return child.Value(), true
+}
+
+// FindLead returns the value alone just before the statement in its block, as scripted_trigger is
 // in scripted_trigger x = { }, and false where there is none.
-func (t *Tree) FindLead(statement int32) (int32, bool) {
-	lead := statement - 1
-	if lead < 1 || t.Statements[lead].Parent != t.Statements[statement].Parent || !t.Statements[lead].IsValueAlone() {
-		return 0, false
+func (s *Statement) FindLead() (*Statement, bool) {
+	lead, ok := s.FindSiblingBefore()
+
+	return lead, ok && lead.IsValueAlone()
+}
+
+// FindSiblingBefore returns the statement before this one in its block, and false for the first.
+func (s *Statement) FindSiblingBefore() (*Statement, bool) {
+	// The statement just above is the last one of the block before, or the block both are in.
+	before := s.Position - 1
+	for before > s.parent && s.tree.statements[before].parent != s.parent {
+		before = s.tree.statements[before].parent
 	}
 
-	return lead, true
-}
-
-// LookupStatement returns the statement that starts at a byte offset, and false where none does.
-func (t *Tree) LookupStatement(start int) (int32, bool) {
-	statement := t.LocateStatement(start)
-
-	return statement, statement > 0 && t.Statements[statement].Span.Start == start
-}
-
-// LookupStatementAt returns the statement a range covers, and false where it covers none whole, as
-// the range of a text that has changed since.
-func (t *Tree) LookupStatementAt(textRange Range) (int32, bool) {
-	statement, ok := t.LookupStatement(ToOffset(t.Text, t.Lines, textRange.StartLine, textRange.StartColumn))
-
-	return statement, ok && ToRange(t.Text, t.Lines, t.Statements[statement].Span) == textRange
-}
-
-// LocateStatement returns the innermost statement that covers a byte offset, or 0, the file,
-// where no other statement does.
-func (t *Tree) LocateStatement(offset int) int32 {
-	// The last statement that starts at or before the offset is the deepest that can cover it.
-	statement := int32(sort.Search(len(t.Statements)-1, func(i int) bool {
-		return t.Statements[i+1].Span.Start > offset
-	}))
-
-	for statement > 0 && !t.Statements[statement].Span.Contains(offset) {
-		statement = t.Statements[statement].Parent
+	if before <= s.parent {
+		return nil, false
 	}
 
-	return statement
+	return &s.tree.statements[before], true
 }
 
-// FindChildValue returns the unquoted value of the child FindChild finds, and false where there
-// is none or the key is "".
-func (t *Tree) FindChildValue(statement int32, key string) (string, bool) {
-	if key == "" {
-		return "", false
+// FindSiblingAfter returns the statement after this one in its block, and false for the last.
+func (s *Statement) FindSiblingAfter() (*Statement, bool) {
+	if s.last == s.tree.statements[s.parent].last {
+		return nil, false
 	}
 
-	child, ok := t.FindChild(statement, key)
-	if !ok {
-		return "", false
-	}
-
-	return t.Unquoted(t.Statements[child].Value), true
+	return &s.tree.statements[s.last], true
 }
 
-// FindChild returns the child of a statement with the given key, and false where none has it.
-// Where several have it, the last is returned, as the game keeps the last.
-func (t *Tree) FindChild(statement int32, key string) (int32, bool) {
-	match, ok := int32(0), false
-	for child := range t.Children(statement) {
-		if t.TextAt(t.Statements[child].Key) == key {
-			match, ok = child, true
+// ListConstants returns each @key = value above the statement that its text names, and those that
+// these name in turn, in the order written. Of several with one key it is the last.
+func (s *Statement) ListConstants() []*Statement {
+	text := s.Text()
+
+	var used []*Statement
+	for _, position := range slices.Backward(s.tree.constants) {
+		constant := &s.tree.statements[position]
+		isListed := slices.ContainsFunc(used, func(other *Statement) bool { return other.Key() == constant.Key() })
+		if isListed || constant.Span.End > s.Span.Start {
+			continue
+		}
+
+		// An expression names a constant without its @, as @[half * 2] does.
+		named := regexp.MustCompile(`@(\[[^\]]*\b)?` + regexp.QuoteMeta(constant.Key()[1:]) + `\b`)
+		if named.MatchString(text) {
+			text += constant.Text()
+			used = append(used, constant)
 		}
 	}
 
-	return match, ok
+	slices.Reverse(used)
+
+	return used
 }
 
-// FindComment returns the comment lines just above a statement, each without its number signs,
+// FindComment returns the comment lines just above the statement, each without its number signs,
 // joined by newlines, and false where there are none. A comment after code on its line is not one
 // of them.
-func (t *Tree) FindComment(statement int32) (string, bool) {
-	start := t.Statements[statement].Span.Start
+func (s *Statement) FindComment() (string, bool) {
+	t, start := s.tree, s.Span.Start
 	line := t.Lines.ToTextPosition(start).Line
 	after := sort.Search(len(t.Comments), func(i int) bool { return t.Comments[i].Start >= start })
 
@@ -269,30 +463,16 @@ func (t *Tree) FindComment(statement int32) (string, bool) {
 	return strings.Join(lines, "\n"), len(lines) > 0
 }
 
-// ListFolds returns the span of each block over more than one line, in the order they open.
-func (t *Tree) ListFolds() []Span {
-	var folds []Span
-	for _, statement := range t.Statements {
-		block := statement.Block
-		if statement.IsBlock() && t.Lines.ToTextPosition(block.End).Line > t.Lines.ToTextPosition(block.Start).Line {
-			folds = append(folds, block)
-		}
+// Hash returns the hash of the statement's tokens after its key, with white space and comments left
+// out. So a block laid out anew hashes the same, and so does a definition renamed with nothing else
+// changed. The hash is the same in every run of the app.
+func (s *Statement) Hash() uint64 {
+	start := s.Span.Start
+	if !s.KeySpan.IsEmpty() {
+		start = s.KeySpan.End
 	}
 
-	return folds
-}
-
-// HashStatement returns the hash of a statement's tokens after its key, with white space and
-// comments left out. So a block laid out anew hashes the same, and so does a definition renamed
-// with nothing else changed. The hash is the same in every run of the app.
-func (t *Tree) HashStatement(statement int32) uint64 {
-	current := t.Statements[statement]
-	start := current.Span.Start
-	if !current.Key.IsEmpty() {
-		start = current.Key.End
-	}
-
-	text := t.Text[start:current.Span.End]
+	text := s.tree.Text[start:s.Span.End]
 	tokens, _ := lex(text)
 	joined := make([]byte, 0, len(text)+len(tokens))
 	for _, token := range tokens {
@@ -306,54 +486,16 @@ func (t *Tree) HashStatement(statement int32) uint64 {
 	return hash.Sum64()
 }
 
-// A Statement is one statement of a text: a key, an operator and a value, a value alone, or a
-// block with or without a tag. A part it does not write is an empty span.
-type Statement struct {
-	// Parent is the block that holds the statement: 0 for a top statement and for the file.
-	Parent int32
-
-	// Last is one past the statement's last descendant, so its children are
-	// Statements[i+1:Last].
-	Last int32
-
-	Span     Span
-	Key      Span // empty for a value alone
-	Operator Span
-	Tag      Span
-
-	// Value is a single token's text, quotes and all, and Block runs from the opening brace to the
-	// closing one. Each is empty where the statement writes the other.
-	Value Span
-	Block Span
-
-	// KeyClass, TagClass and ValueClass are what each part is written as, TokenNone for a part
-	// the statement does not write.
-	KeyClass, TagClass, ValueClass TokenClass
-}
-
-// IsBlock reports whether the statement's value is a block.
-func (s Statement) IsBlock() bool { return !s.Block.IsEmpty() }
-
-// IsValueAlone reports whether the statement is a value alone, as a list's items are, and no
-// block.
-func (s Statement) IsValueAlone() bool { return s.Key.IsEmpty() && !s.IsBlock() }
-
 // ResolveValueSpan returns the span from the statement's tag, value or block to its end, and an
 // empty span where it writes none.
-func (s Statement) ResolveValueSpan() Span {
-	for _, span := range []Span{s.Tag, s.Value, s.Block} {
+func (s *Statement) ResolveValueSpan() Span {
+	for _, span := range []Span{s.TagSpan, s.ValueSpan, s.BlockSpan} {
 		if !span.IsEmpty() {
-			return Span{Start: span.Start, End: max(s.Value.End, s.Block.End)}
+			return Span{Start: span.Start, End: max(s.ValueSpan.End, s.BlockSpan.End)}
 		}
 	}
 
 	return Span{}
-}
-
-// IsComparison reports whether an operator compares a key with a value, as >= does, and does not
-// give it one, as = and ?= do. It is false for an empty text.
-func IsComparison(operator string) bool {
-	return operator != "" && operator != "=" && operator != "?="
 }
 
 // A ParseError is one place where a text breaks its syntax. It carries no sentence: the words a

@@ -112,20 +112,20 @@ func TestService_ShowAddress(t *testing.T) {
 	t.Cleanup(service.app.Event.On(EventAddressShown, func(event *application.CustomEvent) { shown <- event.Data }))
 
 	tests := []struct {
-		page    string
+		name    string
 		address string
 		want    ShownAddress
 	}{
-		{page: "health", address: "/health?mod=a", want: ShownAddress{AppWindow: "health", Address: "/health?mod=a"}},
-		{page: "publish", address: "/publish", want: ShownAddress{AppWindow: MainWindowName, Address: "/publish"}},
+		{name: "health", address: "/health?mod=a", want: ShownAddress{AppWindow: "health", Address: "/health?mod=a"}},
+		{name: MainWindowName, address: "/publish", want: ShownAddress{AppWindow: MainWindowName, Address: "/publish"}},
 	}
 
 	for _, test := range tests {
-		if err := service.ShowAddress(test.page, test.address); err != nil {
-			t.Fatalf("ShowAddress(%q, %q) returned an error: %v", test.page, test.address, err)
+		if err := service.ShowAddress(test.name, test.address); err != nil {
+			t.Fatalf("ShowAddress(%q, %q) returned an error: %v", test.name, test.address, err)
 		}
 		if got := <-shown; got != test.want {
-			t.Errorf("ShowAddress(%q, %q) sent %+v, want %+v", test.page, test.address, got, test.want)
+			t.Errorf("ShowAddress(%q, %q) sent %+v, want %+v", test.name, test.address, got, test.want)
 		}
 	}
 }

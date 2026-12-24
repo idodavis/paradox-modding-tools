@@ -17,7 +17,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
-	"slices"
+	"sort"
 	"strings"
 
 	"paradox-modding-tools/internal/files"
@@ -35,6 +35,9 @@ type Document struct {
 	// what the walk decided of each of its statements' words, by the statement's position.
 	Tree       *jomini.Tree `json:"-"`
 	categories []statementCategories
+
+	// Namespaces are the namespaces a file of events declares, in the order written.
+	Namespaces []string `json:"-"`
 
 	// Language is the language a localization file is for, and "" for any other file.
 	// localizationCategories holds what the walk decided of its words, in the order written.
@@ -70,6 +73,9 @@ func (d *Document) CountUnknown() map[string]int {
 
 // A Record is what the walk decided at one statement.
 type Record struct {
+	// Statement is the statement, and nil for a row of a table file.
+	Statement *jomini.Statement `json:"-"`
+
 	// Key is the statement's key as written, and "" for a value alone. Keyword is the word a
 	// statement of a GUI file has before it, as template in template x { }.
 	Key     string `json:"key,omitempty"`
@@ -204,16 +210,43 @@ func (d *Document) ListDefining() []Occurrence {
 func (d *Document) ListRecordsAt(line, column int) []Record {
 	var around []Record
 	for records := d.Records; ; {
-		position := slices.IndexFunc(records, func(record Record) bool {
-			return record.Site.Range.Contains(line, column)
-		})
-		if position < 0 {
+		// The last record that starts at or before the place is the only one that can hold it.
+		position := sort.Search(len(records), func(i int) bool {
+			at := records[i].Site.Range
+
+			return at.StartLine > line || at.StartLine == line && at.StartColumn > column
+		}) - 1
+		if position < 0 || !records[position].Site.Range.Contains(line, column) {
 			return around
 		}
 
 		around = append(around, records[position])
 		records = records[position].Records
 	}
+}
+
+// FindDefinition returns the record of the statement that an occurrence of the document defines,
+// and false where the text has none by now. A file that is one definition is defined at its start,
+// and its record is the whole file's, which holds the document's records.
+func (d *Document) FindDefinition(defining Occurrence) (Record, bool) {
+	at := defining.Site.Range
+	for _, record := range d.ListRecordsAt(at.StartLine, at.StartColumn) {
+		made := record.Reference
+		if made != nil && made.Role == RoleDefines && made.Position == defining.Position {
+			return record, true
+		}
+	}
+
+	if d.Tree == nil || at != jomini.ToLineRange(1) {
+		return Record{}, false
+	}
+
+	whole := jomini.ToRange(d.Text.Text, d.Tree.Lines, jomini.Span{End: len(d.Text.Text)})
+
+	return Record{
+		Statement: d.Tree.File(), Reference: &defining, Site: Site{Path: defining.Site.Path, Range: whole},
+		Records: d.Records,
+	}, true
 }
 
 // noHolder is the Holder of an occurrence written in no definition.
@@ -278,19 +311,17 @@ type walk struct {
 	required map[*schema.Field][]string
 
 	// defined holds the database each statement that defines its key defines in, by the statement,
-	// as the schema's ListDefinitions gives them, and namespaces the namespaces the file has
-	// declared so far.
-	defined    map[int32]*schema.Database
-	namespaces []string
+	// as the schema's ListDefinitions gives them.
+	defined map[*jomini.Statement]*schema.Database
 
 	// holder is the position of the occurrence that defines the definition the walk is in, and
 	// date the date of the block it is in, the zero date in none.
 	holder int32
 	date   jomini.GameDate
 
-	// definition is the statement of the definition the walk is in, and isOwn whether the
-	// statement it is at is written straight in that definition's block.
-	definition int32
+	// definition is the statement of the definition the walk is in, nil in none, and isOwn whether
+	// the statement it is at is written straight in that definition's block.
+	definition *jomini.Statement
 	isOwn      bool
 
 	// isOptional is whether the reference the walk is at is optional.
@@ -316,7 +347,7 @@ type walk struct {
 func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document {
 	w := &walk{
 		schema: gameSchema, file: file, text: text.Text, document: &Document{Text: text}, holder: noHolder,
-		definition: noHolder, scriptValues: gameSchema.FindScriptValues(),
+		scriptValues: gameSchema.FindScriptValues(),
 		effects:      gameSchema.Databases[schema.Effects].Definitions,
 		triggers:     gameSchema.Databases[schema.Triggers].Definitions,
 		modifiers:    gameSchema.Databases[schema.Modifiers].Definitions,
@@ -344,7 +375,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 	case files.FormatScript, files.FormatGUI:
 		w.tree = jomini.Parse(text.Text)
 		w.document.Tree, w.lines = w.tree, w.tree.Lines
-		w.document.categories = make([]statementCategories, len(w.tree.Statements))
+		w.document.categories = make([]statementCategories, w.tree.Len())
 		w.defined = maps.Collect(gameSchema.ListDefinitions(w.tree, file.PathBelowStage()))
 		w.findParseErrors(w.tree.Errors)
 	}
@@ -354,7 +385,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 		w.walkDefinitions()
 	case files.FormatGUI:
 		w.defineFile()
-		w.document.Records = w.walkWidgets(0)
+		w.document.Records = w.walkWidgets(w.tree.File())
 	}
 
 	return w.document
@@ -363,7 +394,7 @@ func Walk(gameSchema *schema.Schema, file files.File, text files.Text) *Document
 // walkStatement returns the record of one statement written in a block, with the records of the
 // statements its own block holds. A statement that defines its key is walked as a definition of
 // its database, whatever block it is written in.
-func (w *walk) walkStatement(statement int32, in block) Record {
+func (w *walk) walkStatement(statement *jomini.Statement, in block) Record {
 	if database, ok := w.defined[statement]; ok {
 		return w.walkDefinition(statement, database)
 	}
@@ -375,19 +406,18 @@ func (w *walk) walkStatement(statement int32, in block) Record {
 
 // makeRecord returns the record of a statement whose key takes the given field, with the records
 // of the statements its block holds. in is the block it is written in, and inside the block its
-// own braces open. Statement 0 is the file, whose block is all of it. What is written in a block
-// whose key is a date has that date.
-func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block) Record {
-	current := w.tree.Statements[statement]
-	w.isOwn = w.holder != noHolder && current.Parent == w.definition
+// own braces open. The block of the file is all of it. What is written in a block whose key is a
+// date has that date.
+func (w *walk) makeRecord(statement *jomini.Statement, field *schema.Field, in, inside block) Record {
+	w.isOwn = w.holder != noHolder && statement.Parent() == w.definition
 	record := Record{
-		Key: w.tree.TextAt(current.Key), Field: field, Tag: w.tree.Unquoted(current.Tag),
-		Value: w.tree.Unquoted(current.Value), Site: w.makeSite(current.Span),
+		Statement: statement, Key: statement.Key(), Field: field, Tag: statement.Tag(), Value: statement.Value(),
+		Site: w.makeSite(statement.Span),
 	}
-	database, fieldKey := w.findKeyDatabase(current, field, in)
+	database, fieldKey := w.findKeyDatabase(statement, field, in)
 	if database != "" {
 		w.isOptional = in.hasUnknownKeys || in.shape == schema.ValueNumber
-		reference := w.makeReference(database, cmp.Or(current.Key, w.tree.UnquotedSpan(current.Value)), fieldKey)
+		reference := w.makeReference(database, cmp.Or(statement.KeySpan, statement.UnquotedValueSpan()), fieldKey)
 		if field == nil {
 			reference.Parameters = w.listKeys(statement)
 		}
@@ -398,21 +428,21 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	// A key that no field takes, and that names a definition with no field to give it to, is a
 	// scripted effect or trigger written in a block of them.
 	isCall := field == nil && database != "" && fieldKey == ""
-	w.document.categories[statement].key = w.categorizeKey(statement, field, in, isCall)
-	w.isOptional = w.tree.TextAt(current.Operator) == "?="
-	record.Reference = cmp.Or(w.addChainReferences(current.KeyClass, current.Key), record.Reference)
+	w.document.categories[statement.Position].key = w.categorizeKey(statement, field, in, isCall)
+	w.isOptional = statement.Operator() == "?="
+	record.Reference = cmp.Or(w.addChainReferences(statement.KeyClass, statement.KeySpan), record.Reference)
 	w.isOptional = record.Key == "exists"
-	if !current.IsBlock() && statement != 0 {
-		valueSpan := w.tree.UnquotedSpan(current.Value)
-		record.Reference = cmp.Or(w.addChainReferences(current.ValueClass, valueSpan), record.Reference)
-		category := w.categorizeChain(current.ValueClass, valueSpan)
+	if !statement.IsBlock() && !statement.IsFile() {
+		valueSpan := statement.UnquotedValueSpan()
+		record.Reference = cmp.Or(w.addChainReferences(statement.ValueClass, valueSpan), record.Reference)
+		category := w.categorizeChain(statement.ValueClass, valueSpan)
 		if field != nil {
 			reference, decided := w.walkValue(statement, field, in)
 			record.Reference, category = cmp.Or(reference, record.Reference), cmp.Or(decided, category)
 		}
 
-		w.document.categories[statement].value = category
-		record.Scope, record.UnknownCause = in.scope.scopeType, w.findCause(statement, record, in)
+		w.document.categories[statement.Position].value = category
+		record.Scope, record.UnknownCause = in.scope.scopeType, w.findCause(record, in)
 
 		return record
 	}
@@ -423,13 +453,13 @@ func (w *walk) makeRecord(statement int32, field *schema.Field, in, inside block
 	}
 
 	record.Scope, record.Shape, record.UnknownCause =
-		inside.scope.scopeType, inside.shape, w.findCause(statement, record, inside)
+		inside.scope.scopeType, inside.shape, w.findCause(record, inside)
 	date := w.date
-	if current.KeyClass == jomini.TokenDate {
-		w.date, _ = jomini.ParseGameDate(w.tree.TextAt(current.Key))
+	if statement.KeyClass == jomini.TokenDate {
+		w.date, _ = jomini.ParseGameDate(record.Key)
 	}
 
-	for child := range w.tree.Children(statement) {
+	for child := range statement.Children() {
 		record.Records = append(record.Records, w.walkStatement(child, inside))
 	}
 

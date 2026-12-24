@@ -31,6 +31,7 @@ const terminal = new Terminal({
   allowProposedApi: true,
   // The cursor stays a block after the prompt while the focus is elsewhere.
   cursorInactiveStyle: "block",
+  minimumContrastRatio: 4.5,
   windowsPty:
     shell.consoleBuild > 0 ? { backend: "conpty", buildNumber: shell.consoleBuild } : undefined,
 });
@@ -44,7 +45,7 @@ terminal.loadAddon(new WebLinksAddon((_mouseEvent, address) => void Browser.Open
 // Its colors are the theme's and its font the code font at the panels' text size, which the frame
 // puts on the frontend's root.
 const THEME_VARIABLES: [Exclude<keyof ITheme, "extendedAnsi">, string][] = [
-  ["background", "--ui-bg"],
+  ["background", "--bg-0"],
   ["foreground", "--ui-text"],
   ["cursor", "--ui-text"],
   ["selectionBackground", "--ui-primary"],
@@ -260,7 +261,7 @@ terminal.registerLinkProvider({
 </script>
 
 <template>
-  <div class="relative size-full min-h-0 min-w-0 bg-default ps-4 pt-4 pb-2">
+  <div class="relative size-full min-h-0 min-w-0 bg-(--bg-0) ps-4 pt-4 pb-2">
     <div ref="host" class="size-full" />
     <FindBox
       v-if="isFinding"

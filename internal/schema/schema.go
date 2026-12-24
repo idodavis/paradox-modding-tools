@@ -583,13 +583,13 @@ func hashSources(id install.ID, version string, dumps map[string][]byte, vanilla
 // A database keyed by a field defines the statement whose block writes the field, as a macro of
 // data_binding. Where another database defines that statement, each writing of the field in its
 // block is the definition, as a trait's group is.
-func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Seq2[int32, *Database] {
+func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Seq2[*jomini.Statement, *Database] {
 	databases := s.listFileDatabases(relativePath)
-	depth := countDepth(databases, tree)
+	depth := countDepth(databases)
 
-	return func(yield func(int32, *Database) bool) {
+	return func(yield func(*jomini.Statement, *Database) bool) {
 		if position := slices.IndexFunc(databases, (*Database).definesFile); position >= 0 {
-			if file := databases[position]; !yield(0, file) || file.KeyedBy == KeyedByFile {
+			if file := databases[position]; !yield(tree.File(), file) || file.KeyedBy == KeyedByFile {
 				return
 			}
 		}
@@ -597,19 +597,18 @@ func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Se
 		// list yields the definitions of one block, and of each block in it in turn. keys are the
 		// keys of the blocks it is written in, and holder the database it is a definition of.
 		// written are the databases a writing of whose keying field in this block defines.
-		var list func(block int32, keys []string, holder *Database, written []*Database) bool
-		list = func(block int32, keys []string, holder *Database, written []*Database) bool {
+		var list func(block *jomini.Statement, keys []string, holder *Database, written []*Database) bool
+		list = func(block *jomini.Statement, keys []string, holder *Database, written []*Database) bool {
 			keyed, byField := listBlockDatabases(databases, keys, holder != nil)
-			for child := range tree.Children(block) {
-				statement := tree.Statements[child]
-				key := tree.TextAt(statement.Key)
-				isNamespace := block == 0 && !statement.IsBlock() && key == s.NamespaceKey
-				if statement.KeyClass == jomini.TokenConstant || isNamespace {
+			for child := range block.Children() {
+				key := child.Key()
+				isNamespace := block.IsFile() && !child.IsBlock() && key == s.NamespaceKey
+				if child.KeyClass == jomini.TokenConstant || isNamespace {
 					continue
 				}
 
-				if statement.Key.IsEmpty() {
-					isDefined := statement.IsValueAlone() && keyed != nil && keyed.hasBlock(keys)
+				if key == "" {
+					isDefined := child.IsValueAlone() && keyed != nil && keyed.hasBlock(keys)
 					if isDefined && !yield(child, keyed) {
 						return false
 					}
@@ -618,7 +617,7 @@ func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Se
 				}
 
 				isKeying := func(database *Database) bool { return database.KeyedBy == key }
-				if position := slices.IndexFunc(written, isKeying); position >= 0 && !statement.IsBlock() {
+				if position := slices.IndexFunc(written, isKeying); position >= 0 && !child.IsBlock() {
 					if !yield(child, written[position]) {
 						return false
 					}
@@ -626,13 +625,13 @@ func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Se
 					continue
 				}
 
-				defined := s.resolveDefined(tree, child, keyed, byField)
+				defined := s.resolveDefined(child, keyed, byField)
 				childKeys := append(slices.Clip(keys), key)
-				isField := holder != nil && (!statement.IsBlock() || holder.Fields[key] != nil)
+				isField := holder != nil && (!child.IsBlock() || holder.Fields[key] != nil)
 				hasBlock := func(database *Database) bool { return database.hasBlock(childKeys) }
 				switch {
 				case defined == nil:
-				case isField || statement.IsBlock() && slices.ContainsFunc(databases, hasBlock):
+				case isField || child.IsBlock() && slices.ContainsFunc(databases, hasBlock):
 					defined = nil
 				case !yield(child, defined):
 					return false
@@ -644,7 +643,7 @@ func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Se
 				}
 
 				hasNested := len(childKeys) <= depth || len(inside) > 0
-				if statement.IsBlock() && hasNested && !list(child, childKeys, defined, inside) {
+				if child.IsBlock() && hasNested && !list(child, childKeys, defined, inside) {
 					return false
 				}
 			}
@@ -652,19 +651,19 @@ func (s *Schema) ListDefinitions(tree *jomini.Tree, relativePath string) iter.Se
 			return true
 		}
 
-		list(0, nil, nil, nil)
+		list(tree.File(), nil, nil, nil)
 	}
 }
 
-// countDepth returns how many blocks down the deepest definition of a file's databases is written:
-// every block of the file where one is written at any depth.
-func countDepth(databases []*Database, tree *jomini.Tree) int {
+// countDepth returns how many blocks down the deepest definition of a file's databases may be
+// written: any number where one is written at any depth.
+func countDepth(databases []*Database) int {
 	depth := 0
 	for _, database := range databases {
 		for _, nesting := range database.NestedIn {
 			depth = max(depth, strings.Count(nesting, "/")+1)
 			if nesting == anyDepth {
-				depth = len(tree.Statements)
+				depth = math.MaxInt
 			}
 		}
 	}
@@ -692,17 +691,17 @@ func listBlockDatabases(databases []*Database, keys []string, inDefinition bool)
 // resolveDefined returns the database a statement with a key defines in, and nil where it defines
 // in none: the one its lead names, at the file's top, else keyed, else the first of byField whose
 // keying field its block writes.
-func (s *Schema) resolveDefined(tree *jomini.Tree, statement int32, keyed *Database, byField []*Database) *Database {
+func (s *Schema) resolveDefined(statement *jomini.Statement, keyed *Database, byField []*Database) *Database {
 	defined := keyed
-	if found, ok := s.FindLead(tree, statement); ok && tree.Statements[statement].Parent == 0 {
+	if found, ok := s.FindLead(statement); ok && statement.Parent().IsFile() {
 		defined = cmp.Or(s.Databases[found.Database], defined)
 	}
 
 	// A widget's icon = { } is a widget in it, and no key.
 	writesKey := func(database *Database) bool {
-		child, ok := tree.FindChild(statement, database.KeyedBy)
+		child, ok := statement.FindChild(database.KeyedBy)
 
-		return ok && !tree.Statements[child].IsBlock()
+		return ok && !child.IsBlock()
 	}
 	if position := slices.IndexFunc(byField, writesKey); position >= 0 && defined == nil {
 		defined = byField[position]
@@ -716,60 +715,56 @@ func (s *Schema) resolveDefined(tree *jomini.Tree, statement int32, keyed *Datab
 // empty span, and a file whose top statements define nothing an empty key too. A value alone is
 // its own key.
 func (s *Schema) ReadKey(
-	tree *jomini.Tree, statement int32, database *Database, relativePath string,
+	statement *jomini.Statement, database *Database, relativePath string,
 ) (key string, span jomini.Span, entryMode string) {
 	// blockSeparator stands between the block's key and the definition's own, as the dumps write
 	// a define after define:.
 	const blockSeparator = "|"
 
-	current := tree.Statements[statement]
 	switch database.KeyedBy {
 	case KeyedByNone:
 		return "", jomini.Span{}, ""
 	case KeyedByFile:
 		return toFileKey(relativePath), jomini.Span{}, ""
 	case KeyedByBlock:
-		blockKey := tree.TextAt(tree.Statements[current.Parent].Key)
-
-		return blockKey + blockSeparator + tree.TextAt(current.Key), current.Key, ""
+		return statement.Parent().Key() + blockSeparator + statement.Key(), statement.KeySpan, ""
 	case "":
-		if current.Key.IsEmpty() {
-			span = tree.UnquotedSpan(current.Value)
-
-			return tree.TextAt(span), span, ""
+		if statement.KeySpan.IsEmpty() {
+			return statement.Value(), statement.UnquotedValueSpan(), ""
 		}
 
-		span = current.Key
-		mode, _, hasSeparator := strings.Cut(tree.TextAt(span), ":")
+		key, span = statement.Key(), statement.KeySpan
+		mode, moded, hasSeparator := strings.Cut(key, ":")
 		isEntryMode := func(entryMode EntryMode) bool { return entryMode.Key == mode }
 		if hasSeparator && slices.ContainsFunc(s.EntryModes, isEntryMode) {
 			span.Start += len(mode) + 1
-			entryMode = mode
+			key, entryMode = moded, mode
 		}
 
-		return tree.TextAt(span), span, entryMode
+		return key, span, entryMode
 	}
 
 	// A writing of the keying field in another database's definition is the definition itself.
-	field := statement
-	if current.IsBlock() || tree.TextAt(current.Key) != database.KeyedBy {
-		field, _ = tree.FindChild(statement, database.KeyedBy)
+	field, ok := statement, !statement.IsBlock() && statement.Key() == database.KeyedBy
+	if !ok {
+		field, ok = statement.FindChild(database.KeyedBy)
+	}
+	if !ok {
+		return "", jomini.Span{}, ""
 	}
 
-	span = tree.UnquotedSpan(tree.Statements[field].Value)
-
-	return tree.TextAt(span), span, ""
+	return field.Value(), field.UnquotedValueSpan(), ""
 }
 
 // FindLead returns what a statement defines by the lead written before it, as scripted_trigger is
 // in scripted_trigger x = { }, and false where no lead PMT knows stands there.
-func (s *Schema) FindLead(tree *jomini.Tree, statement int32) (Lead, bool) {
-	position, ok := tree.FindLead(statement)
+func (s *Schema) FindLead(statement *jomini.Statement) (Lead, bool) {
+	before, ok := statement.FindLead()
 	if !ok {
 		return Lead{}, false
 	}
 
-	lead, ok := s.Leads[tree.TextAt(tree.Statements[position].Value)]
+	lead, ok := s.Leads[before.Value()]
 
 	return lead, ok
 }

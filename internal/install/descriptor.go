@@ -57,26 +57,24 @@ func ParseDescriptor(path, text string) (Descriptor, error) {
 		return decodeDescriptor(text)
 	}
 
-	tree := jomini.Parse(text)
+	file := jomini.Parse(text).File()
 	find := func(key string) string {
-		value, _ := tree.FindChildValue(0, key)
+		value, _ := file.FindChildValue(key)
 
 		return value
 	}
 
 	descriptor := Descriptor{
 		Name: find("name"), Version: find("version"), GameVersion: ParseVersion(find("supported_version")),
-		Tags: listBlockValues(tree, "tags"), Thumbnail: find("picture"), WorkshopID: find("remote_file_id"),
+		Tags: listBlockValues(file, "tags"), Thumbnail: find("picture"), WorkshopID: find("remote_file_id"),
 	}
-	for _, name := range listBlockValues(tree, "dependencies") {
+	for _, name := range listBlockValues(file, "dependencies") {
 		descriptor.Dependencies = append(descriptor.Dependencies, Dependency{Name: name})
 	}
 
 	// Each folder has a statement of its own.
-	for statement := range tree.Children(0) {
-		if current := tree.Statements[statement]; tree.TextAt(current.Key) == "replace_path" {
-			descriptor.ReplacePaths = append(descriptor.ReplacePaths, tree.Unquoted(current.Value))
-		}
+	for written := range file.ChildrenNamed("replace_path") {
+		descriptor.ReplacePaths = append(descriptor.ReplacePaths, written.Value())
 	}
 
 	return descriptor, nil
@@ -166,15 +164,15 @@ func (r relationship) isDependency() bool {
 }
 
 // listBlockValues returns the values alone in the block of a key at the top of a file.
-func listBlockValues(tree *jomini.Tree, key string) []string {
-	block, ok := tree.FindChild(0, key)
+func listBlockValues(file *jomini.Statement, key string) []string {
+	block, ok := file.FindChild(key)
 	if !ok {
 		return nil
 	}
 
 	var values []string
-	for statement := range tree.Children(block) {
-		values = append(values, tree.Unquoted(tree.Statements[statement].Value))
+	for child := range block.Children() {
+		values = append(values, child.Value())
 	}
 
 	return values
@@ -244,7 +242,7 @@ func editScript(text string, changed []descriptorValue) (jomini.Edits, error) {
 			written = "{" + ending + "\t\"" + strings.Join(value.list, "\""+ending+"\t\"") + "\"" + ending + "}"
 		}
 
-		statement, ok := tree.FindChild(0, value.key)
+		statement, ok := tree.File().FindChild(value.key)
 		switch {
 		case !ok:
 			added = append(added, value.key+"="+written)
@@ -256,7 +254,7 @@ func editScript(text string, changed []descriptorValue) (jomini.Edits, error) {
 	}
 
 	if len(added) > 0 {
-		requests = append(requests, jomini.EditRequest{Act: jomini.AddLast, Lines: added})
+		requests = append(requests, jomini.EditRequest{Act: jomini.AddLast, Statement: tree.File(), Lines: added})
 	}
 
 	return tree.Edit(requests...)

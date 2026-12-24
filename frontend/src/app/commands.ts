@@ -96,6 +96,10 @@ export interface Command {
   icon: string;
   /** Up to two shortcuts, each its keys in the order ctrl, meta, alt, shift: "ctrl_shift_p". */
   shortcuts: string[];
+  /** Whether its shortcuts also run it from a shell, which keeps every other key. */
+  runsFromShell?: boolean;
+  /** Whether its shortcuts act on the editor alone, so that they do nothing in a text box. */
+  isOfEditor?: boolean;
   /** The tests it applies by, all of which must pass. */
   tests: (typeof COMMAND_TESTS)[number]["name"][];
   run: (frame: Frame, context: CommandContext) => unknown;
@@ -108,6 +112,7 @@ export const COMMANDS: Command[] = [
     label: "Search and commands",
     icon: "i-lucide-search",
     shortcuts: ["ctrl_k", "ctrl_shift_p"],
+    runsFromShell: true,
     tests: [],
     run: (frame) => frame.openPalette(""),
   },
@@ -284,6 +289,7 @@ export const COMMANDS: Command[] = [
     label: "Close the tab",
     icon: "i-lucide-x",
     shortcuts: ["ctrl_w"],
+    isOfEditor: true,
     tests: ["codeShown", "tabActive"],
     run: () => runInCode((workbenchStore) => workbenchStore.closeActiveTab()),
   },
@@ -300,6 +306,7 @@ export const COMMANDS: Command[] = [
     label: "Go back",
     icon: "i-lucide-arrow-left",
     shortcuts: ["alt_arrowleft"],
+    isOfEditor: true,
     tests: ["codeShown"],
     run: () => runInCode((workbenchStore) => workbenchStore.stepSite(-1)),
   },
@@ -308,6 +315,7 @@ export const COMMANDS: Command[] = [
     label: "Go forward",
     icon: "i-lucide-arrow-right",
     shortcuts: ["alt_arrowright"],
+    isOfEditor: true,
     tests: ["codeShown"],
     run: () => runInCode((workbenchStore) => workbenchStore.stepSite(1)),
   },
@@ -338,7 +346,7 @@ export const COMMANDS: Command[] = [
   {
     id: "sourceControl.show",
     label: "Show source control",
-    icon: "i-lucide-git-branch",
+    icon: "i-lucide-git-compare",
     shortcuts: ["ctrl_shift_g"],
     tests: ["codeShown"],
     run: () => runInCode((workbenchStore) => workbenchStore.showSidebarView("sourceControl")),
@@ -348,6 +356,7 @@ export const COMMANDS: Command[] = [
     label: "Show or hide the panel",
     icon: "i-lucide-panel-bottom",
     shortcuts: ["ctrl_j"],
+    runsFromShell: true,
     tests: ["codeShown"],
     run: () =>
       runInCode((workbenchStore) => (workbenchStore.isPanelShown = !workbenchStore.isPanelShown)),
@@ -358,8 +367,7 @@ export const COMMANDS: Command[] = [
     icon: "i-lucide-book-open-text",
     shortcuts: ["ctrl_shift_w"],
     tests: ["codeShown"],
-    run: () =>
-      runInCode((workbenchStore) => (workbenchStore.isWikiShown = !workbenchStore.isWikiShown)),
+    run: () => runInCode((workbenchStore) => workbenchStore.toggleWiki()),
   },
 ];
 

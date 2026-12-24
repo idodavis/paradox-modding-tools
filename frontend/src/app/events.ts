@@ -56,7 +56,12 @@ const APP_EVENTS: AppEvent[] = [
   {
     name: AppConfigChanged,
     section: ConfigSection.SectionWorkspaces,
-    stale: [WORKSPACE_QUERY_KEYS.root],
+    stale: [
+      WORKSPACE_QUERY_KEYS.root,
+      APP_QUERY_KEYS.settings(),
+      EDITOR_QUERY_KEYS.findings(),
+      EDITOR_QUERY_KEYS.code(),
+    ],
   },
   { name: AppJobChanged, stale: [APP_QUERY_KEYS.jobs()] },
   { name: AppAppWindowsChanged, stale: [APP_QUERY_KEYS.appWindows()] },

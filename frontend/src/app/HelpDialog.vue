@@ -42,7 +42,7 @@ watch(terms, (element) => shown === "terms" && element?.scrollIntoView());
         <hr v-if="page?.steps.length" />
 
         <div ref="terms" class="ps-5">
-          <h4 class="text-12 text-toned">Words PMT uses</h4>
+          <h3>Words PMT uses</h3>
           <p class="flex flex-wrap gap-1.5">
             <UTooltip v-for="helpTerm in HELP_TERMS" :key="helpTerm.term" :text="helpTerm.meaning">
               <UBadge class="bg-accented font-normal" :label="helpTerm.term" />
@@ -58,12 +58,12 @@ watch(terms, (element) => shown === "terms" && element?.scrollIntoView());
       </ArticleView>
     </template>
     <template #footer>
-      <p class="text-dimmed">Found a bug? Copy diagnostics and paste them into a GitHub issue.</p>
+      <p class="text-dimmed">Found a bug? Copy the bug report and paste it into a GitHub issue.</p>
       <div class="flex gap-2">
         <UButton icon="i-lucide-bug" label="Report a bug" @click="frame.reportBug()" />
         <UButton
           icon="i-lucide-clipboard-list"
-          label="Copy diagnostics"
+          label="Copy the bug report"
           @click="frame.copyBugReport()"
         />
       </div>

@@ -162,6 +162,12 @@ export interface Mod {
     "descriptorPath": string;
 
     /**
+     * LauncherDescriptorPath is the path of the descriptor the launcher finds a mod of the user's
+     * own by, and "" for an external mod and where there is none.
+     */
+    "launcherDescriptorPath": string;
+
+    /**
      * Thumbnail is the path of its thumbnail, and "" where it has none.
      */
     "thumbnail": string;

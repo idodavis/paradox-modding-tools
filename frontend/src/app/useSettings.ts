@@ -1,4 +1,4 @@
-import { useQuery, useQueryCache } from "@pinia/colada";
+import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
 import { settingsQuery, useSaveSetting } from "@/queries/app";
@@ -29,28 +29,25 @@ export function makeCodeFontFamily(name: string) {
  * workspace's are read, so a setting always has its value.
  */
 export function useSettings() {
-  const queryCache = useQueryCache();
   const { data: openWorkspace } = useQuery(openWorkspaceQuery);
   const workspaceId = computed(() => openWorkspace.value?.id ?? "");
-  const { data: allSettings } = useQuery(() => ({
-    ...settingsQuery(workspaceId.value),
-    placeholderData: (previous: Setting[] | undefined) =>
-      previous ?? queryCache.getQueryData(settingsQuery("").key),
-  }));
+  const { data: appSettings } = useQuery(settingsQuery(""));
+  const { data: workspaceSettings } = useQuery(() => settingsQuery(workspaceId.value));
+  const allSettings = computed(() => workspaceSettings.value ?? appSettings.value ?? []);
   // A setting that only a workspace sets is listed while one is open.
   const settings = computed(() =>
-    (allSettings.value ?? []).filter(
+    allSettings.value.filter(
       (setting) => workspaceId.value !== "" || setting.owner !== SettingOwner.OwnerWorkspace,
     ),
   );
   const { mutate: saveSetting } = useSaveSetting();
 
   function findSetting(key: SettingKey) {
-    return allSettings.value?.find((setting) => setting.key === key);
+    return allSettings.value.find((setting) => setting.key === key);
   }
 
   function readSetting<Value>(key: SettingKey) {
-    return findSettingValue<Value>(allSettings.value ?? [], key);
+    return findSettingValue<Value>(allSettings.value, key);
   }
 
   /**

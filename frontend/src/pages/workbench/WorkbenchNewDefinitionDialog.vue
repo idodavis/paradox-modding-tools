@@ -43,8 +43,8 @@ const pickedOrigin = ref("");
 const origin = computed(() => pickedOrigin.value || ownMods.value[0]?.id || "");
 const name = ref("");
 const texts = ref<Record<string, string>>({});
-// The fields ticked, by their keys, and undefined while they are those Go marks as the default.
-const tickedFields = ref<string[]>();
+// The fields ticked, by their keys, and null while they are those Go ticks itself.
+const tickedFields = ref<string[] | null>(null);
 // What the user gave a field in place of what the game's definitions write most: a picture.
 const values = ref<Record<string, string>>({});
 // The field whose pictures are open to pick from, and "" for none.
@@ -53,18 +53,12 @@ const path = ref("");
 const isPathChanged = ref(false);
 const areAllFieldsShown = ref(false);
 
-// The fields Go marks as the default are ticked until the user ticks others, and Go ticks those
-// alone that it is sent, so the first answer's fields give the next question its own.
-const fields = computed(() => made.value?.fields ?? []);
-const defaultFields = computed(() =>
-  fields.value.filter((field) => field.isDefault).map((field) => field.key),
-);
 const options: ComputedRef<NewDefinitionOptions> = computed(() => ({
   database: database.value,
   origin: origin.value,
   name: name.value,
   texts: texts.value,
-  fields: tickedFields.value ?? defaultFields.value,
+  fields: tickedFields.value,
   values: values.value,
   path: isPathChanged.value ? path.value : "",
 }));
@@ -74,6 +68,7 @@ const { data: made, error } = useQuery(() => ({
   enabled: settledOptions.value.database !== "" && settledOptions.value.origin !== "",
   placeholderData: (previous) => previous,
 }));
+const fields = computed(() => made.value?.fields ?? []);
 
 const pickedDatabase = computed(() =>
   databases.value?.[ORIGIN_VANILLA]?.find((other) => other.key === database.value),
@@ -92,7 +87,7 @@ function setDatabase(key: string) {
   database.value = key;
   texts.value = {};
   values.value = {};
-  tickedFields.value = undefined;
+  tickedFields.value = null;
   isPathChanged.value = false;
 }
 

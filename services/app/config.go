@@ -71,6 +71,9 @@ type Config struct {
 
 	MainWindow AppWindowSize `json:"mainWindow"`
 
+	// AppWindows holds how one of each type beside the main window was left, by its WindowType.
+	AppWindows map[string]AppWindowSize `json:"appWindows"`
+
 	// PassedRelease is the release the user went back from to an older one, which is offered no
 	// more, and "" for none.
 	PassedRelease string `json:"passedRelease"`
@@ -85,6 +88,7 @@ const (
 	SectionInstalls   ConfigSection = "installs"
 	SectionWorkspaces ConfigSection = "workspaces"
 	SectionSettings   ConfigSection = "settings"
+	SectionAppWindows ConfigSection = "appWindows"
 )
 
 // LookupInstall returns the install with an id, and an error where none has it.

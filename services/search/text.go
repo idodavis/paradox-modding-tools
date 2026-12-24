@@ -167,8 +167,9 @@ func (s *Service) SearchFile(search TextSearch, path string) (FileHits, error) {
 // Replace writes a text in place of the hits of a search at the sites given, which are those the
 // Search view still shows: one hit, a file's or all of them. Only the files of the user's own mods
 // change, those open in an editor too, as [workspace.Service.ApplySavedEdit] has it, and it returns
-// the edit that undoes it. In place of a regular expression's hit, $1 in the text is what its
-// first group matched. It returns an error where it would change nothing.
+// the edit that undoes it. A file that changed on disk under unsaved text is left out. In place of
+// a regular expression's hit, $1 in the text is what its first group matched. It returns an error
+// where it would change nothing.
 func (s *Service) Replace(search TextSearch, replacement string, shown []document.Site) (loadorder.FileEdit, error) {
 	open, compiled, err := s.verify(search)
 	if err != nil {
@@ -187,6 +188,7 @@ func (s *Service) Replace(search TextSearch, replacement string, shown []documen
 	}
 
 	edit := loadorder.FileEdit{Label: fmt.Sprintf("Replace %s with %s", search.Text, replacement)}
+	hasSkipped := false
 	for _, file := range search.listFiles(open.LoadOrder.Mounts) {
 		ranges, isShown := shownRanges[file.FoldedPath]
 		if !isShown {
@@ -212,11 +214,18 @@ func (s *Service) Replace(search TextSearch, replacement string, shown []documen
 			edits = append(edits, jomini.Edit{Span: span, Text: written})
 		}
 
-		if len(edits) > 0 {
+		switch {
+		case len(edits) == 0:
+		case open.HasStaleUnsavedText(file.Path):
+			hasSkipped = true
+		default:
 			edit.Parts = append(edit.Parts, loadorder.MakeTextEdit(file.Path, text, edits))
 		}
 	}
 
+	if len(edit.Parts) == 0 && hasSkipped {
+		return loadorder.FileEdit{}, errors.New("every file that has it changed on disk under unsaved text")
+	}
 	if len(edit.Parts) == 0 {
 		return loadorder.FileEdit{}, errors.New("no file of your own mods has it")
 	}

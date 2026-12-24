@@ -133,7 +133,8 @@ func NewService(
 
 // ServiceStartup empties PMT's trash. A file there that another program holds open stays until the
 // next time, since an error returned here would keep PMT from starting. From then on, unsaved text
-// whose tabs went with an app window that closed is shown in the main window.
+// whose tabs went with an app window that closed is shown in the one that holds Code, and the open
+// workspace's game is read again in another localization language once its setting changes.
 func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) error {
 	if err := os.RemoveAll(s.folders.Trash); err != nil {
 		s.app.Logger.Error("empty the trash", "error", err)
@@ -142,6 +143,20 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	s.app.Event.On(app.EventAppWindowsChanged, func(*application.CustomEvent) {
 		for _, path := range s.ListUnsavedTexts() {
 			s.showUnsavedText(path)
+		}
+	})
+	s.app.Event.On(app.EventConfigChanged, func(*application.CustomEvent) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		open := s.open.Load()
+		if open == nil {
+			return
+		}
+
+		workspace, err := s.config.Config().LookupWorkspace(open.ID)
+		if err == nil && readLanguage(*workspace) != open.vanilla.Languages[0] {
+			_ = s.openFromDisk(open.ID) // its job tells of a failure
 		}
 	})
 
@@ -185,7 +200,7 @@ func (s *Service) ListWorkspaces() []Workspace {
 		made.HasAgentFolder = files.IsFolder(made.AgentFolder)
 		if kept, game, err := s.lookupInstall(workspace.InstallID); err == nil {
 			vanilla := loadorder.BuildOptions{InstallVersion: kept.Version}
-			made.Game, made.Mods = game.ID, describeMods(game, workspace.Mods, vanilla)
+			made.Game, made.Mods = game.ID, describeMods(game, kept.Folder, workspace.Mods, vanilla)
 		}
 		if openError, ok := s.openErrors.Load(workspace.ID); ok {
 			made.OpenError = openError.(string)
@@ -241,8 +256,9 @@ func (s *Service) DescribeNewWorkspace(
 	pickColors(mods)
 
 	vanilla := loadorder.BuildOptions{InstallVersion: kept.Version}
-	described := NewWorkspace{Name: workspace.Name, LeftOut: describeMods(game, listLeftOut(playsets, mods), vanilla)}
-	known := describeMods(game, onDisk, vanilla)
+	leftOut := describeMods(game, kept.Folder, listLeftOut(playsets, mods), vanilla)
+	described := NewWorkspace{Name: workspace.Name, LeftOut: leftOut}
+	known := describeMods(game, kept.Folder, onDisk, vanilla)
 	servedFolders, _ := listKnownFolders(game, kept.Folder)
 
 	var refusal error
@@ -325,7 +341,7 @@ func (s *Service) CreateWorkspace(workspace app.Workspace, added []AddedMod) (st
 }
 
 // SaveWorkspace changes what the user says of a workspace, all but its mods, which SaveMods
-// changes. An agent folder the game would read is an error.
+// changes, and its settings. An agent folder the game would read is an error.
 func (s *Service) SaveWorkspace(saved app.Workspace) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,7 +353,7 @@ func (s *Service) SaveWorkspace(saved app.Workspace) error {
 			saved.AgentFolder = ""
 		}
 
-		saved.Mods = workspace.Mods
+		saved.Mods, saved.Settings = workspace.Mods, workspace.Settings
 		*workspace = saved
 
 		return errors.Join(verifyWorkspace(saved), verifyAgentFolder(saved.AgentFolder, saved.Mods))

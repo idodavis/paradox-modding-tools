@@ -15,30 +15,25 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// FindOverridable returns the definition around an offset of a file's text that BuildOverride
-// copies into a mod: the innermost one of the database the file is a file of, as a law is and the
-// policy inside it is not. It returns false in a file of a mod of the user's own, where the load
-// order has no such mod, and where the game joins every copy of the database's definitions.
-func (l *LoadOrder) FindOverridable(filePath string, offset int) (document.Occurrence, bool) {
+// FindOverridable returns the definition that BuildOverride copies into a mod, among the records of
+// the statements around a place in a file, the outermost first: the innermost one of the database
+// the file is a file of, as a law is and the policy inside it is not. It is nil in a file of a mod
+// of the user's own, where the load order has no such mod, and where the game joins every copy of
+// the database's definitions.
+func (l *LoadOrder) FindOverridable(filePath string, around []document.Record) *document.Occurrence {
 	database, ok := l.findOverridableDatabase(filePath)
 	if !ok {
-		return document.Occurrence{}, false
+		return nil
 	}
 
-	var found document.Occurrence
-	walked, isFound := l.findWalked(filePath), false
-	for _, occurrence := range walked.document.Occurrences {
-		if occurrence.Role != document.RoleDefines || occurrence.Database != database.Key {
-			continue
-		}
-
-		statement, ok := walked.findStatement(occurrence)
-		if ok && walked.document.Tree.Statements[statement].Span.Contains(offset) {
-			found, isFound = occurrence, true
+	for _, record := range slices.Backward(around) {
+		made := record.Reference
+		if made != nil && made.Role == document.RoleDefines && made.Database == database.Key {
+			return made
 		}
 	}
 
-	return found, isFound
+	return nil
 }
 
 // findOverridableDatabase returns the database whose definitions in a file can be copied into a
@@ -62,22 +57,24 @@ func (l *LoadOrder) findOverridableDatabase(filePath string) (*schema.Database, 
 // database takes entry modes, inside the blocks it is written in; with a priority above every
 // other copy's where the database has a priority field, without the dated blocks where the game
 // joins those of every copy; and else as it is written. It goes at the end of the mod's file of
-// overrides, which is made where there is none, with the namespace an event needs.
+// overrides, which is made where there is none, with the namespace an event needs. The constants
+// its script uses, which only their own file has, go above it but for those the mod's file sets.
 //
-// It returns an error where the mod defines the key already, and where no file name makes the
-// copy win.
+// It returns an error where the mod defines the key already, where no file name makes the copy win,
+// and where the mod's file sets a constant the copy uses to another value.
 func (l *LoadOrder) BuildOverride(copied document.Occurrence, origin string) (Fix, error) {
 	root := l.findRoot(origin)
 	defining := l.Schema.Databases[copied.Database]
-	walked := l.findWalked(copied.Site.Path)
-	statement, ok := walked.findStatement(copied)
+	walked := l.FindDocument(copied.Site.Path)
+	record, _ := walked.FindDefinition(copied)
+	statement := record.Statement
 	rivals := slices.DeleteFunc(l.listCopies(copied.Database, copied.Key), func(current Copy) bool {
 		return !l.Mounts.IsLoaded(current.file)
 	})
 	switch {
 	case !l.isOwnMod(origin) || root < 0:
 		return Fix{}, fmt.Errorf("the load order has no mod %q to write to", origin)
-	case !ok || defining == nil || len(rivals) == 0:
+	case statement == nil || statement.IsFile() || defining == nil || len(rivals) == 0:
 		return Fix{}, errors.New("nothing here can be copied into a mod")
 	case slices.ContainsFunc(rivals, func(current Copy) bool { return current.Origin == origin }):
 		return Fix{}, fmt.Errorf(
@@ -94,7 +91,7 @@ func (l *LoadOrder) BuildOverride(copied document.Occurrence, origin string) (Fi
 		written.Priority = highest.Priority + 1
 	}
 
-	lines, winnerRule, err := l.writeOverride(walked.document.Tree, statement, copied, written.Priority)
+	lines, winnerRule, err := l.writeOverride(walked.Tree, statement, copied, written.Priority)
 	if err != nil {
 		return Fix{}, err
 	}
@@ -109,7 +106,7 @@ func (l *LoadOrder) BuildOverride(copied document.Occurrence, origin string) (Fi
 		namespaces = []string{copied.Subgroup}
 	}
 
-	editPart, applied, err := l.addLines(target, lines, namespaces)
+	editPart, applied, err := l.addLines(target, lines, namespaces, statement.ListConstants())
 	if err != nil {
 		return Fix{}, err
 	}
@@ -128,11 +125,10 @@ func (l *LoadOrder) BuildOverride(copied document.Occurrence, origin string) (Fi
 // where the copy is written under an entry mode. A priority above 0 is written in the copy's
 // block, over the one it writes.
 func (l *LoadOrder) writeOverride(
-	tree *jomini.Tree, statement int32, copied document.Occurrence, priority int32,
+	tree *jomini.Tree, statement *jomini.Statement, copied document.Occurrence, priority int32,
 ) (lines []string, winnerRule string, err error) {
 	defining := l.Schema.Databases[copied.Database]
-	current := tree.Statements[statement]
-	key := strings.TrimPrefix(tree.TextAt(current.Key), copied.EntryMode+":")
+	key := strings.TrimPrefix(statement.Key(), copied.EntryMode+":")
 	winnerRule = defining.WinnerRule
 	// REPLACE alone replaces a definition and makes none, and the game applies it after the others.
 	isReplacing := func(entryMode schema.EntryMode) bool {
@@ -144,75 +140,45 @@ func (l *LoadOrder) writeOverride(
 		key, winnerRule = l.Schema.EntryModes[replacing].Key+":"+key, winnerRuleLast
 	}
 
-	// A dated block is left out where the game joins it to the other copies' whatever the priority.
-	isJoined := func(offset int) bool {
-		for child := range tree.Children(statement) {
-			dated := tree.Statements[child]
-			if dated.KeyClass == jomini.TokenDate && dated.IsBlock() && dated.Span.Contains(offset) {
-				return defining.PriorityJoinsDated
-			}
+	var requests []jomini.EditRequest
+	for child := range statement.Children() {
+		// The game joins a dated block to the other copies' whatever the priority.
+		if defining.PriorityJoinsDated && child.KeyClass == jomini.TokenDate && child.IsBlock() {
+			requests = append(requests, jomini.EditRequest{Act: jomini.RemoveWithComment, Statement: child})
 		}
-
-		return false
 	}
-
-	offset := current.Key.Start
-	for line := range strings.SplitAfterSeq(tree.Text[offset:current.Span.End], "\n") {
-		if !isJoined(offset + len(line) - len(strings.TrimLeft(line, " \t"))) {
-			lines = append(lines, strings.TrimSpace(line))
-		}
-
-		offset += len(line)
-	}
-	lines[0] = key + strings.TrimPrefix(lines[0], tree.TextAt(current.Key))
 
 	if priority > 0 {
-		lines, err = writePriority(lines, defining.PriorityField, priority)
-		if err != nil {
-			return nil, "", err
+		value := strconv.Itoa(int(priority))
+		line := defining.PriorityField + " = " + value
+		request := jomini.EditRequest{Act: jomini.AddLast, Statement: statement, Lines: []string{line}}
+		if written, ok := statement.FindChild(defining.PriorityField); ok {
+			request = jomini.EditRequest{Act: jomini.ReplaceValue, Statement: written, Value: value}
 		}
+		requests = append(requests, request)
 	}
 
-	for parent := current.Parent; parent != 0; parent = tree.Statements[parent].Parent {
-		lines = slices.Concat([]string{tree.TextAt(tree.Statements[parent].Key) + " = {"}, lines, []string{"}"})
+	edits, err := tree.Edit(requests...)
+	if err != nil {
+		return nil, "", err
+	}
+
+	applied, err := edits.Apply(tree.Text)
+	if err != nil {
+		return nil, "", err
+	}
+
+	// Every edit is inside the statement, so what follows it is as long as before.
+	written := applied[statement.KeySpan.End : len(applied)-len(tree.Text)+statement.Span.End]
+	for line := range strings.SplitSeq(key+written, "\n") {
+		lines = append(lines, strings.TrimSpace(line))
+	}
+
+	for holder := range statement.Ancestors() {
+		lines = slices.Concat([]string{holder.Key() + " = {"}, lines, []string{"}"})
 	}
 
 	return lines, winnerRule, nil
-}
-
-// writePriority returns the lines of a copy with its priority field given a priority: over the
-// value the copy writes, and as its block's last statement where it writes none, which for a copy
-// on one line is before the closing brace.
-func writePriority(lines []string, priorityField string, priority int32) ([]string, error) {
-	// The copy is the first statement of its own text.
-	const copied = 1
-
-	text := strings.Join(lines, "\n")
-	tree := jomini.Parse(text)
-
-	value := strconv.Itoa(int(priority))
-	line := priorityField + " = " + value
-	request := jomini.EditRequest{Act: jomini.AddLast, Statement: copied, Lines: []string{line}}
-	if written, ok := tree.FindChild(copied, priorityField); ok {
-		request = jomini.EditRequest{Act: jomini.ReplaceValue, Statement: written, Value: value}
-	}
-
-	edits, err := tree.Edit(request)
-	if err != nil {
-		return nil, err
-	}
-
-	applied, err := edits.Apply(text)
-	if err != nil {
-		return nil, err
-	}
-
-	var written []string
-	for line := range strings.Lines(applied) {
-		written = append(written, strings.TrimSpace(line))
-	}
-
-	return written, nil
 }
 
 // findOverrideFile returns the file of overrides of the mod at a root, for a copy written there

@@ -421,18 +421,24 @@ func (s *Service) lookupShell(id string) (*runningShell, bool) {
 
 // findSiteFile returns the file of the open workspace that a name in a shell's output means: the
 // name as a whole path, then from the folder the shell started in, then as the relative path of a
-// file the game reads. It returns false where none of them is a file of the workspace's.
+// file the game reads. Its path is spelled as the workspace has it, however the shell wrote it. It
+// returns false where none of them is a file of the workspace's.
 func findSiteFile(open *workspace.OpenWorkspace, shellFolder, name string) (string, bool) {
+	mounts := open.LoadOrder.Mounts
 	paths := []string{files.Join(shellFolder, name)}
 	if filepath.IsAbs(name) {
 		paths = []string{name}
 	}
-	if loaded, _, ok := open.LoadOrder.Mounts.FindLoaded(name); ok {
+	if loaded, _, ok := mounts.FindLoaded(name); ok {
 		paths = append(paths, loaded.Path)
 	}
 
 	for _, path := range paths {
-		_, isInRoot := open.LoadOrder.Mounts.FindRoot(path)
+		if position, ok := mounts.FindFile(path); ok {
+			path = mounts.Files[position].Path
+		}
+
+		_, isInRoot := mounts.FindRoot(path)
 		if (isInRoot || files.IsWithin(open.AgentFolder, path)) && files.IsFile(path) {
 			return path, true
 		}

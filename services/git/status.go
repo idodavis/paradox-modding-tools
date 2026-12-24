@@ -59,6 +59,9 @@ type Remote struct {
 type ChangedFile struct {
 	Path string `json:"path"`
 
+	// OldPath is the path a renamed or copied file had, "" for any other.
+	OldPath string `json:"oldPath"`
+
 	// IndexStatus is git's letter for what the index has of it against the last commit, and
 	// WorktreeStatus for what the folder has against the index: "" for nothing, and "?" for a
 	// file git does not track. Of a commit's file, IndexStatus is what the commit did to it.
@@ -146,15 +149,16 @@ func (s *Service) readRepository(folder string) (Repository, error) {
 		case '?':
 			repository.ChangedFiles = append(repository.ChangedFiles, ChangedFile{Path: path, WorktreeStatus: "?"})
 		default:
-			repository.ChangedFiles = append(repository.ChangedFiles, ChangedFile{
+			changedFile := ChangedFile{
 				Path:        path,
 				IndexStatus: strings.Trim(fields[1][:1], "."), WorktreeStatus: strings.Trim(fields[1][1:], "."),
 				HasMergeConflict: line[0] == 'u',
-			})
-		}
-
-		if line[0] == '2' {
-			position++ // the path a renamed file had comes as a line of its own
+			}
+			if line[0] == '2' {
+				position++ // the path a renamed file had comes as a line of its own
+				changedFile.OldPath = files.Join(folder, lines[position])
+			}
+			repository.ChangedFiles = append(repository.ChangedFiles, changedFile)
 		}
 	}
 

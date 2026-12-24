@@ -118,7 +118,7 @@ func (s *Service) ListCompletions(path string, line, column int) (CompletionList
 
 	list := CompletionList{Range: jomini.ToRange(text, lines, jomini.Span{Start: typed.step, End: offset})}
 	lead := typed.chain[:len(typed.chain)-(offset-typed.step)]
-	holder, hasHolder := findHolder(walked.Tree, around, offset)
+	holder, hasHolder := findHolder(around, offset)
 	isFile := taken != nil && taken.TakenValue() == schema.ValueFile
 	switch {
 	case !typed.key.IsEmpty() && (isFile || strings.Contains(typed.chain, "/")):
@@ -261,10 +261,9 @@ func findTyped(gameSchema *schema.Schema, text string, offset int) typedText {
 
 // findHolder returns the record of the innermost block an offset is inside the braces of, among
 // the records of the statements around it, the outermost first, and false where it is in none.
-func findHolder(tree *jomini.Tree, around []document.Record, offset int) (document.Record, bool) {
+func findHolder(around []document.Record, offset int) (document.Record, bool) {
 	for _, record := range slices.Backward(around) {
-		statement, ok := tree.LookupStatementAt(record.Site.Range)
-		if block := tree.Statements[statement].Block; ok && block.Start < offset && offset < block.End {
+		if block := record.Statement.BlockSpan; block.Start < offset && offset < block.End {
 			return record, true
 		}
 	}

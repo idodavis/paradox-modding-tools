@@ -3,7 +3,7 @@ import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 
-import { APP_WINDOW_NAME, findPartWindow, MAIN_WINDOW_NAME, makePartWindow } from "@/app/windows";
+import { APP_WINDOW_NAME, findPartWindow, makePartWindow } from "@/app/windows";
 import AppWindowPlaceholder from "@/components/AppWindowPlaceholder.vue";
 import { findActivePath } from "@/lib/tabs";
 import { appWindowsQuery, layoutQuery, useOpenAppWindow } from "@/queries/app";
@@ -30,8 +30,11 @@ const emit = defineEmits<{
 const router = useRouter();
 const workbenchStore = useWorkbenchStore();
 
-// The file the user works in is the main window's where the pane has a window of its own.
-const { data: layout } = useQuery(() => layoutQuery(isAlone ? MAIN_WINDOW_NAME : APP_WINDOW_NAME));
+// The file the user works in is that of the app window they last worked in where the pane has its
+// own.
+const { data: layout } = useQuery(() =>
+  layoutQuery(isAlone ? workbenchStore.workedWindow : APP_WINDOW_NAME),
+);
 const activePath = computed(() => findActivePath(layout.value));
 
 const WIKI_TABS = [

@@ -158,14 +158,14 @@ func (s *Service) ListCommitFiles(folder, hash string) ([]ChangedFile, error) {
 	var changedFiles []ChangedFile
 	fields := strings.Split(output, "\x00")
 	for position := 0; position+1 < len(fields); position += 2 {
-		letter := fields[position][:1]
-		if letter == "R" || letter == "C" {
+		changedFile := ChangedFile{IndexStatus: fields[position][:1]}
+		if changedFile.IndexStatus == "R" || changedFile.IndexStatus == "C" {
 			position++ // the path it was renamed or copied from comes first
+			changedFile.OldPath = files.Join(folder, fields[position])
 		}
 
-		changedFiles = append(changedFiles, ChangedFile{
-			Path: files.Join(folder, fields[position+1]), IndexStatus: letter,
-		})
+		changedFile.Path = files.Join(folder, fields[position+1])
+		changedFiles = append(changedFiles, changedFile)
 	}
 
 	return changedFiles, nil

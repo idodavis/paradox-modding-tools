@@ -307,8 +307,8 @@ func parseExample(definition *Field, text string) {
 	opening := regexp.MustCompile(`\b(?:` + keys + `)\s*=\s*\{`)
 	for _, start := range opening.FindAllStringIndex(text, -1) {
 		tree := jomini.Parse(text[start[0]:])
-		if len(tree.Statements) > 1 {
-			takeExample(definition, tree, 1)
+		if example, ok := tree.File().FindFirstChild(); ok {
+			takeExample(definition, tree, example)
 		}
 	}
 
@@ -347,36 +347,33 @@ var (
 // turn. Where it writes keys and no script, the block holds only them. A key written as several
 // between slashes, as days/months/years, is each. An entry may write its key twice, once with a
 // filter alone, as "any_vassal = { vassal_stance = parochial }": the script of the other stands.
-func takeExample(field *Field, tree *jomini.Tree, block int32) {
+func takeExample(field *Field, tree *jomini.Tree, block *jomini.Statement) {
 	// exampleWeight is what an example writes for a block that works a weight out, as
 	// "weight = { mtth }".
 	const exampleWeight = "mtth"
 
 	// Script written in a block inside this one is that block's, so written leaves those out.
-	written, last := "", tree.Statements[block].Block.Start
-	for child := range tree.Children(block) {
-		statement := tree.Statements[child]
-		keys := tree.TextAt(statement.Key)
-		if statement.IsBlock() {
-			written += tree.Text[last:statement.Block.Start]
-			last = statement.Block.End
+	written, last := "", block.BlockSpan.Start
+	for child := range block.Children() {
+		if child.IsBlock() {
+			written += tree.Text[last:child.BlockSpan.Start]
+			last = child.BlockSpan.End
 		}
 
-		operator := tree.TextAt(statement.Operator)
-		isKey := operator == "=" || jomini.IsComparison(operator)
-		if !isKey || !jomini.Classify(strings.ReplaceAll(keys, "/", "")).IsIdentifier() {
+		isKey := child.Operator() == "=" || child.IsComparison()
+		if !isKey || !jomini.Classify(strings.ReplaceAll(child.Key(), "/", "")).IsIdentifier() {
 			continue
 		}
 
-		for key := range strings.SplitSeq(keys, "/") {
+		for key := range strings.SplitSeq(child.Key(), "/") {
 			own := buildField(&field.Fields, key, SourceDumps)
-			if statement.IsBlock() {
+			if child.IsBlock() {
 				takeExample(own, tree, child)
 			}
 		}
 	}
 
-	written += tree.Text[last:tree.Statements[block].Block.End]
+	written += tree.Text[last:block.BlockSpan.End]
 	for _, stated := range exampleField.FindAllStringSubmatch(written, -1) {
 		takeExampleValue(buildField(&field.Fields, stated[1], SourceDumps), stated[2])
 	}

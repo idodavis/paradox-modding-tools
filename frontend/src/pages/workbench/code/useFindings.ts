@@ -18,12 +18,15 @@ import type { FileFinding, FindingList } from "@services/editor";
 /** The name Monaco knows the findings' markers and the command of their fixes by. */
 const FINDINGS_OWNER = "pmt.findings";
 
-/** How Monaco underlines each severity. Critical and Error share its color of an error. */
+/**
+ * How Monaco underlines each severity, whose four colors useMonaco sets: its Error is red, its
+ * Warning orange, its Info yellow and its Hint blue.
+ */
 const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
   critical: monaco.MarkerSeverity.Error,
-  error: monaco.MarkerSeverity.Error,
-  warning: monaco.MarkerSeverity.Warning,
-  info: monaco.MarkerSeverity.Info,
+  error: monaco.MarkerSeverity.Warning,
+  warning: monaco.MarkerSeverity.Info,
+  info: monaco.MarkerSeverity.Hint,
 };
 
 /**
@@ -115,7 +118,7 @@ export function listFindingsAt(
 function makeMarker(finding: FileFinding): monaco.editor.IMarkerData {
   return {
     ...(finding.sites?.at(0)?.range ?? new monaco.Range(1, 1, 1, 1)),
-    severity: MARKER_SEVERITIES[finding.severity] ?? monaco.MarkerSeverity.Info,
+    severity: MARKER_SEVERITIES[finding.severity] ?? monaco.MarkerSeverity.Hint,
     message: joinSentence(finding.sentence),
   };
 }

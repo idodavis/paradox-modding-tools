@@ -31,22 +31,21 @@ type ColorBlock struct {
 	Parts []string
 }
 
-// ToColorBlock returns the color block a statement writes, and false where its value is not a
+// ToColorBlock returns the color block the statement writes, and false where its value is not a
 // block of numbers, or is a block with no tag and other than three or four of them. A block whose
 // tag is not one of a color is returned with true, and ToColor reports false for it.
-func (t *Tree) ToColorBlock(statement int32) (ColorBlock, bool) {
-	current := t.Statements[statement]
-	if !current.IsBlock() {
+func (s *Statement) ToColorBlock() (ColorBlock, bool) {
+	if !s.IsBlock() {
 		return ColorBlock{}, false
 	}
 
-	block := ColorBlock{Tag: ColorTag(t.TextAt(current.Tag))}
-	for child := range t.Children(statement) {
-		if !t.Statements[child].IsValueAlone() {
+	block := ColorBlock{Tag: ColorTag(s.Tag())}
+	for child := range s.Children() {
+		if !child.IsValueAlone() {
 			return ColorBlock{}, false
 		}
 
-		block.Parts = append(block.Parts, t.TextAt(t.Statements[child].Value))
+		block.Parts = append(block.Parts, s.tree.TextAt(child.ValueSpan))
 	}
 
 	tagRule, _ := lookupColorTagRule(block.Tag)
@@ -61,9 +60,9 @@ func (t *Tree) ToColorBlock(statement int32) (ColorBlock, bool) {
 	return block, true
 }
 
-// ToColor returns the color a statement writes, and false where it writes none.
-func (t *Tree) ToColor(statement int32) (Color, bool) {
-	block, ok := t.ToColorBlock(statement)
+// ToColor returns the color the statement writes, and false where it writes none.
+func (s *Statement) ToColor() (Color, bool) {
+	block, ok := s.ToColorBlock()
 	if !ok {
 		return Color{}, false
 	}

@@ -3,8 +3,10 @@ package git
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"paradox-modding-tools/internal/files"
@@ -38,6 +40,7 @@ const (
 	ActCreateBranch      Act = "createBranch"
 	ActDetach            Act = "detach"
 	ActMerge             Act = "merge"
+	ActAbortMerge        Act = "abortMerge"
 	ActDeleteBranch      Act = "deleteBranch"
 	ActForceDeleteBranch Act = "forceDeleteBranch"
 	ActAddRemote         Act = "addRemote"
@@ -85,20 +88,29 @@ type actRow struct {
 	// title is the job's while it runs, and "" for an act that is no job since it ends at once.
 	title string
 
-	// question is asked before the act is run, with {name} and {files} for the request's.
+	// question is asked before the act is run. {name} stands for the request's, {changes} for what
+	// happens to its files, and {commits} for how many commits its branch alone has.
 	question *ActQuestion
 
-	// refusedAct is the act whose question is asked where git refuses this one.
+	// refusedAct is the act that is run, once its question is asked, where git refuses this one.
 	refusedAct Act
 
-	// stopsOnMergeConflict is whether a failure that leaves merge conflicts is no error: the
-	// markers are in the files, for the editor.
+	// stopsOnMergeConflict is whether it may fail for a merge conflict, which the user is told to
+	// settle: the markers are in the files, for the editor.
 	stopsOnMergeConflict bool
 }
 
 // acts are the acts of source control. git's arguments are read from its documentation, at
 // git-scm.com.
 var acts = map[Act]actRow{
+	ActAbortMerge: {
+		steps: [][]string{{"merge", "--abort"}},
+		question: &ActQuestion{
+			Title:        "Abort the merge?",
+			Description:  "Every file goes back to what it was before the merge, and what you settled of it is lost.",
+			ConfirmLabel: "Abort the merge",
+		},
+	},
 	ActAdd:        {steps: [][]string{{"add", "--", "{paths}"}}},
 	ActAddAll:     {steps: [][]string{{"add", "--all"}}},
 	ActAddRemote:  {steps: [][]string{{"remote", "add", "{name}", "{target}"}}},
@@ -117,15 +129,14 @@ var acts = map[Act]actRow{
 	ActDeleteBranch: {steps: [][]string{{"branch", "--delete", "{name}"}}, refusedAct: ActForceDeleteBranch},
 	ActDetach:       {steps: [][]string{{"switch", "--detach", "{name}"}}},
 	ActDiscard: {
-		// A file that was added is untracked once it is out of the index.
+		// The files go back to what is staged of them, which stays.
 		steps: [][]string{
-			{"reset", "--quiet", "--", "{paths}"},
 			{"checkout", "--", "{tracked}"},
 			{"clean", "--force", "--quiet", "--", "{untracked}"},
 		},
 		question: &ActQuestion{
 			Title:        "Discard the changes?",
-			Description:  "The changes to {files} go, and a file git does not track yet is deleted. This cannot be undone.",
+			Description:  "{changes} This cannot be undone.",
 			ConfirmLabel: "Discard",
 		},
 	},
@@ -142,7 +153,7 @@ var acts = map[Act]actRow{
 		steps: [][]string{{"branch", "--delete", "--force", "{name}"}},
 		question: &ActQuestion{
 			Title:        "Delete {name}?",
-			Description:  "{name} has commits no other branch has. Deleting it loses them.",
+			Description:  "{name} has {commits} that no other branch has, here or on a remote. Deleting it loses them.",
 			ConfirmLabel: "Delete",
 		},
 	},
@@ -152,22 +163,31 @@ var acts = map[Act]actRow{
 		title: "Publishing the branch",
 		steps: [][]string{{"push", "--set-upstream", "{target}", "HEAD"}},
 	},
-	ActPull:         {title: "Pulling", steps: [][]string{{"pull"}}, stopsOnMergeConflict: true},
-	ActPullFrom:     {title: "Pulling", steps: [][]string{{"pull", "{target}", "{name}"}}, stopsOnMergeConflict: true},
-	ActPush:         {title: "Pushing", steps: [][]string{{"push"}}},
-	ActRemoveRemote: {steps: [][]string{{"remote", "remove", "{name}"}}},
-	ActSetRemote:    {steps: [][]string{{"remote", "set-url", "{name}", "{target}"}}},
-	ActSwitch:       {steps: [][]string{{"switch", "{name}"}}},
-	ActSync:         {title: "Syncing", steps: [][]string{{"pull"}, {"push"}}, stopsOnMergeConflict: true},
-	ActTrack:        {steps: [][]string{{"switch", "--track", "{name}"}}},
-	ActUnstage:      {steps: [][]string{{"reset", "--quiet", "--", "{paths}"}}},
-	ActUnstageAll:   {steps: [][]string{{"reset", "--quiet"}}},
+	ActPull:     {title: "Pulling", steps: [][]string{{"pull"}}, stopsOnMergeConflict: true},
+	ActPullFrom: {title: "Pulling", steps: [][]string{{"pull", "{target}", "{name}"}}, stopsOnMergeConflict: true},
+	ActPush:     {title: "Pushing", steps: [][]string{{"push"}}},
+	ActRemoveRemote: {
+		steps: [][]string{{"remote", "remove", "{name}"}},
+		question: &ActQuestion{
+			Title: "Remove {name}?",
+			Description: "The repository no longer fetches from it or pushes to it. " +
+				"What is on the remote stays there.",
+			ConfirmLabel: "Remove",
+		},
+	},
+	ActSetRemote:  {steps: [][]string{{"remote", "set-url", "{name}", "{target}"}}},
+	ActSwitch:     {steps: [][]string{{"switch", "{name}"}}},
+	ActSync:       {title: "Syncing", steps: [][]string{{"pull"}, {"push"}}, stopsOnMergeConflict: true},
+	ActTrack:      {steps: [][]string{{"switch", "--track", "{name}"}}},
+	ActUnstage:    {steps: [][]string{{"reset", "--quiet", "--", "{paths}"}}},
+	ActUnstageAll: {steps: [][]string{{"reset", "--quiet"}}},
 }
 
 // RunAct runs an act in a repository and returns once git has ended. It returns a question and
 // runs nothing where the act loses work and the request is not confirmed, and where git refused
-// the act and another, which loses work, would do it. A job the user stopped and a merge that
-// stopped on a merge conflict are no error. Any other failure is what git wrote.
+// the act and another, which loses work, would do it. Where that one loses none it is run. A job
+// the user stopped is no error, and a merge conflict is told as one to settle. Any other failure
+// is what git wrote.
 func (s *Service) RunAct(request ActRequest) (*ActQuestion, error) {
 	acting, ok := acts[request.Act]
 	if !ok {
@@ -180,7 +200,10 @@ func (s *Service) RunAct(request ActRequest) (*ActQuestion, error) {
 		return nil, err
 	}
 	if acting.question != nil && !request.IsConfirmed {
-		return askAct(request.Act, request), nil
+		question, err := s.askAct(request)
+		if question != nil || err != nil {
+			return question, err
+		}
 	}
 
 	defer s.app.Event.Emit(EventChanged)
@@ -198,12 +221,10 @@ func (s *Service) RunAct(request ActRequest) (*ActQuestion, error) {
 	switch {
 	case err == nil, app.IsStopped(err):
 		return nil, nil
-	case !isRefusal(err):
-		return nil, err
-	case acting.stopsOnMergeConflict && s.hasMergeConflict(request.Folder):
-		return nil, nil
-	case acting.refusedAct != "":
-		return askAct(acting.refusedAct, request), nil
+	case isRefusal(err) && acting.refusedAct != "":
+		request.Act, request.IsConfirmed = acting.refusedAct, false
+
+		return s.RunAct(request)
 	}
 
 	return nil, err
@@ -219,7 +240,11 @@ func (s *Service) runSteps(ctx context.Context, steps [][]string, request ActReq
 			continue
 		}
 
-		if err := s.runStep(ctx, request.Folder, args); err != nil {
+		err = s.runStep(ctx, request.Folder, args)
+		if isRefusal(err) && acts[request.Act].stopsOnMergeConflict && s.hasMergeConflict(request.Folder) {
+			return errors.New("a merge conflict is to be settled: choose in the files marked !, then commit")
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -296,18 +321,65 @@ func (s *Service) hasMergeConflict(folder string) bool {
 	return err == nil && unmerged != ""
 }
 
-// askAct returns the question of an act, in the request's words.
-func askAct(act Act, request ActRequest) *ActQuestion {
-	described := fmt.Sprintf("%d files", len(request.Paths))
-	if len(request.Paths) == 1 {
-		described = filepath.Base(request.Paths[0])
-	}
-	words := strings.NewReplacer("{name}", request.Name, "{files}", described)
+// askAct returns the question of an act, in the request's words, and nil for a branch to delete
+// whose every commit another branch has.
+func (s *Service) askAct(request ActRequest) (*ActQuestion, error) {
+	var changes []string
+	commits := "commits"
 
-	question := *acts[act].question
-	question.Act = act
+	switch request.Act {
+	case ActDiscard:
+		tracked, _, err := s.listStepPaths("{tracked}", request)
+		if err != nil {
+			return nil, err
+		}
+		untracked, _, err := s.listStepPaths("{untracked}", request)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(tracked) == 1 {
+			changes = append(changes, fmt.Sprintf("The changes to %s go.", filepath.Base(tracked[0])))
+		} else if len(tracked) > 1 {
+			changes = append(changes, fmt.Sprintf("The changes to %d files go.", len(tracked)))
+		}
+		if len(untracked) == 1 {
+			changes = append(changes,
+				filepath.Base(untracked[0])+" is deleted, since git does not track it.")
+		} else if len(untracked) > 1 {
+			changes = append(changes,
+				fmt.Sprintf("%d files are deleted, since git does not track them.", len(untracked)))
+		}
+
+		isGiven := func(unsaved string) bool {
+			return slices.ContainsFunc(request.Paths, func(path string) bool {
+				return files.IsSamePath(path, unsaved)
+			})
+		}
+		if slices.ContainsFunc(s.workspace.ListUnsavedTexts(), isGiven) {
+			changes = append(changes, "What you typed and did not save stays open.")
+		}
+	case ActForceDeleteBranch:
+		// The full name, since git takes a short one for a git tag of that name.
+		count, err := s.read(request.Folder, "rev-list", "--count", "refs/heads/"+request.Name,
+			"--not", "--exclude="+request.Name, "--branches", "--remotes")
+		switch {
+		case err != nil: // the question is asked with no number
+		case count == "0":
+			return nil, nil
+		case count == "1":
+			commits = "1 commit"
+		default:
+			commits = count + " commits"
+		}
+	}
+	words := strings.NewReplacer(
+		"{name}", request.Name, "{changes}", strings.Join(changes, " "), "{commits}", commits)
+
+	question := *acts[request.Act].question
+	question.Act = request.Act
 	question.Title = words.Replace(question.Title)
 	question.Description = words.Replace(question.Description)
 
-	return &question
+	return &question, nil
 }

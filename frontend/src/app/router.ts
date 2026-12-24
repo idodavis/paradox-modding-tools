@@ -57,8 +57,9 @@ router.beforeEach(async (to) => {
     return to.name === NO_PAGE ? { name: PAGES[0].name } : true;
   }
 
-  if ((await isPageHolder()) && (await AppService.FindPageHolder(page.name)) !== APP_WINDOW_NAME) {
-    await AppService.ShowAddress(page.name, to.fullPath);
+  const holderName = await AppService.FindPageHolder(page.name);
+  if (holderName !== APP_WINDOW_NAME && (await isPageHolder())) {
+    await AppService.ShowAddress(holderName, to.fullPath);
 
     return false;
   }

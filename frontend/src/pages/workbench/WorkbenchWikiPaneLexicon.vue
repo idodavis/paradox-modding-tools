@@ -137,17 +137,19 @@ watch(
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <nav class="flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-3 pt-2">
-      <UButton
-        v-for="listed in tabs"
-        :key="listed.database"
-        :aria-pressed="listed === tab"
-        :label="listed.label"
-        size="xs"
-        :variant="listed === tab ? 'soft' : 'ghost'"
-        @click="pickTab(listed.database)"
+    <div
+      class="flex h-9 shrink-0 [scrollbar-width:none] overflow-x-auto border-b border-default px-1.5"
+    >
+      <UTabs
+        class="shrink-0"
+        :content="false"
+        :items="tabs"
+        :model-value="tab?.database"
+        value-key="database"
+        variant="link"
+        @update:model-value="pickTab(String($event))"
       />
-    </nav>
+    </div>
     <div class="flex shrink-0 items-center gap-2 px-3 py-2 text-12 text-dimmed">
       <UInput
         v-model="filter"

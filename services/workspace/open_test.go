@@ -162,10 +162,16 @@ func TestService_OpenWorkspaceOtherLanguage(t *testing.T) {
 		t.Fatalf("the workspace is read in %q, want English alone", got)
 	}
 
-	saved := open.Workspace.Workspace
-	saved.Settings = map[app.SettingKey]any{app.LanguageSetting: "l_french"}
-	if err := service.SaveWorkspace(saved); err != nil {
-		t.Fatalf("SaveWorkspace() returned an error: %v", err)
+	err := service.editWorkspace(open.ID, func(_ *app.Config, workspace *app.Workspace) error {
+		workspace.Settings = map[app.SettingKey]any{app.LanguageSetting: "l_french"}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("give the workspace another language: %v", err)
+	}
+	if err := service.refreshOpen(open.ID); err != nil {
+		t.Fatalf("refreshOpen() returned an error: %v", err)
 	}
 	if got := service.FindOpenWorkspace().LoadOrder.Languages; len(got) != 2 || got[0] != "l_french" {
 		t.Errorf("after the workspace got another language it is read in %q, want French, then English", got)

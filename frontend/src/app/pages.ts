@@ -61,7 +61,7 @@ export const PAGES: Page[] = [
     title: "Code",
     icon: "i-lucide-code",
     component: () => import("@/pages/workbench/WorkbenchPage.vue"),
-    holds: ["explorer", "alone"],
+    holds: ["explorer", "alone", "look"],
     needsWorkspace: true,
     isTab: true,
     steps: WORKBENCH_STEPS,
@@ -75,11 +75,15 @@ export function findPage(name: unknown) {
 }
 
 /**
- * Returns the pages the top bar has a tab for, in its order.
+ * Returns the pages the top bar has a tab for, in its order, and the first of them where the
+ * settings show none.
  * @param hidden The names of the pages the settings do not show.
  */
 export function listTabs(hidden: string[]) {
-  return PAGES.filter((page) => page.isTab && !hidden.includes(page.name));
+  const tabs = PAGES.filter((page) => page.isTab);
+  const shownTabs = tabs.filter((page) => !hidden.includes(page.name));
+
+  return shownTabs.length > 0 ? shownTabs : tabs.slice(0, 1);
 }
 
 /**

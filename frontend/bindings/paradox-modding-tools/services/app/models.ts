@@ -85,6 +85,7 @@ export enum ConfigSection {
     SectionInstalls = "installs",
     SectionWorkspaces = "workspaces",
     SectionSettings = "settings",
+    SectionAppWindows = "appWindows",
 };
 
 /**
@@ -391,12 +392,9 @@ export enum SettingKey {
     ExplorerShownSetting = "code.explorerShown",
     StickyFoldersSetting = "code.stickyFolders",
     FollowSetting = "code.follow",
-    CoatsOpenAsSetting = "code.coatsOpenAs",
     ShellSetting = "code.shell",
     ShortcutsSetting = "keyboard.shortcuts",
     PortSetting = "agents.port",
-    FollowingSetting = "agents.following",
-    AllowedSetting = "agents.allowed",
     ShellAllowedSetting = "agents.shellAllowed",
     ShellDeniedSetting = "agents.shellDenied",
     LanguageSetting = "workspace.language",

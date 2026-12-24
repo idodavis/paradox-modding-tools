@@ -549,7 +549,8 @@ export interface NewDefinitionOptions {
     "texts": { [_ in string]?: string } | null;
 
     /**
-     * Fields are the keys of the fields it starts with.
+     * Fields are the keys of the fields it starts with, and nil for those that have to be set or
+     * that every definition of the game's writes.
      */
     "fields": string[] | null;
 
@@ -595,11 +596,9 @@ export interface NewField {
     "field"?: schema$0.Field | null;
 
     /**
-     * IsTicked is whether the options name it, and IsDefault whether PMT offers it: a field that
-     * has to be set, or that every definition of the game's writes.
+     * IsTicked is whether the definition starts with it, by the options' Fields.
      */
     "isTicked": boolean;
-    "isDefault": boolean;
 }
 
 /**

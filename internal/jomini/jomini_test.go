@@ -5,25 +5,6 @@ import (
 	"testing"
 )
 
-func TestTree_Children(t *testing.T) {
-	tree := Parse("a = { b = { c = 1 d = 2 } e = 3 }\nf = 4")
-
-	tests := []struct {
-		statement int32
-		want      []int32
-	}{
-		{statement: 0, want: []int32{1, 6}},
-		{statement: 1, want: []int32{2, 5}},
-		{statement: 3},
-	}
-
-	for _, test := range tests {
-		if got := slices.Collect(tree.Children(test.statement)); !slices.Equal(got, test.want) {
-			t.Errorf("Children(%d) = %v, want %v", test.statement, got, test.want)
-		}
-	}
-}
-
 func TestTree_LookupStatementAt(t *testing.T) {
 	tree := Parse("a = {\n\tb = 1\n}\nc = 2")
 
@@ -41,8 +22,8 @@ func TestTree_LookupStatementAt(t *testing.T) {
 
 	for _, test := range tests {
 		got, ok := tree.LookupStatementAt(test.textRange)
-		if ok != test.wantOK || ok && got != test.want {
-			t.Errorf("LookupStatementAt(%+v) = %d, %t, want %d, %t", test.textRange, got, ok, test.want, test.wantOK)
+		if ok != test.wantOK || ok && got.Position != test.want {
+			t.Errorf("LookupStatementAt(%+v) = %d, %t, want %d, %t", test.textRange, got.Position, ok, test.want, test.wantOK)
 		}
 	}
 }
@@ -67,35 +48,82 @@ func TestTree_LocateStatement(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		if got := tree.LocateStatement(test.offset); got != test.want {
+		if got := tree.LocateStatement(test.offset).Position; got != test.want {
 			t.Errorf("LocateStatement(%d) = %d, want %d", test.offset, got, test.want)
 		}
 	}
 }
 
-func TestTree_FindChild(t *testing.T) {
-	tree := Parse("a = { b = 1 b = 2 c = 3 } b = 4")
-
+func TestStatement_IsComparison(t *testing.T) {
 	tests := []struct {
-		statement int32
-		key       string
-		want      int32
-		wantOK    bool
+		text string
+		want bool
 	}{
-		{statement: 1, key: "b", want: 3, wantOK: true},
-		{statement: 1, key: "B"},
-		{statement: 0, key: "b", want: 5, wantOK: true},
+		{text: "a >= 1", want: true},
+		{text: "a != 1", want: true},
+		{text: "a == 1", want: true},
+		{text: "a = 1"},
+		{text: "a ?= 1"},
+		{text: "a"},
 	}
 
 	for _, test := range tests {
-		got, ok := tree.FindChild(test.statement, test.key)
-		if got != test.want || ok != test.wantOK {
-			t.Errorf("FindChild(%d, %q) = %d, %t, want %d, %t", test.statement, test.key, got, ok, test.want, test.wantOK)
+		if got := Parse(test.text).statements[1].IsComparison(); got != test.want {
+			t.Errorf("IsComparison() of %q = %t, want %t", test.text, got, test.want)
 		}
 	}
 }
 
-func TestTree_HashStatement(t *testing.T) {
+func TestStatement_Children(t *testing.T) {
+	tree := Parse("a = { b = { c = 1 d = 2 } e = 3 }\nf = 4")
+
+	tests := []struct {
+		position int32
+		want     []string
+	}{
+		{position: 0, want: []string{"a", "f"}},
+		{position: 1, want: []string{"b", "e"}},
+		{position: 3},
+	}
+
+	for _, test := range tests {
+		var got []string
+		for child := range tree.statements[test.position].Children() {
+			got = append(got, child.Key())
+		}
+
+		if !slices.Equal(got, test.want) {
+			t.Errorf("Children() of statement %d = %q, want %q", test.position, got, test.want)
+		}
+	}
+}
+
+func TestStatement_FindChildValue(t *testing.T) {
+	tree := Parse("a = { b = 1 b = 2 c = 3 } b = 4")
+
+	tests := []struct {
+		position int32
+		key      string
+		want     string
+		wantOK   bool
+	}{
+		{position: 1, key: "b", want: "2", wantOK: true},
+		{position: 1, key: "B"},
+		{position: 0, key: "b", want: "4", wantOK: true},
+	}
+
+	for _, test := range tests {
+		got, ok := tree.statements[test.position].FindChildValue(test.key)
+		if got != test.want || ok != test.wantOK {
+			t.Errorf(
+				"FindChildValue(%q) of statement %d = %q, %t, want %q, %t",
+				test.key, test.position, got, ok, test.want, test.wantOK,
+			)
+		}
+	}
+}
+
+func TestStatement_Hash(t *testing.T) {
 	tests := []struct {
 		first, second string
 		wantSame      bool
@@ -110,29 +138,9 @@ func TestTree_HashStatement(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		first, second := Parse(test.first).HashStatement(1), Parse(test.second).HashStatement(1)
+		first, second := Parse(test.first).statements[1].Hash(), Parse(test.second).statements[1].Hash()
 		if got := first == second; got != test.wantSame {
-			t.Errorf("HashStatement(1) of %q and of %q are the same: %t, want %t", test.first, test.second, got, test.wantSame)
-		}
-	}
-}
-
-func TestIsComparison(t *testing.T) {
-	tests := []struct {
-		operator string
-		want     bool
-	}{
-		{operator: ">=", want: true},
-		{operator: "!=", want: true},
-		{operator: "==", want: true},
-		{operator: "="},
-		{operator: "?="},
-		{operator: ""},
-	}
-
-	for _, test := range tests {
-		if got := IsComparison(test.operator); got != test.want {
-			t.Errorf("IsComparison(%q) = %t, want %t", test.operator, got, test.want)
+			t.Errorf("Hash() of %q and of %q are the same: %t, want %t", test.first, test.second, got, test.wantSame)
 		}
 	}
 }

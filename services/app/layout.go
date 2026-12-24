@@ -11,6 +11,9 @@ import (
 	"paradox-modding-tools/internal/jomini"
 )
 
+// CodePage is the name of the page that has editor groups, which reads "Code" on screen.
+const CodePage = "workbench"
+
 // A Tab is one tab of an editor group, which shows what its id names among those of its type.
 type Tab struct {
 	// TabType is the row of the frontend's table of tabs that draws it, and ID what it shows of
@@ -374,8 +377,8 @@ func (s *Service) MoveTab(move TabMove) error {
 	})
 }
 
-// ShowFile opens a tab of a file in the main window, unless a tab of some app window shows the file
-// already, as a compare with the file at its right does.
+// ShowFile opens a tab of a file in the app window that holds Code, unless a tab of some app window
+// shows the file already, as a compare with the file at its right does.
 func (s *Service) ShowFile(path string) error {
 	showsFile := func(tab Tab) bool { return files.IsSamePath(findTabFile(tab), path) }
 
@@ -392,7 +395,7 @@ func (s *Service) ShowFile(path string) error {
 		return nil
 	}
 
-	return s.OpenTab(MainWindowName, Tab{TabType: TabFile, ID: path}, OpenTabOptions{})
+	return s.OpenTab(s.FindPageHolder(CodePage), Tab{TabType: TabFile, ID: path}, OpenTabOptions{})
 }
 
 // FollowFiles has the tabs of files that were moved or deleted follow them, in every app window.

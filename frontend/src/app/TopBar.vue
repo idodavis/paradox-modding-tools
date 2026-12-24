@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
-import { useDebounceFn, useEventListener } from "@vueuse/core";
+import { useDebounceFn, useEventListener, useResizeObserver } from "@vueuse/core";
 import { System, Window } from "@wailsio/runtime";
-import { computed, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, nextTick, ref, useTemplateRef } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { findPage, listTabs, PAGES } from "@/app/pages";
 import type { Page } from "@/app/pages";
@@ -13,11 +13,11 @@ import { useCommands } from "@/app/useCommands";
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
 import { useSettings } from "@/app/useSettings";
 import { useWorkspaces } from "@/app/useWorkspaces";
-import { findOwnWindow, IS_MAIN_WINDOW, makePageWindow } from "@/app/windows";
-import logo from "@/assets/PMT-SquareIcon-Mint.png";
+import { findOwnWindow, IS_MAIN_WINDOW, makePageWindow, nameAppWindow } from "@/app/windows";
+import logo from "@/assets/PMT-Logo-Icon.svg";
 import { findGameIcon } from "@/lib/game";
 import { appWindowsQuery, useCloseAppWindow, useOpenAppWindow } from "@/queries/app";
-import { gamesQuery } from "@/queries/workspace";
+import { useOpenWorkspace } from "@/queries/workspace";
 import { SettingKey } from "@services/app";
 
 const route = useRoute();
@@ -28,20 +28,27 @@ const { openWorkspace, workspaceId } = useOpenedWorkspace();
 
 const shownPage = computed(() => findPage(route.name));
 
-// The workspace switcher lists the workspaces under their games, and makes a new one.
-const { workspacesState, enterWorkspace } = useWorkspaces();
-const { data: games } = useQuery(gamesQuery);
+// The workspace switcher lists the workspaces under their games, and makes a new one. It shows a
+// workspace from the moment that one is being opened, until the frontend has it as the open one.
+const { workspacesState, gameGroups, enterWorkspace } = useWorkspaces();
+const { isLoading: isOpening, status: openingStatus, variables: openingId } = useOpenWorkspace();
+const switcherWorkspace = computed(() =>
+  isOpening.value || (!openWorkspace.value && openingStatus.value === "success")
+    ? workspacesState.value.data?.find((workspace) => workspace.id === openingId.value)
+    : openWorkspace.value,
+);
 const workspaceMenu = computed(() => {
-  const byGame = Map.groupBy(workspacesState.value.data ?? [], (workspace) => workspace.game);
-  const gameGroups = (games.value ?? [])
-    .filter((game) => byGame.has(game.id))
-    .map((game) => [
+  const menuGroups = gameGroups.value
+    .filter((gameGroup) => gameGroup.workspaces.length > 0)
+    .map((gameGroup) => [
       {
         type: "label" as const,
-        label: game.name,
-        avatar: { src: findGameIcon(game.id), class: "rounded-sm bg-transparent" },
+        label: gameGroup.name,
+        avatar: gameGroup.hasGame
+          ? { src: findGameIcon(gameGroup.id), class: "rounded-sm bg-transparent" }
+          : undefined,
       },
-      ...(byGame.get(game.id) ?? []).map((workspace) => ({
+      ...gameGroup.workspaces.map((workspace) => ({
         type: "checkbox" as const,
         label: workspace.name,
         class: "ps-8",
@@ -50,7 +57,7 @@ const workspaceMenu = computed(() => {
       })),
     ]);
 
-  return [...gameGroups, listMenuItems(["workspace.create"])];
+  return [...menuGroups, listMenuItems(["workspace.create"])];
 });
 
 // A tab goes back to where its page was last shown. A page in an app window of its own keeps its
@@ -62,7 +69,19 @@ const tabs = computed(() =>
   openWorkspace.value ? listTabs(readSetting<string[]>(SettingKey.PagesSetting)) : [],
 );
 
-// An app window beside the main one is titled as it was named when it opened.
+// The tabs have their words while they fit, which is measured with the words shown.
+const bar = useTemplateRef("bar");
+const tabList = useTemplateRef("tabList");
+const hasTabWords = ref(true);
+useResizeObserver(bar, () => {
+  hasTabWords.value = true;
+  void nextTick(() => {
+    if (tabList.value) {
+      hasTabWords.value = tabList.value.scrollWidth <= tabList.value.clientWidth;
+    }
+  });
+});
+
 const ownWindow = computed(() => findOwnWindow(appWindows.value));
 
 function findHolder(page: Page) {
@@ -183,19 +202,22 @@ useEventListener(window, "resize", () => void readMaximised());
        before its words, then the workspace switcher down to half its width, then the tabs, which
        drop their words. A stretch to drag the window by always stays. Narrower than all of that,
        the bar is cut off before the window's buttons, which never give way. -->
-  <header class="@container/bar flex h-11 shrink-0 border-b border-default bg-muted">
+  <header ref="bar" class="flex h-11 shrink-0 border-b border-default bg-muted">
     <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden pr-1.5 pl-3.5">
-      <UButton
-        class="shrink-0 font-semibold text-highlighted"
-        :disabled="!IS_MAIN_WINDOW"
-        :label="IS_MAIN_WINDOW ? 'PMT' : undefined"
-        :to="{ name: PAGES[0].name }"
-        variant="ghost"
+      <!-- The logo opens the Library, and is plain text in an app window that has no Library. -->
+      <component
+        :is="IS_MAIN_WINDOW ? RouterLink : 'span'"
+        class="flex h-full shrink-0 items-center gap-1.5 border-b-2 px-3.5 text-13 font-semibold text-highlighted"
+        :class="shownPage?.needsWorkspace === false ? 'border-primary' : 'border-transparent'"
+        :title="IS_MAIN_WINDOW ? 'Library' : undefined"
+        :to="IS_MAIN_WINDOW ? { name: PAGES[0].name } : undefined"
       >
-        <template #leading>
-          <img alt="" class="size-5 rounded-chip" :src="logo" />
-        </template>
-      </UButton>
+        <span
+          class="size-5 bg-secondary mask-contain mask-center mask-no-repeat"
+          :style="{ maskImage: `url(${logo})` }"
+        />
+        PMT
+      </component>
 
       <template v-if="IS_MAIN_WINDOW">
         <UDropdownMenu
@@ -203,20 +225,25 @@ useEventListener(window, "resize", () => void readMaximised());
           :items="workspaceMenu"
           :ui="{ content: 'min-w-(--reka-dropdown-menu-trigger-width)' }"
         >
-          <UButton class="w-56 min-w-28 shrink-100" size="sm" trailing-icon="i-lucide-chevron-down">
+          <UButton
+            class="w-56 min-w-28 shrink-100"
+            size="sm"
+            :trailing-icon="isOpening ? 'i-lucide-loader-circle' : 'i-lucide-chevron-down'"
+            :ui="{ trailingIcon: isOpening ? 'animate-spin' : '' }"
+          >
             <img
-              v-if="openWorkspace"
+              v-if="switcherWorkspace?.game"
               alt=""
               class="size-4.5 shrink-0"
-              :src="findGameIcon(openWorkspace.game)"
+              :src="findGameIcon(switcherWorkspace.game)"
             />
             <span class="min-w-0 flex-1 truncate text-start">
-              {{ openWorkspace?.name ?? "Select a workspace" }}
+              {{ switcherWorkspace?.name ?? "Select a workspace" }}
             </span>
           </UButton>
         </UDropdownMenu>
 
-        <nav class="flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden">
+        <nav ref="tabList" class="flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden">
           <UContextMenu v-for="tab in tabs" :key="tab.name" :items="listTabMenu(tab)">
             <UButton
               class="h-full shrink-0 rounded-none border-b-2 border-transparent hover:bg-transparent"
@@ -227,13 +254,13 @@ useEventListener(window, "resize", () => void readMaximised());
               variant="ghost"
               @click="showTab(tab)"
             >
-              <span class="@max-[69rem]/bar:hidden">{{ tab.title }}</span>
+              <span v-if="hasTabWords">{{ tab.title }}</span>
             </UButton>
           </UContextMenu>
         </nav>
       </template>
       <p v-else class="min-w-0 truncate text-highlighted">
-        {{ ownWindow?.title ?? shownPage?.title }}
+        {{ ownWindow ? nameAppWindow(ownWindow) : shownPage?.title }}
         <span class="text-dimmed">{{ openWorkspace?.name }}</span>
       </p>
 
@@ -241,7 +268,7 @@ useEventListener(window, "resize", () => void readMaximised());
         class="min-w-12 grow self-stretch [--wails-draggable:drag]"
         @dblclick="Window.ToggleMaximise()"
       />
-      <span class="@container flex w-45 min-w-7 shrink-1000">
+      <span class="@container flex w-72 min-w-7 shrink-1000">
         <UButton
           aria-label="Search"
           class="w-full justify-start overflow-hidden bg-default text-dimmed hover:bg-accented"
@@ -260,6 +287,7 @@ useEventListener(window, "resize", () => void readMaximised());
           class="shrink-0"
           icon="i-lucide-sliders-horizontal"
           square
+          title="Settings and help"
           variant="ghost"
         />
       </UDropdownMenu>
@@ -272,6 +300,7 @@ useEventListener(window, "resize", () => void readMaximised());
         :aria-label="windowButton.label"
         class="flex items-center justify-center text-toned"
         :class="[IS_SQUARE ? 'w-11.5' : 'size-6 rounded-full bg-accented', windowButton.hover]"
+        :title="windowButton.label"
         type="button"
         @click="windowButton.run()"
       >

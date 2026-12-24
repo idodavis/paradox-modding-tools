@@ -70,7 +70,7 @@ function refresh() {
     </p>
     <UEmpty
       v-else-if="!statusState.data.isInstalled"
-      icon="i-lucide-git-branch"
+      icon="i-lucide-git-compare"
       size="sm"
       title="Git isn't installed on this computer"
       variant="naked"

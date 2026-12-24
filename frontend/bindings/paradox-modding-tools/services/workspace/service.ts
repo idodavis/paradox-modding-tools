@@ -336,16 +336,17 @@ export function SaveMods(workspaceID: string, mods: app$0.Mod[] | null): $Cancel
 /**
  * SaveTexts writes open texts to their files by their paths, whether or not a tab shows them, in
  * the encoding given or each in its own for "". One that cannot be saved stays unsaved and is an
- * error, and the others are saved all the same. A file that another program changed since its
- * TextState last told of it is not written over.
+ * error, and the others are saved all the same. It returns the paths of those whose file another
+ * program changed, which stay unsaved too: the user is asked, and overwritten names the ones that
+ * may be written over all the same.
  */
-export function SaveTexts(paths: string[] | null, encoding: files$0.Encoding): $CancellablePromise<void> {
-    return $Call.ByID(1206137648, paths, encoding);
+export function SaveTexts(paths: string[] | null, encoding: files$0.Encoding, overwritten: string[] | null): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1206137648, paths, encoding, overwritten);
 }
 
 /**
  * SaveWorkspace changes what the user says of a workspace, all but its mods, which SaveMods
- * changes. An agent folder the game would read is an error.
+ * changes, and its settings. An agent folder the game would read is an error.
  */
 export function SaveWorkspace(saved: app$0.Workspace): $CancellablePromise<void> {
     return $Call.ByID(4103133185, saved);

@@ -8,28 +8,26 @@ import { router } from "@/app/router";
 import { readQuery } from "@/lib/query";
 import { useToasts } from "@/lib/useToasts";
 import { settingsQuery } from "@/queries/app";
-import { Service } from "@services/app";
 
 import "@/styles/main.css";
 
 const app = createApp(AppShell).use(createPinia());
 const { showError } = app.runWithContext(useToasts);
 
-// An error anywhere in the frontend is written to PMT's log, with where it came from and, where it
-// has one, the calls that led to it.
-function writeLog(origin: string, error: unknown) {
-  void Service.WriteLog(`${origin}: ${error instanceof Error ? error.stack : String(error)}`);
-}
-
-app.config.errorHandler = (error, _instance, origin) => writeLog(origin, error);
-window.addEventListener("unhandledrejection", (event) =>
-  writeLog("a promise no one waited for", event.reason),
-);
+// An error anywhere in the frontend is said.
+app.config.errorHandler = (error) => showError("", error);
+window.addEventListener("unhandledrejection", (event) => {
+  const reason: unknown = event.reason;
+  // Monaco cancels what it no longer needs, as the hover of an editor that closed.
+  if (!(reason instanceof Error && reason.name === "Canceled")) {
+    showError("", reason);
+  }
+});
 window.addEventListener("error", (event) => {
   // The browser's notice that a resize observer changed the layout again within one frame is
   // harmless.
   if (!event.message.startsWith("ResizeObserver loop")) {
-    writeLog("the window", event.error ?? event.message);
+    showError("", event.error ?? new Error(event.message));
   }
 });
 
@@ -42,7 +40,7 @@ app
     // return to a page asks again.
     queryOptions: { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false },
     // A change that fails is said once, here, whichever part asked for it.
-    mutationOptions: { onError: (error) => showError("PMT could not do that", error) },
+    mutationOptions: { onError: (error) => showError("", error) },
   })
   .use(router)
   .use(ui);

@@ -7,6 +7,7 @@ import (
 
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/install"
+	"paradox-modding-tools/internal/jomini"
 )
 
 // gameFacts are the sections of facts that say how one game's pictures are made.
@@ -29,6 +30,11 @@ type coatFacts struct {
 	// Shading is nil for a game that shades no coat. Its texture is the one script names.
 	Shading *Shading
 	Frames  []frameFacts
+}
+
+// isLayer reports whether a statement writes a layer.
+func (c *coatFacts) isLayer(statement *jomini.Statement) bool {
+	return c.Layers[LayerRole(statement.Key())] != nil
 }
 
 // layerFacts say how a game draws the layers of one role, and what PMT writes in a new one.

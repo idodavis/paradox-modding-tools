@@ -203,23 +203,33 @@ func (s *Service) ReadDiskText(path string) (files.Text, error) {
 
 // SaveTexts writes open texts to their files by their paths, whether or not a tab shows them, in
 // the encoding given or each in its own for "". One that cannot be saved stays unsaved and is an
-// error, and the others are saved all the same. A file that another program changed since its
-// TextState last told of it is not written over.
-func (s *Service) SaveTexts(paths []string, encoding files.Encoding) error {
+// error, and the others are saved all the same. It returns the paths of those whose file another
+// program changed, which stay unsaved too: the user is asked, and overwritten names the ones that
+// may be written over all the same.
+func (s *Service) SaveTexts(paths []string, encoding files.Encoding, overwritten []string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	open, err := s.VerifyOpen()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	saved := *open
+	var changedPaths []string
 	var fileChanges []files.FileChange
 	var textChanges []TextChange
 	var saveErrors []error
 	for _, path := range paths {
 		newest, _ := open.ReadNewestText(path) // saveText returns the error of a file it cannot read
+		kept, err := open.lookupText(path)
+		isChanged := err == nil && newest.ContentHash != "" && newest.ContentHash != kept.document.Text.ContentHash
+		if isChanged && !slices.Contains(overwritten, path) {
+			changedPaths = append(changedPaths, path)
+
+			continue
+		}
+
 		text, err := open.saveText(path, encoding)
 		if err != nil {
 			saveErrors = append(saveErrors, err)
@@ -239,7 +249,7 @@ func (s *Service) SaveTexts(paths []string, encoding files.Encoding) error {
 
 	s.followDisk(&saved, fileChanges, textChanges, nil)
 
-	return errors.Join(saveErrors...)
+	return changedPaths, errors.Join(saveErrors...)
 }
 
 // ResetText gives an open text the content its file has on disk. The text of a file that is gone
@@ -302,6 +312,18 @@ func (o *OpenWorkspace) ReadNewestText(path string) (files.Text, error) {
 	return disk, err
 }
 
+// HasStaleUnsavedText reports whether a file is open with unsaved text and changed on disk under
+// it, so that an edit of its newest text cannot be applied to the open one.
+func (o *OpenWorkspace) HasStaleUnsavedText(path string) bool {
+	text, ok := o.texts[files.FoldPath(path)]
+	if !ok {
+		return false
+	}
+	textState := text.toState()
+
+	return textState.IsStale && textState.IsUnsaved
+}
+
 // lookupText returns the open workspace and its open text of a file. The caller holds mu.
 func (s *Service) lookupText(path string) (*OpenWorkspace, openText, error) {
 	open, err := s.VerifyOpen()
@@ -362,7 +384,8 @@ func (s *Service) sendTextChanges(textChanges []TextChange, editParts []loadorde
 	}
 }
 
-// showUnsavedText has a tab show a file whose text is unsaved, in the main window where none does.
+// showUnsavedText has a tab show a file whose text is unsaved, in the app window that holds Code
+// where none does.
 func (s *Service) showUnsavedText(path string) {
 	if err := s.layout.ShowFile(path); err != nil {
 		s.app.Logger.Error("show unsaved text in a tab", "path", path, "error", err)

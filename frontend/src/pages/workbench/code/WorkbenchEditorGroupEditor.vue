@@ -141,6 +141,10 @@ watch([() => editor.value, model, () => path], ([created, shown], [, , leftPath]
   created.setModel(shown ?? null);
   created.restoreViewState(viewStates.get(path) ?? null);
   followCaret();
+  // A press on a tab leaves the keyboard nowhere, where a row of the explorer keeps it.
+  if (shown && isActive && document.activeElement === document.body) {
+    created.focus();
+  }
 });
 
 // Once the file shows, the editor takes the range Go said to show.
@@ -428,7 +432,12 @@ const menu = computed(() => {
         size="xs"
         @click="compareWithDisk"
       />
-      <UButton label="Keep mine" size="xs" variant="ghost" @click="saveTexts({ paths: [path] })" />
+      <UButton
+        label="Keep mine"
+        size="xs"
+        variant="ghost"
+        @click="saveTexts({ paths: [path], overwritten: [path] })"
+      />
       <UButton
         :label="isGone ? 'Close without saving' : 'Take the disk\'s'"
         size="xs"
@@ -478,5 +487,10 @@ const menu = computed(() => {
 /* The current line is marked at its left edge in the accent, as the board draws it. */
 :deep(.margin-view-overlays .current-line-margin) {
   box-shadow: inset 2px 0 var(--accent);
+}
+
+/* The list of fixes, which Monaco makes too narrow for their names. */
+:deep(.action-widget) {
+  min-width: 20rem;
 }
 </style>

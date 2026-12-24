@@ -19,7 +19,7 @@
 //     [Service.ShowAppWindow], [Service.CloseAppWindow] and [Service.ListAppWindows] serve its tabs
 //     and the status bar. [EventAppWindowsChanged] says that one opened or closed. The router
 //     asks [Service.FindPageHolder] which app window holds a page, and [Service.ShowAddress] has
-//     that one show an address, which it hears as [EventAddressShown].
+//     that one show an address, or the Wiki's own one, which hears it as [EventAddressShown].
 //   - Code draws its editor groups and tabs from [Service.LookupAppWindow], and changes them with
 //     [Service.OpenTab], [Service.ShowTab], [Service.ShowTabView], [Service.CloseTabs],
 //     [Service.MoveTab] and [Service.SplitEditorGroup]. A failed change changes nothing.
@@ -48,6 +48,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -144,6 +145,8 @@ func NewService(
 // ServiceStartup sets the mark of a run, points the updater at PMT's releases, and starts
 // clearing the cache folder of what was not used, once now and then once a day until ctx is
 // canceled. An updater that cannot start is no error here, since that would keep PMT from starting.
+// Once PMT ends, it keeps where the app windows are, the first opened last, since the next one of
+// a type opens there.
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.hasCrashed = s.setRunningMark()
 
@@ -152,6 +155,15 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	}
 
 	s.clearing.Go(func() { s.clearUnused(ctx) })
+
+	// Wails closes the app windows as PMT ends, and runs no hook of theirs then.
+	s.app.OnShutdown(func() {
+		for _, appWindow := range slices.Backward(s.ListAppWindows()) {
+			if window, ok := s.app.Window.GetByName(appWindow.Name); ok {
+				keepSize(s.app, s.config, window, appWindow.WindowType)
+			}
+		}
+	})
 
 	return nil
 }

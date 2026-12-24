@@ -253,13 +253,14 @@ function keepPick(name: string) {
   listTrees().forEach((tree) => tree?.$props.name !== name && tree?.clearSelection());
 }
 
-/** Shows a file or a folder: its section unfolds first, so that its tree can show it. */
+/** Shows a file or a folder: Files shows and its section unfolds first, so that its tree can. */
 async function reveal(path: string) {
   const section = findSectionOf(path);
   if (section === undefined) {
     return;
   }
 
+  side.value = "files";
   setFolded(section.name, false);
   await nextTick();
   trees.value?.forEach((tree) => void tree?.showPath(path));
@@ -292,8 +293,11 @@ watch(
 
 <template>
   <div class="flex min-h-0 w-full flex-col">
-    <div v-if="!isFolderExplored" class="flex h-10 shrink-0 items-center gap-2 px-2.5">
-      <UTabs v-model="side" :content="false" :items="SIDES" variant="pill" />
+    <div
+      v-if="!isFolderExplored"
+      class="flex h-9 shrink-0 items-center gap-1.5 border-b border-default px-1.5"
+    >
+      <UTabs v-model="side" :content="false" :items="SIDES" variant="link" />
       <span class="flex-1" />
       <UButton
         v-if="ownMods.length > 0"
@@ -306,11 +310,7 @@ watch(
         @click="emit('define')"
       />
     </div>
-    <div
-      class="shrink-0 px-2.5 pb-1"
-      :class="{ 'pt-1.5': isFolderExplored }"
-      @keydown.esc.stop="typed = ''"
-    >
+    <div class="shrink-0 px-2.5 pt-1.5 pb-1" @keydown.esc.stop="typed = ''">
       <UInput
         v-model="typed"
         class="w-full"
@@ -323,7 +323,9 @@ watch(
       v-if="isOnDefinitions && !isFinding && openedDefinitions.length > 0"
       class="shrink-0 pb-1"
     >
-      <header class="flex h-7 items-center px-2.5 text-11 tracking-wide text-dimmed uppercase">
+      <header
+        class="flex min-h-7 items-center px-2.5 text-panel-heading tracking-wide text-dimmed uppercase"
+      >
         Lately
       </header>
       <!-- The second click of a double click keeps the tab the first one opened for a look. -->
@@ -365,11 +367,11 @@ watch(
       ]"
     >
       <header
-        class="flex h-7 shrink-0 items-center gap-1 border-t border-default pr-1.5 text-11 text-dimmed"
+        class="flex min-h-7 shrink-0 items-center gap-1 border-t border-default pr-1.5 text-panel-heading text-dimmed"
       >
         <UButton
           :aria-expanded="!section.isFolded"
-          class="min-w-0 justify-start font-semibold tracking-wide text-toned uppercase"
+          class="h-auto min-h-6 min-w-0 justify-start text-panel-heading font-semibold tracking-wide text-toned uppercase"
           color="neutral"
           :icon="section.isFolded ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
           :label="section.label"

@@ -155,8 +155,8 @@ var games = func() map[ID]*Game {
 	return decoded
 }()
 
-// ListGames returns the games PMT supports, in the order PMT shows them.
-func ListGames() []*Game { return []*Game{games[CK3], games[Vic3], games[EU5]} }
+// ListGames returns the games PMT supports, in the order PMT shows them, which is by name.
+func ListGames() []*Game { return []*Game{games[CK3], games[EU5], games[Vic3]} }
 
 // LookupGame returns the game of an ID, and whether PMT supports one.
 func LookupGame(id ID) (*Game, bool) {
@@ -444,7 +444,8 @@ func ListModFolders(game *Game, installFolder string) []string {
 		}
 	}
 
-	for _, named := range listLauncherFolders(game, userDataFolder) {
+	launcherFolders, _ := listLauncherFolders(game, userDataFolder)
+	for _, named := range launcherFolders {
 		isListed := slices.ContainsFunc(folders, func(folder string) bool {
 			return files.IsSamePath(folder, named)
 		})
@@ -456,28 +457,41 @@ func ListModFolders(game *Game, installFolder string) []string {
 	return folders
 }
 
+// ListLauncherDescriptors returns the path of each descriptor in the launcher's mod folder, by the
+// folded path of the mod's folder it names.
+func ListLauncherDescriptors(game *Game, installFolder string) map[string]string {
+	folders, descriptorPaths := listLauncherFolders(game, ResolveUserDataFolder(game, installFolder))
+	byFolder := map[string]string{}
+	for position, folder := range folders {
+		byFolder[files.FoldPath(folder)] = descriptorPaths[position]
+	}
+
+	return byFolder
+}
+
 // listLauncherFolders returns the folder each descriptor in the launcher's mod folder names, for a
-// game whose launcher finds a mod by one. A descriptor names it whole or from the user data folder.
-func listLauncherFolders(game *Game, userDataFolder string) []string {
+// game whose launcher finds a mod by one, and at the same position the descriptor's own path. A
+// descriptor names the folder whole or from the user data folder.
+func listLauncherFolders(game *Game, userDataFolder string) (folders, descriptorPaths []string) {
 	if !game.LauncherDescriptor || userDataFolder == "" {
-		return nil
+		return nil, nil
 	}
 
 	launcherFolder := filepath.Join(userDataFolder, LauncherModFolder)
 	children, _ := os.ReadDir(launcherFolder) // one that cannot be read has no descriptors
 
-	var folders []string
 	for _, child := range children {
 		if child.IsDir() || filepath.Ext(child.Name()) != filepath.Ext(game.Descriptor) {
 			continue
 		}
 
-		text, err := files.ReadText(filepath.Join(launcherFolder, child.Name()))
+		descriptorPath := filepath.Join(launcherFolder, child.Name())
+		text, err := files.ReadText(descriptorPath)
 		if err != nil {
 			continue
 		}
 
-		folder, _ := jomini.Parse(text.Text).FindChildValue(0, "path")
+		folder, _ := jomini.Parse(text.Text).File().FindChildValue("path")
 		if folder == "" {
 			continue
 		}
@@ -486,9 +500,10 @@ func listLauncherFolders(game *Game, userDataFolder string) []string {
 			folder = filepath.Join(userDataFolder, folder)
 		}
 		folders = append(folders, filepath.Clean(folder))
+		descriptorPaths = append(descriptorPaths, descriptorPath)
 	}
 
-	return folders
+	return folders, descriptorPaths
 }
 
 func resolveUserDataFolder(game *Game, launcherFolder string) string {

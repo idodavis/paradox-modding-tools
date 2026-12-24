@@ -33,9 +33,12 @@ const isPageDrawn = computed(
 
 // A dialog that opens puts the keyboard on itself and not on its first button, which would be
 // drawn lit as though the user had gone to it.
-const THEMED_PROPS = {
-  modal: { content: { onOpenAutoFocus: (event: Event) => event.preventDefault() } },
-};
+const THEMED_PROPS = { modal: { content: { onOpenAutoFocus: focusDialog } } };
+
+function focusDialog(event: Event) {
+  event.preventDefault();
+  (event.target as HTMLElement).focus();
+}
 
 onScopeDispose(listenToAppEvents(useQueryCache()));
 
@@ -78,19 +81,31 @@ watchEffect(() => {
 });
 
 // A shortcut runs its command while that applies, before what holds the keyboard hears the keys:
-// an editor has shortcuts of its own on some of them.
+// an editor has shortcuts of its own on some of them. A dialog keeps every key, and a shell all
+// but those of the commands that run from one. In a text box the editor's own do nothing, and the
+// webview, which goes back a page at Alt and the left arrow, does not hear them either.
 const { commands, runCommand } = useCommands();
 useEventListener(
   document,
   "keydown",
   (keyEvent) => {
+    const holder = keyEvent.target as Element;
     const keys = toShortcut(keyEvent);
     const listed = commands.value.find(
       (other) => other.failure === "" && other.shortcuts.includes(keys),
     );
-    if (listed !== undefined) {
-      keyEvent.preventDefault();
-      keyEvent.stopPropagation();
+    const isKept =
+      holder.closest("[role=dialog][data-state]") !== null ||
+      (holder.closest(".xterm") !== null && !listed?.command.runsFromShell);
+    if (listed === undefined || isKept) {
+      return;
+    }
+
+    keyEvent.preventDefault();
+    keyEvent.stopPropagation();
+    // Monaco types into a text box of its own, which is the editor.
+    const isInTextBox = holder.matches("input, textarea") && !holder.closest(".monaco-editor");
+    if (!(isInTextBox && listed.command.isOfEditor)) {
       void runCommand(listed.command.id);
     }
   },

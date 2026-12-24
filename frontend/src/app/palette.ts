@@ -298,6 +298,7 @@ export function makeWorkspaceItem(
     picture: findGameIcon(workspace.game),
     searchText: workspace.game,
     details: status ? [{ text: status }] : undefined,
+    disabled: isOpen,
     act: { label: "Open", run: () => enterWorkspace(workspace.id) },
   };
 }

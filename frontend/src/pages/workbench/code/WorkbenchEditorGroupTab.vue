@@ -4,7 +4,7 @@ import { computed, useTemplateRef, watchEffect } from "vue";
 
 import { useCommands } from "@/app/useCommands";
 import { useOpenedWorkspace } from "@/app/useOpenedWorkspace";
-import { APP_WINDOW_NAME, IS_MAIN_WINDOW, MAIN_WINDOW_NAME } from "@/app/windows";
+import { APP_WINDOW_NAME, findCodeHolder } from "@/app/windows";
 import { findFileIcon } from "@/lib/fileIcons";
 import { findDatabaseIcon } from "@/lib/game";
 import { ORIGIN_VANILLA } from "@/lib/origin";
@@ -17,7 +17,13 @@ import {
   TAB_DRAG_TYPE,
 } from "@/lib/tabs";
 import { useToasts } from "@/lib/useToasts";
-import { useCloseTabs, useMoveTab, useShowTab, useSplitEditorGroup } from "@/queries/app";
+import {
+  appWindowsQuery,
+  useCloseTabs,
+  useMoveTab,
+  useShowTab,
+  useSplitEditorGroup,
+} from "@/queries/app";
 import { databasesQuery } from "@/queries/editor";
 import { placeQuery, unsavedTextsQuery } from "@/queries/workspace";
 import { useModelsStore } from "@/stores/models";
@@ -138,12 +144,15 @@ async function moveOut() {
   }
 }
 
+const { data: appWindows } = useQuery(appWindowsQuery);
+const codeHolderName = computed(() => findCodeHolder(appWindows.value));
+
 function moveBack() {
   moveTab({
     appWindow: APP_WINDOW_NAME,
     editorGroup: editorGroup.id,
     position,
-    toAppWindow: MAIN_WINDOW_NAME,
+    toAppWindow: codeHolderName.value,
     toEditorGroup: 0,
     toPosition: 0,
     toSide: SplitSide.$zero,
@@ -199,13 +208,13 @@ const menu = computed(() => {
           ]),
     ],
     [
-      IS_MAIN_WINDOW
+      codeHolderName.value === APP_WINDOW_NAME
         ? {
             label: "Move into a new window",
             icon: "i-lucide-app-window",
             onSelect: () => void moveOut(),
           }
-        : { label: "Back into the main window", onSelect: moveBack },
+        : { label: "Back into Code", onSelect: moveBack },
     ],
     [
       { label: "Copy path", onSelect: () => void copyText("Path", path.value) },
@@ -285,8 +294,12 @@ function endDrag(dragEvent: DragEvent) {
         class="size-1.5 shrink-0 rounded-full bg-warning"
         title="Changed on disk"
       />
-      <!-- The close button keeps its size while it is hidden, under the dot of an unsaved tab. -->
-      <span class="relative flex size-4 shrink-0 items-center justify-center">
+      <!-- The close button keeps its size while it is hidden, under the dot of an unsaved tab, and
+           leaves the keyboard where it is, since it goes with its tab. -->
+      <span
+        class="relative flex size-4 shrink-0 items-center justify-center"
+        @mousedown.left.prevent
+      >
         <span
           v-if="isTabUnsaved"
           class="size-1.75 rounded-full bg-(--ui-text-toned) group-hover:invisible"
@@ -294,7 +307,7 @@ function endDrag(dragEvent: DragEvent) {
         />
         <UButton
           :aria-label="`Close ${title}`"
-          class="absolute inset-0 justify-center p-0"
+          class="absolute inset-0 size-4 justify-center p-0"
           :class="closeClass"
           color="neutral"
           icon="i-lucide-x"

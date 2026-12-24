@@ -118,7 +118,7 @@ func DecodeText(content []byte) Text {
 }
 
 // Encode returns the text's content in its encoding. Windows-1252 writes a character it cannot
-// hold as ?.
+// hold as ?, and WriteText refuses a text with one.
 func (t Text) Encode() []byte {
 	switch t.Encoding {
 	case EncodingUTF8BOM:
@@ -144,6 +144,24 @@ func (t Text) Encode() []byte {
 // Hash returns the hash of the text's content in its encoding. It is the ContentHash for as long as
 // the text is the one that was decoded.
 func (t Text) Hash() string { return hashContent(t.Encode()) }
+
+// listMissingLetters returns the letters of a Windows-1252 text that its encoding lacks, each once,
+// and none for a text in UTF-8.
+func (t Text) listMissingLetters() []string {
+	if t.Encoding != EncodingWindows1252 {
+		return nil
+	}
+
+	var letters []string
+	for _, r := range t.Text {
+		_, ok := charmap.Windows1252.EncodeRune(r)
+		if !ok && !slices.Contains(letters, string(r)) {
+			letters = append(letters, string(r))
+		}
+	}
+
+	return letters
+}
 
 func hashContent(content []byte) string {
 	hash := sha256.Sum256(content)
@@ -240,8 +258,20 @@ func CountLines(hunks []Hunk) (added, removed int) {
 	return added, removed
 }
 
-// WriteText writes a text to a file in its encoding, replacing the file whole or not at all.
+// WriteText writes a text to a file in its encoding, replacing the file whole or not at all. It
+// writes nothing and returns an error where Windows-1252 lacks a letter of the text.
 func WriteText(path string, text Text) error {
+	const namedLimit = 5
+
+	if letters := text.listMissingLetters(); len(letters) > 0 {
+		if len(letters) > namedLimit {
+			letters = append(letters[:namedLimit], "…")
+		}
+
+		return fmt.Errorf("%s: Windows-1252 has no %s: save it as UTF-8",
+			filepath.Base(path), strings.Join(letters, ", "))
+	}
+
 	return WriteContent(path, text.Encode())
 }
 

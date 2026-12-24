@@ -8,7 +8,7 @@ const { place = "items" } = defineProps<{
 <template>
   <!-- A Teleport's content is outside the bar's own UTheme, so it is given the bar's look again. -->
   <Teleport defer :to="`#status-bar-${place}`">
-    <UTheme :ui="{ button: { base: 'text-11 font-normal text-dimmed' } }">
+    <UTheme :ui="{ button: { base: 'text-11 font-normal' } }">
       <slot />
     </UTheme>
   </Teleport>

@@ -305,7 +305,7 @@ func (w *Workspace) loadInstall(
 
 	if !hasInstall {
 		install = index.Scan(language, mounts, progress)
-		if err = files.WriteGob(indexCache, install); err != nil {
+		if err = install.Save(indexCache); err != nil {
 			return err
 		}
 	}

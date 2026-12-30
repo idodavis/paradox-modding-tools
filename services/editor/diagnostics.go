@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"weak"
 
 	"golang.org/x/sync/errgroup"
 
@@ -161,9 +162,11 @@ func (s *Service) JudgeFile(ws *workspace.Workspace, filePath string) ([]jomini.
 		order = &ws.Order[0]
 	}
 
+	current := weak.Make(ws.Index)
+
 	s.mu.Lock()
 	last, ok := s.judged[place.FoldedPath]
-	ok = ok && s.index == ws.Index && s.order == order && last.edits == edits
+	ok = ok && s.index == current && s.order == order && last.edits == edits
 	s.mu.Unlock()
 	if ok {
 		return slices.Clone(last.diagnostics), nil
@@ -177,8 +180,8 @@ func (s *Service) JudgeFile(ws *workspace.Workspace, filePath string) ([]jomini.
 	diagnostics := judgeDocument(ws, place, document)
 
 	s.mu.Lock()
-	if s.index != ws.Index || s.order != order {
-		s.index, s.order, s.judged = ws.Index, order, map[string]judgedFile{}
+	if s.index != current || s.order != order {
+		s.index, s.order, s.judged = current, order, map[string]judgedFile{}
 	}
 
 	s.judged[place.FoldedPath] = judgedFile{diagnostics: diagnostics, edits: edits}

@@ -3,7 +3,9 @@
 package jomini
 
 import (
+	"slices"
 	"strings"
+	"sync"
 
 	"paradox-modding-tools/internal/facts"
 )
@@ -33,15 +35,44 @@ type parser struct {
 	depth  int
 }
 
+var tokenPool = sync.Pool{New: func() any { return new([]token) }}
+
 // Parse parses a text into a tree. A text that breaks the syntax gives the
 // statements that could be read, with its diagnostics in the tree's Diagnostics.
 func Parse(text string) *Tree {
-	tree := NewTree(text)
+	const maxKept = 1 << 16
 
-	(&parser{tree: tree, tokens: scan(tree)}).parseStatements(0)
+	tree := NewTree(text)
+	buffer := tokenPool.Get().(*[]token)
+	tokens := scan(tree, (*buffer)[:0])
+
+	tree.Statements = slices.Grow(tree.Statements, countStatements(tokens))
+	(&parser{tree: tree, tokens: tokens}).parseStatements(0)
 	tree.Statements[0].Last = int32(len(tree.Statements))
 
+	// A small file would hold the tokens of the largest.
+	if cap(tokens) <= maxKept {
+		*buffer = tokens
+		tokenPool.Put(buffer)
+	}
+
 	return tree
+}
+
+// countStatements returns about how many statements the tokens make. A statement with a key has one
+// operator and two of the others.
+func countStatements(tokens []token) int {
+	count := 0
+	for _, next := range tokens {
+		switch next.class {
+		case tokenClassScalar, tokenClassOpen:
+			count++
+		case tokenClassOperator:
+			count--
+		}
+	}
+
+	return max(count, 0)
 }
 
 // NewTree returns the tree of a text before any statement is read.
@@ -49,11 +80,10 @@ func NewTree(text string) *Tree {
 	return &Tree{Src: text, Lines: NewLines(text), Statements: []Statement{{Span: Span{End: len(text)}, Last: 1}}}
 }
 
-// scan splits the text into tokens. Comments go to the tree. It reports each
-// unclosed string.
-func scan(tree *Tree) []token {
+// scan splits the text into tokens, which it adds to those given. Comments go
+// to the tree. It reports each unclosed string.
+func scan(tree *Tree, tokens []token) []token {
 	text := tree.Src
-	var tokens []token
 
 	// A byte order mark is no scalar.
 	for i := len(text) - len(strings.TrimPrefix(text, "\xEF\xBB\xBF")); i < len(text); {

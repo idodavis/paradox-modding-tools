@@ -198,7 +198,8 @@ type Lines struct {
 
 // NewLines builds the line index of a text.
 func NewLines(text string) Lines {
-	lines := Lines{starts: []int{0}, length: len(text)}
+	count := strings.Count(text, "\n") + 1
+	lines := Lines{starts: make([]int, 1, count), ends: make([]int, 0, count), length: len(text)}
 
 	for i := 0; i < len(text); i++ {
 		if text[i] != '\n' && text[i] != '\r' {

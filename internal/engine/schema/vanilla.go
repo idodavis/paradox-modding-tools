@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/jomini"
@@ -48,14 +49,16 @@ type counter struct {
 	isGUI       bool
 	begun       int // the statements of the files before this one, and one
 	fields      map[*lang.Spec]*lang.Spec
-	values      map[*lang.Spec]map[string]int
+	values      map[*lang.Spec]map[string]bool
 	tallies     map[*lang.Spec]*fieldTally
 	arguments   map[*lang.Symbol]*lang.Spec
 	definitions map[string]*lang.Spec
 	defined     map[string]map[string]bool
+	owners      map[string][]string // the databases that define each name, once all is merged
 	locKeys     map[string]bool
 	unlisted    map[string]bool
-	prefixed    map[string]map[string]int
+	prefixed    map[string]map[string]bool
+	prefixCount map[string]*int // how often each prefix is written
 }
 
 type holder struct {
@@ -97,15 +100,17 @@ func (b *builder) countVanilla(
 	for worker := range counters {
 		counters[worker] = &counter{
 			builder:     b,
+			begun:       1,
 			fields:      make(map[*lang.Spec]*lang.Spec),
-			values:      make(map[*lang.Spec]map[string]int),
+			values:      make(map[*lang.Spec]map[string]bool),
 			tallies:     make(map[*lang.Spec]*fieldTally),
 			arguments:   make(map[*lang.Symbol]*lang.Spec),
 			definitions: make(map[string]*lang.Spec),
 			defined:     make(map[string]map[string]bool),
 			locKeys:     make(map[string]bool),
 			unlisted:    make(map[string]bool),
-			prefixed:    make(map[string]map[string]int),
+			prefixed:    make(map[string]map[string]bool),
+			prefixCount: make(map[string]*int),
 		}
 	}
 
@@ -118,10 +123,7 @@ func (b *builder) countVanilla(
 		return loc.Parse(text.Text, filePath), nil
 	}, func(worker, _ int, file *loc.File) {
 		for _, entry := range file.Entries {
-			if !counters[worker].locKeys[entry.Key] {
-				counters[worker].locKeys[strings.Clone(entry.Key)] = true
-			}
-
+			addText(counters[worker].locKeys, entry.Key)
 			counters[worker].countUnlisted(entry.Segments, "")
 		}
 	})
@@ -156,7 +158,6 @@ func (b *builder) countVanilla(
 }
 
 func (c *counter) countFile(tree *jomini.Tree, file game.File) {
-	c.begun += max(len(c.records), 1)
 	c.records, _ = c.builder.Walk(tree, file, c.records)
 	c.holders = slices.Grow(c.holders[:0], len(c.records))[:len(c.records)]
 	c.holders[0] = holder{}
@@ -167,6 +168,9 @@ func (c *counter) countFile(tree *jomini.Tree, file game.File) {
 			c.countStatement(tree, stmt, rec)
 		}
 	}
+
+	c.begun += len(c.records)
+	c.records = lang.ClearRecords(c.records)
 }
 
 func (c *counter) countStatement(tree *jomini.Tree, stmt int32, rec *lang.Record) {
@@ -190,7 +194,7 @@ func (c *counter) countStatement(tree *jomini.Tree, stmt int32, rec *lang.Record
 	block := current.IsBlock()
 	field := c.countField(parent, tree, stmt, rec)
 	if valField := c.findValueField(parent, field, current, rec); valField != nil {
-		c.values[valField] = addCounts(c.values[valField], map[string]int{tree.Text(current.Value): 1})
+		addText(mirrorSet(c.values, valField), tree.Text(current.Value))
 	}
 
 	switch {
@@ -238,7 +242,15 @@ func (c *counter) countDefinition(rec *lang.Record) {
 		return
 	}
 
-	mirrorSet(c.defined, rec.Definition.Database)[rec.Definition.Name] = true
+	addText(mirrorSet(c.defined, rec.Definition.Database), rec.Definition.Name)
+}
+
+// addText adds a copy of text to set. A text the set has is not written again: Go's map would then
+// hold the new one, and with it the whole file it is cut from.
+func addText(set map[string]bool, text string) {
+	if !set[text] {
+		set[strings.Clone(text)] = true
+	}
 }
 
 func (c *counter) countPrefixes(tree *jomini.Tree, current jomini.Statement) {
@@ -249,9 +261,16 @@ func (c *counter) countPrefixes(tree *jomini.Tree, current jomini.Statement) {
 
 		for _, step := range jomini.Steps(tree.Text(span), span.Start) {
 			prefix := tree.Text(step.Prefix)
-			if !step.Prefix.IsEmpty() && c.builder.isVotedPrefix(prefix) {
-				c.prefixed[prefix] = addCounts(c.prefixed[prefix], map[string]int{tree.Text(step.Name): 1})
+			if step.Prefix.IsEmpty() || !c.builder.isVotedPrefix(prefix) {
+				continue
 			}
+
+			if c.prefixed[prefix] == nil {
+				prefix = strings.Clone(prefix)
+			}
+
+			addText(mirrorSet(c.prefixed, prefix), tree.Text(step.Name))
+			*mirror(c.prefixCount, prefix)++
 		}
 	}
 }
@@ -501,7 +520,7 @@ func mirror[K comparable, V any](values map[K]*V, key K) *V {
 	return values[key]
 }
 
-func mirrorSet(sets map[string]map[string]bool, key string) map[string]bool {
+func mirrorSet[K comparable](sets map[K]map[string]bool, key K) map[string]bool {
 	if sets[key] == nil {
 		sets[key] = make(map[string]bool)
 	}
@@ -543,7 +562,8 @@ func (c *counter) mergeFrom(other *counter) {
 	maps.Copy(c.locKeys, other.locKeys)
 	maps.Copy(c.unlisted, other.unlisted)
 	for prefix, labels := range other.prefixed {
-		c.prefixed[prefix] = addCounts(c.prefixed[prefix], labels)
+		maps.Copy(mirrorSet(c.prefixed, prefix), labels)
+		*mirror(c.prefixCount, prefix) += *other.prefixCount[prefix]
 	}
 }
 
@@ -551,7 +571,7 @@ func (c *counter) mergeCountedField(dst, counted *lang.Spec, other *counter) {
 	dst.SeenCount += counted.SeenCount
 	dst.BlockCount += counted.BlockCount
 	if vals := other.values[counted]; len(vals) > 0 {
-		c.values[dst] = addCounts(c.values[dst], vals)
+		maps.Copy(mirrorSet(c.values, dst), vals)
 	}
 
 	mirror(c.tallies, dst).add(mirror(other.tallies, counted))
@@ -588,6 +608,18 @@ func (c *counter) finalizeCounts() {
 		c.mergeCountedField(c.builder.Databases[dbName].Field, counted, c)
 	}
 
+	c.owners = make(map[string][]string)
+	for dbName, names := range c.defined {
+		for name := range names {
+			c.owners[name] = append(c.owners[name], dbName)
+		}
+	}
+
+	// It writes nothing but the databases' text key patterns, which nothing below reads.
+	var patterns sync.WaitGroup
+	patterns.Go(c.discoverKeyPatterns)
+	defer patterns.Wait()
+
 	c.resolveStarKeys()
 	c.builder.walkFields(c.resolveCountedField)
 	for field, vals := range c.values {
@@ -606,7 +638,6 @@ func (c *counter) finalizeCounts() {
 		c.demoteRequired(db.Field, c.lookupTally(db.Field).blocks, facts.Ordered[facts.Type](db.Facts.Fields))
 	}
 
-	c.discoverKeyPatterns()
 	c.builder.UnlistedCalls = c.unlisted
 }
 
@@ -623,20 +654,13 @@ func (c *counter) ensureDatabase(name string) {
 }
 
 func (c *counter) resolveStarKeys() {
-	owners := make(map[string][]string)
-	for dbName, labels := range c.defined {
-		for label := range labels {
-			owners[label] = append(owners[label], dbName)
-		}
-	}
-
 	type starGroupKey struct{ dump, starKey, database string }
 	members := make(map[starGroupKey][]*lang.Symbol)
 	for _, dump := range lang.SymbolDatabases {
 		owner := c.builder.Databases[dump]
 		for _, symKey := range owner.Keys {
 			for starKey, label := range splitStarKey(symKey) {
-				for _, dbName := range owners[label] {
+				for _, dbName := range c.owners[label] {
 					gk := starGroupKey{dump: dump, starKey: starKey, database: dbName}
 					members[gk] = append(members[gk], owner.Symbols[symKey])
 				}
@@ -772,13 +796,13 @@ func (c *counter) resolveCountedField(field *lang.Spec, isArgument bool) {
 }
 
 func (c *counter) inferFieldValue(
-	field *lang.Spec, counts fieldTally, vals, labels map[string]int, takesValue bool,
+	field *lang.Spec, counts fieldTally, vals, labels map[string]bool, takesValue bool,
 ) {
 	refDB, isNested, ok := c.resolveReferenceDatabase(labels)
 	namesNumbers := ok && slices.ContainsFunc(slices.Collect(maps.Keys(labels)), func(label string) bool {
 		return jomini.Classify(label) != jomini.ClassNumber
 	})
-	hasLiteral := slices.ContainsFunc(slices.Collect(maps.Keys(vals)), func(val string) bool {
+	hasLiteral := ok && slices.ContainsFunc(slices.Collect(maps.Keys(vals)), func(val string) bool {
 		isName := namesNumbers && jomini.Classify(val) == jomini.ClassNumber && c.defined[refDB][val]
 
 		return c.isLiteralValue(val) && !isName
@@ -832,7 +856,7 @@ func (c *counter) inferFieldValue(
 	}
 }
 
-func (c *counter) matchesAll(field *lang.Spec, vals map[string]int) bool {
+func (c *counter) matchesAll(field *lang.Spec, vals map[string]bool) bool {
 	for val := range vals {
 		if !c.builder.MatchValue(field, val) {
 			return false
@@ -884,7 +908,7 @@ func (c *counter) resolveKeysDatabase(field *lang.Spec) {
 	}
 
 	isStated := field.KeysDatabase != "" && !field.KeysInferred
-	keys := make(map[string]int)
+	keys := make(map[string]bool)
 	for key, child := range field.Fields {
 		if key == lang.AnyKey || key == jomini.NumberKey {
 			continue
@@ -893,7 +917,7 @@ func (c *counter) resolveKeysDatabase(field *lang.Spec) {
 		isDefined := c.defined[field.KeysDatabase][key]
 		child.Plain = isStated && !isDefined
 		if child.Source.Kind == facts.SourceCounted && (!isStated || isDefined) {
-			keys[key] = child.SeenCount
+			keys[key] = true
 		}
 	}
 
@@ -919,17 +943,21 @@ func (c *counter) resolveKeysDatabase(field *lang.Spec) {
 	}
 }
 
-func (c *counter) resolveReferenceDatabase(labels map[string]int) (string, bool, bool) {
+func (c *counter) resolveReferenceDatabase(labels map[string]bool) (string, bool, bool) {
 	if len(labels) == 0 {
 		return "", false, false
 	}
 
+	// A database that defines them all is one that defines any of them.
 	var matched []string
-	for dbName, names := range c.defined {
-		if hasAllValues(labels, names) {
-			matched = append(matched, dbName)
-		}
+	for label := range labels {
+		matched = slices.Clone(c.owners[label])
+		break
 	}
+
+	matched = slices.DeleteFunc(matched, func(dbName string) bool {
+		return !hasAllValues(labels, c.defined[dbName])
+	})
 
 	databases := slices.DeleteFunc(slices.Clone(matched), func(dbName string) bool {
 		return dbName == c.builder.Concepts || c.isDuplicate(dbName, matched)
@@ -961,7 +989,7 @@ func (c *counter) resolveReferenceDatabase(labels map[string]int) (string, bool,
 
 // listDatabasesWith returns the databases that define every label together with their members.
 func (c *counter) listDatabasesWith(
-	labels map[string]int, listMembers func(db *lang.Database) []string,
+	labels map[string]bool, listMembers func(db *lang.Database) []string,
 ) []string {
 	var databases []string
 	for dbName, db := range c.builder.Databases {
@@ -983,20 +1011,20 @@ func (c *counter) listDatabasesWith(
 	return databases
 }
 
-func (c *counter) listLabels(values map[string]int) map[string]int {
-	labels := make(map[string]int)
-	for value, count := range values {
+func (c *counter) listLabels(values map[string]bool) map[string]bool {
+	labels := make(map[string]bool)
+	for value := range values {
 		label := strings.Trim(value, `"`)
 		if jomini.Classify(label) != jomini.ClassParameter && !c.builder.IsEventTarget(label) &&
 			!slices.Contains(c.builder.EmptyValues, label) {
-			labels[label] += count
+			labels[label] = true
 		}
 	}
 
 	return labels
 }
 
-func hasAllValues(values map[string]int, sets ...map[string]bool) bool {
+func hasAllValues(values map[string]bool, sets ...map[string]bool) bool {
 	for value := range values {
 		if !slices.ContainsFunc(sets, func(set map[string]bool) bool { return set[value] }) {
 			return false
@@ -1026,7 +1054,7 @@ func (c *counter) isDuplicate(dbName string, others []string) bool {
 	return false
 }
 
-func (c *counter) takesScriptValues(values map[string]int) bool {
+func (c *counter) takesScriptValues(values map[string]bool) bool {
 	names := c.defined[c.builder.Values]
 	hasValue := false
 	for value := range values {
@@ -1053,7 +1081,7 @@ func (c *counter) isLiteralValue(value string) bool {
 	})
 }
 
-func (c *counter) resolvePrefix(prefix string, labels map[string]int) {
+func (c *counter) resolvePrefix(prefix string, labels map[string]bool) {
 	names, dbName := c.listLabels(labels), c.builder.findScopeDatabase(prefix)
 	ok := dbName != "" && hasAllValues(names, c.defined[dbName])
 	isNested := false
@@ -1068,9 +1096,7 @@ func (c *counter) resolvePrefix(prefix string, labels map[string]int) {
 
 	argField := ensureSymbolField(target, countedSource)
 	if target.Key == prefix+":" {
-		for _, count := range labels {
-			argField.SeenCount += count
-		}
+		argField.SeenCount += *c.prefixCount[prefix]
 	}
 
 	if ok && !argField.HasValue() {

@@ -30,7 +30,15 @@ func (s *Schema) LookupSymbol(database, key string) *Symbol {
 		return nil
 	}
 
-	return cmp.Or(owner.Symbols[key], owner.Symbols[strings.ToLower(key)])
+	if sym := owner.Symbols[key]; sym != nil {
+		return sym
+	}
+
+	if lower := strings.ToLower(key); lower != key {
+		return owner.Symbols[lower]
+	}
+
+	return nil
 }
 
 // ListKeys returns the sorted symbol keys of database.
@@ -177,9 +185,7 @@ func (s *Schema) IsEventTarget(text string) bool {
 }
 
 func (s *Schema) isChain(text string) bool {
-	steps := jomini.Steps(text, 0)
-
-	return len(steps) > 0 && !slices.ContainsFunc(steps, func(step jomini.Step) bool {
+	return s.IsEventTarget(text) && !slices.ContainsFunc(jomini.Steps(text, 0), func(step jomini.Step) bool {
 		return s.FindEventTarget(text[step.Span.Start:step.Span.End]) == nil
 	})
 }
@@ -303,7 +309,7 @@ func (s *Schema) LookupConstruct(parent *Record, key string, block bool) *Symbol
 	}
 
 	for _, sym := range s.Constructs {
-		if !strings.EqualFold(sym.Key, key) {
+		if len(sym.Key) != len(key) || !strings.EqualFold(sym.Key, key) {
 			continue
 		}
 
@@ -322,7 +328,7 @@ func (s *Schema) LookupConstruct(parent *Record, key string, block bool) *Symbol
 // LookupStep returns the step of a formula or a weight that key is, or nil.
 func (s *Schema) LookupStep(key string) *Symbol {
 	for _, step := range s.FormulaSteps {
-		if strings.EqualFold(step.Key, key) {
+		if len(step.Key) == len(key) && strings.EqualFold(step.Key, key) {
 			return step
 		}
 	}

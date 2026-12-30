@@ -78,16 +78,18 @@ func ReadContent(path string) ([]byte, error) {
 			path, stat.Size(), TextLimit, ErrBinary)
 	}
 
-	content, err := io.ReadAll(file)
-	if err != nil {
+	// ReadFrom grows a buffer with less than MinRead bytes free, even at the end of the file.
+	var buffer bytes.Buffer
+	buffer.Grow(int(stat.Size()) + bytes.MinRead)
+	if _, err := buffer.ReadFrom(file); err != nil {
 		return nil, err
 	}
 
-	if IsBinary(content) {
+	if IsBinary(buffer.Bytes()) {
 		return nil, fmt.Errorf("%s is %w", path, ErrBinary)
 	}
 
-	return content, nil
+	return buffer.Bytes(), nil
 }
 
 // HashContent returns the SHA-256 of a file's bytes in hex. It is the name of

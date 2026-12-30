@@ -321,6 +321,7 @@ func (s *Schema) listDeclarers(
 		declarers[idx] = &declarer{schema: s}
 		records[worker] = s.WalkDeclarations(tree, declaring[idx], records[worker])
 		declarers[idx].record(tree, records[worker])
+		records[worker] = ClearRecords(records[worker])
 	})
 
 	return declarers
@@ -546,6 +547,8 @@ func (s *Schema) DeclareWidgets(widgets []string) {
 	}
 }
 
+// record keeps what the records of a file declare. Each word it keeps is cloned, since one cut from
+// the file's text holds all of it.
 func (d *declarer) record(tree *jomini.Tree, records []Record) {
 	for pos := range records {
 		stmt, rec := int32(pos), &records[pos]
@@ -565,7 +568,7 @@ func (d *declarer) record(tree *jomini.Tree, records []Record) {
 		}
 
 		if rec.Parent != nil && slices.Contains(rec.Parent.Namespaces, stmt) {
-			ns := tree.Unquoted(tree.Statements[stmt].Value)
+			ns := strings.Clone(tree.Unquoted(tree.Statements[stmt].Value))
 			d.declared = append(d.declared, &Symbol{Database: EventNamespacesDatabase, Key: ns})
 		}
 	}
@@ -581,7 +584,8 @@ func listTypings(tree *jomini.Tree, stmt int32, rec *Record) []typing {
 			}
 
 			if param, isWhole := findWholeParameter(tree.Text(step.Name)); isWhole {
-				typings = append(typings, typing{Parameter: param, Prefix: tree.Text(step.Prefix)})
+				prefix := strings.Clone(tree.Text(step.Prefix))
+				typings = append(typings, typing{Parameter: strings.Clone(param), Prefix: prefix})
 			}
 		}
 	}
@@ -589,7 +593,7 @@ func listTypings(tree *jomini.Tree, stmt int32, rec *Record) []typing {
 	param, isWhole := findWholeParameter(tree.Unquoted(current.Value))
 	if isWhole && rec.Field != nil && rec.Category != CategoryEventTarget &&
 		(rec.Parent == nil || rec.Parent.Callee == nil) {
-		typings = append(typings, typing{Parameter: param, Field: rec.Field})
+		typings = append(typings, typing{Parameter: strings.Clone(param), Field: rec.Field})
 	}
 
 	return typings
@@ -612,6 +616,7 @@ func (d *declarer) declare(definition Copy, tree *jomini.Tree, stmt int32) {
 		return
 	}
 
+	definition.Name, definition.Mode = strings.Clone(definition.Name), strings.Clone(definition.Mode)
 	if db.Facts.Kind == KindModifier {
 		valField := &Spec{Source: facts.Certain, ValueKind: ValueNumber, TakesScriptValues: true}
 		if val, _ := tree.FindChildValue(stmt, modifierBoolKey); val == Yes {
@@ -632,7 +637,7 @@ func (d *declarer) declare(definition Copy, tree *jomini.Tree, stmt int32) {
 
 	base := tree.Unquoted(tree.Statements[stmt].Tag)
 	if base != "" && slices.Contains(db.Callers, GUITagCalls) {
-		d.widgets = append(d.widgets, base)
+		d.widgets = append(d.widgets, strings.Clone(base))
 	}
 
 	if definition.Local || len(db.Callers) == 0 {
@@ -656,7 +661,9 @@ func (s *Schema) makeScripted(
 ) (*Symbol, []relay) {
 	sym := &Symbol{Database: db.Name, Key: key, Kind: SymbolScripted, Source: facts.Certain}
 	if child, ok := tree.FindChild(stmt, GUIContextKey); ok && slices.Contains(db.Callers, GUITagCalls) {
-		if dataCall, isCall := tree.ParseBracketed(tree.Statements[child].Value); isCall {
+		span := tree.UnquotedSpan(tree.Statements[child].Value)
+		dataCall, isCall := jomini.ParseBracketed(strings.Clone(tree.Text(span)), span.Start)
+		if isCall {
 			sym.DataContext = &dataCall
 		}
 	}
@@ -688,7 +695,7 @@ func ListParameters(tree *jomini.Tree, stmt int32) *Spec {
 			arg.Required = RequirementAlways
 		} else if !undefaulted[name] && !hasDefault[name] {
 			hasDefault[name] = true
-			arg.Default = tree.Text(param.Default)
+			arg.Default = strings.Clone(tree.Text(param.Default))
 			arg.Required = RequirementOptional
 		}
 	}
@@ -709,9 +716,13 @@ func (s *Schema) listParameterSaves(tree *jomini.Tree, stmt int32) (map[string]s
 		key := tree.Unquoted(current.Key)
 		holder := tree.Unquoted(tree.Statements[current.Parent].Key)
 		if targetDB, _ := s.findSavedDatabase(holder, key); targetDB != "" {
-			saves[param] = targetDB
+			saves[strings.Clone(param)] = targetDB
 		} else if current.Parent != stmt {
-			relays = append(relays, relay{Callee: holder, Argument: key, Parameter: param})
+			relays = append(relays, relay{
+				Callee:    strings.Clone(holder),
+				Argument:  strings.Clone(key),
+				Parameter: strings.Clone(param),
+			})
 		}
 	}
 
@@ -737,10 +748,8 @@ func (s *Schema) findSaveField(key string) *Spec {
 		return sym.Field
 	}
 
-	for _, step := range s.FormulaSteps {
-		if strings.EqualFold(step.Key, key) {
-			return step.Field
-		}
+	if step := s.LookupStep(key); step != nil {
+		return step.Field
 	}
 
 	return nil

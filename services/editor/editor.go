@@ -18,6 +18,7 @@ package editor
 
 import (
 	"sync"
+	"weak"
 
 	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/jomini"
@@ -30,8 +31,8 @@ type Service struct {
 	Workspace *workspace.Service
 
 	mu     sync.Mutex
-	index  *index.Index
-	order  *workspace.Mod // the first mod of the load order the files were judged in
+	index  weak.Pointer[index.Index] // held weakly, so that a closed workspace is let go
+	order  *workspace.Mod            // the first mod of the load order the files were judged in
 	judged map[string]judgedFile
 }
 

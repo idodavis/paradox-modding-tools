@@ -564,7 +564,7 @@ func (f *Spec) BuildChild(key string, src facts.Source) *Spec {
 	child := f.Fields[key]
 	if child == nil {
 		child = &Spec{Source: src}
-		f.Fields[key] = child
+		f.Fields[strings.Clone(key)] = child // key may be cut from a file's text, and hold it all
 
 		return child
 	}

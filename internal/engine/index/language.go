@@ -20,7 +20,7 @@ type LanguageCache struct {
 }
 
 // ScanLanguage scans the install's localization files for language into i and returns a cacheable
-// LanguageCache overlay.
+// LanguageCache overlay. Call it before ScanMods, whose index shares the names of i.
 func (i *Index) ScanLanguage(schema *lang.Schema, language string) LanguageCache {
 	cache := LanguageCache{Language: language, Stamp: i.Stamp}
 	for pos, file := range i.Files {
@@ -50,7 +50,8 @@ func (i *Index) ScanLanguage(schema *lang.Schema, language string) LanguageCache
 	return cache
 }
 
-// ApplyLanguage overlays a cached LanguageCache onto i when its Stamp matches i.Stamp.
+// ApplyLanguage overlays a cached LanguageCache onto i when its Stamp matches i.Stamp. Call it
+// before ScanMods, as ScanLanguage.
 func (i *Index) ApplyLanguage(cache LanguageCache) bool {
 	if cache.Stamp != i.Stamp {
 		return false

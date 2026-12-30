@@ -178,15 +178,71 @@ func (i *Index) Clone() *Index {
 	next.Occurrences = slices.Clone(i.Occurrences)
 	next.Texts = slices.Clone(i.Texts)
 	next.Unmarked = maps.Clone(i.Unmarked)
-	next.cloneTables(i)
+	for _, table := range next.listTables() {
+		table.Texts = slices.Clone(table.Texts)
+		table.ordinals = maps.Clone(table.ordinals)
+	}
 
 	return &next
+}
+
+// Save caches an install Index at filePath, with its occurrences and texts in parts beside it.
+func (i *Index) Save(filePath string) error {
+	err := eachPart(filePath, len(i.Files), func(partPath string, start, end int) error {
+		return files.WriteGob(partPath, &Index{
+			Stamp:       i.Stamp,
+			Occurrences: i.Occurrences[start:end],
+			Texts:       i.Texts[start:end],
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	// The file at filePath is the sign of a whole cache, so it is written last.
+	rest := *i
+	rest.Occurrences, rest.Texts = nil, nil
+
+	return files.WriteGob(filePath, &rest)
+}
+
+// eachPart calls visit concurrently for each part of a cache, with the range of files it holds.
+func eachPart(filePath string, count int, visit func(partPath string, start, end int) error) error {
+	const parts = 32
+
+	var group errgroup.Group
+	group.SetLimit(files.Workers)
+	for part := range parts {
+		group.Go(func() error {
+			return visit(fmt.Sprintf("%s.%d", filePath, part), count*part/parts, count*(part+1)/parts)
+		})
+	}
+
+	return group.Wait()
 }
 
 // LoadIndex loads a cached install Index from path and rebuilds its lookup tables and postings.
 func LoadIndex(filePath string) (*Index, bool) {
 	index, ok := files.ReadGob[*Index](filePath)
 	if !ok || index.Mounts == nil {
+		return nil, false
+	}
+
+	index.Occurrences = make([][]Occurrence, len(index.Files))
+	index.Texts = make([][]string, len(index.Files))
+	err := eachPart(filePath, len(index.Files), func(partPath string, start, end int) error {
+		part, ok := files.ReadGob[*Index](partPath)
+		if !ok || part.Stamp != index.Stamp ||
+			len(part.Occurrences) != end-start || len(part.Texts) != end-start {
+			return fmt.Errorf("%s is no part of the cache", partPath)
+		}
+
+		copy(index.Occurrences[start:], part.Occurrences)
+		copy(index.Texts[start:], part.Texts)
+
+		return nil
+	})
+	if err != nil {
 		return nil, false
 	}
 
@@ -232,7 +288,11 @@ func newIndex(schema *lang.Schema, install *Index, mounts *game.Mounts) *Index {
 
 	copy(index.Occurrences, install.Occurrences)
 	copy(index.Texts, install.Texts)
-	index.cloneTables(install)
+	installTables := install.listTables()
+	for pos, table := range index.listTables() {
+		table.Texts = slices.Clone(installTables[pos].Texts)
+		table.install = installTables[pos].ordinals
+	}
 
 	return index
 }
@@ -247,16 +307,6 @@ func (i *Index) buildTables() {
 		}
 
 		table.Intern("")
-	}
-}
-
-func (i *Index) cloneTables(source *Index) {
-	originals := source.listTables()
-	for pos, table := range i.listTables() {
-		*table = Table{
-			Texts:    slices.Clone(originals[pos].Texts),
-			ordinals: maps.Clone(originals[pos].ordinals),
-		}
 	}
 }
 
@@ -318,6 +368,8 @@ func (i *Index) buildFile(lock *sync.RWMutex, schema *lang.Schema, pos int32) {
 		return
 	}
 
+	// A clone leaves behind the room the slices grew and never used.
+	occurrences, texts = slices.Clone(occurrences), slices.Clone(texts)
 	i.Occurrences[pos], i.Texts[pos] = occurrences, texts
 	i.internFile(lock, tables, occurrences)
 }
@@ -382,10 +434,12 @@ func (i *Index) buildRows(schema *lang.Schema, pos int32, source string) []Occur
 
 func (c *collector) collect(tree *jomini.Tree, file game.File) ([]Occurrence, []string) {
 	list := recordPool.Get().(*[]lang.Record)
-	defer recordPool.Put(list)
-
 	records, _ := c.schema.Walk(tree, file, *list)
-	*list = records
+	defer func() {
+		*list = lang.ClearRecords(records)
+		recordPool.Put(list)
+	}()
+
 	c.holders = make([]int32, len(records))
 	c.texts = make(map[int32][2]int32)
 	c.values = make(map[int32]string)

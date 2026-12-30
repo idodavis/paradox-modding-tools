@@ -9,8 +9,8 @@
 //
 // Unreadable files or formats without definitions yield no occurrences without halting a scan.
 // ScanMods fails only when a root folder cannot be walked, ScanFiles refuses install files,
-// LoadIndex returns false when a cache file is missing or corrupt, and lookups in unknown
-// databases return empty results.
+// LoadIndex returns false when a file of the cache is missing, corrupt or of another scan, and
+// lookups in unknown databases return empty results.
 package index
 
 import (
@@ -62,11 +62,12 @@ type Occurrence struct {
 type Table struct {
 	Texts    []string
 	ordinals map[string]uint32
+	install  map[string]uint32 // the ordinals of the install's table under a mod's
 }
 
 // Intern returns the ordinal for text, inserting a cloned copy when text is new.
 func (t *Table) Intern(text string) uint32 {
-	if ordinal, ok := t.ordinals[text]; ok {
+	if ordinal, ok := t.Lookup(text); ok {
 		return ordinal
 	}
 
@@ -84,6 +85,10 @@ func (t *Table) Intern(text string) uint32 {
 
 // Lookup returns the ordinal of text, or false if text was never interned.
 func (t *Table) Lookup(text string) (uint32, bool) {
+	if ordinal, ok := t.install[text]; ok {
+		return ordinal, true
+	}
+
 	ordinal, ok := t.ordinals[text]
 
 	return ordinal, ok
@@ -120,7 +125,7 @@ type Index struct {
 
 	install    *Index
 	unread     map[string]bool
-	postings   map[Posting]map[uint32][]Site
+	postings   map[Posting][]Site // of i's own files: by name ordinal, then by file
 	winners    *sync.Map
 	setups     []Setup
 	fileSetups map[int32][]string

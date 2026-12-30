@@ -210,6 +210,10 @@ func (w *walker) listValueReferences(
 	}
 
 	references := w.buildTargetReferences(rec, span, databases, primaryDB, place, isImage)
+	if current.Value != span && class == jomini.ClassText && !strings.Contains(text, ":") {
+		return references // it has no steps that name anything, and may be megabytes long
+	}
+
 	steps := jomini.Steps(text, span.Start)
 	if svRef, ok := w.findScriptValueReference(rec, steps, class, current.Value != span); ok {
 		references = append(references, svRef)

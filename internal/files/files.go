@@ -20,7 +20,7 @@ import (
 )
 
 // Workers is how many goroutines a parallel pass runs.
-var Workers = max(runtime.NumCPU()-2, 1)
+var Workers = runtime.NumCPU()
 
 // IsBinary reports whether the bytes hold a NUL byte in the first kilobyte.
 func IsBinary(bytes []byte) bool {

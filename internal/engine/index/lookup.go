@@ -144,12 +144,8 @@ func (i *Index) ListDefinitions(database string) []Site {
 		return sites
 	}
 
-	var own []Site
-	for _, postings := range i.postings[Posting{Role: toRole(database), Database: uint16(ordinal)}] {
-		own = append(own, i.narrowSites(postings)...)
-	}
-
-	slices.SortFunc(own, compareSites)
+	posting := Posting{Role: toRole(database), Database: uint16(ordinal)}
+	own := slices.SortedFunc(slices.Values(i.narrowSites(i.postings[posting])), compareSites)
 
 	return append(sites, own...)
 }
@@ -158,32 +154,22 @@ func (i *Index) ListDefinitions(database string) []Site {
 // script statement hashes.
 func (i *Index) ListDefinedKeys() (map[string][]string, map[string][]uint32) {
 	hashed := make(map[string]map[string]uint32)
-	for posting, names := range i.postings {
+	for posting, sites := range i.postings {
 		database := i.Databases.Texts[posting.Database]
 		if posting.Role != toRole(database) {
 			continue
 		}
 
-		for nameOrd, sites := range names {
-			own := i.narrowSites(sites)
-			if len(own) == 0 {
-				continue
-			}
+		names := make(map[string]uint32)
+		for own := i.narrowSites(sites); len(own) > 0; {
+			name := i.Occurrence(own[0]).Name
+			end, _ := slices.BinarySearchFunc(own, name+1, i.compareName)
+			names[i.Names.Texts[name]] = i.hashStatements(own[:end])
+			own = own[end:]
+		}
 
-			hash := hashOffset
-			for _, site := range own {
-				hash = (hash ^ i.Occurrence(site).Hash) * hashPrime
-			}
-
-			if slices.ContainsFunc(own, func(site Site) bool { return i.Occurrence(site).Hash == 0 }) {
-				hash = 0
-			}
-
-			if hashed[database] == nil {
-				hashed[database] = make(map[string]uint32)
-			}
-
-			hashed[database][i.Names.Texts[nameOrd]] = hash
+		if len(names) > 0 {
+			hashed[database] = names
 		}
 	}
 
@@ -197,6 +183,21 @@ func (i *Index) ListDefinedKeys() (map[string][]string, map[string][]uint32) {
 	}
 
 	return keys, hashes
+}
+
+// hashStatements combines the statement hashes of sites, or returns 0 where one of them has none.
+func (i *Index) hashStatements(sites []Site) uint32 {
+	hash := hashOffset
+	for _, site := range sites {
+		statement := i.Occurrence(site).Hash
+		if statement == 0 {
+			return 0
+		}
+
+		hash = (hash ^ statement) * hashPrime
+	}
+
+	return hash
 }
 
 // ListLocalizations returns every localization entry site with key across languages in load order.
@@ -262,32 +263,19 @@ func (i *Index) ListNamed(role Role, rank func(name string) int) []Site {
 	}
 
 	var matches []rankedSite
-	ranks := make(map[uint32]int)
 	for order, idx := range []*Index{i, i.install} {
 		if idx == nil {
 			continue
 		}
 
-		for posting, names := range idx.postings {
+		for posting, sites := range idx.postings {
 			if posting.Role != role {
 				continue
 			}
 
-			for nameOrd, sites := range names {
-				if _, ok := ranks[nameOrd]; !ok {
-					ranks[nameOrd] = rank(i.Names.Texts[nameOrd])
-				}
-
-				if ranks[nameOrd] < 0 {
-					continue
-				}
-
-				for _, site := range i.narrowSites(sites) {
-					matches = append(matches, rankedSite{
-						site:  site,
-						rank:  ranks[nameOrd],
-						order: order,
-					})
+			for _, site := range i.narrowSites(sites) {
+				if fit := rank(i.ToReference(site).Name); fit >= 0 {
+					matches = append(matches, rankedSite{site: site, rank: fit, order: order})
 				}
 			}
 		}
@@ -380,7 +368,10 @@ func (i *Index) listPosting(role Role, database, name string) []Site {
 }
 
 func (i *Index) listKey(posting Posting, name uint32) []Site {
-	own := i.narrowSites(i.postings[posting][name])
+	sites := i.postings[posting]
+	start, _ := slices.BinarySearchFunc(sites, name, i.compareName)
+	end, _ := slices.BinarySearchFunc(sites, name+1, i.compareName)
+	own := i.narrowSites(sites[start:end:end])
 	if i.install == nil {
 		return own
 	}
@@ -416,42 +407,29 @@ func compareSites(first, second Site) int {
 }
 
 func (i *Index) buildPostings() {
-	counts := make(map[Posting]map[uint32]int)
-	total := 0
-	for file := int(i.countInstallFiles()); file < len(i.Occurrences); file++ {
-		for _, occ := range i.Occurrences[file] {
-			posting := Posting{Role: occ.Role, Database: occ.Database}
-			if counts[posting] == nil {
-				counts[posting] = make(map[uint32]int)
-			}
-
-			counts[posting][occ.Name]++
-			total++
-		}
-	}
-
-	arena := make([]Site, total)
-	cursor := 0
-	i.postings = make(map[Posting]map[uint32][]Site, len(counts))
-	for posting, byName := range counts {
-		group := make(map[uint32][]Site, len(byName))
-		for nameOrd, count := range byName {
-			group[nameOrd] = arena[cursor : cursor : cursor+count]
-			cursor += count
-		}
-
-		i.postings[posting] = group
-	}
-
-	for file := int(i.countInstallFiles()); file < len(i.Occurrences); file++ {
+	i.winners = &sync.Map{}
+	i.postings = make(map[Posting][]Site)
+	for file := i.countInstallFiles(); int(file) < len(i.Occurrences); file++ {
 		for pos, occ := range i.Occurrences[file] {
 			posting := Posting{Role: occ.Role, Database: occ.Database}
-			site := Site{File: int32(file), Occurrence: int32(pos)}
-			i.postings[posting][occ.Name] = append(i.postings[posting][occ.Name], site)
+			i.postings[posting] = append(i.postings[posting], Site{File: file, Occurrence: int32(pos)})
 		}
 	}
 
-	i.winners = &sync.Map{}
+	var group sync.WaitGroup
+	for _, sites := range i.postings {
+		group.Go(func() {
+			slices.SortFunc(sites, func(first, second Site) int {
+				return cmp.Or(i.compareName(first, i.Occurrence(second).Name), compareSites(first, second))
+			})
+		})
+	}
+
+	group.Wait()
+}
+
+func (i *Index) compareName(site Site, name uint32) int {
+	return cmp.Compare(i.Occurrence(site).Name, name)
 }
 
 // ListReferences returns all reference sites directly inside definition in source order.

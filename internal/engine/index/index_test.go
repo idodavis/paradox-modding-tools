@@ -17,7 +17,6 @@ import (
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/engine/schema"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
 )
 
 func TestScanFixtureIndexesFiles(t *testing.T) {
@@ -82,7 +81,7 @@ func TestLoadIndexLoadsSavedIndexEqual(t *testing.T) {
 	built, scanned := scanFixture(t)
 
 	cachePath := filepath.Join(t.TempDir(), "ck3", "index.gob")
-	if err := files.WriteGob(cachePath, scanned); err != nil {
+	if err := scanned.Save(cachePath); err != nil {
 		t.Fatal(err)
 	}
 
@@ -403,14 +402,24 @@ func TestScanInstalls(t *testing.T) {
 
 			cachePath := filepath.Join(t.TempDir(), "index.gob")
 			start := time.Now()
-			if err := files.WriteGob(cachePath, scanned); err != nil {
+			if err := scanned.Save(cachePath); err != nil {
 				t.Fatal(err)
 			}
 
 			saved := time.Since(start)
-			stat, err := os.Stat(cachePath)
+			paths, err := filepath.Glob(cachePath + "*")
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			var size int64
+			for _, partPath := range paths {
+				stat, err := os.Stat(partPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				size += stat.Size()
 			}
 
 			start = time.Now()
@@ -419,7 +428,7 @@ func TestScanInstalls(t *testing.T) {
 			}
 
 			t.Logf("cache: %d bytes, saved in %s, loaded in %s",
-				stat.Size(), saved.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
+				size, saved.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 		})
 	}
 }

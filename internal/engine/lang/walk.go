@@ -263,7 +263,7 @@ type walkFrame struct {
 	label    string
 	span     jomini.Span
 	class    jomini.Class
-	path     []string
+	path     []string // the keys from the definition down, which end filePath
 	filePath []string
 }
 
@@ -357,15 +357,12 @@ func (s *Schema) Walk(
 }
 
 // WalkDeclarations walks only top-level declarations and parameterized scripted bodies needed to
-// index callable definitions before a full walk.
+// index callable definitions before a full walk. It writes no record of what it skips, so records
+// are nil or come from ClearRecords.
 func (s *Schema) WalkDeclarations(
 	tree *jomini.Tree, file game.File, records []Record,
 ) []Record {
 	w := s.newWalker(tree, file, records)
-	for pos := 1; pos < len(w.records); pos++ {
-		w.records[pos] = Record{References: w.records[pos].References[:0]}
-	}
-
 	if w.startsParameterizedBody(&w.records[0]) {
 		w.walkChildren(0, 1)
 	} else {
@@ -373,6 +370,23 @@ func (s *Schema) WalkDeclarations(
 	}
 
 	return w.records
+}
+
+// ClearRecords empties records for the next walk, so that they hold no text of the file walked. It
+// returns nil for more records than are worth keeping.
+func ClearRecords(records []Record) []Record {
+	const maxKept = 1 << 14
+	if cap(records) > maxKept {
+		return nil
+	}
+
+	for pos := range records {
+		references := records[pos].References
+		clear(references[:cap(references)])
+		records[pos] = Record{References: references[:0]}
+	}
+
+	return records
 }
 
 func (s *Schema) newWalker(tree *jomini.Tree, file game.File, records []Record) *walker {
@@ -572,7 +586,8 @@ func (w *walker) resolve(stmt int32, depth int) *Record {
 	rec.Path, rec.Label = w.frames[depth-1].path, label
 	w.frames[depth].path = rec.Path
 	if label != "" {
-		w.frames[depth].path = slices.Concat(rec.Path, []string{label})
+		filePath := w.frames[depth].filePath
+		w.frames[depth].path = filePath[len(filePath)-len(rec.Path)-1:]
 	}
 
 	if defines && w.database != nil && definition.Database == w.database.Name {

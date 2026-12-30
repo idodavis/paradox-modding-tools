@@ -160,9 +160,10 @@ func TestService_JudgeEntryModes(t *testing.T) {
 
 func TestService_JudgeRequiredKeys(t *testing.T) {
 	docs := "weight = <int> # How heavy it is. Required.\n"
+	anvils := strings.Repeat("anvil = {\n\tweight = 5\n}\n", 5)
 	for shipped, want := range map[string][]string{
-		"anvil = {\n\tweight = 5\n}\n":              {"missing-key"},
-		"anvil = {\n\tweight = 5\n}\nbell = {\n}\n": {},
+		anvils:                   {"missing-key"},
+		anvils + "bell = {\n}\n": {},
 	} {
 		install := copyFolder(t, resolveFixture(t, ck3))
 		writeFiles(t, install, map[string]string{
@@ -262,6 +263,40 @@ func TestService_HoverDatesAndColors(t *testing.T) {
 
 	if hoverCard, err = service.Hover(target, 3, 3); err != nil || hoverCard == nil || hoverCard.Color != "rgba(255, 0, 0, 1)" {
 		t.Errorf("Hover(color) = %+v, %v", hoverCard, err)
+	}
+}
+
+func TestService_HoverNumber(t *testing.T) {
+	const rel = "events/t_events.txt"
+	service, dir := openFixture(t, ck3, map[string]string{
+		rel: "namespace = t\n\nt.1 = {\n\ttype = character_event\n\timmediate = {\n" +
+			"\t\tadd_gold = small_value\n\t\tadd_gold = root.small_value\n" +
+			"\t\tadd_gold = age_limit_value\n\t\tadd_gold = define:NGame|MAX_AGE\n" +
+			"\t\tadd_gold = big_value\n\t}\n}\n",
+	})
+	events := filepath.Join(dir, filepath.FromSlash(rel))
+	values := filepath.Join(resolveFixture(t, ck3), "game", "common", "script_values", "v_values.txt")
+	tests := []struct {
+		filePath     string
+		line, column int
+		want         string
+	}{
+		{filePath: events, line: 6, column: 14, want: "5"},
+		{filePath: events, line: 7, column: 19, want: "5"},
+		{filePath: events, line: 8, column: 14, want: "100"},
+		{filePath: events, line: 9, column: 27, want: "100"},
+		{filePath: events, line: 10, column: 14},
+		{filePath: values, line: 1, column: 1, want: "5"},
+	}
+	for _, test := range tests {
+		hoverCard, err := service.Hover(test.filePath, test.line, test.column)
+		if err != nil || hoverCard == nil {
+			t.Fatalf("Hover(%d, %d) = %+v, %v", test.line, test.column, hoverCard, err)
+		}
+
+		if got := findRow(hoverCard, hoverFactLabel(factNumber)); got != test.want {
+			t.Errorf("Hover(%d, %d) says the number %q, want %q", test.line, test.column, got, test.want)
+		}
 	}
 }
 
@@ -434,6 +469,158 @@ func TestService_Navigation(t *testing.T) {
 	}
 }
 
+func TestService_RenameConstant(t *testing.T) {
+	const firstPath, secondPath = "common/traits/t_first.txt", "common/traits/t_second.txt"
+	service, dir := openFixture(t, ck3, map[string]string{
+		firstPath:  "@cost = 50\nfirst = {\n\tadd_gold = @cost\n\tmartial = @[cost * 2]\n}\n",
+		secondPath: "@cost = 50\nsecond = {\n\tadd_gold = @cost\n}\n",
+	})
+	target := filepath.Join(dir, filepath.FromSlash(firstPath))
+	want := "@price = 50\nfirst = {\n\tadd_gold = @price\n\tmartial = @[price * 2]\n}\n"
+
+	tests := []struct {
+		line, column int
+		newName      string
+	}{
+		{line: 1, column: 1, newName: "@price"},
+		{line: 3, column: 14, newName: "price"},
+		{line: 4, column: 15, newName: "price"},
+	}
+	for _, test := range tests {
+		edits, err := service.Rename(target, test.line, test.column, test.newName)
+		if err != nil {
+			t.Fatalf("Rename(%d, %d, %q): %v", test.line, test.column, test.newName, err)
+		}
+
+		if got := applyEdits(t, service, target, edits[target]); got != want || len(edits) != 1 {
+			t.Errorf(
+				"Rename(%d, %d, %q) = %q in %d files, want %q in 1",
+				test.line, test.column, test.newName, got, len(edits), want,
+			)
+		}
+	}
+}
+
+func TestService_ReferencesUnindexed(t *testing.T) {
+	const (
+		eventsText = "namespace = my_mod\n\nmy_mod.1 = {\n\ttype = character_event\n" +
+			"\timmediate = {\n\t\tpay = { AMOUNT = 3 }\n\t\ttrigger_event = v.1\n\t}\n}\n"
+		onActionsPath = "common/on_action/t_on_actions.txt"
+		onActionsText = "on_birth = {\n\tevents = { my_mod.1 v.1 }\n}\n"
+		effectsPath   = "common/scripted_effects/t_effects.txt"
+		effectsText   = "pay = {\n\tadd_gold = $AMOUNT$\n\tadd_gold = $AMOUNT|5$\n}\n"
+	)
+	service, dir := openFixture(t, ck3, map[string]string{
+		eventsPath:    eventsText,
+		onActionsPath: onActionsText,
+		effectsPath:   effectsText,
+	})
+
+	tests := []struct {
+		rel          string
+		line, column int
+		want         []string // each site's path and line
+	}{
+		{
+			rel:    eventsPath,
+			line:   1,
+			column: 13,
+			want:   []string{eventsPath + ":3", onActionsPath + ":2"},
+		},
+		{
+			rel:    effectsPath,
+			line:   3,
+			column: 14,
+			want:   []string{effectsPath + ":2", effectsPath + ":3", eventsPath + ":6"},
+		},
+	}
+	for _, test := range tests {
+		target := filepath.Join(dir, filepath.FromSlash(test.rel))
+		sites, err := service.References(target, test.line, test.column)
+		if err != nil {
+			t.Fatalf("References(%s, %d): %v", test.rel, test.line, err)
+		}
+
+		var got []string
+		for _, site := range sites {
+			got = append(got, fmt.Sprintf("%s:%d", site.Place.RelativePath, site.Line))
+		}
+
+		if !slices.Equal(got, test.want) {
+			t.Errorf("References(%s, %d) = %q, want %q", test.rel, test.line, got, test.want)
+		}
+	}
+}
+
+func TestService_BuildOverrideWithLocals(t *testing.T) {
+	const (
+		event = "w.1 = {\n\ttype = character_event\n\ttrigger = { w_outer = yes }\n" +
+			"\timmediate = {\n\t\tadd_gold = @cost\n\t\tadd_gold = @[cost * 3]\n\t}\n" +
+			"\tid_override_priority = 1\n}"
+		triggers = "scripted_trigger w_inner = { gold > @base }\n" +
+			"scripted_trigger w_outer = { w_inner = yes }\n\n"
+		constants = "@base = 5\n@cost = @[base * 2]\n"
+	)
+	install := copyFolder(t, resolveFixture(t, ck3))
+	writeFiles(t, install, map[string]string{
+		"game/events/w_events.txt": "namespace = w\n\n@unused = 1\n" + constants +
+			triggers + strings.Replace(event, "priority = 1", "priority = 0", 1) + "\n",
+	})
+	dir := copyFolder(t, resolveFixture(t, "mods", ck3))
+	service := openService(t, ck3, install, app.Mod{ID: fixtureModID, Folder: dir})
+	vanilla := filepath.Join(install, "game", "events", "w_events.txt")
+	first, err := service.BuildOverride(vanilla, 9, 1, fixtureModID)
+	if err != nil || first == nil {
+		t.Fatalf("BuildOverride() = %+v, %v", first, err)
+	}
+
+	tests := []struct {
+		name    string
+		target  string // what the mod's file has already
+		want    string // what the override adds to it
+		wantErr bool
+	}{
+		{name: "empty", want: "namespace = w\n\n" + constants + triggers + event},
+		{
+			name:   "same_constant_and_trigger",
+			target: "namespace = w\n@base = 5\nscripted_trigger w_inner = { gold > @base }\n\n",
+			want: "@cost = @[base * 2]\n" +
+				"scripted_trigger w_outer = { w_inner = yes }\n\n" + event,
+		},
+		{
+			name:    "other_constant",
+			target:  "namespace = w\n@base = 7\n\n",
+			wantErr: true,
+		},
+		{
+			name:    "other_trigger",
+			target:  "namespace = w\nscripted_trigger w_inner = { gold > 1 }\n\n",
+			wantErr: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			target := first.Reveal.Place.Path
+			if _, err := service.SetText(target, test.target); err != nil {
+				t.Fatal(err)
+			}
+
+			fix, err := service.BuildOverride(vanilla, 9, 1, fixtureModID)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("BuildOverride() error = %v, want one: %t", err, test.wantErr)
+			}
+
+			if fix == nil {
+				return
+			}
+
+			if got := fix.Edits[target][0].Text; got != test.want {
+				t.Errorf("BuildOverride() adds %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestService_HoverLocalization(t *testing.T) {
 	service, dir := openFixture(t, ck3, map[string]string{
 		entriesPath: "l_english:\n a:0 \"Hello $b$ [Root.GetName]\"\n b:0 \"Bee\"\n",
@@ -508,6 +695,9 @@ func TestService_BuildLexicon(t *testing.T) {
 var vanillaClean = []string{
 	"else-without-if",
 	"wrong-value", // an invalid date too
+	"unknown-key",
+	"missing-key",
+	"reference-read-before-its-definition",
 	"unknown-data-function",
 	"unknown-localization-key",
 	"parameter-not-used-or-not-set",
@@ -759,6 +949,21 @@ func toByteEdits(tree *jomini.Tree, edits []workspace.Edit) []jomini.Edit {
 	}
 
 	return converted
+}
+
+func applyEdits(t *testing.T, service *Service, filePath string, edits []workspace.Edit) string {
+	t.Helper()
+	_, tree, err := service.loadTree(filePath)
+	if err != nil {
+		t.Fatalf("reading the file to edit: %v", err)
+	}
+
+	edited, err := jomini.Apply(tree.Src, toByteEdits(tree, edits))
+	if err != nil {
+		t.Fatalf("applying the edits: %v", err)
+	}
+
+	return edited
 }
 
 func listLabels(completions []Completion) []string {

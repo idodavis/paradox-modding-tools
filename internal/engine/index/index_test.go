@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/engine/schema"
 	"paradox-modding-tools/internal/facts"
@@ -184,6 +185,120 @@ func TestFindLoadedDropsReplacedFolder(t *testing.T) {
 	}
 }
 
+func TestIndex_Judge(t *testing.T) {
+	const (
+		eventsPath   = "events/t_events.txt"
+		eventStart   = "namespace = t\n\nt.1 = {\n\ttype = character_event\n"
+		advancesPath = "in_game/common/advances/m_advances.txt"
+	)
+	gameTexts := map[string]string{
+		"game/events/c_events.txt": "namespace = c\n@cost = 5\nc.1 = {\n\ttype = character_event\n" +
+			"\timmediate = { add_gold = @cost }\n}\n",
+		"game/events/_options.info":                   "my_event = {\n\toption = {\n\t\tai_chance = { } # What the AI goes by.\n\t}\n}\n",
+		"game/in_game/common/advances/a_advances.txt": "first_advance = {\n}\n",
+		"game/in_game/common/advances/z_advances.txt": "last_advance = {\n\trequires = first_advance\n}\n",
+	}
+
+	tests := []struct {
+		name   string
+		gameID string
+		rel    string
+		text   string
+		want   []string // the code and the text it stands at
+	}{
+		{
+			name:   "trigger_of_another_file",
+			gameID: "ck3",
+			rel:    eventsPath,
+			text:   eventStart + "\ttrigger = { v_inline_trigger = yes }\n}\n",
+			want:   []string{CheckUnresolved + " v_inline_trigger"},
+		},
+		{
+			name:   "constant_of_another_file",
+			gameID: "ck3",
+			rel:    eventsPath,
+			text:   eventStart + "\timmediate = { add_gold = @cost }\n}\n",
+			want:   []string{CheckUnresolved + " @cost"},
+		},
+		{
+			name:   "unused_parameter",
+			gameID: "ck3",
+			rel:    eventsPath,
+			text:   eventStart + "\timmediate = { v_effect = { AMOUNT = 1 SIZE = 2 } }\n}\n",
+			want:   []string{lang.CheckParameterMismatch + " SIZE"},
+		},
+		{
+			name:   "script_value_after_a_chain",
+			gameID: "ck3",
+			rel:    eventsPath,
+			text: eventStart + "\ttrigger = {\n\t\tscope:host.father.small_value >= 1\n" +
+				"\t\tscope:host.father.no_value >= 1\n\t}\n}\n",
+			want: []string{CheckUnresolved + " no_value"},
+		},
+		{
+			name:   "formula_step_in_a_weight",
+			gameID: "ck3",
+			rel:    eventsPath,
+			text:   eventStart + "\toption = { ai_chance = { base = 1 multiply = 3 } }\n}\n",
+			want:   []string{lang.CheckUnknownKey + " multiply"},
+		},
+		{
+			name:   "weight_step_in_a_formula",
+			gameID: "ck3",
+			rel:    "common/script_values/t_values.txt",
+			text:   "my_value = {\n\tvalue = 1\n\tbase = 3\n}\n",
+			want:   []string{lang.CheckUnknownKey + " base"},
+		},
+		{
+			name:   "advance_of_a_later_file",
+			gameID: "eu5",
+			rel:    advancesPath,
+			text:   "my_advance = {\n\trequires = last_advance\n}\n",
+			want:   []string{CheckReadBeforeDefinition + " last_advance"},
+		},
+		{
+			name:   "advance_of_an_earlier_file",
+			gameID: "eu5",
+			rel:    advancesPath,
+			text:   "my_advance = {\n\trequires = first_advance\n}\n",
+		},
+		{
+			name:   "advance_below",
+			gameID: "eu5",
+			rel:    advancesPath,
+			text:   "my_advance = {\n\trequires = below\n}\nbelow = {\n\trequires = my_advance\n}\n",
+			want:   []string{CheckReadBeforeDefinition + " below"},
+		},
+		{
+			name:   "advance_of_no_file",
+			gameID: "eu5",
+			rel:    advancesPath,
+			text:   "my_advance = {\n\trequires = no_advance\n}\n",
+			want:   []string{CheckUnresolved + " no_advance"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			built, mods := scanTexts(t, test.gameID, gameTexts, map[string]string{test.rel: test.text})
+			file := mods.Files[findFile(t, mods, test.rel)]
+			document := lang.Document{File: file, Tree: jomini.Parse(test.text)}
+			document.Records, document.Diagnostics = built.Walk(document.Tree, file, nil)
+
+			var got []string
+			for _, diag := range mods.Judge(built, mods, document, []string{"english"}, ParseFile) {
+				got = append(got, diag.Code+" "+document.Tree.Text(diag.Span))
+				if diag.Code == CheckReadBeforeDefinition && diag.Severity != facts.SeverityWarning {
+					t.Errorf("Judge() severity of %s = %s, want warning", diag.Code, diag.Severity)
+				}
+			}
+
+			if !slices.Equal(got, test.want) {
+				t.Errorf("Judge() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestListFiresNamesEvents(t *testing.T) {
 	built, install := scanFixture(t)
 	first := findDefinition(t, install, "events", "v.1")
@@ -222,6 +337,7 @@ func TestEngineCheckCodesExistInFacts(t *testing.T) {
 		{lang.CheckMisplacedEntryMode, 2},
 		{lang.CheckParameterMismatch, 3},
 		{CheckUnresolved, 2},
+		{CheckReadBeforeDefinition, 2},
 		{CheckUnknownLocKey, 1},
 		{CheckLiteralText, 1},
 		{CheckUnknownTextMarkup, 1},
@@ -397,6 +513,40 @@ func scanFixture(t *testing.T) (*lang.Schema, *Index) {
 	built, scanned, _ := scanInstall(t, "ck3", install)
 
 	return built, scanned
+}
+
+// scanTexts scans a mod of modTexts on top of a game's fixture with gameTexts, each a text by the
+// path of its file.
+func scanTexts(
+	t *testing.T, gameID string, gameTexts, modTexts map[string]string,
+) (*lang.Schema, *Index) {
+	t.Helper()
+	installFolder, modFolder := t.TempDir(), t.TempDir()
+	if err := os.CopyFS(installFolder, os.DirFS(filepath.Join("..", "..", "testdata", gameID))); err != nil {
+		t.Fatalf("copying the fixture: %v", err)
+	}
+
+	for folder, texts := range map[string]map[string]string{installFolder: gameTexts, modFolder: modTexts} {
+		for rel, text := range texts {
+			filePath := filepath.Join(folder, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
+				t.Fatalf("making a folder: %v", err)
+			}
+
+			if err := os.WriteFile(filePath, []byte(text), 0o644); err != nil {
+				t.Fatalf("writing a text: %v", err)
+			}
+		}
+	}
+
+	built, install, _ := scanInstall(t, gameID, installFolder)
+	roots := []game.Root{{Folder: modFolder, Origin: "text-mod", Stages: game.LookupGame(gameID).Stages}}
+	mods, err := ScanMods(built, install, roots, func(int) {})
+	if err != nil {
+		t.Fatalf("scanning the mod: %v", err)
+	}
+
+	return built, mods
 }
 
 func scanFixtureMods(t *testing.T) (*lang.Schema, *Index, *Index) {

@@ -185,8 +185,14 @@ databases:
   country_interactions:
     fields:
       select_trigger: select_trigger
+      diplo_chance: diplo_chance
     source: observed
     subgroup: category
+
+  international_organizations:
+    fields:
+      join_diplo_chance: diplo_chance
+    source: observed
 
   unit_types:
     fields:
@@ -261,7 +267,7 @@ databases:
   character_db:                     # { first_name = { name = name_birger } spouse = random }
     fields:
       dynasty: earlier key from dynasty_manager
-      father: earlier key from character_db
+      father: key from character_db
       first_name: first_name
       spouse: key from character_db or "random" or string
     source: observed
@@ -489,6 +495,8 @@ databases:
   subject_types:
     fields:
       ai_biases: block
+      diplo_chance_accept_overlord: diplo_chance
+      diplo_chance_accept_subject: diplo_chance
     source: docs
 
   images:
@@ -546,6 +554,9 @@ databases:
   scripted_relations:
     fields:
       select_trigger: select_trigger
+      wants_to_give_diplo_chance: diplo_chance
+      wants_to_receive_diplo_chance: diplo_chance
+      wants_to_keep_diplo_chance: diplo_chance
     source: observed
     title_key: "*_relation"
     description_key: "*_relation_desc"

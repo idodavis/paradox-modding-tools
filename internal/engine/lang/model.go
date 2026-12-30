@@ -210,6 +210,9 @@ func (s Shape) Encloses(fallback Shape) Shape {
 	case ShapeTriggerArguments:
 		return ShapeTriggers
 
+	case ShapeWeight: // only a formula has an if
+		return ShapeFormula
+
 	case ShapeUnknown, ShapeAround:
 		return fallback
 	}
@@ -1239,10 +1242,6 @@ func (f *Spec) adoptValueSpec(other *Spec, trusted bool) {
 func (f *Spec) mergeMetadata(other *Spec, trusted bool) {
 	if other.Required != "" && (f.Required == "" || trusted) {
 		f.Required = other.Required
-	}
-
-	if other.Default != "" && (f.Default == "" || trusted) {
-		f.Default = other.Default
 	}
 
 	if other.Description != "" && (f.Description == "" || trusted) {

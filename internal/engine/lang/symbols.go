@@ -246,7 +246,7 @@ func (s *Schema) stepChainScope(
 		return ""
 
 	case prefix == "scope":
-		return findSavedScopeType(savedScopes, text[step.Name.Start:step.Name.End])
+		return FindSavedScopeType(savedScopes, text[step.Name.Start:step.Name.End])
 
 	case prefix != "":
 		return sym.ResolveTarget("")
@@ -256,14 +256,23 @@ func (s *Schema) stepChainScope(
 	}
 }
 
-func findSavedScopeType(savedScopes []SavedScope, key string) string {
-	for _, saved := range slices.Backward(savedScopes) {
-		if saved.Key == key {
-			return saved.Scope
+// FindSavedScopeType returns the scope type of the scope saved under key, or "" where its saves
+// disagree.
+func FindSavedScopeType(savedScopes []SavedScope, key string) string {
+	scope, isSaved := "", false
+	for _, saved := range savedScopes {
+		if saved.Key != key {
+			continue
 		}
+
+		if isSaved && saved.Scope != scope {
+			return ""
+		}
+
+		scope, isSaved = saved.Scope, true
 	}
 
-	return ""
+	return scope
 }
 
 // ResolveTarget returns the output scope type sym transitions to from scope, or "" if disallowed
@@ -283,13 +292,8 @@ func (s *Schema) IsScope(scope string) bool {
 	return sym != nil && sym.Runs && !slices.Contains(NoScope, scope)
 }
 
-// LookupConstruct looks up a language construct or formula step valid inside a block of shape.
+// LookupConstruct looks up a language construct or formula step valid inside parent's block.
 func (s *Schema) LookupConstruct(parent *Record, key string, block bool) *Symbol {
-	shape := ShapeUnknown
-	if parent != nil {
-		shape = cmp.Or(parent.Shape, ShapeUnknown)
-	}
-
 	if branch := lookupWeightedBranch(parent, key, block); branch != nil {
 		return branch
 	}
@@ -303,14 +307,23 @@ func (s *Schema) LookupConstruct(parent *Record, key string, block bool) *Symbol
 			continue
 		}
 
-		if constructFitsShape(sym, shape, block) {
+		if constructFits(sym, parent, block) {
 			return sym
 		}
 	}
 
-	for _, sym := range s.FormulaSteps {
-		if strings.EqualFold(sym.Key, key) && stepFitsShape(sym, shape) {
-			return sym
+	if step := s.LookupStep(key); step != nil && parent.takesShape(step.Shapes) {
+		return step
+	}
+
+	return nil
+}
+
+// LookupStep returns the step of a formula or a weight that key is, or nil.
+func (s *Schema) LookupStep(key string) *Symbol {
+	for _, step := range s.FormulaSteps {
+		if strings.EqualFold(step.Key, key) {
+			return step
 		}
 	}
 
@@ -361,7 +374,8 @@ func lookupCase(parent *Record, key string, block bool) *Symbol {
 	return &Symbol{Key: AnyKey, Kind: SymbolControlFlow, Field: field, Source: field.Source}
 }
 
-func constructFitsShape(sym *Symbol, shape Shape, block bool) bool {
+func constructFits(sym *Symbol, parent *Record, block bool) bool {
+	shape := findRecordShape(parent)
 	if sym.Field != nil && sym.Field.ValueKind == ValueBlock && !sym.Field.TakesSingleValue() && !block {
 		return false
 	}
@@ -393,16 +407,15 @@ func constructFitsShape(sym *Symbol, shape Shape, block bool) bool {
 	return slices.Contains(sym.Shapes, shape)
 }
 
-func stepFitsShape(sym *Symbol, shape Shape) bool {
-	if shape.IsFormula() {
-		return len(sym.Shapes) == 0 || slices.ContainsFunc(sym.Shapes, Shape.IsFormula)
-	}
+// takesShape reports whether r's block has one of shapes, or may have it where its field takes both
+// a formula and a weight.
+func (r *Record) takesShape(shapes []Shape) bool {
+	shape := findRecordShape(r)
 
-	if shape == ShapeEffects && slices.Contains(sym.Shapes, ShapeEffects) {
-		return true
-	}
-
-	return false
+	return slices.Contains(shapes, shape) ||
+		(shape.IsFormula() && r.Field != nil && slices.ContainsFunc(r.Field.MoreShapes, func(other Shape) bool {
+			return slices.Contains(shapes, other)
+		}))
 }
 
 // TakesSingleValue reports whether f accepts a single non-block value.
@@ -412,18 +425,19 @@ func (f *Spec) TakesSingleValue() bool {
 			len(f.MoreValues) > 0)
 }
 
-// ListConstructs returns all constructs and formula steps valid inside a block of shape.
-func (s *Schema) ListConstructs(shape Shape) []*Symbol {
+// ListConstructs returns all constructs and formula steps valid inside holder's block.
+func (s *Schema) ListConstructs(holder *Record) []*Symbol {
 	var list []*Symbol
+	shape := findRecordShape(holder)
 	for _, sym := range s.Constructs {
-		if len(sym.Shapes) == 0 || shape == ShapeUnknown || slices.Contains(sym.Shapes, shape) ||
+		if len(sym.Shapes) == 0 || shape == ShapeUnknown || holder.takesShape(sym.Shapes) ||
 			(shape == ShapeSetup && slices.Contains(sym.Shapes, ShapeEffects)) {
 			list = append(list, sym)
 		}
 	}
 
 	for _, sym := range s.FormulaSteps {
-		if stepFitsShape(sym, shape) {
+		if holder.takesShape(sym.Shapes) {
 			list = append(list, sym)
 		}
 	}

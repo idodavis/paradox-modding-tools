@@ -128,9 +128,7 @@ func (i *Index) FindLocalizationInLanguage(
 	switch {
 	case len(bestSites) > 1 && locRule.Source.Certainty == facts.CertaintyCertain && locRule.Keep != "":
 		rule := lang.WinnerRule{Keep: lang.Policy(locRule.Keep)}
-		slices.SortStableFunc(bestSites, func(first, second Site) int {
-			return rule.CompareOrder(i.copyOrder(first), i.copyOrder(second))
-		})
+		bestSites = i.listLoadOrder(bestSites, rule)
 		res, ok := rule.FindWinner(make([]string, len(bestSites)), make([]int, len(bestSites)))
 		if ok {
 			winner.Site, winner.Reason = bestSites[res.Copy], res.Reason

@@ -501,49 +501,53 @@ func (t *Tree) ConstantsUsed(statement int32) []int32 {
 		return nil
 	}
 
-	used := map[int32]bool{}
-	var collect func(idx int32, limit int)
-	collect = func(idx int32, limit int) {
-		for pos := idx; pos < t.Statements[idx].Last; pos++ {
-			cur := t.Statements[pos]
-			for _, span := range []Span{cur.Key, cur.Tag, cur.Value} {
-				if span.IsEmpty() {
-					continue
-				}
-
-				text := t.Unquoted(span)
-				switch Classify(text) {
-				case ClassConstant:
-					if decl, ok := t.findConstantStmt(text[1:], limit); ok && !used[decl] {
-						used[decl] = true
-						collect(decl, t.Statements[decl].Span.Start)
-					}
-
-				case ClassExpression:
-					for _, constSpan := range ListConstants(text, t.UnquotedSpan(span).Start) {
-						if decl, ok := t.findConstantStmt(t.Text(constSpan), limit); ok && !used[decl] {
-							used[decl] = true
-							collect(decl, t.Statements[decl].Span.Start)
-						}
-					}
-				}
+	var used []int32
+	var collect func(user int32)
+	collect = func(user int32) {
+		limit := t.Statements[user].Span.Start
+		for _, span := range t.listConstants(user) {
+			name := strings.TrimPrefix(t.Text(span), "@")
+			if decl, ok := t.findConstantStmt(name, limit); ok && !slices.Contains(used, decl) {
+				used = append(used, decl)
+				collect(decl)
 			}
 		}
 	}
 
-	collect(statement, t.Statements[statement].Span.Start)
-	if len(used) == 0 {
-		return nil
+	collect(statement)
+	slices.Sort(used)
+
+	return used
+}
+
+func (t *Tree) listConstants(statement int32) []Span {
+	var spans []Span
+	for _, cur := range t.Statements[statement:t.Statements[statement].Last] {
+		for _, part := range []Span{cur.Key, cur.Tag, cur.Value} {
+			span := t.UnquotedSpan(part)
+			switch text := t.Text(span); Classify(text) {
+			case ClassConstant:
+				spans = append(spans, span)
+
+			case ClassExpression:
+				spans = append(spans, ListConstants(text, span.Start)...)
+			}
+		}
 	}
 
-	out := make([]int32, 0, len(used))
-	for idx := range used {
-		out = append(out, idx)
+	return spans
+}
+
+// ListParameters returns each parameter in a statement's block, in document order.
+func (t *Tree) ListParameters(statement int32) []Parameter {
+	var parameters []Parameter
+	for _, cur := range t.Statements[statement+1 : t.Statements[statement].Last] {
+		for _, part := range []Span{cur.Key, cur.Tag, cur.Value} {
+			parameters = append(parameters, Parameters(t.Text(part), part.Start)...)
+		}
 	}
 
-	slices.Sort(out)
-
-	return out
+	return parameters
 }
 
 func (t *Tree) findConstantStmt(name string, offset int) (int32, bool) {

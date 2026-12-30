@@ -424,25 +424,30 @@ func (w *Workspace) LookupModifierTitle(key string) string {
 	return w.PlainText(w.resolveLocalizationText("", reference, lang.TitleKey))
 }
 
-// ResolveScriptValue resolves a scalar script_values definition through chained value aliases.
-func (w *Workspace) ResolveScriptValue(name string) (float64, bool) {
+// ResolveNumber returns the number that value comes to in tree: the one it writes, or that of the
+// constant, the script value or the define it names. A block that works out a number has none.
+func (w *Workspace) ResolveNumber(tree *jomini.Tree, value jomini.Span) (float64, bool) {
 	for range maxValueDepth {
-		winner, ok := w.Index.FindKept(w.Schema, lang.Reference{Database: w.Schema.Values, Name: name})
-		if !ok {
-			return 0, false
-		}
-
-		tree, statement, err := w.FindStatement(winner.Site)
-		if err != nil || tree.Statements[statement].IsBlock() {
-			return 0, false
-		}
-
-		value := tree.Statements[statement].Value
 		if number, ok := tree.ResolveNumber(value); ok {
 			return number, true
 		}
 
-		name = tree.Unquoted(value)
+		reference := lang.Reference{Database: w.Schema.Values, Name: tree.Unquoted(value)}
+		if define, ok := strings.CutPrefix(reference.Name, "define:"); ok {
+			reference = lang.Reference{Database: lang.DefinesDatabase, Name: define}
+		}
+
+		winner, ok := w.Index.FindKept(w.Schema, reference)
+		if !ok {
+			return 0, false
+		}
+
+		definedIn, statement, err := w.FindStatement(winner.Site)
+		if err != nil {
+			return 0, false
+		}
+
+		tree, value = definedIn, definedIn.Statements[statement].Value
 	}
 
 	return 0, false

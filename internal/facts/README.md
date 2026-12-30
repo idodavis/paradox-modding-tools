@@ -58,7 +58,7 @@ a `random_list` are numbers, and no effect stands between them.
 | `boolean`, `number`, `date`, `string`, `color` | `hidden = yes`, `count = 3` |
 | `key from traits`, or from any database | `has_trait = brave` |
 | `new key in variables` | `set_variable = rivals` |
-| `earlier key from advances` | a key the game must have read before this one |
+| `earlier key from advances` | a key the game must have read before this one. That is a wiki's word, whatever the `source`: PMT reports a warning |
 | `scope` | `target = root` |
 | `file path` | `texture = "gfx/a.dds"` |
 | `trigger block` | `limit = { is_adult = yes }` |
@@ -74,6 +74,8 @@ a `random_list` are numbers, and no effect stands between them.
 - `or` joins two that may both stand there: `number or formula block`. `block or effect block` is
   one block with both in it, as a date in a character's history:
   `1066.1.1 = { trait = brave add_gold = 50 }`.
+- A `formula block` and a `weight block` have only `min` and `max` in common, and PMT reports a step
+  of one in the other. A block that may be either is `weight block or formula block`.
 - A word written exactly so stands in quotes: `number or "all"`.
 - `required`, alone or before a type, says that the key must be written: `category: required`.
 - `as` after a database says how its key is written there: with `key from localization as *_title`,

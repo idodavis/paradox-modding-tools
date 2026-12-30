@@ -46,6 +46,7 @@ type counter struct {
 	holders     []holder
 	colorSuffix string
 	isGUI       bool
+	begun       int // the statements of the files before this one, and one
 	fields      map[*lang.Spec]*lang.Spec
 	values      map[*lang.Spec]map[string]int
 	tallies     map[*lang.Spec]*fieldTally
@@ -60,14 +61,16 @@ type counter struct {
 type holder struct {
 	field    *lang.Spec
 	isShaped bool
-	keys     map[string]bool
+	block    int // a number of its own, or 0 where its keys are not counted
 }
 
 type fieldTally struct {
-	colors      int
-	definitions int
-	shapes      map[lang.Shape]int
-	proof       shapeProof
+	colors    int
+	blocks    int // the blocks that write it, and for a database its definitions
+	lastBlock int // the last of them, since one may write a key twice
+	shapes    map[lang.Shape]int
+	steps     map[lang.Shape]int // those that only a formula, or only a weight, takes
+	proof     shapeProof
 }
 
 type shapeProof struct {
@@ -153,6 +156,7 @@ func (b *builder) countVanilla(
 }
 
 func (c *counter) countFile(tree *jomini.Tree, file game.File) {
+	c.begun += max(len(c.records), 1)
 	c.records, _ = c.builder.Walk(tree, file, c.records)
 	c.holders = slices.Grow(c.holders[:0], len(c.records))[:len(c.records)]
 	c.holders[0] = holder{}
@@ -191,7 +195,7 @@ func (c *counter) countStatement(tree *jomini.Tree, stmt int32, rec *lang.Record
 
 	switch {
 	case field != nil && (!block || !c.isColor(tree, stmt, tree.Text(current.Key))):
-		next.field = field
+		next = holder{field: field, block: c.begun + int(stmt)}
 
 	case holdsAround(rec):
 		c.holders[stmt] = parent
@@ -199,8 +203,8 @@ func (c *counter) countStatement(tree *jomini.Tree, stmt int32, rec *lang.Record
 		return
 
 	case rec.Defines && rec.Category == lang.CategoryDefinition && rec.Definition.Mode == "":
-		next = holder{field: mirror(c.definitions, rec.Database), keys: make(map[string]bool)}
-		mirror(c.tallies, next.field).definitions++
+		next = holder{field: mirror(c.definitions, rec.Database), block: c.begun + int(stmt)}
+		mirror(c.tallies, next.field).blocks++
 
 	case (rec.Defines && rec.Category == lang.CategoryDefinition) || c.isKeylessFrame(rec):
 		next.field = mirror(c.definitions, rec.Database)
@@ -301,6 +305,11 @@ func (c *counter) countShape(field *lang.Spec, tree *jomini.Tree, stmt int32, re
 	if shape := c.resolveKeyShape(key, rec); shape != "" {
 		counts := mirror(c.tallies, field)
 		counts.shapes = addCounts(counts.shapes, map[lang.Shape]int{shape: 1})
+		if shape == lang.ShapeFormula {
+			if step := c.builder.LookupStep(key); step != nil && len(step.Shapes) == 1 {
+				counts.steps = addCounts(counts.steps, map[lang.Shape]int{step.Shapes[0]: 1})
+			}
+		}
 	}
 }
 
@@ -442,9 +451,8 @@ func (c *counter) countField(
 
 	field := parent.field.BuildChild(key, countedSource)
 	field.SeenCount++
-	if parent.keys != nil && !parent.keys[key] {
-		parent.keys[key] = true
-		mirror(c.tallies, field).definitions++
+	if counts := mirror(c.tallies, field); parent.block > 0 && counts.lastBlock != parent.block {
+		counts.blocks, counts.lastBlock = counts.blocks+1, parent.block
 	}
 
 	if current.IsBlock() {
@@ -554,8 +562,9 @@ func (c *counter) mergeCountedField(dst, counted *lang.Spec, other *counter) {
 
 func (t *fieldTally) add(counted *fieldTally) {
 	t.colors += counted.colors
-	t.definitions += counted.definitions
+	t.blocks += counted.blocks
 	t.shapes = addCounts(t.shapes, counted.shapes)
+	t.steps = addCounts(t.steps, counted.steps)
 	if counted.proof.isSet {
 		t.proof.narrow(counted.proof.shapes)
 	}
@@ -586,9 +595,7 @@ func (c *counter) finalizeCounts() {
 			continue // one odd value must not hide every missing definition
 		}
 
-		for val := range vals {
-			field.OpenRef = field.OpenRef || !c.builder.MatchValue(field, val)
-		}
+		field.OpenRef = field.OpenRef || !c.matchesAll(field, vals)
 	}
 
 	for _, prefix := range slices.Sorted(maps.Keys(c.prefixed)) {
@@ -596,7 +603,7 @@ func (c *counter) finalizeCounts() {
 	}
 
 	for _, db := range c.builder.Databases {
-		c.demoteRequired(db.Field)
+		c.demoteRequired(db.Field, c.lookupTally(db.Field).blocks, facts.Ordered[facts.Type](db.Facts.Fields))
 	}
 
 	c.discoverKeyPatterns()
@@ -638,7 +645,7 @@ func (c *counter) resolveStarKeys() {
 	}
 
 	for gk, syms := range members {
-		definitions := c.lookupTally(c.builder.Databases[gk.database].Field).definitions
+		definitions := c.lookupTally(c.builder.Databases[gk.database].Field).blocks
 		if len(syms) < 2 || len(syms) != definitions {
 			continue
 		}
@@ -709,10 +716,28 @@ func (b *builder) walkFields(visit func(field *lang.Spec, isArgument bool)) {
 func (c *counter) resolveCountedField(field *lang.Spec, isArgument bool) {
 	counts := c.lookupTally(field)
 	vals := c.values[field]
+	isDoc := field.Source.Kind == facts.SourceDocs
+	isCountedShape := field.Shape == "" || isDoc
 	if shape := resolveCountedShape(counts); shape != "" && field.Shape == "" {
 		field.Shape = shape
 		if field.Source.Kind == 0 {
 			field.Source = countedSource
+		}
+	}
+
+	// The game's files say whether a block is a formula or a weight. Where they do not, it is both.
+	if isCountedShape && field.Shape.IsFormula() {
+		field.MoreShapes = []lang.Shape{lang.ShapeFormula, lang.ShapeWeight}
+		written := slices.Collect(maps.Keys(counts.steps))
+		if len(written) == 1 && field.Source.CanAccuse() {
+			field.Shape, field.MoreShapes = written[0], nil
+		}
+	}
+
+	if isDoc && field.ValueKind == lang.ValueEnum {
+		field.OpenRef = len(vals) == 0
+		if !c.matchesAll(field, vals) {
+			field.ValueKind, field.Enum = "", nil
 		}
 	}
 
@@ -721,7 +746,7 @@ func (c *counter) resolveCountedField(field *lang.Spec, isArgument bool) {
 	}
 
 	labels := c.listLabels(vals)
-	isDocRef := field.ValueKind == lang.ValueReference && field.Source.Kind == facts.SourceDocs &&
+	isDocRef := isDoc && field.ValueKind == lang.ValueReference &&
 		field.Database != lang.FilesDatabase && !hasAllValues(labels, c.defined[field.Database])
 	isOpen := (field.ValueKind == lang.ValueReference && field.Database == "") ||
 		field.ValueKind == lang.ValueBlock || field.ValueKind == lang.ValueString || isDocRef
@@ -729,12 +754,12 @@ func (c *counter) resolveCountedField(field *lang.Spec, isArgument bool) {
 	if field.ValueKind == lang.ValueScope && field.Database != "" &&
 		field.Source.Kind != facts.SourceFacts && !hasAllValues(labels, c.defined[field.Database]) {
 		field.Database = ""
-		if field.Source.Kind == facts.SourceDocs {
+		if isDoc {
 			field.Source = demotedSource
 		}
 	}
 
-	takesValue := (field.BlockCount == 0 || field.Shape == lang.ShapeFormula) && c.takesScriptValues(vals)
+	takesValue := (field.BlockCount == 0 || field.Shape.IsFormula()) && c.takesScriptValues(vals)
 	if field.HasValue() && field.ValueKind == lang.ValueNumber && takesValue {
 		field.TakesScriptValues = true
 	}
@@ -798,23 +823,23 @@ func (c *counter) inferFieldValue(
 
 	case field.BlockCount == 0 && len(vals) > 0:
 		for _, kind := range countedValueTests {
-			probe := &lang.Spec{ValueKind: kind}
-			fits := true
-			for val := range vals {
-				if !c.builder.MatchValue(probe, val) {
-					fits = false
-
-					break
-				}
-			}
-
-			if fits {
+			if c.matchesAll(&lang.Spec{ValueKind: kind}, vals) {
 				infer(kind)
 
 				return
 			}
 		}
 	}
+}
+
+func (c *counter) matchesAll(field *lang.Spec, vals map[string]int) bool {
+	for val := range vals {
+		if !c.builder.MatchValue(field, val) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func resolveCountedShape(counts fieldTally) lang.Shape {
@@ -1075,16 +1100,17 @@ func (b *builder) findScopeDatabase(prefix string) string {
 	return dbName
 }
 
-func (c *counter) demoteRequired(root *lang.Spec) {
-	if root == nil {
-		return
-	}
-
-	definitions := c.lookupTally(root).definitions
-	for _, child := range root.Fields {
-		if child.Required == lang.RequirementAlways && c.lookupTally(child).definitions < definitions {
+// demoteRequired keeps a key of field required where stated says so, or where all of the field's
+// blocks write it, five at least.
+func (c *counter) demoteRequired(field *lang.Spec, blocks int, stated facts.Ordered[facts.Type]) {
+	for key, child := range field.Fields {
+		row, _ := stated.Lookup(key)
+		isWritten := blocks >= 5 && c.lookupTally(child).blocks >= blocks
+		if child.Required == lang.RequirementAlways && !row.Required && !isWritten {
 			child.Required = lang.RequirementOptional
 		}
+
+		c.demoteRequired(child, child.BlockCount, nil)
 	}
 }
 

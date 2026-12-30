@@ -678,23 +678,18 @@ func ListParameters(tree *jomini.Tree, stmt int32) *Spec {
 	params := &Spec{Source: facts.Certain}
 	undefaulted := make(map[string]bool)
 	hasDefault := make(map[string]bool)
-	for pos := stmt + 1; pos < tree.Statements[stmt].Last; pos++ {
-		current := tree.Statements[pos]
-		for _, span := range []jomini.Span{current.Key, current.Tag, current.Value} {
-			for _, param := range jomini.Parameters(tree.Text(span), span.Start) {
-				name := tree.Text(param.Name)
-				arg := params.BuildChild(name, facts.Certain)
-				arg.SeenCount++
-				if param.Span.End == param.Name.End+1 {
-					undefaulted[name] = true
-					arg.Default = ""
-					arg.Required = RequirementAlways
-				} else if !undefaulted[name] && !hasDefault[name] {
-					hasDefault[name] = true
-					arg.Default = tree.Text(param.Default)
-					arg.Required = RequirementOptional
-				}
-			}
+	for _, param := range tree.ListParameters(stmt) {
+		name := tree.Text(param.Name)
+		arg := params.BuildChild(name, facts.Certain)
+		arg.SeenCount++
+		if param.Span.End == param.Name.End+1 {
+			undefaulted[name] = true
+			arg.Default = ""
+			arg.Required = RequirementAlways
+		} else if !undefaulted[name] && !hasDefault[name] {
+			hasDefault[name] = true
+			arg.Default = tree.Text(param.Default)
+			arg.Required = RequirementOptional
 		}
 	}
 

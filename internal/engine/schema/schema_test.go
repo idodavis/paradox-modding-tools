@@ -99,7 +99,7 @@ func TestParseDocFile(t *testing.T) {
 			key:  "cooldown",
 			check: func(field *lang.Spec) bool {
 				return field.Required == lang.RequirementOptional &&
-					field.Default == "0" &&
+					field.Default == "" &&
 					strings.Contains(field.Description, "How long")
 			},
 		},
@@ -118,7 +118,7 @@ func TestParseDocFile(t *testing.T) {
 			text: "# Reference\nA building of a state.\n\nexample = {\n\tbuildable = yes/no # can this building be built? default yes\n}\n",
 			key:  "buildable",
 			check: func(field *lang.Spec) bool {
-				return field.ValueKind == lang.ValueBool && field.Default == "yes"
+				return field.ValueKind == lang.ValueBool && field.Default == ""
 			},
 		},
 		{
@@ -128,7 +128,7 @@ func TestParseDocFile(t *testing.T) {
 			key:  "category",
 			check: func(field *lang.Spec) bool {
 				return slices.Equal(field.Enum, []string{"common", "skilled"}) &&
-					field.Default == "common"
+					field.Default == ""
 			},
 		},
 		{
@@ -277,6 +277,81 @@ func TestBuildFixtureLearns(t *testing.T) {
 	}
 }
 
+func TestBuildConfirmsComments(t *testing.T) {
+	const doc = "anvil = {\n" +
+		"\tpart = {\n" +
+		"\t\tkept = <int> # Required.\n" +
+		"\t\tleft_out = <int> # Required.\n" +
+		"\t\tdefaulted = <int> # Required. Defaults to 1.\n" +
+		"\t}\n" +
+		"\trare = {\n" +
+		"\t\tseldom = <int> # Required.\n" +
+		"\t}\n" +
+		"\tkept_words = oak/elm # Its wood.\n" +
+		"\tother_words = oak/elm # Its wood.\n" +
+		"\tunseen_words = oak/elm # Its wood.\n" +
+		"}\n"
+	part := "\tpart = {\n\t\tkept = 1\n\t\tleft_out = 1\n\t\tdefaulted = 1\n\t}\n"
+	texts := map[string]string{
+		"_anvils.info": doc,
+		"00_anvils.txt": strings.Repeat("anvil = {\n"+part+"}\n", 5) +
+			"bell = {\n\tpart = {\n\t\tkept = 1\n\t\tdefaulted = 1\n\t}\n\trare = {\n\t\tseldom = 1\n\t}\n" +
+			"\tkept_words = oak\n\tother_words = ash\n}\n",
+	}
+
+	install := t.TempDir()
+	if err := os.CopyFS(install, os.DirFS(filepath.Join("..", "..", "testdata", "ck3"))); err != nil {
+		t.Fatalf("copying the fixture: %v", err)
+	}
+
+	folder := filepath.Join(install, game.ScriptRoot, "common", "anvils")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatalf("making a folder: %v", err)
+	}
+
+	for name, text := range texts {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+
+	row := game.LookupGame("ck3")
+	built, _, err := Build("ck3", nil, nil, install, "", listInstall(t, row, install), parseFile)
+	if err != nil {
+		t.Fatalf("Build() returned an error: %v", err)
+	}
+
+	type claim struct {
+		Required lang.Requirement
+		Enum     string
+		OpenRef  bool
+	}
+
+	tests := []struct {
+		key  string
+		want claim
+	}{
+		{key: "part/kept", want: claim{Required: lang.RequirementAlways}},
+		{key: "part/left_out", want: claim{Required: lang.RequirementOptional}},
+		{key: "part/defaulted", want: claim{Required: lang.RequirementOptional}},
+		{key: "rare/seldom", want: claim{Required: lang.RequirementOptional}},
+		{key: "kept_words", want: claim{Enum: "oak elm"}},
+		{key: "other_words", want: claim{OpenRef: true}},
+		{key: "unseen_words", want: claim{Enum: "oak elm", OpenRef: true}},
+	}
+	for _, test := range tests {
+		field := findField(built.Databases["anvils"].Field, test.key)
+		if field == nil {
+			t.Fatalf("Build() has no field %s", test.key)
+		}
+
+		got := claim{Required: field.Required, Enum: strings.Join(field.Enum, " "), OpenRef: field.OpenRef}
+		if got != test.want {
+			t.Errorf("Build() field %s = %+v, want %+v", test.key, got, test.want)
+		}
+	}
+}
+
 func TestWalkEventsFixture(t *testing.T) {
 	built, install := buildFixture(t)
 	seen := walkFixture(t, built, install, "events/v_events.txt")
@@ -317,6 +392,36 @@ func TestWalkEventsFixture(t *testing.T) {
 	})
 	if mixedShape != lang.ShapeUnknown {
 		t.Errorf("resolveCountedShape(fields+triggers) = %q, want %q", mixedShape, lang.ShapeUnknown)
+	}
+}
+
+func TestWalkDiploChance(t *testing.T) {
+	const text = "my_action = {\n\tdiplo_chance = {\n\t\tbase = -10\n\t\topinion = 0.2\n\t}\n}\n"
+	file := game.File{
+		Path:         filepath.Join(t.TempDir(), "t_interactions.txt"),
+		RelativePath: "in_game/common/country_interactions/t_interactions.txt",
+		Stage:        "in_game",
+		Format:       game.FormatScript,
+	}
+	if err := os.WriteFile(file.Path, []byte(text), 0o644); err != nil {
+		t.Fatalf("writing the script: %v", err)
+	}
+
+	install := filepath.Join("..", "..", "testdata", "eu5")
+	listing := append(listInstall(t, game.LookupGame("eu5"), install), file)
+	// The shipped dumps have the trigger opinion, and the fixture's do not.
+	built, _, err := Build("eu5", nil, nil, install, "", listing, parseFile)
+	if err != nil {
+		t.Fatalf("Build() returned an error: %v", err)
+	}
+
+	tree := jomini.Parse(text)
+	records, _ := built.Walk(tree, file, nil)
+	for statement, record := range records[3:] {
+		key := tree.Text(tree.Statements[statement+3].Key)
+		if record.Category != lang.CategoryField || !record.Field.AcceptsValue(lang.ValueNumber) {
+			t.Errorf("Walk() gives %s the category %q, want a field with a number", key, record.Category)
+		}
 	}
 }
 

@@ -45,14 +45,10 @@ var (
 	scopeLabelRegexp      = regexp.MustCompile(`(?i)^(?:supported |available )?scopes?$`)
 	typeParensRegexp      = regexp.MustCompile(`\(\s*([a-z][a-z0-9 _]*?)\s*(?:,\s*([a-z ,]+?)\s*)?\)`)
 	typeBracketsRegexp    = regexp.MustCompile(`(?i)\[(string|boolean|bool|integer|int|float|number|trigger|effect|date)\]`)
-	defaultPhraseRegexp   = regexp.MustCompile(`(?i)(?:^|[\s(\[,])default(?:s\s+to|\s+is|\s+value(?:\s+is)?|\s*[:=]|\s+)\s*["']?([A-Za-z0-9_.+-]+)`)
+	defaultWordRegexp     = regexp.MustCompile(`(?i)\bdefaults?\b`)
 	conditionPhraseRegexp = regexp.MustCompile(`(?i)\b(?:only (?:used|needed|valid|applies|relevant) (?:when|if|for)|required (?:if|when)|ignored (?:if|when|unless)|needed (?:if|when))\b`)
 	slashWordsRegexp      = regexp.MustCompile(`^([A-Za-z0-9_.+-]+(?:[/|][A-Za-z0-9_.+-]+)+)$`)
 	termTokenRegexp       = regexp.MustCompile(`^[A-Za-z0-9_.+-]+`)
-
-	defaultStops = []string{
-		"value", "values", "is", "to", "the", "a", "an", "by", "behavior", "option", "one",
-	}
 
 	docBoolSpec      = &lang.Spec{ValueKind: lang.ValueBool}
 	docNumberSpec    = &lang.Spec{ValueKind: lang.ValueNumber, TakesScriptValues: true}
@@ -269,7 +265,7 @@ func (d *docFileReader) applyToDatabase(db *lang.Database, readme string) {
 	}
 
 	switch db.Field.Shape {
-	case lang.ShapeTriggers, lang.ShapeEffects, lang.ShapeFormula:
+	case lang.ShapeTriggers, lang.ShapeEffects, lang.ShapeFormula, lang.ShapeWeight:
 		return
 	}
 
@@ -482,7 +478,7 @@ func (d *docFileReader) readLabel(title, text string) {
 		d.readProse(title + ": " + text)
 
 	case label == "default":
-		applyDefault(d.current, findDocTerm(text))
+		d.resolveText(d.current, title+": "+text)
 
 	case scopeLabelRegexp.MatchString(label):
 		d.list = labelListScopes
@@ -547,10 +543,6 @@ func (d *docFileReader) resolveText(field *lang.Spec, lines ...string) {
 	}
 
 	applyRequired(field, text)
-	if match := defaultPhraseRegexp.FindStringSubmatch(text); match != nil &&
-		!slices.Contains(defaultStops, strings.ToLower(match[1])) {
-		applyDefault(field, match[1])
-	}
 }
 
 func (b *builder) findLeadingDocType(text string) (string, bool) {
@@ -606,24 +598,17 @@ func (b *builder) applyDocType(field *lang.Spec, term string, src facts.Source) 
 }
 
 func applyRequired(field *lang.Spec, text string) {
-	if field.Required != "" {
-		return
-	}
-
 	term := strings.ToLower(requiredWordRegexp.FindString(text))
 	switch {
+	case field.Required == lang.RequirementAlways && defaultWordRegexp.MatchString(text):
+		field.Required = lang.RequirementOptional
+	case field.Required != "":
 	case conditionPhraseRegexp.MatchString(text):
 		field.Required = lang.RequirementConditional
-	case term == "optional":
+	case term == "optional" || defaultWordRegexp.MatchString(text):
 		field.Required = lang.RequirementOptional
 	case term != "":
 		field.Required = lang.RequirementAlways
-	}
-}
-
-func applyDefault(field *lang.Spec, value string) {
-	if value != "" && field.Default == "" {
-		field.Default = value
 	}
 }
 
@@ -687,16 +672,8 @@ func (b *builder) applyEnumWords(field *lang.Spec, values []string, src facts.So
 	}
 
 	for _, value := range values {
-		term := findDocTerm(value)
-		if term == "" {
-			continue
-		}
-
-		if strings.Contains(strings.ToLower(value), "(default") {
-			applyDefault(field, term)
-		}
-
-		if !slices.Contains(words, term) {
+		term := termTokenRegexp.FindString(strings.TrimLeft(strings.TrimSpace(value), `"'`))
+		if term != "" && !slices.Contains(words, term) {
 			words = append(words, term)
 		}
 	}
@@ -716,12 +693,6 @@ func (b *builder) applyEnumWords(field *lang.Spec, values []string, src facts.So
 	if src.Outranks(field.Source) || field.Source.Kind == 0 {
 		field.Source = src
 	}
-}
-
-func findDocTerm(text string) string {
-	trimmed := strings.TrimLeft(strings.TrimSpace(text), `"'`)
-
-	return termTokenRegexp.FindString(trimmed)
 }
 
 func (b *builder) fillDocDescriptions() {

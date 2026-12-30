@@ -609,7 +609,7 @@ func (d *Detail) describeModifier(
 		}
 		number := 0.0
 		if tree, statement, err := ws.FindStatement(refSite); err == nil {
-			if value, ok := resolveNumber(ws, tree, tree.Statements[statement].Value); ok {
+			if value, ok := ws.ResolveNumber(tree, tree.Statements[statement].Value); ok {
 				number = value
 				wire.Amount, wire.Tone = formatModifier(ws, key, value)
 			}
@@ -710,7 +710,7 @@ func listCosts(ws *workspace.Workspace, definition index.Site) []Fact {
 			continue
 		}
 
-		number, isNumber := resolveNumber(ws, tree, tree.Statements[child].Value)
+		number, isNumber := ws.ResolveNumber(tree, tree.Statements[child].Value)
 		if !isNumber {
 			continue
 		}
@@ -757,7 +757,7 @@ func describeMaxLevels(ws *workspace.Workspace, definition index.Site) string {
 		return ""
 	}
 
-	number, isNumber := resolveNumber(ws, tree, tree.Statements[child].Value)
+	number, isNumber := ws.ResolveNumber(tree, tree.Statements[child].Value)
 	switch {
 	case !isNumber:
 		return ""
@@ -785,7 +785,7 @@ func listPlainFacts(ws *workspace.Workspace, definition index.Site) []Fact {
 		words := toWords(key)
 		value := tree.Unquoted(tree.Statements[child].Value)
 		fact := Fact{Label: strings.ToUpper(words[:1]) + words[1:], Text: value}
-		number, isNumber := resolveNumber(ws, tree, tree.Statements[child].Value)
+		number, isNumber := ws.ResolveNumber(tree, tree.Statements[child].Value)
 		locText, _, hasText := ws.LookupLocalization(value)
 		switch {
 		case isNumber:

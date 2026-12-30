@@ -217,7 +217,7 @@ func readModifier(
 ) (Fact, bool) {
 	current := tree.Statements[statement]
 	key, value := tree.Text(current.Key), tree.Unquoted(current.Value)
-	number, isNumber := resolveNumber(ws, tree, current.Value)
+	number, isNumber := ws.ResolveNumber(tree, current.Value)
 	title := ws.LookupModifierTitle(key)
 	isModifier := title != "" || ws.Schema.DeclaresModifier(key)
 	if current.IsBlock() || !isModifier || (!isNumber && !slices.Contains(lang.Bools, value)) {
@@ -236,18 +236,6 @@ func readModifier(
 	return fact, true
 }
 
-func resolveNumber(ws *workspace.Workspace, tree *jomini.Tree, value jomini.Span) (float64, bool) {
-	if number, ok := tree.ResolveNumber(value); ok {
-		return number, true
-	}
-
-	if value.IsEmpty() {
-		return 0, false
-	}
-
-	return ws.ResolveScriptValue(tree.Unquoted(value))
-}
-
 func readAmount(ws *workspace.Workspace, rel index.Relation) (float64, bool) {
 	tree, statement, err := ws.FindStatement(rel.Reference)
 	if err != nil {
@@ -263,7 +251,7 @@ func readAmount(ws *workspace.Workspace, rel index.Relation) (float64, bool) {
 		statement = beside
 	}
 
-	return resolveNumber(ws, tree, tree.Statements[statement].Value)
+	return ws.ResolveNumber(tree, tree.Statements[statement].Value)
 }
 
 func formatModifier(ws *workspace.Workspace, key string, number float64) (string, Tone) {

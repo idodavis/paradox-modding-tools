@@ -89,17 +89,6 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 
 	tree := document.Tree
 	place := ws.Locate(filePath)
-	walkCursor := func(diagnostic jomini.Diagnostic) cursor {
-		offset := jomini.ToOffset(
-			tree.Src,
-			tree.Lines,
-			diagnostic.Range.StartLine,
-			diagnostic.Range.StartColumn,
-		)
-
-		return findCursor(document, offset)
-	}
-
 	fixes := []Fix{}
 	for _, diagnostic := range diagnostics {
 		var (
@@ -109,11 +98,10 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 		)
 		switch diagnostic.Code {
 		case index.CheckUnresolved:
-			title, edits = buildReferenceFix(ws.Schema, ws.Index, walkCursor(diagnostic), diagnostic)
+			at := diagnostic.Range
+			offset := jomini.ToOffset(tree.Src, tree.Lines, at.StartLine, at.StartColumn)
+			title, edits = buildReferenceFix(ws.Schema, ws.Index, findCursor(document, offset), diagnostic)
 			isGuess = true
-
-		case index.CheckMissingKey:
-			title, edits = buildMissingFix(ws.Schema, walkCursor(diagnostic), diagnostic)
 
 		case lang.CheckMisplacedEntryMode:
 			title, edits = "Delete the mode", []workspace.Edit{{Range: diagnostic.Range}}
@@ -262,32 +250,6 @@ func buildReferenceFix(
 	return "", nil
 }
 
-func buildMissingFix(
-	schema *lang.Schema,
-	cursor cursor,
-	diagnostic jomini.Diagnostic,
-) (string, []workspace.Edit) {
-	tree, definition, key := cursor.tree, cursor.record.Definition, diagnostic.Facts["key"]
-	if definition == nil || !tree.Statements[definition.Statement].IsBlock() {
-		return "", nil
-	}
-
-	database := schema.Databases[definition.Database]
-	if database == nil {
-		return "", nil
-	}
-
-	child := database.Field.Child(key)
-	if child == nil || child.Default == "" {
-		return "", nil
-	}
-
-	statement := key + " = " + child.Default
-	insertion := tree.BuildInsertion(definition.Statement, []string{statement})
-
-	return "Add " + statement, workspace.ToEdits(tree.Src, tree.Lines, []jomini.Edit{insertion})
-}
-
 func hasFolder(database *lang.Database) bool {
 	return lang.DatabaseFolder(database) != ""
 }
@@ -408,7 +370,8 @@ func buildNamespace(database *lang.Database, key, source string) string {
 }
 
 // BuildOverride returns a Fix copying the definition at 1-based line and column into modID so the
-// game keeps the copy, or nil when no overridable definition sits there.
+// game keeps the copy, or nil when no overridable definition sits there. The constants and the
+// scripted definitions it uses of its own file come with it.
 func (s *Service) BuildOverride(
 	filePath string,
 	line, column int,
@@ -451,19 +414,19 @@ func (s *Service) BuildOverride(
 		)
 	}
 
-	return buildOverrideFix(ws, tree, place, mod, database, definition, sites)
+	return buildOverrideFix(ws, document, place, mod, database, definition, sites)
 }
 
 func buildOverrideFix(
 	ws *workspace.Workspace,
-	tree *jomini.Tree,
+	document lang.Document,
 	place workspace.Place,
 	mod workspace.Mod,
 	database *lang.Database,
 	definition *lang.Copy,
 	sites []index.Site,
 ) (*Fix, error) {
-	entry, side, err := writeOverride(ws, tree, definition, database, sites)
+	entry, side, err := writeOverride(ws, document.Tree, definition, database, sites)
 	if err != nil {
 		return nil, err
 	}
@@ -482,6 +445,12 @@ func buildOverrideFix(
 
 	target := files.Join(mod.Folder, resolveEntryRelativePath(mod, folder, prefix))
 	source, _ := ws.LoadSource(target)
+	held := ws.WalkText(ws.Locate(target), source)
+	entry, err = writeWithLocals(ws, document, definition, entry, held)
+	if err != nil {
+		return nil, err
+	}
+
 	override := buildEntryFix(ws, target, source, buildNamespace(database, definition.Name, source)+entry)
 	override.Title = "Override " + definition.Name + " in " + ws.DescribeMod(mod.ID)
 	override.Summary = database.DescribeWinner()
@@ -561,6 +530,80 @@ func writeOverride(
 	}
 
 	return entry, 1, nil
+}
+
+// writeWithLocals returns entry, a copy of definition, behind the constants and the scripted
+// definitions of document that it uses and target lacks. It fails where target writes one of them
+// otherwise.
+func writeWithLocals(
+	ws *workspace.Workspace,
+	document lang.Document,
+	definition *lang.Copy,
+	entry string,
+	target lang.Document,
+) (string, error) {
+	copied := ""
+	for _, statement := range listLocals(document, definition.Statement) {
+		local := document.Records[statement].Definition
+		text := writeLocal(document.Tree, statement)
+		held := target.FindDefinition(local.ToReference(), len(target.Records))
+		switch {
+		case held == nil:
+			copied += text + "\n"
+
+		case writeLocal(target.Tree, held.Statement) != text:
+			return "", fmt.Errorf(
+				"%s has a %s %s that differs from the one %s uses",
+				path.Base(target.File.RelativePath),
+				ws.Schema.DescribeDefinition(local.Database, false),
+				local.Name,
+				definition.Name,
+			)
+		}
+	}
+
+	if copied != "" {
+		copied += "\n"
+	}
+
+	return copied + entry, nil
+}
+
+// listLocals returns the definitions statement's file has for itself that it uses, with those they
+// use in turn, in the file's order.
+func listLocals(document lang.Document, statement int32) []int32 {
+	users := []int32{statement}
+	for position := 0; position < len(users); position++ {
+		user := users[position]
+		used := document.Tree.ConstantsUsed(user)
+		for _, record := range document.Records[user:document.Tree.Statements[user].Last] {
+			for _, reference := range record.References {
+				local := document.FindDefinition(reference, len(document.Records))
+				if local != nil && local.Local && local.Database != lang.ConstantsDatabase {
+					used = append(used, local.Statement)
+				}
+			}
+		}
+
+		for _, local := range used {
+			if !slices.Contains(users, local) {
+				users = append(users, local)
+			}
+		}
+	}
+
+	return slices.Sorted(slices.Values(users[1:]))
+}
+
+// writeLocal returns a local definition's script with its lead, as the scripted_trigger before it,
+// and the same line ends whatever its file has.
+func writeLocal(tree *jomini.Tree, statement int32) string {
+	span := tree.Statements[statement].Span
+	if lead, ok := tree.FindLead(statement); ok {
+		span.Start = tree.Statements[lead].Span.Start
+	}
+
+	return strings.ReplaceAll(tree.Text(span), "\r\n", "\n")
 }
 
 func listRivals(

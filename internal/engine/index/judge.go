@@ -16,17 +16,18 @@ import (
 
 // Cross-file check codes from pmt.yaml.
 const (
-	CheckUnresolved          = "unresolved-reference"
-	CheckUnknownLocKey       = "unknown-localization-key"
-	CheckLiteralText         = "literal-text"
-	CheckUnknownTextMarkup   = "unknown-text-markup"
-	CheckDuplicateLocKey     = "duplicate-localization-key"
-	CheckMissingKey          = "missing-key"
-	CheckOrphanEntryMode     = "entry-mode-with-nothing-to-change"
-	CheckConflictingPriority = "conflicting-priority"
-	CheckMissingTitleLoc     = "missing-title-localization"
-	CheckUnknownDataFunction = "unknown-data-function"
-	CheckMissingBOM          = "missing-byte-order-mark"
+	CheckUnresolved           = "unresolved-reference"
+	CheckReadBeforeDefinition = "reference-read-before-its-definition"
+	CheckUnknownLocKey        = "unknown-localization-key"
+	CheckLiteralText          = "literal-text"
+	CheckUnknownTextMarkup    = "unknown-text-markup"
+	CheckDuplicateLocKey      = "duplicate-localization-key"
+	CheckMissingKey           = "missing-key"
+	CheckOrphanEntryMode      = "entry-mode-with-nothing-to-change"
+	CheckConflictingPriority  = "conflicting-priority"
+	CheckMissingTitleLoc      = "missing-title-localization"
+	CheckUnknownDataFunction  = "unknown-data-function"
+	CheckMissingBOM           = "missing-byte-order-mark"
 )
 
 var (
@@ -78,6 +79,7 @@ func (i *Index) Judge(
 
 		j.judgeRequired(stmt, rec)
 		j.judgeReferences(rec)
+		j.judgeReadOrder(stmt, rec)
 		if rec.Defines {
 			j.judgeDefinition(stmt, rec.Definition)
 		}
@@ -295,10 +297,14 @@ func (j *documentJudge) isKnown(reference lang.Reference) bool {
 
 	sites := j.index.ResolveLocal(j.schema, reference, j.position)
 	if len(sites) == 0 {
-		isSetUp := j.schema.IsSetupDatabase(reference.Database) &&
-			len(j.index.listPosting(RoleDefines, reference.Database, reference.Name)) > 0
+		// Only another file or another setup reaches what defines it.
+		if len(j.index.listPosting(RoleDefines, reference.Database, reference.Name)) > 0 {
+			own := j.document.FindDefinition(reference, len(j.document.Records))
 
-		return !isSetUp && j.index.isReferencedByGame(j.schema, reference.Database, reference.Name)
+			return own != nil && own.Local
+		}
+
+		return j.index.isReferencedByGame(j.schema, reference.Database, reference.Name)
 	}
 
 	return slices.ContainsFunc(sites, func(site Site) bool {
@@ -336,6 +342,39 @@ func (j *documentJudge) attachElsewhere(diag *jomini.Diagnostic, site Site) {
 		FileIndex:    site.File,
 		Span:         occ.Span,
 	}}
+}
+
+// judgeReadOrder reports each key the game needs before it has read a copy of its definition.
+func (j *documentJudge) judgeReadOrder(stmt int32, rec *lang.Record) {
+	if j.position < 0 || !j.index.IsLoaded(j.position) {
+		return
+	}
+
+	// That a key must be read first is always a wiki's word, whatever says the rest of its field.
+	src := facts.Source{Kind: facts.SourceFacts, Certainty: facts.CertaintyLikely}
+	for _, ref := range rec.References {
+		if !ref.MustBeReadFirst {
+			continue
+		}
+
+		sites := slices.DeleteFunc(j.index.ResolveLocal(j.schema, ref, j.position), func(site Site) bool {
+			return !j.index.IsLoaded(site.File)
+		})
+		if len(sites) == 0 {
+			continue
+		}
+
+		rule := j.schema.Databases[j.index.ToReference(sites[0]).Database].WinnerRule
+		here := j.index.copyOrder(Site{File: j.position})
+		isRead := slices.ContainsFunc(sites, func(site Site) bool {
+			return site.File != j.position && rule.CompareOrder(j.index.copyOrder(site), here) < 0
+		})
+		if !isRead && j.document.FindDefinition(ref, int(stmt)) == nil {
+			factMap := lang.DescribeReference(ref)
+			factMap["path"] = j.index.File(sites[0]).RelativePath
+			j.add(CheckReadBeforeDefinition, ref.Span, src, factMap, ref.Name, factMap["path"])
+		}
+	}
 }
 
 func (j *documentJudge) judgeDefinition(stmt int32, def *lang.Copy) {

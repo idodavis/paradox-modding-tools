@@ -491,7 +491,7 @@ func (b *builder) wireCallablesAndRoles() {
 		},
 		"scripted_rules":     {shape: lang.ShapeTriggers},
 		"script_values":      {callers: []string{lang.CallTrigger, lang.CallValue}, shape: lang.ShapeFormula},
-		"scripted_modifiers": {callers: []string{lang.CallValue, lang.CallModifier}, params: true, shape: lang.ShapeFormula},
+		"scripted_modifiers": {callers: []string{lang.CallValue, lang.CallModifier}, params: true, shape: lang.ShapeWeight},
 		lang.GUITypesDatabase: {
 			callers: []string{lang.GUITagCalls},
 			shape:   lang.ShapeWidgets,

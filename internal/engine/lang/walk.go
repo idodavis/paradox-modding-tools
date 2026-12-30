@@ -133,6 +133,20 @@ type Document struct {
 	Diagnostics  []jomini.Diagnostic
 }
 
+// FindDefinition returns the last copy that d writes, in its first count statements, of the
+// definition reference names, or nil.
+func (d Document) FindDefinition(reference Reference, count int) *Copy {
+	for position := count - 1; position >= 0; position-- {
+		record := &d.Records[position]
+		if record.Defines && record.Definition.Database == reference.Database &&
+			record.Definition.Name == reference.Name {
+			return record.Definition
+		}
+	}
+
+	return nil
+}
+
 // Record holds everything Walk resolved for one statement in a parsed Tree.
 type Record struct {
 	Field       *Spec
@@ -791,6 +805,13 @@ func (w *walker) resolveKey(rec *Record, stmt int32, depth int) {
 		w.judgeAfter(parent, construct, stmt)
 	}
 
+	if fit.isEventTarget() && (!block || hasComparison) {
+		steps := jomini.Steps(key, span.Start)
+		if svRef, ok := w.findScriptValueReference(rec, steps, class, current.Key != span); ok {
+			rec.References = append(rec.References, svRef)
+		}
+	}
+
 	rec.References = append(rec.References, fit.symbolRefs...)
 	if isCall {
 		calledSym = cmp.Or(rec.Symbol, calledSym)
@@ -1044,7 +1065,8 @@ func (w *walker) tryModifier(
 func (w *walker) tryUnknownKey(
 	parent *Record, key string, span jomini.Span, class jomini.Class, block, isCall bool,
 ) (keyFit, bool) {
-	if !class.IsIdentifier() || class == jomini.ClassEventID {
+	if !class.IsIdentifier() || class == jomini.ClassEventID ||
+		(parent.Shape.IsFormula() && w.schema.LookupStep(key) != nil) {
 		return keyFit{}, false
 	}
 
@@ -1465,22 +1487,27 @@ func (w *walker) judgeUnexplained(rec *Record, stmt int32) {
 		return
 	}
 
+	var src facts.Source
 	holder := rec.Parent
-	if rec.Definition == nil || w.schema.Databases[rec.Database] == nil ||
+	switch {
+	case holder != nil && holder.Shape.IsFormula() && w.schema.LookupStep(label) != nil:
+		// A weight's step stands in a formula, or a formula's in a weight.
+		src = w.schema.LookupStep(label).Source
+
+	// judgeScriptedCalls reports what a call gives and its scripted definition does not use.
+	case rec.Definition == nil || w.schema.Databases[rec.Database] == nil ||
 		!current.KeyClass.IsIdentifier() || holder == nil || holder.Defines ||
 		holder.Field == nil || holder.Construct != nil || holder.Shape == ShapeUnknown ||
-		!holder.Field.Source.CanAccuse() || holder.Field.SeenCount > 0 {
+		holder.Shape == ShapeParameters ||
+		!holder.Field.Source.CanAccuse() || holder.Field.SeenCount > 0:
 		return
+
+	default:
+		src = holder.Field.Source
 	}
 
 	holderName := cmp.Or(holder.Label, w.schema.DescribeDefinition(rec.Database, false))
-	diag := jomini.MakeDiagnostic(
-		CheckUnknownKey,
-		current.Key,
-		holder.Field.Source,
-		label,
-		holderName,
-	)
+	diag := jomini.MakeDiagnostic(CheckUnknownKey, current.Key, src, label, holderName)
 	diag.Facts = DescribeReference(Reference{Database: rec.Database, Name: label})
 	w.diagnostics = append(w.diagnostics, diag)
 }

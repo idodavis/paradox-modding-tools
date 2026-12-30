@@ -4,9 +4,88 @@ import (
 	"slices"
 	"testing"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/facts"
 )
+
+func TestSchema_WalkSavedScope(t *testing.T) {
+	const character, title = "character", "landed_title"
+	effects := map[string]*Symbol{
+		"save_scope_as": {
+			Kind: SymbolEffect,
+			Field: &Spec{
+				Source: facts.Certain, ValueKind: ValueReference, Database: SavedScopesDatabase, Defines: true,
+			},
+		},
+		"add_gold": {Kind: SymbolEffect, Scopes: []string{character}, Source: facts.Certain},
+	}
+	for key, sym := range effects {
+		sym.Database, sym.Key = EffectsDatabase, key
+	}
+
+	branch := &Spec{ValueKind: ValueBlock, Shape: ShapeEffects}
+	built := &Schema{
+		Constructs: []*Symbol{
+			{Key: "if", Kind: SymbolConditional, Field: branch},
+			{Key: "else", Kind: SymbolConditional, Field: branch},
+		},
+		Databases: map[string]*Database{
+			"my_effects": {
+				Name:  "my_effects",
+				Files: []string{"common/my_effects"},
+				Field: &Spec{Shape: ShapeEffects, Scope: character},
+			},
+			EffectsDatabase: {Name: EffectsDatabase, Symbols: effects},
+			EventTargetsDatabase: {Name: EventTargetsDatabase, Symbols: map[string]*Symbol{
+				"scope:":         {Database: EventTargetsDatabase, Key: "scope:"},
+				"capital_county": {Database: EventTargetsDatabase, Key: "capital_county", Target: title},
+			}},
+			ScopeTypesDatabase: {Name: ScopeTypesDatabase, Symbols: map[string]*Symbol{
+				character: {Key: character, Runs: true},
+				title:     {Key: title, Runs: true},
+			}},
+		},
+	}
+
+	tests := []struct {
+		name string
+		text string
+		want int
+	}{
+		{
+			name: "two_types",
+			text: "e = { if = { save_scope_as = target } else = { capital_county = { save_scope_as = target } } " +
+				"scope:target = { add_gold = 1 } }",
+		},
+		{
+			name: "one_type",
+			text: "e = { capital_county = { save_scope_as = target } scope:target = { add_gold = 1 } }",
+			want: 1,
+		},
+		{
+			name: "one_type_and_an_unknown",
+			text: "e = { capital_county = { save_scope_as = target } scope:x = { save_scope_as = target } " +
+				"scope:target = { add_gold = 1 } }",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file := game.File{RelativePath: "common/my_effects/a.txt", Format: game.FormatScript}
+			_, diagnostics := built.Walk(jomini.Parse(test.text), file, nil)
+			got := 0
+			for _, diag := range diagnostics {
+				if diag.Code == CheckWrongScope {
+					got++
+				}
+			}
+
+			if got != test.want {
+				t.Errorf("Walk() gives %d of %s, want %d: %+v", got, CheckWrongScope, test.want, diagnostics)
+			}
+		})
+	}
+}
 
 func TestResolveMacroReplacesParameters(t *testing.T) {
 	macros := &Schema{

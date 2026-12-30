@@ -34,7 +34,8 @@ export function BuildLexicon(id: string, start: string, end: string): $Cancellab
 
 /**
  * BuildOverride returns a Fix copying the definition at 1-based line and column into modID so the
- * game keeps the copy, or nil when no overridable definition sits there.
+ * game keeps the copy, or nil when no overridable definition sits there. The constants and the
+ * scripted definitions it uses of its own file come with it.
  */
 export function BuildOverride(filePath: string, line: number, column: number, modID: string): $CancellablePromise<$models.Fix | null> {
     return $Call.ByID(1879835217, filePath, line, column, modID);

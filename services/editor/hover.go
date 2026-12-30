@@ -170,7 +170,7 @@ func (s *Service) describeHit(
 		describeDefinitions(hoverCard, ws, place, reference)
 		describeImage(hoverCard, ws, record.Database, reference)
 		if reference.Database == lang.ConstantsDatabase {
-			describeNumber(hoverCard, tree, reference.Span)
+			hoverCard.addNumber(tree.ResolveNumber(reference.Span))
 		}
 
 	case tree.Statements[cursor.statement].Value.Contains(cursor.offset):
@@ -658,11 +658,9 @@ func describeEntry(hoverCard *HoverCard, ws *workspace.Workspace, site index.Sit
 	if database != nil && database.Parameters {
 		hoverCard.add(factTakes, strings.Join(listDeclared(lang.ListParameters(tree, statement)), ", "))
 	}
-}
 
-func describeNumber(hoverCard *HoverCard, tree *jomini.Tree, span jomini.Span) {
-	if number, ok := tree.ResolveNumber(span); ok {
-		hoverCard.add(factNumber, lang.DescribeExactNumber(number))
+	if database != nil && (database.Name == ws.Schema.Values || database.Name == lang.DefinesDatabase) {
+		hoverCard.addNumber(ws.ResolveNumber(tree, tree.Statements[statement].Value))
 	}
 }
 
@@ -673,7 +671,8 @@ func describeValue(hoverCard *HoverCard, ws *workspace.Workspace, cursor cursor)
 
 	case lang.CategoryConstant, lang.CategoryExpression:
 		hoverCard.Kind = lang.TermLabel(string(cursor.record.ValueGroup))
-		describeNumber(hoverCard, cursor.tree, cursor.tree.Statements[cursor.statement].Value)
+		value := cursor.tree.Statements[cursor.statement].Value
+		hoverCard.addNumber(cursor.tree.ResolveNumber(value))
 
 	case lang.CategoryDataCall:
 		if cursor.record.DataCall != nil {
@@ -896,4 +895,10 @@ func (c *HoverCard) add(factKey, text string) {
 		return cmp.Compare(rowIdx, slices.Index(factOrder, target))
 	})
 	c.Rows = slices.Insert(c.Rows, position, HoverCardRow{Label: label, Text: text})
+}
+
+func (c *HoverCard) addNumber(number float64, isNumber bool) {
+	if isNumber {
+		c.add(factNumber, lang.DescribeExactNumber(number))
+	}
 }

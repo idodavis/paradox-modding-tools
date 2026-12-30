@@ -70,7 +70,92 @@ func (s *Service) Definition(filePath string, line, column int) ([]workspace.Sit
 
 	sites, _ := listSites(ws, place, reference)
 
-	return locateSites(ws, reference, sites, false), nil
+	return locateSites(ws, sites, matchReference(ws, reference), false), nil
+}
+
+// locateUnindexed returns every site that names the event namespace or the parameter at offset, or
+// nil where the word is neither.
+func locateUnindexed(
+	ws *workspace.Workspace,
+	document lang.Document,
+	place workspace.Place,
+	offset int,
+) []workspace.Site {
+	cursor := findCursor(document, offset)
+	tree, file := cursor.tree, cursor.record.Parent
+	if file != nil && slices.Contains(file.Namespaces, cursor.statement) {
+		return locateEvents(ws, tree.Unquoted(tree.Statements[cursor.statement].Value))
+	}
+
+	definition := findEntry(ws, document, offset)
+	if definition == nil || !ws.Schema.Databases[definition.Database].Parameters {
+		return nil
+	}
+
+	for _, parameter := range tree.ListParameters(definition.Statement) {
+		if parameter.Span.Contains(offset) {
+			return locateParameter(ws, tree, place, definition, tree.Text(parameter.Name))
+		}
+	}
+
+	return nil
+}
+
+// locateEvents returns every site that defines or names an event of namespace.
+func locateEvents(ws *workspace.Workspace, namespace string) []workspace.Site {
+	isInside := func(reference lang.Reference) bool {
+		return reference.Database == ws.Schema.Events &&
+			strings.HasPrefix(reference.Name, namespace+".")
+	}
+	rank := func(name string) int { return strings.Index(name, namespace+".") }
+	events := slices.Concat(
+		ws.Index.ListNamed(index.RoleDefines, rank),
+		ws.Index.ListNamed(index.RoleRefers, rank),
+	)
+	events = slices.DeleteFunc(events, func(site index.Site) bool {
+		return !isInside(ws.Index.ToReference(site))
+	})
+
+	return locateSites(ws, events, isInside, true)
+}
+
+// locateParameter returns every place definition writes the parameter called name, and every call
+// that gives it.
+func locateParameter(
+	ws *workspace.Workspace,
+	tree *jomini.Tree,
+	place workspace.Place,
+	definition *lang.Copy,
+	name string,
+) []workspace.Site {
+	var sites []workspace.Site
+	for _, parameter := range tree.ListParameters(definition.Statement) {
+		if tree.Text(parameter.Name) == name {
+			sites = append(sites, workspace.LocateSpan(place, tree.Src, tree.Lines, parameter.Name))
+		}
+	}
+
+	scripted := definition.ToReference()
+	occurrences := listOccurrences(ws, place, scripted)
+	for _, site := range locateSites(ws, occurrences, matchReference(ws, scripted), true) {
+		caller, err := ws.LoadTree(site.Place.Path)
+		if err != nil {
+			continue
+		}
+
+		start := jomini.ToOffset(caller.Src, caller.Lines, site.Range.StartLine, site.Range.StartColumn)
+		statement := caller.FindStatement(start)
+		if caller.Statements[statement].Parent == 0 {
+			continue // the scripted definition itself: a call never stands at the top of a file
+		}
+
+		if given, ok := caller.FindChild(statement, name); ok {
+			key := caller.Statements[given].Key
+			sites = append(sites, workspace.LocateSpan(site.Place, caller.Src, caller.Lines, key))
+		}
+	}
+
+	return sites
 }
 
 func findReference(
@@ -118,10 +203,12 @@ func resolveHit(
 	return reference
 }
 
+// locateSites returns sites in the files as they are now. An open file gives every definition that
+// matches, and its references where they are included, in place of its sites.
 func locateSites(
 	ws *workspace.Workspace,
-	reference lang.Reference,
 	sites []index.Site,
+	matches func(reference lang.Reference) bool,
 	includeReferences bool,
 ) []workspace.Site {
 	located, read := []workspace.Site{}, map[string]bool{}
@@ -131,31 +218,38 @@ func locateSites(
 			located = append(located, locateSite(ws, ws.Index, site))
 		} else if !read[targetPath] {
 			read[targetPath] = true
-			located = append(located, listBufferSites(ws, targetPath, reference, includeReferences)...)
+			located = append(located, listBufferSites(ws, targetPath, matches, includeReferences)...)
 		}
 	}
 
 	return located
 }
 
+// matchReference returns whether another reference names what reference does.
+func matchReference(
+	ws *workspace.Workspace,
+	reference lang.Reference,
+) func(other lang.Reference) bool {
+	name := ws.Index.ToCaseless(reference.Database, reference.Name)
+	callable := slices.Contains(ws.Schema.CallableDatabases, reference.Database)
+
+	return func(other lang.Reference) bool {
+		sameDB := other.Database == reference.Database ||
+			(callable && other.Database == lang.AnyCall)
+
+		return sameDB && ws.Index.ToCaseless(reference.Database, other.Name) == name
+	}
+}
+
 func listBufferSites(
 	ws *workspace.Workspace,
 	filePath string,
-	reference lang.Reference,
+	matches func(reference lang.Reference) bool,
 	includeReferences bool,
 ) []workspace.Site {
 	document, err := ws.WalkDocument(filePath)
 	if err != nil {
 		return nil
-	}
-
-	name := ws.Index.ToCaseless(reference.Database, reference.Name)
-	callable := slices.Contains(ws.Schema.CallableDatabases, reference.Database)
-	matches := func(other lang.Reference) bool {
-		sameDB := other.Database == reference.Database ||
-			(callable && other.Database == lang.AnyCall)
-
-		return sameDB && ws.Index.ToCaseless(reference.Database, other.Name) == name
 	}
 
 	var spans []jomini.Span
@@ -193,6 +287,10 @@ func (s *Service) References(filePath string, line, column int) ([]workspace.Sit
 
 	place := ws.Locate(filePath)
 	offset := jomini.ToOffset(document.Tree.Src, document.Tree.Lines, line, column)
+	if sites := locateUnindexed(ws, document, place, offset); sites != nil {
+		return sites, nil
+	}
+
 	_, reference := findReference(ws, document, place, offset)
 	if reference.Name == "" {
 		return []workspace.Site{}, nil
@@ -200,20 +298,28 @@ func (s *Service) References(filePath string, line, column int) ([]workspace.Sit
 
 	occurrences := dropOtherLanguages(ws, place, listOccurrences(ws, place, reference))
 
-	return locateSites(ws, reference, occurrences, true), nil
+	return locateSites(ws, occurrences, matchReference(ws, reference), true), nil
 }
 
+// listOccurrences returns every site that defines or names reference's key as place sees it. What a
+// file defines for itself, as every constant is, has none in another file.
 func listOccurrences(
 	ws *workspace.Workspace,
 	place workspace.Place,
 	reference lang.Reference,
 ) []index.Site {
+	definitions := ws.Index.ResolveLocal(ws.Schema, reference, place.Position)
+	isLocal := reference.Database == lang.ConstantsDatabase ||
+		slices.ContainsFunc(definitions, func(site index.Site) bool {
+			return ws.Index.Occurrence(site).Local
+		})
+
 	refs := slices.Clone(ws.Index.ListReferencesTo(ws.Schema, reference.Database, reference.Name))
 	refs = slices.DeleteFunc(refs, func(refSite index.Site) bool {
-		return ws.Index.IsSpelled(ws.Schema, refSite)
+		return (isLocal && refSite.File != place.Position) || ws.Index.IsSpelled(ws.Schema, refSite)
 	})
 
-	return slices.Concat(ws.Index.ResolveLocal(ws.Schema, reference, place.Position), refs)
+	return slices.Concat(definitions, refs)
 }
 
 // PrepareRename returns the range of the key at 1-based line and column when only writable mod
@@ -250,7 +356,7 @@ func (s *Service) Rename(
 	line, column int,
 	newName string,
 ) (map[string][]workspace.Edit, error) {
-	if newName == "" {
+	if strings.TrimPrefix(newName, "@") == "" {
 		return nil, errors.New("a key cannot be empty")
 	}
 
@@ -275,16 +381,36 @@ func (s *Service) Rename(
 	}
 
 	edits := map[string][]workspace.Edit{}
-	for _, site := range locateSites(ws, reference, listOccurrences(ws, place, reference), true) {
-		if !site.Place.ReadOnly && site.Range != (jomini.Range{}) {
-			edits[site.Place.Path] = append(
-				edits[site.Place.Path],
-				workspace.Edit{Range: site.Range, Text: newName},
-			)
+	occurrences := listOccurrences(ws, place, reference)
+	for _, site := range locateSites(ws, occurrences, matchReference(ws, reference), true) {
+		if site.Place.ReadOnly || site.Range == (jomini.Range{}) {
+			continue
 		}
+
+		text := newName
+		if reference.Database == lang.ConstantsDatabase {
+			text = writeConstant(site, newName)
+		}
+
+		edits[site.Place.Path] = append(
+			edits[site.Place.Path],
+			workspace.Edit{Range: site.Range, Text: text},
+		)
 	}
 
 	return edits, nil
+}
+
+// writeConstant returns name as site writes a constant: with its @ where it stands alone, and
+// without in an expression.
+func writeConstant(site workspace.Site, name string) string {
+	name = strings.TrimPrefix(name, "@")
+	start := jomini.ToOffset(site.Text, jomini.NewLines(site.Text), 1, site.Range.StartColumn)
+	if strings.HasPrefix(site.Text[start:], "@") {
+		return "@" + name
+	}
+
+	return name
 }
 
 // ListDocumentSymbols returns filePath's nested outline definitions or localization entries.

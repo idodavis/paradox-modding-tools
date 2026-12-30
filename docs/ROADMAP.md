@@ -30,7 +30,6 @@ feature request.
 
 ### Almanac
 
-- **An event's own window**, drawn as the game draws it.
 - **Lenses** on an event's chain, each turned on or off: what is broken in it (an event id that does not exist, a link
   a replaced file breaks, an event nothing fires, a loop), what your mod adds, overrides or cuts off in vanilla's
   chains, what else uses the same on_action or decision, and where a mod's own chains start and stop.
@@ -51,6 +50,7 @@ feature request.
 ## Long term
 
 - **Forms:** change a trait, a culture, a decision or anything else without writing script.
+- **A visual editor** for coats of arms: add, move and resize parts on the picture.
 - **A viewer** for the games' 3D models.
 - **A map editor**, starting with CK3's provinces and titles.
 - **A title editor** for CK3's landed titles, as the tree they form.

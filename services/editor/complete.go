@@ -380,9 +380,10 @@ func listScopeTargets(
 	savedDetail := lang.DescribeDefinition(lang.SavedScopesDatabase, false)
 	offered := map[string]bool{}
 	for _, savedScope := range slices.Backward(record.SavedScopes) {
-		if !offered[savedScope.Key] {
-			offered[savedScope.Key] = true
-			offer("scope:"+savedScope.Key, savedScope.Scope, savedDetail, "saved earlier in the definition")
+		if key := savedScope.Key; !offered[key] {
+			offered[key] = true
+			scope := lang.FindSavedScopeType(record.SavedScopes, key)
+			offer("scope:"+key, scope, savedDetail, "saved earlier in the definition")
 		}
 	}
 
@@ -588,8 +589,7 @@ func listKeyEventTargets(
 }
 
 func listConstructs(schema *lang.Schema, holder *lang.Record, floor int) []Completion {
-	shape := cmp.Or(holder.Shape, lang.ShapeUnknown)
-	fitting := slices.DeleteFunc(schema.ListConstructs(shape), func(sym *lang.Symbol) bool {
+	fitting := slices.DeleteFunc(schema.ListConstructs(holder), func(sym *lang.Symbol) bool {
 		return schema.FindSymbol(sym.Key) != nil && findTaken(schema, holder, sym.Key) == nil
 	})
 

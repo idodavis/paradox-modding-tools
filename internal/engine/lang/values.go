@@ -50,12 +50,17 @@ func (w *walker) lookupValue(rec *Record, stmt int32, depth int) {
 		return
 
 	case jomini.ClassConstant, jomini.ClassExpression:
+		isInferred := w.isInTemplate(stmt)
 		if current.ValueClass == jomini.ClassExpression {
 			rec.ValueGroup = CategoryExpression
 		} else {
 			rec.ValueGroup = CategoryConstant
-			rec.References = append(rec.References,
-				Reference{Database: ConstantsDatabase, Name: text, Span: span})
+			rec.References = append(rec.References, Reference{
+				Database: ConstantsDatabase,
+				Name:     text,
+				Span:     span,
+				Inferred: isInferred,
+			})
 			rec.References = append(rec.References, w.listConstantPicture(rec, depth, text, span)...)
 		}
 
@@ -64,6 +69,7 @@ func (w *walker) lookupValue(rec *Record, stmt int32, depth int) {
 				Database: ConstantsDatabase,
 				Name:     "@" + w.tree.Text(constSpan),
 				Span:     constSpan,
+				Inferred: isInferred,
 			})
 		}
 
@@ -97,6 +103,19 @@ func (w *walker) lookupValue(rec *Record, stmt int32, depth int) {
 		rec.ValueGroup = CategoryEventTarget
 		rec.References = append(rec.References, w.schema.listEventTargetReferences(text, span.Start)...)
 	}
+}
+
+// isInTemplate reports whether stmt stands in a script file's template x { }, as EU5's cities have.
+// There @size is what a file that uses the template gives, and no constant.
+func (w *walker) isInTemplate(stmt int32) bool {
+	for w.tree.Statements[stmt].Parent != 0 {
+		stmt = w.tree.Statements[stmt].Parent
+	}
+
+	lead, ok := w.tree.FindLead(stmt)
+
+	return ok && w.file.Format == game.FormatScript &&
+		guiDeclaringLeads[w.tree.Text(w.tree.Statements[lead].Value)] == GUITemplatesDatabase
 }
 
 func (w *walker) listConstantPicture(

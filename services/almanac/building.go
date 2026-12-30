@@ -754,7 +754,7 @@ func describeNeedTerms(ws *workspace.Workspace, rel index.Relation) (string, boo
 	imports, _ := tree.FindChildValue(need, importsKey)
 	child, hasTimes := tree.FindChild(need, timesKey)
 	if hasTimes {
-		if number, isNumber := resolveNumber(ws, tree, tree.Statements[child].Value); isNumber {
+		if number, isNumber := ws.ResolveNumber(tree, tree.Statements[child].Value); isNumber {
 			return lang.DescribeNumber(number), imports == lang.Yes
 		}
 	}

@@ -50,3 +50,10 @@ blocks:
     fields:
       target_flag: new key in saved_scopes
     source: observed
+
+  diplo_chance:                     # diplo_chance = { base = -10 opinion = 0.2 }
+    accepts: block
+    fields:
+      base: number
+      "*": number
+    source: observed

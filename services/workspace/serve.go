@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -19,8 +18,8 @@ import (
 	"paradox-modding-tools/services/app"
 )
 
-// ServeHTTP serves recorded install, mod and Workshop files at /files, decoding DDS/TGA textures
-// and sprite-sheet frames to PNG.
+// ServeHTTP serves the files of recorded installs and mods and of the Workshop at /files, with DDS
+// and TGA textures decoded to PNG.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records := s.Config.Config()
@@ -52,8 +51,8 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	isCut := query.Has("framesize") || query.Has("framegrid") || query.Has("level")
-	if ext := strings.ToLower(filepath.Ext(path)); ext != ".dds" && ext != ".tga" && !isCut {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext != ".dds" && ext != ".tga" && !query.Has("level") {
 		http.ServeFile(writer, request, path)
 
 		return
@@ -86,8 +85,7 @@ func servePicture(writer http.ResponseWriter, request *http.Request, path string
 		return
 	}
 
-	query := request.URL.Query()
-	picture, err := decodePicture(content, query)
+	picture, err := decodePicture(content, request.URL.Query())
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 
@@ -96,7 +94,7 @@ func servePicture(writer http.ResponseWriter, request *http.Request, path string
 
 	writer.Header().Set("Content-Type", "image/png")
 	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
-	_ = encoder.Encode(writer, cutFrame(picture, query))
+	_ = encoder.Encode(writer, picture)
 }
 
 func decodePicture(content []byte, query url.Values) (image.Image, error) {
@@ -107,34 +105,4 @@ func decodePicture(content []byte, query url.Values) (image.Image, error) {
 	mipLevel, _ := strconv.Atoi(query.Get("level"))
 
 	return texture.Decode(content, mipLevel)
-}
-
-func cutFrame(picture image.Image, query url.Values) image.Image {
-	bounds := picture.Bounds()
-	var width, height, columns, rows float64
-	if _, err := fmt.Sscan(query.Get("framesize"), &width, &height); err == nil {
-		density, err := strconv.ParseFloat(query.Get("density"), 64)
-		if err != nil || density <= 0 {
-			density = 1
-		}
-
-		width, height = width*density, height*density
-	} else if _, err := fmt.Sscan(query.Get("framegrid"), &columns, &rows); err == nil && columns >= 1 && rows >= 1 {
-		width, height = float64(bounds.Dx())/columns, float64(bounds.Dy())/rows
-	}
-
-	size := image.Pt(int(width), int(height))
-	sheet, ok := picture.(interface {
-		SubImage(image.Rectangle) image.Image
-	})
-	if !ok || size.X < 1 || size.Y < 1 || size.X > bounds.Dx() || size.Y > bounds.Dy() {
-		return picture
-	}
-
-	frame, _ := strconv.Atoi(query.Get("frame"))
-	rowFrames := bounds.Dx() / size.X
-	position := min(max(frame, 1), rowFrames*(bounds.Dy()/size.Y)) - 1
-	corner := bounds.Min.Add(image.Pt(position%rowFrames*size.X, position/rowFrames*size.Y))
-
-	return sheet.SubImage(image.Rectangle{Min: corner, Max: corner.Add(size)})
 }

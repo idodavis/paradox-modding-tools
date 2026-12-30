@@ -66,9 +66,14 @@ func isWatched(folder string) bool {
 func (w *Watcher) run(change func(changes []FileChange)) {
 	defer close(w.done)
 
+	// pending holds each path with events, and whether the first of them made it.
 	pending := map[string]bool{}
 	var batch <-chan time.Time
 	for {
+		if len(pending) > 0 && batch == nil {
+			batch = time.After(200 * time.Millisecond)
+		}
+
 		select {
 		case event, ok := <-w.notifier.Events:
 			if !ok {
@@ -85,30 +90,53 @@ func (w *Watcher) run(change func(changes []FileChange)) {
 				go func() { _ = addFolders(w.notifier, event.Name) }()
 			}
 
-			if len(pending) == 0 {
-				batch = time.After(200 * time.Millisecond)
+			if _, ok := pending[event.Name]; !ok {
+				pending[event.Name] = event.Has(fsnotify.Create)
 			}
-
-			pending[event.Name] = true
 
 		case _, ok := <-w.notifier.Errors:
 			if !ok {
 				return
 			}
 
+			// An error means that events were lost, so every watched folder is read again, once
+			// however many errors come in one batch.
+			for _, dir := range w.listRoots() {
+				if _, ok := pending[dir]; ok {
+					continue
+				}
+
+				go func() { _ = addFolders(w.notifier, dir) }()
+				pending[dir] = false
+			}
+
 		case <-batch:
-			paths := slices.Sorted(maps.Keys(pending))
-			changes := make([]FileChange, len(paths))
-			for position, path := range paths {
+			var changes []FileChange
+			for _, path := range slices.Sorted(maps.Keys(pending)) {
 				_, err := os.Stat(path)
-				changes[position] = FileChange{Path: path, Deleted: errors.Is(err, fs.ErrNotExist)}
+				isDeleted := errors.Is(err, fs.ErrNotExist)
+				// What was made and is gone again, as a save's temporary file, changed nothing.
+				if !isDeleted || !pending[path] {
+					changes = append(changes, FileChange{Path: path, Deleted: isDeleted})
+				}
 			}
 
 			clear(pending)
 			batch = nil
-			change(changes)
+			if len(changes) > 0 {
+				change(changes)
+			}
 		}
 	}
+}
+
+// listRoots returns the watched folders that are inside no other watched folder.
+func (w *Watcher) listRoots() []string {
+	watched := w.notifier.WatchList()
+
+	return slices.DeleteFunc(slices.Clone(watched), func(dir string) bool {
+		return slices.Contains(watched, filepath.Dir(dir))
+	})
 }
 
 // Close stops the watcher and waits for any pending callback to return.
@@ -151,7 +179,7 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 		}
 
 		descriptor := files.Join(place.Root, current.Game.Descriptor)
-		if files.FoldPath(descriptor) == place.FoldedPath {
+		if place.RelativePath == "" || files.FoldPath(descriptor) == place.FoldedPath {
 			mod, _ := findMod(current.Order, place.Origin)
 			w.refreshModLocked(mod.Mod)
 			current = w.Current()
@@ -185,9 +213,10 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 	w.state.current.Store(&next)
 
 	w.state.documents.clear()
-	for key, document := range w.state.buffers {
-		if document.Records != nil {
-			w.state.buffers[key] = next.walk(document)
+	for key, open := range w.state.buffers {
+		if open.document.Records != nil {
+			open.document = next.walk(open.document)
+			w.state.buffers[key] = open
 		}
 	}
 
@@ -207,28 +236,29 @@ func uniqueFiles(changed []game.File) []game.File {
 	return unique
 }
 
+// listChanged returns the files a change at place covers. For a folder these are the files in it
+// and those the index has of it, which may be gone.
 func (w *Workspace) listChanged(place Place, deleted bool) ([]game.File, error) {
-	switch {
-	case deleted:
-		var listed []game.File
-		for _, position := range w.Index.ListOwnFiles() {
-			file := w.Index.Files[position]
-			if files.IsWithin(place.Path, file.Path) {
-				listed = append(listed, file)
-			}
-		}
-
-		return listed, nil
-
-	case files.IsFolder(place.Path):
-		listing, err := game.Walk(game.Root{Folder: place.Path})
-		listed := make([]game.File, len(listing))
-		for position, file := range listing {
-			listed[position] = w.Locate(file.Path).File
-		}
-
-		return listed, err
+	isFolder := files.IsFolder(place.Path)
+	if !deleted && !isFolder {
+		return []game.File{place.File}, nil
 	}
 
-	return []game.File{place.File}, nil
+	var listed []game.File
+	var err error
+	if isFolder {
+		var listing []game.File
+		listing, err = game.Walk(game.Root{Folder: place.Path})
+		for _, file := range listing {
+			listed = append(listed, w.Locate(file.Path).File)
+		}
+	}
+
+	for _, position := range w.Index.ListOwnFiles() {
+		if file := w.Index.Files[position]; files.IsWithin(place.Path, file.Path) {
+			listed = append(listed, file)
+		}
+	}
+
+	return listed, err
 }

@@ -17,7 +17,7 @@ import { computed, nextTick, shallowReactive, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { isPage, PAGES, WORKSPACE_TOOLS, type WorkspacePage } from "@/app/pages";
-import { findModel, openModel, saveUnsaved } from "@/pages/code/editor/models";
+import { applyEdits, findModel, openModel, saveUnsaved } from "@/pages/code/editor/models";
 import { placeQuery } from "@/queries/workspace";
 import * as app from "@services/app/service";
 import type { Place } from "@services/workspace/models";
@@ -39,11 +39,14 @@ export interface WindowState {
 /** A WikiLookup is a wiki page by its title, or a lexicon row by its database and key. */
 export type WikiLookup = { title: string } | { database: string; key: string };
 
-/** A HandedTab is a tab on its way to another window, with its file's place and any unsaved text. */
+/**
+ * A tab on its way to another window, with its file's place and any unsaved text, which has the
+ * hash of the disk's text it was typed on.
+ */
 interface HandedTab {
   tab: Tab;
   place: Place;
-  text: string | null;
+  unsaved: { text: string; hash: string } | null;
 }
 
 type Message =
@@ -243,7 +246,7 @@ export const useWindowsStore = defineStore("windows", () => {
           {
             tab: { ...tab },
             place: { ...place },
-            text: model?.unsaved ? model.model.getValue() : null,
+            unsaved: model?.unsaved ? { text: model.model.getValue(), hash: model.hash } : null,
           },
         ]
       : [];
@@ -260,10 +263,13 @@ export const useWindowsStore = defineStore("windows", () => {
       });
     }
 
-    for (const { tab, place, text } of handed.tabs) {
+    for (const { tab, place, unsaved } of handed.tabs) {
       if (tab.side) editor.open(tab, place);
       else editor.show(place);
-      if (text !== null) (await openModel(place)).model.setValue(text);
+      const model = unsaved && (await openModel(place));
+      if (!model) continue;
+      model.hash = unsaved.hash;
+      applyEdits(model, [{ range: model.model.getFullModelRange(), text: unsaved.text }]);
     }
 
     // Showing a drawable file could open it in Visual, so the editor goes back to Code.

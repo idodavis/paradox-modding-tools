@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMutation, useQuery } from "@pinia/colada";
+import { useQuery } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
 import { insertNodeAt, removeNode, useSortable } from "@vueuse/integrations/useSortable";
 import type { IRange } from "monaco-editor";
@@ -11,7 +11,7 @@ import ChoiceGallery from "@/components/ChoiceGallery.vue";
 import type { GalleryChoice } from "@/components/ChoiceGallery.vue";
 import ValueField from "@/components/ValueField.vue";
 import { plural, toSentence } from "@/lib/format";
-import { applyEdits, type Model } from "@/pages/code/editor/models";
+import { ask, type Model } from "@/pages/code/editor/models";
 import { colorsQuery, texturesQuery } from "@/queries/visual";
 import { useVisualStore } from "@/stores/visual";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -24,6 +24,7 @@ import { drawTile, isOwn, toRgba } from "./coat";
 import type { Rgba } from "./coat";
 
 const { model, coat } = defineProps<{ model: Model; coat: Coat }>();
+const emit = defineEmits<{ edit: [question: () => Promise<Edit[] | null>] }>();
 
 /** A Row is one layer of the list with its index among the coat's layers. */
 interface Row {
@@ -104,11 +105,6 @@ watch(
 
 const [DefineRow, ReuseRow] = createReusableTemplate<{ row: Row }>();
 
-const { mutate: edit } = useMutation({
-  mutation: async (request: () => Promise<Edit[] | null>) =>
-    applyEdits(model, (await request()) ?? []),
-});
-
 const canEdit = (layer: Layer) => isOwn(coat, layer, model.place);
 
 /** listKeys lists the keys of the selected layer that the panel edits as the given kind of input. */
@@ -142,7 +138,7 @@ const findBlock = (layer: Layer) => (layer.role === "pattern" ? coat.range : lay
 function writeLayer(key: string, text: string): void {
   const layer = current.value?.layer;
   if (layer)
-    edit(() =>
+    emit("edit", () =>
       visual.EditProperties(model.place.path, [{ block: findBlock(layer), key, value: text }]),
     );
 }
@@ -156,7 +152,7 @@ function writeQuoted(key: string, text: string): void {
 function writeColor(key: string, hex: string): void {
   const layer = current.value?.layer;
   if (!layer) return;
-  edit(async () =>
+  emit("edit", async () =>
     visual.EditProperties(model.place.path, [
       { block: findBlock(layer), key, value: await presentColor(layer, toRgba(hex)) },
     ]),
@@ -187,7 +183,9 @@ async function copyColors(layer: Layer): Promise<void> {
   const keys = Object.entries(layer.inputs ?? {}).flatMap(([key, input]) =>
     input === "color" ? [key] : [],
   );
-  const texts = await Promise.all(keys.map((key) => toCoatColor(layer, key)));
+  const texts = await ask(model.model, () =>
+    Promise.all(keys.map((key) => toCoatColor(layer, key))),
+  );
   store.colors = Object.fromEntries(
     keys.flatMap((key, position) => (texts[position] ? [[key, texts[position]]] : [])),
   );
@@ -200,7 +198,7 @@ function pasteColors(layers: Layer[]): void {
       .filter(([key]) => layer.inputs?.[key] === "color")
       .map(([key, value]) => ({ block: findBlock(layer), key, value })),
   );
-  edit(() => visual.EditProperties(model.place.path, properties));
+  emit("edit", () => visual.EditProperties(model.place.path, properties));
 }
 
 /** writeRegions writes the regions the selected layer's mask keeps. At least one stays. */
@@ -216,7 +214,9 @@ function writeInstance(instance: Instance, key: string, axis: number, number: nu
     ? changeTogether(key, before, axis, number)
     : before.map((existing, position) => (position === axis ? number : existing));
   const value = numbers.length > 1 ? `{ ${numbers.join(" ")} }` : String(numbers[0]);
-  edit(() => visual.EditProperties(model.place.path, [{ block: instance.range, key, value }]));
+  emit("edit", () =>
+    visual.EditProperties(model.place.path, [{ block: instance.range, key, value }]),
+  );
 }
 
 /**
@@ -244,18 +244,18 @@ function add(role: string): void {
   const layers = coat.layers ?? [];
   const position =
     role === "sub" ? layers.length : layers.findLastIndex((layer) => layer.role !== "sub") + 1;
-  edit(() => visual.AddLayer(model.place.path, coat.key, role, position));
+  emit("edit", () => visual.AddLayer(model.place.path, coat.key, role, position));
 }
 
 /** addInstance adds an instance to the selected layer. */
 function addInstance(): void {
   const layer = current.value?.layer;
-  if (layer) edit(() => visual.AddInstance(model.place.path, layer.range));
+  if (layer) emit("edit", () => visual.AddInstance(model.place.path, layer.range));
 }
 
 /** remove removes the block of a layer or an instance from the file. */
 function remove(range: IRange): void {
-  edit(() => visual.RemoveBlock(model.place.path, range));
+  emit("edit", () => visual.RemoveBlock(model.place.path, range));
 }
 
 /** removeBatch removes the checked layers from the file, except the pattern and those written elsewhere. */
@@ -263,7 +263,7 @@ function removeBatch(): void {
   const ranges = batchRows.value
     .filter(({ layer }) => layer.role !== "pattern" && canEdit(layer))
     .map(({ layer }) => layer.range);
-  edit(async () =>
+  emit("edit", async () =>
     (await Promise.all(ranges.map((range) => visual.RemoveBlock(model.place.path, range)))).flatMap(
       (edits) => edits ?? [],
     ),
@@ -292,7 +292,7 @@ function drop(list: Row[], event: SortableEvent): void {
   const target = list[event.newIndex ?? 0];
   if (!source || !target || source.index === target.index) return;
   if (!canEdit(source.layer) || !canEdit(target.layer)) return;
-  edit(() => visual.MoveLayer(model.place.path, coat.key, source.index, target.index));
+  emit("edit", () => visual.MoveLayer(model.place.path, coat.key, source.index, target.index));
 }
 
 /** sort makes the rows of a list sortable by their grips. */

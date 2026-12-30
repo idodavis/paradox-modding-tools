@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/jomini"
@@ -167,8 +169,8 @@ func (w *Workspace) LoadDocument(path string) (lang.Document, error) {
 
 func (w *Workspace) findDocument(path string) (lang.Document, error) {
 	key := files.FoldPath(path)
-	if document, open := w.state.buffers[key]; open {
-		return document, nil
+	if typed, open := w.state.buffers[key]; open {
+		return typed.document, nil
 	}
 
 	if document, ok := w.state.documents.get(key); ok {
@@ -193,39 +195,86 @@ func (w *Workspace) LoadTree(path string) (*jomini.Tree, error) {
 	return document.Tree, err
 }
 
-// SetText updates the open editor buffer for path, walking only that single file.
-func (w *Workspace) SetText(path, text string) {
+// buffer is an open file's text as the editor sent it last.
+type buffer struct {
+	document lang.Document
+	hash     string // the files.HashText of the disk's text it was typed on
+}
+
+// SetText updates the open editor buffer for path, walking only that single file, and emits
+// EventTextChanged, unless the buffer has that text already. The hash is that of the disk's text
+// the new text was typed on. It returns the files.HashText of the new text.
+func (w *Workspace) SetText(path, text, hash string) string {
+	typedHash := files.HashText(text)
+	if typed, open := w.findBuffer(path); open && typed.hash == hash && typed.document.Tree.Src == text {
+		return typedHash
+	}
+
 	document := w.WalkText(w.Locate(path), text)
 
 	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	w.state.buffers[files.FoldPath(path)] = document
+	w.state.buffers[files.FoldPath(path)] = buffer{document: document, hash: hash}
 	w.state.edits.Add(1)
+	w.state.mu.Unlock()
+
+	application.Get().Event.Emit(EventTextChanged, path)
+
+	return typedHash
 }
 
-// CloseBuffer removes path's open editor buffer and cached Document so disk reads take over.
-func (w *Workspace) CloseBuffer(path string) {
+// saveBuffer drops path's cached Document once a text was written to the disk, and brings its open
+// editor buffer to that text. A buffer that holds other unsaved text is left alone.
+func (w *Workspace) saveBuffer(path, text, hash string) {
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
 	key := files.FoldPath(path)
+	w.state.documents.remove(key)
+	saved, open := w.state.buffers[key]
+	if !open {
+		return
+	}
+
+	if typed := files.HashText(saved.document.Tree.Src); typed == hash || typed == saved.hash {
+		w.state.buffers[key] = buffer{document: w.WalkText(w.Locate(path), text), hash: hash}
+		w.state.edits.Add(1)
+	}
+}
+
+// CloseBuffer removes path's open editor buffer and cached Document so disk reads take over. It
+// emits EventTextChanged if there was a buffer.
+func (w *Workspace) CloseBuffer(path string) {
+	key := files.FoldPath(path)
+
+	w.state.mu.Lock()
+	_, open := w.state.buffers[key]
 	delete(w.state.buffers, key)
 	w.state.documents.remove(key)
 	w.state.edits.Add(1)
+	w.state.mu.Unlock()
+
+	if open {
+		application.Get().Event.Emit(EventTextChanged, path)
+	}
 }
 
 // LookupBuffer returns the open editor buffer text for path, or false if path is not open.
 func (w *Workspace) LookupBuffer(path string) (string, bool) {
-	w.state.mu.RLock()
-	defer w.state.mu.RUnlock()
-
-	document, open := w.state.buffers[files.FoldPath(path)]
+	typed, open := w.findBuffer(path)
 	if !open {
 		return "", false
 	}
 
-	return document.Tree.Src, true
+	return typed.document.Tree.Src, true
+}
+
+func (w *Workspace) findBuffer(path string) (buffer, bool) {
+	w.state.mu.RLock()
+	defer w.state.mu.RUnlock()
+
+	typed, open := w.state.buffers[files.FoldPath(path)]
+
+	return typed, open
 }
 
 // LoadSource returns path's text from open buffers, cached documents or disk without parsing.

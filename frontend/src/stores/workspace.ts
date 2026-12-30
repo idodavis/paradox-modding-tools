@@ -14,6 +14,8 @@ import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import type { Mod, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
+import { useUndoStore } from "./undo";
+
 /** VANILLA is Go's name for the game's own files as an origin. */
 export const VANILLA = "vanilla";
 /** ORIGIN_AGENT_FOLDER is Go's name, as an origin, for the files of the agent folder that are in no mod. */
@@ -71,8 +73,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   });
   const { mutate: moveToMod } = useMutation({
     mutation: async ({ path, modId }: { path: string; modId: string }) => {
-      await workspace.CreateCopy(path, modId);
-      await workspace.Delete(path);
+      const to = await workspace.ResolveCopy(path, modId);
+      await useUndoStore().move(`Moved to ${originName(modId)}`, [{ from: path, to }]);
     },
   });
 

@@ -51,7 +51,7 @@ type workspaceState struct {
 	current   atomic.Pointer[Workspace]
 	edits     atomic.Int64
 	mu        sync.RWMutex
-	buffers   map[string]lang.Document
+	buffers   map[string]buffer
 	documents *documentCache
 	watcher   *Watcher
 
@@ -83,7 +83,7 @@ func (s *Service) openWorkspace(
 	}
 
 	state := &workspaceState{
-		buffers:   make(map[string]lang.Document),
+		buffers:   make(map[string]buffer),
 		documents: newDocumentCache(maxDocumentBytes),
 		reviews:   make(map[string]fileReview),
 	}

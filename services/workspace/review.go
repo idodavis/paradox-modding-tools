@@ -200,7 +200,8 @@ func (s *Service) UndoFile(path, turn string) error {
 
 	if position > 0 {
 		turnBaseline := review.turns[position].text
-		if err := s.Write(path, files.Text{Text: turnBaseline, Encoding: text.Encoding}); err != nil {
+		_, err := s.Write(path, files.Text{Text: turnBaseline, Encoding: text.Encoding})
+		if err != nil {
 			return err
 		}
 
@@ -215,7 +216,7 @@ func (s *Service) UndoFile(path, turn string) error {
 	if review.isNew {
 		_, err = s.Delete(path)
 	} else {
-		err = s.Write(path, files.Text{Text: review.baseline, Encoding: text.Encoding})
+		_, err = s.Write(path, files.Text{Text: review.baseline, Encoding: text.Encoding})
 	}
 
 	if err != nil {
@@ -234,17 +235,19 @@ func (f fileReview) findTurn(turn string) int {
 }
 
 func (w *Workspace) readSaved(path string) (files.Text, error) {
-	text, err := files.ReadText(path)
-	if err != nil {
+	file, err := w.readFile(path)
+	switch {
+	case err != nil:
 		return files.Text{}, err
-	}
 
-	unsaved, isOpen := w.LookupBuffer(path)
-	if isOpen && unifyEndings(unsaved) != unifyEndings(text.Text) {
+	case file.Binary:
+		return files.Text{}, fmt.Errorf("%s is %w", path, files.ErrBinary)
+
+	case file.Unsaved != nil:
 		return files.Text{}, errors.New(unsavedText)
 	}
 
-	return text, nil
+	return file.Text, nil
 }
 
 func (f fileReview) isSettled() bool {
@@ -253,11 +256,7 @@ func (f fileReview) isSettled() bool {
 		return f.isNew || f.baseline == ""
 	}
 
-	return err == nil && unifyEndings(text.Text) == unifyEndings(f.baseline)
-}
-
-func unifyEndings(text string) string {
-	return strings.ReplaceAll(text, "\r\n", "\n")
+	return err == nil && files.HashText(text.Text) == files.HashText(f.baseline)
 }
 
 func (w *Workspace) findReview(path string) (fileReview, error) {
@@ -323,7 +322,7 @@ func revertFile(path string, edits [][]Hunk, isNew bool) (string, error) {
 func revertEdits(text string, edits [][]Hunk) ([]string, error) {
 	var lines []string
 	if text != "" {
-		lines = strings.Split(unifyEndings(text), "\n")
+		lines = strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	}
 
 	var err error

@@ -105,6 +105,7 @@ const (
 	EventInstallProgress = "workspace:install-progress"
 	EventInstallScanned  = "workspace:install-scanned"
 	EventFileChanged     = "workspace:file-changed"
+	EventTextChanged     = "workspace:text-changed" // the path of a file whose buffer changed or closed
 	EventGameExited      = "workspace:game-exited"
 	EventReviewChanged   = "workspace:review-changed"
 )
@@ -118,6 +119,7 @@ func init() {
 	application.RegisterEvent[ScanProgress](EventInstallProgress)
 	application.RegisterEvent[string](EventInstallScanned)
 	application.RegisterEvent[[]FileChange](EventFileChanged)
+	application.RegisterEvent[string](EventTextChanged)
 	application.RegisterEvent[bool](EventGameExited)
 	application.RegisterEvent[string](EventReviewChanged)
 }

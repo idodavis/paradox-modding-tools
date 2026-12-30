@@ -353,12 +353,15 @@ func EncodeEntries(entries []Entry, ending string) string {
 	return text.String()
 }
 
-// EncodeAddition returns the text that adds entries to the end of a
-// localization text, in its own line ending. It starts with one unless the
-// text is empty or ends in \n.
-func EncodeAddition(text string, entries []Entry) string {
+// EncodeAddition returns the text that adds entries to the end of a localization text of one
+// language, in its own line ending. An empty text gets the language's header first.
+func EncodeAddition(text, language string, entries []Entry) string {
 	ending := jomini.LineEnding(text)
-	if text == "" || strings.HasSuffix(text, "\n") {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return Encode(language, entries)
+
+	case strings.HasSuffix(text, "\n"):
 		return EncodeEntries(entries, ending)
 	}
 

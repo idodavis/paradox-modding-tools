@@ -18,6 +18,21 @@ import * as files$0 from "../../internal/files/models.js";
 import * as app$0 from "../app/models.js";
 
 /**
+ * AppliedEdits is what ApplyEdits did.
+ */
+export interface AppliedEdits {
+    /**
+     * Undo has, for each edited file, the edits that take its edits back.
+     */
+    "undo": FileEdit[] | null;
+
+    /**
+     * Left has a sentence for each file left as it was, which says why.
+     */
+    "left": string[] | null;
+}
+
+/**
  * Edit is one change to a file's text in Monaco's range form.
  */
 export interface Edit {
@@ -44,12 +59,34 @@ export interface FileChange {
 }
 
 /**
- * FileText pairs a file's Place with its decoded text and any unsaved editor buffer text.
+ * FileEdit is the edits of one file, which hold for one text of it alone.
+ */
+export interface FileEdit {
+    "path": string;
+
+    /**
+     * Hash is the files.HashText of that text, or "" for a file that the edits make.
+     */
+    "hash": string;
+    "edits": Edit[] | null;
+}
+
+/**
+ * FileText is a file's Place, its decoded text on the disk and its unsaved text in the editor.
  */
 export interface FileText {
     "place": Place;
     "text": files$0.Text;
-    "draft": string;
+
+    /**
+     * Hash is the files.HashText of Text.
+     */
+    "hash": string;
+
+    /**
+     * Unsaved is nil where the editor has no text that the disk lacks.
+     */
+    "unsaved": UnsavedText | null;
     "binary": boolean;
 }
 
@@ -314,4 +351,21 @@ export interface State {
     "effects": number;
     "triggers": number;
     "scopes": number;
+}
+
+/**
+ * UnsavedText is the text of an open file that is not on the disk.
+ */
+export interface UnsavedText {
+    "text": string;
+
+    /**
+     * Hash is the files.HashText of the disk's text that Text was typed on.
+     */
+    "hash": string;
+
+    /**
+     * DiskChanged is true where the disk has another text since.
+     */
+    "diskChanged": boolean;
 }

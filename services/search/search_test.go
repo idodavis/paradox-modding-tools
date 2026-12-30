@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -72,7 +71,7 @@ func TestCollectText_OpenBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws.SetText(filepath.Join(folder, "common", "search_b.txt"), "in_editor = yes\n")
+	ws.SetText(filepath.Join(folder, "common", "search_b.txt"), "in_editor = yes\n", "")
 
 	hits := listHits(t, ws, TextSearch{Text: "in_editor", Include: "search_b.txt"}, 1)
 	if len(hits) != 1 || hits[0].Text != "in_editor = yes" {
@@ -80,7 +79,7 @@ func TestCollectText_OpenBuffer(t *testing.T) {
 	}
 }
 
-func TestService_ReplaceText_KeepsEncodingAndSkipsOpenFile(t *testing.T) {
+func TestService_ReplaceText_KeepsEncodingAndChangesOpenFile(t *testing.T) {
 	service, wsp, folder := openService(t, func(folder string) {
 		writeFile(t, folder, "common/closed.txt", []byte("caf\xe9 = 1\n"))
 		writeFile(t, folder, "common/open.txt", []byte("caf\xe9 = 2\n"))
@@ -91,18 +90,17 @@ func TestService_ReplaceText_KeepsEncodingAndSkipsOpenFile(t *testing.T) {
 	}
 
 	openPath := filepath.Join(folder, "common", "open.txt")
-	ws.SetText(openPath, "café = 2\n")
+	ws.SetText(openPath, "café = 2\n", "")
 
-	count, err := service.ReplaceText(TextSearch{Text: "café"}, "thé$1")
-	if count != 1 || err == nil || !strings.HasSuffix(err.Error(), "skipped: 1") {
-		t.Errorf("ReplaceText() = %d, %v", count, err)
+	if count := replaceText(t, service, TextSearch{Text: "café"}, "thé$1"); count != 2 {
+		t.Errorf("ReplaceText() = %d edits, want 2", count)
 	}
 
 	if content, _ := os.ReadFile(filepath.Join(folder, "common", "closed.txt")); string(content) != "th\xe9$1 = 1\n" {
 		t.Errorf("closed.txt = %q", content)
 	}
 
-	if content, _ := os.ReadFile(openPath); string(content) != "caf\xe9 = 2\n" {
+	if content, _ := os.ReadFile(openPath); string(content) != "th\xe9$1 = 2\n" {
 		t.Errorf("open.txt = %q", content)
 	}
 }
@@ -118,8 +116,8 @@ func TestService_ReplaceText_CountsShownHits(t *testing.T) {
 		empty,
 		{Text: `1\s+y`, IsRegexp: true, Include: "lines.txt"},
 	} {
-		if count, err := service.ReplaceText(search, "-"); count != 0 || err != nil {
-			t.Errorf("ReplaceText(%q) = %d, %v, want 0, nil", search.Text, count, err)
+		if count := replaceText(t, service, search, "-"); count != 0 {
+			t.Errorf("ReplaceText(%q) = %d edits, want 0", search.Text, count)
 		}
 	}
 
@@ -143,8 +141,8 @@ func TestService_ReplaceText_CountsShownHits(t *testing.T) {
 		t.Errorf("hits = %+v", hits)
 	}
 
-	if count, err := service.ReplaceText(search, "bar"); count != 1 || err != nil {
-		t.Errorf("ReplaceText(foo$) = %d, %v", count, err)
+	if count := replaceText(t, service, search, "bar"); count != 1 {
+		t.Errorf("ReplaceText(foo$) = %d edits, want 1", count)
 	}
 
 	if content, _ := os.ReadFile(filepath.Join(folder, "common", "crlf.txt")); string(content) != "bar\r\n" {
@@ -226,9 +224,30 @@ func TestService_SearchLeavesOutDeletedFile(t *testing.T) {
 		t.Error("deleted file is still listed for text search")
 	}
 
-	if count, err := service.ReplaceText(search, "x"); count != 0 || err != nil {
-		t.Errorf("ReplaceText(deleted) = %d, %v", count, err)
+	if count := replaceText(t, service, search, "x"); count != 0 {
+		t.Errorf("ReplaceText(deleted) = %d edits, want 0", count)
 	}
+}
+
+// replaceText applies the edits of ReplaceText to the disk and returns how many there are.
+func replaceText(t *testing.T, service *Service, search TextSearch, replacement string) int {
+	t.Helper()
+
+	edits, err := service.ReplaceText(search, replacement)
+	if err != nil {
+		t.Fatalf("finding the text to replace: %v", err)
+	}
+
+	if _, err := service.Workspace.EditFiles(edits); err != nil {
+		t.Fatalf("replacing the text: %v", err)
+	}
+
+	count := 0
+	for _, edit := range edits {
+		count += len(edit.Edits)
+	}
+
+	return count
 }
 
 func resolveFixture(t *testing.T, parts ...string) string {

@@ -7,8 +7,10 @@ export {
 };
 
 export type {
+    AppliedEdits,
     Edit,
     FileChange,
+    FileEdit,
     FileText,
     Hunk,
     ListedWorkspace,
@@ -18,5 +20,6 @@ export type {
     Review,
     ScanProgress,
     Site,
-    State
+    State,
+    UnsavedText
 } from "./models.js";

@@ -20,21 +20,14 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// Fix is one quick fix offered for a diagnostic, with its edits grouped by file path.
+// Fix is one quick fix offered for a diagnostic, or an override.
 type Fix struct {
-	Title   string                      `json:"title"`
-	Code    string                      `json:"code"`
-	IsGuess bool                        `json:"isGuess,omitempty"`
-	Edits   map[string][]workspace.Edit `json:"edits"`
-	Creates string                      `json:"creates,omitempty"`
-	Reveal  *workspace.Site             `json:"reveal,omitempty"`
-	Summary string                      `json:"summary,omitempty"`
-}
-
-// NewFileDraft is the starter file name and text created in a mod folder.
-type NewFileDraft struct {
-	Name string     `json:"name"`
-	Text files.Text `json:"text"`
+	Title   string               `json:"title"`
+	Code    string               `json:"code"`
+	IsGuess bool                 `json:"isGuess,omitempty"`
+	Edits   []workspace.FileEdit `json:"edits"`
+	Reveal  *workspace.Site      `json:"reveal,omitempty"`
+	Summary string               `json:"summary,omitempty"`
 }
 
 // Format returns the edits formatting a script file while keeping its indentation, or an empty
@@ -115,7 +108,7 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 				Title:   title,
 				Code:    diagnostic.Code,
 				IsGuess: isGuess,
-				Edits:   map[string][]workspace.Edit{filePath: edits},
+				Edits:   []workspace.FileEdit{workspace.MakeFileEdit(filePath, tree.Src, edits)},
 			})
 		}
 	}
@@ -180,11 +173,9 @@ func (s *Service) buildKeysFix(
 		subject = lang.DescribeCount(len(keys)) + " missing keys"
 	}
 
-	title, creates := fmt.Sprintf("Add %s to %s", subject, filepath.Base(target)), ""
+	title := fmt.Sprintf("Add %s to %s", subject, filepath.Base(target))
 	if strings.TrimSpace(text) == "" {
-		creates = target
 		title += ", a new file"
-		text = loc.Encode(loc.BaseLanguage, nil)
 	}
 
 	entries := make([]loc.Entry, len(keys))
@@ -192,9 +183,9 @@ func (s *Service) buildKeysFix(
 		entries[position] = loc.Entry{Key: key}
 	}
 
-	addition := loc.EncodeAddition(text, entries)
+	addition := loc.EncodeAddition(text, loc.BaseLanguage, entries)
 	fix := buildAppendFix(ws, target, text, addition, strings.Index(addition, `""`)+1)
-	fix.Code, fix.Title, fix.Creates = code, title, creates
+	fix.Code, fix.Title = code, title
 
 	return fix, true
 }
@@ -204,15 +195,12 @@ func buildAppendFix(
 	target, source, addition string,
 	caret int,
 ) Fix {
-	end := jomini.Span{Start: len(source), End: len(source)}
 	whole := source + addition
 	point := jomini.Span{Start: len(source) + caret, End: len(source) + caret}
 	reveal := jomini.ToRange(whole, jomini.NewLines(whole), point)
 
 	return Fix{
-		Edits: map[string][]workspace.Edit{
-			target: {{Range: jomini.ToRange(source, jomini.NewLines(source), end), Text: addition}},
-		},
+		Edits:  []workspace.FileEdit{workspace.MakeAddition(target, source, addition)},
 		Reveal: &workspace.Site{Place: ws.Locate(target), Line: reveal.StartLine, Range: reveal},
 	}
 }
@@ -254,17 +242,18 @@ func hasFolder(database *lang.Database) bool {
 	return lang.DatabaseFolder(database) != ""
 }
 
-// DraftFile returns the starter file name and text for creating a new file inside folder.
-func (s *Service) DraftFile(folder string) (NewFileDraft, error) {
+// DraftFile returns the edit that makes a new file inside folder, with a free name and the text
+// such a file starts with.
+func (s *Service) DraftFile(folder string) (workspace.FileEdit, error) {
 	ws, err := s.Workspace.FindWritable(folder)
 	if err != nil {
-		return NewFileDraft{}, err
+		return workspace.FileEdit{}, err
 	}
 
 	place := ws.Locate(folder)
 	mod, err := s.Workspace.LookupMod(place.Origin)
 	if err != nil {
-		return NewFileDraft{}, err
+		return workspace.FileEdit{}, err
 	}
 
 	dbName := place.Database
@@ -278,25 +267,25 @@ func (s *Service) DraftFile(folder string) (NewFileDraft, error) {
 		namespace := buildNamespace(database, resolveModStem(mod), "")
 		base := path.Base(resolveEntryRelativePath(mod, place.RelativePath, ""))
 
-		return makeNewFileDraft(place.RelativePath, findFreeName(folder, base, path.Ext(base)), namespace), nil
+		return draftFile(folder, base, path.Ext(base), namespace), nil
 	}
 
 	if language := s.findLanguage(place.RelativePath); language != "" {
 		ending := "_" + loc.ToLanguageKey(language) + ".yml"
-		name := findFreeName(folder, resolveModStem(mod)+ending, ending)
 
-		return makeNewFileDraft(place.RelativePath, name, loc.Encode(language, nil)), nil
+		return draftFile(folder, resolveModStem(mod)+ending, ending, loc.Encode(language, nil)), nil
 	}
 
 	extension := findScriptExtension(ws, place.RelativePath)
 
-	return makeNewFileDraft(place.RelativePath, findFreeName(folder, "new_file"+extension, extension), ""), nil
+	return draftFile(folder, "new_file"+extension, extension, ""), nil
 }
 
-func makeNewFileDraft(folderRel, name, text string) NewFileDraft {
-	encoding := game.Classify(path.Join(folderRel, name)).DefaultEncoding()
-
-	return NewFileDraft{Name: name, Text: files.Text{Text: text, Encoding: encoding}}
+func draftFile(folder, base, ending, text string) workspace.FileEdit {
+	return workspace.FileEdit{
+		Path:  files.Join(folder, findFreeName(folder, base, ending)),
+		Edits: []workspace.Edit{{Range: jomini.ToLineRange(1), Text: text}},
+	}
 }
 
 func findFreeName(folder, base, ending string) string {
@@ -692,12 +681,7 @@ func buildEntryFix(ws *workspace.Workspace, target, source, entry string) Fix {
 		gap = strings.Repeat("\n", max(2-strings.Count(trailing, "\n"), 0))
 	}
 
-	fix := buildAppendFix(ws, target, source, gap+entry, len(gap))
-	if !files.IsFile(target) {
-		fix.Creates = target
-	}
-
-	return fix
+	return buildAppendFix(ws, target, source, gap+entry, len(gap))
 }
 
 func buildModeCopy(

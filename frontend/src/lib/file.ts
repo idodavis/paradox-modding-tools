@@ -4,6 +4,11 @@
  */
 export const PICTURE_SIDES = { icon: 64, picture: 256, painting: 1024 };
 
+/** Tells whether a folded path is the given one, or in the folder at it. */
+export function isWithin(root: string, foldedPath: string): boolean {
+  return foldedPath === root || foldedPath.startsWith(`${root}/`);
+}
+
 /**
  * Returns the address a page reads a file at: whole, or a picture no longer than the given side in
  * CSS pixels.

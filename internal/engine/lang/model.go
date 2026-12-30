@@ -974,25 +974,8 @@ func (s *Schema) SplitNested(database, key string) string {
 // DescriptionKey, in lookup order. A database with no pattern for the role takes the default of
 // "*".
 func (s *Schema) ListTextKeys(reference Reference, textRole string) []string {
-	var templates []string
-	if d := s.Databases[reference.Database]; d != nil {
-		if textRole == DescriptionKey {
-			templates = d.Facts.DescriptionKey
-		} else {
-			templates = d.Facts.TitleKey
-		}
-	}
-
-	if len(templates) == 0 {
-		if textRole == DescriptionKey {
-			templates = s.DefaultDescriptions
-		} else {
-			templates = s.DefaultTitles
-		}
-	}
-
 	var keys []string
-	for _, tmpl := range templates {
+	for _, tmpl := range s.listTextPatterns(reference.Database, textRole) {
 		if strings.Contains(tmpl, "*") {
 			keys = append(keys, strings.ReplaceAll(tmpl, "*", reference.Name))
 			if upper := strings.ToUpper(reference.Name); upper != reference.Name {
@@ -1004,6 +987,43 @@ func (s *Schema) ListTextKeys(reference Reference, textRole string) []string {
 	}
 
 	return keys
+}
+
+// RenameTextKeys returns the localization keys built from reference's key, each with the key built
+// from newName in its place.
+func (s *Schema) RenameTextKeys(reference Reference, newName string) map[string]string {
+	name, renamed := reference.Name, map[string]string{}
+	upper, newUpper := strings.ToUpper(name), strings.ToUpper(newName)
+	for _, role := range []string{TitleKey, DescriptionKey} {
+		for _, pattern := range s.listTextPatterns(reference.Database, role) {
+			if strings.Contains(pattern, "*") {
+				renamed[strings.ReplaceAll(pattern, "*", upper)] = strings.ReplaceAll(pattern, "*", newUpper)
+				renamed[strings.ReplaceAll(pattern, "*", name)] = strings.ReplaceAll(pattern, "*", newName)
+			}
+		}
+	}
+
+	return renamed
+}
+
+// listTextPatterns returns the patterns of database's localization keys for TitleKey or
+// DescriptionKey, with a "*" for the definition's key, or the defaults where it has none.
+func (s *Schema) listTextPatterns(database, textRole string) []string {
+	var row facts.Database
+	if d := s.Databases[database]; d != nil {
+		row = d.Facts
+	}
+
+	patterns, defaults := row.TitleKey, s.DefaultTitles
+	if textRole == DescriptionKey {
+		patterns, defaults = row.DescriptionKey, s.DefaultDescriptions
+	}
+
+	if len(patterns) == 0 {
+		return defaults
+	}
+
+	return patterns
 }
 
 // ResolveTypeDatabase resolves a data type or doc-file type phrase (such as "GovernmentType") to a

@@ -138,3 +138,8 @@ export const WorkspaceOpened = "workspace:opened";
  */
 export const WorkspaceReviewChanged = "workspace:review-changed";
 
+/**
+ * Name of the custom event "workspace:text-changed".
+ */
+export const WorkspaceTextChanged = "workspace:text-changed";
+

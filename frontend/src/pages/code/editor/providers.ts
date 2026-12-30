@@ -3,20 +3,23 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import type { languages } from "monaco-editor";
 import { watch } from "vue";
 
+import { reportError } from "@/lib/feedback";
 import { fileUrl } from "@/lib/file";
+import { list, plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { placeQuery } from "@/queries/workspace";
 import { toFixPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
 import { useSettingsStore } from "@/stores/settings";
+import { offerUndo, useUndoStore } from "@/stores/undo";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { Completion, DocumentSymbol, Fix } from "@services/editor/models";
 import * as editorApi from "@services/editor/service";
-import type { Edit, Place, Site } from "@services/workspace/models";
+import type { Place, Site } from "@services/workspace/models";
 
 import { GROUP, registerSuggestions } from "./completion";
-import { findModel, flushText, openModel } from "./models";
+import { ask, fetchEdits, findByText } from "./models";
 
 /** FIX_COMMAND is the id of the command a quick fix runs. */
 const FIX_COMMAND = "pmt.applyFix";
@@ -74,21 +77,23 @@ function registerNavigation(selector: languages.LanguageFilter[]): void {
   monaco.languages.registerDefinitionProvider(selector, {
     provideDefinition: async (model, position) =>
       toLocations(
-        await editorApi.Definition(model.uri.fsPath, position.lineNumber, position.column),
+        await ask(model, () =>
+          editorApi.Definition(model.uri.fsPath, position.lineNumber, position.column),
+        ),
       ),
   });
   monaco.languages.registerReferenceProvider(selector, {
     provideReferences: async (model, position) =>
       toLocations(
-        await editorApi.References(model.uri.fsPath, position.lineNumber, position.column),
+        await ask(model, () =>
+          editorApi.References(model.uri.fsPath, position.lineNumber, position.column),
+        ),
       ),
   });
   monaco.languages.registerRenameProvider(selector, {
     resolveRenameLocation: async (model, position) => {
-      const range = await editorApi.PrepareRename(
-        model.uri.fsPath,
-        position.lineNumber,
-        position.column,
+      const range = await ask(model, () =>
+        editorApi.PrepareRename(model.uri.fsPath, position.lineNumber, position.column),
       );
       if (range) return { range, text: model.getValueInRange(range) };
 
@@ -98,15 +103,20 @@ function registerNavigation(selector: languages.LanguageFilter[]): void {
         rejectReason: "Nothing here can be renamed.",
       };
     },
-    provideRenameEdits: (model, position, name) =>
-      editorApi
-        .Rename(model.uri.fsPath, position.lineNumber, position.column, name)
-        .then((edits) => toWorkspaceEdit(edits ?? {}))
-        .catch((error: unknown) => ({ edits: [], rejectReason: String(error) })),
+    // Monaco would edit open files alone, so the rename is done here and Monaco is given no edits.
+    provideRenameEdits: async (model, position, name, token) => {
+      await rename(model, position, name, token).catch((error: unknown) =>
+        reportError(error, "rename"),
+      );
+
+      return { edits: [] };
+    },
   });
   monaco.languages.registerDocumentSymbolProvider(selector, {
     provideDocumentSymbols: async (model) =>
-      ((await editorApi.ListDocumentSymbols(model.uri.fsPath)) ?? []).map(toSymbol),
+      ((await ask(model, () => editorApi.ListDocumentSymbols(model.uri.fsPath))) ?? []).map(
+        toSymbol,
+      ),
   });
   // An editor holds one model, so a definition in another file opens in a tab.
   monaco.editor.registerEditorOpener({
@@ -194,10 +204,8 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
   monaco.languages.registerSignatureHelpProvider(selector, {
     signatureHelpTriggerCharacters: [" ", "="],
     provideSignatureHelp: async (model, position) => {
-      const signature = await editorApi.Signature(
-        model.uri.fsPath,
-        position.lineNumber,
-        position.column,
+      const signature = await ask(model, () =>
+        editorApi.Signature(model.uri.fsPath, position.lineNumber, position.column),
       );
       if (!signature) return null;
       const parameters = (signature.parameters ?? []).map((label) => ({ label }));
@@ -215,15 +223,21 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
 /** registerWriting registers formatting and quick fixes. */
 function registerWriting(selector: languages.LanguageFilter[]): void {
   monaco.languages.registerDocumentFormattingEditProvider(selector, {
-    provideDocumentFormattingEdits: async (model, options) =>
-      (await editorApi.Format(model.uri.fsPath, options.tabSize, options.insertSpaces)) ?? [],
+    provideDocumentFormattingEdits: (model, options) => {
+      const fileModel = findByText(model);
+
+      return fileModel
+        ? fetchEdits(fileModel, model.getVersionId(), () =>
+            editorApi.Format(model.uri.fsPath, options.tabSize, options.insertSpaces),
+          )
+        : [];
+    },
   });
   monaco.languages.registerCodeActionProvider(selector, {
     provideCodeActions: async (model, _range, context) => {
       const none = { actions: [], dispose: () => undefined };
       if (!context.markers.length) return none;
-      const place = await loadQuery(placeQuery(model.uri.fsPath));
-      const fileModel = place && findModel(place.foldedPath);
+      const fileModel = findByText(model);
       const diagnostics = (fileModel?.diagnostics ?? []).filter((diagnostic) =>
         context.markers.some(
           (marker) =>
@@ -232,8 +246,9 @@ function registerWriting(selector: languages.LanguageFilter[]): void {
             marker.startColumn === diagnostic.range.startColumn,
         ),
       );
-      if (!place || !diagnostics.length) return none;
-      const fixes = (await editorApi.ListFixes(model.uri.fsPath, diagnostics)) ?? [];
+      if (!fileModel || !diagnostics.length) return none;
+      const fixes =
+        (await ask(model, () => editorApi.ListFixes(model.uri.fsPath, diagnostics))) ?? [];
       const actions: languages.CodeAction[] = fixes.map((fix) => ({
         title: fix.title,
         kind: "quickfix",
@@ -243,8 +258,7 @@ function registerWriting(selector: languages.LanguageFilter[]): void {
       const agent = useAgentStore().current;
       if (agent) {
         const title = `Fix with ${agent.name}`;
-        // The model's own place has the path as the workspace spells it.
-        const args = [fileModel?.place ?? place, diagnostics];
+        const args = [fileModel.place, diagnostics];
         actions.push({
           title,
           kind: "quickfix",
@@ -256,8 +270,9 @@ function registerWriting(selector: languages.LanguageFilter[]): void {
     },
   });
   // The editor store runs a fix because a fix may create a file and place the caret.
-  monaco.editor.registerCommand(FIX_COMMAND, (_accessor, fix: Fix) =>
-    useEditorStore().applyFix(fix),
+  monaco.editor.registerCommand(
+    FIX_COMMAND,
+    (_accessor, fix: Fix) => void useEditorStore().applyFix(fix),
   );
   monaco.editor.registerCommand(ASK_COMMAND, (_accessor, place: Place, diagnostics: Diagnostic[]) =>
     useAgentStore().ask(toFixPrompt(place, diagnostics)),
@@ -271,10 +286,9 @@ function registerDecoration(
 ): void {
   monaco.languages.registerFoldingRangeProvider(selector, {
     provideFoldingRanges: async (model) =>
-      ((await editorApi.ListFolds(model.uri.fsPath)) ?? []).map(({ start, end }) => ({
-        start,
-        end,
-      })),
+      ((await ask(model, () => editorApi.ListFolds(model.uri.fsPath))) ?? []).map(
+        ({ start, end }) => ({ start, end }),
+      ),
   });
   const settings = useSettingsStore();
   const hintsChanged = new monaco.Emitter<void>();
@@ -286,7 +300,7 @@ function registerDecoration(
     onDidChangeInlayHints: hintsChanged.event,
     provideInlayHints: async (model) => ({
       // An em space sets the hint further from the code than Monaco's own padding does.
-      hints: ((await editorApi.ListHints(model.uri.fsPath)) ?? [])
+      hints: ((await ask(model, () => editorApi.ListHints(model.uri.fsPath))) ?? [])
         .filter((hint) => {
           const key = HINT_SETTINGS[hint.kind];
 
@@ -302,57 +316,50 @@ function registerDecoration(
   });
   monaco.languages.registerColorProvider(selector, {
     provideDocumentColors: async (model) =>
-      ((await editorApi.ListColorSites(model.uri.fsPath)) ?? []).map(({ range, color }) => ({
-        range,
-        color: { red: color.r, green: color.g, blue: color.b, alpha: color.a },
-      })),
+      ((await ask(model, () => editorApi.ListColorSites(model.uri.fsPath))) ?? []).map(
+        ({ range, color }) => ({
+          range,
+          color: { red: color.r, green: color.g, blue: color.b, alpha: color.a },
+        }),
+      ),
     provideColorPresentations: async (model, { range, color }) => [
       {
-        label: await editorApi.PresentColor(model.uri.fsPath, range, {
-          r: color.red,
-          g: color.green,
-          b: color.blue,
-          a: color.alpha,
-        }),
+        label: await ask(model, () =>
+          editorApi.PresentColor(model.uri.fsPath, range, {
+            r: color.red,
+            g: color.green,
+            b: color.blue,
+            a: color.alpha,
+          }),
+        ),
       },
     ],
   });
-  // Only the lines on screen are asked for, a moment after typing pauses, with the text Go colors sent first.
+  // Only the lines on screen are asked for, a moment after typing pauses.
   monaco.languages.registerDocumentRangeSemanticTokensProvider(selector, {
     getLegend: () => legend,
     provideDocumentRangeSemanticTokens: async (model, range) => {
-      await flushModel(model);
+      const tokens = await ask(model, () => editorApi.Tokens(model.uri.fsPath, range));
 
-      return { data: Uint32Array.from((await editorApi.Tokens(model.uri.fsPath, range)) ?? []) };
+      return { data: Uint32Array.from(tokens ?? []) };
     },
   });
 }
 
 /**
- * flushModel sends Go the text of a Monaco model's file now, if the editor
- * holds text Go has not seen.
- */
-async function flushModel(model: monaco.editor.ITextModel): Promise<void> {
-  const place = await loadQuery(placeQuery(model.uri.fsPath));
-  const fileModel = place && findModel(place.foldedPath);
-  if (fileModel) await flushText(fileModel);
-}
-
-/**
- * resolveCompletions returns the completions at a position, whether Go cut
- * their list short, and the word typed up to the position, which they
- * replace. Go gets the typed text first: Monaco keeps a list that is not
- * cut, so it must be the list of the text as typed.
+ * Returns the completions at a position, whether Go cut their list short, and the word typed up to
+ * the position, which they replace. Monaco keeps a list that is not cut.
  */
 async function resolveCompletions(
   model: monaco.editor.ITextModel,
   position: monaco.Position,
 ): Promise<{ word: monaco.editor.IWordAtPosition; completions: Completion[]; cut: boolean }> {
   const word = model.getWordUntilPosition(position);
-  await flushModel(model);
-  const list = await editorApi.Complete(model.uri.fsPath, position.lineNumber, position.column);
+  const { completions, cut } = await ask(model, () =>
+    editorApi.Complete(model.uri.fsPath, position.lineNumber, position.column),
+  );
 
-  return { word, completions: list.completions ?? [], cut: list.cut };
+  return { word, completions: completions ?? [], cut };
 }
 
 /**
@@ -412,23 +419,36 @@ function markPlace(place: Place): monaco.Uri {
   return uri;
 }
 
-/** toWorkspaceEdit turns Go's edits, grouped by path, into a workspace edit. It first opens the files to edit. */
-async function toWorkspaceEdit(
-  pathEdits: Record<string, Edit[] | null | undefined>,
-): Promise<languages.WorkspaceEdit> {
-  const entries = Object.entries(pathEdits);
-  const places = await Promise.all(entries.map(([path]) => loadQuery(placeQuery(path))));
-  await Promise.all(places.flatMap((place) => (place ? [openModel(place)] : [])));
+/**
+ * Renames the key at a position in every file as one step, and names the localization keys that
+ * stay. It changes nothing where the user moved on while Go looked for the files.
+ */
+async function rename(
+  model: monaco.editor.ITextModel,
+  position: monaco.Position,
+  name: string,
+  token: monaco.CancellationToken,
+): Promise<void> {
+  let kept: string[] = [];
+  const step = await useUndoStore().edit(`Renamed to ${name}`, async () => {
+    const { edits, keptKeys } = await editorApi.Rename(
+      model.uri.fsPath,
+      position.lineNumber,
+      position.column,
+      name,
+    );
+    kept = keptKeys ?? [];
 
-  return {
-    edits: entries.flatMap(([path, edits]) =>
-      (edits ?? []).map(({ range, text }) => ({
-        resource: monaco.Uri.file(path),
-        versionId: undefined,
-        textEdit: { range, text },
-      })),
-    ),
-  };
+    return token.isCancellationRequested ? [] : edits;
+  });
+  if (!step) return;
+  const sentences = [`${plural(step.parts.length, "file")} changed.`];
+  if (kept.length) {
+    const stays = kept.length === 1 ? "stays, since it is" : "stay, since they are";
+    sentences.push(`${list(kept)} ${stays} read elsewhere too.`);
+  }
+
+  offerUndo(step, step.label, sentences.join(" "));
 }
 
 /** toSymbol turns one of Go's document symbols and its children into Monaco's. */

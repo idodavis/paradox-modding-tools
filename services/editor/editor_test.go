@@ -89,12 +89,14 @@ func TestToOffsetInvertsToRange(t *testing.T) {
 func TestService_SetText(t *testing.T) {
 	service, dir := openFixture(t, ck3, nil)
 	target := filepath.Join(dir, filepath.FromSlash(traitsPath))
-	diagnostics, err := service.SetText(
-		target,
-		"bold = {\n\tcategory = personality\n\tdiplomacy = \"very high\"\n}\n",
-	)
+	text := "bold = {\n\tcategory = personality\n\tdiplomacy = \"very high\"\n}\n"
+	if _, err := service.SetText(target, text, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	diagnostics, err := service.Judge(target)
 	if err != nil || !slices.Equal(listCodes(diagnostics), []string{"wrong-value"}) {
-		t.Fatalf("SetText() = %+v, %v", diagnostics, err)
+		t.Fatalf("Judge(typed) = %+v, %v", diagnostics, err)
 	}
 
 	wantRange := jomini.Range{StartLine: 3, StartColumn: 14, EndLine: 3, EndColumn: 25}
@@ -247,8 +249,8 @@ func TestService_HoverDatesAndColors(t *testing.T) {
 	}
 	service := openService(t, ck3, install, app.Mod{ID: fixtureModID, Folder: dir, Calendar: calendar})
 	target := filepath.Join(dir, filepath.FromSlash(artifactsPath))
-	_, err := service.SetText(target, "x = {\n\tmade = 1066.9.15\n\tcolor = rgb { 255 0 0 }\n\tage = 10.12\n}\n")
-	if err != nil {
+	text := "x = {\n\tmade = 1066.9.15\n\tcolor = rgb { 255 0 0 }\n\tage = 10.12\n}\n"
+	if _, err := service.SetText(target, text, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -303,12 +305,14 @@ func TestService_HoverNumber(t *testing.T) {
 func TestService_JudgeVanillaSyntaxOnly(t *testing.T) {
 	service, _ := openFixture(t, ck3, nil)
 	vanilla := filepath.Join(resolveFixture(t, ck3), "game", "common", "traits", "v_traits.txt")
-	diagnostics, err := service.SetText(
-		vanilla,
-		"brave = {\n\tdiplomacy = \"very high\"\n\ttrigger_event = nothing_defines_this\n",
-	)
+	text := "brave = {\n\tdiplomacy = \"very high\"\n\ttrigger_event = nothing_defines_this\n"
+	if _, err := service.SetText(vanilla, text, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	diagnostics, err := service.Judge(vanilla)
 	if err != nil || !slices.Equal(listCodes(diagnostics), []string{"unclosed-block"}) {
-		t.Errorf("SetText(vanilla) = %+v, %v", diagnostics, err)
+		t.Errorf("Judge(vanilla) = %+v, %v", diagnostics, err)
 	}
 }
 
@@ -353,7 +357,7 @@ func TestService_Format(t *testing.T) {
 	target := filepath.Join(dir, "common", "traits", "m_traits.txt")
 	format := func(text string) string {
 		t.Helper()
-		if _, err := service.SetText(target, text); err != nil {
+		if _, err := service.SetText(target, text, ""); err != nil {
 			t.Fatal(err)
 		}
 
@@ -393,7 +397,7 @@ func TestService_Complete(t *testing.T) {
 	})
 	artifacts := openService(t, ck3, install, app.Mod{ID: fixtureModID, Folder: dir})
 	artifactFile := filepath.Join(dir, "common", "artifacts", "t_artifacts.txt")
-	if _, err := artifacts.SetText(artifactFile, "x = {\n\ticon = \"gfx/interface/\n}\n"); err != nil {
+	if _, err := artifacts.SetText(artifactFile, "x = {\n\ticon = \"gfx/interface/\n}\n", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -405,7 +409,7 @@ func TestService_Complete(t *testing.T) {
 	}
 
 	traits := filepath.Join(dir, "common", "traits", "m_traits.txt")
-	if _, err := service.SetText(traits, "x = {\n\tcategory = \n\t\n}\n"); err != nil {
+	if _, err := service.SetText(traits, "x = {\n\tcategory = \n\t\n}\n", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -415,7 +419,7 @@ func TestService_Complete(t *testing.T) {
 		t.Errorf("Complete(enum) = %v", labels)
 	}
 
-	if _, err := service.SetText(traits, "x = { category = pe }\n"); err != nil {
+	if _, err := service.SetText(traits, "x = { category = pe }\n", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -425,7 +429,7 @@ func TestService_Complete(t *testing.T) {
 	}
 
 	events := filepath.Join(dir, "events", "t_events.txt")
-	_, err = service.SetText(events, "namespace = t\nt.1 = {\n\timmediate = {\n\t\t\n\t}\n}\n")
+	_, err = service.SetText(events, "namespace = t\nt.1 = {\n\timmediate = {\n\t\t\n\t}\n}\n", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,9 +467,10 @@ func TestService_Navigation(t *testing.T) {
 		t.Errorf("PrepareRename(vanilla) = %+v, %v", refused, err)
 	}
 
-	edits, err := service.Rename(target, 3, 1, "m.9")
-	if got := edits[target]; err != nil || len(edits) != 1 || len(got) != 2 || got[0].Text != "m.9" {
-		t.Errorf("Rename() = %+v, %v", edits, err)
+	renaming, err := service.Rename(target, 3, 1, "m.9")
+	if got := renaming.Edits; err != nil || len(got) != 1 || got[0].Path != target ||
+		len(got[0].Edits) != 2 || got[0].Edits[0].Text != "m.9" {
+		t.Errorf("Rename() = %+v, %v", renaming, err)
 	}
 }
 
@@ -487,15 +492,17 @@ func TestService_RenameConstant(t *testing.T) {
 		{line: 4, column: 15, newName: "price"},
 	}
 	for _, test := range tests {
-		edits, err := service.Rename(target, test.line, test.column, test.newName)
-		if err != nil {
-			t.Fatalf("Rename(%d, %d, %q): %v", test.line, test.column, test.newName, err)
+		renaming, err := service.Rename(target, test.line, test.column, test.newName)
+		if err != nil || len(renaming.Edits) != 1 || renaming.Edits[0].Path != target {
+			t.Fatalf(
+				"Rename(%d, %d, %q) = %+v, %v, want edits of %s alone",
+				test.line, test.column, test.newName, renaming, err, target,
+			)
 		}
 
-		if got := applyEdits(t, service, target, edits[target]); got != want || len(edits) != 1 {
+		if got := applyEdits(t, service, target, renaming.Edits[0].Edits); got != want {
 			t.Errorf(
-				"Rename(%d, %d, %q) = %q in %d files, want %q in 1",
-				test.line, test.column, test.newName, got, len(edits), want,
+				"Rename(%d, %d, %q) = %q, want %q", test.line, test.column, test.newName, got, want,
 			)
 		}
 	}
@@ -601,7 +608,7 @@ func TestService_BuildOverrideWithLocals(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			target := first.Reveal.Place.Path
-			if _, err := service.SetText(target, test.target); err != nil {
+			if _, err := service.SetText(target, test.target, ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -614,8 +621,8 @@ func TestService_BuildOverrideWithLocals(t *testing.T) {
 				return
 			}
 
-			if got := fix.Edits[target][0].Text; got != test.want {
-				t.Errorf("BuildOverride() adds %q, want %q", got, test.want)
+			if edit := fix.Edits[0]; edit.Path != target || edit.Edits[0].Text != test.want {
+				t.Errorf("BuildOverride() = %+v, want %q in %s", edit, test.want, target)
 			}
 		})
 	}

@@ -398,12 +398,8 @@ const activeModel = computed(() => findModel(editor.activeFile()?.foldedPath ?? 
 const languageName = computed(() =>
   describeLanguage(activeModel.value?.place.language ?? "plaintext"),
 );
-const { mutate: saveWithEncoding } = useMutation({
-  mutation: ({ model, encoding }: { model: Model; encoding: Encoding }) => {
-    model.encoding = encoding;
-
-    return save(model);
-  },
+const { mutate: saveIn } = useMutation({
+  mutation: ({ model, encoding }: { model: Model; encoding: Encoding }) => save(model, encoding),
 });
 // The active file's encoding menu saves the file in the encoding picked.
 const encodingItems = computed<DropdownMenuItem[][]>(() => {
@@ -413,7 +409,7 @@ const encodingItems = computed<DropdownMenuItem[][]>(() => {
     label,
     type: "checkbox" as const,
     checked: model.encoding === encoding,
-    onUpdateChecked: () => saveWithEncoding({ model, encoding }),
+    onUpdateChecked: () => saveIn({ model, encoding }),
   }));
 
   return [[{ type: "label", label: "Save with encoding" }, ...choices]];

@@ -272,7 +272,7 @@ func (s *Service) writeCoatFile(
 		return workspace.Place{}, fmt.Errorf("%s exists already", target)
 	}
 
-	err = s.Workspace.Write(target, files.Text{
+	_, err = s.Workspace.Write(target, files.Text{
 		Text:     text,
 		Encoding: files.EncodingUTF8BOM,
 	})

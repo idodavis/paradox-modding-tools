@@ -50,6 +50,7 @@ declare module "@wailsio/runtime" {
             "workspace:install-scanned": string;
             "workspace:opened": string;
             "workspace:review-changed": string;
+            "workspace:text-changed": string;
         }
     }
 }

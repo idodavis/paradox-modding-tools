@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
@@ -350,19 +352,25 @@ func (s *Service) PrepareRename(filePath string, line, column int) (*jomini.Rang
 	return &renamable, nil
 }
 
-// Rename returns the edits renaming the key at 1-based line and column across writable mod files.
-func (s *Service) Rename(
-	filePath string,
-	line, column int,
-	newName string,
-) (map[string][]workspace.Edit, error) {
+// Renaming is what renaming a key changes.
+type Renaming struct {
+	Edits []workspace.FileEdit `json:"edits"`
+
+	// KeptKeys lists the localization keys built from the old name that stay, since the game builds
+	// them from another definition of that name too.
+	KeptKeys []string `json:"keptKeys"`
+}
+
+// Rename returns the edits renaming the key at 1-based line and column across writable mod files,
+// with the localization keys the game builds from the name of a definition.
+func (s *Service) Rename(filePath string, line, column int, newName string) (Renaming, error) {
 	if strings.TrimPrefix(newName, "@") == "" {
-		return nil, errors.New("a key cannot be empty")
+		return Renaming{}, errors.New("a key cannot be empty")
 	}
 
 	ws, document, err := s.loadDocument(filePath)
 	if err != nil {
-		return nil, err
+		return Renaming{}, err
 	}
 
 	place := ws.Locate(filePath)
@@ -372,7 +380,7 @@ func (s *Service) Rename(
 		if databases := ws.Index.ListDatabases(reference.Name); len(databases) > 1 {
 			slices.Sort(databases)
 
-			return nil, fmt.Errorf(
+			return Renaming{}, fmt.Errorf(
 				"%s is written with no database, and more than one database defines it: %s",
 				reference.Name,
 				strings.Join(databases, ", "),
@@ -380,25 +388,107 @@ func (s *Service) Rename(
 		}
 	}
 
+	var kept []string
 	edits := map[string][]workspace.Edit{}
+	renameReference(ws, place, reference, newName, edits)
+	if hasFolder(ws.Schema.Databases[reference.Database]) {
+		occurrences := listOccurrences(ws, place, reference)
+		renamed := ws.Schema.RenameTextKeys(reference, newName)
+		for _, key := range slices.Sorted(maps.Keys(renamed)) {
+			isOwn := slices.ContainsFunc(ws.Index.ListLocalizations(key), func(site index.Site) bool {
+				return !ws.Locate(ws.Index.File(site).Path).ReadOnly
+			})
+			switch {
+			case isOwn && isBuiltElsewhere(ws, key, reference.Name, occurrences):
+				kept = append(kept, key)
+
+			case isOwn:
+				textKey := lang.Reference{Database: lang.LocalizationDatabase, Name: key}
+				renameReference(ws, place, textKey, renamed[key], edits)
+			}
+		}
+	}
+
+	fileEdits, err := makeRenameEdits(ws, edits)
+
+	return Renaming{Edits: fileEdits, KeptKeys: kept}, err
+}
+
+// renameReference adds, by path, the edits that write newName wherever a writable mod file defines
+// or names reference's key.
+func renameReference(
+	ws *workspace.Workspace,
+	place workspace.Place,
+	reference lang.Reference,
+	newName string,
+	edits map[string][]workspace.Edit,
+) {
 	occurrences := listOccurrences(ws, place, reference)
 	for _, site := range locateSites(ws, occurrences, matchReference(ws, reference), true) {
 		if site.Place.ReadOnly || site.Range == (jomini.Range{}) {
 			continue
 		}
 
-		text := newName
+		edit := workspace.Edit{Range: site.Range, Text: newName}
 		if reference.Database == lang.ConstantsDatabase {
-			text = writeConstant(site, newName)
+			edit.Text = writeConstant(site, newName)
 		}
 
-		edits[site.Place.Path] = append(
-			edits[site.Place.Path],
-			workspace.Edit{Range: site.Range, Text: text},
-		)
+		// One word may name a definition and its localization key.
+		if path := site.Place.Path; !slices.Contains(edits[path], edit) {
+			edits[path] = append(edits[path], edit)
+		}
+	}
+}
+
+// isBuiltElsewhere reports whether the game builds the localization key from a definition called
+// name that is not among the renamed sites.
+func isBuiltElsewhere(ws *workspace.Workspace, key, name string, renamed []index.Site) bool {
+	// One word may define a name in two databases, as a CK3 trait's defines its track.
+	isOther := func(site index.Site) bool {
+		return !slices.ContainsFunc(renamed, func(own index.Site) bool {
+			return own.File == site.File &&
+				ws.Index.Occurrence(own).Span == ws.Index.Occurrence(site).Span
+		})
 	}
 
-	return edits, nil
+	return slices.ContainsFunc(ws.Index.ListDatabases(name), func(database string) bool {
+		other := lang.Reference{Database: database, Name: name}
+		_, isBuilt := ws.Schema.RenameTextKeys(other, name)[key]
+
+		return isBuilt && database != lang.LocalizationDatabase &&
+			hasFolder(ws.Schema.Databases[database]) &&
+			slices.ContainsFunc(ws.Index.Resolve(ws.Schema, other), isOther)
+	})
+}
+
+// makeRenameEdits returns the edits of each path. It fails where a closed file has changed since it
+// was scanned, since the edits' ranges are the scan's.
+func makeRenameEdits(
+	ws *workspace.Workspace,
+	edits map[string][]workspace.Edit,
+) ([]workspace.FileEdit, error) {
+	fileEdits := []workspace.FileEdit{}
+	for _, path := range slices.Sorted(maps.Keys(edits)) {
+		source, open := ws.LookupBuffer(path)
+		if !open {
+			content, err := files.ReadContent(path)
+			if err != nil {
+				return nil, err
+			}
+
+			position, _ := ws.Index.FindFile(path)
+			if file := ws.Index.Files[position]; file.Hash != files.HashContent(content) {
+				return nil, fmt.Errorf("%s has just changed on disk: rename again", file.RelativePath)
+			}
+
+			source = files.DecodeText(content).Text
+		}
+
+		fileEdits = append(fileEdits, workspace.MakeFileEdit(path, source, edits[path]))
+	}
+
+	return fileEdits, nil
 }
 
 // writeConstant returns name as site writes a constant: with its @ where it stands alone, and

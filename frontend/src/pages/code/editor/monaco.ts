@@ -21,11 +21,12 @@ import { legendQuery } from "@/queries/editor";
 import { placeQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { useSettingsStore } from "@/stores/settings";
+import { useUndoStore, type Direction } from "@/stores/undo";
 import { COMMAND_BUS } from "@/stores/windows";
 
 import { registerConflicts } from "./conflicts";
 import { DESCRIPTOR, LOCALIZATION, SCRIPT } from "./grammars";
-import { openModel, repaintModels, setupModels } from "./models";
+import { findByText, openModel, repaintModels, setupModels } from "./models";
 import { labelService, registerProviders } from "./providers";
 
 /** LANGUAGES lists each Paradox language with its label, grammar and word pattern. */
@@ -65,6 +66,16 @@ const CONFIGURATION: languages.LanguageConfiguration = {
   ],
 };
 
+/** The keys that go over a step, with the direction each gives the command. */
+const STEP_KEYS: { keybinding: number; commandArgs: Direction }[] = [
+  { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyZ, commandArgs: "undo" },
+  { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY, commandArgs: "redo" },
+  {
+    keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyZ,
+    commandArgs: "redo",
+  },
+];
+
 const defined = new Set<string>();
 
 /** setupMonaco sets Monaco up once, before the first editor is created. */
@@ -83,12 +94,10 @@ export function setupMonaco(): void {
             if (held) return { object: { textEditorModel: held }, dispose: () => undefined };
 
             const place = await loadQuery(placeQuery(uri.fsPath));
-            if (!place) throw new Error(`${uri.fsPath} could not be read`);
+            const model = place && (await openModel(place));
+            if (!model) throw new Error(`${uri.fsPath} could not be read`);
 
-            return {
-              object: { textEditorModel: (await openModel(place)).model },
-              dispose: () => undefined,
-            };
+            return { object: { textEditorModel: model.model }, dispose: () => undefined };
           },
         },
         labelService,
@@ -109,7 +118,15 @@ export function setupMonaco(): void {
   monaco.editor.registerCommand("pmt.back", () => step(-1));
   monaco.editor.registerCommand("pmt.forward", () => step(1));
   monaco.editor.registerCommand("pmt.ask", () => useAgentStore().ask());
+  monaco.editor.registerCommand("pmt.step", (_accessor, direction: Direction) =>
+    stepInEditor(direction),
+  );
   monaco.editor.addKeybindingRules([
+    ...STEP_KEYS.map((row) => ({
+      ...row,
+      command: "pmt.step",
+      when: "editorTextFocus && !editorReadonly",
+    })),
     // Ctrl+L asks the agent, in place of Monaco's own "select the line".
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, command: "pmt.ask" },
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, command: "pmt.palette" },
@@ -138,6 +155,15 @@ export function setupMonaco(): void {
       tokenModifiers: legend?.tokenModifiers ?? [],
     });
   });
+}
+
+/** Undoes or redoes in the focused editor, with the whole step where that is part of one. */
+function stepInEditor(direction: Direction): void {
+  const focused = monaco.editor.getEditors().find((codeEditor) => codeEditor.hasTextFocus());
+  const text = focused?.getModel();
+  const model = text && findByText(text);
+  if (model) void useUndoStore().go(direction, model);
+  else void text?.[direction]();
 }
 
 /** describeLanguage returns the name Monaco knows an editor language by, such as Paradox Script or Markdown. */

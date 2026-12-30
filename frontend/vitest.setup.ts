@@ -38,7 +38,6 @@ vi.mock("./src/pages/code/editor/models", () => ({
   applyEdits: vi.fn(),
   renameModel: vi.fn(),
   saveUnsaved: vi.fn(() => Promise.resolve(true)),
-  syncText: vi.fn(() => Promise.resolve([])),
   save: vi.fn(() => Promise.resolve()),
 }));
 // a component the tests have no plugin to compile

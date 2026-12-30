@@ -8,7 +8,7 @@ import type { HoverCard } from "@services/editor/models";
 import * as editorApi from "@services/editor/service";
 import type { editor } from "monaco-editor";
 import { useSettingsStore } from "@/stores/settings";
-import type { Model } from "./models";
+import { ask, type Model } from "./models";
 
 /** A Hover is what is on show: the word's hover card if it has one, its diagnostics, and its box on the page. */
 interface Hover {
@@ -46,7 +46,9 @@ export function attachHover(
   /** findCard shows the hover card and diagnostics at the pointer. It shows nothing if the pointer has moved on. */
   const findCard = useDebounceFn(
     async (word: editor.IWordAtPosition, pointer: monaco.IPosition) => {
-      const hoverCard = await editorApi.Hover(model.place.path, pointer.lineNumber, pointer.column);
+      const hoverCard = await ask(model.model, () =>
+        editorApi.Hover(model.place.path, pointer.lineNumber, pointer.column),
+      );
       if (isHeld() || target?.lineNumber !== pointer.lineNumber || target.column !== pointer.column)
         return;
       const { lineNumber } = pointer;

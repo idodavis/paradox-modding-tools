@@ -19,11 +19,10 @@ import * as workspace$0 from "../workspace/models.js";
 import * as $models from "./models.js";
 
 /**
- * ReplaceText replaces every match of search across closed mod files and returns the number of
- * replacements made. Open editor buffers with matches are skipped and reported in the returned
- * error.
+ * ReplaceText returns the edits that replace every match of search in the user's own mods, unsaved
+ * text included.
  */
-export function ReplaceText(search: $models.TextSearch, replacement: string): $CancellablePromise<number> {
+export function ReplaceText(search: $models.TextSearch, replacement: string): $CancellablePromise<workspace$0.FileEdit[] | null> {
     return $Call.ByID(3204296503, search, replacement);
 }
 

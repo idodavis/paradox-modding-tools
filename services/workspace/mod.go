@@ -454,15 +454,6 @@ func FindLocalizationFile(row *game.Game, folder, name, language string) (string
 	return files.Join(folder, path.Join(rel, language, fileName)), true
 }
 
-// CreateLocalization writes an empty localization file with only its language header.
-func (s *Service) CreateLocalization(path string) error {
-	if _, err := s.FindWritable(path); err != nil {
-		return err
-	}
-
-	return createLocalization(path)
-}
-
 func createLocalization(file string) error {
 	language := loc.FindSuffixLanguage(file)
 	if language == "" {

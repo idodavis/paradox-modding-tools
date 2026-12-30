@@ -12,7 +12,7 @@ import { confirmUndo } from "@/stores/edits";
 import type { Edit, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
-import { applyEdits, save, type Model } from "./models";
+import { applyEdits, ask, save, type Model } from "./models";
 
 /**
  * A LineChange is one run of lines the diff editor found changed. An end line
@@ -208,7 +208,9 @@ export async function keepFile(model: Model): Promise<void> {
  */
 export async function undoFile(model: Model): Promise<void> {
   if (await confirmUndo([model.place]))
-    await settle(model, true, () => workspace.UndoFile(model.place.path, ""));
+    await settle(model, true, () =>
+      ask(model.model, () => workspace.UndoFile(model.place.path, "")),
+    );
 }
 
 /**

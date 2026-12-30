@@ -1,8 +1,9 @@
 <!-- The sidebar's search: the query form, the hits grouped by file, and Replace behind a confirmation. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
+import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
-import { watchDebounced } from "@vueuse/core";
+import { useEventBus, watchDebounced } from "@vueuse/core";
+import { sumBy } from "es-toolkit";
 
 import OriginChip from "@/components/OriginChip.vue";
 import { confirm } from "@/lib/feedback";
@@ -10,6 +11,8 @@ import { plural } from "@/lib/format";
 import { rootsQuery } from "@/queries/workspace";
 import { tabId, useEditorStore } from "@/stores/editor";
 import { useSearchStore } from "@/stores/search";
+import { offerUndo, useUndoStore } from "@/stores/undo";
+import { COMMAND_BUS } from "@/stores/windows";
 import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 import * as searchApi from "@services/search/service";
 import type { Site } from "@services/workspace/models";
@@ -21,7 +24,6 @@ const OPEN_HITS = 500;
 const editor = useEditorStore();
 const search = useSearchStore();
 const workspace = useWorkspaceStore();
-const toast = useToast();
 
 const text = shallowRef("");
 const replacement = shallowRef("");
@@ -33,6 +35,17 @@ const exclude = shallowRef("");
 const disabled = shallowRef(new Set<string>());
 // The files the user clicked. Each shows the opposite of its default fold.
 const flips = shallowRef(new Set<string>());
+
+const textBox = useTemplateRef("textBox");
+// The view is only hidden while another shows, so its box takes the keyboard by itself just once.
+useEventBus(COMMAND_BUS).on((command) => {
+  if (command === "editor.findInFiles") void nextTick(takeKeyboard);
+});
+
+function takeKeyboard(): void {
+  textBox.value?.inputRef?.focus();
+  textBox.value?.inputRef?.select();
+}
 
 const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
 // Search reads the index, which holds no file of the agent folder.
@@ -122,13 +135,20 @@ function flip(key: string): void {
 
 const { mutate: replaceAll } = useMutation({
   mutation: async () => {
-    const body = `Every match of “${text.value}” in the mods' files becomes “${replacement.value}”. The game's files are not changed, and a file open in the editor is skipped.`;
-    if (!(await confirm.open({ title: "Replace all?", body, confirm: "Replace all" }))) return 0;
+    const body = `Every match of “${text.value}” in the mods' files becomes “${replacement.value}”. The game's files are not changed, and a file with unsaved text stays unsaved.`;
+    if (!(await confirm.open({ title: "Replace all?", body, confirm: "Replace all" }))) return;
 
-    return searchApi.ReplaceText(query.value, replacement.value);
-  },
-  onSuccess: (replaced) => {
-    if (replaced) toast.add({ title: `Replaced ${plural(replaced, "match", "matches")}` });
+    const step = await useUndoStore().edit(
+      `Replaced “${text.value}” with “${replacement.value}”`,
+      () => searchApi.ReplaceText(query.value, replacement.value),
+    );
+    if (!step) return;
+    const replaced = sumBy(step.parts, ({ redo }) => redo.edits?.length ?? 0);
+    offerUndo(
+      step,
+      `Replaced ${plural(replaced, "match", "matches")}`,
+      `${plural(step.parts.length, "file")} changed.`,
+    );
   },
 });
 </script>
@@ -137,7 +157,14 @@ const { mutate: replaceAll } = useMutation({
   <div class="flex min-h-0 flex-1 flex-col">
     <!-- The form stays in place, and only the results scroll. -->
     <div class="flex shrink-0 flex-col gap-2.5 p-2.5" @keydown.enter="run">
-      <UInput v-model="text" placeholder="Search" size="sm" autofocus :ui="{ trailing: 'pe-1' }">
+      <UInput
+        ref="textBox"
+        v-model="text"
+        placeholder="Search"
+        size="sm"
+        autofocus
+        :ui="{ trailing: 'pe-1' }"
+      >
         <template #trailing>
           <UButton
             v-if="text"

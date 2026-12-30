@@ -1,25 +1,23 @@
-/** The open files of this window: Monaco text models that show Go's problems and follow their files on disk. */
-import { useQueryCache } from "@pinia/colada";
 import { useDebounceFn } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { shallowReactive } from "vue";
 
 import { confirm } from "@/lib/feedback";
+import { isWithin } from "@/lib/file";
 import { list, plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { type Colors, paintModel } from "@/lib/syntax";
-import { EDITOR_QUERY_KEYS, legendQuery } from "@/queries/editor";
-import { VISUAL_QUERY_KEYS } from "@/queries/visual";
-import { fileQuery, placeQuery } from "@/queries/workspace";
-import { useSearchStore } from "@/stores/search";
+import { legendQuery } from "@/queries/editor";
+import { placeQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
 import type { Diagnostic } from "@internal/engine/jomini/models";
-import type { Encoding, Text } from "@internal/files/models";
+import type { Encoding } from "@internal/files/models";
 import * as editorApi from "@services/editor/service";
-import type { Edit, Place } from "@services/workspace/models";
+import type { Edit, FileText, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
-/** A Model is one open file in this window, shared by every tab that shows it. */
+/** One open file in this window, shared by every tab that shows it. */
 export interface Model {
   uri: string;
   place: Place;
@@ -27,16 +25,26 @@ export interface Model {
   encoding: Encoding;
   unsaved: boolean;
   caret: { line: number; column: number };
-  lines: { start: number; end: number } | null; // the selected lines; null when nothing is selected
+  /** The selected lines, or null when nothing is selected. */
+  lines: { start: number; end: number } | null;
   diagnostics: Diagnostic[];
-  diskText: Text | null; // the new disk text when the file changed on disk under unsaved text; null otherwise
-  disk: { version: number; text: string }; // the version and text last loaded from or saved to disk
-  sync: () => Promise<Diagnostic[]>; // sends the text to Go once edits pause
-  syncVersion: number; // the text version Go holds; -1 if it holds none of this window's
-  isDiskEdit: boolean; // true while the disk's text is applied to the model: that edit is not the user's
+  /** The hash of the disk's text that the model's was typed on. */
+  hash: string;
+  /** The file on the disk, where it changed under unsaved text, else null. */
+  diskFile: FileText | null;
+  /** The model's alternative version whose text is on the disk, or -1. */
+  savedVersion: number;
+  /** The model's version that Go has, or -1. */
+  sentVersion: number;
+  /** The hash of the text of that version. */
+  textHash: string;
+  /** Settles when the last of the model's sends, reads and writes has. */
+  turn: Promise<unknown>;
+  /** Tells that the edit being made is the disk's and not the user's. */
+  isDiskEdit: boolean;
 }
 
-/** MARKER_SEVERITIES holds Monaco's marker severity of each severity. Monaco has one for both critical and error. */
+/** Monaco's marker severity of each severity. It has one for both critical and error. */
 const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
   critical: monaco.MarkerSeverity.Error,
   error: monaco.MarkerSeverity.Error,
@@ -44,38 +52,37 @@ const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
   info: monaco.MarkerSeverity.Info,
 };
 
+// Each map and set is by folded path.
 const models = shallowReactive(new Map<string, Model>());
-/** opening holds the loads under way, by folded path. */
-const opening = new Map<string, Promise<Model>>();
-/** doomed holds the folded paths closed while their model was loading. */
-const doomed = new Set<string>();
+const opening = new Map<string, Promise<Model | null>>();
+const closedWhileOpening = new Set<string>();
+const binaries = shallowReactive(new Set<string>());
 
-/** setupModels keeps the models in step with the workspace and the settings. */
 export function setupModels(): void {
   Events.On("workspace:opened", () => {
-    models.forEach((model) => {
-      model.syncVersion = -1;
-      void (model.unsaved ? syncText(model) : judge(model));
-    });
+    models.forEach((model) => void readAgain(model).then(() => judge(model)));
   });
   // A check turned on or off changes every open file's diagnostics. So does the
   // version a mod is compared from, and so do new patches of the game.
   Events.On("app:config-changed", ({ data }) => {
-    if (!data || data === "settings" || data === "workspaces")
-      models.forEach((model) => void judge(model));
+    if (!data || data === "settings" || data === "workspaces") judgeAll();
   });
-  Events.On("patchcenter:updated", () => models.forEach((model) => void judge(model)));
+  Events.On("patchcenter:updated", judgeAll);
   // A descriptor holds the game version its mod is made for.
   Events.On("workspace:file-changed", ({ data }) => {
-    if (data?.some(({ descriptor }) => descriptor)) models.forEach((model) => void judge(model));
+    if (data?.some(({ descriptor }) => descriptor)) judgeAll();
   });
 }
 
-/** openModel returns a file's model, loading its text if needed. A file has one model. */
-export function openModel(place: Place): Promise<Model> {
+function judgeAll(): void {
+  models.forEach((model) => void judge(model));
+}
+
+/** Returns a file's model, made from its text if there is none yet, or null for a binary file. */
+export function openModel(place: Place): Promise<Model | null> {
   const model = models.get(place.foldedPath);
   if (model) return Promise.resolve(model);
-  doomed.delete(place.foldedPath);
+  closedWhileOpening.delete(place.foldedPath);
   let pending = opening.get(place.foldedPath);
   if (!pending) {
     pending = load(place).finally(() => opening.delete(place.foldedPath));
@@ -89,71 +96,110 @@ export function findModel(key: string): Model | null {
   return models.get(key) ?? null;
 }
 
-/** applyEdits applies edits to a model as one undoable step. An empty list does nothing. */
-export function applyEdits(model: Model, edits: Edit[]): void {
-  if (!edits.length) return;
+export function isBinary(key: string): boolean {
+  return binaries.has(key);
+}
+
+export function findByText(textModel: monaco.editor.ITextModel): Model | undefined {
+  return [...models.values()].find((open) => open.model === textModel);
+}
+
+export function findByPath(path: string): Model | undefined {
+  const textModel = monaco.editor.getModel(monaco.Uri.file(path));
+
+  return textModel ? findByText(textModel) : undefined;
+}
+
+/** Applies edits to a model as one step of its undo. Returns the edits that take them back. */
+export function applyEdits(model: Model, edits: Edit[]): Edit[] {
+  if (!edits.length) return [];
+  let inverse: Edit[] = [];
   model.model.pushStackElement();
   model.model.pushEditOperations(
     [],
     edits.map(({ range, text }) => ({ range, text })),
-    () => null,
+    (operations) => {
+      inverse = operations;
+
+      return null;
+    },
   );
   model.model.pushStackElement();
+
+  return inverse;
 }
 
-/** syncText sends a model's text to Go once edits pause and returns its diagnostics. A replaced call returns none. */
-export async function syncText(model: Model): Promise<Diagnostic[]> {
-  return (await model.sync()) ?? [];
+/** Asks Go a question about a file, once Go has the newest text of the file's model. */
+export async function ask<T>(
+  textModel: monaco.editor.ITextModel,
+  question: () => Promise<T>,
+): Promise<T> {
+  const model = findByText(textModel);
+  if (model) await flushText(model);
+
+  return question();
 }
 
-/** flushText sends a model's text to Go now, unless Go already holds its latest. */
-export async function flushText(model: Model): Promise<void> {
-  if (model.syncVersion !== model.model.getVersionId()) await sendText(model);
+/** Asks Go for edits of the given version of a model's text. Returns none if the text changes. */
+export async function fetchEdits(
+  model: Model,
+  version: number,
+  question: () => Promise<Edit[] | null>,
+): Promise<Edit[]> {
+  // Go may have another text: the disk's where the model was never typed in, or another service's.
+  await takeTurn(model, () => sendText(model, -1));
+  const edits = isAtVersion(model, version) ? await question() : null;
+
+  return edits && isAtVersion(model, version) ? edits : [];
 }
 
-/** save writes a model's text to disk. The model stays unsaved if it was edited during the write. */
-export async function save(model: Model): Promise<void> {
-  const text = model.model.getValue();
-  const version = model.model.getAlternativeVersionId();
-  await workspace.Write(model.place.path, { text, encoding: model.encoding });
-  model.disk = { version, text };
-  model.unsaved = model.model.getAlternativeVersionId() !== version;
-  model.diskText = null;
-  await Promise.all([...models.values()].filter((other) => other !== model).map(judge));
+/**
+ * Saves a model's text, in the file's own encoding unless another is given. Where the disk's text
+ * changed since it was typed on, the file's bar asks which of the two to keep, and nothing is saved.
+ */
+export function save(model: Model, encoding?: Encoding): Promise<void> {
+  return takeTurn(model, () => writeUnchanged(model, encoding));
 }
 
-/** closeModel closes a file's model and has Go drop its text. A model still loading closes once it has loaded. */
+/** Saves a model's text over whatever the disk has. */
+export function keepMine(model: Model): Promise<void> {
+  return takeTurn(model, () => write(model));
+}
+
+/** Drops a model's unsaved text for the disk's that changed under it. */
+export function keepDisk(model: Model): Promise<void> {
+  return takeTurn(model, () => {
+    if (model.diskFile) takeDisk(model, model.diskFile);
+  });
+}
+
+/** Closes a file's model and Go's buffer of it. A model still opening closes once it has opened. */
 export function closeModel(key: string): void {
   const model = models.get(key);
   if (!model) {
-    if (opening.has(key)) doomed.add(key);
+    if (opening.has(key)) closedWhileOpening.add(key);
 
     return;
   }
 
   model.model.dispose();
-  void editorApi.CloseFile(model.place.path);
+  void takeTurn(model, () => editorApi.CloseFile(model.place.path));
 }
 
-/** renameModel moves a file's model to the file's new place, keeping its text, caret and unsaved state. */
+/** Moves a file's model to the file's new place, with its text, caret and unsaved state. */
 export function renameModel(key: string, place: Place): void {
   const old = models.get(key);
   if (!old) return;
   const text = old.model.getValue();
   closeModel(key);
-  const model = buildModel(place, {
-    text,
-    disk: old.disk.text,
-    encoding: old.encoding,
-    unsaved: old.unsaved,
-  });
+  const model = buildModel(place, { ...old, text });
   model.caret = old.caret;
-  void (model.unsaved ? syncText(model) : judge(model));
+  void judge(model);
 }
 
 /**
- * saveUnsaved asks whether to save the unsaved models before the given action, such as "Closing PMT". It returns false
- * if the user cancels.
+ * Asks whether to save the unsaved models before the given action, such as "Closing PMT". Returns
+ * false if the user cancels, or if a file changed on disk and must be looked at first.
  */
 export async function saveUnsaved(action: string): Promise<boolean> {
   const unsaved = unsavedModels();
@@ -166,50 +212,66 @@ export async function saveUnsaved(action: string): Promise<boolean> {
     confirm: "Save",
     alternative: "Don't save",
   });
-  if (choice === true) await Promise.all(unsaved.map(save));
+  if (choice !== true) return choice !== false;
 
-  return choice !== false;
+  await Promise.all(unsaved.map((model) => save(model)));
+  const changed = unsaved.find((model) => model.diskFile);
+  if (changed) useEditorStore().show(changed.place);
+
+  return !changed;
 }
 
 export function unsavedModels(): Model[] {
   return [...models.values()].filter((model) => model.unsaved);
 }
 
-/**
- * load reads a file and makes its model, already in Go's colors, since an
- * editor shows a model the moment it is made. A draft Go still holds comes
- * back as unsaved text.
- */
-async function load(place: Place): Promise<Model> {
-  const cache = useQueryCache();
-  const [{ data: file }, colors] = await Promise.all([
-    cache.fetch(cache.ensure(fileQuery(place.path))),
-    fetchColors(place),
-  ]);
-  if (!file) throw new Error(`${place.path} could not be read`);
-  const model = buildModel(place, {
-    text: file.draft || file.text.text,
-    disk: file.text.text,
-    encoding: file.text.encoding,
-    unsaved: !!file.draft,
-  });
-  if (colors) paintModel(model.model, colors, false);
-  if (doomed.delete(place.foldedPath)) closeModel(place.foldedPath);
-  else void judge(model);
-
-  return model;
-}
-
-/** repaintModels sets every open file's colors again, for a new theme. */
 export function repaintModels(): void {
   models.forEach((model) => {
-    void fetchColors(model.place).then(
+    void ask(model.model, () => fetchColors(model.place)).then(
       (colors) => colors && paintModel(model.model, colors, false),
     );
   });
 }
 
-/** WHOLE is a range past the end of any text, which Go reads as all of it. */
+/** Reads the open files at the given paths, and in the folders among them, from the disk again. */
+export async function applyChanges(paths: string[]): Promise<void> {
+  const places = await Promise.all(paths.map((path) => loadQuery(placeQuery(path))));
+  const changed = [...models.values()].filter((model) =>
+    places.some((place) => place && isWithin(place.foldedPath, model.place.foldedPath)),
+  );
+  await Promise.all(changed.map(readAgain));
+}
+
+/** Reads a model's file again. A file that cannot be read keeps the text it has here. */
+function readAgain(model: Model): Promise<void> {
+  return takeTurn(model, () => readDisk(model)).catch(() => undefined);
+}
+
+/** Makes a file's model, in Go's colors from the start, since an editor shows it at once. */
+async function load(place: Place): Promise<Model | null> {
+  const [file, colors] = await Promise.all([workspace.Read(place.path), fetchColors(place)]);
+  if (file.binary) {
+    binaries.add(place.foldedPath);
+
+    return null;
+  }
+
+  binaries.delete(place.foldedPath);
+  const model = buildModel(place, {
+    text: file.unsaved?.text ?? file.text.text,
+    hash: file.unsaved?.hash ?? file.hash,
+    encoding: file.text.encoding,
+    unsaved: !!file.unsaved,
+    diskFile: file.unsaved?.diskChanged ? file : null,
+  });
+  if (colors) paintModel(model.model, colors, false);
+  if (closedWhileOpening.delete(place.foldedPath)) closeModel(place.foldedPath);
+  else void judge(model);
+
+  return model;
+}
+
+/** A range past the end of any text, which Go reads as all of it. */
 const WHOLE = {
   startLineNumber: 1,
   startColumn: 1,
@@ -217,11 +279,7 @@ const WHOLE = {
   endColumn: Number.MAX_SAFE_INTEGER,
 };
 
-/**
- * fetchColors asks Go for a whole file's colors, as Go holds the file. It
- * returns null for a file of no Paradox language, which has none, and for
- * one Go cannot color.
- */
+/** Asks Go for a whole file's colors. Returns null for a file it has none for. */
 async function fetchColors(place: Place): Promise<Colors | null> {
   if (!place.language.startsWith("paradox-")) return null;
   const [legend, data] = await Promise.all([
@@ -236,10 +294,9 @@ async function fetchColors(place: Place): Promise<Colors | null> {
   };
 }
 
-/** buildModel makes a file's Model, reusing the Monaco text model already at the file's URI if there is one. */
 function buildModel(
   place: Place,
-  start: { text: string; disk: string; encoding: Encoding; unsaved: boolean },
+  start: Pick<Model, "hash" | "encoding" | "unsaved" | "diskFile"> & { text: string },
 ): Model {
   const uri = monaco.Uri.file(place.path);
   const textModel =
@@ -253,16 +310,19 @@ function buildModel(
     caret: { line: 1, column: 1 },
     lines: null,
     diagnostics: [],
-    diskText: null,
-    disk: { version: start.unsaved ? -1 : textModel.getAlternativeVersionId(), text: start.disk },
-    sync: useDebounceFn((): Promise<Diagnostic[]> => sendText(model), 300),
-    syncVersion: start.unsaved ? -1 : textModel.getVersionId(),
+    hash: start.hash,
+    diskFile: start.diskFile,
+    savedVersion: start.unsaved ? -1 : textModel.getAlternativeVersionId(),
+    sentVersion: start.unsaved ? -1 : textModel.getVersionId(),
+    textHash: start.unsaved ? "" : start.hash,
+    turn: Promise.resolve(),
     isDiskEdit: false,
   });
+  const judgeAfterPause = useDebounceFn(() => judge(model), 300);
   textModel.onDidChangeContent(() => {
-    // a file no change is written to is never unsaved
-    model.unsaved = !place.readOnly && textModel.getAlternativeVersionId() !== model.disk.version;
-    void syncText(model);
+    // A file that is never written to is never unsaved.
+    model.unsaved = !place.readOnly && textModel.getAlternativeVersionId() !== model.savedVersion;
+    void judgeAfterPause();
   });
   textModel.onWillDispose(() => models.delete(place.foldedPath));
   models.set(place.foldedPath, model);
@@ -270,31 +330,107 @@ function buildModel(
   return model;
 }
 
-/** sendText sends a model's text to Go and shows its diagnostics as markers. It sends nothing Go holds already. */
-async function sendText(model: Model): Promise<Diagnostic[]> {
-  if (model.model.isDisposed()) return [];
-  if (model.syncVersion === model.model.getVersionId()) return model.diagnostics;
-  model.syncVersion = model.model.getVersionId();
-  const diagnostics = (await editorApi.SetText(model.place.path, model.model.getValue())) ?? [];
-  setMarkers(model, diagnostics);
+/**
+ * Does work after the work before it. What sends, reads or writes a model runs in a turn of it, so
+ * that no older text of its file lands on a newer.
+ */
+export function takeTurn<T>(
+  holder: { turn: Promise<unknown> },
+  work: () => T | Promise<T>,
+): Promise<T> {
+  const turn = holder.turn.then(work);
+  holder.turn = turn.catch(() => undefined);
 
-  // The drawn pictures, the outline and the search's hits follow the new text.
-  const cache = useQueryCache();
-  void cache.invalidateQueries({ key: VISUAL_QUERY_KEYS.coats(model.place.path) });
-  void cache.invalidateQueries({ key: EDITOR_QUERY_KEYS.outline(model.place.path) });
-  useSearchStore().refresh(model.place.path);
-
-  return diagnostics;
+  return turn;
 }
 
-/** judge asks Go for a model's diagnostics and shows them as its markers. */
-async function judge(model: Model): Promise<void> {
-  setMarkers(model, (await editorApi.Judge(model.place.path)) ?? []);
+/** Waits until Go has the newest text of every open file. */
+export async function flushTexts(): Promise<void> {
+  await Promise.all([...models.values()].map(flushText));
 }
 
-/** setMarkers keeps a model's diagnostics and shows them as its markers. A disposed model is left alone. */
-function setMarkers(model: Model, diagnostics: Diagnostic[]): void {
+function flushText(model: Model): Promise<void> {
+  return takeTurn(model, () => sendText(model));
+}
+
+/** Sends Go a model's text, unless it is the version Go is known to have. */
+export async function sendText(model: Model, known = model.sentVersion): Promise<void> {
   if (model.model.isDisposed()) return;
+  const version = model.model.getVersionId();
+  if (version === known) return;
+  model.textHash = await editorApi.SetText(model.place.path, model.model.getValue(), model.hash);
+  model.sentVersion = version;
+}
+
+/** Tells whether a model and Go's text of it are both still at the given version. */
+export function isAtVersion(model: Model, version: number): boolean {
+  return (
+    !model.model.isDisposed() &&
+    model.sentVersion === version &&
+    model.model.getVersionId() === version
+  );
+}
+
+/** Takes the disk's text, or keeps the disk's file beside unsaved text that it changed under. */
+async function readDisk(model: Model): Promise<void> {
+  // Go may have lost the text, as when the app window that handed the file over closes it late.
+  await sendText(model, model.unsaved ? -1 : model.sentVersion);
+  const version = model.sentVersion;
+  const file = await workspace.Read(model.place.path);
+  if (model.model.isDisposed()) return;
+  if (file.binary) throw new Error(`${model.place.path} is no longer a text file`);
+  if (file.unsaved) model.diskFile = file.unsaved.diskChanged ? file : null;
+  else if (isAtVersion(model, version)) takeDisk(model, file);
+  // Go answered for a text that is no longer the model's.
+  else await readDisk(model);
+}
+
+/** Gives a model the disk's text, as one step of its undo. The model then counts as saved. */
+function takeDisk(model: Model, { text, hash }: FileText): void {
+  model.encoding = text.encoding;
+  if (hash !== model.hash) {
+    model.hash = hash;
+    model.isDiskEdit = true;
+    applyEdits(model, [{ range: model.model.getFullModelRange(), text: text.text }]);
+    model.isDiskEdit = false;
+  }
+
+  model.savedVersion = model.model.getAlternativeVersionId();
+  model.unsaved = false;
+  model.diskFile = null;
+}
+
+/** Writes a model's text to the disk, unless the disk's changed under it. */
+export async function writeUnchanged(model: Model, encoding?: Encoding): Promise<void> {
+  await readDisk(model);
+  if (!model.diskFile) await write(model, encoding);
+}
+
+/** Writes a model's text to the disk. A model typed in meanwhile stays unsaved. */
+async function write(model: Model, encoding = model.encoding): Promise<void> {
+  // Go's buffer must have the text that is written, or it would count as unsaved.
+  await sendText(model);
+  if (model.model.isDisposed()) return;
+  const text = model.model.getValue();
+  const version = model.model.getAlternativeVersionId();
+  const hash = await workspace.Write(model.place.path, { text, encoding });
+  if (model.model.isDisposed()) return;
+  model.hash = hash;
+  model.encoding = encoding;
+  model.savedVersion = version;
+  model.unsaved = model.model.getAlternativeVersionId() !== version;
+  model.diskFile = null;
+  models.forEach((other) => {
+    if (other !== model) void judge(other);
+  });
+}
+
+/** Shows Go's diagnostics of a model as its markers. An answer for an older text is dropped. */
+async function judge(model: Model): Promise<void> {
+  await flushText(model);
+  const version = model.sentVersion;
+  const diagnostics = (await editorApi.Judge(model.place.path)) ?? [];
+  if (!isAtVersion(model, version)) return;
   model.diagnostics = diagnostics;
   const markers = diagnostics.map((diagnostic) => ({
     ...diagnostic.range,
@@ -303,32 +439,4 @@ function setMarkers(model: Model, diagnostics: Diagnostic[]): void {
     code: diagnostic.code,
   }));
   monaco.editor.setModelMarkers(model.model, "pmt", markers);
-}
-
-/**
- * applyChange applies a change on disk to its file's model. A model with unsaved text keeps the disk text beside its
- * own until the user picks one.
- */
-export async function applyChange(path: string): Promise<void> {
-  const place = await loadQuery(placeQuery(path));
-  const model = place && models.get(place.foldedPath);
-  if (!model) return;
-  const cache = useQueryCache();
-  const { data: file } = await cache.fetch(cache.ensure(fileQuery(path)));
-  if (!file) return;
-  // A write this window made arrives as a change too.
-  if (file.text.text === model.disk.text) model.diskText = null;
-  else if (model.unsaved) model.diskText = file.text;
-  else setText(model, file.text);
-}
-
-/** setText replaces a model's text with text from disk, as one undoable edit. The model then counts as saved. */
-export function setText(model: Model, text: Text): void {
-  model.isDiskEdit = true;
-  applyEdits(model, [{ range: model.model.getFullModelRange(), text: text.text }]);
-  model.isDiskEdit = false;
-  model.encoding = text.encoding;
-  model.disk = { version: model.model.getAlternativeVersionId(), text: text.text };
-  model.unsaved = false;
-  model.diskText = null;
 }

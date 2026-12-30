@@ -20,7 +20,7 @@ import OriginChip from "@/components/OriginChip.vue";
 import RichEditor from "@/components/RichEditor.vue";
 import { loadQuery } from "@/lib/query";
 import { outlineQuery } from "@/queries/editor";
-import { copiesQuery, fileQuery, folderQuery } from "@/queries/workspace";
+import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Group, type Side, type Tab } from "@/stores/editor";
 import { THIS_WINDOW, useWindowsStore } from "@/stores/windows";
@@ -33,7 +33,16 @@ import GitDiff from "./GitDiff.vue";
 import ImageView from "./ImageView.vue";
 import StartPage from "./StartPage.vue";
 import VisualPane from "./visual/VisualPane.vue";
-import { applyEdits, findModel, save, setText, type Model } from "./editor/models";
+import {
+  applyEdits,
+  ask,
+  findModel,
+  isBinary,
+  keepDisk,
+  keepMine,
+  save,
+  type Model,
+} from "./editor/models";
 import { findFileReview, goToChange, keepFile, locateChange, undoFile } from "./editor/review";
 import { findIcon, VIEWS } from "./editor/tabs";
 
@@ -75,15 +84,8 @@ const place = computed(() => (activeTab.value ? editor.placeOf(activeTab.value.k
 const model = computed(() =>
   activeTab.value && !activeTab.value.side ? findModel(activeTab.value.key) : null,
 );
-const hasCode = computed(
-  () => !activeTab.value?.side && !!place.value && VIEWS[place.value.format].view === "code",
-);
-const { data: file } = useQuery(() => ({
-  ...fileQuery(place.value?.path ?? ""),
-  enabled: hasCode.value,
-}));
 const isUnshown = computed(
-  () => !!place.value && (!VIEWS[place.value.format].view || !!file.value?.binary),
+  () => !!place.value && (!VIEWS[place.value.format].view || isBinary(place.value.foldedPath)),
 );
 const isDrawable = computed(() => editor.isDrawable(activeTab.value));
 const isVisual = computed(() => active && editor.mode === "visual" && isDrawable.value);
@@ -113,8 +115,8 @@ const {
   data: within,
   variables: located,
 } = useMutation({
-  mutation: ({ place: { path }, caret }: Model) =>
-    editorApi.ListAncestors(path, caret.line, caret.column),
+  mutation: ({ model: textModel, place: { path }, caret }: Model) =>
+    ask(textModel, () => editorApi.ListAncestors(path, caret.line, caret.column)),
 });
 // A file outside the workspace is under no root: its path is its one crumb. A tab with no text has no keys.
 const crumbs = computed(() => [
@@ -159,20 +161,14 @@ watchDebounced(
 );
 // A tab drag ends with a drop or a drag end that reaches the window wherever it lands.
 useEventListener(window, ["drop", "dragend"], endDrag);
-const { mutate: saveModel } = useMutation({ mutation: save });
+const { mutate: saveModel } = useMutation({ mutation: (model: Model) => save(model) });
 const { mutate: keepAll } = useMutation({ mutation: keepFile });
 const { mutate: undoAll } = useMutation({ mutation: undoFile });
 const comparing = shallowRef(false);
+const { mutate: saveMine } = useMutation({ mutation: keepMine, onMutate: closeCompare });
+const { mutate: applyDisk } = useMutation({ mutation: keepDisk, onMutate: closeCompare });
 
-/** saveMine saves a model's text over the disk's text, and closes the compare. */
-function saveMine(fileModel: Model): void {
-  saveModel(fileModel);
-  comparing.value = false;
-}
-
-/** applyDisk replaces a model's unsaved text with the disk's text, and closes the compare. */
-function applyDisk(fileModel: Model): void {
-  if (fileModel.diskText) setText(fileModel, fileModel.diskText);
+function closeCompare(): void {
   comparing.value = false;
 }
 
@@ -244,7 +240,7 @@ function describe(tab: Tab) {
     suffix: tab.side ? (tab.hash?.slice(0, 7) ?? tab.side) : "",
     readOnly: !!tabPlace?.readOnly && !tab.side,
     unsaved: !!findModel(tab.key)?.unsaved,
-    stale: !!findModel(tab.key)?.diskText,
+    stale: !!findModel(tab.key)?.diskFile,
   };
 }
 
@@ -673,7 +669,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
       </UTooltip>
     </div>
     <div
-      v-if="model?.diskText"
+      v-if="model?.diskFile"
       class="flex h-9.5 shrink-0 items-center gap-2.5 border-b border-default bg-(--orange-soft) ps-3.5 pe-3 text-12"
     >
       <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
@@ -730,7 +726,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
             class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-default"
           >
             <CompareView
-              :left="model.diskText.text"
+              :left="model.diskFile.text.text"
               :right="model.model.getValue()"
               :left-path="model.place.path"
               :right-path="model.place.path"

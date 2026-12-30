@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/texture"
@@ -53,12 +55,46 @@ type Place struct {
 	Hider  string      `json:"hider"`
 }
 
-// FileText pairs a file's Place with its decoded text and any unsaved editor buffer text.
+// FileText is a file's Place, its decoded text on the disk and its unsaved text in the editor.
 type FileText struct {
-	Place  Place      `json:"place"`
-	Text   files.Text `json:"text"`
-	Draft  string     `json:"draft"`
-	Binary bool       `json:"binary"`
+	Place Place      `json:"place"`
+	Text  files.Text `json:"text"`
+
+	// Hash is the files.HashText of Text.
+	Hash string `json:"hash"`
+
+	// Unsaved is nil where the editor has no text that the disk lacks.
+	Unsaved *UnsavedText `json:"unsaved"`
+	Binary  bool         `json:"binary"`
+}
+
+// UnsavedText is the text of an open file that is not on the disk.
+type UnsavedText struct {
+	Text string `json:"text"`
+
+	// Hash is the files.HashText of the disk's text that Text was typed on.
+	Hash string `json:"hash"`
+
+	// DiskChanged is true where the disk has another text since.
+	DiskChanged bool `json:"diskChanged"`
+}
+
+// FileEdit is the edits of one file, which hold for one text of it alone.
+type FileEdit struct {
+	Path string `json:"path"`
+
+	// Hash is the files.HashText of that text, or "" for a file that the edits make.
+	Hash  string `json:"hash"`
+	Edits []Edit `json:"edits"`
+}
+
+// AppliedEdits is what ApplyEdits did.
+type AppliedEdits struct {
+	// Undo has, for each edited file, the edits that take its edits back.
+	Undo []FileEdit `json:"undo"`
+
+	// Left has a sentence for each file left as it was, which says why.
+	Left []string `json:"left"`
 }
 
 const (
@@ -268,29 +304,55 @@ func isListed(name string, hideDots bool) bool {
 	return name != ".git" && (!hideDots || !game.IsHiddenDir(name))
 }
 
-// Read returns path's decoded text, its Place and any unsaved buffer text, marking binary files.
+// Read returns path's decoded text, its Place and any unsaved text, marking binary files. A file
+// deleted while it is open is no error: all its text is unsaved.
 func (s *Service) Read(path string) (FileText, error) {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return FileText{}, err
 	}
 
-	place := ws.Locate(path)
+	return ws.readFile(path)
+}
+
+// readFile is what Read returns. It alone says whether a file has unsaved text and whether the disk
+// has changed under it.
+func (w *Workspace) readFile(path string) (FileText, error) {
+	file := FileText{Place: w.Locate(path)}
+	typed, open := w.findBuffer(path)
+
 	text, err := files.ReadText(path)
-	if errors.Is(err, files.ErrBinary) {
-		return FileText{Place: place, Binary: true}, nil
+	file.Place.Missing = errors.Is(err, fs.ErrNotExist)
+	switch {
+	case errors.Is(err, files.ErrBinary):
+		file.Binary = true
+
+		return file, nil
+
+	case err != nil && (!open || !file.Place.Missing):
+		return file, err
 	}
 
-	if err == nil && text.Text == "" && text.Encoding == files.EncodingUTF8 {
-		text.Encoding = place.Format.DefaultEncoding()
+	if text.Text == "" && text.Encoding != files.EncodingUTF8BOM {
+		text.Encoding = file.Place.Format.DefaultEncoding()
 	}
 
-	unsaved, open := ws.LookupBuffer(path)
-	if !open || unsaved == text.Text {
-		unsaved = ""
+	file.Text, file.Hash = text, files.HashText(text.Text)
+	if !open {
+		return file, nil
 	}
 
-	return FileText{Place: place, Text: text, Draft: unsaved}, err
+	source := typed.document.Tree.Src
+	typedHash := files.HashText(source)
+	if file.Place.Missing || (typedHash != typed.hash && typedHash != file.Hash) {
+		file.Unsaved = &UnsavedText{
+			Text:        source,
+			Hash:        typed.hash,
+			DiskChanged: !file.Place.Missing && file.Hash != typed.hash,
+		}
+	}
+
+	return file, nil
 }
 
 // ReadHeader returns an image file's decoded header when path lies inside the open workspace.
@@ -389,9 +451,133 @@ func (w *Workspace) verifyWritable(place Place) error {
 	return nil
 }
 
-// Write writes text to path in its encoding.
-func (s *Service) Write(path string, text files.Text) error {
-	return s.WriteBytes(path, text.Encode())
+// Write writes text to path in its encoding, and returns the files.HashText of it.
+func (s *Service) Write(path string, text files.Text) (string, error) {
+	ws, err := s.FindWritable(path)
+	if err != nil {
+		return "", err
+	}
+
+	if err := files.WriteText(path, text); err != nil {
+		return "", err
+	}
+
+	hash := files.HashText(text.Text)
+	ws.saveBuffer(path, text.Text, hash)
+
+	return hash, nil
+}
+
+// MakeFileEdit returns the given edits of source, which is path's text as LoadSource gives it.
+func MakeFileEdit(path, source string, edits []Edit) FileEdit {
+	edit := FileEdit{Path: path, Edits: edits}
+	if source != "" || files.IsFile(path) {
+		edit.Hash = files.HashText(source)
+	}
+
+	return edit
+}
+
+// MakeAddition returns the edit that adds text to the end of source, as MakeFileEdit does.
+func MakeAddition(path, source, text string) FileEdit {
+	end := jomini.Span{Start: len(source), End: len(source)}
+	edits := []jomini.Edit{{Span: end, Text: text}}
+
+	return MakeFileEdit(path, source, ToEdits(source, jomini.NewLines(source), edits))
+}
+
+// ApplyEdits edits files on the disk and scans them, and makes those that are missing. It leaves a
+// file that may not be changed, has unsaved text or has another text than its edits are for.
+func (s *Service) ApplyEdits(edits []FileEdit) (AppliedEdits, error) {
+	ws, err := s.OpenWorkspace()
+	if err != nil {
+		return AppliedEdits{}, err
+	}
+
+	var applied AppliedEdits
+	var changes []FileChange
+	for _, edit := range edits {
+		undo, err := s.editFile(edit)
+		if err != nil {
+			applied.Left = append(applied.Left, err.Error())
+
+			continue
+		}
+
+		changes = append(changes, FileChange{Path: edit.Path})
+		applied.Undo = append(applied.Undo, undo)
+	}
+
+	// A file that cannot be scanned waits for the folder watcher's next scan.
+	_ = ws.Rescan(changes)
+
+	return applied, nil
+}
+
+// EditFiles is ApplyEdits for a caller that offers no undo. It returns the paths of the edited
+// files, and an error that names those it left.
+//
+//wails:ignore
+func (s *Service) EditFiles(edits []FileEdit) ([]string, error) {
+	applied, err := s.ApplyEdits(edits)
+	paths := make([]string, len(applied.Undo))
+	for position, edit := range applied.Undo {
+		paths[position] = edit.Path
+	}
+
+	if len(applied.Left) > 0 {
+		err = errors.New(strings.Join(applied.Left, "\n"))
+	}
+
+	return paths, err
+}
+
+// editFile applies edits to a file on the disk, and returns the edits that take them back.
+func (s *Service) editFile(edit FileEdit) (FileEdit, error) {
+	file, err := s.Read(edit.Path)
+	name := cmp.Or(file.Place.RelativePath, edit.Path)
+	switch {
+	case file.Unsaved != nil:
+		return FileEdit{}, fmt.Errorf("%s has unsaved text", name)
+
+	case file.Place.Missing:
+		file.Hash, file.Text.Encoding = "", file.Place.Format.DefaultEncoding()
+
+	case err != nil:
+		return FileEdit{}, err
+
+	case edit.Hash == "":
+		return FileEdit{}, fmt.Errorf("%s exists already", name)
+	}
+
+	if file.Hash != edit.Hash {
+		return FileEdit{}, fmt.Errorf("%s has changed since", name)
+	}
+
+	source := file.Text.Text
+	lines, ending := jomini.NewLines(source), jomini.LineEnding(source)
+	changes := make([]jomini.Edit, len(edit.Edits))
+	for position, change := range edit.Edits {
+		text := strings.ReplaceAll(change.Text, "\r\n", "\n")
+		changes[position] = jomini.Edit{
+			Span: jomini.ToSpan(source, lines, change.Range),
+			Text: strings.ReplaceAll(text, "\n", ending),
+		}
+	}
+
+	if file.Text.Text, err = jomini.Apply(source, changes); err != nil {
+		return FileEdit{}, fmt.Errorf("%s: %w", name, err)
+	}
+
+	hash, err := s.Write(edit.Path, file.Text)
+	if err != nil {
+		return FileEdit{}, fmt.Errorf("%s: %w", name, err)
+	}
+
+	edited := file.Text.Text
+	undo := ToEdits(edited, jomini.NewLines(edited), jomini.Reverse(source, changes))
+
+	return FileEdit{Path: edit.Path, Hash: hash, Edits: undo}, nil
 }
 
 // WriteBytes writes raw bytes atomically to a writable workspace path.
@@ -407,6 +593,22 @@ func (s *Service) WriteBytes(path string, content []byte) error {
 
 // CreateCopy copies path to the matching relative path inside modID and returns the new path.
 func (s *Service) CreateCopy(path, modID string) (string, error) {
+	target, err := s.ResolveCopy(path, modID)
+	if err != nil {
+		return "", err
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+
+	return target, s.WriteBytes(target, content)
+}
+
+// ResolveCopy returns the path that a copy of path has in modID. It fails where modID has the file
+// already.
+func (s *Service) ResolveCopy(path, modID string) (string, error) {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return "", err
@@ -427,12 +629,7 @@ func (s *Service) CreateCopy(path, modID string) (string, error) {
 		return "", fmt.Errorf("%s has %s already", ws.DescribeMod(modID), place.RelativePath)
 	}
 
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-
-	return target, s.WriteBytes(target, content)
+	return target, nil
 }
 
 // CreateFile creates an empty file and its parent folders, failing if path already exists.

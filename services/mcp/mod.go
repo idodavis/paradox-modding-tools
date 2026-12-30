@@ -17,7 +17,6 @@ import (
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/texture"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/health"
@@ -372,7 +371,7 @@ func (s *Service) override(request copyRequest) (any, error) {
 		)
 	}
 
-	return s.previewFix(*fix)
+	return s.previewEdits(fix, fix.Edits)
 }
 
 func (s *Service) fix(request fixRequest) (any, error) {
@@ -416,7 +415,7 @@ func (s *Service) fix(request fixRequest) (any, error) {
 		)
 	}
 
-	return s.previewFix(fixes[0])
+	return s.previewEdits(fixes[0], fixes[0].Edits)
 }
 
 func findDiagnosticLine(diagnostics []jomini.Diagnostic, code string) int {
@@ -427,18 +426,6 @@ func findDiagnosticLine(diagnostics []jomini.Diagnostic, code string) int {
 	}
 
 	return 0
-}
-
-func (s *Service) previewFix(fix editor.Fix) (any, error) {
-	return s.preview(slices.Collect(maps.Keys(fix.Edits)), fix, func() (any, error) {
-		if fix.Creates != "" && !files.IsFile(fix.Creates) {
-			if err := s.Workspace.CreateFile(fix.Creates); err != nil {
-				return nil, err
-			}
-		}
-
-		return s.writeEdits(fix.Edits)
-	})
 }
 
 func (s *Service) format(request formatRequest) (any, error) {
@@ -459,11 +446,7 @@ func (s *Service) format(request formatRequest) (any, error) {
 		return nil, errors.New("the file needs no formatting, or is no script file PMT can parse")
 	}
 
-	change := map[string][]workspace.Edit{request.Path: edits}
-
-	return s.preview([]string{request.Path}, change, func() (any, error) {
-		return s.writeEdits(change)
-	})
+	return s.previewFile(request.Path, edits)
 }
 
 func (s *Service) readListing(request listingRequest) (listingAnswer, error) {
@@ -524,14 +507,12 @@ func (s *Service) rename(request renameRequest) (any, error) {
 		)
 	}
 
-	edits, err := s.Editor.Rename(request.Path, request.Line, request.Column, request.Text)
+	renaming, err := s.Editor.Rename(request.Path, request.Line, request.Column, request.Text)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.preview(slices.Collect(maps.Keys(edits)), edits, func() (any, error) {
-		return s.writeEdits(edits)
-	})
+	return s.previewEdits(renaming, renaming.Edits)
 }
 
 func (s *Service) applyEdit(request entryEditRequest) (any, error) {
@@ -552,13 +533,9 @@ func (s *Service) applyEdit(request entryEditRequest) (any, error) {
 		)
 	}
 
-	edits := map[string][]workspace.Edit{
-		request.Path: {{Range: definitions[0].Range, Text: request.Text}},
-	}
-
-	return s.preview([]string{request.Path}, edits, func() (any, error) {
-		return s.writeEdits(edits)
-	})
+	return s.previewFile(
+		request.Path, []workspace.Edit{{Range: definitions[0].Range, Text: request.Text}},
+	)
 }
 
 func collectDocumentSymbols(
@@ -625,13 +602,41 @@ func (s *Service) confirm(accessToken string) (any, error) {
 	return apply()
 }
 
+// previewFile previews edits of one file's text as it is now.
+func (s *Service) previewFile(path string, edits []workspace.Edit) (any, error) {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return nil, err
+	}
+
+	source, err := ws.LoadSource(path)
+	if err != nil {
+		return nil, err
+	}
+
+	fileEdits := []workspace.FileEdit{workspace.MakeFileEdit(path, source, edits)}
+
+	return s.previewEdits(fileEdits, fileEdits)
+}
+
+func (s *Service) previewEdits(change any, edits []workspace.FileEdit) (any, error) {
+	paths := make([]string, len(edits))
+	for pos, edit := range edits {
+		paths[pos] = edit.Path
+	}
+
+	return s.preview(paths, change, func() (any, error) {
+		return s.Workspace.EditFiles(edits)
+	})
+}
+
 func (s *Service) preview(paths []string, change any, apply func() (any, error)) (any, error) {
 	if _, err := s.Workspace.FindWritable(paths...); err != nil {
 		return nil, err
 	}
 
 	for _, target := range paths {
-		if text, err := s.Workspace.Read(target); err == nil && text.Draft != "" {
+		if text, err := s.Workspace.Read(target); err == nil && text.Unsaved != nil {
 			return nil, fmt.Errorf(
 				"%s has changes the user has not saved; ask them to save or discard them first",
 				target,
@@ -651,33 +656,4 @@ func (s *Service) preview(paths []string, change any, apply func() (any, error))
 	s.pending[accessToken] = apply
 
 	return WritePreview{Change: change, AccessToken: accessToken}, nil
-}
-
-func (s *Service) writeEdits(edits map[string][]workspace.Edit) ([]string, error) {
-	paths := slices.Sorted(maps.Keys(edits))
-	for pos, target := range paths {
-		text, err := files.ReadText(target)
-		if err != nil {
-			return paths[:pos], err
-		}
-
-		lines := jomini.NewLines(text.Text)
-		changes := make([]jomini.Edit, 0, len(edits[target]))
-		for _, edit := range edits[target] {
-			changes = append(changes, jomini.Edit{
-				Span: jomini.ToSpan(text.Text, lines, edit.Range),
-				Text: edit.Text,
-			})
-		}
-
-		if text.Text, err = jomini.Apply(text.Text, changes); err != nil {
-			return paths[:pos], err
-		}
-
-		if err := s.Workspace.Write(target, text); err != nil {
-			return paths[:pos], err
-		}
-	}
-
-	return paths, nil
 }

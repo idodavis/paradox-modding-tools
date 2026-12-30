@@ -3,16 +3,17 @@ import { defineStore } from "pinia";
 import { useMutation, useQuery } from "@pinia/colada";
 import { StorageSerializers, until, useLocalStorage, useSessionStorage } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
+import { partition } from "es-toolkit";
 import type { IPosition, IRange } from "monaco-editor";
 import { ref, shallowReactive, shallowRef, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { confirm } from "@/lib/feedback";
+import { isWithin } from "@/lib/file";
 import { list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import {
-  applyChange,
-  applyEdits,
+  applyChanges,
   closeModel,
   findModel,
   openModel,
@@ -20,13 +21,14 @@ import {
   unsavedModels,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
-import { fileQuery, placeQuery, workspacesQuery } from "@/queries/workspace";
+import { placeQuery, workspacesQuery } from "@/queries/workspace";
 import { Format } from "@internal/engine/game/models";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 
 import { useSettingsStore } from "./settings";
+import { useUndoStore, type Step } from "./undo";
 import { HAS_EDITORS, IS_EXPLORER, THIS_WINDOW, useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
@@ -174,30 +176,19 @@ export const useEditorStore = defineStore("editor", () => {
     places.delete(place.foldedPath);
   }
 
-  /** applyFixAsync applies a quick fix: creates its file, edits the models, and shows the place it reveals. */
-  async function applyFixAsync(fix: Fix): Promise<void> {
-    if (fix.creates) {
-      const place = await loadQuery(placeQuery(fix.creates));
-      if (place?.format === Format.FormatLocalization)
-        await workspaceApi.CreateLocalization(fix.creates);
-      else await workspaceApi.CreateFile(fix.creates);
-    }
-
-    for (const [path, edits] of Object.entries(fix.edits ?? {})) {
-      const place = await loadQuery(placeQuery(path));
-      if (place) applyEdits(await openModel(place), edits ?? []);
-    }
-
-    if (!fix.reveal) return;
+  /** Applies a quick fix or an override as one step, and shows the place it reveals. */
+  async function applyFix(fix: Fix): Promise<Step | null> {
+    const step = await useUndoStore().edit(fix.title, () => Promise.resolve(fix.edits));
+    if (!fix.reveal || !step) return step;
     const group = activeGroup();
     const row = state.value.rows.find((candidate) => !!group && candidate.columns.includes(group));
     const neighbor = group && row?.columns[row.columns.indexOf(group) + 1];
     if (neighbor) activate(neighbor.id);
     else split("row");
     show(fix.reveal.place, fix.reveal.range);
-  }
 
-  const { mutate: applyFix } = useMutation({ mutation: applyFixAsync });
+    return step;
+  }
 
   watch(() => workspace.activeId(), loadLayout, { immediate: true });
   watch(
@@ -217,9 +208,9 @@ export const useEditorStore = defineStore("editor", () => {
     { deep: true },
   );
   Events.On("workspace:file-changed", ({ data }) => {
-    data?.forEach(({ path, deleted }) => {
-      void (deleted ? closeDeleted(path) : applyChange(path));
-    });
+    const [deleted, changed] = partition(data ?? [], (change) => change.deleted);
+    deleted.forEach(({ path }) => void closeDeleted(path));
+    void applyChanges(changed.map(({ path }) => path));
   });
 
   /** Closes the tabs of a deleted file, or of the files of a deleted folder, but for those with unsaved text. */
@@ -234,9 +225,7 @@ export const useEditorStore = defineStore("editor", () => {
 
   /** listUnder lists the places of the open files at the given folded path or under it. */
   function listUnder(foldedPath: string): Place[] {
-    return [...places.values()].filter(
-      (place) => place.foldedPath === foldedPath || place.foldedPath.startsWith(`${foldedPath}/`),
-    );
+    return [...places.values()].filter((place) => isWithin(foldedPath, place.foldedPath));
   }
 
   function makeLayout(): Layout {
@@ -293,9 +282,8 @@ export const useEditorStore = defineStore("editor", () => {
   async function openFile(place: Place, range?: IRange): Promise<void> {
     places.set(place.foldedPath, place);
     if (VIEWS[place.format].view !== "code") return;
-    if ((await loadQuery(fileQuery(place.path)))?.binary) return;
     const model = await openModel(place);
-    if (!range) return;
+    if (!model || !range) return;
     model.caret = { line: range.startLineNumber, column: range.startColumn };
     request.value = { key: place.foldedPath, range };
   }
@@ -708,7 +696,7 @@ export const useEditorStore = defineStore("editor", () => {
     renameModel(key, place);
   }
 
-  // A rename or a fix can leave an unsaved file with no tab, so it gets one.
+  // Typing in a peek leaves an unsaved file with no tab, so it gets one.
   watch(
     () => unsavedModels().filter((model) => !find(tabId({ key: model.place.foldedPath }))),
     (untabbed) => {
@@ -762,7 +750,6 @@ export const useEditorStore = defineStore("editor", () => {
     move,
     rename,
     applyFix,
-    applyFixAsync,
   };
 });
 

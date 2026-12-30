@@ -13,9 +13,11 @@ import * as git from "@services/git/service";
 import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
-import { confirm, copyText, reportError, toast } from "@/lib/feedback";
+import { confirm, copyText, reportError } from "@/lib/feedback";
+import { plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import {
+  ask,
   findModel,
   save,
   saveUnsaved,
@@ -27,6 +29,7 @@ import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
 import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
+import { offerUndo, useUndoStore, type Direction } from "@/stores/undo";
 import { COMMAND_BUS, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 
@@ -110,7 +113,7 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-save-all",
     kbds: ["meta", "alt", "S"],
     when: () => unsavedModels().length > 0,
-    onSelect: () => run(() => Promise.all(unsavedModels().map(save))),
+    onSelect: () => run(() => Promise.all(unsavedModels().map((model) => save(model)))),
   },
   {
     id: "editor.close",
@@ -256,16 +259,17 @@ export const COMMANDS: readonly Command[] = [
     label: "Undo",
     icon: "i-lucide-undo-2",
     kbds: ["meta", "Z"],
-    when: hasModel,
-    onSelect: actOn(activeModel, (model) => void model.model.undo()),
+    when: () => hasModel() || useUndoStore().steps.undo.length > 0,
+    onSelect: (event: Event) => undoOrRedo("undo", event),
   },
   {
     id: "editor.redo",
     label: "Redo",
     icon: "i-lucide-redo-2",
     kbds: ["meta", "Y"],
-    when: hasModel,
-    onSelect: actOn(activeModel, (model) => void model.model.redo()),
+    secondKbds: ["meta", "shift", "Z"],
+    when: () => hasModel() || useUndoStore().steps.redo.length > 0,
+    onSelect: (event: Event) => undoOrRedo("redo", event),
   },
   {
     id: "file.new",
@@ -294,7 +298,9 @@ export const COMMANDS: readonly Command[] = [
           Filename: place.name,
           ButtonText: "Rename",
         });
-        if (target) await useEditorStore().rename(place.path, target);
+        if (!target) return;
+        const moves = [{ from: place.path, to: target }];
+        await useUndoStore().move(`Renamed ${place.name}`, moves);
       }),
     ),
   },
@@ -754,20 +760,29 @@ export function canCopyToMod(places: Place[]): boolean {
 }
 
 /**
- * copyToMod copies files of the game or of other mods into a mod and opens
- * the copies. A file the mod has already is reported, and the others are
- * still copied.
+ * Copies files of the game or of other mods into a mod as one step, and opens the copies. A file
+ * the mod has already is reported, and the others are still copied.
  */
 export function copyToMod(places: Place[]): void {
-  chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(places), (modId) => {
-    for (const place of places)
-      run(async () => {
-        const target = await loadQuery(
-          placeQuery(await workspaceApi.CreateCopy(place.path, modId)),
+  chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(places), (modId) =>
+    run(async () => {
+      const paths: string[] = [];
+      for (const place of places) {
+        await workspaceApi.CreateCopy(place.path, modId).then(
+          (path) => paths.push(path),
+          (error: unknown) => reportError(error, "command"),
         );
-        if (target) useEditorStore().show(target);
-      });
-  });
+      }
+
+      if (!paths.length) return;
+      const owner = useWorkspaceStore().originName(modId);
+      await useUndoStore().recordMade(`Copied ${plural(paths.length, "file")} to ${owner}`, paths);
+      for (const path of paths) {
+        const copy = await loadQuery(placeQuery(path));
+        if (copy) useEditorStore().show(copy);
+      }
+    }),
+  );
 }
 
 /** chooseMod runs an action on the only mod of the given ids, or has the palette ask which when there are more. */
@@ -811,9 +826,9 @@ export async function findOverride(
 let overriding = false;
 
 /**
- * overrideEntry copies the entry at a position of a read-only file into a mod, saves and opens the copy, and says
- * where it went. It does nothing while another override is under way. The promise stays unsettled if the palette's
- * question is closed unanswered.
+ * Copies the entry at a position of a read-only file into a mod as one step, opens the copy, and
+ * says where it went. It does nothing while another override is under way. The promise stays
+ * unsettled if the palette's question is closed unanswered.
  */
 export function overrideEntry(
   place: Place,
@@ -839,17 +854,10 @@ export function overrideEntry(
           try {
             const fix = await editorApi.BuildOverride(place.path, line, column, target);
             if (!fix) return;
-            await useEditorStore().applyFixAsync(fix);
-            const copy = fix.reveal?.place;
-            if (!copy) return;
-            // Saving puts the copy in the index, so the entry cannot be overridden into the mod a second time.
-            const model = findModel(copy.foldedPath);
-            if (model) await save(model);
-            toast?.add({
-              title: `${text || "The definition"} copied into ${copy.relativePath}`,
-              description: fix.summary,
-              color: "success",
-            });
+            const step = await useEditorStore().applyFix(fix);
+            if (!step) return;
+            const copied = `${text || "The definition"} copied into ${fix.reveal?.place.relativePath}`;
+            offerUndo(step, copied, fix.summary);
           } finally {
             overriding = false;
             settle();
@@ -875,18 +883,17 @@ export function findGameCopy(place: Place, copies: Place[] | null | undefined): 
 }
 
 /**
- * trashFile asks whether to move a file or folder to PMT's trash, moves it and offers to bring it back. It returns
- * where the file went in the trash, or "" if the user said no.
+ * Asks whether to move a file or folder to PMT's trash, moves it and offers to bring it back.
+ * Returns whether it went. The question ends with the given consequence.
  */
-export async function trashFile(path: string, label: string, note = ""): Promise<string> {
-  const body = `${label} goes to PMT's trash.${note}`;
+export async function trashFile(path: string, label: string, consequence = ""): Promise<boolean> {
+  const body = `${label} goes to PMT's trash.${consequence}`;
   if (!(await confirm.open({ title: "Delete?", body, confirm: "Delete", destructive: true })))
-    return "";
-  const trashed = await workspaceApi.Delete(path);
-  const undo = () => run(() => workspaceApi.Restore(trashed, path));
-  toast?.add({ title: "Deleted", description: label, actions: [{ label: "Undo", onClick: undo }] });
+    return false;
+  const step = await useUndoStore().move(`Deleted ${label}`, [{ from: path, to: "" }]);
+  if (step) offerUndo(step, "Deleted", label);
 
-  return trashed;
+  return !!step;
 }
 
 /**
@@ -1018,7 +1025,9 @@ export function openPage(name: PageName): void {
 
 /** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */
 async function openAlmanac(model: Model): Promise<void> {
-  const card = await editorApi.Hover(model.place.path, model.caret.line, model.caret.column);
+  const card = await ask(model.model, () =>
+    editorApi.Hover(model.place.path, model.caret.line, model.caret.column),
+  );
   if (card?.node) {
     await router.push({
       name: "almanac",
@@ -1036,5 +1045,21 @@ async function createPath(place: Place, folder: boolean): Promise<void> {
     Directory: place.root,
     ButtonText: "Create",
   });
-  if (path) await (folder ? workspaceApi.CreateFolder(path) : workspaceApi.CreateFile(path));
+  if (!path) return;
+  const undoStore = useUndoStore();
+  await (folder
+    ? undoStore.makeFolder(path)
+    : undoStore.edit(title, () => Promise.resolve([{ path, hash: "", edits: null }])));
+}
+
+/**
+ * Undoes or redoes the newest step for a key, which comes here only from outside a text editor. In
+ * Visual, from the palette, and where there is no step, it undoes or redoes in the active file.
+ */
+function undoOrRedo(direction: Direction, event?: Event): void {
+  const editor = useEditorStore();
+  const undoStore = useUndoStore();
+  const isInFile = !(event instanceof KeyboardEvent) || editor.viewOf(activeTab()) === "visual";
+  const hasStep = undoStore.steps[direction].length > 0;
+  void undoStore.go(direction, isInFile || !hasStep ? activeModel() : null);
 }

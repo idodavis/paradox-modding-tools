@@ -29,6 +29,7 @@ import {
   removeMod,
   trashFile,
 } from "@/app/commands";
+import { plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { gitStatusQuery } from "@/queries/git";
 import { fileSearchQuery } from "@/queries/search";
@@ -37,6 +38,7 @@ import { useAgentStore } from "@/stores/agent";
 import { tabId, useEditorStore } from "@/stores/editor";
 import { useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
+import { useUndoStore, type Move, type Step } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import {
   FILE_DRAG,
@@ -48,7 +50,6 @@ import {
 import * as app from "@services/app/service";
 import * as editorApi from "@services/editor/service";
 import type { FileChange, Place } from "@services/workspace/models";
-import * as service from "@services/workspace/service";
 
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
@@ -93,20 +94,17 @@ const FILTER_HITS = 500;
 /** MENU_CONTENT is the context menu's content options, one object so the menu is not drawn again on each render. */
 const MENU_CONTENT = { onCloseAutoFocus: resume };
 
-/**
- * A Move is one rename, move or delete done in the explorer, with the path on disk before it and the path after it.
- * A delete's path after it is in PMT's trash, and `isTrash` marks it.
- */
-interface Move {
-  oldPath: string;
-  newPath: string;
-  isTrash?: true;
+/** A row before and after the tree moved it. */
+interface Renamed {
+  source: string;
+  destination: string;
 }
 
 const agent = useAgentStore();
 const editor = useEditorStore();
 const git = useGitStore();
 const settings = useSettingsStore();
+const undo = useUndoStore();
 const windows = useWindowsStore();
 const workspace = useWorkspaceStore();
 const commandBus = useEventBus(COMMAND_BUS);
@@ -119,8 +117,9 @@ const filter = shallowRef("");
 // Every row of the tree is a path with its root's label first and a slash after each folder.
 const places = new Map<string, Place>(); // a row's place: each root's, and each row a folder listing gave
 const members = new Map<string, Set<string>>(); // the rows of each listed folder row
-// Each new row's path on disk, and the function that stops watching for its rename to be cancelled.
-const drafts = new Map<string, { path: string; stop: () => void }>();
+// Each new row's step, the move in it that made the file or folder, and the function that stops
+// watching for its naming to be cancelled.
+const drafts = new Map<string, { step: Step; made: Move; stop: () => void }>();
 const icons: Record<string, { name: string; viewBox: string }> = {}; // a file's icon by its name
 // The roots' rows in their origins' colors, in a sheet of their own so a new color needs no new tree.
 const rootSheet = new CSSStyleSheet();
@@ -130,7 +129,6 @@ const undrawableSheet = new CSSStyleSheet();
 // A dot folder or file, and what a dot folder holds, is dimmed as hidden.
 const dotSheet = new CSSStyleSheet();
 dotSheet.replaceSync('[data-item-path*="/."] { color: var(--fg-3); }');
-const history = { done: [] as Move[], undone: [] as Move[] };
 // What a menu item chose to do, run once the menu has closed and released the keyboard.
 let deferred: (() => void) | undefined;
 
@@ -210,21 +208,27 @@ function mount(): void {
 
         return isWritable(row) && !isRoot(row);
       },
-      onRename: ({ sourcePath, destinationPath, isFolder }) =>
-        rename({
-          source: rowOf(sourcePath, isFolder),
-          destination: rowOf(destinationPath, isFolder),
-        }),
+      onRename: ({ sourcePath, destinationPath, isFolder }) => {
+        const source = rowOf(sourcePath, isFolder);
+        const row = { source, destination: rowOf(destinationPath, isFolder) };
+        const made = drafts.get(source)?.made;
+        if (made) nameDraft({ ...row, made });
+        else rename({ label: `Renamed ${takeName(source)}`, rows: [row] });
+      },
     },
     dragAndDrop: writable.value && {
       canDrop: ({ target }) =>
         target.kind === "directory" && isWritable(target.directoryPath ?? ""),
       onDropComplete: ({ draggedPaths, target }) => {
-        for (const path of draggedPaths)
-          rename({
-            source: path,
-            destination: `${target.directoryPath}${takeName(path)}${path.endsWith("/") ? "/" : ""}`,
-          });
+        const rows = draggedPaths
+          .map((source) => ({
+            source,
+            destination: `${target.directoryPath}${takeName(source)}${source.endsWith("/") ? "/" : ""}`,
+          }))
+          .filter(({ source, destination }) => source !== destination);
+        const [first] = rows;
+        const moved = rows.length > 1 ? plural(rows.length, "file") : takeName(first?.source ?? "");
+        if (first) rename({ label: `Moved ${moved}`, rows });
       },
     },
   });
@@ -323,7 +327,7 @@ function rowOf(path: string, isFolder: boolean): string {
 
 /** findPath finds a row's path on disk. It is "" for a row the tree lacks. */
 function findPath(row: string): string {
-  return places.get(row)?.path ?? drafts.get(row)?.path ?? "";
+  return places.get(row)?.path ?? drafts.get(row)?.made.to ?? "";
 }
 
 /**
@@ -587,94 +591,75 @@ function collapseAll(): void {
   for (const row of listRows()) findHandle(row)?.collapse();
 }
 
-// The tree has moved the row already; a move Go refuses puts it back, and the app's toast says why.
+// The tree has moved the rows already, and those that Go refuses to move go back.
 const { mutate: rename } = useMutation({
-  mutation: async ({
-    source,
-    destination,
-  }: {
-    source: string;
-    destination: string;
-  }): Promise<Move> => {
-    const move = {
-      oldPath: findPath(source),
-      newPath: `${findPath(findParent(destination))}/${takeName(destination)}`,
-    };
-    try {
-      await editor.rename(move.oldPath, move.newPath);
-    } catch (error) {
-      view.value?.move(destination, source);
-      throw error;
-    }
-
-    return move;
-  },
-  onSuccess: (move, { source }) => {
-    drafts.get(source)?.stop();
-    drafts.delete(source);
-    record(move);
-    forget(source);
+  mutation: async ({ label, rows }: { label: string; rows: Renamed[] }) => {
+    const moves = rows.map(toMove);
+    const step = await undo.move(label, moves);
+    rows.forEach(({ source, destination }, index) => {
+      if (step?.moves.some((move) => move === moves[index])) forget(source);
+      else view.value?.move(destination, source);
+    });
   },
 });
 
-/** record adds a move to the history and drops the moves undone before it. */
-function record(move: Move): void {
-  history.done.push(move);
-  history.undone = [];
+// A new row's name is part of the step that made it.
+const { mutate: nameDraft } = useMutation({
+  mutation: async ({ made, ...row }: Renamed & { made: Move }) => {
+    const { from, to } = toMove(row);
+    await editor.rename(from, to);
+    made.to = to;
+    drafts.get(row.source)?.stop();
+    drafts.delete(row.source);
+    forget(row.source);
+  },
+  onError: (_error, { source, destination }) => view.value?.move(destination, source),
+});
+
+function toMove({ source, destination }: Renamed): Move {
+  return {
+    from: findPath(source),
+    to: `${findPath(findParent(destination))}/${takeName(destination)}`,
+  };
 }
 
-// Undoing a delete brings the file back from the trash, and redoing it deletes it again. The watcher updates the tree.
-const { mutate: replay } = useMutation({
-  mutation: async (isUndo: boolean) => {
-    const [stack, opposite] = isUndo
-      ? [history.done, history.undone]
-      : [history.undone, history.done];
-    const move = stack.pop();
-    if (!move) return;
-    if (!move.isTrash) {
-      await (isUndo
-        ? editor.rename(move.newPath, move.oldPath)
-        : editor.rename(move.oldPath, move.newPath));
-    } else if (isUndo) {
-      await service.Restore(move.newPath, move.oldPath);
-    } else {
-      move.newPath = await service.Delete(move.oldPath);
-    }
-
-    opposite.push(move);
-  },
-});
-
-/** step moves through the explorer's history: back for Ctrl Z, forward for Ctrl Y or Ctrl Shift Z. */
+/**
+ * Undoes or redoes the newest step for a key pressed in the tree. The app's shortcuts are kept from
+ * it, since they do not see that the tree's name box has the focus, and in Visual they act on the
+ * file.
+ */
 function step(event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
-  const isTyping = event
-    .composedPath()
-    .some((node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement);
-  if (!event.ctrlKey || isTyping || (key !== "z" && key !== "y")) return;
+  if (!event.ctrlKey || (key !== "z" && key !== "y")) return;
+  event.stopPropagation();
+  if (event.composedPath().some((node) => node instanceof HTMLInputElement)) return;
   event.preventDefault();
-  replay(key === "z" && !event.shiftKey);
+  void undo.go(key === "z" && !event.shiftKey ? "undo" : "redo");
 }
 
 /** create makes a new file or folder in a folder row and asks for its name in the tree. */
 const { mutate: create } = useMutation({
   mutation: async ({ folder, dir }: { folder: string; dir: boolean }) => {
     if (!members.has(folder)) await load(folder);
-    const draft = dir ? undefined : await editorApi.DraftFile(findPath(folder));
+    const parent = findPath(folder);
+    if (!dir) {
+      const draft = await editorApi.DraftFile(parent);
+
+      return { folder, step: await undo.edit("New file", () => Promise.resolve([draft])) };
+    }
+
     const occupied = (label: string) =>
       view.value?.getItem(`${folder}${label}`) ?? view.value?.getItem(`${folder}${label}/`);
-    let label = draft?.name ?? "new_folder";
-    if (dir) for (let count = 2; occupied(label); count++) label = `new_folder_${count}`;
-    const row = `${folder}${label}${dir ? "/" : ""}`;
-    const path = `${findPath(folder)}/${label}`;
-    await (dir ? service.CreateFolder(path) : service.CreateFile(path));
-    if (draft?.text.text) await service.Write(path, draft.text);
+    let label = "new_folder";
+    for (let count = 2; occupied(label); count++) label = `new_folder_${count}`;
 
-    return { row, path };
+    return { folder, step: await undo.makeFolder(`${parent}/${label}`) };
   },
-  onSuccess: ({ row, path }) => {
+  onSuccess: ({ folder, step: making }, { dir }) => {
     const tree = view.value;
-    if (!tree) return;
+    const [made] = making?.moves ?? [];
+    if (!tree || !making || !made) return;
+    const row = `${folder}${made.to.split(/[\\/]/).at(-1)}${dir ? "/" : ""}`;
     tree.add(row);
     // A name left empty or cancelled takes the new row away, and the file with it.
     const stop = tree.onMutation("remove", (event) => {
@@ -682,7 +667,7 @@ const { mutate: create } = useMutation({
       stop();
       remove(row);
     });
-    drafts.set(row, { path, stop });
+    drafts.set(row, { step: making, made, stop });
     tree.startRenaming(row, { removeIfCanceled: true });
   },
 });
@@ -706,22 +691,21 @@ function describeRootDelete(row: string): (typeof ROOT_DELETES)["mod"] | undefin
 }
 
 /**
- * remove moves a row to PMT's trash once the user agrees, and Ctrl Z brings it back. A new row that never got a name
- * is deleted unasked, and a root's own folder is not in the history: only the message's Undo brings it back.
+ * Moves a row to PMT's trash once the user agrees. A new row that never got a name, which the tree
+ * has taken away, takes back the step that made it.
  */
 const { mutate: remove } = useMutation({
   mutation: async (row: string) => {
-    const path = findPath(row);
-    if (drafts.has(row)) return service.Delete(path);
+    const draft = view.value?.getItem(row) ? undefined : drafts.get(row);
+    if (!draft) return trashFile(findPath(row), findPath(row), describeRootDelete(row)?.note);
+    await undo.undo(draft.step);
 
-    return trashFile(path, path, describeRootDelete(row)?.note);
+    return true;
   },
   onSuccess: (trashed, row) => {
-    if (trashed && !drafts.has(row) && !isRoot(row))
-      record({ oldPath: findPath(row), newPath: trashed, isTrash: true });
+    if (!trashed) return;
     drafts.get(row)?.stop();
     drafts.delete(row);
-    if (!trashed) return;
     if (view.value?.getItem(row)) view.value.remove(row, { recursive: true });
     forget(row);
   },

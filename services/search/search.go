@@ -3,16 +3,15 @@
 // [Service.SearchText] searches text files across the chosen origins in parallel, streaming each
 // file's matches as [EventHits] and stopping at 10,000 hits or when [Service.StopSearch] or a newer
 // search cancels it. [Service.SearchFile] returns the matches in one file, [Service.ReplaceText]
-// replaces matches across closed mod files while preserving each file's text encoding, and
+// returns the edits that replace matches across the user's own mods, for the frontend to apply, and
 // [Service.SearchFiles] ranks workspace files by path for Go to File.
 //
-// Unreadable files are skipped during search, while [Service.ReplaceText] stops at the first file
-// it cannot read or write and reports how many open editor buffers were skipped.
+// Unreadable files are skipped during search, while [Service.ReplaceText] fails at the first file
+// it cannot read.
 package search
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -152,53 +151,50 @@ func (s *Service) SearchFile(search TextSearch, filePath string) (Hits, error) {
 	}, nil
 }
 
-// ReplaceText replaces every match of search across closed mod files and returns the number of
-// replacements made. Open editor buffers with matches are skipped and reported in the returned
-// error.
-func (s *Service) ReplaceText(search TextSearch, replacement string) (int, error) {
+// ReplaceText returns the edits that replace every match of search in the user's own mods, unsaved
+// text included.
+func (s *Service) ReplaceText(search TextSearch, replacement string) ([]workspace.FileEdit, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	compiled, err := compileTextSearch(search)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	if !search.IsRegexp {
 		replacement = strings.ReplaceAll(replacement, "$", "$$")
 	}
 
-	count, openFiles := 0, 0
-	var failure error
+	var edits []workspace.FileEdit
 	for _, file := range listSearchedFiles(ws.Index, search) {
-		if file.Origin == game.OriginVanilla {
+		if ws.Locate(file.Path).ReadOnly {
 			continue
 		}
 
-		if text, open := ws.LookupBuffer(file.Path); open {
-			if len(findMatches(text, jomini.NewLines(text), compiled, search.WholeWord)) > 0 {
-				openFiles++
-			}
-
-			continue
-		}
-
-		fileCount, err := s.replaceFile(file.Path, compiled, search.WholeWord, replacement)
-		count += fileCount
+		source, err := ws.LoadSource(file.Path)
 		if err != nil {
-			failure = err
+			return nil, err
+		}
 
-			break
+		lines := jomini.NewLines(source)
+		var changes []jomini.Edit
+		for _, found := range findMatches(source, lines, compiled, search.WholeWord) {
+			changes = append(changes, jomini.Edit{
+				Span: jomini.Span{Start: found[0], End: found[1]},
+				Text: string(compiled.ExpandString(nil, replacement, source, found)),
+			})
+		}
+
+		if len(changes) > 0 {
+			fileEdits := workspace.ToEdits(source, lines, changes)
+			edits = append(edits, workspace.MakeFileEdit(file.Path, source, fileEdits))
 		}
 	}
 
-	if openFiles > 0 {
-		failure = errors.Join(failure, fmt.Errorf("files open in the editor were skipped: %d", openFiles))
-	}
-
-	return count, failure
+	return edits, nil
 }
 
 // SearchFiles returns up to limit workspace files matching searchText, ranking better path fits and
@@ -477,34 +473,4 @@ func isClosed(stop <-chan struct{}) bool {
 	default:
 		return false
 	}
-}
-
-func (s *Service) replaceFile(
-	filePath string,
-	compiled *regexp.Regexp,
-	wholeWord bool,
-	replacement string,
-) (int, error) {
-	text, err := files.ReadText(filePath)
-	if err != nil {
-		return 0, err
-	}
-
-	matches := findMatches(text.Text, jomini.NewLines(text.Text), compiled, wholeWord)
-	if len(matches) == 0 {
-		return 0, nil
-	}
-
-	var replaced strings.Builder
-	last := 0
-	for _, found := range matches {
-		replaced.WriteString(text.Text[last:found[0]])
-		replaced.Write(compiled.ExpandString(nil, replacement, text.Text, found))
-		last = found[1]
-	}
-
-	replaced.WriteString(text.Text[last:])
-	text.Text = replaced.String()
-
-	return len(matches), s.Workspace.Write(filePath, text)
 }

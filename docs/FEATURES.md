@@ -159,7 +159,9 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
   files, with the conflicts Health found in them. Settings turns each check on or off.
 - **Override one definition:** right-click it in a vanilla file to copy just that one into your mod. Where the game has
   entry modes, the copy starts with `REPLACE:`.
-- **Rename** (F2) changes a key in every file of your mods.
+- **Rename** (F2) changes a key in every file of your mods, with the localization keys the game makes from it.
+- **Undo** (Ctrl Z) takes back a rename, a fix, an override or a Replace all in every file it changed, and Ctrl Y does it
+  again. A file you typed in since is left as it is, and PMT names it.
 - **The descriptor** says on hover what each of its keys is for, and has a quick fix that sets the game version.
 - **Encoding:** a new script or localization file is UTF-8 with a byte order mark, as the games need. The status bar
   can save the open file in another encoding.

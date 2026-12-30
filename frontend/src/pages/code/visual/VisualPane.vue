@@ -20,12 +20,13 @@ import PictureViewport, { DRAG } from "@/components/PictureViewport.vue";
 import { fileUrl } from "@/lib/file";
 import { describeError } from "@/lib/format";
 import CodeEditor from "@/pages/code/CodeEditor.vue";
-import { applyEdits, type Model } from "@/pages/code/editor/models";
+import { applyEdits, fetchEdits, flushTexts, type Model } from "@/pages/code/editor/models";
 import { coatQuery, coatsQuery, framesQuery } from "@/queries/visual";
 import { useVisualStore } from "@/stores/visual";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import type { Instance, ListedCoat } from "@services/visual/models";
 import * as visual from "@services/visual/service";
+import type { Edit } from "@services/workspace/models";
 
 import { drawCoat, findBoxes, isOwn } from "./coat";
 import CoatDetail from "./CoatDetail.vue";
@@ -110,6 +111,16 @@ const {
   enabled: !!coatKey.value,
 }));
 const drag = shallowRef<Drag | null>(null);
+/** The version of the model's text that the coat's places are in. */
+const coatVersion = shallowRef(-1);
+watch(
+  coat,
+  () => {
+    coatVersion.value = model.sentVersion;
+    drag.value = null;
+  },
+  { immediate: true },
+);
 const boxes = computed(() =>
   coat.value ? moveBox(findBoxes(coat.value, COAT_SIZE)) : new Map<number, DOMRect[]>(),
 );
@@ -152,14 +163,16 @@ const frameMask = computed(() =>
     : {},
 );
 
-const { mutate: writePosition } = useMutation({
-  mutation: async ({ moving, value }: { moving: Drag; value: string }) => {
-    const property = { block: moving.instance.range, key: moving.key, value };
-    applyEdits(model, (await visual.EditProperties(model.place.path, [property])) ?? []);
+const { mutate: edit } = useMutation({
+  mutation: async (question: () => Promise<Edit[] | null>) => {
+    // A coat being read again may have the places of an older text.
+    const version = asyncStatus.value === "loading" ? -1 : coatVersion.value;
+    applyEdits(model, await fetchEdits(model, version, question));
+    // Once Go has the new text the coat is drawn anew, and until then the next edit is refused.
+    await flushTexts();
   },
   onError: () => (drag.value = null),
 });
-watch(coat, () => (drag.value = null));
 
 const renderedMs = shallowRef(0);
 watchPostEffect(() => {
@@ -345,7 +358,9 @@ function dropDrag(): void {
     across + moving.offset.x / canvas.value.width,
     down + moving.offset.y / canvas.value.height,
   ];
-  writePosition({ moving, value: `{ ${place.map((part) => Number(part.toFixed(3))).join(" ")} }` });
+  const value = `{ ${place.map((part) => Number(part.toFixed(3))).join(" ")} }`;
+  const block = moving.instance.range;
+  edit(() => visual.EditProperties(model.place.path, [{ block, key: moving.key, value }]));
 }
 
 /** Reports whether a press has moved far enough to be a drag. */
@@ -557,7 +572,7 @@ function followPane(index: number, size: number, previous: number | undefined): 
         </div>
       </template>
       <template #panel="{ collapsed }">
-        <CoatDetail v-if="!collapsed" :model="model" :coat="coat ?? null" />
+        <CoatDetail v-if="!collapsed" :model="model" :coat="coat ?? null" @edit="edit" />
       </template>
     </USplitter>
     <CodeLink

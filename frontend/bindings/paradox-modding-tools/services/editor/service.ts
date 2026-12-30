@@ -87,9 +87,10 @@ export function DescribeLexiconKey(id: string, key: string): $CancellablePromise
 }
 
 /**
- * DraftFile returns the starter file name and text for creating a new file inside folder.
+ * DraftFile returns the edit that makes a new file inside folder, with a free name and the text
+ * such a file starts with.
  */
-export function DraftFile(folder: string): $CancellablePromise<$models.NewFileDraft> {
+export function DraftFile(folder: string): $CancellablePromise<workspace$0.FileEdit> {
     return $Call.ByID(2462487520, folder);
 }
 
@@ -213,17 +214,19 @@ export function References(filePath: string, line: number, column: number): $Can
 }
 
 /**
- * Rename returns the edits renaming the key at 1-based line and column across writable mod files.
+ * Rename returns the edits renaming the key at 1-based line and column across writable mod files,
+ * with the localization keys the game builds from the name of a definition.
  */
-export function Rename(filePath: string, line: number, column: number, newName: string): $CancellablePromise<{ [_ in string]?: workspace$0.Edit[] | null } | null> {
+export function Rename(filePath: string, line: number, column: number, newName: string): $CancellablePromise<$models.Renaming> {
     return $Call.ByID(1582266273, filePath, line, column, newName);
 }
 
 /**
- * SetText updates the open editor buffer for filePath and returns its diagnostics.
+ * SetText updates the open editor buffer for filePath, whose text was typed on the disk's text with
+ * the given hash, and emits workspace.EventTextChanged. It returns the hash of the new text.
  */
-export function SetText(filePath: string, text: string): $CancellablePromise<jomini$0.Diagnostic[] | null> {
-    return $Call.ByID(3427411834, filePath, text);
+export function SetText(filePath: string, text: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(3427411834, filePath, text, hash);
 }
 
 /**

@@ -101,7 +101,8 @@ export function RemoveIgnoredPair(first: string, second: string): $CancellablePr
 
 /**
  * WriteScaffold appends any base-language localization entries that modID lacks in language, using
- * the English text as a placeholder, and returns the paths written.
+ * the English text as a placeholder. It returns the paths written, and an error that names each
+ * file it left, as one with unsaved text.
  */
 export function WriteScaffold(modID: string, language: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(1632703803, modID, language);

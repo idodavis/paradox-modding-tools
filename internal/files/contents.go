@@ -100,6 +100,14 @@ func HashContent(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// HashText returns the HashContent of a text with every line end made LF, so a text has the same
+// hash whichever line ends it is stored with.
+func HashText(text string) string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+
+	return HashContent([]byte(text))
+}
+
 // ReadOptionalText is ReadText, but a missing file gives empty text and no error.
 func ReadOptionalText(path string) (Text, error) {
 	text, err := ReadText(path)
@@ -150,8 +158,23 @@ func (t Text) Encode() []byte {
 	return []byte(t.Text)
 }
 
-// WriteText writes the text to a file in its encoding, atomically.
+// WriteText writes the text to a file in its encoding, atomically. It returns an error that names
+// the first letters Windows-1252 lacks where the text has any, and then writes nothing.
 func WriteText(path string, text Text) error {
+	if text.Encoding == EncodingWindows1252 {
+		lacked := strings.Map(func(letter rune) rune {
+			if _, ok := charmap.Windows1252.EncodeRune(letter); ok {
+				return -1
+			}
+
+			return letter
+		}, text.Text)
+		if lacked != "" {
+			return fmt.Errorf("Windows-1252, the file's encoding, has no %.5s: save the file with another encoding",
+				lacked)
+		}
+	}
+
 	return WriteAtomic(path, text.Encode())
 }
 

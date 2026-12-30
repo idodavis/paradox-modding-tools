@@ -45,6 +45,14 @@ export function AddMod(workspaceID: string, dir: string, external: boolean): $Ca
 }
 
 /**
+ * ApplyEdits edits files on the disk and scans them, and makes those that are missing. It leaves a
+ * file that may not be changed, has unsaved text or has another text than its edits are for.
+ */
+export function ApplyEdits(edits: $models.FileEdit[] | null): $CancellablePromise<$models.AppliedEdits> {
+    return $Call.ByID(3246040936, edits);
+}
+
+/**
  * Baseline returns a reviewed file's baseline text.
  */
 export function Baseline(path: string): $CancellablePromise<string> {
@@ -78,13 +86,6 @@ export function CreateFile(path: string): $CancellablePromise<void> {
  */
 export function CreateFolder(path: string): $CancellablePromise<void> {
     return $Call.ByID(86628945, path);
-}
-
-/**
- * CreateLocalization writes an empty localization file with only its language header.
- */
-export function CreateLocalization(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1414076, path);
 }
 
 /**
@@ -240,7 +241,8 @@ export function Open(workspaceID: string): $CancellablePromise<void> {
 }
 
 /**
- * Read returns path's decoded text, its Place and any unsaved buffer text, marking binary files.
+ * Read returns path's decoded text, its Place and any unsaved text, marking binary files. A file
+ * deleted while it is open is no error: all its text is unsaved.
  */
 export function Read(path: string): $CancellablePromise<$models.FileText> {
     return $Call.ByID(3746079041, path);
@@ -293,6 +295,14 @@ export function ResetColors(workspaceID: string): $CancellablePromise<void> {
  */
 export function ResetData(): $CancellablePromise<void> {
     return $Call.ByID(1355240916);
+}
+
+/**
+ * ResolveCopy returns the path that a copy of path has in modID. It fails where modID has the file
+ * already.
+ */
+export function ResolveCopy(path: string, modID: string): $CancellablePromise<string> {
+    return $Call.ByID(948359262, path, modID);
 }
 
 /**
@@ -368,8 +378,8 @@ export function UpdateWorkspace(workspace: app$0.Workspace): $CancellablePromise
 }
 
 /**
- * Write writes text to path in its encoding.
+ * Write writes text to path in its encoding, and returns the files.HashText of it.
  */
-export function Write(path: string, text: files$0.Text): $CancellablePromise<void> {
+export function Write(path: string, text: files$0.Text): $CancellablePromise<string> {
     return $Call.ByID(3195239336, path, text);
 }

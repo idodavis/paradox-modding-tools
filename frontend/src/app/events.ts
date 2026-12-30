@@ -81,8 +81,6 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   },
   "workspace:file-changed": {
     stale: (changes) => [
-      // The editor reads a changed file as the event comes. Were files to go stale later, that read
-      // would be cancelled and answer with the old text, so they go first, under one key.
       WORKSPACE_QUERY_KEYS.files(),
       // The explorer reads these two from the cache soon after.
       WORKSPACE_QUERY_KEYS.folders(),
@@ -105,6 +103,9 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
       ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
       GIT_QUERY_KEYS.repositoryWork(),
     ],
+  },
+  "workspace:text-changed": {
+    stale: (path) => [EDITOR_QUERY_KEYS.outline(path), VISUAL_QUERY_KEYS.coats(path)],
   },
   // The explorer reads the status as the event comes, so it goes stale first. The start page's
   // reads of the repositories go last, after the reads they are made of.

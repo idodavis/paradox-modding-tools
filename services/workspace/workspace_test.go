@@ -364,7 +364,7 @@ func TestFindStatementFindsDefinition(t *testing.T) {
 func TestLoadTreeUsesBufferThenCache(t *testing.T) {
 	ws, dir := openFixture(t)
 	path := filepath.Join(dir, "events", "m_events.txt")
-	ws.SetText(path, "buffered = yes")
+	ws.SetText(path, "buffered = yes", "")
 	tree, err := ws.LoadTree(path)
 	if err != nil || tree.Src != "buffered = yes" {
 		t.Fatalf("buffer's tree = %v, %v", tree, err)
@@ -717,10 +717,11 @@ func TestServiceRefusesGameFiles(t *testing.T) {
 	modFolder := ws.Order[0].Folder
 	vanilla := filepath.Join(resolveFixture(t, ck3), "game", "events", "v_events.txt")
 	mine := filepath.Join(modFolder, "events", "m_events.txt")
+	_, writeErr := wsp.Write(vanilla, files.Text{})
 	_, deleteErr := wsp.Delete(vanilla)
 	_, deleteRootErr := wsp.Delete(filepath.Join(resolveFixture(t, ck3), "game"))
 	refusals := map[string]error{
-		"Write":         wsp.Write(vanilla, files.Text{}),
+		"Write":         writeErr,
 		"CreateFile":    wsp.CreateFile(filepath.Join(filepath.Dir(vanilla), "new.txt")),
 		"Rename from":   wsp.Rename(vanilla, filepath.Join(modFolder, "moved.txt")),
 		"Rename to":     wsp.Rename(mine, filepath.Join(filepath.Dir(vanilla), "moved.txt")),

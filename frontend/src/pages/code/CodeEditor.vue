@@ -43,7 +43,7 @@ import type { Place, Site } from "@services/workspace/models";
 import { markChanges } from "./editor/changes";
 import { decorate } from "./editor/conflicts";
 import { attachHover } from "./editor/hover";
-import type { Model } from "./editor/models";
+import { ask, type Model } from "./editor/models";
 import { editorOptions } from "./editor/monaco";
 import { SHOW_DETAILS } from "./editor/providers";
 import {
@@ -94,12 +94,14 @@ const { mutate: loadCaret, data: caretFacts } = useMutation({
   mutation: async () => {
     const caret = view.value?.getPosition() ?? { lineNumber: 1, column: 1 };
     const covering = model.diagnostics.filter(({ range }) => Range.containsPosition(range, caret));
-    const [hoverCard, fixes, override, within] = await Promise.all([
-      editorApi.Hover(model.place.path, caret.lineNumber, caret.column),
-      covering.length ? editorApi.ListFixes(model.place.path, covering) : null,
-      findOverride(model.place, caret.lineNumber, caret.column),
-      editorApi.ListAncestors(model.place.path, caret.lineNumber, caret.column),
-    ]);
+    const [hoverCard, fixes, override, within] = await ask(model.model, () =>
+      Promise.all([
+        editorApi.Hover(model.place.path, caret.lineNumber, caret.column),
+        covering.length ? editorApi.ListFixes(model.place.path, covering) : null,
+        findOverride(model.place, caret.lineNumber, caret.column),
+        editorApi.ListAncestors(model.place.path, caret.lineNumber, caret.column),
+      ]),
+    );
 
     return { hoverCard, fixes: fixes ?? [], override, within: within ?? [] };
   },
@@ -108,10 +110,12 @@ const hoverCard = computed(() => caretFacts.value?.hoverCard);
 const { mutate: findAll } = useMutation({
   mutation: async () => {
     const caret = view.value?.getPosition() ?? { lineNumber: 1, column: 1 };
-    const [hovered, sites] = await Promise.all([
-      editorApi.Hover(model.place.path, caret.lineNumber, caret.column),
-      editorApi.References(model.place.path, caret.lineNumber, caret.column),
-    ]);
+    const [hovered, sites] = await ask(model.model, () =>
+      Promise.all([
+        editorApi.Hover(model.place.path, caret.lineNumber, caret.column),
+        editorApi.References(model.place.path, caret.lineNumber, caret.column),
+      ]),
+    );
     listReferences(`References to ${hovered?.title ?? "the name"}`, sites ?? []);
   },
 });
@@ -411,7 +415,7 @@ const groups = computed<ContextMenuItem[][]>(() => [
     ...(caretFacts.value?.fixes ?? []).map((fix) => ({
       label: fix.title,
       icon: "i-lucide-lightbulb",
-      onSelect: () => editorStore.applyFix(fix),
+      onSelect: () => void editorStore.applyFix(fix),
     })),
   ],
   [

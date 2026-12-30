@@ -5,7 +5,7 @@ import { computed } from "vue";
 
 import OriginChip from "@/components/OriginChip.vue";
 import { confirm } from "@/lib/feedback";
-import { applyEdits, type Model } from "@/pages/code/editor/models";
+import { ask, type Model } from "@/pages/code/editor/models";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Edit } from "@services/workspace/models";
@@ -16,6 +16,7 @@ import { listMods } from "./coat";
 import CoatLayers from "./CoatLayers.vue";
 
 const { model, coat } = defineProps<{ model: Model; coat: Coat | null }>();
+const emit = defineEmits<{ edit: [question: () => Promise<Edit[] | null>] }>();
 
 const editorStore = useEditorStore();
 const workspaceStore = useWorkspaceStore();
@@ -42,7 +43,7 @@ const actions = computed(() => [
           tooltip: "Replace this coat with the game designer's copy",
           icon: "i-lucide-clipboard-paste",
           color: "neutral" as const,
-          onClick: () => edit(pasteScript),
+          onClick: () => emit("edit", pasteScript),
         },
         {
           label: "Delete the coat",
@@ -54,17 +55,16 @@ const actions = computed(() => [
       ]),
 ]);
 
-const { mutate: edit } = useMutation({
-  mutation: async (request: () => Promise<Edit[] | null>) =>
-    applyEdits(model, (await request()) ?? []),
-});
 const { mutate: copyCoat } = useMutation({
-  mutation: (modId: string) => visual.CopyCoat(model.place.path, coat?.key ?? "", modId),
+  mutation: (modId: string) =>
+    ask(model.model, () => visual.CopyCoat(model.place.path, coat?.key ?? "", modId)),
   onSuccess: (place) => editorStore.show(place),
 });
 const { mutate: copyScript } = useMutation({
   mutation: async () =>
-    Clipboard.SetText(await visual.ReadCoatScript(model.place.path, coat?.key ?? "")),
+    Clipboard.SetText(
+      await ask(model.model, () => visual.ReadCoatScript(model.place.path, coat?.key ?? "")),
+    ),
 });
 
 async function pasteScript(): Promise<Edit[] | null> {
@@ -80,7 +80,7 @@ async function deleteCoat(): Promise<void> {
     confirm: "Delete",
     destructive: true,
   });
-  if (isConfirmed) edit(() => visual.RemoveBlock(model.place.path, coat.range));
+  if (isConfirmed) emit("edit", () => visual.RemoveBlock(model.place.path, coat.range));
 }
 </script>
 
@@ -112,6 +112,6 @@ async function deleteCoat(): Promise<void> {
         {{ model.place.relativePath }}
       </span>
     </div>
-    <CoatLayers v-if="coat" :model="model" :coat="coat" />
+    <CoatLayers v-if="coat" :model="model" :coat="coat" @edit="emit('edit', $event)" />
   </aside>
 </template>

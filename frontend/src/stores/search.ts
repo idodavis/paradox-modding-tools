@@ -116,10 +116,10 @@ export const useSearchStore = defineStore("search", () => {
     mutate(next);
   };
 
-  /** refresh searches a file again with the current query, once its text has changed. A list of references stays. */
-  const refresh = (path: string): void => {
+  /** Searches a file again with the current query. A list of references stays. */
+  function refresh(path: string): void {
     if (query.value?.text) searchFile({ asked: query.value, path });
-  };
+  }
 
   /** showReferences lists the given sites under the given heading in place of a search's hits. */
   const showReferences = (heading: string, sites: Site[]): void => {
@@ -136,8 +136,8 @@ export const useSearchStore = defineStore("search", () => {
   };
 
   /**
-   * subscribe listens for search:hits, for the results other windows send and, in the main window, for files changed on
-   * disk. Call it once at startup.
+   * Listens for search:hits, for the results other windows send and, in the main window, for files
+   * changed on disk or typed in. Call it once at startup.
    */
   const subscribe = (): void => {
     Events.On("search:hits", ({ data }) => {
@@ -145,8 +145,11 @@ export const useSearchStore = defineStore("search", () => {
       if (!arrived.length) requestAnimationFrame(takeArrived);
       arrived.push(data);
     });
-    if (THIS_WINDOW === "main")
+    if (THIS_WINDOW === "main") {
       Events.On("workspace:file-changed", ({ data }) => data?.forEach(({ path }) => refresh(path)));
+      Events.On("workspace:text-changed", ({ data }) => refresh(data));
+    }
+
     useEventListener(channel, "message", ({ data }: MessageEvent<Results>) => {
       if (data.type !== "results") return;
       started = false;
@@ -158,5 +161,5 @@ export const useSearchStore = defineStore("search", () => {
     });
   };
 
-  return { current, search, refresh, showReferences, subscribe };
+  return { current, search, showReferences, subscribe };
 });

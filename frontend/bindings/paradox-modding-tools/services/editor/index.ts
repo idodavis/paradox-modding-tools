@@ -19,7 +19,7 @@ export type {
     Legend,
     LexiconDatabase,
     LexiconRow,
-    NewFileDraft,
+    Renaming,
     Signature,
     WorkspaceSymbol
 } from "./models.js";

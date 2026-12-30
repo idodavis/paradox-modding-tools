@@ -24,14 +24,10 @@ func Apply(text string, edits []Edit) (string, error) {
 		return text, nil
 	}
 
-	sorted := slices.SortedStableFunc(slices.Values(edits), func(first, second Edit) int {
-		return cmp.Or(cmp.Compare(first.Span.Start, second.Span.Start), cmp.Compare(first.Span.End, second.Span.End))
-	})
-
 	var result strings.Builder
 	result.Grow(len(text))
 	cursor := 0
-	for _, edit := range sorted {
+	for _, edit := range sortEdits(edits) {
 		if edit.Span.Start < cursor || edit.Span.End < edit.Span.Start || edit.Span.End > len(text) {
 			return "", fmt.Errorf("edit %d:%d overlaps another or reaches past end", edit.Span.Start, edit.Span.End)
 		}
@@ -44,6 +40,28 @@ func Apply(text string, edits []Edit) (string, error) {
 	result.WriteString(text[cursor:])
 
 	return result.String(), nil
+}
+
+// Reverse returns the edits that make text again of what Apply makes of it with edits.
+func Reverse(text string, edits []Edit) []Edit {
+	reversed := sortEdits(edits)
+	moved := 0
+	for position, edit := range reversed {
+		start := edit.Span.Start + moved
+		reversed[position] = Edit{
+			Span: Span{Start: start, End: start + len(edit.Text)},
+			Text: text[edit.Span.Start:edit.Span.End],
+		}
+		moved += len(edit.Text) - (edit.Span.End - edit.Span.Start)
+	}
+
+	return reversed
+}
+
+func sortEdits(edits []Edit) []Edit {
+	return slices.SortedStableFunc(slices.Values(edits), func(first, second Edit) int {
+		return cmp.Or(cmp.Compare(first.Span.Start, second.Span.Start), cmp.Compare(first.Span.End, second.Span.End))
+	})
 }
 
 // LineEnding returns the line ending a text uses: CRLF where it has one, else
@@ -158,24 +176,34 @@ func (t *Tree) listTokens() []token {
 	return tokens
 }
 
-// Indentation returns what one level of nesting is indented with. It returns
-// "" if no statement is indented.
+// Indentation returns what most lines add to the indent of the block they are in. It returns "" if
+// no line adds to it.
 func (t *Tree) Indentation() string {
-	for statement := int32(1); int(statement) < len(t.Statements); statement++ {
-		start := t.Statements[statement].Span.Start
-		indent := t.Src[t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start:start]
-
-		depth := 0
-		for parent := t.Statements[statement].Parent; parent > 0; parent = t.Statements[parent].Parent {
-			depth++
+	counts := map[string]int{}
+	most := ""
+	for _, statement := range t.Statements {
+		if statement.Parent <= 0 {
+			continue
 		}
 
-		if depth > 0 && indent != "" && strings.TrimSpace(indent) == "" {
-			return indent[:len(indent)/depth]
+		indent := t.leading(t.Statements[statement.Parent].Span.Start)
+		unit, ok := strings.CutPrefix(t.leading(statement.Span.Start), indent)
+		if !ok || unit == "" || strings.TrimSpace(unit) != "" {
+			continue
+		}
+
+		counts[unit]++
+		if counts[unit] > counts[most] {
+			most = unit
 		}
 	}
 
-	return ""
+	return most
+}
+
+// leading returns the text before an offset on its line.
+func (t *Tree) leading(offset int) string {
+	return t.Src[t.Lines.LineSpan(t.Lines.ToPosition(offset).Line).Start:offset]
 }
 
 // IndentLines joins the lines, each indented by the given indent and one level
@@ -433,10 +461,9 @@ func (t *Tree) addBeside(statement int32, text string, after bool) (Edit, bool) 
 }
 
 func (t *Tree) indentFromStmtLine(start int, text string) string {
-	lineStart := t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start
-	base := ""
-	if strings.TrimSpace(t.Src[lineStart:start]) == "" {
-		base = t.Src[lineStart:start]
+	base := t.leading(start)
+	if strings.TrimSpace(base) != "" {
+		base = ""
 	}
 
 	replaced := indentScriptLines(splitScriptLines(text), base, LineEnding(t.Src))
@@ -458,10 +485,9 @@ func (t *Tree) dedentStmt(statement int32) string {
 		}
 	}
 
-	lineStart := t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start
-	base := ""
-	if strings.TrimSpace(t.Src[lineStart:start]) == "" {
-		base = t.Src[lineStart:start]
+	base := t.leading(start)
+	if strings.TrimSpace(base) != "" {
+		base = ""
 	}
 
 	rawLines := splitScriptLines(t.Src[start:end])

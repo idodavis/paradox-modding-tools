@@ -555,7 +555,8 @@ func (s *Service) ListReaders(key string) ([]workspace.Site, error) {
 }
 
 // WriteScaffold appends any base-language localization entries that modID lacks in language, using
-// the English text as a placeholder, and returns the paths written.
+// the English text as a placeholder. It returns the paths written, and an error that names each
+// file it left, as one with unsaved text.
 func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
@@ -571,33 +572,19 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 		return nil, fmt.Errorf("%q is not a language", language)
 	}
 
+	var edits []workspace.FileEdit
 	scaffolds := ListScaffolds(ws.Index, mod, language)
-	paths := slices.Sorted(maps.Keys(scaffolds))
-	changes := make([]workspace.FileChange, len(paths))
-	for position, target := range paths {
-		text, err := files.ReadOptionalText(target)
-		if err == nil && strings.TrimSpace(text.Text) == "" {
-			if err = s.Workspace.CreateLocalization(target); err == nil {
-				text, err = files.ReadOptionalText(target)
-			}
-		}
-
-		if err == nil {
-			text.Text += loc.EncodeAddition(text.Text, scaffolds[target])
-			err = s.Workspace.Write(target, text)
-		}
-
+	for _, target := range slices.Sorted(maps.Keys(scaffolds)) {
+		source, err := ws.LoadSource(target)
 		if err != nil {
-			return paths[:position], err
+			return nil, err
 		}
 
-		changes[position] = workspace.FileChange{Path: target}
+		addition := loc.EncodeAddition(source, language, scaffolds[target])
+		edits = append(edits, workspace.MakeAddition(target, source, addition))
 	}
 
-	// Unreadable files wait for the folder watcher's next rescan.
-	_ = ws.Rescan(changes)
-
-	return paths, nil
+	return s.Workspace.EditFiles(edits)
 }
 
 // ListScaffolds returns mod's base-language localization entries that lack an entry in language,

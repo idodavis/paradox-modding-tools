@@ -387,7 +387,9 @@ func toSentTags(listing Listing) []string {
 }
 
 func (s *Service) writeFile(file, text string) error {
-	return s.Workspace.Write(file, files.Text{Text: text, Encoding: files.EncodingUTF8})
+	_, err := s.Workspace.Write(file, files.Text{Text: text, Encoding: files.EncodingUTF8})
+
+	return err
 }
 
 // ListListings returns modID's primary listing followed by any older version listings, newest game

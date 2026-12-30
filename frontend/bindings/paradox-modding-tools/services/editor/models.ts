@@ -12,9 +12,6 @@ import * as lang$0 from "../../internal/engine/lang/models.js";
 import * as schema$0 from "../../internal/engine/schema/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as files$0 from "../../internal/files/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
 
 /**
@@ -65,14 +62,13 @@ export interface DocumentSymbol {
 }
 
 /**
- * Fix is one quick fix offered for a diagnostic, with its edits grouped by file path.
+ * Fix is one quick fix offered for a diagnostic, or an override.
  */
 export interface Fix {
     "title": string;
     "code": string;
     "isGuess"?: boolean;
-    "edits": { [_ in string]?: workspace$0.Edit[] | null } | null;
-    "creates"?: string;
+    "edits": workspace$0.FileEdit[] | null;
     "reveal"?: workspace$0.Site | null;
     "summary"?: string;
 }
@@ -160,11 +156,16 @@ export interface LexiconRow {
 }
 
 /**
- * NewFileDraft is the starter file name and text created in a mod folder.
+ * Renaming is what renaming a key changes.
  */
-export interface NewFileDraft {
-    "name": string;
-    "text": files$0.Text;
+export interface Renaming {
+    "edits": workspace$0.FileEdit[] | null;
+
+    /**
+     * KeptKeys lists the localization keys built from the old name that stay, since the game builds
+     * them from another definition of that name too.
+     */
+    "keptKeys": string[] | null;
 }
 
 /**

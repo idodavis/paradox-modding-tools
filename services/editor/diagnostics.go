@@ -156,11 +156,15 @@ func (s *Service) JudgeFile(ws *workspace.Workspace, filePath string) ([]jomini.
 		edits = ws.Edits()
 	}
 
-	stamp := orderStamp(ws)
+	// new patches and a changed mod come with a new slice of the load order
+	var order *workspace.Mod
+	if len(ws.Order) > 0 {
+		order = &ws.Order[0]
+	}
 
 	s.mu.Lock()
 	last, ok := s.judged[place.FoldedPath]
-	ok = ok && s.index == ws.Index && s.stamp == stamp && last.edits == edits
+	ok = ok && s.index == ws.Index && s.order == order && last.edits == edits
 	s.mu.Unlock()
 	if ok {
 		return slices.Clone(last.diagnostics), nil
@@ -174,26 +178,14 @@ func (s *Service) JudgeFile(ws *workspace.Workspace, filePath string) ([]jomini.
 	diagnostics := judgeDocument(ws, place, document)
 
 	s.mu.Lock()
-	if s.index != ws.Index || s.stamp != stamp {
-		s.index, s.stamp, s.judged = ws.Index, stamp, map[string]judgedFile{}
+	if s.index != ws.Index || s.order != order {
+		s.index, s.order, s.judged = ws.Index, order, map[string]judgedFile{}
 	}
 
 	s.judged[place.FoldedPath] = judgedFile{diagnostics: diagnostics, edits: edits}
 	s.mu.Unlock()
 
 	return slices.Clone(diagnostics), nil
-}
-
-func orderStamp(ws *workspace.Workspace) int64 {
-	var sum int64
-	for position, mod := range ws.Order {
-		sum = sum*31 + int64(position+1) + int64(len(mod.ID)+len(mod.Start))
-		if mod.Judged {
-			sum += 7
-		}
-	}
-
-	return sum ^ ws.Index.Stamp
 }
 
 func isJudged(place workspace.Place) bool {

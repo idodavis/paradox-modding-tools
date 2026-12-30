@@ -43,6 +43,10 @@ type Program struct {
 	// IsDetached is whether the program is no part of PMT, as the game: it shows its own window,
 	// and nothing it writes is read.
 	IsDetached bool
+
+	// EndsChildren is whether the programs it started end when it ends by itself. They run on
+	// otherwise. Those of a program that is stopped always end.
+	EndsChildren bool
 }
 
 // ErrStopped is the error of a program that was stopped before it ended by itself.
@@ -111,6 +115,7 @@ type Process struct {
 	programGroup programGroup
 	input        io.WriteCloser // nil for a program of Run's
 	cancel       context.CancelFunc
+	endsChildren bool
 
 	outputLines lineWriter
 	errorLines  lineWriter
@@ -132,9 +137,10 @@ func startProcess(
 
 	process := &Process{
 		command: command, input: input, ended: make(chan struct{}),
-		outputLines: lineWriter{give: program.OnOutput},
-		errorLines:  lineWriter{give: program.OnError},
-		errorTail:   outputTail{limit: errorLimit},
+		endsChildren: program.EndsChildren,
+		outputLines:  lineWriter{give: program.OnOutput},
+		errorLines:   lineWriter{give: program.OnError},
+		errorTail:    outputTail{limit: errorLimit},
 	}
 
 	command.Dir = program.Folder
@@ -193,7 +199,12 @@ func (p *Process) await(ctx context.Context) {
 
 	select {
 	case <-waited:
-		p.programGroup.leave()
+		if p.endsChildren {
+			p.programGroup.end()
+		} else {
+			p.programGroup.leave()
+		}
+
 		p.err = p.toError(waitErr)
 	case <-ctx.Done():
 		p.stop(waited)

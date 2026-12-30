@@ -92,7 +92,7 @@ const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(stage);
 const isDetailOpen = useLocalStorage("pmt.almanac.detail", false);
 /** The detail pane shows where the user keeps it open and a subject is open: the start page has no detail. */
 const isDetailShown = computed(() => isDetailOpen.value && !!subject);
-const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recent.${id}`, []);
+const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recentSubjects.${id}`, []);
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
 const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));

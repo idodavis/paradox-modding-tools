@@ -123,10 +123,11 @@ func (s *Service) startProgram(
 	}
 
 	proc, err := program.Start(context.Background(), program.Program{
-		Path:      agent.Program,
-		Args:      args,
-		Folder:    start.Folder,
-		Variables: variables,
+		Path:         agent.Program,
+		Args:         args,
+		Folder:       start.Folder,
+		Variables:    variables,
+		EndsChildren: true, // its MCP servers, and the commands it left running
 		OnOutput: func(line []byte) {
 			<-started
 			if conn.Send(line) != nil {

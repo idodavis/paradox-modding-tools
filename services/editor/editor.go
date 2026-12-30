@@ -35,7 +35,7 @@ type Service struct {
 
 	mu     sync.Mutex
 	index  *index.Index
-	stamp  int64
+	order  *workspace.Mod // the first mod of the load order the files were judged in
 	judged map[string]judgedFile
 }
 

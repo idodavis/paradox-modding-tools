@@ -126,11 +126,14 @@ func (s *Service) ListInstalledShells() []program.InstalledShell {
 	return program.ListInstalledShells()
 }
 
-// ListShellVariables returns the environment variables every shell receives over PMT's own.
+// ListShellVariables returns the environment variables every shell receives over PMT's own. Those
+// of ExtraVariables have no value, since one is an access token.
 func (s *Service) ListShellVariables() []program.ShellVariable {
 	var extra []program.ShellVariable
 	if s.ExtraVariables != nil {
-		extra = slices.Clone(s.ExtraVariables())
+		for _, variable := range s.ExtraVariables() {
+			extra = append(extra, program.ShellVariable{Name: variable.Name, Help: variable.Help})
+		}
 	}
 
 	return append(extra, program.ListShellVariables()...)

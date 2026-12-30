@@ -97,18 +97,18 @@ type Wire struct {
 // Filter controls which databases, origins, depth, fan-out, era, audience and production methods a
 // canvas draws.
 type Filter struct {
-	Databases     []string          `json:"databases"`
-	Origins       []string          `json:"origins"`
-	Depth         int               `json:"depth"`
-	Limit         int               `json:"limit"`
-	Fanout        int               `json:"fanout"`
-	Expand        []string          `json:"expand"`
-	Follow        bool              `json:"follow"`
-	Labels        map[string]string `json:"labels,omitempty"`
-	Era           string            `json:"era,omitempty"`
-	Potential     string            `json:"potential,omitempty"`
-	Picked        []string          `json:"picked,omitempty"`
-	BuildingLevel string            `json:"buildingLevel,omitempty"`
+	Databases     []string          `json:"databases" jsonschema:"the databases of the nodes an event's canvas draws, by the part of a node's id before its colon, such as events"`
+	Origins       []string          `json:"origins" jsonschema:"the mods drawn, by id, and vanilla for the game's own files; none draws every origin"`
+	Depth         int               `json:"depth" jsonschema:"how many steps from the subject an event's canvas draws"`
+	Limit         int               `json:"limit" jsonschema:"the most nodes an event's canvas draws"`
+	Fanout        int               `json:"fanout" jsonschema:"the firings of one node drawn before the rest fold; 0 folds none"`
+	Expand        []string          `json:"expand" jsonschema:"the ids of the folds and groups opened, and of the nodes the depth stopped at that are opened"`
+	Follow        bool              `json:"follow" jsonschema:"whether a scripted effect is walked into for the events it fires"`
+	Labels        map[string]string `json:"labels,omitempty" jsonschema:"what each database's nodes are called, for the page"`
+	Era           string            `json:"era,omitempty" jsonschema:"an era or age's id: only what is available by it, unlocked by a technology of it or an earlier one"`
+	Potential     string            `json:"potential,omitempty" jsonschema:"EU5 only: which of an age's advances to draw beside those of every country: the id of one country, culture or religion; empty draws the subject's own"`
+	Picked        []string          `json:"picked,omitempty" jsonschema:"ids of production methods: each one's group of a building runs it; a group none names runs its first"`
+	BuildingLevel string            `json:"buildingLevel,omitempty" jsonschema:"the id of one level of a building's line: its goods and unlocks alone are drawn; empty draws the subject's own"`
 }
 
 // Column is the heading over nodes at one horizontal distance on a good or building canvas.

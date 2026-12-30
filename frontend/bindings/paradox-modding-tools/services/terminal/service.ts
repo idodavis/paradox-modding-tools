@@ -41,7 +41,8 @@ export function ListInstalledShells(): $CancellablePromise<program$0.InstalledSh
 }
 
 /**
- * ListShellVariables returns the environment variables every shell receives over PMT's own.
+ * ListShellVariables returns the environment variables every shell receives over PMT's own. Those
+ * of ExtraVariables have no value, since one is an access token.
  */
 export function ListShellVariables(): $CancellablePromise<program$0.ShellVariable[] | null> {
     return $Call.ByID(3649484659);

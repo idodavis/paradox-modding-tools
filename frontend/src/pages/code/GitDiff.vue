@@ -3,10 +3,12 @@
 import { computed, shallowRef, watchEffect } from "vue";
 import { useQuery } from "@pinia/colada";
 
-import { commitsQuery, fileQuery, gitFileQuery, gitStatusQuery } from "../../queries";
-import { useEditorStore, type DiffSide, type Tab } from "../../stores/editor";
-import CompareView from "../../ui/CompareView.vue";
-import OriginChip from "../../ui/OriginChip.vue";
+import CompareView from "@/components/CompareView.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import { commitsQuery, gitFileQuery, gitStatusQuery } from "@/queries/git";
+import { fileQuery } from "@/queries/workspace";
+import { useEditorStore, type DiffSide, type Tab } from "@/stores/editor";
+
 import { findModel } from "./editor/models";
 
 const { tab, side, root = "" } = defineProps<{ tab: Tab; side: DiffSide; root?: string }>();

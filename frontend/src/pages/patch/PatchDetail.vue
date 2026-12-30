@@ -10,24 +10,20 @@ import { Browser } from "@wailsio/runtime";
 import { groupBy, keyBy } from "es-toolkit";
 import { useRoute, useRouter } from "vue-router";
 
+import DocumentView from "@/components/DocumentView.vue";
+import FindBox from "@/components/FindBox.vue";
+import LexiconList from "@/components/LexiconList.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import { day, describeCount, MARKS, plural } from "@/lib/format";
+import { lexiconDatabasesQuery } from "@/queries/editor";
+import { reportQuery } from "@/queries/health";
+import { patchesQuery, patchQuery, tiesQuery } from "@/queries/patchcenter";
+import { wikiPageQuery } from "@/queries/wiki";
+import { stateQuery } from "@/queries/workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { SymbolKind } from "@internal/engine/lang/models";
 import type { Article } from "@internal/engine/patch/models";
 import { CheckKind } from "@services/health/models";
-import { day, describeCount, MARKS, plural } from "../../lib/format";
-import {
-  lexiconDatabasesQuery,
-  patchesQuery,
-  patchQuery,
-  reportQuery,
-  stateQuery,
-  tiesQuery,
-  wikiPageQuery,
-} from "@/queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import DocumentView from "../../ui/DocumentView.vue";
-import FindBox from "../../ui/FindBox.vue";
-import LexiconList from "../../ui/LexiconList.vue";
-import OriginChip from "../../ui/OriginChip.vue";
 
 const {
   version,

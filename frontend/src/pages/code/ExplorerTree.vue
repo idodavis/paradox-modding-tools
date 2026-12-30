@@ -18,11 +18,6 @@ import {
 } from "@pierre/trees";
 import type { ContextMenuItem } from "@nuxt/ui";
 
-import * as app from "@services/app/service";
-import * as editorApi from "@services/editor/service";
-import * as service from "@services/workspace/service";
-import type { FileChange, Place } from "@services/workspace/models";
-
 import {
   canCopyToMod,
   canSaveAsDds,
@@ -33,20 +28,28 @@ import {
   hideDisabled,
   removeMod,
   trashFile,
-} from "../../app/commands";
-import { fileSearchQuery, folderQuery, gitStatusQuery, loadQuery, placeQuery } from "../../queries";
-import { useAgentStore } from "../../stores/agent";
-import { tabId, useEditorStore } from "../../stores/editor";
-import { useGitStore } from "../../stores/git";
-import { useSettingsStore } from "../../stores/settings";
-import { COMMAND_BUS, useWindowsStore } from "../../stores/windows";
+} from "@/app/commands";
+import { loadQuery } from "@/lib/query";
+import { gitStatusQuery } from "@/queries/git";
+import { fileSearchQuery } from "@/queries/search";
+import { folderQuery, placeQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { tabId, useEditorStore } from "@/stores/editor";
+import { useGitStore } from "@/stores/git";
+import { useSettingsStore } from "@/stores/settings";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import {
   FILE_DRAG,
   isUnmounted,
   ORIGIN_AGENT_FOLDER,
   useWorkspaceStore,
   VANILLA,
-} from "../../stores/workspace";
+} from "@/stores/workspace";
+import * as app from "@services/app/service";
+import * as editorApi from "@services/editor/service";
+import type { FileChange, Place } from "@services/workspace/models";
+import * as service from "@services/workspace/service";
+
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
@@ -158,7 +161,7 @@ const shape = computed(() =>
 );
 
 const stops = [
-  Events.On("workspace:file-changed", ({ data }) => changed(data)),
+  Events.On("workspace:file-changed", ({ data }) => changed(data ?? [])),
   Events.On("git:changed", () => void markGit()),
 ];
 onMounted(mount);
@@ -433,11 +436,11 @@ const refresh = useDebounceFn(() => {
   void markGit();
 }, 150);
 
-/** changed queues the listed folders that hold a changed path to be listed again, and the git marks to be read. */
-function changed(change: FileChange): void {
+/** Queues the listed folders that hold a changed path to be listed again, and the git marks to be read. */
+function changed(changes: FileChange[]): void {
   for (const row of members.keys()) {
     const dir = findPath(row);
-    if (dir && change.path.startsWith(dir)) pending.add(row);
+    if (dir && changes.some(({ path }) => path.startsWith(dir))) pending.add(row);
   }
 
   void refresh();

@@ -6,10 +6,11 @@
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 
-import { toSentence } from "../lib/format";
-import { fileUrl, languagesQuery, modFolderQuery, workspacesQuery } from "../queries";
-import { useWorkspaceStore } from "../stores/workspace";
-import FileSelector, { IMAGES } from "../ui/FileSelector.vue";
+import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
+import { fileUrl } from "@/lib/file";
+import { toSentence } from "@/lib/format";
+import { languagesQuery, modFolderQuery, workspacesQuery } from "@/queries/workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";
 

@@ -2,10 +2,11 @@
  * An agent's edits to files: the changes its tool calls report, and the review
  * Go starts from them.
  */
+import { confirm } from "@/lib/feedback";
+import { plural } from "@/lib/format";
 import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
-import { confirm } from "../lib/feedback";
-import { plural } from "../lib/format";
+
 import type { Part } from "./agentThread";
 
 /** A FileEdit is the change one tool call makes to one file. */

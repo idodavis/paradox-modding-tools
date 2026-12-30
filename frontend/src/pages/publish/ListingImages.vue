@@ -2,10 +2,11 @@
 import { useMutation, useQuery } from "@pinia/colada";
 import { computed, shallowRef } from "vue";
 
+import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
+import { fileUrl } from "@/lib/file";
 import { bytes, describeCount, describePicture, plural } from "@/lib/format";
-import { fileUrl, headerQuery } from "@/queries";
+import { headerQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import FileSelector, { IMAGES } from "@/ui/FileSelector.vue";
 import type { Comparison, Listing, Preview } from "@services/publish/models";
 import * as publish from "@services/publish/service";
 

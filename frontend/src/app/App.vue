@@ -4,11 +4,12 @@ import type { SplitterItem } from "@nuxt/ui";
 import { computed, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 
-import { useSavedPixelSize } from "../lib/splitter";
-import { useAgentStore } from "../stores/agent";
-import { THIS_WINDOW } from "../stores/windows";
-import { useWorkspaceStore } from "../stores/workspace";
-import TitleTooltip from "../ui/TitleTooltip.vue";
+import TitleTooltip from "@/components/TitleTooltip.vue";
+import { useSavedPixelSize } from "@/lib/splitter";
+import { useAgentStore } from "@/stores/agent";
+import { THIS_WINDOW } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+
 import AgentPane from "./agent/AgentPane.vue";
 import { registerShortcuts } from "./commands";
 import CommandPalette from "./CommandPalette.vue";

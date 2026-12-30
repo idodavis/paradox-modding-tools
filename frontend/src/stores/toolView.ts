@@ -6,10 +6,14 @@ import { defineStore } from "pinia";
 import { computed, onScopeDispose, reactive, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { isPage, isWorkspacePage, PAGES } from "@/app/pages";
+import { loadQuery } from "@/lib/query";
+import { toolPromptsQuery } from "@/queries/mcp";
+import { coatsQuery } from "@/queries/visual";
+import { placeQuery } from "@/queries/workspace";
 import type { Chip, Show } from "@services/mcp/models";
 import * as mcp from "@services/mcp/service";
-import { isPage, isWorkspacePage, PAGES } from "../app/pages";
-import { coatsQuery, loadQuery, placeQuery, toolPromptsQuery } from "@/queries";
+
 import { useEditorStore } from "./editor";
 import { useVisualStore } from "./visual";
 import { THIS_WINDOW, useWindowsStore } from "./windows";

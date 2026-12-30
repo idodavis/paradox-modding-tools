@@ -6,10 +6,12 @@ import type * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import { Browser } from "@wailsio/runtime";
 import { lowerFirst } from "es-toolkit";
 
+import { loadQuery } from "@/lib/query";
+import { placeQuery } from "@/queries/workspace";
 import type { Tool } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
 import { FindReadOnlyOrigin } from "@services/workspace/service";
-import { loadQuery, placeQuery } from "../queries";
+
 import { fileLabel } from "./edits";
 
 /** A LinkRequest is a link an agent asks the user to open. */

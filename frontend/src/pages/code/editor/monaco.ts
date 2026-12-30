@@ -13,12 +13,16 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { watch } from "vue";
 
 import type { editor, languages } from "monaco-editor";
-import { step } from "../../../app/commands";
-import { SYNTAX } from "../../../lib/syntax";
-import { legendQuery, loadQuery, placeQuery } from "../../../queries";
-import { useAgentStore } from "../../../stores/agent";
-import { useSettingsStore } from "../../../stores/settings";
-import { COMMAND_BUS } from "../../../stores/windows";
+
+import { step } from "@/app/commands";
+import { loadQuery } from "@/lib/query";
+import { SYNTAX } from "@/lib/syntax";
+import { legendQuery } from "@/queries/editor";
+import { placeQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { useSettingsStore } from "@/stores/settings";
+import { COMMAND_BUS } from "@/stores/windows";
+
 import { registerConflicts } from "./conflicts";
 import { DESCRIPTOR, LOCALIZATION, SCRIPT } from "./grammars";
 import { openModel, repaintModels, setupModels } from "./models";

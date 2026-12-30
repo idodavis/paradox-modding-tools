@@ -49,6 +49,11 @@ export const GitRunning = "git:running";
 export const HealthErrorLogChanged = "health:error-log-changed";
 
 /**
+ * Name of the custom event "mcp:access-token-created".
+ */
+export const McpAccessTokenCreated = "mcp:access-token-created";
+
+/**
  * Name of the custom event "mcp:show".
  */
 export const McpShow = "mcp:show";

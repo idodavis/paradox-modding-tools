@@ -9,18 +9,21 @@ import { computed, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { useRouter } from "vue-router";
 
+import { findCommand } from "@/app/commands";
+import { useShown } from "@/app/pages";
+import FactText from "@/components/FactText.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import SeverityCounts from "@/components/SeverityCounts.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
+import { checksQuery, reportQuery } from "@/queries/health";
+import { patchesQuery } from "@/queries/patchcenter";
+import { stateQuery } from "@/queries/workspace";
+import { useSeenPatch } from "@/stores/patchSeen";
+import { makeChip, useChip } from "@/stores/toolView";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { CheckKind } from "@services/health/models";
 import type { ListedPatch } from "@services/patchcenter/models";
-import { findCommand } from "../../app/commands";
-import { useShown } from "../../app/pages";
-import { checksQuery, patchesQuery, reportQuery, stateQuery } from "@/queries";
-import { useSeenPatch } from "../../stores/patchSeen";
-import { makeChip, useChip } from "../../stores/toolView";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FactText from "../../ui/FactText.vue";
-import OriginChip from "../../ui/OriginChip.vue";
-import SeverityCounts from "@/ui/SeverityCounts.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
+
 import PatchDetail from "./PatchDetail.vue";
 import YourMods from "./YourMods.vue";
 

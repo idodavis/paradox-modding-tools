@@ -4,17 +4,16 @@ import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 import { watchDebounced } from "@vueuse/core";
 
+import OriginChip from "@/components/OriginChip.vue";
+import { confirm } from "@/lib/feedback";
+import { plural } from "@/lib/format";
+import { rootsQuery } from "@/queries/workspace";
+import { tabId, useEditorStore } from "@/stores/editor";
+import { useSearchStore } from "@/stores/search";
+import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 import * as searchApi from "@services/search/service";
 import type { Site } from "@services/workspace/models";
 import type { TextSearch } from "@services/search/models";
-
-import { confirm } from "../../lib/feedback";
-import { plural } from "../../lib/format";
-import { rootsQuery } from "../../queries";
-import { tabId, useEditorStore } from "../../stores/editor";
-import { useSearchStore } from "../../stores/search";
-import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
 
 /** OPEN_HITS is how many hits are listed open before the remaining files start folded. */
 const OPEN_HITS = 500;

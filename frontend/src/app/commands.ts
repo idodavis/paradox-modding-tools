@@ -13,7 +13,8 @@ import * as git from "@services/git/service";
 import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
-import { confirm, copyText, reportError, toast } from "../lib/feedback";
+import { confirm, copyText, reportError, toast } from "@/lib/feedback";
+import { loadQuery } from "@/lib/query";
 import {
   findModel,
   save,
@@ -21,13 +22,14 @@ import {
   unsavedModels,
   type Model,
 } from "@/pages/code/editor/models";
-import { copiesQuery, loadQuery, placeQuery } from "../queries";
-import { useAgentStore } from "../stores/agent";
-import { canSplit, useEditorStore, type Tab } from "../stores/editor";
-import { STAGE, UNSTAGE, useGitStore } from "../stores/git";
-import { useSettingsStore } from "../stores/settings";
-import { COMMAND_BUS, THIS_WINDOW, useWindowsStore } from "../stores/windows";
-import { useWorkspaceStore, VANILLA } from "../stores/workspace";
+import { copiesQuery, placeQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
+import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
+import { useSettingsStore } from "@/stores/settings";
+import { COMMAND_BUS, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+
 import { isWorkspacePage, type PageName } from "./pages";
 import CreateModForm from "./CreateModForm.vue";
 import { router } from "./router";

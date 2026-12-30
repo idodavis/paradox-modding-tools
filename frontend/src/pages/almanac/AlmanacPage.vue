@@ -6,13 +6,13 @@ import { isEqual } from "es-toolkit";
 import { computed, nextTick, provide, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import OriginChip from "@/components/OriginChip.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
 import { describeCount, describeError, plural, toSentence } from "@/lib/format";
 import { useSavedPixelSize } from "@/lib/splitter";
-import { browserTabsQuery, canvasQuery, defaultsQuery } from "@/queries";
+import { browserTabsQuery, canvasQuery, defaultsQuery } from "@/queries/almanac";
 import { makeChip, useChip } from "@/stores/toolView";
 import { useWorkspaceStore } from "@/stores/workspace";
-import OriginChip from "@/ui/OriginChip.vue";
-import StatusFacts from "@/ui/StatusFacts.vue";
 import { NodeRole, type Fact, type Filter, type Node } from "@services/almanac/models";
 
 import AlmanacBrowser from "./AlmanacBrowser.vue";

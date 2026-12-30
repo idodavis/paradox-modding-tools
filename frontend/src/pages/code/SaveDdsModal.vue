@@ -6,12 +6,14 @@
 import { computed, shallowRef, watch } from "vue";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 
+import { describeError, plural } from "@/lib/format";
+import { loadQuery } from "@/lib/query";
+import { ddsPicturesQuery } from "@/queries/visual";
+import { placeQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import * as visual from "@services/visual/service";
 import type { Place } from "@services/workspace/models";
-import { describeError, plural } from "@/lib/format";
-import { ddsPicturesQuery, loadQuery, placeQuery } from "../../queries";
-import { useEditorStore } from "../../stores/editor";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 
 const { place } = defineProps<{ place: Place }>();
 const emit = defineEmits<{ close: [] }>();

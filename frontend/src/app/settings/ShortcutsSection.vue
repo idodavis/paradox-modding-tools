@@ -6,7 +6,6 @@
 import { useEventListener } from "@vueuse/core";
 import { computed, shallowRef } from "vue";
 
-import { SETTING_ROWS } from "../../ui/SettingsSection.vue";
 import {
   COMMANDS,
   findBinding,
@@ -16,7 +15,8 @@ import {
   listPressedKeys,
   writeBinding,
   type Command,
-} from "../commands";
+} from "@/app/commands";
+import { SETTING_ROWS } from "@/components/SettingsSection.vue";
 
 /** MODIFIERS holds the keys that cannot be a shortcut alone. */
 const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta"]);

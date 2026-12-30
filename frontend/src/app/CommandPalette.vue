@@ -8,18 +8,17 @@ import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
 
 import type { WorkspaceSymbol } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
-import { toSentence } from "../lib/format";
-import {
-  checksQuery,
-  fileSearchQuery,
-  settingsCatalogQuery,
-  symbolsQuery,
-  workspacesQuery,
-} from "@/queries";
-import { useEditorStore } from "../stores/editor";
-import { useSettingsStore } from "../stores/settings";
-import { COMMAND_BUS } from "../stores/windows";
-import { useWorkspaceStore } from "../stores/workspace";
+import { toSentence } from "@/lib/format";
+import { settingsCatalogQuery } from "@/queries/app";
+import { symbolsQuery } from "@/queries/editor";
+import { checksQuery } from "@/queries/health";
+import { fileSearchQuery } from "@/queries/search";
+import { workspacesQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
+import { useSettingsStore } from "@/stores/settings";
+import { COMMAND_BUS } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+
 import { COMMANDS, findCommand, listBindings, openPage } from "./commands";
 import {
   homeRoute,
@@ -67,12 +66,12 @@ const { data: checks } = useQuery(checksQuery);
 const { data: files } = useQuery(() => ({
   ...fileSearchQuery({ query: query.value, limit: FILE_HITS }),
   enabled: open.value && mode.value === "files" && workspace.isOpen(),
-  placeholderData: (previous: Place[] | null | undefined) => previous,
+  placeholderData: (previous: Place[] | undefined) => previous,
 }));
 const { data: symbols } = useQuery(() => ({
   ...symbolsQuery({ query: query.value, localization: localization.value }),
   enabled: open.value && mode.value === "symbols" && !!query.value && workspace.isOpen(),
-  placeholderData: (previous: WorkspaceSymbol[] | null | undefined) => previous,
+  placeholderData: (previous: WorkspaceSymbol[] | undefined) => previous,
 }));
 
 const available = computed((): { id: string; label: string; items: CommandPaletteItem[] }[] => {

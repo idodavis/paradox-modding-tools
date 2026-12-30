@@ -1,7 +1,7 @@
 import Color from "colorjs.io";
 import { Range } from "monaco-editor/editor/editor.api";
 
-import { fileUrl } from "@/queries";
+import { fileUrl } from "@/lib/file";
 import type {
   ChannelWeight,
   Coat,

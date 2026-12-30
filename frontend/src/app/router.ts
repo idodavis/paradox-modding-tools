@@ -7,10 +7,12 @@ import {
   type Router,
 } from "vue-router";
 
+import { loadQuery } from "@/lib/query";
 import { saveUnsaved } from "@/pages/code/editor/models";
-import { loadQuery, stateQuery } from "../queries";
-import { THIS_WINDOW, useWindowsStore } from "../stores/windows";
-import { useWorkspaceStore } from "../stores/workspace";
+import { stateQuery } from "@/queries/workspace";
+import { THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+
 import { WORKSPACE_TOOLS, type PageName } from "./pages";
 
 const ROUTES = {

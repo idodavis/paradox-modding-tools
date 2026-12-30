@@ -5,12 +5,14 @@ import { useLocalStorage, useTimeoutFn } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 
+import { useShown } from "@/app/pages";
+import FileSelector from "@/components/FileSelector.vue";
+import ModAvatar from "@/components/ModAvatar.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
 import { toDifferenceId } from "@/lib/format";
-import { comparisonQuery, listingQuery, listingsQuery, stateQuery } from "@/queries";
+import { comparisonQuery, listingQuery, listingsQuery } from "@/queries/publish";
+import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import FileSelector from "@/ui/FileSelector.vue";
-import ModAvatar from "@/ui/ModAvatar.vue";
-import StatusFacts from "@/ui/StatusFacts.vue";
 import * as app from "@services/app/service";
 import type { Listing } from "@services/publish/models";
 import * as publish from "@services/publish/service";
@@ -95,6 +97,7 @@ const {
 
 const workspace = useWorkspaceStore();
 const queryCache = useQueryCache();
+const visible = useShown();
 /** The mod last shown in each workspace, by workspace id. */
 const shownMods = useLocalStorage<Record<string, string>>("pmt.publish.mods", {});
 const selectedMod = shallowRef("");
@@ -154,7 +157,7 @@ const { data: listings } = useQuery(() => ({
 }));
 const { data: comparison, isLoading: asking } = useQuery(() => ({
   ...comparisonQuery(target.value),
-  enabled: publishable.value,
+  enabled: publishable.value && visible.value,
 }));
 
 const shown = computed(() => {

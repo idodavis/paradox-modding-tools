@@ -3,6 +3,7 @@ import { useQuery } from "@pinia/colada";
 import { countBy } from "es-toolkit";
 import { computed } from "vue";
 
+import { useShown } from "@/app/pages";
 import {
   bytes,
   day,
@@ -14,7 +15,8 @@ import {
   toDifferenceId,
   toSentence,
 } from "@/lib/format";
-import { changeNotesQuery, comparisonQuery, stateQuery, tagsQuery, useComparison } from "@/queries";
+import { changeNotesQuery, comparisonQuery, tagsQuery, useComparison } from "@/queries/publish";
+import { stateQuery } from "@/queries/workspace";
 import { useUploadStore } from "@/stores/uploads";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Listing } from "@services/publish/models";
@@ -37,6 +39,7 @@ const listing = defineModel<Listing>("listing", { required: true });
 
 const workspace = useWorkspaceStore();
 const uploads = useUploadStore();
+const visible = useShown();
 
 const enabled = computed(() => workspace.isOpen());
 const { data: state } = useQuery(stateQuery);
@@ -47,7 +50,7 @@ const { data: notes } = useQuery(() => ({
 }));
 const { data: comparison, error: unreachable } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
-  enabled: enabled.value,
+  enabled: enabled.value && visible.value,
 }));
 const { mutate: check, isLoading: checking } = useComparison();
 

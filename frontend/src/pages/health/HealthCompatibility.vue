@@ -4,11 +4,11 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy, partition } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
+import LoadOrder from "@/components/LoadOrder.vue";
+import OriginChip from "@/components/OriginChip.vue";
 import { list, listLeftOut, plural } from "@/lib/format";
-import { stateQuery } from "@/queries";
+import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import LoadOrder from "@/ui/LoadOrder.vue";
-import OriginChip from "@/ui/OriginChip.vue";
 import { CheckKind, type Diagnostic, type WinnerChange } from "@services/health/models";
 import { AddIgnoredPair, RemoveIgnoredPair } from "@services/health/service";
 import type { Mod } from "@services/workspace/models";

@@ -12,6 +12,7 @@ const EventShow = "mcp:show"
 
 func init() {
 	application.RegisterEvent[Show](EventShow)
+	application.RegisterEvent[application.Void](EventAccessTokenCreated)
 }
 
 // View records the page and chip most recently reported by an app window.

@@ -3,6 +3,11 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { sortBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
+import FactText from "@/components/FactText.vue";
+import ModTitle from "@/components/ModTitle.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import { useSeverities } from "@/components/useSeverities";
 import {
   countDiagnostics,
   describeCount,
@@ -14,13 +19,11 @@ import {
   plural,
   toSiteKey,
 } from "@/lib/format";
-import { loadQuery, placeQuery, snippetsQuery, useSeverities } from "@/queries";
+import { loadQuery } from "@/lib/query";
+import { snippetsQuery } from "@/queries/health";
+import { placeQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
-import DiagnosticRow from "@/ui/DiagnosticRow.vue";
-import FactText from "@/ui/FactText.vue";
-import ModTitle from "@/ui/ModTitle.vue";
-import OriginChip from "@/ui/OriginChip.vue";
 import type { SentenceSegment } from "@internal/facts/models";
 import type { Diagnostic, ErrorLog, ReportGroup } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";

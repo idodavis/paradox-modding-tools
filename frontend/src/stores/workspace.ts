@@ -6,13 +6,13 @@ import { Events } from "@wailsio/runtime";
 import { shallowRef } from "vue";
 import { useRouter, type LocationQueryRaw } from "vue-router";
 
+import type { WorkspacePage } from "@/app/pages";
+import { confirm } from "@/lib/feedback";
+import { stateQuery, workspacesQuery } from "@/queries/workspace";
 import { Hiding } from "@internal/engine/game/models";
-import * as workspace from "@services/workspace/service";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import type { Mod, Place } from "@services/workspace/models";
-import type { WorkspacePage } from "../app/pages";
-import { confirm } from "../lib/feedback";
-import { stateQuery, workspacesQuery } from "../queries";
+import * as workspace from "@services/workspace/service";
 
 /** VANILLA is Go's name for the game's own files as an origin. */
 export const VANILLA = "vanilla";

@@ -117,7 +117,7 @@ func init() {
 	application.RegisterEvent[struct{}](EventClosed)
 	application.RegisterEvent[ScanProgress](EventInstallProgress)
 	application.RegisterEvent[string](EventInstallScanned)
-	application.RegisterEvent[FileChange](EventFileChanged)
+	application.RegisterEvent[[]FileChange](EventFileChanged)
 	application.RegisterEvent[bool](EventGameExited)
 	application.RegisterEvent[string](EventReviewChanged)
 }
@@ -447,7 +447,7 @@ func (w *Workspace) reportAgentFolder(path string) {
 		Deleted: !files.IsFolder(current.AgentFolder),
 		Root:    true,
 	}
-	application.Get().Event.Emit(EventFileChanged, change)
+	application.Get().Event.Emit(EventFileChanged, []FileChange{change})
 }
 
 // CreateWorkspace records a workspace with no mods and returns it.
@@ -647,11 +647,7 @@ func (s *Service) open(workspaceID string) {
 			func(step string, percent int) {
 				pmt.Event.Emit(EventInstallProgress, ScanProgress{Step: step, Percent: percent})
 			},
-			func(changes []FileChange) {
-				for _, change := range changes {
-					pmt.Event.Emit(EventFileChanged, change)
-				}
-			})
+			func(changes []FileChange) { pmt.Event.Emit(EventFileChanged, changes) })
 		if err != nil {
 			pmt.Event.Emit(EventFailed, err.Error())
 

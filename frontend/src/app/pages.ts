@@ -2,7 +2,7 @@
 import { onActivated, onDeactivated, shallowRef, type ShallowRef } from "vue";
 import type { RouteRecordInfo } from "vue-router";
 
-import { useSettingsStore } from "../stores/settings";
+import { useSettingsStore } from "@/stores/settings";
 
 /** A HelpSection is one topic of a page's help: a heading and the text under it. */
 export interface HelpSection {

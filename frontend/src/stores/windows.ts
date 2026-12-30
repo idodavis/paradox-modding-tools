@@ -16,11 +16,12 @@ import type { IPosition, IRange } from "monaco-editor";
 import { computed, nextTick, shallowReactive, watch } from "vue";
 import { useRouter } from "vue-router";
 
+import { isPage, PAGES, WORKSPACE_TOOLS, type WorkspacePage } from "@/app/pages";
+import { findModel, openModel, saveUnsaved } from "@/pages/code/editor/models";
+import { placeQuery } from "@/queries/workspace";
 import * as app from "@services/app/service";
 import type { Place } from "@services/workspace/models";
-import { isPage, PAGES, WORKSPACE_TOOLS, type WorkspacePage } from "../app/pages";
-import { findModel, openModel, saveUnsaved } from "@/pages/code/editor/models";
-import { placeQuery } from "../queries";
+
 import { useEditorStore, type Source, type Tab } from "./editor";
 import { useWorkspaceStore, VANILLA } from "./workspace";
 

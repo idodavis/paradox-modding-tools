@@ -4,14 +4,15 @@ import { createReusableTemplate } from "@vueuse/core";
 import { computed, shallowRef, watch } from "vue";
 
 import { compare } from "@/app/commands";
+import OriginChip from "@/components/OriginChip.vue";
+import ScriptSnippet from "@/components/ScriptSnippet.vue";
+import SourceLink from "@/components/SourceLink.vue";
 import { copyText } from "@/lib/feedback";
+import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 import { describeCount, describeError, plural, toSentence } from "@/lib/format";
-import { detailQuery, fileUrl, PICTURE_SIDES } from "@/queries";
+import { detailQuery } from "@/queries/almanac";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
-import OriginChip from "@/ui/OriginChip.vue";
-import ScriptSnippet from "@/ui/ScriptSnippet.vue";
-import SourceLink from "@/ui/SourceLink.vue";
 import { Markup } from "@internal/engine/loc/models";
 import {
   Tone,

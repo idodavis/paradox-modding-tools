@@ -6,7 +6,9 @@ import { useQuery } from "@pinia/colada";
 import { useLocalStorage } from "@vueuse/core";
 import { computed } from "vue";
 
-import { patchesQuery, reportQuery, tiesQuery } from "@/queries";
+import { reportQuery } from "@/queries/health";
+import { patchesQuery, tiesQuery } from "@/queries/patchcenter";
+
 import { useWorkspaceStore } from "./workspace";
 
 /**

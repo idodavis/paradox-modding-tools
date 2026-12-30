@@ -2,7 +2,8 @@
 import { Clipboard } from "@wailsio/runtime";
 
 import { Error as logError } from "../../bindings/github.com/wailsapp/wails/v3/pkg/services/log/logservice";
-import ConfirmModal from "../ui/ConfirmModal.vue";
+import ConfirmModal from "@/components/ConfirmModal.vue";
+
 import { splitError } from "./format";
 
 const TOAST_LINES = 3;

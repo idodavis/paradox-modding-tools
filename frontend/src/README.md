@@ -11,7 +11,7 @@ Almanac's canvas drawn by Vue Flow and laid out by ELK's layered layout, and the
 
 ```mermaid
 flowchart LR
-  component["A component"] -->|useQuery| queries["queries.ts"]
+  component["A component"] -->|useQuery| queries["queries/"]
   queries --> bindings["@services bindings"] -->|call| go["Go service"]
   go -.->|event| events["app/events.ts"]
   events -.->|marks keys stale| queries
@@ -20,17 +20,17 @@ flowchart LR
 
 ## Folders
 
-| Folder       | What it holds                                                                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`    | The bootstrap: plugins, the one error handler, Monaco's setup, the mount.                                                                                                           |
-| `app/`       | The frame every page sits in: the top bar, the status bar, the command palette, the agent pane, Settings, and the tables the whole app reads (pages, commands, events, the router). |
-| `pages/`     | One folder per page: `library`, `wizard`, `newmod`, `code`, `almanac`, `health`, `patch`, `publish`.                                                                                |
-| `ui/`        | Components more than one page uses, such as the hover card, a source link or the load order.                                                                                        |
-| `stores/`    | The Pinia stores.                                                                                                                                                                   |
-| `queries.ts` | Every query that reads Go, and the keys that events and mutations refresh.                                                                                                          |
-| `lib/`       | Plain functions: confirmations, toasts and error reports, the sentences the UI writes from facts.                                                                                   |
-| `styles/`    | `themes.css`, the one palette, and Nuxt UI's and the articles' styles.                                                                                                              |
-| `assets/`    | Fonts, game icons and the logo.                                                                                                                                                     |
+| Folder        | What it holds                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.ts`     | The bootstrap: plugins, the one error handler, Monaco's setup, the mount.                                                                                                           |
+| `app/`        | The frame every page sits in: the top bar, the status bar, the command palette, the agent pane, Settings, and the tables the whole app reads (pages, commands, events, the router). |
+| `pages/`      | One folder per page: `library`, `wizard`, `newmod`, `code`, `almanac`, `health`, `patch`, `publish`.                                                                                |
+| `components/` | Components more than one page uses, such as the hover card, a source link or the load order.                                                                                        |
+| `stores/`     | The Pinia stores.                                                                                                                                                                   |
+| `queries/`    | Every query that reads Go, a file for each service, with the keys that events and mutations refresh.                                                                                |
+| `lib/`        | Plain functions: confirmations, toasts and error reports, the sentences the UI writes from facts.                                                                                   |
+| `styles/`     | `themes.css`, the one palette, and Nuxt UI's and the articles' styles.                                                                                                              |
+| `assets/`     | Fonts, game icons and the logo.                                                                                                                                                     |
 
 ## Reading Go
 
@@ -38,7 +38,7 @@ Every call into Go goes through the generated bindings, imported from `@services
 come from `@services/<service>/models`. Run `task common:generate:bindings` after a Go method or payload changes, and
 never edit `frontend/bindings/` by hand.
 
-A page reads Go through a query from `queries.ts`: one query per Go method, each with a key. Pinia Colada caches the
+A page reads Go through a query from `queries/`: one query per Go method, each with a key. Pinia Colada caches the
 answer, shares it between components and fetches it again when its key goes stale. `loadQuery` reads one outside a
 component. A query that needs the open workspace is enabled by the workspace store's `isOpen`.
 
@@ -97,9 +97,9 @@ Go carries. [The editor](#the-editor) holds the review of an agent's edits and t
   pickers and its panel of other settings are made of it. Plan is a switch of the box's own, whichever setting the
   agent keeps it in.
 - `app/agent/AgentUsage.vue`: the ring in the prompt box and its panel of the context window and the plan's usage.
-- `ui/AgentSignIn.vue`: the ways to sign in to an agent, a button each, which the pane and Settings show.
-- `ui/AgentLink.vue`: a link an agent asks to open, with its host marked, and the choice to open or decline it.
-- `ui/LineCounts.vue`: the lines a change adds and removes, in the pane, the chat and the editor.
+- `components/AgentSignIn.vue`: the ways to sign in to an agent, a button each, which the pane and Settings show.
+- `components/AgentLink.vue`: a link an agent asks to open, with its host marked, and the choice to open or decline it.
+- `components/LineCounts.vue`: the lines a change adds and removes, in the pane, the chat and the editor.
 
 ## Pages and commands
 
@@ -127,7 +127,7 @@ Wails' runtime acts only on the window that calls it.
 - `models.ts`: the open files as Monaco models, which follow their files on disk and show Go's diagnostics. A model is
   made already in Go's colors, fetched beside its text: Monaco asks a provider for colors only 100 ms or more after an
   editor shows a model, so a file would open bare. `lib/syntax.ts`'s `paintModel` sets them, through Monaco's own
-  modules for a model's coloring, which `env.d.ts` gives types. The compare (`ui/CompareView.vue`) paints its two
+  modules for a model's coloring, which `env.d.ts` gives types. The compare (`components/CompareView.vue`) paints its two
   sides the same way before it makes its editor.
 - `completion.ts`: tab completion. It tells the completion agent of the open files and shows its suggestions as Monaco's
   inline completions, which PMT's own ghost text gives way to.

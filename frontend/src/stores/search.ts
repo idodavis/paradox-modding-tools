@@ -146,7 +146,7 @@ export const useSearchStore = defineStore("search", () => {
       arrived.push(data);
     });
     if (THIS_WINDOW === "main")
-      Events.On("workspace:file-changed", ({ data }) => refresh(data.path));
+      Events.On("workspace:file-changed", ({ data }) => data?.forEach(({ path }) => refresh(path)));
     useEventListener(channel, "message", ({ data }: MessageEvent<Results>) => {
       if (data.type !== "results") return;
       started = false;

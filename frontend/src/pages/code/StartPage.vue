@@ -5,17 +5,20 @@ import { useQuery } from "@pinia/colada";
 import { keyBy, sumBy } from "es-toolkit";
 import type { RouteLocationRaw } from "vue-router";
 
-import type { Mod } from "@services/workspace/models";
-import { findCommand, findKbds } from "../../app/commands";
+import { findCommand, findKbds } from "@/app/commands";
+import OriginChip from "@/components/OriginChip.vue";
+import SettingsSection from "@/components/SettingsSection.vue";
+import { useSeverities } from "@/components/useSeverities";
 import { findOwner, list, plural } from "@/lib/format";
-import { reportQuery, repositoryWorkQuery, stateQuery, useSeverities } from "@/queries";
-import { useEditorStore } from "../../stores/editor";
-import { useGitStore } from "../../stores/git";
-import { gameIcon } from "../../stores/settings";
-import { useWindowsStore } from "../../stores/windows";
-import { useWorkspaceStore } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
-import SettingsSection from "../../ui/SettingsSection.vue";
+import { repositoryWorkQuery } from "@/queries/git";
+import { reportQuery } from "@/queries/health";
+import { stateQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
+import { useGitStore } from "@/stores/git";
+import { gameIcon } from "@/stores/settings";
+import { useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+import type { Mod } from "@services/workspace/models";
 
 /** An Action is the button on a line of Where you left off: a page to open or a thing to do. */
 interface Action {

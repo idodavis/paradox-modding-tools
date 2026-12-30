@@ -4,7 +4,7 @@ import { groupBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
 import { bytes, describeCount } from "@/lib/format";
-import { ignoreQuery, ignoreRulesQuery, uploadQuery } from "@/queries";
+import { ignoreQuery, ignoreRulesQuery, uploadQuery } from "@/queries/publish";
 import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as publish from "@services/publish/service";

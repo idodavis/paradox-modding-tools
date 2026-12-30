@@ -6,14 +6,15 @@ import { computed, onActivated, onDeactivated, shallowRef, useTemplateRef, watch
 import { useRouter } from "vue-router";
 
 import { useShown } from "@/app/pages";
+import LeftOutMark from "@/components/LeftOutMark.vue";
+import ModAvatar from "@/components/ModAvatar.vue";
+import SeverityCounts from "@/components/SeverityCounts.vue";
 import { countDiagnostics, describeCount, describeError, joinSegments } from "@/lib/format";
 import { useSavedPixelSize } from "@/lib/splitter";
-import { errorLogQuery, keys, overviewQuery, reportQuery, stateQuery } from "@/queries";
+import { errorLogQuery, HEALTH_QUERY_KEYS, overviewQuery, reportQuery } from "@/queries/health";
+import { stateQuery } from "@/queries/workspace";
 import { makeChip, useChip } from "@/stores/toolView";
 import { useWorkspaceStore } from "@/stores/workspace";
-import LeftOutMark from "@/ui/LeftOutMark.vue";
-import ModAvatar from "@/ui/ModAvatar.vue";
-import SeverityCounts from "@/ui/SeverityCounts.vue";
 import type { Diagnostic, Tally } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
 import { ReorderMods } from "@services/workspace/service";
@@ -92,9 +93,9 @@ const { data: errorLog, error: logError } = useQuery(() => ({
   enabled: workspace.isOpen(),
 }));
 const visible = useShown();
-// The mods' files may have changed while the page was away.
+// The report counts unsaved text, and no event tells of typing.
 onActivated(() => {
-  if (report.value) void cache.invalidateQueries({ key: keys.health });
+  if (report.value) void cache.invalidateQueries({ key: HEALTH_QUERY_KEYS.root });
 });
 // A row another page opens counts in the workspace's own order.
 onDeactivated(() => (preview.value = []));

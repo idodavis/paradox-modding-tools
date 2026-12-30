@@ -16,31 +16,31 @@ import type { Release } from "@services/app/models";
 import type { Progress } from "@services/wiki/models";
 import * as wikiApi from "@services/wiki/service";
 import type { ScanProgress } from "@services/workspace/models";
-import { confirm, copyText } from "../lib/feedback";
-import { day, installLine, toSentence } from "../lib/format";
+import DocumentView from "@/components/DocumentView.vue";
+import HowModWorks from "@/components/HowModWorks.vue";
+import ScriptDocsGuide from "@/components/ScriptDocsGuide.vue";
+import { STATUS_ITEM } from "@/components/StatusFacts.vue";
+import TermInfo from "@/components/TermInfo.vue";
+import { confirm, copyText } from "@/lib/feedback";
+import { day, installLine, toSentence } from "@/lib/format";
 import {
   configErrorQuery,
   crashedQuery,
   noticesQuery,
   releasesQuery,
-  severitiesQuery,
-  stateQuery,
   updateQuery,
-  useRescan,
   versionQuery,
-} from "@/queries";
-import { describeLimit, useAgentStore } from "../stores/agent";
-import { useCompletionStore } from "../stores/completion";
-import { useEditorStore } from "../stores/editor";
-import { useGitStore } from "../stores/git";
-import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "../stores/windows";
-import DocumentView from "../ui/DocumentView.vue";
-import HowModWorks from "../ui/HowModWorks.vue";
-import ScriptDocsGuide from "../ui/ScriptDocsGuide.vue";
-import { STATUS_ITEM } from "../ui/StatusFacts.vue";
+} from "@/queries/app";
+import { severitiesQuery } from "@/queries/health";
+import { stateQuery, useRescan } from "@/queries/workspace";
+import { describeLimit, useAgentStore } from "@/stores/agent";
+import { useCompletionStore } from "@/stores/completion";
+import { useEditorStore } from "@/stores/editor";
+import { useGitStore } from "@/stores/git";
+import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+
 import LICENSE from "../../../LICENSE?raw";
 import NOTICE from "../../../NOTICE?raw";
-import TermInfo from "../ui/TermInfo.vue";
 import { findCommand } from "./commands";
 import { isWorkspacePage, PAGES, PANE_HELP, TERMS, type Page } from "./pages";
 

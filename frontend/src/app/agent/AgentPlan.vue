@@ -7,12 +7,13 @@
 import type { DropdownMenuItem } from "@nuxt/ui";
 import { computed, shallowRef } from "vue";
 
-import { loadQuery, placeQuery } from "../../queries";
-import { useAgentStore, type Session } from "../../stores/agent";
-import { describePlan, type PlanDocument } from "../../stores/agentWork";
-import { useEditorStore } from "../../stores/editor";
-import CompareView from "../../ui/CompareView.vue";
-import { TABLES } from "../../ui/RichEditor.vue";
+import CompareView from "@/components/CompareView.vue";
+import { TABLES } from "@/components/RichEditor.vue";
+import { loadQuery } from "@/lib/query";
+import { placeQuery } from "@/queries/workspace";
+import { useAgentStore, type Session } from "@/stores/agent";
+import { describePlan, type PlanDocument } from "@/stores/agentWork";
+import { useEditorStore } from "@/stores/editor";
 
 const { session } = defineProps<{ session: Session }>();
 

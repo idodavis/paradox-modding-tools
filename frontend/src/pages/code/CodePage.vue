@@ -12,46 +12,40 @@ import { countBy } from "es-toolkit";
 import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
-import type { SeverityRow } from "@services/health/models";
-import { Encoding } from "@internal/files/models";
-import type { Diagnostic } from "@internal/engine/jomini/models";
-import type { Chip } from "@services/mcp/models";
-import type { Place } from "@services/workspace/models";
-
-import { step } from "../../app/commands";
-import { PAGES, useShown } from "../../app/pages";
+import { step } from "@/app/commands";
+import { PAGES, useShown } from "@/app/pages";
+import AddModMenu from "@/components/AddModMenu.vue";
+import CompareView from "@/components/CompareView.vue";
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import SidePanel from "@/components/SidePanel.vue";
+import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import { joinSegments, matchQuery, plural } from "@/lib/format";
-import { useKeptPixelSize, useSavedPixelSize } from "../../lib/splitter";
-import {
-  checksQuery,
-  fileQuery,
-  gitStatusQuery,
-  indentationQuery,
-  placeQuery,
-  reportQuery,
-  rootsQuery,
-  severitiesQuery,
-} from "@/queries";
-import { useChip } from "../../stores/toolView";
-import { toFixPrompt, useAgentStore } from "../../stores/agent";
-import { useEditorStore } from "../../stores/editor";
-import { useGitStore } from "../../stores/git";
-import { useSettingsStore } from "../../stores/settings";
-import { useTerminalStore } from "../../stores/terminal";
-import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "../../stores/windows";
+import { useKeptPixelSize, useSavedPixelSize } from "@/lib/splitter";
+import { indentationQuery } from "@/queries/editor";
+import { gitStatusQuery } from "@/queries/git";
+import { checksQuery, reportQuery, severitiesQuery } from "@/queries/health";
+import { fileQuery, placeQuery, rootsQuery } from "@/queries/workspace";
+import { toFixPrompt, useAgentStore } from "@/stores/agent";
+import { useEditorStore } from "@/stores/editor";
+import { useGitStore } from "@/stores/git";
+import { useSettingsStore } from "@/stores/settings";
+import { useTerminalStore } from "@/stores/terminal";
+import { useChip } from "@/stores/toolView";
+import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
 import {
   deleteLayouts,
   LAYOUT_KEY,
   ORIGIN_AGENT_FOLDER,
   useWorkspaceStore,
   VANILLA,
-} from "../../stores/workspace";
-import CompareView from "../../ui/CompareView.vue";
-import AddModMenu from "../../ui/AddModMenu.vue";
-import DiagnosticRow from "@/ui/DiagnosticRow.vue";
-import OriginChip from "../../ui/OriginChip.vue";
-import SidePanel from "../../ui/SidePanel.vue";
-import { STATUS_ITEM } from "../../ui/StatusFacts.vue";
+} from "@/stores/workspace";
+import { Encoding } from "@internal/files/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
+import type { SeverityRow } from "@services/health/models";
+import type { Chip } from "@services/mcp/models";
+import type { Place } from "@services/workspace/models";
+
 import CoatDialog from "./visual/CoatDialog.vue";
 import SaveDdsModal from "./SaveDdsModal.vue";
 import EditorGroup from "./EditorGroup.vue";

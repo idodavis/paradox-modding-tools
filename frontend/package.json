@@ -19,7 +19,7 @@
     "@nuxt/ui": "^4.13.1",
     "@panzoom/panzoom": "^4.6.2",
     "@pierre/trees": "1.0.0",
-    "@pinia/colada": "^1.4.9",
+    "@pinia/colada": "^2.0.4",
     "@tailwindcss/vite": "^4.3.5",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-image": "^3.35.1",

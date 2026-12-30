@@ -2,9 +2,10 @@
 import { useQuery } from "@pinia/colada";
 import { computed, shallowRef } from "vue";
 
+import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
+import { fileUrl } from "@/lib/file";
 import { list, plural } from "@/lib/format";
-import { dlcQuery, fileUrl, tagsQuery } from "@/queries";
-import FileSelector, { IMAGES } from "@/ui/FileSelector.vue";
+import { dlcQuery, tagsQuery } from "@/queries/publish";
 import type { Listing } from "@services/publish/models";
 
 const listing = defineModel<Listing>("listing", { required: true });

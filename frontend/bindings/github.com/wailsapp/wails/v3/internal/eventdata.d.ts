@@ -32,6 +32,7 @@ declare module "@wailsio/runtime" {
             "git:output": string;
             "git:running": string;
             "health:error-log-changed": void;
+            "mcp:access-token-created": void;
             "mcp:show": mcp$0.Show;
             "patchcenter:updated": string;
             "publish:listing-changed": string;
@@ -43,7 +44,7 @@ declare module "@wailsio/runtime" {
             "wiki:updated": string;
             "workspace:closed": {};
             "workspace:failed": string;
-            "workspace:file-changed": workspace$0.FileChange;
+            "workspace:file-changed": workspace$0.FileChange[] | null;
             "workspace:game-exited": boolean;
             "workspace:install-progress": workspace$0.ScanProgress;
             "workspace:install-scanned": string;

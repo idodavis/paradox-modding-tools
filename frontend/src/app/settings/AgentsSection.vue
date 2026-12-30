@@ -3,7 +3,7 @@ and PMT's tools for the agents you run yourself. -->
 <script lang="ts">
 import { shallowRef } from "vue";
 
-import { ORIGIN_AGENT_FOLDER } from "../../stores/workspace";
+import { ORIGIN_AGENT_FOLDER } from "@/stores/workspace";
 
 // Outlasts this section being closed and opened again.
 const tokenChanged = shallowRef(false);
@@ -38,17 +38,18 @@ export function findAgentsTab(target: string): string | undefined {
 </script>
 
 <script setup lang="ts">
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQuery } from "@pinia/colada";
 import { useIntervalFn, useNow } from "@vueuse/core";
 import { groupBy } from "es-toolkit";
 import { computed } from "vue";
 
-import type { Agent } from "@services/agent/models";
-import * as agentApi from "@services/agent/service";
-import * as mcp from "@services/mcp/service";
-import { confirm, copyText } from "../../lib/feedback";
-import { abbreviate, list, parseTime, splitError } from "../../lib/format";
-import { accessQuery, agentsQuery, keys, nodeQuery, toolsQuery } from "../../queries";
+import AgentLink from "@/components/AgentLink.vue";
+import AgentSignIn from "@/components/AgentSignIn.vue";
+import SettingsSection from "@/components/SettingsSection.vue";
+import { confirm, copyText } from "@/lib/feedback";
+import { abbreviate, list, parseTime, splitError } from "@/lib/format";
+import { agentsQuery, nodeQuery } from "@/queries/agent";
+import { accessQuery, toolsQuery } from "@/queries/mcp";
 import {
   ALLOWED,
   listChoices,
@@ -57,12 +58,13 @@ import {
   toPmtTool,
   useAgentStore,
   WHOLE_KINDS,
-} from "../../stores/agent";
-import { useCompletionStore } from "../../stores/completion";
-import { useSettingsStore } from "../../stores/settings";
-import AgentLink from "../../ui/AgentLink.vue";
-import AgentSignIn from "../../ui/AgentSignIn.vue";
-import SettingsSection from "../../ui/SettingsSection.vue";
+} from "@/stores/agent";
+import { useCompletionStore } from "@/stores/completion";
+import { useSettingsStore } from "@/stores/settings";
+import type { Agent } from "@services/agent/models";
+import * as agentApi from "@services/agent/service";
+import * as mcp from "@services/mcp/service";
+
 import AgentFilesSection from "./AgentFilesSection.vue";
 
 /** DOTS replaces the access token in the register text shown. */
@@ -75,7 +77,6 @@ const emit = defineEmits<{
   opened: [];
 }>();
 
-const cache = useQueryCache();
 const agent = useAgentStore();
 const completion = useCompletionStore();
 const settings = useSettingsStore();
@@ -158,13 +159,12 @@ function addShellRule(key: string): void {
   shellPrefix.value = "";
 }
 
-const refresh = () => cache.invalidateQueries({ key: keys.agents });
 const {
   mutate: install,
   isLoading: installing,
   variables: installed,
   error: installError,
-} = useMutation({ mutation: (id: string) => agentApi.InstallAgent(id), onSettled: refresh });
+} = useMutation({ mutation: (id: string) => agentApi.InstallAgent(id) });
 const installFailure = computed(() =>
   installError.value ? splitError(installError.value) : undefined,
 );
@@ -172,13 +172,11 @@ const {
   mutate: installNode,
   isLoading: downloading,
   error: nodeError,
-} = useMutation({ mutation: () => agentApi.InstallNode(), onSettled: refresh });
+} = useMutation({ mutation: () => agentApi.InstallNode() });
 
 const { mutate: renewToken } = useMutation({
   mutation: () => mcp.CreateAccessToken(),
   onSuccess: () => {
-    void cache.invalidateQueries({ key: accessQuery.key });
-    void cache.invalidateQueries({ key: keys.agents });
     tokenChanged.value = true;
   },
 });
@@ -195,7 +193,6 @@ const { mutate: uninstall } = useMutation({
 
     await agentApi.UninstallAgent(row.id);
   },
-  onSettled: refresh,
 });
 
 // The two sets of choices kept for an agent: what a new session starts on,

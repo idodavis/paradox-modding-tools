@@ -7,14 +7,14 @@ import type { SortableEvent } from "sortablejs";
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import type { ComputedRef, ShallowRef } from "vue";
 
+import ChoiceGallery from "@/components/ChoiceGallery.vue";
+import type { GalleryChoice } from "@/components/ChoiceGallery.vue";
+import ValueField from "@/components/ValueField.vue";
 import { plural, toSentence } from "@/lib/format";
 import { applyEdits, type Model } from "@/pages/code/editor/models";
-import { colorsQuery, texturesQuery } from "@/queries";
+import { colorsQuery, texturesQuery } from "@/queries/visual";
 import { useVisualStore } from "@/stores/visual";
 import { useWorkspaceStore } from "@/stores/workspace";
-import ChoiceGallery from "@/ui/ChoiceGallery.vue";
-import type { GalleryChoice } from "@/ui/ChoiceGallery.vue";
-import ValueField from "@/ui/ValueField.vue";
 import type { Edit } from "@services/workspace/models";
 import * as editor from "@services/editor/service";
 import type { Coat, Instance, Layer } from "@services/visual/models";

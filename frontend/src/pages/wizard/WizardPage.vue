@@ -6,14 +6,14 @@ import { createReusableTemplate } from "@vueuse/core";
 import { useSortable } from "@vueuse/integrations/useSortable";
 import type { StepperItem } from "@nuxt/ui";
 
-import { gamesQuery, installsQuery, languagesQuery } from "../../queries";
-import { gameIcon } from "../../stores/settings";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FileSelector from "../../ui/FileSelector.vue";
-import InstallPicker from "../../ui/InstallPicker.vue";
-import SettingsSection from "../../ui/SettingsSection.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
-import WorkshopPicker from "../../ui/WorkshopPicker.vue";
+import FileSelector from "@/components/FileSelector.vue";
+import InstallPicker from "@/components/InstallPicker.vue";
+import SettingsSection from "@/components/SettingsSection.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
+import WorkshopPicker from "@/components/WorkshopPicker.vue";
+import { gamesQuery, installsQuery, languagesQuery } from "@/queries/workspace";
+import { gameIcon } from "@/stores/settings";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 /**
  * A WizardMod is a mod folder to add, or a new mod to create when it has no folder, in one of the two lists. Its title

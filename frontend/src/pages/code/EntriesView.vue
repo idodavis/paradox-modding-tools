@@ -5,7 +5,9 @@ import type { IRange } from "monaco-editor";
 import { computed, shallowRef, useTemplateRef } from "vue";
 
 import { matchQuery, toSentence } from "@/lib/format";
-import { coatQuery, coatsQuery, loadQuery, outlineQuery } from "@/queries";
+import { loadQuery } from "@/lib/query";
+import { outlineQuery } from "@/queries/editor";
+import { coatQuery, coatsQuery } from "@/queries/visual";
 import { useEditorStore } from "@/stores/editor";
 import { useVisualStore } from "@/stores/visual";
 import { useWorkspaceStore } from "@/stores/workspace";

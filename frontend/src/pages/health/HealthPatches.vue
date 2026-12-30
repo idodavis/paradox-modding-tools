@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import OriginChip from "@/ui/OriginChip.vue";
+import OriginChip from "@/components/OriginChip.vue";
 import type { Diagnostic } from "@services/health/models";
 
 import HealthDetail from "./HealthDetail.vue";

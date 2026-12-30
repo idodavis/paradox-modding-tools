@@ -9,9 +9,9 @@
 // opens the Wails stream "agent", receives a [Start] message naming the working folders and
 // session metadata, and then pipes JSON-RPC lines directly to and from the running agent process.
 //
-// Starting or finishing an agent install emits [EventChanged] with the agent's id. Agent stderr
-// lines are logged to PMT's log since no call waits for them. The service never mutates mod files
-// itself.
+// Starting or finishing an agent install emits [EventChanged] with the agent's id, and installing
+// Node emits it with "". Agent stderr lines are logged to PMT's log since no call waits for them.
+// The service never mutates mod files itself.
 package agent
 
 import (
@@ -39,7 +39,8 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// EventChanged is sent when an agent's npm install starts or finishes. It carries the agent's id.
+// EventChanged is sent when an agent's npm install starts or finishes, when an agent is uninstalled
+// and when PMT's own Node is installed. It carries the agent's id, or "" for Node.
 const EventChanged = "agent:changed"
 
 const (
@@ -202,6 +203,8 @@ func (s *Service) InstallNode() error {
 	if err != nil {
 		return err
 	}
+
+	defer application.Get().Event.Emit(EventChanged, "")
 
 	dir := filepath.Join(s.resolveAgentsFolder(), "node")
 	if err := os.RemoveAll(dir); err != nil {

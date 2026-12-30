@@ -5,13 +5,14 @@ import { useQuery } from "@pinia/colada";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 import { useResizeObserver, useThrottleFn } from "@vueuse/core";
 
-import type { Shell } from "@services/terminal/models";
+import FindBox from "@/components/FindBox.vue";
+import { loadQuery } from "@/lib/query";
 import { useKeptPixelSize } from "@/lib/splitter";
-import { installedShellsQuery, loadQuery, shellsQuery } from "@/queries";
-import { useTerminalStore } from "../../../stores/terminal";
-import { useWindowsStore } from "../../../stores/windows";
-import { useWorkspaceStore } from "../../../stores/workspace";
-import FindBox from "../../../ui/FindBox.vue";
+import { installedShellsQuery, shellsQuery } from "@/queries/terminal";
+import { useTerminalStore } from "@/stores/terminal";
+import { useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+import type { Shell } from "@services/terminal/models";
 
 // The shell list collapses to a rail of icons below its minimum width, as the sidebar does.
 const PANES: SplitterItem[] = [

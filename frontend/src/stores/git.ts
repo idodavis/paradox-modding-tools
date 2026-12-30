@@ -1,12 +1,13 @@
 /** The git store: whether git is installed, the workspace's repositories, and what the session keeps about them. */
 import { defineStore } from "pinia";
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQuery } from "@pinia/colada";
 import { Events } from "@wailsio/runtime";
 import { computed, reactive, shallowRef } from "vue";
 
+import { gitInstalledQuery, repositoriesQuery } from "@/queries/git";
+import { rootsQuery } from "@/queries/workspace";
 import * as gitApi from "@services/git/service";
 import type { Place } from "@services/workspace/models";
-import { gitInstalledQuery, keys, repositoriesQuery, rootsQuery } from "../queries";
 
 /** OUTPUT_LINES is how many lines of git's output the store keeps. */
 const OUTPUT_LINES = 300;
@@ -16,7 +17,6 @@ export const STAGE = ["add", "--"] as const;
 export const UNSTAGE = ["reset", "-q", "--"] as const;
 
 export const useGitStore = defineStore("git", () => {
-  const cache = useQueryCache();
   const { data: listed } = useQuery(repositoriesQuery);
   const { data: roots } = useQuery(rootsQuery);
   const { data: installed } = useQuery(gitInstalledQuery);
@@ -58,10 +58,9 @@ export const useGitStore = defineStore("git", () => {
   /** output returns the lines git printed, newest last, from git:output. */
   const output = (): readonly string[] => lines.value;
 
-  /** initialize starts a repository in the given folder and reads the git queries again. */
+  /** Starts a repository in the given folder. */
   const { mutate: initialize } = useMutation({
     mutation: (dir: string) => gitApi.Run(dir, "init"),
-    onSuccess: () => cache.invalidateQueries({ key: keys.gits }),
   });
 
   return {

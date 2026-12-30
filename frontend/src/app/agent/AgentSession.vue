@@ -22,15 +22,14 @@ import type { Skeleton } from "@services/app/models";
 import { ShowFolder } from "@services/app/service";
 import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
-import { reportError } from "../../lib/feedback";
-import { describeCost, describeDuration, list, plural } from "../../lib/format";
-import {
-  agentFilesQuery,
-  fileSearchQuery,
-  loadQuery,
-  placeQuery,
-  symbolsQuery,
-} from "../../queries";
+import AgentSignIn from "@/components/AgentSignIn.vue";
+import { reportError } from "@/lib/feedback";
+import { describeCost, describeDuration, list, plural } from "@/lib/format";
+import { loadQuery } from "@/lib/query";
+import { agentFilesQuery } from "@/queries/agent";
+import { symbolsQuery } from "@/queries/editor";
+import { fileSearchQuery } from "@/queries/search";
+import { placeQuery } from "@/queries/workspace";
 import {
   CHOICE_CATEGORIES,
   createAgentFile,
@@ -40,13 +39,13 @@ import {
   useAgentStore,
   type Image,
   type Session,
-} from "../../stores/agent";
-import { useEditorStore } from "../../stores/editor";
-import { useSettingsStore } from "../../stores/settings";
-import { useToolViewStore } from "../../stores/toolView";
-import { FILE_DRAG, ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "../../stores/workspace";
-import AgentSignIn from "../../ui/AgentSignIn.vue";
-import { COMMAND_BUS } from "../../stores/windows";
+} from "@/stores/agent";
+import { useEditorStore } from "@/stores/editor";
+import { useSettingsStore } from "@/stores/settings";
+import { useToolViewStore } from "@/stores/toolView";
+import { COMMAND_BUS } from "@/stores/windows";
+import { FILE_DRAG, ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
+
 import AgentPlan from "./AgentPlan.vue";
 import AgentSetting from "./AgentSetting.vue";
 import AgentTranscript, { splitChips } from "./AgentTranscript.vue";

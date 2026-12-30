@@ -3,14 +3,16 @@
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 
-import { removeMod } from "../commands";
+import { removeMod } from "@/app/commands";
+import ColorPicker from "@/components/ColorPicker.vue";
+import FileSelector from "@/components/FileSelector.vue";
+import ModAvatar from "@/components/ModAvatar.vue";
+import OriginChip from "@/components/OriginChip.vue";
 import { describePicture, joinSegments } from "@/lib/format";
-import { headerQuery, listingQuery, reportQuery } from "../../queries";
+import { reportQuery } from "@/queries/health";
+import { listingQuery } from "@/queries/publish";
+import { headerQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import FileSelector from "../../ui/FileSelector.vue";
-import ColorPicker from "../../ui/ColorPicker.vue";
-import ModAvatar from "../../ui/ModAvatar.vue";
-import OriginChip from "../../ui/OriginChip.vue";
 import * as app from "@services/app/service";
 import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";

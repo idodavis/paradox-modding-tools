@@ -5,11 +5,13 @@
 import { nextTick, shallowReactive, shallowRef, watch, type ShallowRef } from "vue";
 import * as monaco from "monaco-editor/editor/editor.api";
 
+import { loadQuery } from "@/lib/query";
+import { reviewsQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
+import { confirmUndo } from "@/stores/edits";
 import type { Edit, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
-import { loadQuery, reviewsQuery } from "../../../queries";
-import { useEditorStore } from "../../../stores/editor";
-import { confirmUndo } from "../../../stores/edits";
+
 import { applyEdits, save, type Model } from "./models";
 
 /**

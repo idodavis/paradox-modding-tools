@@ -4,12 +4,13 @@ import { refDebounced } from "@vueuse/core";
 import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
+import OriginChip from "@/components/OriginChip.vue";
+import SidePanel from "@/components/SidePanel.vue";
+import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 import { describeCount } from "@/lib/format";
-import { browserQuery, browserTabsQuery, fileUrl, PICTURE_SIDES } from "@/queries";
+import { browserQuery, browserTabsQuery } from "@/queries/almanac";
 import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
-import OriginChip from "@/ui/OriginChip.vue";
-import SidePanel from "@/ui/SidePanel.vue";
 import type { BrowserSection, Node } from "@services/almanac/models";
 
 import NodePicture, { labelOf } from "./NodePicture.vue";

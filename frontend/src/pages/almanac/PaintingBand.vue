@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl, PICTURE_SIDES } from "@/queries";
+import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 
 const { painting = "" } = defineProps<{
   /** The painting's file, "" for a band with none. */

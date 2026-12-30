@@ -12,10 +12,10 @@ export type Recent = Pick<
 import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
+import OriginChip from "@/components/OriginChip.vue";
 import { describeCount, list, toSentence } from "@/lib/format";
-import { browserQuery, browserTabsQuery, ownSubjectsQuery } from "@/queries";
+import { browserQuery, browserTabsQuery, ownSubjectsQuery } from "@/queries/almanac";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
-import OriginChip from "@/ui/OriginChip.vue";
 import type { BrowserSection } from "@services/almanac/models";
 
 import NodePicture, { labelOf } from "./NodePicture.vue";

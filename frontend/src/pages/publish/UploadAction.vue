@@ -6,12 +6,15 @@ import { isEqual, omit } from "es-toolkit";
 import { computed, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
+import { useShown } from "@/app/pages";
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
+import SeverityCounts from "@/components/SeverityCounts.vue";
+import { useSeverities } from "@/components/useSeverities";
 import { describeCount, joinSegments, list, plural, toSentence } from "@/lib/format";
-import { comparisonQuery, reportQuery, steamStatusQuery, useSeverities } from "@/queries";
+import { reportQuery } from "@/queries/health";
+import { comparisonQuery, steamStatusQuery } from "@/queries/publish";
 import { UPLOAD_STEPS, useUploadStore } from "@/stores/uploads";
 import { useWorkspaceStore } from "@/stores/workspace";
-import DiagnosticRow from "@/ui/DiagnosticRow.vue";
-import SeverityCounts from "@/ui/SeverityCounts.vue";
 import type { Diagnostic } from "@services/health/models";
 import type { Listing } from "@services/publish/models";
 
@@ -36,6 +39,7 @@ const [DefineFiles, ReuseFiles] = createReusableTemplate();
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const uploads = useUploadStore();
+const visible = useShown();
 const now = useNow({ scheduler: (tick) => useIntervalFn(tick, 15_000) });
 // "" keeps the item's own visibility.
 const picked = shallowRef("");
@@ -54,7 +58,7 @@ const { data: report } = useQuery(() => ({
 }));
 const { data: comparison } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
-  enabled: enabled.value,
+  enabled: enabled.value && visible.value,
 }));
 
 // An older listing has no group in Health's report.

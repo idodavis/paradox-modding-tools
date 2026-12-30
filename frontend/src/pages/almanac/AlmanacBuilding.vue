@@ -2,8 +2,8 @@
 import { createReusableTemplate } from "@vueuse/core";
 import { computed } from "vue";
 
+import OriginChip from "@/components/OriginChip.vue";
 import { toRoman } from "@/lib/format";
-import OriginChip from "@/ui/OriginChip.vue";
 import {
   Tone,
   type BuildingTable,

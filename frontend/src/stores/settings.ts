@@ -4,11 +4,13 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { useColorMode } from "@vueuse/core";
 import { watchEffect } from "vue";
 
+import { settingsQuery } from "@/queries/app";
+import { stateQuery } from "@/queries/workspace";
 import ck3Icon from "@assets/Icon_CK3.png";
 import eu5Icon from "@assets/Icon_EUV.png";
 import vic3Icon from "@assets/Icon_Vic3.png";
 import * as app from "@services/app/service";
-import { settingsQuery, stateQuery } from "../queries";
+
 import { useWorkspaceStore } from "./workspace";
 
 /** GAMES holds each game's icon, by Go's id. */

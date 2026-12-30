@@ -11,9 +11,9 @@ export function openSite(site: Site): void {
 <script setup lang="ts">
 import { computed } from "vue";
 
-import ModTitle from "@/ui/ModTitle.vue";
-import ScriptSnippet from "@/ui/ScriptSnippet.vue";
-import SourceLink from "@/ui/SourceLink.vue";
+import ModTitle from "@/components/ModTitle.vue";
+import ScriptSnippet from "@/components/ScriptSnippet.vue";
+import SourceLink from "@/components/SourceLink.vue";
 import type { Snippet } from "@services/health/models";
 
 const {

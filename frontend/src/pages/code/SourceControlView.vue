@@ -5,14 +5,14 @@ import { useQuery } from "@pinia/colada";
 import { createReusableTemplate, useInfiniteScroll, useLocalStorage } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 
+import GitFileRow from "@/components/GitFileRow.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import { commitFilesQuery, commitsQuery, gitStatusQuery } from "@/queries/git";
+import { useEditorStore } from "@/stores/editor";
+import { useGitStore } from "@/stores/git";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { Change, Commit } from "@services/git/models";
 
-import { commitFilesQuery, commitsQuery, gitStatusQuery } from "../../queries";
-import { useEditorStore } from "../../stores/editor";
-import { useGitStore } from "../../stores/git";
-import { useWorkspaceStore } from "../../stores/workspace";
-import GitFileRow from "../../ui/GitFileRow.vue";
-import OriginChip from "../../ui/OriginChip.vue";
 import RepositorySection from "./RepositorySection.vue";
 
 /** A GraphRow is one commit in the graph, placed on a lane. */

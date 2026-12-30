@@ -69,9 +69,9 @@ export function colorOf(fact: Fact): string {
 import { Handle, Position } from "@vue-flow/core";
 import { computed } from "vue";
 
+import OriginChip from "@/components/OriginChip.vue";
+import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 import { describeCount, toSentence } from "@/lib/format";
-import { fileUrl, PICTURE_SIDES } from "@/queries";
-import OriginChip from "@/ui/OriginChip.vue";
 
 import AlmanacBuilding from "./AlmanacBuilding.vue";
 import { describeConditions, describeGate } from "./ConditionPhrase.vue";

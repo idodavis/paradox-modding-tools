@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { useSeverities } from "@/queries";
-import FactText from "@/ui/FactText.vue";
+import FactText from "@/components/FactText.vue";
+import { useSeverities } from "@/components/useSeverities";
 import type { SentenceSegment } from "@internal/facts/models";
 
 const { severity, sentence } = defineProps<{

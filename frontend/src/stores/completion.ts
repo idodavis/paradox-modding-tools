@@ -8,10 +8,11 @@ import { useQuery } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, shallowRef, watch } from "vue";
 
+import { describeError } from "@/lib/format";
+import { openStream } from "@/lib/stream";
+import { agentsQuery } from "@/queries/agent";
 import type { Agent } from "@services/agent/models";
-import { describeError } from "../lib/format";
-import { openStream } from "../lib/stream";
-import { agentsQuery } from "../queries";
+
 import {
   CLIENT,
   isAuthRequired,

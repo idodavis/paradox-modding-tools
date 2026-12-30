@@ -4,6 +4,9 @@ import { onKeyStroke } from "@vueuse/core";
 import { computed } from "vue";
 
 import { useShown } from "@/app/pages";
+import CompareView from "@/components/CompareView.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
+import { fileUrl } from "@/lib/file";
 import {
   day,
   describeAge,
@@ -12,10 +15,8 @@ import {
   toDifferenceId,
   toSentence,
 } from "@/lib/format";
-import { comparedFileQuery, fileUrl, useComparison } from "@/queries";
+import { comparedFileQuery, useComparison } from "@/queries/publish";
 import { useWorkspaceStore } from "@/stores/workspace";
-import CompareView from "@/ui/CompareView.vue";
-import StatusFacts from "@/ui/StatusFacts.vue";
 import { Format } from "@internal/engine/game/models";
 import type { Comparison, Listing } from "@services/publish/models";
 

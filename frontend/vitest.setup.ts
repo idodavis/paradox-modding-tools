@@ -42,7 +42,7 @@ vi.mock("./src/pages/code/editor/models", () => ({
   save: vi.fn(() => Promise.resolve()),
 }));
 // a component the tests have no plugin to compile
-vi.mock("./src/ui/ConfirmModal.vue", () => ({ default: {} }));
+vi.mock("./src/components/ConfirmModal.vue", () => ({ default: {} }));
 // the real store puts the theme on the page and loads the games' icons; the tests have neither
 vi.mock("./src/stores/settings", () => ({
   useSettingsStore: () => ({

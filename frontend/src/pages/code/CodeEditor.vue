@@ -12,10 +12,6 @@ import { Clipboard } from "@wailsio/runtime";
 import { editor, KeyCode, KeyMod, Range } from "monaco-editor/editor/editor.api";
 import type { ContextMenuItem, PopoverProps } from "@nuxt/ui";
 
-import * as editorApi from "@services/editor/service";
-import type { HoverCard as HoverCardData } from "@services/editor/models";
-import type { Place, Site } from "@services/workspace/models";
-
 import {
   canCopyToMod,
   compareWithFile,
@@ -27,22 +23,23 @@ import {
   findOverride,
   hideDisabled,
   overrideEntry,
-} from "../../app/commands";
-import {
-  baselineQuery,
-  copiesQuery,
-  detailQuery,
-  loadQuery,
-  reportQuery,
-  wikiPagesQuery,
-} from "../../queries";
-import { useAgentStore } from "../../stores/agent";
-import { useEditorStore } from "../../stores/editor";
-import { useSearchStore } from "../../stores/search";
-import { COMMAND_BUS, useWindowsStore, type WikiLookup } from "../../stores/windows";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
-import { DIFF_OPTIONS } from "../../ui/CompareView.vue";
-import HoverCard from "../../ui/HoverCard.vue";
+} from "@/app/commands";
+import { DIFF_OPTIONS } from "@/components/CompareView.vue";
+import HoverCard from "@/components/HoverCard.vue";
+import { loadQuery } from "@/lib/query";
+import { detailQuery } from "@/queries/almanac";
+import { reportQuery } from "@/queries/health";
+import { wikiPagesQuery } from "@/queries/wiki";
+import { baselineQuery, copiesQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { useEditorStore } from "@/stores/editor";
+import { useSearchStore } from "@/stores/search";
+import { COMMAND_BUS, useWindowsStore, type WikiLookup } from "@/stores/windows";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import * as editorApi from "@services/editor/service";
+import type { HoverCard as HoverCardData } from "@services/editor/models";
+import type { Place, Site } from "@services/workspace/models";
+
 import { markChanges } from "./editor/changes";
 import { decorate } from "./editor/conflicts";
 import { attachHover } from "./editor/hover";

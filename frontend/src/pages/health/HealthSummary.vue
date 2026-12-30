@@ -4,6 +4,14 @@ import { useTimeAgo } from "@vueuse/core";
 import { keyBy, sortBy, sumBy } from "es-toolkit";
 import { computed } from "vue";
 
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
+import FactText from "@/components/FactText.vue";
+import LeftOutMark from "@/components/LeftOutMark.vue";
+import LoadOrder from "@/components/LoadOrder.vue";
+import ModAvatar from "@/components/ModAvatar.vue";
+import SeverityCounts from "@/components/SeverityCounts.vue";
+import SeverityMeter from "@/components/SeverityMeter.vue";
+import VerdictHead from "@/components/VerdictHead.vue";
 import {
   describeCount,
   describeTime,
@@ -15,16 +23,8 @@ import {
   splitSubject,
   toSiteKey,
 } from "@/lib/format";
-import { severitiesQuery } from "@/queries";
+import { severitiesQuery } from "@/queries/health";
 import { useWorkspaceStore } from "@/stores/workspace";
-import DiagnosticRow from "@/ui/DiagnosticRow.vue";
-import FactText from "@/ui/FactText.vue";
-import LeftOutMark from "@/ui/LeftOutMark.vue";
-import LoadOrder from "@/ui/LoadOrder.vue";
-import ModAvatar from "@/ui/ModAvatar.vue";
-import SeverityCounts from "@/ui/SeverityCounts.vue";
-import SeverityMeter from "@/ui/SeverityMeter.vue";
-import VerdictHead from "@/ui/VerdictHead.vue";
 import { Severity, type SentenceSegment } from "@internal/facts/models";
 import {
   CheckKind,

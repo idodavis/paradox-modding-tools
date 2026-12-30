@@ -5,11 +5,12 @@ import { until } from "@vueuse/core";
 import { Dialogs } from "@wailsio/runtime";
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 
+import RichEditor, { toMarkdown } from "@/components/RichEditor.vue";
 import { copyText, toast } from "@/lib/feedback";
 import { plural } from "@/lib/format";
-import { bbcodeQuery, htmlQuery, loadQuery } from "@/queries";
+import { loadQuery } from "@/lib/query";
+import { bbcodeQuery, htmlQuery } from "@/queries/publish";
 import { useWorkspaceStore } from "@/stores/workspace";
-import RichEditor, { toMarkdown } from "@/ui/RichEditor.vue";
 import type { Comparison, Listing } from "@services/publish/models";
 import * as publish from "@services/publish/service";
 

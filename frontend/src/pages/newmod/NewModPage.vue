@@ -3,17 +3,17 @@
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 
+import FileSelector from "@/components/FileSelector.vue";
+import GameInstalls from "@/components/GameInstalls.vue";
+import HowModWorks from "@/components/HowModWorks.vue";
+import StatusFacts from "@/components/StatusFacts.vue";
+import { toSentence } from "@/lib/format";
+import { gamesQuery, languagesQuery, modFolderQuery } from "@/queries/workspace";
+import { gameIcon, useSettingsStore } from "@/stores/settings";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { DetectedInstall, Game } from "@internal/engine/game/models";
 import type { Install } from "@services/app/models";
 import * as workspace from "@services/workspace/service";
-import { toSentence } from "../../lib/format";
-import { gamesQuery, languagesQuery, modFolderQuery } from "../../queries";
-import { gameIcon, useSettingsStore } from "../../stores/settings";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FileSelector from "../../ui/FileSelector.vue";
-import GameInstalls from "../../ui/GameInstalls.vue";
-import HowModWorks from "../../ui/HowModWorks.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
 
 const settings = useSettingsStore();
 const store = useWorkspaceStore();

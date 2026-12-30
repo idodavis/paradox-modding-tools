@@ -3,8 +3,8 @@
   answers, the tool calls and the requests.
 -->
 <script lang="ts">
-import { toPmtTool } from "../../stores/agent";
-import type { Part } from "../../stores/agentThread";
+import { toPmtTool } from "@/stores/agent";
+import type { Part } from "@/stores/agentThread";
 
 /** A ToolTitle is a tool call's title as the transcript shows it. */
 interface ToolTitle {
@@ -54,16 +54,16 @@ import { countBy, sumBy } from "es-toolkit";
 import { computed, reactive, shallowRef } from "vue";
 
 import type { Review } from "@services/workspace/models";
-import { describeDuration, plural } from "../../lib/format";
-import { toFixPrompt, useAgentStore, type Session } from "../../stores/agent";
-import type { FormProperty } from "../../stores/agentRequests";
-import { describeTerminal } from "../../stores/agentThread";
-import { describePlan, isPlanFile, type Subagent } from "../../stores/agentWork";
-import { listChanges, type FileEdit } from "../../stores/edits";
-import { useToolViewStore } from "../../stores/toolView";
-import AgentLink from "../../ui/AgentLink.vue";
-import LineCounts from "../../ui/LineCounts.vue";
-import { TABLES } from "../../ui/RichEditor.vue";
+import AgentLink from "@/components/AgentLink.vue";
+import LineCounts from "@/components/LineCounts.vue";
+import { TABLES } from "@/components/RichEditor.vue";
+import { describeDuration, plural } from "@/lib/format";
+import { toFixPrompt, useAgentStore, type Session } from "@/stores/agent";
+import type { FormProperty } from "@/stores/agentRequests";
+import { describeTerminal } from "@/stores/agentThread";
+import { describePlan, isPlanFile, type Subagent } from "@/stores/agentWork";
+import { listChanges, type FileEdit } from "@/stores/edits";
+import { useToolViewStore } from "@/stores/toolView";
 
 /**
  * A Message is one of the user's prompts, or the parts the agent wrote up

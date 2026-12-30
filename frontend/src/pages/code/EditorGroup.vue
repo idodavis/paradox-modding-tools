@@ -6,9 +6,6 @@ import { useEventListener, watchDebounced } from "@vueuse/core";
 import { Clipboard } from "@wailsio/runtime";
 import type { ContextMenuItem, DropdownMenuItem } from "@nuxt/ui";
 
-import * as editorApi from "@services/editor/service";
-import type { Place } from "@services/workspace/models";
-
 import {
   compare,
   compareWithGame,
@@ -16,16 +13,21 @@ import {
   findGameCopy,
   findKbds,
   hideDisabled,
-} from "../../app/commands";
-import { copiesQuery, fileQuery, folderQuery, loadQuery, outlineQuery } from "../../queries";
-import { useAgentStore } from "../../stores/agent";
-import { canSplit, useEditorStore, type Group, type Side, type Tab } from "../../stores/editor";
-import { THIS_WINDOW, useWindowsStore } from "../../stores/windows";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
-import CompareView from "../../ui/CompareView.vue";
-import LineCounts from "../../ui/LineCounts.vue";
-import OriginChip from "../../ui/OriginChip.vue";
-import RichEditor from "../../ui/RichEditor.vue";
+} from "@/app/commands";
+import CompareView from "@/components/CompareView.vue";
+import LineCounts from "@/components/LineCounts.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import RichEditor from "@/components/RichEditor.vue";
+import { loadQuery } from "@/lib/query";
+import { outlineQuery } from "@/queries/editor";
+import { copiesQuery, fileQuery, folderQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { canSplit, useEditorStore, type Group, type Side, type Tab } from "@/stores/editor";
+import { THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import * as editorApi from "@services/editor/service";
+import type { Place } from "@services/workspace/models";
+
 import CodeEditor from "./CodeEditor.vue";
 import GitDiff from "./GitDiff.vue";
 import ImageView from "./ImageView.vue";

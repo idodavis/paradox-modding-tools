@@ -13,11 +13,13 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import logoIcon from "@assets/PMT-Logo-Icon.svg?url";
 import * as health from "@services/health/service";
+import { useSeverities } from "@/components/useSeverities";
 import { countDiagnostics, list, plural } from "@/lib/format";
-import { gamesQuery, reportQuery, useRescan, useSeverities, workspacesQuery } from "@/queries";
-import { useAgentStore } from "../stores/agent";
-import { useSeenPatch } from "../stores/patchSeen";
-import { gameIcon, useSettingsStore } from "../stores/settings";
+import { reportQuery } from "@/queries/health";
+import { gamesQuery, useRescan, workspacesQuery } from "@/queries/workspace";
+import { useAgentStore } from "@/stores/agent";
+import { useSeenPatch } from "@/stores/patchSeen";
+import { gameIcon, useSettingsStore } from "@/stores/settings";
 import {
   COMMAND_BUS,
   describeWindow,
@@ -25,8 +27,9 @@ import {
   POP_OUT_PAGES,
   THIS_WINDOW,
   useWindowsStore,
-} from "../stores/windows";
-import { useWorkspaceStore } from "../stores/workspace";
+} from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
+
 import { findKbds } from "./commands";
 import { homeRoute, isWorkspacePage, listShownTools, PAGES, type WorkspacePage } from "./pages";
 

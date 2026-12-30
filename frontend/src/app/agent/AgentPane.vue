@@ -7,19 +7,20 @@ import { sumBy } from "es-toolkit";
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 
 import type { ToolPrompt } from "@services/mcp/models";
-import { abbreviate, describeAge, matchQuery, plural } from "../../lib/format";
-import { agentsQuery } from "../../queries";
+import LineCounts from "@/components/LineCounts.vue";
+import { abbreviate, describeAge, matchQuery, plural } from "@/lib/format";
+import { agentsQuery } from "@/queries/agent";
 import {
   describeTitle,
   useAgentStore,
   type SessionRecord,
   type SessionState,
-} from "../../stores/agent";
-import { useCompletionStore } from "../../stores/completion";
-import { useToolViewStore } from "../../stores/toolView";
-import { COMMAND_BUS, THIS_WINDOW } from "../../stores/windows";
-import { isUnmounted, useWorkspaceStore } from "../../stores/workspace";
-import LineCounts from "../../ui/LineCounts.vue";
+} from "@/stores/agent";
+import { useCompletionStore } from "@/stores/completion";
+import { useToolViewStore } from "@/stores/toolView";
+import { COMMAND_BUS, THIS_WINDOW } from "@/stores/windows";
+import { isUnmounted, useWorkspaceStore } from "@/stores/workspace";
+
 import AgentSession from "./AgentSession.vue";
 
 const IS_WINDOW = THIS_WINDOW === "agent";

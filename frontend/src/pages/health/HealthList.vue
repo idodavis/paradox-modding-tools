@@ -14,6 +14,8 @@ import { useQuery } from "@pinia/colada";
 import { groupBy, sortBy, uniq } from "es-toolkit";
 import { computed, shallowRef, watch } from "vue";
 
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
+import FactText from "@/components/FactText.vue";
 import {
   countDiagnostics,
   countDiagnosticsBy,
@@ -24,10 +26,8 @@ import {
   splitSubject,
   toSiteKey,
 } from "@/lib/format";
-import { severitiesQuery, topicsQuery } from "@/queries";
+import { severitiesQuery, topicsQuery } from "@/queries/health";
 import { useWorkspaceStore } from "@/stores/workspace";
-import DiagnosticRow from "@/ui/DiagnosticRow.vue";
-import FactText from "@/ui/FactText.vue";
 import type { SentenceSegment, Severity } from "@internal/facts/models";
 import type { Diagnostic } from "@services/health/models";
 

@@ -3,7 +3,7 @@ import { useMutation } from "@pinia/colada";
 import { Dialogs } from "@wailsio/runtime";
 import { computed, shallowRef } from "vue";
 
-import { pickPath } from "@/ui/FileSelector.vue";
+import { pickPath } from "@/components/FileSelector.vue";
 import * as publish from "@services/publish/service";
 
 import { useZip, ZIP } from "./workshop";

@@ -16,13 +16,14 @@ import {
 } from "vue";
 
 import { findCommand, findKbds } from "@/app/commands";
+import PictureViewport, { DRAG } from "@/components/PictureViewport.vue";
+import { fileUrl } from "@/lib/file";
 import { describeError } from "@/lib/format";
 import CodeEditor from "@/pages/code/CodeEditor.vue";
 import { applyEdits, type Model } from "@/pages/code/editor/models";
-import { coatQuery, coatsQuery, fileUrl, framesQuery } from "@/queries";
+import { coatQuery, coatsQuery, framesQuery } from "@/queries/visual";
 import { useVisualStore } from "@/stores/visual";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
-import PictureViewport, { DRAG } from "@/ui/PictureViewport.vue";
 import type { Instance, ListedCoat } from "@services/visual/models";
 import * as visual from "@services/visual/service";
 

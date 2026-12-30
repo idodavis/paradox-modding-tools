@@ -5,7 +5,8 @@
 // ([Service.ResolveAccess], [Service.CreateAccessToken]), the starter tool prompts and tool list
 // ([Service.ListToolPrompts], [Service.ListTools]), and view registration ([Service.SetView],
 // [Service.SetPages]). When an agent calls show, the service validates the whole request and emits
-// [EventShow] for the main app window to navigate.
+// [EventShow] for the main app window to navigate. A new access token emits
+// [EventAccessTokenCreated].
 //
 // Requests without the access token or carrying a cross-origin browser header are refused. Write
 // tools mutate only writable mod files without unsaved editor buffers, returning a [WritePreview]
@@ -46,6 +47,10 @@ import (
 
 // ServerName is the name PMT's MCP server registers under in an agent session.
 const ServerName = "pmt"
+
+// EventAccessTokenCreated is sent when a new access token has replaced the one before it. It
+// carries no data.
+const EventAccessTokenCreated = "mcp:access-token-created"
 
 const (
 	accessTokenFile     = "mcp-token"
@@ -254,6 +259,7 @@ func (s *Service) CreateAccessToken() (string, error) {
 	}
 
 	s.setAccessToken(accessToken)
+	application.Get().Event.Emit(EventAccessTokenCreated)
 
 	return accessToken, nil
 }

@@ -4,19 +4,18 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from "@nuxt/ui";
 
+import GitFileRow from "@/components/GitFileRow.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import { confirm } from "@/lib/feedback";
+import { describeAge, describeError, plural } from "@/lib/format";
+import { commitsQuery, GIT_QUERY_KEYS, gitStatusQuery, refsQuery } from "@/queries/git";
+import { useAgentStore } from "@/stores/agent";
+import { useEditorStore } from "@/stores/editor";
+import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
+import { useWorkspaceStore } from "@/stores/workspace";
 import * as gitApi from "@services/git/service";
 import type { Change, Ref } from "@services/git/models";
 import type { Place } from "@services/workspace/models";
-
-import { confirm } from "../../lib/feedback";
-import { describeAge, describeError, plural } from "../../lib/format";
-import { commitsQuery, gitStatusQuery, keys, refsQuery } from "../../queries";
-import { useAgentStore } from "../../stores/agent";
-import { useEditorStore } from "../../stores/editor";
-import { STAGE, UNSTAGE, useGitStore } from "../../stores/git";
-import { useWorkspaceStore } from "../../stores/workspace";
-import GitFileRow from "../../ui/GitFileRow.vue";
-import OriginChip from "../../ui/OriginChip.vue";
 
 const { root, origins } = defineProps<{ root: string; origins: string[] }>();
 
@@ -593,7 +592,7 @@ async function deleteBranch(branch: string): Promise<void> {
           size="xs"
           square
           aria-label="Refresh"
-          @click="queryCache.invalidateQueries({ key: keys.gits })"
+          @click="queryCache.invalidateQueries({ key: GIT_QUERY_KEYS.repositories() })"
         />
       </UTooltip>
       <UDropdownMenu :items="moreActions" :content="{ align: 'end' }">

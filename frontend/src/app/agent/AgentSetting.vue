@@ -8,7 +8,7 @@ import type { SessionConfigOption } from "@agentclientprotocol/sdk/experimental/
 import { uniqBy } from "es-toolkit";
 import { computed } from "vue";
 
-import { isBypassMode, listChoices, useAgentStore, type Session } from "../../stores/agent";
+import { isBypassMode, listChoices, useAgentStore, type Session } from "@/stores/agent";
 
 const {
   session,

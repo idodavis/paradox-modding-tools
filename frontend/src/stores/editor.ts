@@ -3,16 +3,13 @@ import { defineStore } from "pinia";
 import { useMutation, useQuery } from "@pinia/colada";
 import { StorageSerializers, until, useLocalStorage, useSessionStorage } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
+import type { IPosition, IRange } from "monaco-editor";
 import { ref, shallowReactive, shallowRef, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { Format } from "@internal/engine/game/models";
-import type { Fix } from "@services/editor/models";
-import type { Place } from "@services/workspace/models";
-import * as workspaceApi from "@services/workspace/service";
-import type { IPosition, IRange } from "monaco-editor";
-import { confirm } from "../lib/feedback";
-import { list } from "../lib/format";
+import { confirm } from "@/lib/feedback";
+import { list } from "@/lib/format";
+import { loadQuery } from "@/lib/query";
 import {
   applyChange,
   applyEdits,
@@ -23,7 +20,12 @@ import {
   unsavedModels,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
-import { fileQuery, loadQuery, placeQuery, workspacesQuery } from "../queries";
+import { fileQuery, placeQuery, workspacesQuery } from "@/queries/workspace";
+import { Format } from "@internal/engine/game/models";
+import type { Fix } from "@services/editor/models";
+import type { Place } from "@services/workspace/models";
+import * as workspaceApi from "@services/workspace/service";
+
 import { useSettingsStore } from "./settings";
 import { HAS_EDITORS, IS_EXPLORER, THIS_WINDOW, useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
@@ -215,20 +217,20 @@ export const useEditorStore = defineStore("editor", () => {
     { deep: true },
   );
   Events.On("workspace:file-changed", ({ data }) => {
-    if (!data.deleted) {
-      void applyChange(data.path);
-
-      return;
-    }
-
-    void loadQuery(placeQuery(data.path)).then((place) => {
-      if (!place) return;
-      for (const { foldedPath } of listUnder(place.foldedPath)) {
-        const id = tabId({ key: foldedPath });
-        while (!findModel(foldedPath)?.unsaved && find(id)) close(id);
-      }
+    data?.forEach(({ path, deleted }) => {
+      void (deleted ? closeDeleted(path) : applyChange(path));
     });
   });
+
+  /** Closes the tabs of a deleted file, or of the files of a deleted folder, but for those with unsaved text. */
+  async function closeDeleted(path: string): Promise<void> {
+    const place = await loadQuery(placeQuery(path));
+    if (!place) return;
+    for (const { foldedPath } of listUnder(place.foldedPath)) {
+      const id = tabId({ key: foldedPath });
+      while (!findModel(foldedPath)?.unsaved && find(id)) close(id);
+    }
+  }
 
   /** listUnder lists the places of the open files at the given folded path or under it. */
   function listUnder(foldedPath: string): Place[] {

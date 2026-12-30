@@ -10,17 +10,21 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
 import { groupBy, sortBy, sumBy, uniq } from "es-toolkit";
 
-import { CheckKind, type Diagnostic } from "@services/health/models";
-import { compareWithGame } from "../../app/commands";
-import { describeCount, list, plural } from "../../lib/format";
-import { keys, patchesQuery, reportQuery, stateQuery, tiesQuery, useSeverities } from "@/queries";
+import { compareWithGame } from "@/app/commands";
+import OriginChip from "@/components/OriginChip.vue";
+import SeverityMeter from "@/components/SeverityMeter.vue";
+import SourceLink from "@/components/SourceLink.vue";
+import { useSeverities } from "@/components/useSeverities";
+import VerdictHead from "@/components/VerdictHead.vue";
+import { describeCount, list, plural } from "@/lib/format";
+import { HEALTH_QUERY_KEYS, reportQuery } from "@/queries/health";
+import { PATCHCENTER_QUERY_KEYS, patchesQuery, tiesQuery } from "@/queries/patchcenter";
+import { stateQuery } from "@/queries/workspace";
 import { toDiagnosticPrompt, useAgentStore } from "@/stores/agent";
-import { useEditorStore } from "../../stores/editor";
-import { useWorkspaceStore } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
-import SeverityMeter from "@/ui/SeverityMeter.vue";
-import SourceLink from "../../ui/SourceLink.vue";
-import VerdictHead from "../../ui/VerdictHead.vue";
+import { useEditorStore } from "@/stores/editor";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { CheckKind, type Diagnostic } from "@services/health/models";
+
 import ImpactBlock from "./ImpactBlock.vue";
 
 const PANES = [{ slot: "list", defaultSize: 34, minSize: 20, maxSize: 60 }, { slot: "detail" }];
@@ -219,15 +223,16 @@ const panels = computed(() => {
   ];
 });
 
-const refresh = () =>
-  Promise.all([
-    cache.invalidateQueries({ key: keys.patch }),
-    cache.invalidateQueries({ key: keys.health }),
-  ]);
 const { mutate: setBase } = useMutation({
   mutation: ({ modId, base }: { modId: string; base: string }) =>
     workspace.updateMod(workspace.activeId(), modId, { base }),
-  onSuccess: refresh,
+  // Go tells of the new record before the open workspace has the new base, so the event alone can ask
+  // too early.
+  onSuccess: () =>
+    Promise.all([
+      cache.invalidateQueries({ key: PATCHCENTER_QUERY_KEYS.root }),
+      cache.invalidateQueries({ key: HEALTH_QUERY_KEYS.root }),
+    ]),
 });
 
 function severityColor(diagnostic: Diagnostic | undefined): string {

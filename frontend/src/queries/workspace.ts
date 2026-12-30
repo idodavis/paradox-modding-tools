@@ -1,0 +1,132 @@
+import { defineQueryOptions, useMutation } from "@pinia/colada";
+
+import * as workspace from "@services/workspace/service";
+
+/** Names a mod's folder of an install, by the folder it stands in and the mod's name. */
+interface ModFolderId {
+  installId: string;
+  dir: string;
+  name: string;
+}
+
+export const WORKSPACE_QUERY_KEYS = {
+  root: ["workspace"] as const,
+  games: () => [...WORKSPACE_QUERY_KEYS.root, "games"] as const,
+  installs: () => [...WORKSPACE_QUERY_KEYS.root, "installs"] as const,
+  installsOf: (gameId: string) => [...WORKSPACE_QUERY_KEYS.installs(), "game", gameId] as const,
+  readyInstalls: () => [...WORKSPACE_QUERY_KEYS.installs(), "ready"] as const,
+  languages: (installId: string) =>
+    [...WORKSPACE_QUERY_KEYS.installs(), "languages", installId] as const,
+  workshopMods: (installId: string) =>
+    [...WORKSPACE_QUERY_KEYS.installs(), "workshop-mods", installId] as const,
+  detectedInstalls: (gameId: string) =>
+    [...WORKSPACE_QUERY_KEYS.root, "detected-installs", gameId] as const,
+  modFolder: ({ installId, dir, name }: ModFolderId) =>
+    [...WORKSPACE_QUERY_KEYS.root, "mod-folder", installId, dir, name] as const,
+  workspaces: () => [...WORKSPACE_QUERY_KEYS.root, "workspaces"] as const,
+  state: () => [...WORKSPACE_QUERY_KEYS.root, "state"] as const,
+  roots: () => [...WORKSPACE_QUERY_KEYS.root, "roots"] as const,
+  folders: () => [...WORKSPACE_QUERY_KEYS.root, "folder"] as const,
+  folder: (dir: string) => [...WORKSPACE_QUERY_KEYS.folders(), dir] as const,
+  files: () => [...WORKSPACE_QUERY_KEYS.root, "file"] as const,
+  file: (path: string) => [...WORKSPACE_QUERY_KEYS.files(), path] as const,
+  header: (path: string) => [...WORKSPACE_QUERY_KEYS.file(path), "header"] as const,
+  places: () => [...WORKSPACE_QUERY_KEYS.root, "place"] as const,
+  place: (path: string) => [...WORKSPACE_QUERY_KEYS.places(), path] as const,
+  copies: () => [...WORKSPACE_QUERY_KEYS.root, "copies"] as const,
+  copiesOf: (path: string) => [...WORKSPACE_QUERY_KEYS.copies(), path] as const,
+  reviews: () => [...WORKSPACE_QUERY_KEYS.root, "reviews"] as const,
+  reviewList: () => [...WORKSPACE_QUERY_KEYS.reviews(), "list"] as const,
+  baseline: (path: string) => [...WORKSPACE_QUERY_KEYS.reviews(), "baseline", path] as const,
+};
+
+export const gamesQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.games(),
+  query: async () => (await workspace.ListGames()) ?? [],
+});
+
+export const installsQuery = defineQueryOptions((gameId: string) => ({
+  key: WORKSPACE_QUERY_KEYS.installsOf(gameId),
+  query: async () => (await workspace.ListInstalls(gameId)) ?? [],
+}));
+
+export const readyInstallsQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.readyInstalls(),
+  query: async () => (await workspace.ListReadyInstalls()) ?? [],
+});
+
+export const languagesQuery = defineQueryOptions((installId: string) => ({
+  key: WORKSPACE_QUERY_KEYS.languages(installId),
+  query: async () => (await workspace.ListLanguages(installId)) ?? [],
+}));
+
+export const workshopModsQuery = defineQueryOptions((installId: string) => ({
+  key: WORKSPACE_QUERY_KEYS.workshopMods(installId),
+  query: async () => (await workspace.ListWorkshopMods(installId)) ?? [],
+}));
+
+export const detectedInstallsQuery = defineQueryOptions((gameId: string) => ({
+  key: WORKSPACE_QUERY_KEYS.detectedInstalls(gameId),
+  query: async () => (await workspace.DetectInstalls(gameId)) ?? [],
+}));
+
+export const modFolderQuery = defineQueryOptions((folder: ModFolderId) => ({
+  key: WORKSPACE_QUERY_KEYS.modFolder(folder),
+  query: () => workspace.ResolveModFolder(folder.installId, folder.dir, folder.name),
+}));
+
+/** Returns a mutation that scans an install again. */
+export function useRescan() {
+  return useMutation({ mutation: (installId: string) => workspace.RescanInstall(installId) });
+}
+
+export const workspacesQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.workspaces(),
+  query: async () => (await workspace.ListWorkspaces()) ?? [],
+});
+
+export const stateQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.state(),
+  query: () => workspace.State(),
+});
+
+export const rootsQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.roots(),
+  query: async () => (await workspace.ListRoots()) ?? [],
+});
+
+export const folderQuery = defineQueryOptions((dir: string) => ({
+  key: WORKSPACE_QUERY_KEYS.folder(dir),
+  query: async () => (await workspace.ListFolder(dir)) ?? [],
+}));
+
+export const fileQuery = defineQueryOptions((path: string) => ({
+  key: WORKSPACE_QUERY_KEYS.file(path),
+  query: () => workspace.Read(path),
+}));
+
+export const headerQuery = defineQueryOptions((path: string) => ({
+  key: WORKSPACE_QUERY_KEYS.header(path),
+  query: () => workspace.ReadHeader(path),
+}));
+
+export const placeQuery = defineQueryOptions((path: string) => ({
+  key: WORKSPACE_QUERY_KEYS.place(path),
+  query: () => workspace.Locate(path),
+}));
+
+export const copiesQuery = defineQueryOptions((path: string) => ({
+  key: WORKSPACE_QUERY_KEYS.copiesOf(path),
+  query: async () => (await workspace.ListCopies(path)) ?? [],
+}));
+
+export const reviewsQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.reviewList(),
+  query: async () => (await workspace.ListReviews()) ?? [],
+});
+
+/** Reads a file's baseline: its text before the agents' edits that are not kept yet. */
+export const baselineQuery = defineQueryOptions((path: string) => ({
+  key: WORKSPACE_QUERY_KEYS.baseline(path),
+  query: () => workspace.Baseline(path),
+}));

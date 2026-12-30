@@ -5,7 +5,7 @@ import { ref } from "vue";
 import { Events, type CancellablePromise } from "@wailsio/runtime";
 
 import { describeError } from "@/lib/format";
-import { keys } from "@/queries";
+import { PUBLISH_QUERY_KEYS } from "@/queries/publish";
 import * as publish from "@services/publish/service";
 import type { Listing, Progress } from "@services/publish/models";
 
@@ -71,7 +71,10 @@ export const useUploadStore = defineStore("upload", () => {
     } finally {
       active.value = "";
       running = undefined;
-      await cache.invalidateQueries({ key: keys.listing(modId) });
+      await Promise.all([
+        cache.invalidateQueries({ key: PUBLISH_QUERY_KEYS.mod(modId) }),
+        cache.invalidateQueries({ key: PUBLISH_QUERY_KEYS.modUploads(modId) }),
+      ]);
     }
   }
 

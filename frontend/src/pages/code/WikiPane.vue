@@ -9,25 +9,19 @@ import { refDebounced, useEventBus, useResizeObserver } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import type { DropdownMenuItem } from "@nuxt/ui";
 
+import DocumentView from "@/components/DocumentView.vue";
+import LexiconList from "@/components/LexiconList.vue";
+import { describeError } from "@/lib/format";
+import { lexiconDatabasesQuery } from "@/queries/editor";
+import { patchesQuery } from "@/queries/patchcenter";
+import { wikiPageQuery, wikiPagesQuery, wikiSearchQuery } from "@/queries/wiki";
+import { placeQuery, stateQuery } from "@/queries/workspace";
+import { useEditorStore } from "@/stores/editor";
+import { useSettingsStore } from "@/stores/settings";
+import { THIS_WINDOW, useWindowsStore, type WikiLookup } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { SymbolKind } from "@internal/engine/lang/models";
 import type { Place } from "@services/workspace/models";
-
-import { describeError } from "../../lib/format";
-import {
-  lexiconDatabasesQuery,
-  patchesQuery,
-  placeQuery,
-  stateQuery,
-  wikiPageQuery,
-  wikiPagesQuery,
-  wikiSearchQuery,
-} from "@/queries";
-import { useEditorStore } from "../../stores/editor";
-import { useSettingsStore } from "../../stores/settings";
-import { THIS_WINDOW, useWindowsStore, type WikiLookup } from "../../stores/windows";
-import { useWorkspaceStore } from "../../stores/workspace";
-import LexiconList from "../../ui/LexiconList.vue";
-import DocumentView from "../../ui/DocumentView.vue";
 
 const props = defineProps<{ place: Place | null }>();
 

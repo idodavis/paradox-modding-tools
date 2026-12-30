@@ -8,10 +8,10 @@
 import { useIntervalFn, useTimestamp } from "@vueuse/core";
 import { computed, reactive, shallowRef } from "vue";
 
-import { describeDuration, plural } from "../../lib/format";
-import { useAgentStore, type Session } from "../../stores/agent";
-import { describeTerminal, listChecklist, type Terminal } from "../../stores/agentThread";
-import type { Subagent } from "../../stores/agentWork";
+import { describeDuration, plural } from "@/lib/format";
+import { useAgentStore, type Session } from "@/stores/agent";
+import { describeTerminal, listChecklist, type Terminal } from "@/stores/agentThread";
+import type { Subagent } from "@/stores/agentWork";
 import AgentTranscript, { describeToolCall, STATUSES } from "./AgentTranscript.vue";
 
 /** A Tab is one of the tray's lists, "" while the tray is closed. */

@@ -2,9 +2,9 @@
 import { useFullscreen } from "@vueuse/core";
 import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 
+import StatusFacts from "@/components/StatusFacts.vue";
+import { PICTURE_SIDES } from "@/lib/file";
 import { describeCount, plural, toSentence } from "@/lib/format";
-import { PICTURE_SIDES } from "@/queries";
-import StatusFacts from "@/ui/StatusFacts.vue";
 import type { Canvas, Node } from "@services/almanac/models";
 
 import NodePicture, { labelOf } from "./NodePicture.vue";

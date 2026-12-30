@@ -21,18 +21,15 @@ import type { Diagnostic as HealthDiagnostic } from "@services/health/models";
 import type { Chip, Tool } from "@services/mcp/models";
 import type { Place, Review } from "@services/workspace/models";
 import { CreateAgentFile, KeepFile, Read, UndoFile } from "@services/workspace/service";
-import { confirm, reportError } from "../lib/feedback";
+import { confirm, reportError } from "@/lib/feedback";
 import { describeCost, describeError, describeTime, joinSegments, plural } from "@/lib/format";
-import { openStream, type Start } from "../lib/stream";
-import {
-  accessQuery,
-  agentsQuery,
-  loadQuery,
-  placeQuery,
-  reviewsQuery,
-  toolsQuery,
-} from "../queries";
+import { loadQuery } from "@/lib/query";
+import { openStream, type Start } from "@/lib/stream";
 import { unsavedModels } from "@/pages/code/editor/models";
+import { agentsQuery } from "@/queries/agent";
+import { accessQuery, toolsQuery } from "@/queries/mcp";
+import { placeQuery, reviewsQuery } from "@/queries/workspace";
+
 import {
   answerLink,
   describePermission,
@@ -1841,14 +1838,14 @@ export const useAgentStore = defineStore("agent", () => {
   // A Markdown file written in a session's plans folder while its turn runs
   // is a plan of that session, whichever way its agent wrote it.
   Events.On("workspace:file-changed", ({ data }) => {
-    const { path, deleted } = data as { path: string; deleted: boolean };
-    const writers = deleted
-      ? []
-      : sessions.filter((session) => session.state === "running" && isPlanFile(session, path));
-    for (const session of writers)
-      void Read(path)
-        .then((file) => applyDocument(session, { id: path, text: file.text.text, path }))
-        .catch(() => undefined);
+    const running = sessions.filter((session) => session.state === "running");
+    for (const { path, deleted } of data ?? []) {
+      const writers = deleted ? [] : running.filter((session) => isPlanFile(session, path));
+      for (const session of writers)
+        void Read(path)
+          .then((file) => applyDocument(session, { id: path, text: file.text.text, path }))
+          .catch(() => undefined);
+    }
   });
 
   /**

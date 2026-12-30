@@ -8,13 +8,13 @@ import { computed, shallowRef } from "vue";
 import { FileState, type File } from "@services/agent/models";
 import { ShowFolder } from "@services/app/service";
 import * as workspaceApi from "@services/workspace/service";
-import { compare } from "../commands";
-import { agentFilesQuery, agentsQuery } from "../../queries";
-import { createAgentFile, FILE_STATES } from "../../stores/agent";
-import { useEditorStore } from "../../stores/editor";
+import { compare } from "@/app/commands";
+import ColorPicker from "@/components/ColorPicker.vue";
+import FileSelector from "@/components/FileSelector.vue";
+import { agentFilesQuery, agentsQuery } from "@/queries/agent";
+import { createAgentFile, FILE_STATES } from "@/stores/agent";
+import { useEditorStore } from "@/stores/editor";
 import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
-import ColorPicker from "../../ui/ColorPicker.vue";
-import FileSelector from "../../ui/FileSelector.vue";
 
 const emit = defineEmits<{
   /** A file was opened in the editor, which the dialog covers. */

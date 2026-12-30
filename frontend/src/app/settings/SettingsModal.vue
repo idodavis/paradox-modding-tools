@@ -7,36 +7,31 @@ import { createReusableTemplate, useEventBus, useEventListener } from "@vueuse/c
 import { useSortable } from "@vueuse/integrations/useSortable";
 import type { SelectItem, TabsItem } from "@nuxt/ui";
 
-import { findCommand } from "../commands";
-import { TOOL_CHOICES } from "../pages";
+import { findCommand } from "@/app/commands";
+import { TOOL_CHOICES } from "@/app/pages";
+import AddModMenu from "@/components/AddModMenu.vue";
+import ChoiceGallery from "@/components/ChoiceGallery.vue";
+import ColorPicker from "@/components/ColorPicker.vue";
+import FileSelector, { pickPath } from "@/components/FileSelector.vue";
+import InstallPicker from "@/components/InstallPicker.vue";
+import OriginChip from "@/components/OriginChip.vue";
+import SettingsSection, { SETTING_HIGHLIGHT, SETTING_ROWS } from "@/components/SettingsSection.vue";
+import TermInfo from "@/components/TermInfo.vue";
 import { matchQuery } from "@/lib/format";
-import {
-  checksQuery,
-  installedShellsQuery,
-  languagesQuery,
-  ownListingsQuery,
-  settingsCatalogQuery,
-  shellVariablesQuery,
-  stateQuery,
-  useRescan,
-  workspacesQuery,
-} from "@/queries";
-import { gameIcon, THEME_FAMILIES, useSettingsStore } from "../../stores/settings";
-import { COMMAND_BUS } from "../../stores/windows";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
-import AddModMenu from "../../ui/AddModMenu.vue";
-import ChoiceGallery from "../../ui/ChoiceGallery.vue";
-import ColorPicker from "../../ui/ColorPicker.vue";
-import FileSelector, { pickPath } from "../../ui/FileSelector.vue";
-import InstallPicker from "../../ui/InstallPicker.vue";
-import OriginChip from "../../ui/OriginChip.vue";
-import SettingsSection, { SETTING_HIGHLIGHT, SETTING_ROWS } from "../../ui/SettingsSection.vue";
-import TermInfo from "../../ui/TermInfo.vue";
+import { settingsCatalogQuery } from "@/queries/app";
+import { checksQuery } from "@/queries/health";
+import { ownListingsQuery } from "@/queries/publish";
+import { installedShellsQuery, shellVariablesQuery } from "@/queries/terminal";
+import { languagesQuery, stateQuery, useRescan, workspacesQuery } from "@/queries/workspace";
+import { gameIcon, THEME_FAMILIES, useSettingsStore } from "@/stores/settings";
+import { COMMAND_BUS } from "@/stores/windows";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import * as workspace from "@services/workspace/service";
+import type { Mod } from "@services/workspace/models";
+
 import AgentsSection, { findAgentsTab } from "./AgentsSection.vue";
 import ShortcutsSection from "./ShortcutsSection.vue";
 import WorkspaceModCard from "./WorkspaceModCard.vue";
-import * as workspace from "@services/workspace/service";
-import type { Mod } from "@services/workspace/models";
 
 /**
  * GROUPS holds the sections in listed order, each with what Help says it holds. A workspace group shows only while a

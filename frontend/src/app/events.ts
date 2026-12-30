@@ -1,97 +1,152 @@
-/** The events table: each event Go sends and the queries it makes stale. */
 import { useQueryCache, type EntryKey } from "@pinia/colada";
 import { Events } from "@wailsio/runtime";
 import { nextTick } from "vue";
 
-import { errorLogQuery, isGitStatus, keys, reviewsQuery } from "../queries";
+import { AGENT_QUERY_KEYS } from "@/queries/agent";
+import { ALMANAC_QUERY_KEYS } from "@/queries/almanac";
+import { APP_QUERY_KEYS } from "@/queries/app";
+import { EDITOR_QUERY_KEYS } from "@/queries/editor";
+import { GIT_QUERY_KEYS } from "@/queries/git";
+import { HEALTH_QUERY_KEYS } from "@/queries/health";
+import { MCP_QUERY_KEYS } from "@/queries/mcp";
+import { PATCHCENTER_QUERY_KEYS } from "@/queries/patchcenter";
+import { PUBLISH_QUERY_KEYS } from "@/queries/publish";
+import { SEARCH_QUERY_KEYS } from "@/queries/search";
+import { TERMINAL_QUERY_KEYS } from "@/queries/terminal";
+import { VISUAL_QUERY_KEYS } from "@/queries/visual";
+import { WIKI_QUERY_KEYS } from "@/queries/wiki";
+import { WORKSPACE_QUERY_KEYS } from "@/queries/workspace";
+
+/** The queries that depend on the open workspace. */
+const WORKSPACE_KEYS: readonly EntryKey[] = [
+  WORKSPACE_QUERY_KEYS.state(),
+  WORKSPACE_QUERY_KEYS.roots(),
+  WORKSPACE_QUERY_KEYS.files(),
+  WORKSPACE_QUERY_KEYS.folders(),
+  WORKSPACE_QUERY_KEYS.places(),
+  WORKSPACE_QUERY_KEYS.copies(),
+  EDITOR_QUERY_KEYS.indentations(),
+  VISUAL_QUERY_KEYS.root,
+  EDITOR_QUERY_KEYS.outlines(),
+  HEALTH_QUERY_KEYS.root,
+  ALMANAC_QUERY_KEYS.root,
+  WIKI_QUERY_KEYS.root,
+  PATCHCENTER_QUERY_KEYS.root,
+  GIT_QUERY_KEYS.repositories(),
+  PUBLISH_QUERY_KEYS.root,
+  WORKSPACE_QUERY_KEYS.reviews(),
+  EDITOR_QUERY_KEYS.symbols(),
+  EDITOR_QUERY_KEYS.textColors(),
+  EDITOR_QUERY_KEYS.lexicons(),
+  SEARCH_QUERY_KEYS.root,
+  AGENT_QUERY_KEYS.files(),
+];
+
+/** The queries each section of config.json feeds. */
+const SECTIONS: Record<string, readonly EntryKey[]> = {
+  // Two of the settings change what a folder lists, and the event does not say which one changed.
+  settings: [APP_QUERY_KEYS.settings(), WORKSPACE_QUERY_KEYS.folders()],
+  workspaces: [
+    WORKSPACE_QUERY_KEYS.workspaces(),
+    WORKSPACE_QUERY_KEYS.state(),
+    WORKSPACE_QUERY_KEYS.roots(),
+    HEALTH_QUERY_KEYS.root,
+    PATCHCENTER_QUERY_KEYS.root,
+    GIT_QUERY_KEYS.repositories(),
+    PUBLISH_QUERY_KEYS.root,
+    AGENT_QUERY_KEYS.files(),
+  ],
+  installs: [WORKSPACE_QUERY_KEYS.installs(), WORKSPACE_QUERY_KEYS.state()],
+};
 
 /**
- * An EventRow is what an event makes stale, from its data. A row that forgets empties the cached data and makes
- * nothing stale: the data belongs to a workspace that is gone, and a query that asks Go again before the next
- * workspace opens would be answered by that one.
+ * What an event makes stale, from its data. A row that forgets empties the cached data and makes
+ * nothing stale: the data belongs to a workspace that is gone, and a query that asks Go again
+ * before the next workspace opens would be answered by that one.
  */
 interface EventRow<E extends keyof Events.CustomEvents> {
-  stale: (data: Events.CustomEvents[E]) => readonly (readonly unknown[])[];
+  stale: (data: Events.CustomEvents[E]) => readonly EntryKey[];
   forgets?: true;
 }
 
-/** WORKSPACE_KEYS holds the queries that depend on the open workspace. */
-const WORKSPACE_KEYS = [
-  keys.state,
-  keys.roots,
-  keys.files,
-  keys.folders,
-  keys.places,
-  keys.visuals,
-  keys.health,
-  keys.almanac,
-  keys.wiki,
-  keys.patch,
-  keys.gits,
-  keys.listings,
-  keys.reviews,
-  keys.editor,
-  keys.search,
-  keys.agentFiles,
-] as const;
-
-/** SECTIONS holds the queries each section of config.json feeds. */
-const SECTIONS: Record<string, readonly (readonly unknown[])[]> = {
-  settings: [keys.settings, keys.folders],
-  workspaces: [
-    keys.workspaces,
-    keys.state,
-    keys.roots,
-    keys.health,
-    keys.patch,
-    keys.gits,
-    keys.listings,
-    keys.agentFiles,
-  ],
-  installs: [keys.installs, keys.state],
-};
-
-/** EVENTS holds each event Go sends that makes queries stale. */
+/** Each event Go sends that makes queries stale. */
 const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   "app:config-changed": {
     stale: (section) => (section ? (SECTIONS[section] ?? []) : Object.values(SECTIONS).flat()),
   },
-  "workspace:opened": { stale: () => [...WORKSPACE_KEYS, keys.workspaces] },
+  "workspace:opened": { stale: () => [...WORKSPACE_KEYS, WORKSPACE_QUERY_KEYS.workspaces()] },
   "workspace:closed": { stale: () => WORKSPACE_KEYS, forgets: true },
-  "workspace:install-scanned": { stale: () => [keys.installs, keys.state] },
+  "workspace:install-scanned": {
+    stale: () => [WORKSPACE_QUERY_KEYS.installs(), WORKSPACE_QUERY_KEYS.state()],
+  },
   "workspace:file-changed": {
-    stale: ({ path, descriptor, root }) => [
-      keys.file(path),
-      keys.folders,
-      keys.place(path),
-      keys.visuals,
-      keys.health,
-      keys.almanac,
-      keys.patch,
-      keys.agentFiles,
-      ...(descriptor ? [keys.workspaces, keys.listings] : []),
-      ...(root ? [keys.roots] : []),
-      ...useQueryCache()
-        .getEntries({ key: keys.gits })
-        .filter((entry) => isGitStatus(entry.key))
-        .map((entry) => entry.key),
-      keys.repositoryWork,
+    stale: (changes) => [
+      // The editor reads a changed file as the event comes. Were files to go stale later, that read
+      // would be cancelled and answer with the old text, so they go first, under one key.
+      WORKSPACE_QUERY_KEYS.files(),
+      // The explorer reads these two from the cache soon after.
+      WORKSPACE_QUERY_KEYS.folders(),
+      GIT_QUERY_KEYS.statuses(),
+      // A file made or deleted moves the places of its copies too, and the event names it alone.
+      WORKSPACE_QUERY_KEYS.places(),
+      WORKSPACE_QUERY_KEYS.copies(),
+      EDITOR_QUERY_KEYS.indentations(),
+      VISUAL_QUERY_KEYS.root,
+      EDITOR_QUERY_KEYS.outlines(),
+      HEALTH_QUERY_KEYS.root,
+      ALMANAC_QUERY_KEYS.root,
+      PATCHCENTER_QUERY_KEYS.root,
+      AGENT_QUERY_KEYS.files(),
+      EDITOR_QUERY_KEYS.symbols(),
+      SEARCH_QUERY_KEYS.root,
+      ...(changes?.some(({ descriptor }) => descriptor)
+        ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
+        : [PUBLISH_QUERY_KEYS.uploads()]),
+      ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
+      GIT_QUERY_KEYS.repositoryWork(),
     ],
   },
-  // The start page's reads of the repositories go stale last, after the reads they are made of.
-  "git:changed": { stale: (dir) => [keys.git(dir), keys.repositoryWork] },
-  "publish:listing-changed": { stale: (modId) => [keys.listing(modId), keys.ownListings] },
-  "workspace:review-changed": { stale: (path) => [reviewsQuery.key, keys.baseline(path)] },
-  "wiki:updated": { stale: () => [keys.wiki, keys.patch] },
-  "patchcenter:updated": { stale: () => [keys.patch, keys.health, keys.editor, keys.workspaces] },
-  "health:error-log-changed": { stale: () => [errorLogQuery.key] },
-  "workspace:game-exited": { stale: () => [keys.state] },
-  "terminal:shell-started": { stale: () => [keys.shells] },
-  "terminal:shell-exited": { stale: () => [keys.shells] },
-  "agent:changed": { stale: () => [keys.agents] },
+  // The explorer reads the status as the event comes, so it goes stale first. The start page's
+  // reads of the repositories go last, after the reads they are made of.
+  "git:changed": {
+    stale: (dir) => [
+      GIT_QUERY_KEYS.status(dir),
+      GIT_QUERY_KEYS.history(dir),
+      GIT_QUERY_KEYS.repositoryList(),
+      GIT_QUERY_KEYS.repositoryWork(),
+    ],
+  },
+  "publish:listing-changed": {
+    stale: (modId) => [
+      PUBLISH_QUERY_KEYS.mod(modId),
+      PUBLISH_QUERY_KEYS.modUploads(modId),
+      PUBLISH_QUERY_KEYS.ownListings(),
+    ],
+  },
+  "workspace:review-changed": {
+    stale: (path) => [WORKSPACE_QUERY_KEYS.reviewList(), WORKSPACE_QUERY_KEYS.baseline(path)],
+  },
+  "wiki:updated": { stale: () => [WIKI_QUERY_KEYS.root, PATCHCENTER_QUERY_KEYS.root] },
+  "patchcenter:updated": {
+    stale: () => [
+      PATCHCENTER_QUERY_KEYS.root,
+      HEALTH_QUERY_KEYS.root,
+      EDITOR_QUERY_KEYS.root,
+      WORKSPACE_QUERY_KEYS.workspaces(),
+    ],
+  },
+  "health:error-log-changed": { stale: () => [HEALTH_QUERY_KEYS.errorLog()] },
+  "workspace:game-exited": { stale: () => [WORKSPACE_QUERY_KEYS.state()] },
+  "terminal:shell-started": { stale: () => [TERMINAL_QUERY_KEYS.shells()] },
+  "terminal:shell-exited": { stale: () => [TERMINAL_QUERY_KEYS.shells()] },
+  "agent:changed": { stale: () => [AGENT_QUERY_KEYS.root] },
+  // An agent's row holds the text that registers PMT's tools with it, with the token in it.
+  "mcp:access-token-created": {
+    stale: () => [MCP_QUERY_KEYS.access(), AGENT_QUERY_KEYS.agents()],
+  },
 };
 
-/** subscribeEvents subscribes to every event in the table. */
+/** Subscribes to every event in the table. */
 export function subscribeEvents(): void {
   const cache = useQueryCache();
   for (const [event, { stale, forgets }] of Object.entries(EVENTS) as [
@@ -112,23 +167,22 @@ export function subscribeEvents(): void {
 }
 
 /**
- * refresh reads again the cached queries under each key in turn, once the key before it is read and drawn. So what an
- * earlier answer takes off the page, such as a removed mod's card, no longer asks Go about it. A query that fails
- * keeps its error for the page that shows it.
+ * Reads again the cached queries under each key in turn, once the key before it is read and drawn.
+ * So what an earlier answer takes off the page, such as a removed mod's card, no longer asks Go.
  */
 async function refresh(
   cache: ReturnType<typeof useQueryCache>,
-  affected: readonly (readonly unknown[])[],
+  affected: readonly EntryKey[],
 ): Promise<void> {
   for (const key of affected) {
-    await cache.invalidateQueries({ key: key as EntryKey }).catch(() => undefined);
+    await cache.invalidateQueries({ key });
     await nextTick();
   }
 }
 
-/** forget empties the data of every cached query under a key. */
-function forget(cache: ReturnType<typeof useQueryCache>, key: readonly unknown[]): void {
-  for (const entry of cache.getEntries({ key: key as EntryKey })) {
+/** Empties the data of every cached query under a key. */
+function forget(cache: ReturnType<typeof useQueryCache>, key: EntryKey): void {
+  for (const entry of cache.getEntries({ key })) {
     cache.setEntryState(entry, { status: "pending", data: undefined, error: null });
   }
 }

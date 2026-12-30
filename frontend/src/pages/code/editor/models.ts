@@ -5,16 +5,19 @@ import { Events } from "@wailsio/runtime";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { shallowReactive } from "vue";
 
-import type { Encoding, Text } from "@internal/files/models";
+import { confirm } from "@/lib/feedback";
+import { list, plural } from "@/lib/format";
+import { loadQuery } from "@/lib/query";
+import { type Colors, paintModel } from "@/lib/syntax";
+import { EDITOR_QUERY_KEYS, legendQuery } from "@/queries/editor";
+import { VISUAL_QUERY_KEYS } from "@/queries/visual";
+import { fileQuery, placeQuery } from "@/queries/workspace";
+import { useSearchStore } from "@/stores/search";
 import type { Diagnostic } from "@internal/engine/jomini/models";
+import type { Encoding, Text } from "@internal/files/models";
 import * as editorApi from "@services/editor/service";
 import type { Edit, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
-import { confirm } from "../../../lib/feedback";
-import { list, plural } from "../../../lib/format";
-import { type Colors, paintModel } from "../../../lib/syntax";
-import { fileQuery, keys, legendQuery, loadQuery, placeQuery } from "../../../queries";
-import { useSearchStore } from "../../../stores/search";
 
 /** A Model is one open file in this window, shared by every tab that shows it. */
 export interface Model {
@@ -64,7 +67,7 @@ export function setupModels(): void {
   Events.On("patchcenter:updated", () => models.forEach((model) => void judge(model)));
   // A descriptor holds the game version its mod is made for.
   Events.On("workspace:file-changed", ({ data }) => {
-    if (data.descriptor) models.forEach((model) => void judge(model));
+    if (data?.some(({ descriptor }) => descriptor)) models.forEach((model) => void judge(model));
   });
 }
 
@@ -275,8 +278,10 @@ async function sendText(model: Model): Promise<Diagnostic[]> {
   const diagnostics = (await editorApi.SetText(model.place.path, model.model.getValue())) ?? [];
   setMarkers(model, diagnostics);
 
-  // The drawn pictures and the search's hits follow the new text.
-  void useQueryCache().invalidateQueries({ key: keys.visual(model.place.path) });
+  // The drawn pictures, the outline and the search's hits follow the new text.
+  const cache = useQueryCache();
+  void cache.invalidateQueries({ key: VISUAL_QUERY_KEYS.coats(model.place.path) });
+  void cache.invalidateQueries({ key: EDITOR_QUERY_KEYS.outline(model.place.path) });
   useSearchStore().refresh(model.place.path);
 
   return diagnostics;

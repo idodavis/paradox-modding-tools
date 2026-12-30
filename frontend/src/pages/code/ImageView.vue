@@ -3,13 +3,14 @@
 import { computed, shallowRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 
+import { canSaveAsDds } from "@/app/commands";
+import PictureViewport from "@/components/PictureViewport.vue";
+import { fileUrl } from "@/lib/file";
+import { bytes } from "@/lib/format";
+import { headerQuery } from "@/queries/workspace";
 import { Format } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 
-import { canSaveAsDds } from "../../app/commands";
-import { bytes } from "../../lib/format";
-import { fileUrl, headerQuery } from "../../queries";
-import PictureViewport from "../../ui/PictureViewport.vue";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
 const { place } = defineProps<{ place: Place }>();

@@ -8,8 +8,8 @@ import pluginVue from "eslint-plugin-vue";
 
 const PAGES = readdirSync(path.join(import.meta.dirname, "src/pages"));
 
-// A page imports from stores/, queries.ts, lib/, ui/ and its own folder. ui/ and lib/ import no page. The frame and
-// the stores reach a page through the router, and read the editor modules of Code alone.
+// A page imports from stores/, queries/, lib/, components/ and its own folder. components/, queries/ and lib/ import no
+// page. The frame and the stores reach a page through the router, and read the editor modules of Code alone.
 const imports = (files, patterns) => ({
   files,
   rules: { "no-restricted-imports": ["error", { patterns }] },
@@ -52,11 +52,11 @@ export default defineConfigWithVueTs(
   },
   ...PAGES.flatMap((page) => [1, 2].map((depth) => pageImports(page, depth))),
   imports(
-    ["src/ui/**/*.{ts,vue}", "src/lib/**"],
+    ["src/components/**/*.{ts,vue}", "src/queries/**", "src/lib/**"],
     [
       {
         regex: "^(\\.\\./|@/)(pages/|app/(?!pages$))",
-        message: "ui and lib import no page or frame module",
+        message: "components, queries and lib import no page or frame module",
       },
     ],
   ),

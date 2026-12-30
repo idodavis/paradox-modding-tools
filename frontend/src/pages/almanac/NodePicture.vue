@@ -91,7 +91,7 @@ export function tintOf(family: string | undefined): string | undefined {
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl, PICTURE_SIDES } from "@/queries";
+import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 
 const { node, side = PICTURE_SIDES.icon } = defineProps<{
   node: Pick<Node, "picture" | "silhouette" | "kind" | "display" | "family">;

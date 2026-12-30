@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy, sortBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
+import ModAvatar from "@/components/ModAvatar.vue";
 import {
   countDiagnostics,
   countDiagnosticsBy,
@@ -14,9 +15,9 @@ import {
   splitSubject,
   toSiteKey,
 } from "@/lib/format";
-import { keys, languagesQuery, stateQuery, topicsQuery } from "@/queries";
+import { topicsQuery } from "@/queries/health";
+import { languagesQuery, stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import ModAvatar from "@/ui/ModAvatar.vue";
 import type { SentenceSegment } from "@internal/facts/models";
 import { CheckKind, type Diagnostic, type Overview } from "@services/health/models";
 import { WriteScaffold } from "@services/health/service";
@@ -63,7 +64,6 @@ const DATABASES_SHOWN = 5;
 
 const workspace = useWorkspaceStore();
 const toast = useToast();
-const cache = useQueryCache();
 const { data: topics } = useQuery(topicsQuery);
 const { data: state } = useQuery(stateQuery);
 const { data: installLanguages } = useQuery(() => ({
@@ -173,7 +173,6 @@ const { mutate: writeScaffold, isLoading: scaffolding } = useMutation({
   mutation: (language: string) => WriteScaffold(mod.id, language),
   onSuccess: (paths) => {
     toast.add({ title: `Wrote ${plural(paths?.length ?? 0, "file")}` });
-    void cache.invalidateQueries({ key: keys.health });
   },
 });
 

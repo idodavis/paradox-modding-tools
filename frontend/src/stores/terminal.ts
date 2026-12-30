@@ -15,11 +15,12 @@ import { Browser, Clipboard, Stream } from "@wailsio/runtime";
 import { upperFirst } from "es-toolkit";
 import { computed, markRaw, shallowReactive, shallowRef, watch } from "vue";
 
-import type { Place } from "@services/workspace/models";
+import { findBinding, listPressedKeys } from "@/app/commands";
+import { shellsQuery } from "@/queries/terminal";
 import type { Screen, Shell } from "@services/terminal/models";
 import * as terminal from "@services/terminal/service";
-import { findBinding, listPressedKeys } from "../app/commands";
-import { shellsQuery } from "../queries";
+import type { Place } from "@services/workspace/models";
+
 import { useEditorStore } from "./editor";
 import { useSettingsStore } from "./settings";
 import { THIS_WINDOW, useWindowsStore } from "./windows";

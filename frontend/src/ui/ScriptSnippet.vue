@@ -16,7 +16,10 @@ import { useSettingsStore } from "../stores/settings";
  * A Piece is a run of a line's text with the syntax color it is drawn in,
  * none for plain text.
  */
-type Piece = { text: string; color?: string };
+interface Piece {
+  text: string;
+  color?: string;
+}
 
 const {
   text,
@@ -52,23 +55,34 @@ const settings = useSettingsStore();
 // Monaco rounds the height of a line to whole pixels.
 const lineHeight = computed(() => {
   const { fontSize, lineHeight: factor } = settings.codeFont();
+
   return Math.round(fontSize * factor);
 });
 const style = computed(() => {
   const { fontFamily, fontSize, padding } = settings.codeFont();
-  return { fontFamily, fontSize: `${fontSize}px`, lineHeight: `${lineHeight.value}px`, paddingTop: `${padding.top}px` };
+
+  return {
+    fontFamily,
+    fontSize: `${fontSize}px`,
+    lineHeight: `${lineHeight.value}px`,
+    paddingTop: `${padding.top}px`,
+  };
 });
 // Trailing line breaks are dropped, since they would draw as an empty line.
 const source = computed(() => text.replace(/[\r\n]+$/, "").split(/\r\n|\r|\n/));
 // The indent every line shares is not drawn, so nested code starts at the
 // left. Go gets the lines with it, to match them with the file.
 const indent = computed(() => {
-  const indents = source.value.filter((row) => row.trim()).map((row) => /^[\t ]*/.exec(row)?.[0] ?? "");
+  const indents = source.value
+    .filter((row) => row.trim())
+    .map((row) => /^[\t ]*/.exec(row)?.[0] ?? "");
   const shared = indents.reduce((common, own) => {
     let end = 0;
     while (end < common.length && common[end] === own[end]) end++;
+
     return common.slice(0, end);
   }, indents[0] ?? "");
+
   return shared.length;
 });
 const lines = computed(() => source.value.map((row) => row.slice(indent.value)));
@@ -83,6 +97,7 @@ const band = computed(() => {
   const first = Math.max(focus[0], numbers[0] ?? 0);
   const last = Math.min(focus[1], numbers.at(-1) ?? 0);
   if (first > last) return undefined;
+
   return {
     top: `calc(${style.value.paddingTop} + ${(first - line) * lineHeight.value}px)`,
     height: `${(last - first + 1) * lineHeight.value}px`,
@@ -93,7 +108,9 @@ const band = computed(() => {
 // and shows nothing, and a text drawn before is drawn again at once. With no
 // workspace open Go gives no colors and the text is drawn plain.
 const { data: legend, status: legendStatus } = useQuery(legendQuery);
-const { data: tokens, status } = useQuery(() => textColorsQuery({ path, format, text: source.value.join("\n"), line }));
+const { data: tokens, status } = useQuery(() =>
+  textColorsQuery({ path, format, text: source.value.join("\n"), line }),
+);
 const painted = computed(() => status.value !== "pending" && legendStatus.value !== "pending");
 const rows = computed<Piece[][]>(() =>
   tokens.value && legend.value
@@ -107,6 +124,7 @@ const rows = computed<Piece[][]>(() =>
  */
 function dedent(pieces: Piece[]): Piece[] {
   const [first, ...rest] = pieces;
+
   return first && !first.color ? [{ text: first.text.slice(indent.value) }, ...rest] : pieces;
 }
 
@@ -133,9 +151,11 @@ function colorLines(source: string[], tokens: number[], types: string[]): Piece[
     pieces.push({ text: content.slice(column, column + length), color: SYNTAX[types[type] ?? ""] });
     ends[row] = column + length;
   }
+
   return colored.map((pieces, index) => {
     const content = source[index] ?? "";
     const end = ends[index] ?? 0;
+
     return end < content.length ? [...pieces, { text: content.slice(end) }] : pieces;
   });
 }
@@ -146,7 +166,11 @@ function colorLines(source: string[], tokens: number[], types: string[]): Piece[
  */
 function paint(piece: Piece): Record<string, string> | undefined {
   if (!piece.color) return undefined;
-  return { color: `var(--syn-${piece.color})`, fontWeight: `var(--syn-${piece.color}-weight, inherit)` };
+
+  return {
+    color: `var(--syn-${piece.color})`,
+    fontWeight: `var(--syn-${piece.color}-weight, inherit)`,
+  };
 }
 </script>
 
@@ -174,7 +198,10 @@ function paint(piece: Piece): Record<string, string> | undefined {
     >
       <div v-for="number in lineNumbers" :key="number">{{ number }}</div>
     </div>
-    <div class="relative min-w-0 flex-1 overflow-x-auto whitespace-pre" :class="{ invisible: !painted }">
+    <div
+      class="relative min-w-0 flex-1 overflow-x-auto whitespace-pre"
+      :class="{ invisible: !painted }"
+    >
       <div v-for="(pieces, row) in rows" :key="row" :style="{ minHeight: `${lineHeight}px` }">
         <span v-for="(piece, at) in pieces" :key="at" :style="paint(piece)">{{ piece.text }}</span>
       </div>

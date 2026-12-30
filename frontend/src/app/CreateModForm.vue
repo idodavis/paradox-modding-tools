@@ -26,8 +26,12 @@ const thumbnail = shallowRef("");
 
 const { data: workspaces } = useQuery(workspacesQuery);
 /** install returns the id of the workspace's install, or "" before the workspaces are read. */
-const install = () => workspaces.value?.find((row) => row.record.id === workspaceId.value)?.record.install ?? "";
-const { data: languages } = useQuery(() => ({ ...languagesQuery(install()), enabled: !!install() }));
+const install = () =>
+  workspaces.value?.find((row) => row.record.id === workspaceId.value)?.record.install ?? "";
+const { data: languages } = useQuery(() => ({
+  ...languagesQuery(install()),
+  enabled: !!install(),
+}));
 const { data: parent } = useQuery(() => ({
   ...modFolderQuery({ installId: install(), dir: folder.value, name: "" }),
   enabled: !!install(),
@@ -39,7 +43,12 @@ const { data: modFolder } = useQuery(() => ({
 
 const { mutate: create, isLoading: creating } = useMutation({
   mutation: async () => {
-    const mod = await workspace.CreateMod(workspaceId.value, folder.value, title.value.trim(), language.value ?? "");
+    const mod = await workspace.CreateMod(
+      workspaceId.value,
+      folder.value,
+      title.value.trim(),
+      language.value ?? "",
+    );
     if (description.value || thumbnail.value) {
       const listing = await publish.ReadListing(mod.id, "");
       await publish.WriteListing(mod.id, "", {
@@ -48,6 +57,7 @@ const { mutate: create, isLoading: creating } = useMutation({
         thumbnail: thumbnail.value || listing.thumbnail,
       });
     }
+
     return mod;
   },
   onSuccess: () => emit("close"),
@@ -63,7 +73,12 @@ const { mutate: create, isLoading: creating } = useMutation({
     <template #body>
       <form id="create-mod" class="flex flex-col gap-4" @submit.prevent="create()">
         <UFormField label="Name" required>
-          <UInput v-model="title" placeholder="Shown in the launcher and on Steam" class="w-full" autofocus />
+          <UInput
+            v-model="title"
+            placeholder="Shown in the launcher and on Steam"
+            class="w-full"
+            autofocus
+          />
         </UFormField>
         <UFormField label="Description" hint="Optional">
           <UTextarea
@@ -79,7 +94,12 @@ const { mutate: create, isLoading: creating } = useMutation({
           :help="modFolder?.path && `Creates ${modFolder.path}`"
           :error="modFolder?.error ? toSentence(modFolder.error) : undefined"
         >
-          <FileSelector :path="folder || parent?.path" folder :filter="[]" @update:path="folder = $event" />
+          <FileSelector
+            :path="folder || parent?.path"
+            folder
+            :filter="[]"
+            @update:path="folder = $event"
+          />
         </UFormField>
         <div class="grid grid-cols-2 gap-4">
           <UFormField label="Localization language">
@@ -93,7 +113,11 @@ const { mutate: create, isLoading: creating } = useMutation({
           </UFormField>
           <UFormField label="Thumbnail" hint="Optional">
             <div class="flex items-center gap-2">
-              <UAvatar v-if="thumbnail" :src="fileUrl(thumbnail)" class="rounded-md border border-accented" />
+              <UAvatar
+                v-if="thumbnail"
+                :src="fileUrl(thumbnail)"
+                class="rounded-md border border-accented"
+              />
               <FileSelector v-model:path="thumbnail" :filter="IMAGES" class="flex-1" />
             </div>
           </UFormField>

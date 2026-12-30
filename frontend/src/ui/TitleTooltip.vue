@@ -19,7 +19,10 @@ const isOpen = computed(() => !!anchor.value && restedAnchor.value === anchor.va
  * its label for a screen reader where it has no other.
  */
 function point(event: PointerEvent) {
-  const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[title], [data-title]") : null;
+  const element =
+    event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[title], [data-title]")
+      : null;
   const title = element?.getAttribute("title");
   if (element && title != null) {
     element.dataset.title = title;

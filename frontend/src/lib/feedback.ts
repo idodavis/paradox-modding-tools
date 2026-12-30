@@ -27,7 +27,12 @@ export function writeLog(error: unknown, source: string): void {
 /** showError shows an error as a toast. */
 export function showError(error: unknown): void {
   const [summary, details] = splitError(error, TOAST_LINES);
-  toast?.add({ title: summary, description: details, color: "error", ui: { description: "whitespace-pre-wrap" } });
+  toast?.add({
+    title: summary,
+    description: details,
+    color: "error",
+    ui: { description: "whitespace-pre-wrap" },
+  });
 }
 
 /**

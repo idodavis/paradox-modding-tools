@@ -36,12 +36,17 @@ const visible = useShown();
 const { data: workspaces, isPending } = useQuery(workspacesQuery);
 const { data: games } = useQuery(gamesQuery);
 const { data: state } = useQuery(stateQuery);
-const { data: report } = useQuery(() => ({ ...reportQuery(store.listModIds()), enabled: store.isOpen() }));
+const { data: report } = useQuery(() => ({
+  ...reportQuery(store.listModIds()),
+  enabled: store.isOpen(),
+}));
 
 const rows = computed(() =>
   (workspaces.value ?? []).map((row) => ({
     ...row,
-    line: row.install.id ? installLine(row.install.name, row.install.version, row.install.scannedAt) : "",
+    line: row.install.id
+      ? installLine(row.install.name, row.install.version, row.install.scannedAt)
+      : "",
   })),
 );
 const active = computed(() => rows.value.find((row) => row.record.id === store.activeId()));
@@ -61,6 +66,7 @@ const lexicon = computed(() => {
   if (!state.value) return "";
   const count = state.value.dumps.folders?.length ?? 0;
   const folders = count ? `, from ${plural(count, "dump folder")}` : "";
+
   return `${describeLexicon(state.value)}${folders}.`;
 });
 
@@ -83,6 +89,7 @@ async function open(record: Workspace, action?: () => void): Promise<void> {
     if (!action) return;
     await until(() => store.isOpen()).toBe(true, { timeout: 10_000 });
   }
+
   action();
 }
 
@@ -110,7 +117,12 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
       icon: "i-lucide-settings",
       onSelect: () => void openSettings(record),
     },
-    { label: "Remove from PMT…", icon: "i-lucide-trash-2", color: "error", onSelect: () => void store.remove(record) },
+    {
+      label: "Remove from PMT…",
+      icon: "i-lucide-trash-2",
+      color: "error",
+      onSelect: () => void store.remove(record),
+    },
   ];
 }
 </script>
@@ -144,13 +156,19 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
             <div class="flex flex-col gap-1">
               <h2 class="text-16">Make a new mod</h2>
               <p class="text-13 text-toned">
-                Pick the game and name your mod. PMT makes its folders, its descriptor and a localization file, then
-                opens it in Code.
+                Pick the game and name your mod. PMT makes its folders, its descriptor and a
+                localization file, then opens it in Code.
               </p>
             </div>
             <div class="flex flex-wrap gap-3.5">
-              <span v-for="game in games" :key="game.id" class="flex items-center gap-1.5 text-12 text-toned">
-                <img :src="gameIcon(game.id)" :alt="game.name" class="size-4.5 rounded-sm" />{{ game.name }}
+              <span
+                v-for="game in games"
+                :key="game.id"
+                class="flex items-center gap-1.5 text-12 text-toned"
+              >
+                <img :src="gameIcon(game.id)" :alt="game.name" class="size-4.5 rounded-sm" />{{
+                  game.name
+                }}
               </span>
             </div>
             <UButton
@@ -168,10 +186,16 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
             <div class="flex flex-col gap-1">
               <h2 class="text-16">Work on a mod I have</h2>
               <p class="text-13 text-toned">
-                Choose your mod's folder. PMT sets up a workspace with it and its game, and Health lists its problems.
+                Choose your mod's folder. PMT sets up a workspace with it and its game, and Health
+                lists its problems.
               </p>
             </div>
-            <UButton label="Choose a mod folder" size="md" class="mt-auto self-start" :to="{ name: 'wizard' }" />
+            <UButton
+              label="Choose a mod folder"
+              size="md"
+              class="mt-auto self-start"
+              :to="{ name: 'wizard' }"
+            />
           </div>
         </section>
 
@@ -182,8 +206,15 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
               PMT reads each game's files from its install. Nothing is changed in them.
             </span>
           </div>
-          <div class="flex flex-col divide-y divide-default rounded-lg border border-default bg-muted">
-            <GameInstalls v-for="game in games" v-slot="{ recorded, detected }" :key="game.id" :game-id="game.id">
+          <div
+            class="flex flex-col divide-y divide-default rounded-lg border border-default bg-muted"
+          >
+            <GameInstalls
+              v-for="game in games"
+              v-slot="{ recorded, detected }"
+              :key="game.id"
+              :game-id="game.id"
+            >
               <div
                 v-for="install in [...recorded, ...detected]"
                 :key="install.path"
@@ -192,20 +223,32 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
                 <img :src="gameIcon(game.id)" :alt="game.name" class="size-4.5 rounded-sm" />
                 <span class="w-45 shrink-0 text-13 font-medium">{{ game.name }}</span>
                 <span class="w-20 shrink-0 text-12 text-dimmed">{{ install.version }}</span>
-                <span class="min-w-0 grow truncate font-mono text-12 text-dimmed">{{ install.path }}</span>
+                <span class="min-w-0 grow truncate font-mono text-12 text-dimmed">{{
+                  install.path
+                }}</span>
               </div>
             </GameInstalls>
           </div>
           <p class="text-12 text-dimmed">
             To pick an install, its language and several mods yourself, use
-            <RouterLink :to="{ name: 'wizard' }" class="text-secondary hover:underline">New workspace</RouterLink>.
+            <RouterLink :to="{ name: 'wizard' }" class="text-secondary hover:underline"
+              >New workspace</RouterLink
+            >.
           </p>
         </section>
       </template>
 
-      <section v-if="active" class="flex flex-col gap-4 rounded-lg border border-accented bg-elevated p-5">
+      <section
+        v-if="active"
+        class="flex flex-col gap-4 rounded-lg border border-accented bg-elevated p-5"
+      >
         <div class="flex items-center gap-3">
-          <img v-if="active.game" :src="gameIcon(active.game.id)" :alt="active.game.name" class="size-9 rounded-lg" />
+          <img
+            v-if="active.game"
+            :src="gameIcon(active.game.id)"
+            :alt="active.game.name"
+            class="size-9 rounded-lg"
+          />
           <div class="flex min-w-0 flex-col gap-0.5">
             <div class="flex items-center gap-2">
               <span class="truncate text-16">{{ active.record.name }}</span>
@@ -222,13 +265,20 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
             size="md"
             :to="{ name: 'code', params: { id: active.record.id } }"
           />
-          <UButton label="Health" size="md" :to="{ name: 'health', params: { id: active.record.id } }" />
+          <UButton
+            label="Health"
+            size="md"
+            :to="{ name: 'health', params: { id: active.record.id } }"
+          />
           <UButton label="Settings" size="md" @click="openSettings(active.record)" />
           <UDropdownMenu :items="describeMenu(active.record)">
             <UButton icon="i-lucide-ellipsis" size="md" square aria-label="More" />
           </UDropdownMenu>
         </div>
-        <div v-if="store.failure?.id === active.record.id" class="flex items-start gap-2 text-12 text-error">
+        <div
+          v-if="store.failure?.id === active.record.id"
+          class="flex items-start gap-2 text-12 text-error"
+        >
           <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-3.5 shrink-0" />
           <span class="min-w-0 grow whitespace-pre-wrap">{{ store.failure.reason }}</span>
           <UButton label="Try again" size="xs" @click="store.open(active.record.id)" />
@@ -273,7 +323,9 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
                 @click="commandBus.emit('docs.guide')"
               />
             </span>
-            <span v-else class="text-12 text-dimmed">{{ dumps ? lexicon : "Read when you open Code." }}</span>
+            <span v-else class="text-12 text-dimmed">{{
+              dumps ? lexicon : "Read when you open Code."
+            }}</span>
           </div>
           <div class="flex min-w-0 flex-col gap-2">
             <span class="text-12 font-medium text-toned">Health</span>
@@ -289,7 +341,12 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
 
       <section v-for="group in groups" :key="group.game?.id ?? ''" class="flex flex-col gap-3">
         <div class="flex items-center gap-2.5">
-          <img v-if="group.game" :src="gameIcon(group.game.id)" :alt="group.game.name" class="size-4.5 rounded-sm" />
+          <img
+            v-if="group.game"
+            :src="gameIcon(group.game.id)"
+            :alt="group.game.name"
+            class="size-4.5 rounded-sm"
+          />
           <span class="text-13 font-semibold">{{ group.game?.name ?? "No game" }}</span>
           <span class="text-12 text-dimmed">{{ plural(group.cards.length, "workspace") }}</span>
           <span class="grow" />
@@ -316,7 +373,14 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
               <UBadge v-if="row === active" label="Active" color="primary" size="sm" />
               <span class="grow" />
               <UDropdownMenu :items="describeMenu(row.record)">
-                <UButton icon="i-lucide-ellipsis" variant="ghost" size="sm" square aria-label="More" @click.stop />
+                <UButton
+                  icon="i-lucide-ellipsis"
+                  variant="ghost"
+                  size="sm"
+                  square
+                  aria-label="More"
+                  @click.stop
+                />
               </UDropdownMenu>
             </div>
             <span v-if="!row.install.id" class="flex items-center gap-1.25 text-12 text-warning">
@@ -327,7 +391,9 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
               <UTooltip v-for="mod in row.mods ?? []" :key="mod.id" :text="mod.descriptor.name">
                 <ModAvatar :mod="mod" />
               </UTooltip>
-              <span v-if="!row.mods?.length" class="text-12 text-dimmed">No mods, game files only</span>
+              <span v-if="!row.mods?.length" class="text-12 text-dimmed"
+                >No mods, game files only</span
+              >
             </div>
           </div>
         </div>
@@ -336,7 +402,9 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
 
     <StatusFacts :facts="[{ label: 'Workspaces', value: `${rows.length}` }]" />
     <Teleport v-if="visible" defer to="#status-end">
-      <button type="button" class="h-6 hover:underline" @click="commandBus.emit('help.licenses')">Licenses</button>
+      <button type="button" class="h-6 hover:underline" @click="commandBus.emit('help.licenses')">
+        Licenses
+      </button>
       <UModal
         v-model:open="resetting"
         title="Reset all of PMT's data?"
@@ -345,7 +413,10 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
         <button type="button" class="h-6 text-error hover:underline">Reset all PMT data</button>
         <template #body>
           <ul class="flex list-disc flex-col gap-1 ps-4 text-13 text-toned">
-            <li>Every workspace is removed from PMT, and every install record: add your installs again.</li>
+            <li>
+              Every workspace is removed from PMT, and every install record: add your installs
+              again.
+            </li>
             <li>The caches are cleared, so the next open scans the game again.</li>
           </ul>
           <UFormField label="Type RESET to confirm" class="mt-4">

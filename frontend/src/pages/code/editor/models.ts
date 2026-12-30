@@ -17,7 +17,7 @@ import { fileQuery, keys, legendQuery, loadQuery, placeQuery } from "../../../qu
 import { useSearchStore } from "../../../stores/search";
 
 /** A Model is one open file in this window, shared by every tab that shows it. */
-export type Model = {
+export interface Model {
   uri: string;
   place: Place;
   model: monaco.editor.ITextModel;
@@ -31,7 +31,7 @@ export type Model = {
   sync: () => Promise<Diagnostic[]>; // sends the text to Go once edits pause
   syncVersion: number; // the text version Go holds; -1 if it holds none of this window's
   isDiskEdit: boolean; // true while the disk's text is applied to the model: that edit is not the user's
-};
+}
 
 /** MARKER_SEVERITIES holds Monaco's marker severity of each severity. Monaco has one for both critical and error. */
 const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
@@ -58,7 +58,8 @@ export function setupModels(): void {
   // A check turned on or off changes every open file's diagnostics. So does the
   // version a mod is compared from, and so do new patches of the game.
   Events.On("app:config-changed", ({ data }) => {
-    if (!data || data === "settings" || data === "workspaces") models.forEach((model) => void judge(model));
+    if (!data || data === "settings" || data === "workspaces")
+      models.forEach((model) => void judge(model));
   });
   Events.On("patchcenter:updated", () => models.forEach((model) => void judge(model)));
   // A descriptor holds the game version its mod is made for.
@@ -77,6 +78,7 @@ export function openModel(place: Place): Promise<Model> {
     pending = load(place).finally(() => opening.delete(place.foldedPath));
     opening.set(place.foldedPath, pending);
   }
+
   return pending;
 }
 
@@ -122,8 +124,10 @@ export function closeModel(key: string): void {
   const model = models.get(key);
   if (!model) {
     if (opening.has(key)) doomed.add(key);
+
     return;
   }
+
   model.model.dispose();
   void editorApi.CloseFile(model.place.path);
 }
@@ -160,6 +164,7 @@ export async function saveUnsaved(action: string): Promise<boolean> {
     alternative: "Don't save",
   });
   if (choice === true) await Promise.all(unsaved.map(save));
+
   return choice !== false;
 }
 
@@ -188,13 +193,16 @@ async function load(place: Place): Promise<Model> {
   if (colors) paintModel(model.model, colors, false);
   if (doomed.delete(place.foldedPath)) closeModel(place.foldedPath);
   else void judge(model);
+
   return model;
 }
 
 /** repaintModels sets every open file's colors again, for a new theme. */
 export function repaintModels(): void {
   models.forEach((model) => {
-    void fetchColors(model.place).then((colors) => colors && paintModel(model.model, colors, false));
+    void fetchColors(model.place).then(
+      (colors) => colors && paintModel(model.model, colors, false),
+    );
   });
 }
 
@@ -218,13 +226,21 @@ async function fetchColors(place: Place): Promise<Colors | null> {
     editorApi.Tokens(place.path, WHOLE).catch(() => null),
   ]);
   if (!legend || !data) return null;
-  return { legend: { tokenTypes: legend.tokenTypes ?? [], tokenModifiers: legend.tokenModifiers ?? [] }, data };
+
+  return {
+    legend: { tokenTypes: legend.tokenTypes ?? [], tokenModifiers: legend.tokenModifiers ?? [] },
+    data,
+  };
 }
 
 /** buildModel makes a file's Model, reusing the Monaco text model already at the file's URI if there is one. */
-function buildModel(place: Place, start: { text: string; disk: string; encoding: Encoding; unsaved: boolean }): Model {
+function buildModel(
+  place: Place,
+  start: { text: string; disk: string; encoding: Encoding; unsaved: boolean },
+): Model {
   const uri = monaco.Uri.file(place.path);
-  const textModel = monaco.editor.getModel(uri) ?? monaco.editor.createModel(start.text, place.language, uri);
+  const textModel =
+    monaco.editor.getModel(uri) ?? monaco.editor.createModel(start.text, place.language, uri);
   const model: Model = shallowReactive<Model>({
     uri: uri.toString(),
     place,
@@ -247,6 +263,7 @@ function buildModel(place: Place, start: { text: string; disk: string; encoding:
   });
   textModel.onWillDispose(() => models.delete(place.foldedPath));
   models.set(place.foldedPath, model);
+
   return model;
 }
 
@@ -261,6 +278,7 @@ async function sendText(model: Model): Promise<Diagnostic[]> {
   // The drawn pictures and the search's hits follow the new text.
   void useQueryCache().invalidateQueries({ key: keys.visual(model.place.path) });
   useSearchStore().refresh(model.place.path);
+
   return diagnostics;
 }
 

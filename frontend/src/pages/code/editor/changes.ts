@@ -23,19 +23,25 @@ const WAIT = 400;
  * markChanges draws the change bars of an editor and keeps them current. A file outside every mod's repository has
  * none. It returns a function that stops the refreshing and clears the bars.
  */
-export function markChanges(codeEditor: monaco.editor.IStandaloneCodeEditor, model: Model): () => void {
+export function markChanges(
+  codeEditor: monaco.editor.IStandaloneCodeEditor,
+  model: Model,
+): () => void {
   const bars = codeEditor.createDecorationsCollection();
   let isStopped = false;
   const mark = useDebounceFn(async () => {
     if (isStopped) return;
 
     const isInRepository = !!useGitStore().findRoot(model.place);
-    const hunks = isInRepository ? await gitApi.DiffFile(model.place.path, model.model.getValue()).catch(() => []) : [];
+    const hunks = isInRepository
+      ? await gitApi.DiffFile(model.place.path, model.model.getValue()).catch(() => [])
+      : [];
     if (!isStopped) bars.set((hunks ?? []).map(toDecoration));
   }, WAIT);
   void mark();
   const edits = model.model.onDidChangeContent(() => void mark());
   const stop = Events.On("git:changed", () => void mark());
+
   return () => {
     isStopped = true;
     edits.dispose();
@@ -47,6 +53,7 @@ export function markChanges(codeEditor: monaco.editor.IStandaloneCodeEditor, mod
 /** toDecoration returns the gutter bar and ruler mark for one hunk. */
 function toDecoration(hunk: Hunk): monaco.editor.IModelDeltaDecoration {
   const kind = KINDS[hunk.kind as keyof typeof KINDS];
+
   return {
     range: new monaco.Range(hunk.start, 1, hunk.end, 1),
     options: {

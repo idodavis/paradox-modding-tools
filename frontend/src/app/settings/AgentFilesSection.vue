@@ -31,7 +31,11 @@ const active = computed(() => (workspace.isOpen() ? workspace.active() : undefin
 const byOrigin = computed(() => groupBy(listed.value ?? [], (file) => file.place.origin));
 // The layers in the order an agent takes them: the user's home, the agent folder, then each mod.
 const layers = computed(() => [
-  { origin: "", title: "Personal", note: "Each agent's own file in your home folder, for every workspace" },
+  {
+    origin: "",
+    title: "Personal",
+    note: "Each agent's own file in your home folder, for every workspace",
+  },
   { origin: ORIGIN_AGENT_FOLDER, title: "This workspace", note: "The agent folder", canMake: true },
   ...workspace
     .listMods()
@@ -84,6 +88,7 @@ function listChips(file: File) {
     .filter((row) => file.states && row.id in file.states)
     .map((row) => {
       const state = FILE_STATES[file.states?.[row.id] ?? FileState.StateUnseen];
+
       return {
         id: row.id,
         label: `${row.name} · ${file.place.missing ? "none yet" : state.label}`,
@@ -95,26 +100,31 @@ function listChips(file: File) {
 /** describeFile returns the words of a file's row: its path, its skills after a skill folder's name. */
 function describeFile(file: File): string {
   const path = file.place.relativePath || file.place.path;
+
   return file.skills?.length ? `${path} · ${file.skills.join(", ")}` : path;
 }
 </script>
 
 <template>
-  <p v-if="!active" class="text-13 text-dimmed">Open a workspace to see the files its agents follow.</p>
+  <p v-if="!active" class="text-13 text-dimmed">
+    Open a workspace to see the files its agents follow.
+  </p>
   <template v-else>
     <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 border-b border-accented pb-5">
       <div class="min-w-0">
         <h2 class="text-13 font-semibold">Agent folder</h2>
         <p class="mt-0.75 text-12 leading-4.5 text-dimmed">
-          Where this workspace's agents start and keep their plans, scripts and notes. The explorer lists it above your
-          mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
+          Where this workspace's agents start and keep their plans, scripts and notes. The explorer
+          lists it above your mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
         </p>
       </div>
       <div class="flex min-w-0 flex-col gap-5">
         <div class="flex min-w-0 flex-col gap-3">
           <h3 class="flex items-baseline gap-2.5 text-13 font-semibold">
             Location
-            <span class="text-12 font-normal text-dimmed">PMT makes the folder when an agent first starts.</span>
+            <span class="text-12 font-normal text-dimmed"
+              >PMT makes the folder when an agent first starts.</span
+            >
           </h3>
           <div class="flex min-w-0 items-center gap-2">
             <FileSelector
@@ -124,13 +134,19 @@ function describeFile(file: File): string {
               class="min-w-0 grow"
               @update:path="workspace.update({ ...active.record, agentFolder: $event })"
             />
-            <UTooltip v-if="active.agentFolder !== active.defaultAgentFolder" :text="active.defaultAgentFolder">
-              <UButton label="Use the default" @click="workspace.update({ ...active.record, agentFolder: '' })" />
+            <UTooltip
+              v-if="active.agentFolder !== active.defaultAgentFolder"
+              :text="active.defaultAgentFolder"
+            >
+              <UButton
+                label="Use the default"
+                @click="workspace.update({ ...active.record, agentFolder: '' })"
+              />
             </UTooltip>
           </div>
           <p class="text-12 text-dimmed">
-            Another folder leaves the files in this one where they are. It cannot be inside a mod, where the game would
-            load what agents write.
+            Another folder leaves the files in this one where they are. It cannot be inside a mod,
+            where the game would load what agents write.
           </p>
         </div>
         <ColorPicker
@@ -144,12 +160,21 @@ function describeFile(file: File): string {
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-12 text-dimmed">
       <span v-for="(state, key) in FILE_STATES" :key="key" class="flex items-center gap-1.5">
-        <UBadge :label="state.label" :color="state.color" variant="subtle" size="sm" />{{ state.legend }}
+        <UBadge :label="state.label" :color="state.color" variant="subtle" size="sm" />{{
+          state.legend
+        }}
       </span>
     </div>
 
-    <section v-for="layer in layers" :key="layer.origin" class="rounded-md border border-default bg-muted">
-      <div class="flex h-10 items-center gap-2 px-3" :class="byOrigin[layer.origin] && 'border-b border-default'">
+    <section
+      v-for="layer in layers"
+      :key="layer.origin"
+      class="rounded-md border border-default bg-muted"
+    >
+      <div
+        class="flex h-10 items-center gap-2 px-3"
+        :class="byOrigin[layer.origin] && 'border-b border-default'"
+      >
         <UIcon v-if="!layer.origin" name="i-lucide-user" class="size-4 shrink-0 text-dimmed" />
         <span
           v-else
@@ -172,9 +197,16 @@ function describeFile(file: File): string {
             <template #content>
               <form
                 class="flex items-center gap-2 p-2"
-                @submit.prevent="skillName.trim() && create({ origin: layer.origin, name: skillName.trim() })"
+                @submit.prevent="
+                  skillName.trim() && create({ origin: layer.origin, name: skillName.trim() })
+                "
               >
-                <UInput v-model="skillName" placeholder="The skill's name" aria-label="The skill's name" autofocus />
+                <UInput
+                  v-model="skillName"
+                  placeholder="The skill's name"
+                  aria-label="The skill's name"
+                  autofocus
+                />
                 <UButton type="submit" label="Make it" :disabled="!skillName.trim()" />
               </form>
             </template>
@@ -187,7 +219,10 @@ function describeFile(file: File): string {
         class="border-b border-default last:border-b-0"
       >
         <div class="grid grid-cols-[16px_minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-1.5">
-          <UIcon :name="file.place.isDir ? 'i-lucide-sparkles' : 'i-lucide-file-text'" class="size-4 text-dimmed" />
+          <UIcon
+            :name="file.place.isDir ? 'i-lucide-sparkles' : 'i-lucide-file-text'"
+            class="size-4 text-dimmed"
+          />
           <span class="truncate font-mono text-12" :class="file.place.missing && 'text-dimmed'">
             {{ describeFile(file) }}
           </span>
@@ -209,14 +244,24 @@ function describeFile(file: File): string {
               size="sm"
               @click="move(file)"
             />
-            <UButton v-if="file.place.missing" label="Make it" size="sm" @click="make(file.place.path)" />
-            <UButton v-else-if="file.place.isDir" label="Open folder" size="sm" @click="ShowFolder(file.place.path)" />
+            <UButton
+              v-if="file.place.missing"
+              label="Make it"
+              size="sm"
+              @click="make(file.place.path)"
+            />
+            <UButton
+              v-else-if="file.place.isDir"
+              label="Open folder"
+              size="sm"
+              @click="ShowFolder(file.place.path)"
+            />
             <UButton v-else label="Open" size="sm" @click="open(file.place.path)" />
           </span>
         </div>
         <div
           v-if="file.warning"
-          class="mx-3 mb-2 ms-10 flex items-center gap-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-12"
+          class="mx-3 ms-10 mb-2 flex items-center gap-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-12"
         >
           <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0 text-warning" />
           <span class="grow">{{ file.warning }}</span>

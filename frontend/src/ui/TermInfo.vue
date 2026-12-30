@@ -11,7 +11,11 @@ const text = computed(() => meaning ?? TERMS.find((row) => row.term === term)?.m
 
 <template>
   <UPopover :content="{ side: 'top' }">
-    <button type="button" class="text-dimmed hover:text-highlighted" :aria-label="`What ${term} means`">
+    <button
+      type="button"
+      class="text-dimmed hover:text-highlighted"
+      :aria-label="`What ${term} means`"
+    >
       <slot><UIcon name="i-lucide-info" class="size-3.5" /></slot>
     </button>
     <template #content>

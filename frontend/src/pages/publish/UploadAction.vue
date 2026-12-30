@@ -25,7 +25,11 @@ const VISIBILITIES = [
 ];
 const PIPS = ["Packed", "Item ready", "Files", "Page and note"];
 
-const { modId, listingKey, listing } = defineProps<{ modId: string; listingKey: string; listing: Listing }>();
+const { modId, listingKey, listing } = defineProps<{
+  modId: string;
+  listingKey: string;
+  listing: Listing;
+}>();
 const emit = defineEmits<{ review: [] }>();
 
 const [DefineFiles, ReuseFiles] = createReusableTemplate();
@@ -44,14 +48,19 @@ const {
   isLoading: checkingSteam,
 } = useQuery(() => ({ ...steamStatusQuery, enabled: enabled.value }));
 const { severities, findSeverity } = useSeverities();
-const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: enabled.value }));
+const { data: report } = useQuery(() => ({
+  ...reportQuery(workspace.listModIds()),
+  enabled: enabled.value,
+}));
 const { data: comparison } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
   enabled: enabled.value,
 }));
 
 // An older listing has no group in Health's report.
-const group = computed(() => (listingKey ? undefined : report.value?.mods?.find((modGroup) => modGroup.mod === modId)));
+const group = computed(() =>
+  listingKey ? undefined : report.value?.mods?.find((modGroup) => modGroup.mod === modId),
+);
 
 const sentCount = computed(() => comparison.value?.upload.files?.length ?? 0);
 const exclusionCount = computed(() => Object.keys(comparison.value?.upload.excluded ?? {}).length);
@@ -63,32 +72,49 @@ const healthRoute = computed(() => ({
   query: { view: "mod", mod: modId },
 }));
 const visibility = computed({
-  get: () => picked.value || comparison.value?.steam?.visibility || (listing.workshopId ? "" : "private"),
+  get: () =>
+    picked.value || comparison.value?.steam?.visibility || (listing.workshopId ? "" : "private"),
   set: (next: string) => (picked.value = next),
 });
 const verdict = computed(() =>
-  list((severities.value ?? []).filter((row) => row.counts).flatMap(({ key }) => group.value?.phrases?.[key] ?? [])),
+  list(
+    (severities.value ?? [])
+      .filter((row) => row.counts)
+      .flatMap(({ key }) => group.value?.phrases?.[key] ?? []),
+  ),
 );
 // A key a patch removed or renamed under the mod needs a fix too, and is in the report's patch group, not the mod's.
 const fixes = computed(() => {
-  const patched = listingKey ? [] : (report.value?.patch.diagnostics ?? []).filter(({ origin }) => origin === modId);
-  return [...(group.value?.diagnostics ?? []), ...patched].filter(({ severity }) => findSeverity(severity)?.fix);
+  const patched = listingKey
+    ? []
+    : (report.value?.patch.diagnostics ?? []).filter(({ origin }) => origin === modId);
+
+  return [...(group.value?.diagnostics ?? []), ...patched].filter(
+    ({ severity }) => findSeverity(severity)?.fix,
+  );
 });
-const worst = computed(() => severities.value?.find((row) => row.counts && row.key === group.value?.worst));
+const worst = computed(() =>
+  severities.value?.find((row) => row.counts && row.key === group.value?.worst),
+);
 const label = computed(() => {
   if (reason.value) return "Start Steam to upload";
+
   return listing.workshopId ? "Upload to Steam" : "Create on Steam";
 });
 const obstacle = computed(() => {
   if (!listing.title) return "Give the listing a title to upload it.";
+
   return uploads.active ? "Another listing is uploading. This one can start when it ends." : "";
 });
 const step = computed(() => UPLOAD_STEPS[attempt.value?.progress?.step ?? "preparing"]);
 const percent = computed(() => {
   const progress = attempt.value?.progress;
+
   return progress?.total ? Math.round((progress.done * 100) / progress.total) : null;
 });
-const quiet = computed(() => Math.floor((now.value.getTime() - (attempt.value?.heard ?? 0)) / 60_000));
+const quiet = computed(() =>
+  Math.floor((now.value.getTime() - (attempt.value?.heard ?? 0)) / 60_000),
+);
 const stalled = computed(() => quiet.value >= step.value.stall);
 
 // An ended upload is cleared once the listing is edited. A new item's id from Go is not an edit.
@@ -96,7 +122,11 @@ watch(
   () => omit(listing, ["workshopId"]),
   (edited) => {
     const ended = attempt.value;
-    if (ended && ended.status !== "running" && !isEqual(edited, omit(ended.listing, ["workshopId"]))) {
+    if (
+      ended &&
+      ended.status !== "running" &&
+      !isEqual(edited, omit(ended.listing, ["workshopId"]))
+    ) {
       uploads.clear(modId, listingKey);
     }
   },
@@ -117,7 +147,12 @@ function open(diagnostic: Diagnostic): void {
 /** submit writes the listing and uploads it. */
 function submit(): void {
   confirming.value = false;
-  void uploads.start(modId, listingKey, listing, picked.value || (listing.workshopId ? "" : "private"));
+  void uploads.start(
+    modId,
+    listingKey,
+    listing,
+    picked.value || (listing.workshopId ? "" : "private"),
+  );
 }
 </script>
 
@@ -128,10 +163,18 @@ function submit(): void {
         <UIcon name="i-lucide-files" class="size-3.5 shrink-0" />
         <span class="grow truncate">
           What gets uploaded:
-          <span class="font-medium text-toned tabular-nums">{{ plural(sentCount, "file") }} sent</span>
+          <span class="font-medium text-toned tabular-nums"
+            >{{ plural(sentCount, "file") }} sent</span
+          >
           · {{ describeCount(exclusionCount) }} left out
         </span>
-        <UButton label="Review" variant="link" size="xs" class="shrink-0 p-0 text-12" @click="emit('review')" />
+        <UButton
+          label="Review"
+          variant="link"
+          size="xs"
+          class="shrink-0 p-0 text-12"
+          @click="emit('review')"
+        />
       </div>
     </DefineFiles>
 
@@ -149,7 +192,13 @@ function submit(): void {
             class="grow justify-center"
             @click="uploads.keepWaiting(modId, listingKey)"
           />
-          <UButton label="Stop" color="error" variant="soft" class="grow justify-center" @click="uploads.stop()" />
+          <UButton
+            label="Stop"
+            color="error"
+            variant="soft"
+            class="grow justify-center"
+            @click="uploads.stop()"
+          />
         </div>
       </template>
       <template v-else>
@@ -163,7 +212,9 @@ function submit(): void {
             v-for="(pip, index) in PIPS"
             :key="pip"
             class="h-1 grow rounded-full"
-            :class="index < step.pip ? 'bg-primary' : index === step.pip ? 'bg-primary/50' : 'bg-accented'"
+            :class="
+              index < step.pip ? 'bg-primary' : index === step.pip ? 'bg-primary/50' : 'bg-accented'
+            "
           />
         </div>
         <span class="flex flex-wrap gap-x-1.5 text-11 text-dimmed">
@@ -200,7 +251,9 @@ function submit(): void {
           />
         </UTooltip>
       </div>
-      <span class="text-11 text-dimmed">Steam confirmed the files, the page and the change note.</span>
+      <span class="text-11 text-dimmed"
+        >Steam confirmed the files, the page and the change note.</span
+      >
     </template>
 
     <template v-else-if="attempt?.status === 'failed'">
@@ -219,7 +272,11 @@ function submit(): void {
 
     <template v-else-if="confirming && worst">
       <div class="flex items-start gap-2 text-12">
-        <UIcon :name="worst.icon" class="mt-0.5 size-3.5 shrink-0" :style="{ color: `var(--ui-${worst.color})` }" />
+        <UIcon
+          :name="worst.icon"
+          class="mt-0.5 size-3.5 shrink-0"
+          :style="{ color: `var(--ui-${worst.color})` }"
+        />
         <span class="grow">This mod has {{ verdict }}. Steam will still take the upload.</span>
       </div>
       <ReuseFiles />
@@ -249,7 +306,13 @@ function submit(): void {
           variant="subtle"
           class="grow justify-center"
         />
-        <UButton label="Upload anyway" color="primary" variant="solid" class="grow justify-center" @click="submit" />
+        <UButton
+          label="Upload anyway"
+          color="primary"
+          variant="solid"
+          class="grow justify-center"
+          @click="submit"
+        />
       </div>
     </template>
 
@@ -279,7 +342,13 @@ function submit(): void {
         />
       </span>
       <div class="flex gap-2">
-        <USelect v-model="visibility" :items="VISIBILITIES" placeholder="Unchanged" size="lg" class="w-34 shrink-0" />
+        <USelect
+          v-model="visibility"
+          :items="VISIBILITIES"
+          placeholder="Unchanged"
+          size="lg"
+          class="w-34 shrink-0"
+        />
         <UButton
           :label="label"
           icon="i-lucide-upload"

@@ -2,7 +2,11 @@
 
 // The modules Monaco colors a model with. Its types leave them out.
 declare module "monaco-editor/editor/common/services/semanticTokensProviderStyling" {
-  export function toMultilineTokens2(tokens: { data: Uint32Array }, styling: unknown, languageId: string): unknown[];
+  export function toMultilineTokens2(
+    tokens: { data: Uint32Array },
+    styling: unknown,
+    languageId: string,
+  ): unknown[];
 }
 
 declare module "monaco-editor/editor/common/services/semanticTokensStyling" {

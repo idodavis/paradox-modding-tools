@@ -48,7 +48,10 @@ export const SYNTAX: Readonly<Record<string, string>> = {
 };
 
 /** Colors is Go's colors of a text, with the legend they are written in. */
-export type Colors = { legend: languages.SemanticTokensLegend; data: number[] };
+export interface Colors {
+  legend: languages.SemanticTokensLegend;
+  data: number[];
+}
 
 /**
  * paintModel sets Go's colors on a text model. Monaco asks a provider for
@@ -60,7 +63,11 @@ export function paintModel(textModel: editor.ITextModel, colors: Colors, complet
   if (textModel.isDisposed()) return;
   const provider = { getLegend: () => colors.legend };
   const styling = StandaloneServices.get(ISemanticTokensStylingService).getStyling(provider);
-  const tokens = toMultilineTokens2({ data: Uint32Array.from(colors.data) }, styling, textModel.getLanguageId());
+  const tokens = toMultilineTokens2(
+    { data: Uint32Array.from(colors.data) },
+    styling,
+    textModel.getLanguageId(),
+  );
   // Monaco's types leave a model's own coloring out.
   const painted = textModel as unknown as {
     tokenization: { setSemanticTokens(tokens: unknown[], all: boolean): void };

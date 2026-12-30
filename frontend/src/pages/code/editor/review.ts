@@ -31,7 +31,7 @@ type Toolbar = monaco.editor.IOverlayWidget & {
 };
 
 /** A FileReview is one file under review in this window. */
-type FileReview = {
+interface FileReview {
   // original is Monaco's model of the baseline, in the line endings Go gave.
   original: monaco.editor.ITextModel;
   // changes are the last diff's changes, moved along with the edits since.
@@ -48,7 +48,7 @@ type FileReview = {
   redoVersions: Set<number>;
   timer?: ReturnType<typeof setTimeout>;
   listeners: monaco.IDisposable[];
-};
+}
 
 /**
  * SCHEME is the URI scheme of a baseline's model, so that no language feature
@@ -154,9 +154,15 @@ export function closeReview(model: Model): void {
 export function keepChange(model: Model, change: LineChange): Promise<void> {
   return dropChange(model, change, async (review) => {
     const { original } = review;
-    const lines = takeLines(model.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber);
+    const lines = takeLines(
+      model.model,
+      change.modifiedStartLineNumber,
+      change.modifiedEndLineNumber,
+    );
     review.isFresh = false;
-    original.applyEdits([replaceLines(original, change.originalStartLineNumber, change.originalEndLineNumber, lines)]);
+    original.applyEdits([
+      replaceLines(original, change.originalStartLineNumber, change.originalEndLineNumber, lines),
+    ]);
     await sendBaseline(model, review);
   });
 }
@@ -169,8 +175,17 @@ export function keepChange(model: Model, change: LineChange): Promise<void> {
 export function undoChange(model: Model, change: LineChange): Promise<void> {
   return dropChange(model, change, async (review) => {
     const wasUnsaved = model.unsaved;
-    const lines = takeLines(review.original, change.originalStartLineNumber, change.originalEndLineNumber);
-    const edit = replaceLines(model.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber, lines);
+    const lines = takeLines(
+      review.original,
+      change.originalStartLineNumber,
+      change.originalEndLineNumber,
+    );
+    const edit = replaceLines(
+      model.model,
+      change.modifiedStartLineNumber,
+      change.modifiedEndLineNumber,
+      lines,
+    );
     review.isFresh = false;
     review.undoVersions.add(model.model.getAlternativeVersionId());
     applyEdits(model, [edit]);
@@ -190,7 +205,8 @@ export async function keepFile(model: Model): Promise<void> {
  * nothing if the user says no.
  */
 export async function undoFile(model: Model): Promise<void> {
-  if (await confirmUndo([model.place])) await settle(model, true, () => workspace.UndoFile(model.place.path, ""));
+  if (await confirmUndo([model.place]))
+    await settle(model, true, () => workspace.UndoFile(model.place.path, ""));
 }
 
 /**
@@ -200,7 +216,9 @@ export async function undoFile(model: Model): Promise<void> {
 export function locateChange(model: Model, changes: LineChange[]): number {
   const lineCount = model.model.getLineCount();
 
-  return changes.findLastIndex((change) => Math.min(startLine(change), lineCount) <= model.caret.line);
+  return changes.findLastIndex(
+    (change) => Math.min(startLine(change), lineCount) <= model.caret.line,
+  );
 }
 
 /**
@@ -216,7 +234,10 @@ export function goToChange(
   const lineCount = model.model.getLineCount();
   const lines = changes.map((change) => Math.min(startLine(change), lineCount));
   const line = codeEditor?.getPosition()?.lineNumber ?? model.caret.line;
-  const index = step > 0 ? lines.findIndex((other) => other > line) : lines.findLastIndex((other) => other < line);
+  const index =
+    step > 0
+      ? lines.findIndex((other) => other > line)
+      : lines.findLastIndex((other) => other < line);
   const change = changes[index < 0 ? (step > 0 ? 0 : changes.length - 1) : index];
   if (!codeEditor || !change) return;
 
@@ -229,7 +250,11 @@ export function goToChange(
  * settling it. A change that is not in the file's review any more is left
  * alone.
  */
-async function dropChange(model: Model, change: LineChange, run: (review: FileReview) => Promise<void>): Promise<void> {
+async function dropChange(
+  model: Model,
+  change: LineChange,
+  run: (review: FileReview) => Promise<void>,
+): Promise<void> {
   const review = findFileReview(model);
   if (!review?.changes.includes(change)) return;
 
@@ -298,7 +323,9 @@ function createOriginal(model: Model, baseline: string): monaco.editor.ITextMode
   let ending = model.model.getEOL();
   if (baseline.includes("\r\n")) ending = "\r\n";
   else if (baseline.includes("\n")) ending = "\n";
-  original.setEOL(ending === "\r\n" ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+  original.setEOL(
+    ending === "\r\n" ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF,
+  );
 
   return original;
 }
@@ -310,13 +337,18 @@ function createOriginal(model: Model, baseline: string): monaco.editor.ITextMode
  * unknown until the diff is computed again. A change of the model from disk,
  * and the undoing or redoing of an Undo of a change, are not the user's.
  */
-function mirror(model: Model, review: FileReview, event: monaco.editor.IModelContentChangedEvent): void {
+function mirror(
+  model: Model,
+  review: FileReview,
+  event: monaco.editor.IModelContentChangedEvent,
+): void {
   const [edit] = event.changes;
   const version = model.model.getAlternativeVersionId();
   const isOwn = event.isUndoing
     ? review.undoVersions.has(version)
     : event.isRedoing && review.redoVersions.has(version);
-  if (model.isDiskEdit || isOwn || event.isFlush || event.changes.length !== 1) review.isFresh = false;
+  if (model.isDiskEdit || isOwn || event.isFlush || event.changes.length !== 1)
+    review.isFresh = false;
   if (!review.isFresh || !edit) return;
 
   const first = edit.range.startLineNumber;
@@ -330,11 +362,18 @@ function mirror(model: Model, review: FileReview, event: monaco.editor.IModelCon
   const offset = review.changes
     .filter((change) => endLine(change) < first)
     .reduce((sum, change) => sum + extraLines(change), 0);
-  const range = new monaco.Range(first + offset, edit.range.startColumn, last + offset, edit.range.endColumn);
+  const range = new monaco.Range(
+    first + offset,
+    edit.range.startColumn,
+    last + offset,
+    edit.range.endColumn,
+  );
   review.original.applyEdits([{ range, text: edit.text }]);
 
   const delta = edit.text.split(/\r\n|\r|\n/).length - (last - first + 1);
-  review.changes = review.changes.map((change) => (startLine(change) > last ? shiftChange(change, delta) : change));
+  review.changes = review.changes.map((change) =>
+    startLine(change) > last ? shiftChange(change, delta) : change,
+  );
   review.isDirty = true;
   clearTimeout(review.timer);
   review.timer = setTimeout(() => void sendBaseline(model, review), WAIT);
@@ -406,23 +445,41 @@ function takeLines(textModel: monaco.editor.ITextModel, first: number, last: num
  * lines in a model: from first to last, or, for a last line of 0, after the
  * line first. No lines delete what is there.
  */
-function replaceLines(textModel: monaco.editor.ITextModel, first: number, last: number, lines: string[]): Edit {
+function replaceLines(
+  textModel: monaco.editor.ITextModel,
+  first: number,
+  last: number,
+  lines: string[],
+): Edit {
   const count = textModel.getLineCount();
   const ending = textModel.getEOL();
   const text = lines.join(ending);
   const width = (line: number): number => textModel.getLineMaxColumn(line);
-  if (!last && first < count) return { range: new monaco.Range(first + 1, 1, first + 1, 1), text: text + ending };
-  if (!last) return { range: new monaco.Range(count, width(count), count, width(count)), text: ending + text };
+  if (!last && first < count)
+    return { range: new monaco.Range(first + 1, 1, first + 1, 1), text: text + ending };
+  if (!last)
+    return {
+      range: new monaco.Range(count, width(count), count, width(count)),
+      text: ending + text,
+    };
   if (lines.length) return { range: new monaco.Range(first, 1, last, width(last)), text };
   if (last < count) return { range: new monaco.Range(first, 1, last + 1, 1), text: "" };
-  if (first > 1) return { range: new monaco.Range(first - 1, width(first - 1), last, width(last)), text: "" };
+  if (first > 1)
+    return { range: new monaco.Range(first - 1, width(first - 1), last, width(last)), text: "" };
 
   return { range: new monaco.Range(1, 1, last, width(last)), text: "" };
 }
 
 /** showChange moves the caret to a change and scrolls it into view. */
-function showChange(codeEditor: monaco.editor.IStandaloneCodeEditor, model: Model, change: LineChange): void {
-  const position = { lineNumber: Math.min(startLine(change), model.model.getLineCount()), column: 1 };
+function showChange(
+  codeEditor: monaco.editor.IStandaloneCodeEditor,
+  model: Model,
+  change: LineChange,
+): void {
+  const position = {
+    lineNumber: Math.min(startLine(change), model.model.getLineCount()),
+    column: 1,
+  };
   codeEditor.setPosition(position);
   codeEditor.revealPositionInCenterIfOutsideViewport(position);
 }
@@ -482,7 +539,10 @@ function placeToolbars(codeEditor: monaco.editor.IStandaloneCodeEditor, bars: To
  * lines the diff shows above it. A deletion starts under the line before it.
  */
 function measureTop(codeEditor: monaco.editor.IStandaloneCodeEditor, change: LineChange): number {
-  if (change.modifiedEndLineNumber) return codeEditor.getTopForLineNumber(change.modifiedStartLineNumber, true);
+  if (change.modifiedEndLineNumber)
+    return codeEditor.getTopForLineNumber(change.modifiedStartLineNumber, true);
 
-  return change.modifiedStartLineNumber ? codeEditor.getBottomForLineNumber(change.modifiedStartLineNumber) : 0;
+  return change.modifiedStartLineNumber
+    ? codeEditor.getBottomForLineNumber(change.modifiedStartLineNumber)
+    : 0;
 }

@@ -2,7 +2,12 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
-import { createReusableTemplate, useEventBus, useEventListener, useLocalStorage } from "@vueuse/core";
+import {
+  createReusableTemplate,
+  useEventBus,
+  useEventListener,
+  useLocalStorage,
+} from "@vueuse/core";
 import { countBy } from "es-toolkit";
 import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
@@ -34,7 +39,13 @@ import { useGitStore } from "../../stores/git";
 import { useSettingsStore } from "../../stores/settings";
 import { useTerminalStore } from "../../stores/terminal";
 import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "../../stores/windows";
-import { deleteLayouts, LAYOUT_KEY, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
+import {
+  deleteLayouts,
+  LAYOUT_KEY,
+  ORIGIN_AGENT_FOLDER,
+  useWorkspaceStore,
+  VANILLA,
+} from "../../stores/workspace";
 import CompareView from "../../ui/CompareView.vue";
 import AddModMenu from "../../ui/AddModMenu.vue";
 import DiagnosticRow from "@/ui/DiagnosticRow.vue";
@@ -57,10 +68,10 @@ import { findModel, save, type Model } from "./editor/models";
 const { id } = defineProps<{ id: string }>();
 
 /** A Listed is a diagnostic of the Problems panel: the editor's, or Health's, marked with `health`. */
-type Listed = {
+interface Listed {
   diagnostic: Pick<Diagnostic, "code" | "label" | "severity" | "sentence" | "range">;
   health?: true;
-};
+}
 /** A Row is one row of the Problems panel: a file with its count, or one of its diagnostics. */
 type Row = { place: Place; count: number } | ({ place: Place } & Listed);
 
@@ -104,7 +115,9 @@ const sidebar = useLocalStorage("pmt.code.sidebar", "explorer");
 const isVisual = computed(() => editor.mode === "visual");
 // A saved tab that Visual hides falls back to Entries.
 const modeTabs = computed(() =>
-  isVisual.value ? SIDEBAR.flatMap(({ visual, ...tab }) => (visual ? [{ ...tab, label: visual }] : [])) : SIDEBAR,
+  isVisual.value
+    ? SIDEBAR.flatMap(({ visual, ...tab }) => (visual ? [{ ...tab, label: visual }] : []))
+    : SIDEBAR,
 );
 const shownSidebar = computed(() =>
   modeTabs.value.some((tab) => tab.value === sidebar.value) ? sidebar.value : "entries",
@@ -118,7 +131,9 @@ const gameOpen = useLocalStorage("pmt.code.gameOpen", true);
 const externalOpen = useLocalStorage("pmt.code.externalOpen", true);
 /** filtering says which trees show their filter box. */
 const filtering = reactive({ mods: false, own: false });
-const [DefineFilterButton, FilterButton] = createReusableTemplate<{ tree: keyof typeof filtering }>();
+const [DefineFilterButton, FilterButton] = createReusableTemplate<{
+  tree: keyof typeof filtering;
+}>();
 const visible = useShown();
 // The active file and its selected lines go with an agent's prompt as a chip. While the active tab is one Follow the
 // agent opened, the chip keeps the file the user had before.
@@ -126,8 +141,15 @@ const fileChip = computed<Chip | null>((previous) => {
   if (editor.isFollowed()) return previous ?? null;
   const place = editor.activeFile();
   const lines = place && findModel(place.foldedPath)?.lines;
+
   return place
-    ? { label: place.name, path: place.path, startLine: lines?.start ?? 0, endLine: lines?.end ?? 0, text: "" }
+    ? {
+        label: place.name,
+        path: place.path,
+        startLine: lines?.start ?? 0,
+        endLine: lines?.end ?? 0,
+        text: "",
+      }
     : null;
 });
 useChip(() => fileChip.value);
@@ -149,27 +171,39 @@ commandBus.on((command) => {
     const active = editor.activeFile();
     if (active) void saveDds.open({ place: active });
   }
+
   if (command === "explorer.reveal") {
     showSidebar("explorer");
     if (editor.activeFile()?.origin === VANILLA) gameOpen.value = true;
     void nextTick().then(() =>
-      Promise.all([modTree.value?.reveal(), externalTree.value?.reveal(), gameTree.value?.reveal()]),
+      Promise.all([
+        modTree.value?.reveal(),
+        externalTree.value?.reveal(),
+        gameTree.value?.reveal(),
+      ]),
     );
   }
+
   if (command === "terminal.sendFile") {
     if (layout.value === "full") editor.showPanel("terminal");
     useTerminalStore().sendFile();
   }
+
   if (command === "terminal.show" && layout.value === "full") editor.showPanel("terminal");
 });
 defineShortcuts(
-  computed(() => (visible.value ? { meta_shift_e: { handler: () => showSidebar("explorer"), usingInput: true } } : {})),
+  computed(() =>
+    visible.value
+      ? { meta_shift_e: { handler: () => showSidebar("explorer"), usingInput: true } }
+      : {},
+  ),
 );
 // Following the active file unfolds Game files when the file is one of the game's.
 watch(
   () => editor.activeFile()?.foldedPath,
   () => {
-    if (editor.activeFile()?.origin === VANILLA && settings.isOn("code.followFile")) gameOpen.value = true;
+    if (editor.activeFile()?.origin === VANILLA && settings.isOn("code.followFile"))
+      gameOpen.value = true;
   },
 );
 // The mouse's back and forward buttons go where Go back and Go forward do.
@@ -184,6 +218,7 @@ const layout = computed(() => {
   if (part === "terminal") return "terminal";
   if (part === "wiki") return "wiki";
   if (part === "editor") return "editor";
+
   return part === "game" || part === "external" || part === "files" ? "files" : "full";
 });
 
@@ -193,17 +228,24 @@ const { data: folderPlace } = useQuery(() => ({
   enabled: part === "files",
 }));
 const workspaceRoots = computed(() =>
-  (roots.value ?? []).filter((root) => root.origin !== VANILLA && !workspace.isExternal(root.origin)),
+  (roots.value ?? []).filter(
+    (root) => root.origin !== VANILLA && !workspace.isExternal(root.origin),
+  ),
 );
 // The agent folder is listed with the mods and is none of them.
-const modCount = computed(() => workspaceRoots.value.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length);
-const externals = computed(() => (roots.value ?? []).filter((root) => workspace.isExternal(root.origin)));
+const modCount = computed(
+  () => workspaceRoots.value.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length,
+);
+const externals = computed(() =>
+  (roots.value ?? []).filter((root) => workspace.isExternal(root.origin)),
+);
 const game = computed(() => (roots.value ?? []).filter((root) => root.origin === VANILLA));
 // Only the setting decides, because a pane that appears as the roots load, while the explorer is hidden, gets no room.
 const gameShown = computed(() => settings.isOn("code.gameFiles"));
 const own = computed(() => {
   if (part === "game") return game.value;
   if (part === "external") return externals.value;
+
   return folderPlace.value ? [folderPlace.value] : [];
 });
 
@@ -226,7 +268,10 @@ const panes = computed<SplitterItem[]>(() => [
     : []),
   ...(layout.value === "wiki" ? [] : [{ id: "editors", slot: "editors", order: 2, minSize: 33 }]),
   // The Wiki pane leaves the main window while it has a window of its own, and while Visual takes the screen.
-  ...((layout.value === "full" && editor.wiki && !isVisual.value && !windows.listWindows().includes("wiki")) ||
+  ...((layout.value === "full" &&
+    editor.wiki &&
+    !isVisual.value &&
+    !windows.listWindows().includes("wiki")) ||
   layout.value === "wiki"
     ? [{ id: "wiki", slot: "wiki", order: 3, defaultSize: 25, minSize: 16 }]
     : []),
@@ -256,7 +301,9 @@ watch(
 );
 // The Workspace section opens as high as its header and a row for each mod, so External mods sits right under it.
 const modsHeight = computed(() => {
-  const row = FILE_TREE_DENSITY_PRESETS[settings.value("code.density") as FileTreeDensityKeyword].itemHeight;
+  const row =
+    FILE_TREE_DENSITY_PRESETS[settings.value("code.density") as FileTreeDensityKeyword].itemHeight;
+
   return Math.min(320, settings.toPixels(2.25) + workspaceRoots.value.length * row);
 });
 const explorerPanes = computed<SplitterItem[]>(() => [
@@ -265,7 +312,11 @@ const explorerPanes = computed<SplitterItem[]>(() => [
     slot: "mods",
     order: 1,
     ...(gameShown.value && gameOpen.value
-      ? { sizeUnit: PIXELS, defaultSize: modsHeight.value, minSize: Math.min(120, modsHeight.value) }
+      ? {
+          sizeUnit: PIXELS,
+          defaultSize: modsHeight.value,
+          minSize: Math.min(120, modsHeight.value),
+        }
       : {}),
   },
   ...(!externals.value.length
@@ -290,15 +341,21 @@ const panelTabs = computed(() =>
   ),
 );
 const panelTab = computed(() =>
-  layout.value === "terminal" ? "terminal" : (PANEL.find((tab) => tab.value === editor.panel)?.value ?? "problems"),
+  layout.value === "terminal"
+    ? "terminal"
+    : (PANEL.find((tab) => tab.value === editor.panel)?.value ?? "problems"),
 );
 
 const problemFilter = shallowRef("");
 const output = useTemplateRef("output");
 const { data: allSeverities } = useQuery(severitiesQuery);
-const severities = computed(() => (allSeverities.value ?? []).filter((severity) => severity.counts));
+const severities = computed(() =>
+  (allSeverities.value ?? []).filter((severity) => severity.counts),
+);
 const { data: checks } = useQuery(checksQuery);
-const advice = computed(() => new Map((checks.value ?? []).map((check) => [check.code, check.advice])));
+const advice = computed(
+  () => new Map((checks.value ?? []).map((check) => [check.code, check.advice])),
+);
 // Health's report is built only while the panel shows Problems, because building it checks every mod.
 const { data: report } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
@@ -316,6 +373,7 @@ const healthWorst = computed(() => {
   const worst = severities.value[0];
   const count = (worst && report.value?.counts?.[worst.key]) ?? 0;
   if (!worst || count <= (counts.value[worst.key] ?? 0)) return null;
+
   return {
     label: `Health: ${count} ${worst.label.toLowerCase()}`,
     text: `${plural(count, worst.noun, worst.nouns)} in Health's last check. Open Health to see them.`,
@@ -328,6 +386,7 @@ const rows = computed<Row[]>(() =>
       .filter(({ diagnostic: { sentence, label, code } }) =>
         matchQuery(problemFilter.value, sentence, label, code, place.relativePath),
       );
+
     return shown.length ? [{ place, count: shown.length }, ...shown] : [];
   }),
 );
@@ -342,10 +401,13 @@ const { data: status } = useQuery(() => ({
   enabled: !!git.findRoot(editor.activeFile()),
 }));
 const activeModel = computed(() => findModel(editor.activeFile()?.foldedPath ?? ""));
-const languageName = computed(() => describeLanguage(activeModel.value?.place.language ?? "plaintext"));
+const languageName = computed(() =>
+  describeLanguage(activeModel.value?.place.language ?? "plaintext"),
+);
 const { mutate: saveWithEncoding } = useMutation({
   mutation: ({ model, encoding }: { model: Model; encoding: Encoding }) => {
     model.encoding = encoding;
+
     return save(model);
   },
 });
@@ -359,6 +421,7 @@ const encodingItems = computed<DropdownMenuItem[][]>(() => {
     checked: model.encoding === encoding,
     onUpdateChecked: () => saveWithEncoding({ model, encoding }),
   }));
+
   return [[{ type: "label", label: "Save with encoding" }, ...choices]];
 });
 const groupRows = computed(() =>
@@ -367,7 +430,13 @@ const groupRows = computed(() =>
     slot: "row",
     order,
     minSize: 10,
-    columns: row.columns.map((group, index) => ({ id: group.id, slot: "column", order: index, minSize: 10, group })),
+    columns: row.columns.map((group, index) => ({
+      id: group.id,
+      slot: "column",
+      order: index,
+      minSize: 10,
+      group,
+    })),
   })),
 );
 const layoutKey = computed(() => `${LAYOUT_KEY}${workspace.activeId()}`);
@@ -378,8 +447,14 @@ watch(
   ([ids, loaded]) => loaded && deleteLayouts(workspace.activeId(), ["rows", ...ids]),
   { immediate: true },
 );
-const leftFile = useQuery(() => ({ ...fileQuery(comparing.value?.left.path ?? ""), enabled: !!comparing.value }));
-const rightFile = useQuery(() => ({ ...fileQuery(comparing.value?.right.path ?? ""), enabled: !!comparing.value }));
+const leftFile = useQuery(() => ({
+  ...fileQuery(comparing.value?.left.path ?? ""),
+  enabled: !!comparing.value,
+}));
+const rightFile = useQuery(() => ({
+  ...fileQuery(comparing.value?.right.path ?? ""),
+  enabled: !!comparing.value,
+}));
 const side = computed(() => editor.activeTab()?.side);
 const { data: indentation } = useQuery(() => ({
   ...indentationQuery(activeModel.value?.place.path ?? ""),
@@ -389,6 +464,7 @@ const { data: indentation } = useQuery(() => ({
 /** foldPane returns an explorer pane folded to its header, which is 2rem tall at the app's scale. */
 function foldPane(id: string, slot: string, order: number): SplitterItem {
   const size = settings.toPixels(2);
+
   return { id, slot, order, sizeUnit: PIXELS, defaultSize: size, minSize: size, maxSize: size };
 }
 
@@ -400,7 +476,8 @@ function show(place: Place, preview: boolean): void {
 /** choosePanelTab shows a tab of the panel. The Terminal tab brings the terminal's own window to the front if open. */
 function choosePanelTab(value: string): void {
   if (layout.value !== "full") return;
-  if (value === "terminal" && windows.listWindows().includes("terminal")) windows.showWindow("terminal");
+  if (value === "terminal" && windows.listWindows().includes("terminal"))
+    windows.showWindow("terminal");
   else editor.panel = value;
 }
 
@@ -447,10 +524,16 @@ function listOpenDiagnostics(): { place: Place; listed: Listed[] }[] {
   const active = editor.activeFile()?.foldedPath;
   const places = editor.listTabs().flatMap((tab) => editor.placeOf(tab.key) ?? []);
   const files = [...new Map(places.map((place) => [place.foldedPath, place])).values()];
-  files.sort((first, second) => Number(second.foldedPath === active) - Number(first.foldedPath === active));
+  files.sort(
+    (first, second) => Number(second.foldedPath === active) - Number(first.foldedPath === active),
+  );
+
   return files.flatMap((place) => {
-    const own = (findModel(place.foldedPath)?.diagnostics ?? []).map((diagnostic) => ({ diagnostic }));
+    const own = (findModel(place.foldedPath)?.diagnostics ?? []).map((diagnostic) => ({
+      diagnostic,
+    }));
     const listed = [...own, ...listHealthDiagnostics(place)];
+
     return listed.length ? [{ place, listed }] : [];
   });
 }
@@ -458,7 +541,10 @@ function listOpenDiagnostics(): { place: Place; listed: Listed[] }[] {
 /** listHealthDiagnostics returns Health's diagnostics of a file that the editor does not make itself. */
 function listHealthDiagnostics(place: Place): Listed[] {
   const disabled = settings.value("code.checks").split(",");
-  const groups = report.value ? [report.value.conflicts, report.value.patch, ...(report.value.mods ?? [])] : [];
+  const groups = report.value
+    ? [report.value.conflicts, report.value.patch, ...(report.value.mods ?? [])]
+    : [];
+
   return groups
     .flatMap((group) => group.diagnostics ?? [])
     .filter(({ judged, code }) => !judged && !disabled.includes(code))
@@ -470,7 +556,14 @@ function listHealthDiagnostics(place: Place): Listed[] {
           const shown = range.startLineNumber
             ? range
             : { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 };
-          const diagnostic = { code, label, severity, sentence: joinSegments(sentence), range: shown };
+          const diagnostic = {
+            code,
+            label,
+            severity,
+            sentence: joinSegments(sentence),
+            range: shown,
+          };
+
           return { diagnostic, health: true as const };
         }),
     );
@@ -562,17 +655,32 @@ function collapseAll(): void {
                   <div
                     class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
                   >
-                    Workspace<span class="ms-1 font-normal text-dimmed">{{ plural(modCount, "mod") }}</span>
+                    Workspace<span class="ms-1 font-normal text-dimmed">{{
+                      plural(modCount, "mod")
+                    }}</span>
                     <span class="grow" />
                     <FilterButton tree="mods" />
                     <AddModMenu>
                       <UTooltip text="Add a mod">
-                        <UButton icon="i-lucide-plus" variant="ghost" size="xs" square aria-label="Add a mod" />
+                        <UButton
+                          icon="i-lucide-plus"
+                          variant="ghost"
+                          size="xs"
+                          square
+                          aria-label="Add a mod"
+                        />
                       </UTooltip>
                     </AddModMenu>
                   </div>
-                  <p v-if="!modCount" class="px-2.5 py-1 text-12 text-dimmed">No mods yet. Add one with +.</p>
-                  <ExplorerTree ref="modTree" v-model:filtering="filtering.mods" :roots="workspaceRoots" @open="show" />
+                  <p v-if="!modCount" class="px-2.5 py-1 text-12 text-dimmed">
+                    No mods yet. Add one with +.
+                  </p>
+                  <ExplorerTree
+                    ref="modTree"
+                    v-model:filtering="filtering.mods"
+                    :roots="workspaceRoots"
+                    @open="show"
+                  />
                 </div>
               </template>
               <template #external>
@@ -587,7 +695,9 @@ function collapseAll(): void {
                       <UIcon
                         :name="externalOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
                         class="size-3.5 shrink-0"
-                      />External mods<span class="ms-1 truncate font-normal text-dimmed">read only</span>
+                      />External mods<span class="ms-1 truncate font-normal text-dimmed"
+                        >read only</span
+                      >
                     </button>
                     <UTooltip text="Open in its own window">
                       <UButton
@@ -607,11 +717,27 @@ function collapseAll(): void {
                   >
                     In its own window.
                     <div class="flex gap-1.5">
-                      <UButton label="Bring back" size="xs" variant="soft" @click="windows.closeOther('external')" />
-                      <UButton label="Show window" size="xs" variant="ghost" @click="windows.showWindow('external')" />
+                      <UButton
+                        label="Bring back"
+                        size="xs"
+                        variant="soft"
+                        @click="windows.closeOther('external')"
+                      />
+                      <UButton
+                        label="Show window"
+                        size="xs"
+                        variant="ghost"
+                        @click="windows.showWindow('external')"
+                      />
                     </div>
                   </div>
-                  <ExplorerTree v-else v-show="externalOpen" ref="externalTree" :roots="externals" @open="show" />
+                  <ExplorerTree
+                    v-else
+                    v-show="externalOpen"
+                    ref="externalTree"
+                    :roots="externals"
+                    @open="show"
+                  />
                 </div>
               </template>
               <template #game>
@@ -623,7 +749,10 @@ function collapseAll(): void {
                       :aria-expanded="gameOpen"
                       @click="gameOpen = !gameOpen"
                     >
-                      <UIcon :name="gameOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5" />
+                      <UIcon
+                        :name="gameOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                        class="size-3.5"
+                      />
                       Game files<span class="ms-1 truncate font-normal text-dimmed">read only</span>
                     </button>
                     <UTooltip text="Open in its own window">
@@ -644,11 +773,27 @@ function collapseAll(): void {
                   >
                     In its own window.
                     <div class="flex gap-1.5">
-                      <UButton label="Bring back" size="xs" variant="soft" @click="windows.closeOther('game')" />
-                      <UButton label="Show window" size="xs" variant="ghost" @click="windows.showWindow('game')" />
+                      <UButton
+                        label="Bring back"
+                        size="xs"
+                        variant="soft"
+                        @click="windows.closeOther('game')"
+                      />
+                      <UButton
+                        label="Show window"
+                        size="xs"
+                        variant="ghost"
+                        @click="windows.showWindow('game')"
+                      />
                     </div>
                   </div>
-                  <ExplorerTree v-else v-show="gameOpen" ref="gameTree" :roots="game" @open="show" />
+                  <ExplorerTree
+                    v-else
+                    v-show="gameOpen"
+                    ref="gameTree"
+                    :roots="game"
+                    @open="show"
+                  />
                 </div>
               </template>
             </USplitter>
@@ -657,7 +802,10 @@ function collapseAll(): void {
             <EntriesView v-if="shownSidebar === 'entries'" />
           </div>
         </SidePanel>
-        <aside v-else class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted pb-1">
+        <aside
+          v-else
+          class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted pb-1"
+        >
           <div
             class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
           >
@@ -694,7 +842,10 @@ function collapseAll(): void {
                     class="min-h-0 min-w-0 flex-1"
                   >
                     <template #column="{ item: column }">
-                      <EditorGroup :group="column.group" :active="column.group.id === editor.activeGroup()?.id" />
+                      <EditorGroup
+                        :group="column.group"
+                        :active="column.group.id === editor.activeGroup()?.id"
+                      />
                     </template>
                   </USplitter>
                 </template>
@@ -703,7 +854,9 @@ function collapseAll(): void {
           </template>
           <template #panel>
             <div class="flex min-h-0 min-w-0 flex-1 flex-col border-t border-default bg-muted">
-              <div class="flex h-8 shrink-0 items-center gap-0.5 border-b border-default ps-2 pe-1.5">
+              <div
+                class="flex h-8 shrink-0 items-center gap-0.5 border-b border-default ps-2 pe-1.5"
+              >
                 <UTabs
                   :model-value="panelTab"
                   :items="panelTabs"
@@ -730,7 +883,10 @@ function collapseAll(): void {
                 <span class="grow" />
                 <span id="panel-actions" class="contents" />
                 <template v-if="layout === 'full'">
-                  <UTooltip v-if="panelTab === 'terminal'" text="Open the terminal in its own window">
+                  <UTooltip
+                    v-if="panelTab === 'terminal'"
+                    text="Open the terminal in its own window"
+                  >
                     <UButton
                       icon="i-lucide-app-window"
                       variant="ghost"
@@ -789,9 +945,13 @@ function collapseAll(): void {
                       >
                         <template #sentence>{{ item.diagnostic.sentence }}</template>
                         <template #trailing>
-                          <span class="shrink-0 text-11 text-dimmed">{{ item.diagnostic.label }}</span>
+                          <span class="shrink-0 text-11 text-dimmed">{{
+                            item.diagnostic.label
+                          }}</span>
                           <span class="shrink-0 font-mono text-11 text-dimmed">
-                            {{ item.diagnostic.range.startLineNumber }}:{{ item.diagnostic.range.startColumn }}
+                            {{ item.diagnostic.range.startLineNumber }}:{{
+                              item.diagnostic.range.startColumn
+                            }}
                           </span>
                           <UBadge
                             v-if="item.health"
@@ -818,7 +978,8 @@ function collapseAll(): void {
                         <div class="flex max-w-120 flex-col gap-1 py-0.5 text-12 whitespace-normal">
                           <span>{{ item.diagnostic.sentence }}</span>
                           <span v-if="advice.get(item.diagnostic.code)"
-                            ><span class="text-dimmed">What to do:</span> {{ advice.get(item.diagnostic.code) }}</span
+                            ><span class="text-dimmed">What to do:</span>
+                            {{ advice.get(item.diagnostic.code) }}</span
                           >
                         </div>
                       </template>
@@ -833,15 +994,28 @@ function collapseAll(): void {
                     </div>
                   </UScrollArea>
                   <p v-else class="px-3 py-2 text-12 text-dimmed">
-                    {{ problemFilter ? "No problem matches the filter." : "No problems in the open files." }}
+                    {{
+                      problemFilter
+                        ? "No problem matches the filter."
+                        : "No problems in the open files."
+                    }}
                   </p>
                 </template>
                 <TerminalPanel v-else-if="panelTab === 'terminal'" />
-                <div v-else ref="output" class="min-h-0 flex-1 overflow-y-auto px-3 py-1.5 font-mono text-11">
-                  <pre v-for="(line, index) in git.output()" :key="index" class="pb-0.5 whitespace-pre-wrap text-toned"
+                <div
+                  v-else
+                  ref="output"
+                  class="min-h-0 flex-1 overflow-y-auto px-3 py-1.5 font-mono text-11"
+                >
+                  <pre
+                    v-for="(line, index) in git.output()"
+                    :key="index"
+                    class="pb-0.5 whitespace-pre-wrap text-toned"
                     >{{ line }}
     </pre>
-                  <p v-if="!git.output().length" class="font-sans text-12 text-dimmed">The output of git shows here.</p>
+                  <p v-if="!git.output().length" class="font-sans text-12 text-dimmed">
+                    The output of git shows here.
+                  </p>
                 </div>
               </div>
             </div>
@@ -857,7 +1031,11 @@ function collapseAll(): void {
       </template>
     </USplitter>
     <Teleport v-if="!['terminal', 'wiki'].includes(layout) && visible" defer to="#status-start">
-      <UTooltip v-for="severity in severities" :key="severity.key" :text="describeSeverity(severity)">
+      <UTooltip
+        v-for="severity in severities"
+        :key="severity.key"
+        :text="describeSeverity(severity)"
+      >
         <button
           :class="STATUS_ITEM"
           :style="{ color: `var(--ui-${severity.color})` }"
@@ -868,14 +1046,19 @@ function collapseAll(): void {
         </button>
       </UTooltip>
       <UTooltip v-if="healthWorst" :text="healthWorst.text">
-        <RouterLink :to="{ name: 'health', params: { id } }" :class="STATUS_ITEM" :aria-label="healthWorst.text">
+        <RouterLink
+          :to="{ name: 'health', params: { id } }"
+          :class="STATUS_ITEM"
+          :aria-label="healthWorst.text"
+        >
           <UIcon :name="PAGES.health.icon" class="size-3" />{{ healthWorst.label }}
         </RouterLink>
       </UTooltip>
       <button v-if="status" :class="STATUS_ITEM" @click="showSidebar('git')">
         <UIcon name="i-lucide-git-branch" class="size-3" />{{ status.branch || "detached HEAD" }}
         <template v-if="status.upstream">
-          <UIcon name="i-lucide-arrow-down-up" class="size-3" />{{ status.ahead }} up, {{ status.behind }} down
+          <UIcon name="i-lucide-arrow-down-up" class="size-3" />{{ status.ahead }} up,
+          {{ status.behind }} down
         </template>
       </button>
     </Teleport>
@@ -885,7 +1068,9 @@ function collapseAll(): void {
         <span>Ln {{ activeModel.caret.line }}, Col {{ activeModel.caret.column }}</span>
         <span v-if="indentation">{{ indentation }}</span>
         <span>{{ languageName }}</span>
-        <span v-if="activeModel.place.readOnly">{{ ENCODINGS[activeModel.encoding] ?? activeModel.encoding }}</span>
+        <span v-if="activeModel.place.readOnly">{{
+          ENCODINGS[activeModel.encoding] ?? activeModel.encoding
+        }}</span>
         <UDropdownMenu v-else :items="encodingItems" :content="{ side: 'top', align: 'end' }">
           <button type="button" :class="STATUS_ITEM">
             {{ ENCODINGS[activeModel.encoding] ?? activeModel.encoding }}
@@ -895,12 +1080,22 @@ function collapseAll(): void {
     </Teleport>
     <UModal :open="!!comparing" title="Compare" fullscreen @update:open="comparing = undefined">
       <template #body>
-        <div v-if="comparing" class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-default">
-          <p v-if="leftFile.isPending.value || rightFile.isPending.value" class="p-4 text-12 text-dimmed">
+        <div
+          v-if="comparing"
+          class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-default"
+        >
+          <p
+            v-if="leftFile.isPending.value || rightFile.isPending.value"
+            class="p-4 text-12 text-dimmed"
+          >
             Reading the two files…
           </p>
-          <p v-else-if="leftFile.error.value || rightFile.error.value" class="p-4 text-12 text-dimmed">
-            {{ describePlace(leftFile.error.value ? comparing.left : comparing.right) }} could not be read.
+          <p
+            v-else-if="leftFile.error.value || rightFile.error.value"
+            class="p-4 text-12 text-dimmed"
+          >
+            {{ describePlace(leftFile.error.value ? comparing.left : comparing.right) }} could not
+            be read.
           </p>
           <CompareView
             v-else-if="leftFile.data.value && rightFile.data.value"

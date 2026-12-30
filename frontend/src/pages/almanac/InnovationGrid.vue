@@ -22,9 +22,13 @@ const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(page);
 const technologies = computed(() => canvas.nodes ?? []);
 const eras = computed(() => canvas.eras ?? []);
 const noun = computed(() => technologies.value[0]?.what ?? "");
-const columns = computed(() => ({ gridTemplateColumns: `repeat(${eras.value.length}, minmax(0, 1fr))` }));
+const columns = computed(() => ({
+  gridTemplateColumns: `repeat(${eras.value.length}, minmax(0, 1fr))`,
+}));
 /** The technologies of each group in each era. */
-const cells = computed(() => Map.groupBy(technologies.value, (technology) => toCell(technology.group, technology.era)));
+const cells = computed(() =>
+  Map.groupBy(technologies.value, (technology) => toCell(technology.group, technology.era)),
+);
 /** The database of what the lit cards unlock, "" for none lit. */
 const lit = shallowRef("");
 const litCount = computed(() => (lit.value ? technologies.value.filter(isLit).length : 0));
@@ -65,6 +69,7 @@ function isLit(technology: Node): boolean {
 /** describeEra returns an era's line: the year it starts in, where the game writes one, then how many it holds. */
 function describeEra(era: Node): string {
   const from = era.year === "0" ? "from the start" : era.year ? `from ${era.year}` : "";
+
   return [from, plural(era.count, noun.value)].filter(Boolean).join(" · ");
 }
 </script>
@@ -89,14 +94,24 @@ function describeEra(era: Node): string {
           @click="lit = lit === unlocked.id ? '' : unlocked.id"
         >
           <template #trailing>
-            <small class="text-11 font-normal tabular-nums opacity-70">{{ describeCount(unlocked.count) }}</small>
+            <small class="text-11 font-normal tabular-nums opacity-70">{{
+              describeCount(unlocked.count)
+            }}</small>
           </template>
         </UButton>
-        <UButton v-if="lit" label="Clear" color="neutral" variant="ghost" size="xs" @click="lit = ''" />
+        <UButton
+          v-if="lit"
+          label="Clear"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          @click="lit = ''"
+        />
       </template>
       <span class="grow" />
       <span class="text-12 text-dimmed tabular-nums">
-        {{ plural(technologies.length, noun) }}<template v-if="litCount">, {{ describeCount(litCount) }} lit</template>
+        {{ plural(technologies.length, noun)
+        }}<template v-if="litCount">, {{ describeCount(litCount) }} lit</template>
       </span>
       <UButton
         :icon="isFullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
@@ -138,7 +153,11 @@ function describeEra(era: Node): string {
             <span class="text-muted tabular-nums">{{ plural(group.count, noun) }}</span>
           </button>
         </PaintingBand>
-        <div v-if="open === group.id" class="grid border-t border-default bg-default/60" :style="columns">
+        <div
+          v-if="open === group.id"
+          class="grid border-t border-default bg-default/60"
+          :style="columns"
+        >
           <div
             v-for="era in eras"
             :key="era.id"
@@ -152,7 +171,8 @@ function describeEra(era: Node): string {
               :data-id="technology.id"
               class="relative flex h-21 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg border border-accented bg-muted p-0.5 pe-2.5 text-start"
               :class="[
-                technology.id === canvas.root && 'border-primary bg-(--accent-soft) ring-1 ring-primary',
+                technology.id === canvas.root &&
+                  'border-primary bg-(--accent-soft) ring-1 ring-primary',
                 lit && !isLit(technology) && technology.id !== canvas.root && 'opacity-55',
               ]"
               @click="emit('ask', technology.id)"
@@ -169,8 +189,12 @@ function describeEra(era: Node): string {
                 class="h-full w-30 rounded-chip object-cover!"
               />
               <span class="flex min-w-0 flex-col gap-0.5">
-                <b class="line-clamp-2 text-13 leading-4 font-medium text-highlighted">{{ labelOf(technology) }}</b>
-                <small class="line-clamp-3 text-11 leading-3.5 text-muted">{{ technology.summary }}</small>
+                <b class="line-clamp-2 text-13 leading-4 font-medium text-highlighted">{{
+                  labelOf(technology)
+                }}</b>
+                <small class="line-clamp-3 text-11 leading-3.5 text-muted">{{
+                  technology.summary
+                }}</small>
               </span>
             </button>
           </div>

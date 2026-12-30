@@ -211,12 +211,30 @@ function insert(target: Editor, run: (target: Editor, address: string) => unknow
         <template v-for="row in ADDRESSES" :key="row.slot" #[row.slot]>
           <UPopover :open="openSlot === row.slot" @update:open="openSlot = $event ? row.slot : ''">
             <UTooltip :text="row.label">
-              <UButton :icon="row.icon" color="neutral" variant="ghost" size="sm" square :aria-label="row.label" />
+              <UButton
+                :icon="row.icon"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                square
+                :aria-label="row.label"
+              />
             </UTooltip>
             <template #content>
               <form class="flex gap-2 p-2.5" @submit.prevent="insert(editor, row.run)">
-                <UInput v-model="address" :placeholder="`${row.label} address`" autofocus class="w-64" />
-                <UButton type="submit" label="Add" color="primary" variant="solid" :disabled="!address.trim()" />
+                <UInput
+                  v-model="address"
+                  :placeholder="`${row.label} address`"
+                  autofocus
+                  class="w-64"
+                />
+                <UButton
+                  type="submit"
+                  label="Add"
+                  color="primary"
+                  variant="solid"
+                  :disabled="!address.trim()"
+                />
               </form>
             </template>
           </UPopover>

@@ -7,7 +7,10 @@ import { toPmtTool } from "../../stores/agent";
 import type { Part } from "../../stores/agentThread";
 
 /** A ToolTitle is a tool call's title as the transcript shows it. */
-type ToolTitle = { text: string; suffix: string };
+interface ToolTitle {
+  text: string;
+  suffix: string;
+}
 
 /** A Turn is the record of a turn that ended. */
 type Turn = Extract<Part, { kind: "turn" }>;
@@ -29,12 +32,17 @@ const CHIP_LINK = /\[@([^\]]+)\]\(file:\/\/[^)]*\)/g;
 /** describeToolCall returns a tool call's title, naming PMT's server apart from the agent's own tools. */
 export function describeToolCall(part: Extract<Part, { kind: "tool" }>): ToolTitle {
   const tool = toPmtTool(part.title);
-  return { text: tool || part.title.replace(ABSOLUTE_PATH, "$1") || "A tool", suffix: tool ? "PMT" : "" };
+
+  return {
+    text: tool || part.title.replace(ABSOLUTE_PATH, "$1") || "A tool",
+    suffix: tool ? "PMT" : "",
+  };
 }
 
 /** splitChips returns a prompt's text without the files it names as links, and the names of those files. */
 export function splitChips(text: string): { text: string; names: string[] } {
   const names = [...text.matchAll(CHIP_LINK)].map((match) => match[1] ?? "");
+
   return { text: text.replace(CHIP_LINK, "").trim(), names };
 }
 </script>
@@ -61,7 +69,11 @@ import { TABLES } from "../../ui/RichEditor.vue";
  * A Message is one of the user's prompts, or the parts the agent wrote up
  * to the next one.
  */
-type Message = { id: string; role: "user" | "assistant"; parts: Part[] };
+interface Message {
+  id: string;
+  role: "user" | "assistant";
+  parts: Part[];
+}
 
 /**
  * SHOWN_MESSAGES is how many of the latest messages the chat draws until the
@@ -69,7 +81,10 @@ type Message = { id: string; role: "user" | "assistant"; parts: Part[] };
  */
 const SHOWN_MESSAGES = 30;
 /** LOOKS holds how a message of each role is drawn. */
-const LOOKS = { user: { side: "right", variant: "soft" }, assistant: { side: "left", variant: "naked" } } as const;
+const LOOKS = {
+  user: { side: "right", variant: "soft" },
+  assistant: { side: "left", variant: "naked" },
+} as const;
 
 const { session, thread } = defineProps<{
   session: Session;
@@ -108,7 +123,10 @@ const LINKS = {
 };
 // A tool row, a run of tool calls or the reasoning stands apart from what comes before it.
 const MACHINERY_ROW = "max-w-180 not-first:mt-5";
-const OPTION_STYLES: Record<string, { color: "primary" | "neutral"; variant: "solid" | "outline" | "ghost" }> = {
+const OPTION_STYLES: Record<
+  string,
+  { color: "primary" | "neutral"; variant: "solid" | "outline" | "ghost" }
+> = {
   allow_once: { color: "primary", variant: "solid" },
   allow_always: { color: "neutral", variant: "outline" },
 };
@@ -124,7 +142,9 @@ const [DefineTurn, ShowTurn] = createReusableTemplate<{ turn: Turn }>();
 const TOKENS = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const now = useTimestamp({ scheduler: (tick) => useIntervalFn(tick, 1000) });
 const copiedId = shallowRef("");
-const { start: clearCopied } = useTimeoutFn(() => (copiedId.value = ""), 1500, { immediate: false });
+const { start: clearCopied } = useTimeoutFn(() => (copiedId.value = ""), 1500, {
+  immediate: false,
+});
 // Each user part is a message of its own; the parts after it, the agent's texts and tool calls, share one message.
 // The call that asks to start on a plan is left out: the prompt box asks it. A message whose parts are the same
 // keeps its object, so that only a changed message is drawn again.
@@ -134,7 +154,8 @@ const messages = computed<Message[]>((previous) => {
     if (part.kind === "tool" && part.type === "switch_mode") continue;
     const last = list.at(-1);
     if (part.kind !== "user" && last?.role === "assistant") last.parts.push(part);
-    else list.push({ id: part.id, role: part.kind === "user" ? "user" : "assistant", parts: [part] });
+    else
+      list.push({ id: part.id, role: part.kind === "user" ? "user" : "assistant", parts: [part] });
   }
 
   return list.map((message, index) => {
@@ -147,7 +168,9 @@ const messages = computed<Message[]>((previous) => {
   });
 });
 const isWhole = shallowRef(false);
-const shown = computed(() => (isWhole.value ? messages.value : messages.value.slice(-SHOWN_MESSAGES)));
+const shown = computed(() =>
+  isWhole.value ? messages.value : messages.value.slice(-SHOWN_MESSAGES),
+);
 const busy = computed(() => session.state === "running");
 /** The chat's status. It is "submitted" until the agent answers the latest prompt, which brings it into view. */
 const status = computed(() =>
@@ -184,7 +207,9 @@ function findTurn(message: Message): Turn | undefined {
 function describeTurn(turn: Turn): string {
   const tokens = turn.tokens ? `${TOKENS.format(turn.tokens)} tokens` : "";
 
-  return [`Worked ${describeDuration(turn.duration)}`, tokens, turn.cost].filter(Boolean).join(" · ");
+  return [`Worked ${describeDuration(turn.duration)}`, tokens, turn.cost]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** listReviews returns the files a turn changed that are under review. */
@@ -201,6 +226,7 @@ function groupToolCalls(message: Message): Part[][] {
     const last = runs.at(-1);
     if (part.kind === "tool" && last?.at(-1)?.kind === "tool") last.push(part);
     else runs.push([part]);
+
     return runs;
   }, []);
 }
@@ -213,6 +239,7 @@ function classifyRun(run: Part[]): string {
   const statuses = run.flatMap((part) => (part.kind === "tool" ? [part.status] : []));
   if (statuses.includes("failed")) return "failed";
   if (statuses.includes("in_progress")) return "in_progress";
+
   return statuses.every((status) => status === "completed") ? "completed" : "pending";
 }
 
@@ -221,6 +248,7 @@ function describeRun(run: Part[]): string {
   const titles = run.flatMap((part) => (part.kind === "tool" ? [describeToolCall(part).text] : []));
   const counts = Object.entries(countBy(titles, (title) => title));
   const labels = counts.map(([title, count]) => (count > 1 ? `${title} ×${count}` : title));
+
   return `Used ${run.length} tools · ${labels.join(", ")}`;
 }
 
@@ -266,7 +294,9 @@ function isPicked(id: string, property: FormProperty, value: string): boolean {
  */
 function pick(id: string, property: FormProperty, value: string): void {
   const choices = (lookupContent(id)[property.key] as string[] | undefined) ?? [];
-  const several = choices.includes(value) ? choices.filter((other) => other !== value) : [...choices, value];
+  const several = choices.includes(value)
+    ? choices.filter((other) => other !== value)
+    : [...choices, value];
   replyField(id, property.key, property.type === "array" ? several : value);
 }
 
@@ -279,7 +309,9 @@ function isFilled(id: string, properties: FormProperty[]): boolean {
   const has = (property: FormProperty): boolean =>
     ![undefined, ""].includes(replies[property.key] as string | undefined);
 
-  return properties.some(has) && properties.every((property) => !property.isRequired || has(property));
+  return (
+    properties.some(has) && properties.every((property) => !property.isRequired || has(property))
+  );
 }
 
 /**
@@ -328,12 +360,16 @@ function openLink(event: MouseEvent): void {
             class="self-start"
             @click="agent.cancelToolCall(session, thread, part.id)"
           />
-          <p v-if="part.text" class="font-mono text-11 whitespace-pre-wrap text-toned">{{ part.text }}</p>
+          <p v-if="part.text" class="font-mono text-11 whitespace-pre-wrap text-toned">
+            {{ part.text }}
+          </p>
           <pre
             v-for="terminal in part.terminals"
             :key="terminal"
             class="max-h-60 overflow-auto rounded-sm bg-(--bg-0) px-2 py-1.5 font-mono text-11 leading-4.5 text-toned"
-            >{{ thread.terminals[terminal] ? describeTerminal(thread.terminals[terminal]) : "" }}</pre>
+            >{{
+              thread.terminals[terminal] ? describeTerminal(thread.terminals[terminal]) : ""
+            }}</pre>
           <ShowEdit v-for="edit in part.edits" :key="edit.path" :edit="edit" />
         </div>
       </UChatTool>
@@ -359,12 +395,22 @@ function openLink(event: MouseEvent): void {
     <DefineEdits v-slot="{ edits, turn }">
       <UCollapsible v-if="edits.length" class="max-w-180 rounded-md border border-default">
         <template #default="{ open }">
-          <div class="flex h-7 cursor-pointer items-center gap-2 ps-2.5 pe-1 text-12 hover:bg-elevated">
-            <UIcon :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5 text-dimmed" />
+          <div
+            class="flex h-7 cursor-pointer items-center gap-2 ps-2.5 pe-1 text-12 hover:bg-elevated"
+          >
+            <UIcon
+              :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              class="size-3.5 text-dimmed"
+            />
             <span class="grow"
-              >{{ plural(edits.length, "file") }} changed{{ turn?.isUndone ? ", then undone" : "" }}</span
+              >{{ plural(edits.length, "file") }} changed{{
+                turn?.isUndone ? ", then undone" : ""
+              }}</span
             >
-            <LineCounts :added="sumBy(edits, (edit) => edit.added)" :removed="sumBy(edits, (edit) => edit.removed)" />
+            <LineCounts
+              :added="sumBy(edits, (edit) => edit.added)"
+              :removed="sumBy(edits, (edit) => edit.removed)"
+            />
             <!-- The button keeps its click, so the list does not open too. -->
             <UButton
               v-if="turn && listReviews(turn).length"
@@ -378,7 +424,7 @@ function openLink(event: MouseEvent): void {
           </div>
         </template>
         <template #content>
-          <div class="flex flex-col gap-1 px-2.5 pb-2 ps-8">
+          <div class="flex flex-col gap-1 px-2.5 ps-8 pb-2">
             <ShowEdit v-for="edit in edits" :key="edit.path" :edit="edit" />
           </div>
         </template>
@@ -392,7 +438,8 @@ function openLink(event: MouseEvent): void {
       >
         <UIcon name="i-lucide-circle-alert" class="size-3.5 shrink-0 text-warning" />
         <span class="min-w-0 grow truncate" :title="place.relativePath || place.path">
-          {{ plural(diagnostics.length, "new problem") }} in <span class="font-mono text-11">{{ place.name }}</span>
+          {{ plural(diagnostics.length, "new problem") }} in
+          <span class="font-mono text-11">{{ place.name }}</span>
         </span>
         <UButton
           :label="`Fix with ${session.agent.name}`"
@@ -416,7 +463,13 @@ function openLink(event: MouseEvent): void {
       </div>
     </DefineTurn>
 
-    <UChatMessages :messages="shown" :status="status" :should-auto-scroll="true" compact :ui="{ root: 'gap-3.5' }">
+    <UChatMessages
+      :messages="shown"
+      :status="status"
+      :should-auto-scroll="true"
+      compact
+      :ui="{ root: 'gap-3.5' }"
+    >
       <UButton
         v-if="shown.length < messages.length"
         label="Show earlier"
@@ -451,7 +504,10 @@ function openLink(event: MouseEvent): void {
             <template v-else>
               <template v-for="part in run" :key="part.id">
                 <!-- A long path has no place to break, so the text wraps anywhere. -->
-                <div v-if="part.kind === 'user'" class="flex max-w-full min-w-0 flex-col items-end gap-1.5">
+                <div
+                  v-if="part.kind === 'user'"
+                  class="flex max-w-full min-w-0 flex-col items-end gap-1.5"
+                >
                   <span class="max-w-full text-13 leading-5 wrap-anywhere whitespace-pre-wrap">{{
                     splitChips(part.text).text
                   }}</span>
@@ -505,9 +561,13 @@ function openLink(event: MouseEvent): void {
                       class="size-3.5 shrink-0"
                       :class="subagent.isRunning ? 'text-primary' : 'text-success'"
                     />
-                    <span class="shrink-0 font-medium text-highlighted">{{ subagent.description || "Subagent" }}</span>
+                    <span class="shrink-0 font-medium text-highlighted">{{
+                      subagent.description || "Subagent"
+                    }}</span>
                     <span class="min-w-0 grow truncate">{{ subagent.title }}</span>
-                    <span class="shrink-0 text-11 tabular-nums">{{ describeRunTime(subagent) }}</span>
+                    <span class="shrink-0 text-11 tabular-nums">{{
+                      describeRunTime(subagent)
+                    }}</span>
                     <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0" />
                   </button>
                 </template>
@@ -523,8 +583,13 @@ function openLink(event: MouseEvent): void {
                   @click="agent.showPlan(session, part.plan)"
                 >
                   <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0" />
-                  <span class="shrink-0">{{ part.isUpdate ? "Updated the plan" : "Wrote the plan" }}</span>
-                  <span v-if="session.documents.length > 1" class="min-w-0 truncate font-medium text-highlighted">
+                  <span class="shrink-0">{{
+                    part.isUpdate ? "Updated the plan" : "Wrote the plan"
+                  }}</span>
+                  <span
+                    v-if="session.documents.length > 1"
+                    class="min-w-0 truncate font-medium text-highlighted"
+                  >
                     {{ describeDocument(part.plan) }}
                   </span>
                 </button>
@@ -548,7 +613,9 @@ function openLink(event: MouseEvent): void {
                     >
                       <span class="text-start">
                         <template v-for="(piece, index) in splitCode(option.name)" :key="index">
-                          <code v-if="piece.isCode" class="mt-1 block w-fit wrap-anywhere">{{ piece.text }}</code>
+                          <code v-if="piece.isCode" class="mt-1 block w-fit wrap-anywhere">{{
+                            piece.text
+                          }}</code>
                           <template v-else>{{ piece.text }}</template>
                         </template>
                       </span>
@@ -568,20 +635,33 @@ function openLink(event: MouseEvent): void {
                   @submit.prevent="agent.reply(session, part.id, lookupContent(part.id))"
                 >
                   <span class="flex items-center gap-2.5 text-13 font-medium">
-                    <UIcon name="i-lucide-circle-help" class="size-4 shrink-0 text-primary" />{{ part.message }}
+                    <UIcon name="i-lucide-circle-help" class="size-4 shrink-0 text-primary" />{{
+                      part.message
+                    }}
                   </span>
-                  <div v-for="property in part.properties" :key="property.key" class="flex flex-col gap-1.5">
+                  <div
+                    v-for="property in part.properties"
+                    :key="property.key"
+                    class="flex flex-col gap-1.5"
+                  >
                     <span
                       v-if="part.properties.length > 1 || property.title !== part.message"
                       class="text-12 font-medium"
                     >
                       {{ property.title }}
                     </span>
-                    <span v-if="property.description && !property.choices.length" class="text-11 text-toned">
+                    <span
+                      v-if="property.description && !property.choices.length"
+                      class="text-11 text-toned"
+                    >
                       {{ property.description }}
                     </span>
                     <div v-if="property.choices.length" class="flex flex-col gap-1">
-                      <span v-for="choice in property.choices" :key="choice.value" class="flex items-center gap-2">
+                      <span
+                        v-for="choice in property.choices"
+                        :key="choice.value"
+                        class="flex items-center gap-2"
+                      >
                         <UButton
                           :label="choice.title"
                           :color="isPicked(part.id, property, choice.value) ? 'primary' : 'neutral'"
@@ -608,12 +688,22 @@ function openLink(event: MouseEvent): void {
                       :aria-label="property.title"
                       class="w-full"
                       @update:model-value="
-                        (value) => replyField(part.id, property.key, property.type === 'string' ? value : Number(value))
+                        (value) =>
+                          replyField(
+                            part.id,
+                            property.key,
+                            property.type === 'string' ? value : Number(value),
+                          )
                       "
                     />
                   </div>
                   <div class="flex gap-2">
-                    <UButton type="submit" label="Send" size="sm" :disabled="!isFilled(part.id, part.properties)" />
+                    <UButton
+                      type="submit"
+                      label="Send"
+                      size="sm"
+                      :disabled="!isFilled(part.id, part.properties)"
+                    />
                     <UButton
                       label="Skip"
                       variant="ghost"
@@ -634,7 +724,9 @@ function openLink(event: MouseEvent): void {
                 <UChatTool
                   v-else-if="part.kind === 'compaction'"
                   :text="
-                    part.status === 'completed' ? 'Compacted the conversation' : 'The conversation was not compacted'
+                    part.status === 'completed'
+                      ? 'Compacted the conversation'
+                      : 'The conversation was not compacted'
                   "
                   :icon="STATUSES[part.status]?.icon ?? 'i-lucide-x'"
                   :ui="{ ...MACHINERY, leadingIcon: STATUSES[part.status]?.color ?? 'text-error' }"
@@ -642,7 +734,9 @@ function openLink(event: MouseEvent): void {
                 >
                   <p class="ps-6 text-12 whitespace-pre-wrap text-toned">{{ part.text }}</p>
                 </UChatTool>
-                <p v-else-if="part.kind === 'notice'" class="text-12 text-dimmed">{{ part.text }}</p>
+                <p v-else-if="part.kind === 'notice'" class="text-12 text-dimmed">
+                  {{ part.text }}
+                </p>
               </template>
             </template>
           </template>

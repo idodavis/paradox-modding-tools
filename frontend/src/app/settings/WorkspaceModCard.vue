@@ -24,7 +24,10 @@ const store = useWorkspaceStore();
 const newEra = shallowRef<Era>({ name: "", year: 0 });
 const item = shallowRef("");
 
-const { data: listing } = useQuery(() => ({ ...listingQuery({ modId: mod.id, key: "" }), enabled: store.isOpen() }));
+const { data: listing } = useQuery(() => ({
+  ...listingQuery({ modId: mod.id, key: "" }),
+  enabled: store.isOpen(),
+}));
 const { data: header } = useQuery(() => ({
   ...headerQuery(mod.thumbnail),
   enabled: store.isOpen() && !!mod.thumbnail,
@@ -35,10 +38,13 @@ const { data: report } = useQuery(() => ({
 }));
 
 const eras = computed(() => mod.calendar.eras ?? []);
-const months = computed(() => Array.from({ length: 12 }, (_, index) => mod.calendar.months?.[index] ?? ""));
+const months = computed(() =>
+  Array.from({ length: 12 }, (_, index) => mod.calendar.months?.[index] ?? ""),
+);
 const dependencies = computed(() =>
   (report.value?.conflicts.diagnostics ?? []).filter(
-    (diagnostic) => diagnostic.kind === CheckKind.KindMissingDependency && diagnostic.origin === mod.id,
+    (diagnostic) =>
+      diagnostic.kind === CheckKind.KindMissingDependency && diagnostic.origin === mod.id,
   ),
 );
 
@@ -46,7 +52,8 @@ const { mutate: update } = useMutation({
   mutation: (changes: Partial<ModRecord>) => store.updateMod(workspaceId, mod.id, changes),
 });
 const { mutate: rename } = useMutation({
-  mutation: async (title: string) => listing.value && publish.WriteListing(mod.id, "", { ...listing.value, title }),
+  mutation: async (title: string) =>
+    listing.value && publish.WriteListing(mod.id, "", { ...listing.value, title }),
 });
 const { mutate: link, isLoading: linking } = useMutation({
   mutation: (text: string) => publish.LinkItem(mod.id, "", text),
@@ -55,7 +62,9 @@ const { mutate: link, isLoading: linking } = useMutation({
 const { mutate: setExternal } = useMutation({
   mutation: (external: boolean) => workspace.SetExternal(workspaceId, mod.id, external),
 });
-const { mutate: remove } = useMutation({ mutation: () => removeMod(workspaceId, mod.id, mod.descriptor.name) });
+const { mutate: remove } = useMutation({
+  mutation: () => removeMod(workspaceId, mod.id, mod.descriptor.name),
+});
 const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(mod.dir) });
 
 /** updateEras saves the mod's calendar with a new list of eras. */
@@ -65,7 +74,9 @@ function updateEras(next: Era[]): void {
 
 /** updateEra changes one era of the calendar. */
 function updateEra(index: number, changes: Partial<Era>): void {
-  updateEras(eras.value.map((era, position) => (position === index ? { ...era, ...changes } : era)));
+  updateEras(
+    eras.value.map((era, position) => (position === index ? { ...era, ...changes } : era)),
+  );
 }
 
 /** addEra adds the era being typed to the calendar and clears the row. */
@@ -82,18 +93,27 @@ function updateMonth(index: number, text: string): void {
 </script>
 
 <template>
-  <div class="@container flex min-w-0 flex-1 flex-col overflow-y-auto rounded-lg border border-default bg-muted">
+  <div
+    class="@container flex min-w-0 flex-1 flex-col overflow-y-auto rounded-lg border border-default bg-muted"
+  >
     <div class="flex flex-wrap items-center gap-3.5 border-b border-default px-5 py-4">
       <ModAvatar :mod="mod" size="xl" />
       <div class="flex min-w-48 grow basis-0 flex-col gap-0.5">
         <span class="truncate text-16">{{ mod.descriptor.name }}</span>
         <span class="truncate font-mono text-12 text-dimmed">{{ mod.dir }}</span>
-        <span v-if="mod.broken" class="text-12 text-error">Its folder was not found. Pick where it is now.</span>
+        <span v-if="mod.broken" class="text-12 text-error"
+          >Its folder was not found. Pick where it is now.</span
+        >
         <span v-if="mod.external" class="text-12 text-dimmed">
           External mod · {{ mod.workshop ? "Steam's copy, read only" : "read only" }}
         </span>
       </div>
-      <UButton label="Open folder" icon="i-lucide-folder" :disabled="mod.broken" @click="showFolder()" />
+      <UButton
+        label="Open folder"
+        icon="i-lucide-folder"
+        :disabled="mod.broken"
+        @click="showFolder()"
+      />
       <UButton label="Remove from workspace" variant="ghost" class="text-error" @click="remove()" />
     </div>
 
@@ -104,7 +124,11 @@ function updateMonth(index: number, text: string): void {
         orientation="horizontal"
         :ui="{ root: 'px-0' }"
       >
-        <USwitch :model-value="mod.external" :disabled="mod.workshop" @update:model-value="setExternal" />
+        <USwitch
+          :model-value="mod.external"
+          :disabled="mod.workshop"
+          @update:model-value="setExternal"
+        />
       </UFormField>
     </section>
 
@@ -122,7 +146,12 @@ function updateMonth(index: number, text: string): void {
             />
           </UFormField>
           <UFormField label="Folder">
-            <FileSelector :path="mod.dir" :filter="[]" folder @update:path="update({ dir: $event })" />
+            <FileSelector
+              :path="mod.dir"
+              :filter="[]"
+              folder
+              @update:path="update({ dir: $event })"
+            />
           </UFormField>
         </section>
 
@@ -137,14 +166,21 @@ function updateMonth(index: number, text: string): void {
         <section class="flex flex-col gap-3 border-b border-default px-5 py-4 @2xl:border-b-0">
           <h3 class="flex items-baseline gap-2.5 text-13 font-semibold">
             Thumbnail
-            <span class="text-12 font-normal text-dimmed">Shown in the launcher, on Steam and in PMT</span>
+            <span class="text-12 font-normal text-dimmed"
+              >Shown in the launcher, on Steam and in PMT</span
+            >
           </h3>
           <div class="flex items-end gap-3.5">
             <ModAvatar :mod="mod" size="3xl" />
             <div class="flex min-w-0 flex-col items-start gap-1.5">
-              <span class="truncate font-mono text-12 text-toned">{{ mod.thumbnail || "No thumbnail" }}</span>
+              <span class="truncate font-mono text-12 text-toned">{{
+                mod.thumbnail || "No thumbnail"
+              }}</span>
               <span v-if="header" class="text-12 text-dimmed">{{ describePicture(header) }}</span>
-              <UButton label="Change in Publish" :to="{ name: 'publish', params: { id: workspaceId } }" />
+              <UButton
+                label="Change in Publish"
+                :to="{ name: 'publish', params: { id: workspaceId } }"
+              />
             </div>
           </div>
         </section>
@@ -188,7 +224,12 @@ function updateMonth(index: number, text: string): void {
             <UFormField label="Starts in year" class="w-30">
               <UInput v-model.number="newEra.year" type="number" />
             </UFormField>
-            <UButton label="Add era" icon="i-lucide-plus" :disabled="!newEra.name.trim()" @click="addEra" />
+            <UButton
+              label="Add era"
+              icon="i-lucide-plus"
+              :disabled="!newEra.name.trim()"
+              @click="addEra"
+            />
           </div>
           <div class="grid grid-cols-3 gap-2">
             <UInput
@@ -216,11 +257,26 @@ function updateMonth(index: number, text: string): void {
           <UFormField label="Workshop item">
             <div v-if="listing?.workshopId" class="flex gap-2">
               <UInput :model-value="listing.workshopId" readonly class="grow font-mono" />
-              <UButton label="Unlink" color="error" variant="ghost" :loading="linking" @click="link('')" />
+              <UButton
+                label="Unlink"
+                color="error"
+                variant="ghost"
+                :loading="linking"
+                @click="link('')"
+              />
             </div>
             <form v-else class="flex gap-2" @submit.prevent="link(item)">
-              <UInput v-model="item" placeholder="The item's id or its address" class="grow font-mono" />
-              <UButton type="submit" label="Link" :disabled="!listing || !item.trim()" :loading="linking" />
+              <UInput
+                v-model="item"
+                placeholder="The item's id or its address"
+                class="grow font-mono"
+              />
+              <UButton
+                type="submit"
+                label="Link"
+                :disabled="!listing || !item.trim()"
+                :loading="linking"
+              />
             </form>
           </UFormField>
         </section>

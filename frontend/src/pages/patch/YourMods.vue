@@ -34,7 +34,10 @@ const { data: state } = useQuery(stateQuery);
 const { findSeverity } = useSeverities();
 const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
 const { data: ties } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
-const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
+const { data: report } = useQuery(() => ({
+  ...reportQuery(workspace.listModIds()),
+  enabled: workspace.isOpen(),
+}));
 
 /** The game's version, where every mod's patches end. */
 const end = computed(() => state.value?.install.version ?? "");
@@ -46,8 +49,12 @@ const chosen = shallowRef("");
 
 /** The mods, each with what the patches changed under it. */
 const cards = computed(() => {
-  const diagnostics = groupBy(report.value?.patch.diagnostics ?? [], (diagnostic) => diagnostic.origin);
+  const diagnostics = groupBy(
+    report.value?.patch.diagnostics ?? [],
+    (diagnostic) => diagnostic.origin,
+  );
   const tied = groupBy(ties.value ?? [], (tie) => tie.modId);
+
   return workspace.listMods().map((mod) => {
     const byKind = groupBy(diagnostics[mod.id] ?? [], (diagnostic) => diagnostic.kind ?? "");
     const renamed = byKind[CheckKind.KindPatchRenamed] ?? [];
@@ -59,7 +66,11 @@ const cards = computed(() => {
     const counts = [
       { word: "renamed", count: renamed.length, color: severityColor(renamed[0]) },
       { word: "removed", count: removed.length, color: severityColor(removed[0]) },
-      { word: files.length === 1 ? "file" : "files", count: files.length, color: severityColor(files[0]) },
+      {
+        word: files.length === 1 ? "file" : "files",
+        count: files.length,
+        color: severityColor(files[0]),
+      },
       {
         word: definitions.length === 1 ? "definition" : "definitions",
         count: definitions.length,
@@ -72,6 +83,7 @@ const cards = computed(() => {
     const version = byKind[CheckKind.KindOtherVersion]?.[0]?.sites?.[0];
     // Made for the game's version, as Go judged it, and nothing changed in it.
     const quiet = !!mod.start && mod.judged && !counts.length && !version;
+
     return { mod, renamed, removed, files, definitions, breaking, added, counts, quiet, version };
   });
 });
@@ -90,19 +102,29 @@ const ranked = computed(() =>
  */
 const groups = computed(() => {
   const own = ranked.value.filter((card) => !card.mod.external);
+
   return [
     { title: "", cards: own.filter((card) => !card.quiet) },
     { title: `Made for ${end.value}, nothing to do`, cards: own.filter((card) => card.quiet) },
-    { title: "External mods · not yours to fix", cards: ranked.value.filter((card) => card.mod.external) },
+    {
+      title: "External mods · not yours to fix",
+      cards: ranked.value.filter((card) => card.mod.external),
+    },
   ].filter((group) => group.cards.length);
 });
-const current = computed(() => ranked.value.find((card) => card.mod.id === chosen.value) ?? groups.value[0]?.cards[0]);
+const current = computed(
+  () => ranked.value.find((card) => card.mod.id === chosen.value) ?? groups.value[0]?.cards[0],
+);
 /** The user's own mods, which the panels count. */
 const owned = computed(() => cards.value.filter((card) => !card.mod.external));
 const keyBlocks = computed(() => [
   { tone: "error", title: "Keys the game renamed", diagnostics: current.value?.renamed ?? [] },
   { tone: "error", title: "Keys the game removed", diagnostics: current.value?.removed ?? [] },
-  { tone: "warning", title: "Game definitions your mod overrides", diagnostics: current.value?.definitions ?? [] },
+  {
+    tone: "warning",
+    title: "Game definitions your mod overrides",
+    diagnostics: current.value?.definitions ?? [],
+  },
 ]);
 const tieBlocks = computed(() => [
   {
@@ -111,9 +133,16 @@ const tieBlocks = computed(() => [
     title: "Breaking changes in what it holds",
     ties: current.value?.breaking ?? [],
   },
-  { tone: "success", icon: "i-lucide-star", title: "New features it can use", ties: current.value?.added ?? [] },
+  {
+    tone: "success",
+    icon: "i-lucide-star",
+    title: "New features it can use",
+    ties: current.value?.added ?? [],
+  },
 ]);
-const busiest = computed(() => Math.max(1, ...cards.value.map((card) => sumBy(card.counts, (row) => row.count))));
+const busiest = computed(() =>
+  Math.max(1, ...cards.value.map((card) => sumBy(card.counts, (row) => row.count))),
+);
 const panels = computed(() => {
   const names = owned.value.flatMap((card) => [...card.renamed, ...card.removed]);
   const withNames = owned.value.filter((card) => card.renamed.length + card.removed.length);
@@ -122,9 +151,12 @@ const panels = computed(() => {
   const definitionCount = sumBy(withFiles, (card) => card.definitions.length);
   const breaking = sumBy(owned.value, (card) => card.breaking.length);
   const added = sumBy(owned.value, (card) => card.added.length);
-  const tieVersions = owned.value.flatMap((card) => [...card.breaking, ...card.added].map((tie) => tie.version));
+  const tieVersions = owned.value.flatMap((card) =>
+    [...card.breaking, ...card.added].map((tie) => tie.version),
+  );
   const shownNames = uniq(names.map((diagnostic) => diagnostic.key));
   const nameMore = shownNames.length > 2 ? [`${describeCount(shownNames.length - 2)} more`] : [];
+
   return [
     {
       icon: "i-lucide-tag",
@@ -148,17 +180,23 @@ const panels = computed(() => {
     {
       icon: "i-lucide-file",
       kicker: "Game files and definitions your mods replace",
-      color: withFiles.length ? severityColor(withFiles[0]?.files[0] ?? withFiles[0]?.definitions[0]) : "success",
+      color: withFiles.length
+        ? severityColor(withFiles[0]?.files[0] ?? withFiles[0]?.definitions[0])
+        : "success",
       verdict: describeVerdict(
         [
           { count: fileCount, word: fileCount === 1 ? "file changed" : "files changed" },
-          { count: definitionCount, word: definitionCount === 1 ? "definition changed" : "definitions changed" },
+          {
+            count: definitionCount,
+            word: definitionCount === 1 ? "definition changed" : "definitions changed",
+          },
         ],
         "Nothing changed",
       ),
       note: withFiles
         .map((card) => {
           const count = card.files.length + card.definitions.length;
+
           return `${workspace.originName(card.mod.id)} ${describeCount(count)}`;
         })
         .join(" · "),
@@ -174,13 +212,18 @@ const panels = computed(() => {
         ],
         "Nothing names your mods",
       ),
-      note: tieVersions.length ? `From ${list(uniq(tieVersions))}, naming what your mods write` : "",
+      note: tieVersions.length
+        ? `From ${list(uniq(tieVersions))}, naming what your mods write`
+        : "",
     },
   ];
 });
 
 const refresh = () =>
-  Promise.all([cache.invalidateQueries({ key: keys.patch }), cache.invalidateQueries({ key: keys.health })]);
+  Promise.all([
+    cache.invalidateQueries({ key: keys.patch }),
+    cache.invalidateQueries({ key: keys.health }),
+  ]);
 const { mutate: setBase } = useMutation({
   mutation: ({ modId, base }: { modId: string; base: string }) =>
     workspace.updateMod(workspace.activeId(), modId, { base }),
@@ -200,6 +243,7 @@ function describeVerdict(
   none: string,
 ): { text: string; tone?: string }[] {
   const said = parts.filter((part) => part.count);
+
   return said.length
     ? said.map((part) => ({ text: `${describeCount(part.count)} ${part.word}`, tone: part.tone }))
     : [{ text: none }];
@@ -211,8 +255,11 @@ function describeRange({ mod }: Card): string {
 
 function describeEmpty({ mod }: Card): string {
   if (mod.start) return "Nothing the patches changed is in this mod.";
-  if (mod.judged) return `PMT knows no patch between ${mod.descriptor.supportedVersion} and ${end.value} yet.`;
-  if (mod.external) return "This mod names no game version PMT can read, so PMT cannot count the patches for it.";
+  if (mod.judged)
+    return `PMT knows no patch between ${mod.descriptor.supportedVersion} and ${end.value} yet.`;
+  if (mod.external)
+    return "This mod names no game version PMT can read, so PMT cannot count the patches for it.";
+
   return "Pick the version this mod is made for, and PMT shows what the patches changed under it.";
 }
 </script>
@@ -221,7 +268,10 @@ function describeEmpty({ mod }: Card): string {
   <div class="flex min-h-0 flex-col gap-3.5 px-6 py-4">
     <!-- A change under the user's own mod can be handed to the agent. -->
     <DefineFix v-slot="{ diagnostic }">
-      <UTooltip v-if="agent.current && !current?.mod.external" :text="`Fix with ${agent.current.name}`">
+      <UTooltip
+        v-if="agent.current && !current?.mod.external"
+        :text="`Fix with ${agent.current.name}`"
+      >
         <UButton
           icon="i-lucide-sparkles"
           variant="ghost"
@@ -233,7 +283,13 @@ function describeEmpty({ mod }: Card): string {
         />
       </UTooltip>
     </DefineFix>
-    <UEmpty v-if="!cards.length" icon="i-lucide-layers" title="This workspace has no mods" size="sm" class="m-auto" />
+    <UEmpty
+      v-if="!cards.length"
+      icon="i-lucide-layers"
+      title="This workspace has no mods"
+      size="sm"
+      class="m-auto"
+    />
     <template v-else>
       <div class="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(17rem,1fr))] gap-3">
         <section
@@ -241,7 +297,12 @@ function describeEmpty({ mod }: Card): string {
           :key="panel.kicker"
           class="min-w-0 rounded-lg border border-default bg-muted px-4 py-3.5"
         >
-          <VerdictHead :color="panel.color" :icon="panel.icon" :kicker="panel.kicker" :note="panel.note">
+          <VerdictHead
+            :color="panel.color"
+            :icon="panel.icon"
+            :kicker="panel.kicker"
+            :note="panel.note"
+          >
             <template v-for="(part, position) in panel.verdict" :key="position">
               <template v-if="position"> · </template>
               <span :class="part.tone">{{ part.text }}</span>
@@ -256,8 +317,12 @@ function describeEmpty({ mod }: Card): string {
         class="min-h-0 flex-1 overflow-hidden rounded-lg border border-default"
       >
         <template #list>
-          <section class="flex h-full w-full flex-col overflow-y-auto border-e border-default bg-muted">
-            <div class="flex h-9 shrink-0 items-center gap-2 border-b border-default px-3 text-12 font-semibold">
+          <section
+            class="flex h-full w-full flex-col overflow-y-auto border-e border-default bg-muted"
+          >
+            <div
+              class="flex h-9 shrink-0 items-center gap-2 border-b border-default px-3 text-12 font-semibold"
+            >
               Mods<span class="text-11 font-normal text-dimmed">{{ cards.length }}</span>
               <span class="grow" />
               <span class="text-11 font-normal text-dimmed">worst first</span>
@@ -273,7 +338,7 @@ function describeEmpty({ mod }: Card): string {
                 v-for="card in group.cards"
                 :key="card.mod.id"
                 type="button"
-                class="flex shrink-0 flex-col gap-1.5 border-b border-default border-s-2 px-3 py-2.5 text-start hover:bg-accented"
+                class="flex shrink-0 flex-col gap-1.5 border-s-2 border-b border-default px-3 py-2.5 text-start hover:bg-accented"
                 :class="[
                   card === current ? 'border-s-primary bg-(--accent-soft)' : 'border-s-transparent',
                   card.quiet && 'opacity-70',
@@ -286,7 +351,9 @@ function describeEmpty({ mod }: Card): string {
                     {{ workspace.originName(card.mod.id) }}
                   </span>
                   <span class="grow" />
-                  <span class="font-mono text-11.5 whitespace-nowrap text-dimmed">{{ describeRange(card) }}</span>
+                  <span class="font-mono text-11.5 whitespace-nowrap text-dimmed">{{
+                    describeRange(card)
+                  }}</span>
                 </span>
                 <template v-if="!card.quiet">
                   <SeverityMeter :segments="card.counts" :scale="busiest" />
@@ -309,10 +376,16 @@ function describeEmpty({ mod }: Card): string {
 
         <template #detail>
           <section v-if="current" class="flex h-full min-w-0 grow flex-col bg-(--bg-0)">
-            <div class="flex h-13 shrink-0 items-center gap-2.5 border-b border-default bg-muted px-4">
+            <div
+              class="flex h-13 shrink-0 items-center gap-2.5 border-b border-default bg-muted px-4"
+            >
               <OriginChip :origin="current.mod.id" dot />
-              <span class="min-w-0 truncate text-16">{{ workspace.originName(current.mod.id) }}</span>
-              <span class="font-mono text-12 whitespace-nowrap text-dimmed">{{ describeRange(current) }}</span>
+              <span class="min-w-0 truncate text-16">{{
+                workspace.originName(current.mod.id)
+              }}</span>
+              <span class="font-mono text-12 whitespace-nowrap text-dimmed">{{
+                describeRange(current)
+              }}</span>
               <span class="grow" />
               <UButton
                 label="Open in Code"
@@ -347,7 +420,12 @@ function describeEmpty({ mod }: Card): string {
                 icon="i-lucide-file-pen-line"
                 variant="subtle"
                 size="sm"
-                @click="editor.show(current.version.place, { lineNumber: current.version.line, column: 1 })"
+                @click="
+                  editor.show(current.version.place, {
+                    lineNumber: current.version.line,
+                    column: 1,
+                  })
+                "
               />
             </div>
 
@@ -377,7 +455,9 @@ function describeEmpty({ mod }: Card): string {
                     :title="block.title"
                     :rows="block.diagnostics"
                   >
-                    <div class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12">
+                    <div
+                      class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12"
+                    >
                       <code
                         class="font-mono"
                         :class="
@@ -389,10 +469,15 @@ function describeEmpty({ mod }: Card): string {
                       >
                       <template v-if="diagnostic.facts?.replacement">
                         <UIcon name="i-lucide-arrow-right" class="size-3.5 shrink-0 text-dimmed" />
-                        <code class="font-mono text-(--syn-reference)">{{ diagnostic.facts.replacement }}</code>
+                        <code class="font-mono text-(--syn-reference)">{{
+                          diagnostic.facts.replacement
+                        }}</code>
                       </template>
                       <span class="grow" />
-                      <span v-if="diagnostic.count > 1" class="text-11 whitespace-nowrap text-dimmed">
+                      <span
+                        v-if="diagnostic.count > 1"
+                        class="text-11 whitespace-nowrap text-dimmed"
+                      >
                         +{{ describeCount(diagnostic.count - 1) }} more
                       </span>
                       <SourceLink
@@ -403,7 +488,9 @@ function describeEmpty({ mod }: Card): string {
                         plain
                         class="max-w-75"
                       />
-                      <span class="font-mono text-11 text-dimmed">{{ diagnostic.facts?.version }}</span>
+                      <span class="font-mono text-11 text-dimmed">{{
+                        diagnostic.facts?.version
+                      }}</span>
                       <ShowFix :diagnostic="diagnostic" />
                     </div>
                   </ImpactBlock>
@@ -417,7 +504,9 @@ function describeEmpty({ mod }: Card): string {
                   >
                     <!-- The diagnostic's site is the mod's own file: its path -->
                     <!-- opens it, and the button compares it with the game's. -->
-                    <div class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12">
+                    <div
+                      class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12"
+                    >
                       <button
                         type="button"
                         class="min-w-0 truncate font-mono text-highlighted hover:underline"
@@ -462,9 +551,11 @@ function describeEmpty({ mod }: Card): string {
                       }"
                       class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12 hover:bg-accented"
                     >
-                      <span class="min-w-0 truncate" :style="{ color: `var(--ui-${block.tone})` }">{{
-                        tie.title
-                      }}</span>
+                      <span
+                        class="min-w-0 truncate"
+                        :style="{ color: `var(--ui-${block.tone})` }"
+                        >{{ tie.title }}</span
+                      >
                       <span class="grow" />
                       <span class="text-11 whitespace-nowrap text-dimmed">
                         {{ plural(tie.count, "file or use", "files and uses") }}

@@ -19,7 +19,12 @@ import WorkshopPicker from "../../ui/WorkshopPicker.vue";
  * A WizardMod is a mod folder to add, or a new mod to create when it has no folder, in one of the two lists. Its title
  * is the name shown for it, which a folder picked from disk does not have.
  */
-type WizardMod = { id: string; dir: string; title: string; external: boolean };
+interface WizardMod {
+  id: string;
+  dir: string;
+  title: string;
+  external: boolean;
+}
 
 const STEPS = ["Game", "Install", "Mods", "Details"];
 const LIST = "flex flex-col divide-y divide-default rounded-lg border border-default bg-muted";
@@ -48,12 +53,19 @@ const current = computed(() => games.value?.find((game) => game.id === gameId.va
 const { data: installs } = useQuery(() => installsQuery(gameId.value));
 const installId = computed({
   get: () =>
-    installs.value?.find((install) => install.id === selectedInstall.value)?.id ?? installs.value?.[0]?.id ?? "",
+    installs.value?.find((install) => install.id === selectedInstall.value)?.id ??
+    installs.value?.[0]?.id ??
+    "",
   set: (id: string) => (selectedInstall.value = id),
 });
-const { data: languages } = useQuery(() => ({ ...languagesQuery(installId.value), enabled: !!installId.value }));
+const { data: languages } = useQuery(() => ({
+  ...languagesQuery(installId.value),
+  enabled: !!installId.value,
+}));
 
-const gameItems = computed(() => (games.value ?? []).map((game) => ({ label: game.name, value: game.id })));
+const gameItems = computed(() =>
+  (games.value ?? []).map((game) => ({ label: game.name, value: game.id })),
+);
 const steps = computed<StepperItem[]>(() =>
   STEPS.map((heading, index) => ({
     title: heading,
@@ -65,7 +77,9 @@ const steps = computed<StepperItem[]>(() =>
 /** The folders of the mods in both lists. */
 const listed = computed(() => [...mods.value, ...externals.value].map((mod) => mod.dir));
 // One entry per step, in order. The mods step asks for nothing.
-const blocked = computed(() => [!gameId.value, !installId.value, false, !title.value.trim()][step.value]);
+const blocked = computed(
+  () => [!gameId.value, !installId.value, false, !title.value.trim()][step.value],
+);
 
 const SORTING = { handle: ".mod-handle", animation: 150, watchElement: true };
 useSortable(useTemplateRef<HTMLElement>("list"), mods, SORTING);
@@ -93,7 +107,11 @@ function addFolders(folders: Pick<WizardMod, "dir" | "title">[], external: boole
 function addNewMod(): void {
   const text = newMod.value.trim();
   newMod.value = "";
-  if (text) mods.value = [...mods.value, { id: crypto.randomUUID(), dir: "", title: text, external: false }];
+  if (text)
+    mods.value = [
+      ...mods.value,
+      { id: crypto.randomUUID(), dir: "", title: text, external: false },
+    ];
 }
 
 /** removeMod takes a mod out of the load order. */
@@ -134,12 +152,18 @@ function setStep(index: string | number | undefined): void {
         <template #game>
           <div class="flex flex-col gap-1">
             <h2 class="text-16">Which game is this workspace for?</h2>
-            <p class="text-13 text-dimmed">PMT reads that game's files and its scripting language.</p>
+            <p class="text-13 text-dimmed">
+              PMT reads that game's files and its scripting language.
+            </p>
           </div>
           <URadioGroup v-model="gameId" :items="gameItems" variant="card">
             <template #label="{ item }">
               <span class="flex items-center gap-2">
-                <img :src="gameIcon(`${item.value}`)" :alt="item.label" class="size-4.5 rounded-sm" />
+                <img
+                  :src="gameIcon(`${item.value}`)"
+                  :alt="item.label"
+                  class="size-4.5 rounded-sm"
+                />
                 {{ item.label }}
               </span>
             </template>
@@ -150,7 +174,8 @@ function setStep(index: string | number | undefined): void {
           <div class="flex flex-col gap-1">
             <h2 class="text-16">Which {{ current?.name }} install should this workspace use?</h2>
             <p class="text-13 text-dimmed">
-              PMT reads game files from it and scans the game's documentation. You can add more installs later.
+              PMT reads game files from it and scans the game's documentation. You can add more
+              installs later.
             </p>
           </div>
           <InstallPicker v-model="installId" :game-id="gameId" />
@@ -160,15 +185,20 @@ function setStep(index: string | number | undefined): void {
           <div class="flex flex-col gap-1">
             <h2 class="text-16">Which mods do you work on in it?</h2>
             <p class="text-13 text-dimmed">
-              Mods load top to bottom after the game; drag them into order. A workspace can start with no mods; you can
-              add them later.
+              Mods load top to bottom after the game; drag them into order. A workspace can start
+              with no mods; you can add them later.
             </p>
           </div>
           <DefineRow v-slot="{ mod, index }">
             <div class="flex h-10 items-center gap-2.5 ps-2 pe-1.5">
-              <UIcon name="i-lucide-grip-vertical" class="mod-handle size-3.5 cursor-grab text-dimmed" />
+              <UIcon
+                name="i-lucide-grip-vertical"
+                class="mod-handle size-3.5 cursor-grab text-dimmed"
+              />
               <span class="w-3.5 text-center font-mono text-11 text-dimmed">{{ index + 1 }}</span>
-              <span class="min-w-0 grow truncate font-mono text-12">{{ mod.title || mod.dir }}</span>
+              <span class="min-w-0 grow truncate font-mono text-12">{{
+                mod.title || mod.dir
+              }}</span>
               <UBadge v-if="!mod.dir" label="New" />
               <UButton
                 icon="i-lucide-x"
@@ -196,7 +226,11 @@ function setStep(index: string | number | undefined): void {
           </FileSelector>
           <form class="flex items-end gap-2" @submit.prevent="addNewMod">
             <UFormField label="Create a new mod" class="grow">
-              <UInput v-model="newMod" placeholder="Its name; it is made with the workspace" class="w-full" />
+              <UInput
+                v-model="newMod"
+                placeholder="Its name; it is made with the workspace"
+                class="w-full"
+              />
             </UFormField>
             <UButton type="submit" label="Add" icon="i-lucide-plus" :disabled="!newMod.trim()" />
           </form>
@@ -204,15 +238,25 @@ function setStep(index: string | number | undefined): void {
           <div class="flex flex-col gap-1 border-t border-default pt-5">
             <h2 class="text-16">Which mods do you check yours against?</h2>
             <p class="text-13 text-dimmed">
-              External mods: someone else's, loaded after yours and never published. Steam's copies of your
-              subscriptions are always external.
+              External mods: someone else's, loaded after yours and never published. Steam's copies
+              of your subscriptions are always external.
             </p>
           </div>
           <div v-if="externals.length" ref="externalList" :class="LIST">
-            <Row v-for="(mod, index) in externals" :key="mod.id" :mod="mod" :index="mods.length + index" />
+            <Row
+              v-for="(mod, index) in externals"
+              :key="mod.id"
+              :mod="mod"
+              :index="mods.length + index"
+            />
           </div>
           <div class="flex gap-2">
-            <FileSelector path="" folder :filter="[]" @update:path="addFolders([{ dir: $event, title: '' }], true)">
+            <FileSelector
+              path=""
+              folder
+              :filter="[]"
+              @update:path="addFolders([{ dir: $event, title: '' }], true)"
+            >
               <template #default="{ browse }">
                 <UButton label="Add an external mod" icon="i-lucide-plus" @click="browse" />
               </template>
@@ -239,7 +283,11 @@ function setStep(index: string | number | undefined): void {
           </div>
           <div class="grid grid-cols-2 gap-6">
             <UFormField label="Name" required>
-              <UInput v-model="title" :placeholder="`My ${current?.shortName ?? ''} mod`" class="w-full" />
+              <UInput
+                v-model="title"
+                :placeholder="`My ${current?.shortName ?? ''} mod`"
+                class="w-full"
+              />
             </UFormField>
             <UFormField
               label="Localization language"

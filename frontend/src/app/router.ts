@@ -20,7 +20,10 @@ const ROUTES = {
   code: { path: "code", component: () => import("../pages/code/CodePage.vue") },
   almanac: { path: "almanac", component: () => import("../pages/almanac/AlmanacPage.vue") },
   health: { path: "health", component: () => import("../pages/health/HealthPage.vue") },
-  "patch-center": { path: "patch-center", component: () => import("../pages/patch/PatchCenterPage.vue") },
+  "patch-center": {
+    path: "patch-center",
+    component: () => import("../pages/patch/PatchCenterPage.vue"),
+  },
   publish: { path: "publish", component: () => import("../pages/publish/ReleasePage.vue") },
 } satisfies Record<PageName, Pick<RouteRecordRaw, "path" | "component">>;
 
@@ -45,12 +48,16 @@ router.beforeEach(async (target, previous) => {
   const holder = windows.holderOfPage(String(target.name));
   if (holder) {
     windows.openPage(target.fullPath, holder);
+
     return false;
   }
+
   if (THIS_WINDOW !== "main" && previous.name && target.name !== previous.name) {
     windows.openPage(target.fullPath);
+
     return false;
   }
+
   const params = target.params;
   if (!("id" in params) || typeof params.id !== "string") return;
   const workspace = useWorkspaceStore();
@@ -58,7 +65,8 @@ router.beforeEach(async (target, previous) => {
   // A window that just started, as after a reload, reads Go's state first, so it never opens the open workspace again.
   await loadQuery(stateQuery).catch(() => undefined);
   if (params.id === workspace.activeId() && workspace.isOpen()) return;
-  if (params.id !== workspace.activeId() && !(await saveUnsaved("Switching workspace"))) return false;
+  if (params.id !== workspace.activeId() && !(await saveUnsaved("Switching workspace")))
+    return false;
   workspace.open(params.id);
 });
 

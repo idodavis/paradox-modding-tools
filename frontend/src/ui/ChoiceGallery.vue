@@ -7,7 +7,12 @@ import { matchQuery } from "../lib/format";
 import { fileUrl, PICTURE_SIDES } from "../queries";
 
 /** A GalleryChoice is one choice: its value, its name, and the image file or the color that shows it. */
-export type GalleryChoice = { value: string; label: string; path?: string; color?: string };
+export interface GalleryChoice {
+  value: string;
+  label: string;
+  path?: string;
+  color?: string;
+}
 
 const {
   choices,
@@ -50,6 +55,7 @@ const current = computed(() => choices.find((choice) => choice.value === value))
 const matches = computed(() => choices.filter((choice) => matchQuery(query.value, choice.label)));
 const caption = computed(() => {
   const index = choices.findIndex((choice) => choice.value === value);
+
   return index < 0 ? title : `${title}, ${index + 1} of ${choices.length}`;
 });
 </script>
@@ -77,7 +83,9 @@ const caption = computed(() => {
         />
       </span>
       <span class="flex min-w-0 flex-col gap-0.5">
-        <span class="truncate text-13 font-semibold text-highlighted">{{ current?.label ?? (value || "None") }}</span>
+        <span class="truncate text-13 font-semibold text-highlighted">{{
+          current?.label ?? (value || "None")
+        }}</span>
         <span class="text-12 text-dimmed">{{ caption }}</span>
       </span>
       <UIcon
@@ -109,7 +117,10 @@ const caption = computed(() => {
             >
               <span
                 class="block w-full overflow-hidden rounded-md bg-accented"
-                :class="[SIZES[shape].tile, choice.value === value ? 'ring-2 ring-primary' : 'ring-1 ring-default']"
+                :class="[
+                  SIZES[shape].tile,
+                  choice.value === value ? 'ring-2 ring-primary' : 'ring-1 ring-default',
+                ]"
                 :style="{ background: choice.color }"
               >
                 <slot name="tile" :choice="choice">

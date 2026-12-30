@@ -19,20 +19,27 @@ const MODES = {
   },
   import: {
     title: "Import a listing from the Workshop",
-    description: "Takes an item that is on the Workshop into this mod as an older listing, with its page and files.",
+    description:
+      "Takes an item that is on the Workshop into this mod as an older listing, with its page and files.",
     zip: "Save its files as",
     action: "Import listing",
   },
 } as const;
 
-const { modId, modTitle, mode } = defineProps<{ modId: string; modTitle: string; mode: keyof typeof MODES }>();
+const { modId, modTitle, mode } = defineProps<{
+  modId: string;
+  modTitle: string;
+  mode: keyof typeof MODES;
+}>();
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ added: [key: string] }>();
 
 const gameVersion = shallowRef("");
 const workshopItem = shallowRef("");
 const zip = shallowRef("");
-const ready = computed(() => !!zip.value && !!(mode === "create" ? gameVersion.value : workshopItem.value).trim());
+const ready = computed(
+  () => !!zip.value && !!(mode === "create" ? gameVersion.value : workshopItem.value).trim(),
+);
 
 const { mutate: add, isLoading: adding } = useMutation({
   mutation: () =>
@@ -74,10 +81,18 @@ async function findZip(): Promise<void> {
   >
     <template #body>
       <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <UFormField v-if="mode === 'create'" label="Game version" help="The version of the game this listing is for.">
+        <UFormField
+          v-if="mode === 'create'"
+          label="Game version"
+          help="The version of the game this listing is for."
+        >
           <UInput v-model="gameVersion" placeholder="1.19" class="w-full font-mono" autofocus />
         </UFormField>
-        <UFormField v-else label="Workshop item" help="The item's id or the address of its Workshop page.">
+        <UFormField
+          v-else
+          label="Workshop item"
+          help="The item's id or the address of its Workshop page."
+        >
           <UInput
             v-model="workshopItem"
             placeholder="The item's id or its address"
@@ -87,7 +102,12 @@ async function findZip(): Promise<void> {
         </UFormField>
         <UFormField :label="MODES[mode].zip">
           <div class="flex gap-2">
-            <UInput :model-value="zip" readonly placeholder="No zip chosen yet" class="min-w-0 flex-1 font-mono" />
+            <UInput
+              :model-value="zip"
+              readonly
+              placeholder="No zip chosen yet"
+              class="min-w-0 flex-1 font-mono"
+            />
             <UButton label="Browse" @click="findZip" />
           </div>
           <UButton

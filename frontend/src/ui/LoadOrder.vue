@@ -27,11 +27,14 @@ const chips = computed(() =>
   order.value.map((id) => {
     const out = workspace.isLeftOut(id);
     const title = workspace.originName(id);
+
     return {
       id,
       mod: workspace.listMods().find((mod) => mod.id === id),
       out,
-      action: out ? `Check ${title} with the other mods again` : `Leave ${title} out of the compatibility checks`,
+      action: out
+        ? `Check ${title} with the other mods again`
+        : `Leave ${title} out of the compatibility checks`,
     };
   }),
 );
@@ -50,12 +53,20 @@ const chips = computed(() =>
         <span
           :class="[
             CHIP,
-            { 'chip-handle cursor-grab pe-1': editable, 'border-dashed bg-transparent text-dimmed': chip.out },
+            {
+              'chip-handle cursor-grab pe-1': editable,
+              'border-dashed bg-transparent text-dimmed': chip.out,
+            },
           ]"
         >
           <UIcon v-if="editable" name="i-lucide-grip-vertical" class="size-3.5 text-dimmed" />
           <span class="w-3 text-center font-mono text-11 text-dimmed">{{ i + 1 }}</span>
-          <ModAvatar v-if="chip.mod" :mod="chip.mod" size="3xs" :class="{ 'opacity-45': chip.out }" />
+          <ModAvatar
+            v-if="chip.mod"
+            :mod="chip.mod"
+            size="3xs"
+            :class="{ 'opacity-45': chip.out }"
+          />
           {{ workspace.originName(chip.id) }}
           <UTooltip v-if="editable" :text="chip.action">
             <UButton

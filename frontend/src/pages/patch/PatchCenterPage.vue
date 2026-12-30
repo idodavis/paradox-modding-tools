@@ -65,7 +65,8 @@ const groups = computed(() =>
     const row = { ...listed, label: version };
     const last = all.at(-1);
     if (last?.[0]?.release === release) last.push(row);
-    else all.push([{ ...row, type: "label", label: beta ? `${release}, open beta` : release }, row]);
+    else
+      all.push([{ ...row, type: "label", label: beta ? `${release}, open beta` : release }, row]);
 
     return all;
   }, []),
@@ -77,16 +78,26 @@ const latest = computed(() => patches.value?.find((listed) => !listed.beta)?.ver
  */
 const knownUntil = computed(() => {
   const known = (patches.value ?? []).filter((listed) => listed.known);
-  return known.some((listed) => listed.installed) ? undefined : known.find((listed) => !listed.beta)?.version;
+
+  return known.some((listed) => listed.installed)
+    ? undefined
+    : known.find((listed) => !listed.beta)?.version;
 });
 const gameName = computed(() => state.value?.game?.name ?? "");
 /** Where the page's articles come from: the wiki, and the Co-op's digests. */
 const sources = computed(() => {
   const digests = state.value?.game?.digests;
+
   return [
     { label: "Patch notes from the", value: `${gameName.value} wiki` },
     ...(digests
-      ? [{ label: "Digests from the", value: `${gameName.value} Modding Co-op`, url: `https://github.com/${digests}` }]
+      ? [
+          {
+            label: "Digests from the",
+            value: `${gameName.value} Modding Co-op`,
+            url: `https://github.com/${digests}`,
+          },
+        ]
       : []),
   ];
 });
@@ -94,7 +105,9 @@ const sources = computed(() => {
 const staleDumps = computed(() =>
   report.value?.patch.diagnostics?.find(({ kind }) => kind === CheckKind.KindStaleDumps),
 );
-const advice = computed(() => checks.value?.find(({ code }) => code === staleDumps.value?.code)?.advice);
+const advice = computed(
+  () => checks.value?.find(({ code }) => code === staleDumps.value?.code)?.advice,
+);
 
 // The top bar's dot for a new version goes out once the page is shown.
 const { newest, shown: seen } = useSeenPatch();
@@ -131,8 +144,12 @@ function show(version: string): void {
             <span class="grow" />
             <SeverityCounts v-if="report" :counts="report.ownPatch.counts" />
           </button>
-          <div class="flex h-9 shrink-0 items-center border-t border-default px-4 text-12 font-semibold">
-            Versions<span class="grow" /><span class="text-11 font-normal text-dimmed">{{ patches?.length ?? 0 }}</span>
+          <div
+            class="flex h-9 shrink-0 items-center border-t border-default px-4 text-12 font-semibold"
+          >
+            Versions<span class="grow" /><span class="text-11 font-normal text-dimmed">{{
+              patches?.length ?? 0
+            }}</span>
           </div>
           <UEmpty
             v-if="!patches?.length"
@@ -146,7 +163,12 @@ function show(version: string): void {
             :model-value="patch || undefined"
             :items="groups"
             value-key="version"
-            :filter="{ placeholder: 'Filter versions', icon: 'i-lucide-search', size: 'sm', variant: 'outline' }"
+            :filter="{
+              placeholder: 'Filter versions',
+              icon: 'i-lucide-search',
+              size: 'sm',
+              variant: 'outline',
+            }"
             class="min-h-0 flex-1"
             :ui="{
               root: 'gap-0 rounded-none ring-0',
@@ -162,13 +184,21 @@ function show(version: string): void {
             @update:model-value="(version) => version && show(`${version}`)"
           >
             <template #item-label="{ item }">
-              <span class="font-mono text-12" :class="item.beta ? 'text-toned' : 'font-medium text-highlighted'">
+              <span
+                class="font-mono text-12"
+                :class="item.beta ? 'text-toned' : 'font-medium text-highlighted'"
+              >
                 {{ item.version }}
               </span>
             </template>
             <template #item-trailing="{ item }">
               <UBadge v-if="item.version === latest" label="Latest" color="success" size="sm" />
-              <OriginChip v-for="mod in item.mods?.slice(0, MODS_SHOWN)" :key="mod" :origin="mod" dot />
+              <OriginChip
+                v-for="mod in item.mods?.slice(0, MODS_SHOWN)"
+                :key="mod"
+                :origin="mod"
+                dot
+              />
               <span v-if="(item.mods?.length ?? 0) > MODS_SHOWN" class="text-11 text-toned">
                 +{{ (item.mods?.length ?? 0) - MODS_SHOWN }}
               </span>
@@ -186,17 +216,17 @@ function show(version: string): void {
           </UListbox>
           <div class="flex flex-col gap-0.5 border-t border-default px-4 py-2 text-11 text-dimmed">
             <span class="flex items-center gap-1.5">
-              <span class="size-2 shrink-0 rounded-full border-2 border-(--link)" />The wiki's notes have a modding
-              section
+              <span class="size-2 shrink-0 rounded-full border-2 border-(--link)" />The wiki's notes
+              have a modding section
             </span>
             <span class="flex items-center gap-1.5">
               <span class="size-2 shrink-0 rounded-xs bg-(--purple)" />Its code changes are known
             </span>
             <span class="flex items-center gap-1.5">
               <span class="flex shrink-0 gap-0.5">
-                <span class="size-1.5 rounded-full bg-(--o1)" /><span class="size-1.5 rounded-full bg-(--o2)" /><span
-                  class="size-1.5 rounded-full bg-(--o3)"
-                />
+                <span class="size-1.5 rounded-full bg-(--o1)" /><span
+                  class="size-1.5 rounded-full bg-(--o2)"
+                /><span class="size-1.5 rounded-full bg-(--o3)" />
               </span>
               Mods made for this version, each in its color
             </span>
@@ -210,7 +240,9 @@ function show(version: string): void {
             class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-default bg-muted px-6 py-2 text-12"
           >
             <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
-            <p class="min-w-0 text-toned"><FactText :segments="staleDumps.sentence" /> {{ advice }}</p>
+            <p class="min-w-0 text-toned">
+              <FactText :segments="staleDumps.sentence" /> {{ advice }}
+            </p>
             <span class="grow" />
             <UButton
               label="Start the game to write its documentation"
@@ -218,7 +250,12 @@ function show(version: string): void {
               size="sm"
               @click="LAUNCH?.onSelect?.($event)"
             />
-            <UButton label="Show me how" variant="ghost" size="sm" @click="GUIDE?.onSelect?.($event)" />
+            <UButton
+              label="Show me how"
+              variant="ghost"
+              size="sm"
+              @click="GUIDE?.onSelect?.($event)"
+            />
           </div>
           <PatchDetail v-if="patch" :version="patch" :find="find" :tab="tab" :article="article" />
           <section v-else class="flex min-h-0 min-w-0 grow flex-col bg-(--bg-0)">
@@ -241,8 +278,8 @@ function show(version: string): void {
               class="flex shrink-0 items-center gap-3 border-b border-default bg-muted px-6 py-2 text-12 text-toned"
             >
               <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
-              PMT does not know what {{ state?.install.version }} changed. The newest changes it knows are
-              {{ knownUntil }}'s, and nothing after that is counted here.
+              PMT does not know what {{ state?.install.version }} changed. The newest changes it
+              knows are {{ knownUntil }}'s, and nothing after that is counted here.
             </p>
             <YourMods class="min-h-0 flex-1" />
           </section>

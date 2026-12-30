@@ -42,8 +42,12 @@ const { data: rows, isPending } = useQuery(() => ({
   ...lexiconQuery({ database: database.value, start, end }),
   enabled: workspace.isOpen(),
 }));
-const visible = computed(() => (rows.value ?? []).filter((row) => matchQuery(filter.value, row.key, row.description)));
-const label = computed(() => databases.find((own) => String(own.id) === database.value)?.label.toLowerCase() ?? "");
+const visible = computed(() =>
+  (rows.value ?? []).filter((row) => matchQuery(filter.value, row.key, row.description)),
+);
+const label = computed(
+  () => databases.find((own) => String(own.id) === database.value)?.label.toLowerCase() ?? "",
+);
 const opened = computed(() => visible.value.find((row) => row.key === open.value));
 // A scripted effect or trigger is no key of the dumps, so it has no hover card.
 const { data: hoverCard } = useQuery(() => ({
@@ -52,11 +56,15 @@ const { data: hoverCard } = useQuery(() => ({
 }));
 
 // The letter rail: each first letter with the first row it begins.
-type LetterStart = { letter: string; index: number };
+interface LetterStart {
+  letter: string;
+  index: number;
+}
 const list = useTemplateRef("list");
 const letters = computed(() =>
   visible.value.reduce<LetterStart[]>((starts, row, index) => {
     const letter = initial(row.key);
+
     return starts.at(-1)?.letter === letter ? starts : [...starts, { letter, index }];
   }, []),
 );
@@ -75,7 +83,8 @@ function markLetter(): void {
   const virtualizer = list.value?.virtualizer;
   const top = virtualizer?.scrollOffset ?? 0;
   const first = virtualizer?.getVirtualItems().find((item) => item.end > top)?.index ?? 0;
-  const atEnd = top + (virtualizer?.scrollRect?.height ?? 0) >= (virtualizer?.getTotalSize() ?? 0) - 1;
+  const atEnd =
+    top + (virtualizer?.scrollRect?.height ?? 0) >= (virtualizer?.getTotalSize() ?? 0) - 1;
   const jumped = letters.value.find((entry) => entry.letter === topLetter.value);
   if (atEnd && jumped && jumped.index >= first) return;
 
@@ -91,6 +100,7 @@ function jump(entry: LetterStart): void {
 function estimateSize(index: number): number {
   const row = visible.value[index];
   if (row?.key === open.value) return 320;
+
   return row?.description ? 48 : 30;
 }
 </script>
@@ -139,7 +149,10 @@ function estimateSize(index: number): number {
             <span class="flex min-w-0 items-center gap-2">
               <span
                 class="truncate font-mono text-13 font-medium text-highlighted"
-                :class="item.status === Status.StatusRemoved && 'text-dimmed line-through decoration-error'"
+                :class="
+                  item.status === Status.StatusRemoved &&
+                  'text-dimmed line-through decoration-error'
+                "
                 >{{ item.key }}</span
               >
               <span
@@ -158,8 +171,16 @@ function estimateSize(index: number): number {
           </button>
           <template v-if="item.key === open">
             <HoverCard v-if="hoverCard" :hover-card="hoverCard" class="border-t border-default" />
-            <div v-if="item.defined || item.example" class="flex flex-col gap-2 border-t border-default px-3.5 py-2.5">
-              <SourceLink v-if="item.defined" :place="item.defined.place" :line="item.defined.line" class="text-11" />
+            <div
+              v-if="item.defined || item.example"
+              class="flex flex-col gap-2 border-t border-default px-3.5 py-2.5"
+            >
+              <SourceLink
+                v-if="item.defined"
+                :place="item.defined.place"
+                :line="item.defined.line"
+                class="text-11"
+              />
               <ScriptSnippet
                 v-if="item.example"
                 :text="item.example"
@@ -169,13 +190,19 @@ function estimateSize(index: number): number {
           </template>
         </div>
       </UScrollArea>
-      <nav class="flex w-6 shrink-0 flex-col items-center overflow-y-auto border-s border-default py-1 text-10">
+      <nav
+        class="text-10 flex w-6 shrink-0 flex-col items-center overflow-y-auto border-s border-default py-1"
+      >
         <button
           v-for="entry in letters"
           :key="entry.letter"
           type="button"
           class="w-full shrink-0 rounded-sm py-0.5 text-center font-medium"
-          :class="entry.letter === topLetter ? 'bg-(--accent-soft) text-highlighted' : 'text-dimmed hover:text-toned'"
+          :class="
+            entry.letter === topLetter
+              ? 'bg-(--accent-soft) text-highlighted'
+              : 'text-dimmed hover:text-toned'
+          "
           :aria-label="`Rows beginning with ${entry.letter}`"
           @click="jump(entry)"
         >
@@ -183,7 +210,9 @@ function estimateSize(index: number): number {
         </button>
       </nav>
     </div>
-    <p v-else-if="isPending" class="flex-1 px-3.5 py-3 text-12 text-dimmed">Reading the game's documentation…</p>
+    <p v-else-if="isPending" class="flex-1 px-3.5 py-3 text-12 text-dimmed">
+      Reading the game's documentation…
+    </p>
     <UEmpty
       v-else
       icon="i-lucide-book-a"
@@ -191,8 +220,13 @@ function estimateSize(index: number): number {
       size="sm"
       class="m-auto"
     />
-    <div v-if="start" class="flex shrink-0 items-center gap-3 border-t border-default px-3 py-1.5 text-11 text-dimmed">
-      <span>Since {{ start }}, {{ describeCount(rows?.length ?? 0) }} of the {{ label }} changed</span>
+    <div
+      v-if="start"
+      class="flex shrink-0 items-center gap-3 border-t border-default px-3 py-1.5 text-11 text-dimmed"
+    >
+      <span
+        >Since {{ start }}, {{ describeCount(rows?.length ?? 0) }} of the {{ label }} changed</span
+      >
       <span class="grow" />
       <span
         v-for="mark in Object.values(MARKS)"

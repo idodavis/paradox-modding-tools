@@ -38,7 +38,11 @@ const flips = shallowRef(new Set<string>());
 const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
 // Search reads the index, which holds no file of the agent folder.
 const origins = computed(() => [
-  ...new Set((roots.value ?? []).map((root) => root.origin).filter((origin) => origin !== ORIGIN_AGENT_FOLDER)),
+  ...new Set(
+    (roots.value ?? [])
+      .map((root) => root.origin)
+      .filter((origin) => origin !== ORIGIN_AGENT_FOLDER),
+  ),
 ]);
 const query = computed<TextSearch>(() => ({
   text: text.value,
@@ -52,11 +56,13 @@ const query = computed<TextSearch>(() => ({
 // A folded file's lines are not split around their match until it opens.
 const files = computed(() => {
   let lineCount = 0;
+
   return search.current().files.map(({ place, hits }) => {
     const count = hits?.length ?? 0;
     const open = lineCount < OPEN_HITS !== flips.value.has(place.foldedPath);
     if (open) lineCount += count;
     const folder = workspace.describeFolder(place);
+
     return { place, count, lines: open ? (hits ?? []).map(describe) : [], open, folder };
   });
 });
@@ -72,7 +78,9 @@ const GLOBS = [
   { label: "Files to exclude", text: exclude, placeholder: "gfx/**" },
 ];
 
-watchDebounced([text, isRegexp, matchCase, wholeWord, include, exclude, disabled], run, { debounce: 300 });
+watchDebounced([text, isRegexp, matchCase, wholeWord, include, exclude, disabled], run, {
+  debounce: 300,
+});
 
 /** run starts the search the form describes, if it has a text. */
 function run(): void {
@@ -88,8 +96,15 @@ function tick(origin: string, isTicked: boolean): void {
 }
 
 /** describe splits a hit's line around its match, with the text before the match trimmed at its start. */
-function describe(hit: Site): { line: number; column: number; before: string; match: string; after: string } {
+function describe(hit: Site): {
+  line: number;
+  column: number;
+  before: string;
+  match: string;
+  after: string;
+} {
   const { text: line = "", range } = hit;
+
   return {
     line: range.startLineNumber,
     column: range.startColumn,
@@ -110,6 +125,7 @@ const { mutate: replaceAll } = useMutation({
   mutation: async () => {
     const body = `Every match of “${text.value}” in the mods' files becomes “${replacement.value}”. The game's files are not changed, and a file open in the editor is skipped.`;
     if (!(await confirm.open({ title: "Replace all?", body, confirm: "Replace all" }))) return 0;
+
     return searchApi.ReplaceText(query.value, replacement.value);
   },
   onSuccess: (replaced) => {
@@ -213,7 +229,9 @@ const { mutate: replaceAll } = useMutation({
       class="flex min-h-0 flex-1 flex-col border-t border-default pt-1"
     >
       <p class="flex shrink-0 flex-wrap items-center gap-x-2 px-2.5 pb-1 text-11 text-dimmed">
-        <span v-if="search.current().title" class="font-medium text-toned">{{ search.current().title }}</span>
+        <span v-if="search.current().title" class="font-medium text-toned">{{
+          search.current().title
+        }}</span>
         {{ plural(count, "result") }} in {{ plural(files.length, "file") }}
         <span v-if="search.current().running">· searching…</span>
         <UBadge
@@ -247,18 +265,27 @@ const { mutate: replaceAll } = useMutation({
               type="button"
               class="flex h-5.5 w-full items-center ps-7 pe-2.5 text-start font-mono text-11 whitespace-nowrap text-toned hover:bg-accented"
               :title="`${file.place.relativePath}:${hit.line}`"
-              @click="editor.show(file.place, { lineNumber: hit.line, column: hit.column }, 'search')"
+              @click="
+                editor.show(file.place, { lineNumber: hit.line, column: hit.column }, 'search')
+              "
               @dblclick="editor.pin(tabId({ key: file.place.foldedPath }))"
             >
               <span class="truncate"
                 >{{ hit.before
-                }}<b class="rounded-xs bg-(--accent-soft) font-medium text-highlighted">{{ hit.match }}</b
+                }}<b class="rounded-xs bg-(--accent-soft) font-medium text-highlighted">{{
+                  hit.match
+                }}</b
                 >{{ hit.after }}</span
               >
             </button>
           </template>
         </template>
-        <p v-if="!files.length && !search.current().running" class="px-2.5 py-1 text-12 text-dimmed">No results.</p>
+        <p
+          v-if="!files.length && !search.current().running"
+          class="px-2.5 py-1 text-12 text-dimmed"
+        >
+          No results.
+        </p>
       </div>
     </section>
   </div>

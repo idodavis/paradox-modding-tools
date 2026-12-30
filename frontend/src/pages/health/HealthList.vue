@@ -1,6 +1,9 @@
 <script lang="ts">
 /** PANES are the splitter's two panes, the list and the detail. */
-export const PANES = [{ slot: "list", defaultSize: 56, minSize: 20, maxSize: 80 }, { slot: "detail" }];
+export const PANES = [
+  { slot: "list", defaultSize: 56, minSize: 20, maxSize: 80 },
+  { slot: "detail" },
+];
 
 /** ROWS draws only the rows in view. Rows are measured after each frame, so a wrapped row causes no resize loop. */
 export const ROWS = { estimateSize: 64, useAnimationFrameWithResizeObserver: true };
@@ -75,7 +78,8 @@ const { data: topics } = useQuery(topicsQuery);
 const selection = shallowRef<Severity[]>();
 /** The severities whose rows show: the user's choice, else those that count, so info starts folded. */
 const shown = computed<Severity[]>({
-  get: () => selection.value ?? (severities.value ?? []).filter((row) => row.counts).map((row) => row.key),
+  get: () =>
+    selection.value ?? (severities.value ?? []).filter((row) => row.counts).map((row) => row.key),
   set: (next) => (selection.value = next),
 });
 /** Whether each check's rows show, set when its head is pressed. */
@@ -84,7 +88,8 @@ const sort = shallowRef("severity");
 // A check picked among other diagnostics is dropped once none has it.
 watch(
   () => diagnostics,
-  (next) => (checks.value = checks.value.filter((check) => next.some(({ code }) => code === check))),
+  (next) =>
+    (checks.value = checks.value.filter((check) => next.some(({ code }) => code === check))),
 );
 
 const severityItems = computed(() =>
@@ -116,7 +121,9 @@ const matches = computed(() =>
       ),
   ),
 );
-const counts = computed(() => countDiagnosticsBy(matches.value, (diagnostic) => diagnostic.severity));
+const counts = computed(() =>
+  countDiagnosticsBy(matches.value, (diagnostic) => diagnostic.severity),
+);
 const rows = computed((): (SeverityHead | CheckHead | Diagnostic)[] =>
   (severities.value ?? []).flatMap(({ key: severity, label, color }) => {
     const members = matches.value.filter((diagnostic) => diagnostic.severity === severity);
@@ -126,13 +133,19 @@ const rows = computed((): (SeverityHead | CheckHead | Diagnostic)[] =>
     if (!shown.value.includes(severity)) return [head];
 
     const groups = groupByCheck(members);
-    return [head, ...groups.flatMap(([check, group]) => listCheck(severity, check, group, groups.length))];
+
+    return [
+      head,
+      ...groups.flatMap(([check, group]) => listCheck(severity, check, group, groups.length)),
+    ];
   }),
 );
 
 /** groupByCheck returns each check with its diagnostics, the most frequent check first. */
 function groupByCheck(members: Diagnostic[]): [check: string, group: Diagnostic[]][] {
-  return sortBy(Object.entries(groupBy(members, ({ code }) => code)), [([, group]) => -countDiagnostics(group)]);
+  return sortBy(Object.entries(groupBy(members, ({ code }) => code)), [
+    ([, group]) => -countDiagnostics(group),
+  ]);
 }
 
 /** listCheck lists the head of one check's rows in a severity, then the rows if they show. */
@@ -144,25 +157,42 @@ function listCheck(
 ): (CheckHead | Diagnostic)[] {
   const key = `${severity}:${check}`;
   const shownByDefault =
-    siblings === 1 || !!filter.value.trim() || checks.value.length > 0 || members.some((member) => member === opened);
+    siblings === 1 ||
+    !!filter.value.trim() ||
+    checks.value.length > 0 ||
+    members.some((member) => member === opened);
   const open = pressed.value[key] ?? shownByDefault;
   const topic = topics.value?.find((row) => row.key === members[0]?.topic)?.label ?? "";
   const label = members[0]?.label ?? "";
-  const head = { key, label, topic, count: countDiagnostics(members), open, shared: describeShared(members) };
+  const head = {
+    key,
+    label,
+    topic,
+    count: countDiagnostics(members),
+    open,
+    shared: describeShared(members),
+  };
   if (!open) return [head];
   if (sort.value === "severity") return [head, ...members];
 
   const order = sort.value === "name" ? (diagnostic: Diagnostic) => diagnostic.key : toSiteKey;
+
   return [head, ...sortBy(members, [order])];
 }
 
 /** describeShared returns the one mod all the diagnostics of a check share, or none if there is no such mod. */
 function describeShared(members: Diagnostic[]): SentenceSegment[] {
   const others = uniq(members.map((diagnostic) => diagnostic.facts?.other ?? ""));
-  if (others.length === 1 && others[0]) return [{ text: "all only in " }, { text: others[0], style: "mod" }];
+  if (others.length === 1 && others[0])
+    return [{ text: "all only in " }, { text: others[0], style: "mod" }];
 
-  const owners = uniq(members.map((diagnostic) => (diagnostic.question === "health" ? "" : findOwner(diagnostic))));
-  return owners.length === 1 && owners[0] ? [{ text: workspace.originName(owners[0]), style: "mod" }] : [];
+  const owners = uniq(
+    members.map((diagnostic) => (diagnostic.question === "health" ? "" : findOwner(diagnostic))),
+  );
+
+  return owners.length === 1 && owners[0]
+    ? [{ text: workspace.originName(owners[0]), style: "mod" }]
+    : [];
 }
 
 /**
@@ -173,7 +203,9 @@ function describePlace(diagnostic: Diagnostic): string {
   if (diagnostic.question === "conflicts" || diagnostic.isFile) return "";
 
   const owner = findOwner(diagnostic);
-  const site = diagnostic.sites?.find((other) => other.place.origin === owner) ?? diagnostic.sites?.[0];
+  const site =
+    diagnostic.sites?.find((other) => other.place.origin === owner) ?? diagnostic.sites?.[0];
+
   return site ? `${site.place.name}:${site.line}` : "";
 }
 
@@ -205,7 +237,10 @@ function toggleCheck(head: CheckHead): void {
         >
           <template #label="{ item }">
             <span class="flex items-center gap-1.5">
-              <span class="size-1.5 rounded-full" :style="{ background: `var(--ui-${item.color})` }" />
+              <span
+                class="size-1.5 rounded-full"
+                :style="{ background: `var(--ui-${item.color})` }"
+              />
               {{ item.label }}
             </span>
           </template>
@@ -224,7 +259,13 @@ function toggleCheck(head: CheckHead): void {
       />
       <span class="ms-auto flex items-center gap-1.5">
         <USelect v-model="sort" :items="SORTS" size="xs" class="w-36" />
-        <UInput v-model="filter" icon="i-lucide-filter" size="xs" placeholder="Filter" class="w-36" />
+        <UInput
+          v-model="filter"
+          icon="i-lucide-filter"
+          size="xs"
+          placeholder="Filter"
+          class="w-36"
+        />
       </span>
     </div>
     <USplitter :items="PANES" auto-save-id="pmt.health.list" class="min-h-0 grow overflow-hidden">
@@ -255,7 +296,12 @@ function toggleCheck(head: CheckHead): void {
               </span>
             </template>
             <template #trailing>
-              <UBadge v-if="item.count > 1" :label="`×${describeCount(item.count)}`" size="sm" class="shrink-0" />
+              <UBadge
+                v-if="item.count > 1"
+                :label="`×${describeCount(item.count)}`"
+                size="sm"
+                class="shrink-0"
+              />
               <slot name="trailing" :diagnostic="item" />
             </template>
           </DiagnosticRow>
@@ -265,12 +311,19 @@ function toggleCheck(head: CheckHead): void {
             class="flex h-8 w-full items-center gap-2 border-b border-default px-3 text-12 font-medium text-toned hover:bg-accented"
             @click="toggle(item.severity)"
           >
-            <span class="size-1.5 rounded-full" :style="{ background: `var(--ui-${item.color})` }" />
+            <span
+              class="size-1.5 rounded-full"
+              :style="{ background: `var(--ui-${item.color})` }"
+            />
             {{ item.label }}
-            <span class="text-11 font-normal text-dimmed tabular-nums">{{ describeCount(item.count) }}</span>
+            <span class="text-11 font-normal text-dimmed tabular-nums">{{
+              describeCount(item.count)
+            }}</span>
             <span class="grow" />
             <UIcon
-              :name="shown.includes(item.severity) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              :name="
+                shown.includes(item.severity) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'
+              "
               class="size-3.5 text-dimmed"
             />
           </button>
@@ -290,7 +343,9 @@ function toggleCheck(head: CheckHead): void {
             <span v-if="item.shared.length" class="shrink-0 text-11 whitespace-nowrap text-dimmed">
               <FactText :segments="item.shared" />
             </span>
-            <span class="shrink-0 text-11 text-dimmed tabular-nums">{{ describeCount(item.count) }}</span>
+            <span class="shrink-0 text-11 text-dimmed tabular-nums">{{
+              describeCount(item.count)
+            }}</span>
           </button>
         </UScrollArea>
         <p v-else class="w-full border-e border-default bg-muted px-3 py-3 text-12 text-dimmed">

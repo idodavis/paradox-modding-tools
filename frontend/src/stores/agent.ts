@@ -24,7 +24,14 @@ import { CreateAgentFile, KeepFile, Read, UndoFile } from "@services/workspace/s
 import { confirm, reportError } from "../lib/feedback";
 import { describeCost, describeError, describeTime, joinSegments, plural } from "@/lib/format";
 import { openStream, type Start } from "../lib/stream";
-import { accessQuery, agentsQuery, loadQuery, placeQuery, reviewsQuery, toolsQuery } from "../queries";
+import {
+  accessQuery,
+  agentsQuery,
+  loadQuery,
+  placeQuery,
+  reviewsQuery,
+  toolsQuery,
+} from "../queries";
 import { unsavedModels } from "@/pages/code/editor/models";
 import {
   answerLink,
@@ -69,13 +76,18 @@ import { useWorkspaceStore, VANILLA } from "./workspace";
 type Protocol = 1 | 2;
 
 /** A SignIn is one way to sign in to an agent: a command for PMT's terminal, or a request to the agent. */
-export type SignIn = { id: string; name: string; description: string; command: string[] };
+export interface SignIn {
+  id: string;
+  name: string;
+  description: string;
+  command: string[];
+}
 
 /**
  * A PlanLimit is the limit of the user's plan that an agent last said is in
  * play. Only Claude's adapter sends one.
  */
-export type PlanLimit = {
+export interface PlanLimit {
   /**
    * status is the agent's own word. It warns past a threshold of its own and
    * refuses at the limit.
@@ -90,20 +102,30 @@ export type PlanLimit = {
 
   /** resetsAt is when the limit resets, in milliseconds. Null if not sent. */
   resetsAt: number | null;
-};
+}
 
 /**
  * A Usage is what an agent last said of a session: the tokens in its context,
  * the context's size, and its cost and plan limit if it sent them.
  */
-export type Usage = { used: number; size: number; cost: v2.Cost | null; limit: PlanLimit | null };
+export interface Usage {
+  used: number;
+  size: number;
+  cost: v2.Cost | null;
+  limit: PlanLimit | null;
+}
 
 /**
  * A Prompt is a prompt as it is sent: its text and chips as the transcript
  * shows them, and its blocks. A session holds the prompts written while a
  * turn runs, for an agent that takes none into a running turn.
  */
-export type Prompt = { id: string; text: string; chips: string[]; blocks: v2.ContentBlock[] };
+export interface Prompt {
+  id: string;
+  text: string;
+  chips: string[];
+  blocks: v2.ContentBlock[];
+}
 
 /**
  * A Session is one chat with an agent in this window, with its thread and
@@ -157,7 +179,7 @@ export type SessionState = "waiting" | "working" | "failed" | "done";
 export type Image = Extract<v2.ContentBlock, { type: "image" }>;
 
 /** A SessionRecord is one session as every window's sessions list remembers it. */
-export type SessionRecord = {
+export interface SessionRecord {
   agent: string;
   /** The id of the workspace the session was started in. */
   workspace: string;
@@ -171,10 +193,10 @@ export type SessionRecord = {
   isFailed: boolean;
   /** Each option's value as last remembered, which a resume gives back; none until the agent offers one. */
   options?: Record<string, string | boolean>;
-};
+}
 
 /** A Dialect is one version of the protocol as a session speaks it: the same steps in that version's words. */
-type Dialect = {
+interface Dialect {
   initialize: () => Promise<void>;
   create: (start: Start) => Promise<string>;
   resume: (id: string, start: Start) => Promise<void>;
@@ -188,20 +210,25 @@ type Dialect = {
   delete: (id: string) => Promise<void>;
   signIn: (methodId: string) => Promise<void>;
   close: () => void;
-};
+}
 
 /** A Method is one way to sign in, as either version declares it. */
-type Method = {
+interface Method {
   id: string;
   name: string;
   description?: string | null;
   type?: string;
   args?: string[];
   _meta?: { "terminal-auth"?: { command: string; args?: string[] } } | null;
-};
+}
 
 /** An HttpServer is an MCP server reached over HTTP. */
-type HttpServer = { type: "http"; name: string; url: string; headers: { name: string; value: string }[] };
+interface HttpServer {
+  type: "http";
+  name: string;
+  url: string;
+  headers: { name: string; value: string }[];
+}
 
 /**
  * A Reply is the user's reply to an open request: a permission's option or
@@ -220,19 +247,28 @@ type Replies = Map<string, (reply: Reply) => void>;
  * A Connection is what a session holds that is never shown. Its start is what
  * Go said of where the agent runs, null until Go has.
  */
-type Connection = { dialect: Dialect; replies: Replies; start: Start | null };
+interface Connection {
+  dialect: Dialect;
+  replies: Replies;
+  start: Start | null;
+}
 
 /** REQUESTS holds the kinds of part that wait for the user's answer. */
 const REQUESTS = ["permission", "link", "form"];
 
 /** Offers are the settings and commands an agent offers a session. */
-type Offers = {
+interface Offers {
   configOptions?: (v1.SessionConfigOption | v2.SessionConfigOption)[] | null;
   availableCommands?: v2.AvailableCommand[];
-};
+}
 
 /** A RateLimit is Claude's adapter's report of a plan limit, as it sends it. */
-type RateLimit = { status: PlanLimit["status"]; rateLimitType?: string; utilization?: number; resetsAt?: number };
+interface RateLimit {
+  status: PlanLimit["status"];
+  rateLimitType?: string;
+  utilization?: number;
+  resetsAt?: number;
+}
 
 /** PROTOCOLS is the local storage key of the version each agent answered last. */
 const PROTOCOLS = "pmt.agent.protocol";
@@ -246,12 +282,26 @@ export const CHOICE_CATEGORIES = ["model", "thought_level"];
 export const SHELL_ALLOWED = "agents.shellAllowed";
 export const SHELL_DENIED = "agents.shellDenied";
 /** FILE_STATES holds the chip of each thing an agent does with a file, and the legend's words for it. */
-export const FILE_STATES: Record<FileState, { color: "success" | "info" | "neutral"; label: string; legend: string }> =
-  {
-    [FileState.StateLoaded]: { color: "success", label: "loaded", legend: "the agent loads it by itself" },
-    [FileState.StateAsked]: { color: "info", label: "asked to read", legend: "PMT names it in each session" },
-    [FileState.StateUnseen]: { color: "neutral", label: "not read", legend: "it never reaches the agent" },
-  };
+export const FILE_STATES: Record<
+  FileState,
+  { color: "success" | "info" | "neutral"; label: string; legend: string }
+> = {
+  [FileState.StateLoaded]: {
+    color: "success",
+    label: "loaded",
+    legend: "the agent loads it by itself",
+  },
+  [FileState.StateAsked]: {
+    color: "info",
+    label: "asked to read",
+    legend: "PMT names it in each session",
+  },
+  [FileState.StateUnseen]: {
+    color: "neutral",
+    label: "not read",
+    legend: "it never reaches the agent",
+  },
+};
 /**
  * WHOLE_KINDS holds the kinds of tool call an agent allows always as a whole, as Claude's "allow all edits" does, with
  * the words Settings shows for each. Any other tool is allowed always by its title, such as one command.
@@ -323,12 +373,21 @@ export const useAgentStore = defineStore("agent", () => {
   const records = useLocalStorage<SessionRecord[]>("pmt.agent.sessions", []);
   const lastAgent = useLocalStorage("pmt.agent.last", "");
   // The Chat options the user last picked for each agent, by agent and by option.
-  const chatOptions = useLocalStorage<Record<string, Record<string, string | boolean>>>(CHAT_OPTIONS, {});
+  const chatOptions = useLocalStorage<Record<string, Record<string, string | boolean>>>(
+    CHAT_OPTIONS,
+    {},
+  );
   // The options of each agent's quick sessions that differ from its chats'.
-  const quickOptions = useLocalStorage<Record<string, Record<string, string | boolean>>>("pmt.agent.quick", {});
+  const quickOptions = useLocalStorage<Record<string, Record<string, string | boolean>>>(
+    "pmt.agent.quick",
+    {},
+  );
   // The models and efforts each agent last offered a session, by agent, so
   // that Settings lists them while no session runs.
-  const offeredOptions = useLocalStorage<Record<string, v2.SessionConfigOption[]>>("pmt.agent.offeredOptions", {});
+  const offeredOptions = useLocalStorage<Record<string, v2.SessionConfigOption[]>>(
+    "pmt.agent.offeredOptions",
+    {},
+  );
   // The sessions run out of sight, which no list of sessions holds.
   const unseen = new Set<Session>();
   // The unsent text of each remembered session, by the session's id. A text
@@ -352,7 +411,9 @@ export const useAgentStore = defineStore("agent", () => {
     () => sessions.map((session) => [session.agent.id, session.options] as const),
     (pairs) => {
       for (const [agentId, options] of pairs) {
-        const keptOptions = options.filter((option) => CHOICE_CATEGORIES.includes(option.category ?? ""));
+        const keptOptions = options.filter((option) =>
+          CHOICE_CATEGORIES.includes(option.category ?? ""),
+        );
         if (keptOptions.length && !isEqual(keptOptions, offeredOptions.value[agentId]))
           offeredOptions.value = { ...offeredOptions.value, [agentId]: keptOptions };
       }
@@ -366,13 +427,18 @@ export const useAgentStore = defineStore("agent", () => {
    * that workspace's mod.
    */
   const showLive = (): void => {
-    activeKey.value = sessions.findLast((session) => session.workspace === workspace.activeId())?.key ?? "";
+    activeKey.value =
+      sessions.findLast((session) => session.workspace === workspace.activeId())?.key ?? "";
   };
+
   watch(() => workspace.activeId(), showLive);
   // A session's unsent text is kept under its id, so it is there again after
   // a reload.
   watch(
-    () => sessions.filter((session) => session.id).map((session) => [session.id, session.draft] as const),
+    () =>
+      sessions
+        .filter((session) => session.id)
+        .map((session) => [session.id, session.draft] as const),
     (pairs) => {
       const live = new Map(pairs);
       const others = Object.entries(drafts.value).filter(([id]) => !live.has(id));
@@ -381,12 +447,18 @@ export const useAgentStore = defineStore("agent", () => {
   );
   // The agents a chat can start with, which leaves out the one that completes
   // code.
-  const ready = computed(() => (agents.value ?? []).filter((row) => row.program && !row.completion));
+  const ready = computed(() =>
+    (agents.value ?? []).filter((row) => row.program && !row.completion),
+  );
   const current = computed(
-    () => active.value?.agent ?? ready.value.find((row) => row.id === lastAgent.value) ?? ready.value[0],
+    () =>
+      active.value?.agent ??
+      ready.value.find((row) => row.id === lastAgent.value) ??
+      ready.value[0],
   );
   /** isWaiting reports whether a session waits for the user: a permission to give or a link to open. */
-  const isWaiting = (session: Session): boolean => session.parts.some((part) => REQUESTS.includes(part.kind));
+  const isWaiting = (session: Session): boolean =>
+    session.parts.some((part) => REQUESTS.includes(part.kind));
   /**
    * classify returns the state the session menu shows a remembered session
    * in: it waits for the user, it is at work, its last turn failed, or it is
@@ -400,6 +472,7 @@ export const useAgentStore = defineStore("agent", () => {
 
     return (live ?? record).isFailed ? "failed" : "done";
   };
+
   // The taskbar button flashes when one more session waits for the user.
   watch(
     () => sessions.filter(isWaiting).length,
@@ -409,7 +482,8 @@ export const useAgentStore = defineStore("agent", () => {
   );
 
   /** findReview returns a file's place while it is under review. */
-  const findReview = (path: string): Review | undefined => reviews.value?.find((place) => place.path === path);
+  const findReview = (path: string): Review | undefined =>
+    reviews.value?.find((place) => place.path === path);
 
   const status = computed(() => {
     const session = active.value;
@@ -449,6 +523,7 @@ export const useAgentStore = defineStore("agent", () => {
     activeKey.value = session.key;
     lastAgent.value = agent.id;
     void connect(session, record ? "resume" : "create");
+
     return session;
   }
 
@@ -512,12 +587,18 @@ export const useAgentStore = defineStore("agent", () => {
         unlink(session);
         if (session.protocol === 1) throw error;
         session.protocol = 1;
+
         return await connect(session, step);
       }
-      protocols.value = { ...protocols.value, [`${session.agent.id}@${session.agent.installed}`]: session.protocol };
+
+      protocols.value = {
+        ...protocols.value,
+        [`${session.agent.id}@${session.agent.installed}`]: session.protocol,
+      };
       // An agent starts a resumed session on its own defaults, so the session
       // gets back the options it had, else the kept ones a new session gets.
-      const recorded = step === "resume" ? records.value.find((other) => other.id === session.id) : undefined;
+      const recorded =
+        step === "resume" ? records.value.find((other) => other.id === session.id) : undefined;
       const options = recorded?.options ?? resolveKeptChoices(session.agent.id, session.isQuick);
       if (step === "resume") await dialect.resume(session.id, startMessage);
       else session.id = await dialect.create(startMessage);
@@ -530,8 +611,10 @@ export const useAgentStore = defineStore("agent", () => {
     } catch (error) {
       if (isAuthRequired(error)) {
         session.state = "sign-in";
+
         return;
       }
+
       Object.assign(session, { state: "ended", error: describeError(error), isFailed: true });
     }
   }
@@ -564,7 +647,12 @@ export const useAgentStore = defineStore("agent", () => {
       client: () => unstable.client(CLIENT),
       toPermission: (params: unknown) => {
         const { title, subject, options } = params as v2.RequestPermissionRequest;
-        return { title, toolCall: (subject as { toolCall?: v2.ToolCallUpdate } | null)?.toolCall, options };
+
+        return {
+          title,
+          toolCall: (subject as { toolCall?: v2.ToolCallUpdate } | null)?.toolCall,
+          options,
+        };
       },
       initialize: {
         protocolVersion: 2,
@@ -576,6 +664,7 @@ export const useAgentStore = defineStore("agent", () => {
       } satisfies unstable.InitializeRequest,
       toCapabilities: (response: unknown) => {
         const { capabilities, authMethods } = response as unstable.InitializeResponse;
+
         return {
           resumable: true,
           deletable: !!capabilities?.session?.delete,
@@ -601,7 +690,12 @@ export const useAgentStore = defineStore("agent", () => {
       configure: (id: string, configId: string, value: string | boolean) =>
         (typeof value === "boolean"
           ? { sessionId: id, configId, type: "boolean", value }
-          : { sessionId: id, configId, type: "id", value }) satisfies v2.SetSessionConfigOptionRequest,
+          : {
+              sessionId: id,
+              configId,
+              type: "id",
+              value,
+            }) satisfies v2.SetSessionConfigOptionRequest,
       login: "auth/login",
       endsTurnOnPrompt: false,
       closesRequestsOnCancel: false,
@@ -611,11 +705,13 @@ export const useAgentStore = defineStore("agent", () => {
       client: () => v1.client(CLIENT),
       toPermission: (params: unknown) => {
         const { toolCall, options } = params as v1.RequestPermissionRequest;
+
         return { title: toolCall.title ?? "", toolCall: toolCall as v2.ToolCallUpdate, options };
       },
       initialize: V1_INITIALIZE,
       toCapabilities: (response: unknown) => {
         const { agentCapabilities, authMethods } = response as v1.InitializeResponse;
+
         return {
           resumable: !!agentCapabilities?.loadSession,
           deletable: !!agentCapabilities?.sessionCapabilities?.delete,
@@ -623,14 +719,21 @@ export const useAgentStore = defineStore("agent", () => {
           takesSystemPrompt: !!agentCapabilities?.sessionCapabilities?.systemPrompt,
           takesImages: !!agentCapabilities?.promptCapabilities?.image,
           embeds: !!agentCapabilities?.promptCapabilities?.embeddedContext,
-          forkable: !!(agentCapabilities?.sessionCapabilities as { fork?: object } | undefined)?.fork,
-          renamable: !!(agentCapabilities?.sessionCapabilities as { title?: object } | undefined)?.title,
+          forkable: !!(agentCapabilities?.sessionCapabilities as { fork?: object } | undefined)
+            ?.fork,
+          renamable: !!(agentCapabilities?.sessionCapabilities as { title?: object } | undefined)
+            ?.title,
           methods: authMethods ?? [],
         };
       },
       resume: (id: string, start: Start, params: object): [string, object] => [
         "session/load",
-        { sessionId: id, cwd: start.folder, mcpServers: listServers(), ...params } satisfies v1.LoadSessionRequest,
+        {
+          sessionId: id,
+          cwd: start.folder,
+          mcpServers: listServers(),
+          ...params,
+        } satisfies v1.LoadSessionRequest,
       ],
       configure: (id: string, configId: string, value: string | boolean) =>
         (typeof value === "boolean"
@@ -644,12 +747,20 @@ export const useAgentStore = defineStore("agent", () => {
   };
 
   /** makeDialect makes the Dialect for a session's version of the protocol over a stream. */
-  function makeDialect(session: Session, stream: v2.Stream, socket: { close: () => void }, replies: Replies): Dialect {
+  function makeDialect(
+    session: Session,
+    stream: v2.Stream,
+    socket: { close: () => void },
+    replies: Replies,
+  ): Dialect {
     const row = VERSIONS[session.protocol];
     // Both versions' clients take a method by its name, with params in each version's own shape.
     const client: {
       onNotification(method: string, handler: (context: { params: unknown }) => void): unknown;
-      onRequest(method: string, handler: (context: { params: unknown; signal: AbortSignal }) => unknown): unknown;
+      onRequest(
+        method: string,
+        handler: (context: { params: unknown; signal: AbortSignal }) => unknown,
+      ): unknown;
       connect(stream: unknown): {
         agent: {
           request(method: string, params: object): Promise<unknown>;
@@ -666,6 +777,7 @@ export const useAgentStore = defineStore("agent", () => {
       if (!session.id || sessionId === session.id) applyUpdate(session, update);
       else applySubagentUpdate(session, resolveSubagent(session, sessionId), update);
     };
+
     client.onNotification("session/update", ({ params }) => {
       const notification = params as v2.UpdateSessionNotification;
       if (replayed) replayed.push(notification);
@@ -675,14 +787,21 @@ export const useAgentStore = defineStore("agent", () => {
       const { title, toolCall, options } = row.toPermission(params);
       // The call a subagent asks about joins that subagent's thread.
       const asker = (params as { sessionId?: string }).sessionId;
-      const thread = asker && session.id && asker !== session.id ? resolveSubagent(session, asker) : session;
+      const thread =
+        asker && session.id && asker !== session.id ? resolveSubagent(session, asker) : session;
+
       return askPermission(session, thread, replies, title, toolCall, options, signal);
     });
     client.onRequest("elicitation/create", ({ params, signal }) =>
       elicit(session, replies, params as v2.CreateElicitationRequest, signal),
     );
     client.onNotification("elicitation/complete", ({ params }) =>
-      closeRequest(session, replies, (params as v2.CompleteElicitationNotification).elicitationId, null),
+      closeRequest(
+        session,
+        replies,
+        (params as v2.CompleteElicitationNotification).elicitationId,
+        null,
+      ),
     );
     const connection = client.connect(stream);
     const agent = connection.agent;
@@ -691,10 +810,15 @@ export const useAgentStore = defineStore("agent", () => {
 
     /** locate returns the folder the agent keeps a session by, "" if unlisted. */
     const locate = async (id: string): Promise<string> => {
-      type Page = { sessions?: { sessionId: string; cwd: string }[]; nextCursor?: string | null };
+      interface Page {
+        sessions?: { sessionId: string; cwd: string }[];
+        nextCursor?: string | null;
+      }
       let cursor: string | null | undefined;
       do {
-        const page = (await agent.request("session/list", cursor ? { cursor } : {}).catch(() => ({}))) as Page;
+        const page = (await agent
+          .request("session/list", cursor ? { cursor } : {})
+          .catch(() => ({}))) as Page;
         const listed = page.sessions?.find((other) => other.sessionId === id);
         if (listed) return listed.cwd;
         cursor = page.nextCursor;
@@ -705,13 +829,24 @@ export const useAgentStore = defineStore("agent", () => {
 
     return {
       initialize: async () => {
-        const { methods, ...capabilities } = row.toCapabilities(await agent.request("initialize", row.initialize));
-        Object.assign(session, capabilities, { methods: methods.map((method) => toSignIn(session.agent, method)) });
+        const { methods, ...capabilities } = row.toCapabilities(
+          await agent.request("initialize", row.initialize),
+        );
+        Object.assign(session, capabilities, {
+          methods: methods.map((method) => toSignIn(session.agent, method)),
+        });
       },
       create: async (start) => {
-        const request = { cwd: start.folder, mcpServers: listServers(), ...toSessionParams(session, start) };
-        const response = (await agent.request("session/new", request)) as Offers & { sessionId: string };
+        const request = {
+          cwd: start.folder,
+          mcpServers: listServers(),
+          ...toSessionParams(session, start),
+        };
+        const response = (await agent.request("session/new", request)) as Offers & {
+          sessionId: string;
+        };
         applyOffers(session, response);
+
         return response.sessionId;
       },
       resume: async (id, start) => {
@@ -742,13 +877,17 @@ export const useAgentStore = defineStore("agent", () => {
         } finally {
           unanswered--;
         }
+
         // A prompt taken into a running turn is answered with it, so the turn
         // is over once every prompt is answered.
         if (row.endsTurnOnPrompt && !unanswered)
           finishTurn(session, response.stopReason, "", response.usage?.totalTokens);
       },
       configure: async (id, configId, value) =>
-        (await agent.request("session/set_config_option", row.configure(id, configId, value))) as Offers,
+        (await agent.request(
+          "session/set_config_option",
+          row.configure(id, configId, value),
+        )) as Offers,
       cancel: (id) => {
         const sent = agent.notify("session/cancel", { sessionId: id });
         if (row.closesRequestsOnCancel)
@@ -772,7 +911,8 @@ export const useAgentStore = defineStore("agent", () => {
 
         return ((await agent.request("session/fork", request)) as { sessionId: string }).sessionId;
       },
-      rename: async (id, title) => void (await agent.request("session/set_title", { sessionId: id, title })),
+      rename: async (id, title) =>
+        void (await agent.request("session/set_title", { sessionId: id, title })),
       delete: async (id) => void (await agent.request("session/delete", { sessionId: id })),
       signIn: async (methodId) => void (await agent.request(row.login, { methodId })),
       close: () => {
@@ -786,6 +926,7 @@ export const useAgentStore = defineStore("agent", () => {
   function listServers(): HttpServer[] {
     if (!access.value) return [];
     const headers = [{ name: "Authorization", value: `Bearer ${access.value.accessToken}` }];
+
     return [{ type: "http", name: "pmt", url: access.value.url, headers }];
   }
 
@@ -803,11 +944,18 @@ export const useAgentStore = defineStore("agent", () => {
       if (title && !session.isRenamed) session.title = title;
       remember(session);
     } else if (kind === "state_update") {
-      const state = update as v2.StateUpdate & v2.IdleStateUpdate & v2.ErrorStopReason & { usage?: unstable.Usage };
+      const state = update as v2.StateUpdate &
+        v2.IdleStateUpdate &
+        v2.ErrorStopReason & { usage?: unstable.Usage };
       if (state.background) applyBackground(session, state.background);
       if (state.state === "running") startTurn(session);
       else if (state.state === "idle")
-        finishTurn(session, state.stopReason ?? "end_turn", state.error?.message, state.usage?.totalTokens);
+        finishTurn(
+          session,
+          state.stopReason ?? "end_turn",
+          state.error?.message,
+          state.usage?.totalTokens,
+        );
     } else if (kind === "subagent_update") {
       const subagentUpdate = update as v2.SubagentUpdate;
       applySubagent(resolveSubagent(session, subagentUpdate.sessionId), subagentUpdate);
@@ -823,10 +971,15 @@ export const useAgentStore = defineStore("agent", () => {
    * builds its thread, its state, and the message that started it, which is
    * its first prompt.
    */
-  function applySubagentUpdate(session: Session, subagent: Subagent, update: v2.SessionUpdate): void {
+  function applySubagentUpdate(
+    session: Session,
+    subagent: Subagent,
+    update: v2.SessionUpdate,
+  ): void {
     if (applyThread(session, subagent, update)) return;
 
-    if (update.sessionUpdate === "state_update") applyRunning(subagent, (update as { state: string }).state);
+    if (update.sessionUpdate === "state_update")
+      applyRunning(subagent, (update as { state: string }).state);
     else if (update.sessionUpdate === "session_message") {
       // A message from the subagent is its answer to the session's agent,
       // and one to it is that agent's prompt.
@@ -845,9 +998,14 @@ export const useAgentStore = defineStore("agent", () => {
     const kind: string = update.sessionUpdate;
     const message = MESSAGES[kind];
     if (message) applyMessage(thread, update as v2.ContentChunk | v2.UserMessage, message);
-    else if (kind === "tool_call" || kind === "tool_call_update" || kind === "tool_call_content_chunk")
+    else if (
+      kind === "tool_call" ||
+      kind === "tool_call_update" ||
+      kind === "tool_call_content_chunk"
+    )
       receiveToolCall(session, thread, update as v2.ToolCallUpdate | v2.ToolCallContentChunk);
-    else if (kind === "plan" || kind === "plan_update") receivePlan(session, thread, update as PlanUpdate);
+    else if (kind === "plan" || kind === "plan_update")
+      receivePlan(session, thread, update as PlanUpdate);
     else if (kind in BUILDERS) BUILDERS[kind]?.(thread, update as never);
     else return false;
 
@@ -873,8 +1031,13 @@ export const useAgentStore = defineStore("agent", () => {
     if (isNewlyDone && session.state !== "starting") {
       startReviews(session, otherEdits);
       for (const edit of planEdits.filter((candidate) => !candidate.patch))
-        applyDocument(session, { id: edit.path, text: edit.hunks.at(-1)?.after.join("\n") ?? "", path: edit.path });
+        applyDocument(session, {
+          id: edit.path,
+          text: edit.hunks.at(-1)?.after.join("\n") ?? "",
+          path: edit.path,
+        });
     }
+
     const location = "locations" in update ? update.locations?.[0] : undefined;
     if (follow.value && location) void toolView.followFile(location.path, location.line ?? 1);
   }
@@ -937,7 +1100,8 @@ export const useAgentStore = defineStore("agent", () => {
     const text = [STOPS[reason] ?? reason, message].filter(Boolean).join(" ");
     // The error or the stop that ends the turn of a plan the user refused is expected.
     const isExpected =
-      reason === "end_turn" || (revising.delete(session.key) && (reason === "error" || reason === "cancelled"));
+      reason === "end_turn" ||
+      (revising.delete(session.key) && (reason === "error" || reason === "cancelled"));
     if (!isExpected) session.parts.push({ kind: "notice", id: `n${session.parts.length}`, text });
     // An agent also says it is idle when no turn ran, as a resumed one does.
     if (session.startedAt) {
@@ -956,7 +1120,11 @@ export const useAgentStore = defineStore("agent", () => {
       void judgeTurn(session.parts.at(-1));
     }
 
-    Object.assign(session, { state: "idle", startedAt: 0, isFailed: !isExpected && reason !== "cancelled" });
+    Object.assign(session, {
+      state: "idle",
+      startedAt: 0,
+      isFailed: !isExpected && reason !== "cancelled",
+    });
     remember(session);
     const next = reason === "end_turn" ? session.queue.shift() : undefined;
     if (next) void send(session, next);
@@ -1010,19 +1178,26 @@ export const useAgentStore = defineStore("agent", () => {
         id: `n${session.parts.length}`,
         text: `Refused: ${readOnlyPlace.relativePath || readOnlyPlace.name} is ${owner}.`,
       });
-      return toPermissionResponse(findOption(options, "reject_once", "reject_always")?.optionId ?? null);
+
+      return toPermissionResponse(
+        findOption(options, "reject_once", "reject_always")?.optionId ?? null,
+      );
     }
 
     // An agent writes its own plan files often, and they are no change to
     // the mods: a call that changes nothing else is not asked about.
     if (places.length && places.every((place) => isPlanFile(session, place.path)))
-      return toPermissionResponse(findOption(options, "allow_once", "allow_always")?.optionId ?? null);
+      return toPermissionResponse(
+        findOption(options, "allow_once", "allow_always")?.optionId ?? null,
+      );
 
     const toolTitle = toolCall?.title || title;
     // GitHub Copilot's CLI names some calls of PMT's tools by the tool's own
     // title, "Read a file", with the kind it gives a tool of another server.
     const tool = tools.value?.find(
-      (row) => row.name === toPmtTool(toolTitle) || (toolCall?.kind === "other" && row.title === toolTitle),
+      (row) =>
+        row.name === toPmtTool(toolTitle) ||
+        (toolCall?.kind === "other" && row.title === toolTitle),
     );
     const scope = toolCall?.kind && toolCall.kind in WHOLE_KINDS ? toolCall.kind : toolTitle;
     const permit = `${session.agent.id}:${scope.replaceAll(",", ";")}`;
@@ -1039,7 +1214,8 @@ export const useAgentStore = defineStore("agent", () => {
     // A session run out of sight has no one to ask: it may change the files
     // it was started for, and nothing else.
     if (session.allowedPaths) {
-      const isOwn = places.length > 0 && places.every((place) => session.allowedPaths?.includes(place.path));
+      const isOwn =
+        places.length > 0 && places.every((place) => session.allowedPaths?.includes(place.path));
       const kinds = isOwn ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
 
       return toPermissionResponse(findOption(options, ...kinds)?.optionId ?? null);
@@ -1066,6 +1242,7 @@ export const useAgentStore = defineStore("agent", () => {
         .map((option) => ({ id: option.optionId, name: option.name, kind: option.kind })),
       plan: document?.id,
     });
+
     return awaitReply(session, replies, id, signal, (optionId) =>
       toPermissionResponse(typeof optionId === "string" ? optionId : null),
     );
@@ -1085,6 +1262,7 @@ export const useAgentStore = defineStore("agent", () => {
   ): v2.PermissionOption | undefined {
     if (tool?.readOnly || settings.value(ALLOWED).split(",").includes(permit))
       return findOption(options, "allow_once", "allow_always");
+
     return undefined;
   }
 
@@ -1104,6 +1282,7 @@ export const useAgentStore = defineStore("agent", () => {
     const link = toLink(request);
     if (link) {
       session.parts.push({ kind: "link", ...link });
+
       return awaitReply(session, replies, link.id, signal, (action) =>
         answerLink(link.url, typeof action === "string" ? action : null),
       );
@@ -1113,8 +1292,11 @@ export const useAgentStore = defineStore("agent", () => {
     if (!form) return Promise.resolve({ action: "decline" });
 
     session.parts.push({ kind: "form", ...form });
+
     return awaitReply(session, replies, form.id, signal, (content) =>
-      typeof content === "object" && content ? { action: "accept", content } : { action: "decline" },
+      typeof content === "object" && content
+        ? { action: "accept", content }
+        : { action: "decline" },
     );
   }
 
@@ -1144,7 +1326,9 @@ export const useAgentStore = defineStore("agent", () => {
     replies.delete(id);
     const document = session.documents.find((other) => other.request === id);
     if (document) document.request = "";
-    session.parts = session.parts.filter((part) => !(REQUESTS.includes(part.kind) && part.id === id));
+    session.parts = session.parts.filter(
+      (part) => !(REQUESTS.includes(part.kind) && part.id === id),
+    );
   }
 
   /**
@@ -1155,8 +1339,11 @@ export const useAgentStore = defineStore("agent", () => {
   const reply = (session: Session, id: string, reply: Reply): void => {
     const connection = connections.get(session.key);
     if (!connection) return;
-    const part = session.parts.find((candidate) => candidate.kind === "permission" && candidate.id === id);
-    const option = part?.kind === "permission" ? part.options.find((row) => row.id === reply) : undefined;
+    const part = session.parts.find(
+      (candidate) => candidate.kind === "permission" && candidate.id === id,
+    );
+    const option =
+      part?.kind === "permission" ? part.options.find((row) => row.id === reply) : undefined;
     // A request without a permit is never allowed for good.
     if (part?.kind === "permission" && part.permit && option?.kind === "allow_always")
       settings.writeItem(ALLOWED, part.permit, true);
@@ -1175,7 +1362,12 @@ export const useAgentStore = defineStore("agent", () => {
    * steers gets it at once, into that turn; for any other agent it joins the
    * session's queue.
    */
-  const prompt = async (session: Session, text: string, pickedChips: Chip[], images: Image[] = []): Promise<void> => {
+  const prompt = async (
+    session: Session,
+    text: string,
+    pickedChips: Chip[],
+    images: Image[] = [],
+  ): Promise<void> => {
     const isRunning = session.state === "running";
     if (session.state !== "idle" && !isRunning) return;
     // A command goes without the page's chip: Claude takes "/compact" with
@@ -1186,7 +1378,9 @@ export const useAgentStore = defineStore("agent", () => {
     const blocks: v2.ContentBlock[] = [{ type: "text", text }, ...chipBlocks, ...images];
     // An agent that takes no system prompt gets Go's text once, after the
     // user's own words, which name the session.
-    const instructions = session.takesSystemPrompt ? "" : connections.get(session.key)?.start?.instructions;
+    const instructions = session.takesSystemPrompt
+      ? ""
+      : connections.get(session.key)?.start?.instructions;
     if (instructions && !session.parts.some((part) => part.kind === "user"))
       blocks.push({ type: "text", text: instructions });
     const labels = [...chips.map((chip) => chip.label), ...images.map(() => IMAGE_LABEL)];
@@ -1205,7 +1399,12 @@ export const useAgentStore = defineStore("agent", () => {
     session.last = prompt;
     // A version 2 agent sends the prompt back, but a version 1 agent does not.
     if (session.protocol === 1)
-      session.parts.push({ kind: "user", id: `u${session.parts.length}`, text: prompt.text, chips: prompt.chips });
+      session.parts.push({
+        kind: "user",
+        id: `u${session.parts.length}`,
+        text: prompt.text,
+        chips: prompt.chips,
+      });
     try {
       await connection.dialect.prompt(session.id, prompt.blocks);
     } catch (error) {
@@ -1225,6 +1424,7 @@ export const useAgentStore = defineStore("agent", () => {
       cancel(session);
       await until(() => session.state).not.toBe("running");
     }
+
     await send(session, prompt);
   };
 
@@ -1242,8 +1442,14 @@ export const useAgentStore = defineStore("agent", () => {
     unseen.add(session);
     try {
       await connect(session, "create");
-      if (session.state !== "idle") throw new Error(session.error || `${session.agent.name} needs you to sign in`);
-      void send(session, { id: crypto.randomUUID(), text, chips: [], blocks: [{ type: "text", text }] });
+      if (session.state !== "idle")
+        throw new Error(session.error || `${session.agent.name} needs you to sign in`);
+      void send(session, {
+        id: crypto.randomUUID(),
+        text,
+        chips: [],
+        blocks: [{ type: "text", text }],
+      });
       await until(() => session.state).not.toBe("running");
       const turn = session.parts.findLast((part) => part.kind === "turn");
       const notice = session.parts.findLast((part) => part.kind === "notice");
@@ -1299,7 +1505,9 @@ export const useAgentStore = defineStore("agent", () => {
     const choices = Object.entries(toOptionValues(session)).filter(([choiceId]) =>
       session.options.some(
         (row) =>
-          option?.category === "mode" && row.configId === choiceId && CHOICE_CATEGORIES.includes(row.category ?? ""),
+          option?.category === "mode" &&
+          row.configId === choiceId &&
+          CHOICE_CATEGORIES.includes(row.category ?? ""),
       ),
     );
     try {
@@ -1308,7 +1516,11 @@ export const useAgentStore = defineStore("agent", () => {
       for (const [choiceId, choice] of choices)
         applyOffers(session, await connection.dialect.configure(session.id, choiceId, choice));
     } catch (error) {
-      session.parts.push({ kind: "notice", id: `n${session.parts.length}`, text: describeError(error) });
+      session.parts.push({
+        kind: "notice",
+        id: `n${session.parts.length}`,
+        text: describeError(error),
+      });
     }
   };
 
@@ -1317,7 +1529,10 @@ export const useAgentStore = defineStore("agent", () => {
    * by option: its Chat choices, or its Quick ones, which are the Chat choices
    * but where a Quick one is set.
    */
-  const resolveKeptChoices = (agentId: string, isQuick: boolean): Record<string, string | boolean> => ({
+  const resolveKeptChoices = (
+    agentId: string,
+    isQuick: boolean,
+  ): Record<string, string | boolean> => ({
     ...chatOptions.value[agentId],
     ...(isQuick ? quickOptions.value[agentId] : {}),
   });
@@ -1326,9 +1541,17 @@ export const useAgentStore = defineStore("agent", () => {
    * choose keeps a value of one option for an agent's next session, among
    * its Chat choices or its Quick ones.
    */
-  const choose = (agentId: string, isQuick: boolean, configId: string, value: string | boolean): void => {
+  const choose = (
+    agentId: string,
+    isQuick: boolean,
+    configId: string,
+    value: string | boolean,
+  ): void => {
     const choices = isQuick ? quickOptions : chatOptions;
-    choices.value = { ...choices.value, [agentId]: { ...choices.value[agentId], [configId]: value } };
+    choices.value = {
+      ...choices.value,
+      [agentId]: { ...choices.value[agentId], [configId]: value },
+    };
   };
 
   /**
@@ -1337,11 +1560,15 @@ export const useAgentStore = defineStore("agent", () => {
    * mode in which the agent asks PMT nothing is left out, whatever was kept
    * before.
    */
-  async function applyOptions(session: Session, values: Record<string, string | boolean>): Promise<void> {
+  async function applyOptions(
+    session: Session,
+    values: Record<string, string | boolean>,
+  ): Promise<void> {
     for (const [configId, value] of Object.entries(values)) {
       const option = session.options.find((row) => row.configId === configId);
       if (!option || option.currentValue === value || !isOffered(option, value)) continue;
-      if (!isBypassMode(session.agent, option, value)) await configure(session, configId, value, false);
+      if (!isBypassMode(session.agent, option, value))
+        await configure(session, configId, value, false);
     }
   }
 
@@ -1352,14 +1579,19 @@ export const useAgentStore = defineStore("agent", () => {
    */
   async function applyStartMode(session: Session): Promise<void> {
     const { startMode } = session.agent;
-    const mode = session.options.find((option) => isBypassMode(session.agent, option, option.currentValue));
+    const mode = session.options.find((option) =>
+      isBypassMode(session.agent, option, option.currentValue),
+    );
     if (!mode || !startMode || !isOffered(mode, startMode)) return;
-    const offers = await connections.get(session.key)?.dialect.configure(session.id, mode.configId, startMode);
+    const offers = await connections
+      .get(session.key)
+      ?.dialect.configure(session.id, mode.configId, startMode);
     if (offers) applyOffers(session, offers);
   }
 
   /** cancel asks a session's agent to stop its turn. */
-  const cancel = (session: Session): void => void connections.get(session.key)?.dialect.cancel(session.id);
+  const cancel = (session: Session): void =>
+    void connections.get(session.key)?.dialect.cancel(session.id);
 
   /** report shows and logs a failure of what the user asked of an agent. */
   const report = (error: unknown): void => reportError(error, "agent");
@@ -1430,7 +1662,10 @@ export const useAgentStore = defineStore("agent", () => {
       isFailed: session.isFailed,
       options: session.options.length ? toOptionValues(session) : previous?.options,
     };
-    records.value = [record, ...records.value.filter((other) => other.id !== session.id)].slice(0, 50);
+    records.value = [record, ...records.value.filter((other) => other.id !== session.id)].slice(
+      0,
+      50,
+    );
   }
 
   /** rename gives the session with the given id a title of the user's own. A blank title changes nothing. */
@@ -1452,7 +1687,10 @@ export const useAgentStore = defineStore("agent", () => {
    * prompt's text in the copy's prompt box to write again. It does nothing
    * for an agent that cannot copy a session.
    */
-  const fork = async (session: Session, prompt?: Extract<Part, { kind: "user" }>): Promise<void> => {
+  const fork = async (
+    session: Session,
+    prompt?: Extract<Part, { kind: "user" }>,
+  ): Promise<void> => {
     const connection = connections.get(session.key);
     if (!connection?.start || !session.forkable) return;
     try {
@@ -1498,14 +1736,17 @@ export const useAgentStore = defineStore("agent", () => {
     resumed.add(id);
     await until(() => !!agents.value).toBe(true);
     const latest = listRecords().find((record) => !record.isArchived);
-    if (!latest?.resumable || active.value || !ready.value.some((row) => row.id === latest.agent)) return;
+    if (!latest?.resumable || active.value || !ready.value.some((row) => row.id === latest.agent))
+      return;
 
     open(latest);
   };
 
   /** archive moves a session into its agent's archived sessions, or back out of them. */
   const archive = (record: SessionRecord, isArchived: boolean): void => {
-    records.value = records.value.map((other) => (other.id === record.id ? { ...other, isArchived } : other));
+    records.value = records.value.map((other) =>
+      other.id === record.id ? { ...other, isArchived } : other,
+    );
   };
 
   /** deleteSession asks, then removes a session from every window's list. The agent deletes its copy if it can. */
@@ -1532,7 +1773,11 @@ export const useAgentStore = defineStore("agent", () => {
       await dialect.initialize();
       await dialect.delete(record.id);
     } catch (error) {
-      toast.add({ title: `${agentName} could not delete its copy`, description: describeError(error), color: "error" });
+      toast.add({
+        title: `${agentName} could not delete its copy`,
+        description: describeError(error),
+        color: "error",
+      });
     } finally {
       unlink(session);
     }
@@ -1564,7 +1809,8 @@ export const useAgentStore = defineStore("agent", () => {
    * resolveAgentWindow returns the window that shows the agent: the agent's
    * own if it is open, else the main one.
    */
-  const resolveAgentWindow = (): string => (windows.listWindows().includes("agent") ? "agent" : "main");
+  const resolveAgentWindow = (): string =>
+    windows.listWindows().includes("agent") ? "agent" : "main";
   // What a window hands the agent's window for its prompt box: a text, or ""
   // for the caret alone. The time makes each one new.
   const handoff = useLocalStorage("pmt.agent.handoff", { sentAt: 0, text: "" });
@@ -1582,6 +1828,7 @@ export const useAgentStore = defineStore("agent", () => {
     if (THIS_WINDOW !== home) {
       handoff.value = { sentAt: Date.now(), text };
       windows.showWindow(home);
+
       return;
     }
 
@@ -1618,7 +1865,8 @@ export const useAgentStore = defineStore("agent", () => {
   };
 
   /** keep leaves files as the agents wrote them, which ends their reviews. */
-  const keep = (places: Place[]): void => void Promise.all(places.map((place) => KeepFile(place.path))).catch(report);
+  const keep = (places: Place[]): void =>
+    void Promise.all(places.map((place) => KeepFile(place.path))).catch(report);
 
   /**
    * undo asks, then takes the agents' edits to the given files back: every
@@ -1639,7 +1887,8 @@ export const useAgentStore = defineStore("agent", () => {
     for (const session of sessions) {
       const first = session.parts.findIndex((part) => part.kind === "turn" && part.id === turn);
       for (const part of first < 0 ? [] : session.parts.slice(first))
-        if (part.kind === "turn") part.paths = part.paths.filter((path) => !undonePaths.includes(path));
+        if (part.kind === "turn")
+          part.paths = part.paths.filter((path) => !undonePaths.includes(path));
       const undone = session.parts[first];
       if (undone?.kind === "turn") undone.isUndone = true;
     }
@@ -1723,6 +1972,7 @@ const TITLE_WORDS = 4;
 export function describeTitle(item: { title: string; isRenamed: boolean }): string {
   if (item.isRenamed) return item.title;
   const words = (item.title.split("\n")[0] ?? "").trim().split(/\s+/);
+
   return words.length > TITLE_WORDS ? `${words.slice(0, TITLE_WORDS).join(" ")}…` : words.join(" ");
 }
 
@@ -1739,7 +1989,9 @@ const STOPS: Record<string, string> = {
 function applyOffers(session: Session, offers: Offers): void {
   // Version 1 names a setting's id "id".
   const options = offers.configOptions?.map((option) =>
-    "configId" in option ? option : ({ ...option, configId: option.id } as unknown as v2.SessionConfigOption),
+    "configId" in option
+      ? option
+      : ({ ...option, configId: option.id } as unknown as v2.SessionConfigOption),
   );
   if (options) session.options = options;
   if (offers.availableCommands) session.commands = offers.availableCommands;
@@ -1781,7 +2033,9 @@ function toPlanLimit(report: RateLimit): PlanLimit {
 export function describeLimit(limit: PlanLimit): string {
   const resets = limit.resetsAt === null ? "" : `resets ${describeTime(new Date(limit.resetsAt))}`;
 
-  return [limit.percent === null ? "" : `${limit.percent}% used`, resets].filter(Boolean).join(", ");
+  return [limit.percent === null ? "" : `${limit.percent}% used`, resets]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /**
@@ -1790,7 +2044,11 @@ export function describeLimit(limit: PlanLimit): string {
  * it is.
  */
 export function createAgentFile(skeleton: Skeleton, name: string, origin: string): Promise<Place> {
-  return CreateAgentFile(origin, skeleton.path.replaceAll("%s", name), skeleton.text.replaceAll("%s", name));
+  return CreateAgentFile(
+    origin,
+    skeleton.path.replaceAll("%s", name),
+    skeleton.text.replaceAll("%s", name),
+  );
 }
 
 /** toPmtTool returns the name of the PMT tool a tool call's title names, or "" if it names one of the agent's own. */
@@ -1825,7 +2083,11 @@ function isOffered(option: v2.SessionConfigOption, value: string | boolean): boo
  * a value of any other setting as "setting=value", such as GitHub Copilot's
  * "allow_all=on".
  */
-export function isBypassMode(agent: Agent, option: v2.SessionConfigOption, value: unknown): boolean {
+export function isBypassMode(
+  agent: Agent,
+  option: v2.SessionConfigOption,
+  value: unknown,
+): boolean {
   const choice = option.category === "mode" ? String(value) : `${option.configId}=${String(value)}`;
 
   return !!agent.bypasses?.includes(choice);
@@ -1836,7 +2098,11 @@ export function isBypassMode(agent: Agent, option: v2.SessionConfigOption, value
  * which it asks PMT nothing, and says what PMT cannot do then. A mode goes
  * by its own name, any other setting by the setting's.
  */
-async function confirmBypass(agent: Agent, option: v2.SessionConfigOption, value: unknown): Promise<boolean> {
+async function confirmBypass(
+  agent: Agent,
+  option: v2.SessionConfigOption,
+  value: unknown,
+): Promise<boolean> {
   const mode = listChoices(option).find((row) => row.value === value)?.name ?? String(value);
   const subject = option.category === "mode" ? mode : option.name;
   const answer = await confirm.open({
@@ -1864,14 +2130,25 @@ function toBlocks(chip: Chip, embeds: boolean): v2.ContentBlock[] {
   const { path, text, startLine, endLine } = chip;
   if (!path) return text ? [{ type: "text", text }] : [];
   let lines = "";
-  if (startLine) lines = endLine > startLine ? ` (lines ${startLine}–${endLine})` : ` (line ${startLine})`;
+  if (startLine)
+    lines = endLine > startLine ? ` (lines ${startLine}–${endLine})` : ` (line ${startLine})`;
   const uri = toUri(path, startLine, endLine);
-  const unsaved = embeds ? unsavedModels().find((model) => model.place.path === path)?.model : undefined;
+  const unsaved = embeds
+    ? unsavedModels().find((model) => model.place.path === path)?.model
+    : undefined;
   if (!unsaved) return [{ type: "resource_link", uri, name: chip.label + lines }];
-  const range = { startLineNumber: startLine, startColumn: 1, endLineNumber: endLine + 1, endColumn: 1 };
+  const range = {
+    startLineNumber: startLine,
+    startColumn: 1,
+    endLineNumber: endLine + 1,
+    endColumn: 1,
+  };
 
   return [
-    { type: "resource", resource: { uri, text: startLine ? unsaved.getValueInRange(range) : unsaved.getValue() } },
+    {
+      type: "resource",
+      resource: { uri, text: startLine ? unsaved.getValueInRange(range) : unsaved.getValue() },
+    },
   ];
 }
 
@@ -1883,7 +2160,10 @@ function toBlocks(chip: Chip, embeds: boolean): v2.ContentBlock[] {
 export function toDiagnosticPrompt(diagnostic: HealthDiagnostic): string {
   const sites = (diagnostic.sites ?? []).map((site) => `- ${site.place.path}:${site.line}`);
 
-  return [`Fix this problem (${diagnostic.code}): ${joinSegments(diagnostic.sentence)}`, ...sites].join("\n");
+  return [
+    `Fix this problem (${diagnostic.code}): ${joinSegments(diagnostic.sentence)}`,
+    ...sites,
+  ].join("\n");
 }
 
 /**
@@ -1891,10 +2171,14 @@ export function toDiagnosticPrompt(diagnostic: HealthDiagnostic): string {
  * file: the file's whole path, since two mods can hold a file at one path
  * under their roots, then each diagnostic's line, sentence and code.
  */
-export function toFixPrompt(place: Place, diagnostics: Pick<Diagnostic, "code" | "range" | "sentence">[]): string {
+export function toFixPrompt(
+  place: Place,
+  diagnostics: Pick<Diagnostic, "code" | "range" | "sentence">[],
+): string {
   const subject = diagnostics.length === 1 ? "this problem" : "these problems";
   const lines = diagnostics.map(
-    ({ range, sentence, code }) => `- line ${range.startLineNumber}: ${sentence}${code ? ` (${code})` : ""}`,
+    ({ range, sentence, code }) =>
+      `- line ${range.startLineNumber}: ${sentence}${code ? ` (${code})` : ""}`,
   );
 
   return [`Fix ${subject} in ${place.path}:`, ...lines].join("\n");
@@ -1925,6 +2209,7 @@ export function toSignIn(agent: Agent, method: Method): SignIn {
   if (terminalAuth) command = [terminalAuth.command, ...(terminalAuth.args ?? [])];
   else if (method.type === "terminal" && agent.program)
     command = [agent.program, ...(agent.args ?? []), ...(method.args ?? [])];
+
   return { id: method.id, name: method.name, description: method.description ?? "", command };
 }
 
@@ -1932,7 +2217,8 @@ export function toSignIn(agent: Agent, method: Method): SignIn {
 function toOptionValues(session: Session): Record<string, string | boolean> {
   const values: Record<string, string | boolean> = {};
   for (const { configId, currentValue } of session.options) {
-    if (typeof currentValue === "string" || typeof currentValue === "boolean") values[configId] = currentValue;
+    if (typeof currentValue === "string" || typeof currentValue === "boolean")
+      values[configId] = currentValue;
   }
 
   return values;
@@ -1947,10 +2233,15 @@ function toSessionParams(
   session: Session,
   start: Start,
 ): { additionalDirectories?: string[]; _meta?: object; systemPrompt?: v2.SystemPrompt } {
-  const prompt: v2.SystemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
+  const prompt: v2.SystemPrompt = {
+    mode: "append",
+    content: [{ type: "text", text: start.instructions }],
+  };
 
   return {
-    ...(session.takesDirectories && start.folders?.length ? { additionalDirectories: start.folders } : {}),
+    ...(session.takesDirectories && start.folders?.length
+      ? { additionalDirectories: start.folders }
+      : {}),
     ...(start.meta ? { _meta: start.meta } : {}),
     ...(session.takesSystemPrompt && start.instructions ? { systemPrompt: prompt } : {}),
   };
@@ -1961,10 +2252,13 @@ export function toUri(path: string, startLine = 0, endLine = 0): string {
   const url = new URL("file://");
   url.pathname = path.replace(/\\/g, "/");
   if (startLine) url.hash = startLine === endLine ? `L${startLine}` : `L${startLine}-${endLine}`;
+
   return url.href;
 }
 
 /** isAuthRequired reports whether an error is an agent's answer that the user must sign in first. */
 export function isAuthRequired(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === AUTH_REQUIRED;
+  return (
+    typeof error === "object" && error !== null && "code" in error && error.code === AUTH_REQUIRED
+  );
 }

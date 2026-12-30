@@ -38,6 +38,7 @@ const refused = shallowRef<{ command: Command; slot: number; reason: string }>()
 const rows = computed(() =>
   COMMANDS.flatMap((command) => {
     const bindings = listBindings(command);
+
     return listDefaultBindings(command).map((own, slot) => ({
       command,
       slot,
@@ -69,8 +70,10 @@ function captureKeys(event: KeyboardEvent): void {
   event.stopImmediatePropagation();
   if (event.key === "Escape") {
     recording.value = undefined;
+
     return;
   }
+
   if (MODIFIERS.has(event.key)) return;
   const kbds = listPressedKeys(event);
   const holder = findBinding(kbds);
@@ -78,8 +81,10 @@ function captureKeys(event: KeyboardEvent): void {
   if (holder && holder !== target.command) {
     const reason = `${kbds.map(getKbdKey).join(" ")} already runs ${holder.label}`;
     refused.value = { command: target.command, slot: target.slot, reason };
+
     return;
   }
+
   writeBinding(target.command, target.slot, kbds);
 }
 </script>
@@ -88,7 +93,11 @@ function captureKeys(event: KeyboardEvent): void {
   <div :class="SETTING_ROWS">
     <div v-for="row in rows" :key="`${row.command.id}:${row.slot}`" class="flex flex-col gap-1">
       <div class="flex items-center gap-2.5 text-13">
-        <UIcon v-if="row.command.icon" :name="row.command.icon" class="size-4 shrink-0 text-dimmed" />
+        <UIcon
+          v-if="row.command.icon"
+          :name="row.command.icon"
+          class="size-4 shrink-0 text-dimmed"
+        />
         <span v-if="row.command.prefix" class="text-dimmed">{{ row.command.prefix }}</span>
         <span class="min-w-0 grow truncate">{{ row.command.label }}</span>
         <UButton
@@ -98,7 +107,9 @@ function captureKeys(event: KeyboardEvent): void {
           :aria-label="`Change the shortcut of ${row.command.label}`"
           @click="record(row.command, row.slot)"
         >
-          <span v-if="isRecording(row.command, row.slot)" class="text-12 text-dimmed">Press the keys…</span>
+          <span v-if="isRecording(row.command, row.slot)" class="text-12 text-dimmed"
+            >Press the keys…</span
+          >
           <span v-else class="flex gap-0.5">
             <UKbd v-for="(key, index) in row.kbds" :key="index" :value="key" />
           </span>
@@ -115,7 +126,10 @@ function captureKeys(event: KeyboardEvent): void {
           />
         </UTooltip>
       </div>
-      <p v-if="refused?.command === row.command && refused.slot === row.slot" class="text-end text-12 text-warning">
+      <p
+        v-if="refused?.command === row.command && refused.slot === row.slot"
+        class="text-end text-12 text-warning"
+      >
         {{ refused.reason }}
       </p>
     </div>

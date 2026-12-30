@@ -97,7 +97,10 @@ function toggle(choice: string): void {
         :label="value || 'None'"
       >
         <template #leading>
-          <span class="size-3.5 rounded-sm border border-default" :style="{ background: value || 'transparent' }" />
+          <span
+            class="size-3.5 rounded-sm border border-default"
+            :style="{ background: value || 'transparent' }"
+          />
         </template>
       </UButton>
       <template #content>

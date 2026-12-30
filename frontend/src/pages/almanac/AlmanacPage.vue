@@ -56,7 +56,10 @@ const REACH_LIMIT = { min: 10, max: 400, step: 10 };
 /** The value of the era menu's first choice, every era. A choice of a select cannot have "" as its value. */
 const ANY_ERA = "any";
 const RIGHT = "right";
-const CHECKBOX_UI = { item: "items-center py-1", label: "flex items-center gap-2 text-12 font-normal" };
+const CHECKBOX_UI = {
+  item: "items-center py-1",
+  label: "flex items-center gap-2 text-12 font-normal",
+};
 const BAR =
   "flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b border-default bg-muted px-3 whitespace-nowrap";
 
@@ -80,7 +83,15 @@ const panes: SplitterItem[] = [
     collapsedSize: 36,
   },
   { id: "view", slot: "view", minSize: 30 },
-  { id: "detail", slot: "detail", defaultSize: 24, minSize: 16, maxSize: 45, collapsible: true, collapsedSize: 0 },
+  {
+    id: "detail",
+    slot: "detail",
+    defaultSize: 24,
+    minSize: 16,
+    maxSize: 45,
+    collapsible: true,
+    collapsedSize: 0,
+  },
 ];
 const BROWSER = panes.findIndex((pane) => pane.id === "browser");
 const DETAIL = panes.findIndex((pane) => pane.id === "detail");
@@ -93,7 +104,10 @@ const isDetailShown = computed(() => isDetailOpen.value && !!subject);
 const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recentSubjects.${id}`, []);
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
-const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({
+  ...browserTabsQuery,
+  enabled: workspace.isOpen(),
+}));
 const changes = computed<Partial<Filter>>(() => {
   try {
     return conditions ? JSON.parse(conditions) : {};
@@ -121,6 +135,7 @@ const kind = computed<CanvasKind>(() => {
   const subjectKind = root.value?.kind;
   if (GOODS.includes(subjectKind)) return "good";
   if (subjectKind === "building" || subjectKind === "production_method") return "building";
+
   return subjectKind === "technology" ? "tree" : "event";
 });
 /** A tree none of whose technologies requires another is drawn as the grid of era by group. */
@@ -133,6 +148,7 @@ const selection = computed(() => {
   const levels = root.value?.building?.levels ?? [];
   if (node) return node;
   if (subject !== root.value?.id && isLevel(subject)) return subject;
+
   return levels.length > 1 ? (levels[0]?.building.id ?? "") : "";
 });
 /** The group selected on the canvas, and the id whose detail the pane shows: the selection's, else the subject's. */
@@ -141,6 +157,7 @@ const detailId = computed(() => {
   if (!group.value) return selection.value || root.value?.id || "";
   // A group written as a plain value, and what is in no group, have no definition and so no detail of their own.
   const { database, key, site } = group.value;
+
   return site.place.path ? `${database}:${key}` : "";
 });
 /** What the canvas says the selection does to the subject: its card's facts, else the words of its wires. */
@@ -149,10 +166,14 @@ const tied = computed<Fact[]>(() => {
   const subjectId = root.value?.id ?? "";
   if (!shown || shown.id === subjectId) return [];
   if (shown.facts?.length) return shown.facts;
+
   return (drawn.value?.wires ?? [])
-    .filter((wire) => [wire.from, wire.to].includes(shown.id) && [wire.from, wire.to].includes(subjectId))
+    .filter(
+      (wire) => [wire.from, wire.to].includes(shown.id) && [wire.from, wire.to].includes(subjectId),
+    )
     .flatMap((wire) => {
       const words = RELATIONS[wire.relation as keyof typeof RELATIONS]?.words;
+
       return words ? { label: words, text: wire.amount ?? "" } : [];
     });
 });
@@ -170,14 +191,19 @@ const databases = computed(() =>
 const shownDatabases = computed(() => {
   const shown = filter.value?.databases ?? [];
   if (shown.length === databases.value.length) return "everything";
-  if (shown.length === 1) return databases.value.find((row) => row.database === shown[0])?.what ?? shown[0];
+  if (shown.length === 1)
+    return databases.value.find((row) => row.database === shown[0])?.what ?? shown[0];
+
   return `${shown.length} of ${databases.value.length}`;
 });
-const origins = computed(() => (defaults.value?.origins ?? []).map((origin) => ({ value: origin })));
+const origins = computed(() =>
+  (defaults.value?.origins ?? []).map((origin) => ({ value: origin })),
+);
 const originsLabel = computed(() => {
   const shown = filter.value?.origins ?? [];
   if (shown.length === origins.value.length) return "From: every origin";
   if (shown.length === 1) return `From: ${workspace.originName(shown[0] ?? "")}`;
+
   return `From: ${shown.length} of ${origins.value.length} origins`;
 });
 const eras = computed(() => [
@@ -192,24 +218,31 @@ const audiences = computed(() =>
       : { label: audience.title, value: audience.id, count: describeCount(audience.count) },
   ),
 );
-const tree = computed(() => drawn.value?.subjectTrees?.find((listed) => listed.id === root.value?.group));
+const tree = computed(() =>
+  drawn.value?.subjectTrees?.find((listed) => listed.id === root.value?.group),
+);
 /** Whom the subject is for, where it is an EU5 advance of one country, culture or religion. */
 const audience = computed(
   () => drawn.value?.audiences?.find((listed) => listed.id === root.value?.audience)?.title ?? "",
 );
-const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.kind === "technology").length);
+const technologies = computed(
+  () => nodes.value.filter((drawnNode) => drawnNode.kind === "technology").length,
+);
 const leads = computed(
-  () => `requires ${describeCount(drawn.value?.requires ?? 0)}, leads to ${describeCount(drawn.value?.leads ?? 0)}`,
+  () =>
+    `requires ${describeCount(drawn.value?.requires ?? 0)}, leads to ${describeCount(drawn.value?.leads ?? 0)}`,
 );
 const facts = computed(() => {
   if (!drawn.value || isGrid.value) return [];
   const total = drawn.value.total;
   const shown = kind.value === "tree" ? technologies.value : nodes.value.length;
-  const count = shown < total ? `${describeCount(shown)} of ${plural(total, "node")}` : plural(total, "node");
+  const count =
+    shown < total ? `${describeCount(shown)} of ${plural(total, "node")}` : plural(total, "node");
   const stops = [
     drawn.value.truncated && "stopped at the node limit",
     nodes.value.some((drawnNode) => drawnNode.deep) && "stopped at the depth limit",
   ].filter(Boolean);
+
   return [{ label: "Drawn", value: [count, ...stops].join(", ") }];
 });
 
@@ -226,7 +259,10 @@ watch(root, (opened) => {
   if (!opened) return;
   const { id: openedId, key, title, what, kind, display, picture, silhouette } = opened;
   const entry = { id: openedId, key, title, what, kind, display, picture, silhouette };
-  recent.value = [entry, ...recent.value.filter((other) => other.id !== openedId)].slice(0, RECENT_KEPT);
+  recent.value = [entry, ...recent.value.filter((other) => other.id !== openedId)].slice(
+    0,
+    RECENT_KEPT,
+  );
 });
 // The splitter must have laid its panes out before the detail can open or close.
 watch([isDetailShown, splitter], () =>
@@ -289,7 +325,12 @@ function isLevel(levelId: string): boolean {
 function highlight(next: string): void {
   const opened = isLevel(subject) ? root.value?.id : subject;
   const drawnLevel = isLevel(next) ? next : next && (level || (isLevel(subject) ? subject : ""));
-  const query = { ...route.query, subject: opened, node: next || undefined, level: drawnLevel || undefined };
+  const query = {
+    ...route.query,
+    subject: opened,
+    node: next || undefined,
+    level: drawnLevel || undefined,
+  };
   void router.replace({ query });
 }
 
@@ -302,14 +343,21 @@ function update(change: Partial<Filter>, query: Record<string, string> = {}): vo
   for (const [key, value] of Object.entries(next)) {
     if (value === "" || isEqual(value, defaults.value?.[key as keyof Filter])) delete next[key];
   }
+
   void router.replace({
-    query: { ...route.query, ...query, conditions: Object.keys(next).length ? JSON.stringify(next) : undefined },
+    query: {
+      ...route.query,
+      ...query,
+      conditions: Object.keys(next).length ? JSON.stringify(next) : undefined,
+    },
   });
 }
 
 /** findGroup returns the canvas's group of an id, or undefined for another node's. */
 function findGroup(id: string): Node | undefined {
-  return nodes.value.find((drawnNode) => drawnNode.id === id && drawnNode.role === NodeRole.RoleGroup);
+  return nodes.value.find(
+    (drawnNode) => drawnNode.id === id && drawnNode.role === NodeRole.RoleGroup,
+  );
 }
 
 /** toggle opens a fold, a group or a node the depth stopped at, or closes it. A group is selected too. */
@@ -338,7 +386,9 @@ function setOrigins(checked: string[]): void {
 
 /** reset puts the filter back to the defaults, and leaves open what was opened. */
 function reset(): void {
-  const expand = changes.value.expand?.length ? JSON.stringify({ expand: changes.value.expand }) : undefined;
+  const expand = changes.value.expand?.length
+    ? JSON.stringify({ expand: changes.value.expand })
+    : undefined;
   void router.replace({ query: { ...route.query, conditions: expand } });
 }
 
@@ -445,7 +495,10 @@ function turn(next: Record<string, string | undefined>): void {
         />
       </template>
       <template #view>
-        <div ref="stage" class="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-default">
+        <div
+          ref="stage"
+          class="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-default"
+        >
           <InnovationGrid
             v-if="drawn && isGrid"
             class="min-h-0 flex-1"
@@ -478,7 +531,10 @@ function turn(next: Record<string, string | undefined>): void {
                         @update:model-value="update({ databases: $event as string[] })"
                       >
                         <template #label="{ item }">
-                          {{ item.what }}<span class="ms-auto text-11 text-dimmed tabular-nums">{{ item.count }}</span>
+                          {{ item.what
+                          }}<span class="ms-auto text-11 text-dimmed tabular-nums">{{
+                            item.count
+                          }}</span>
                         </template>
                       </UCheckboxGroup>
                     </div>
@@ -525,11 +581,19 @@ function turn(next: Record<string, string | undefined>): void {
                       </UFormField>
                     </div>
                     <p class="border-t border-default px-3.5 py-2.5 text-12 text-dimmed">
-                      Past {{ filter.fanout }} fires from one node, the rest fold into "N more", which opens.
+                      Past {{ filter.fanout }} fires from one node, the rest fold into "N more",
+                      which opens.
                     </p>
                   </template>
                 </UPopover>
-                <UButton v-if="isChanged" label="Reset" variant="ghost" color="error" size="xs" @click="reset" />
+                <UButton
+                  v-if="isChanged"
+                  label="Reset"
+                  variant="ghost"
+                  color="error"
+                  size="xs"
+                  @click="reset"
+                />
               </template>
               <template v-else-if="drawn && filter && kind === 'tree'">
                 <h2 class="text-14 font-semibold text-highlighted">{{ tree?.title }}</h2>
@@ -547,7 +611,9 @@ function turn(next: Record<string, string | undefined>): void {
                     @update:model-value="update({ potential: $event })"
                   >
                     <template #item-trailing="{ item }">
-                      <span v-if="'count' in item" class="text-11 text-dimmed tabular-nums">{{ item.count }}</span>
+                      <span v-if="'count' in item" class="text-11 text-dimmed tabular-nums">{{
+                        item.count
+                      }}</span>
                     </template>
                   </USelectMenu>
                   <UButton
@@ -594,7 +660,10 @@ function turn(next: Record<string, string | undefined>): void {
                   @click="turn({ direction: RIGHT })"
                 />
               </UFieldGroup>
-              <UTooltip v-if="drawn && kind !== 'tree'" text="Fold back every group and every dashed node you opened">
+              <UTooltip
+                v-if="drawn && kind !== 'tree'"
+                text="Fold back every group and every dashed node you opened"
+              >
                 <UButton
                   label="Collapse all"
                   icon="i-lucide-fold-vertical"
@@ -621,11 +690,24 @@ function turn(next: Record<string, string | undefined>): void {
                 @click="focus(listed.first)"
               >
                 {{ listed.title }}
-                <small class="text-11 font-normal text-dimmed tabular-nums">{{ describeCount(listed.count) }}</small>
+                <small class="text-11 font-normal text-dimmed tabular-nums">{{
+                  describeCount(listed.count)
+                }}</small>
               </UButton>
             </PaintingBand>
-            <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" class="m-2" />
-            <AlmanacStart v-if="!subject" class="min-h-0 flex-1" :recent="recent" @select="select" />
+            <UAlert
+              v-if="error"
+              color="error"
+              variant="subtle"
+              :description="describeError(error)"
+              class="m-2"
+            />
+            <AlmanacStart
+              v-if="!subject"
+              class="min-h-0 flex-1"
+              :recent="recent"
+              @select="select"
+            />
             <AlmanacCanvas
               v-else-if="drawn"
               ref="canvasView"
@@ -643,7 +725,10 @@ function turn(next: Record<string, string | undefined>): void {
               @open="toggle"
               @pick="pick"
             />
-            <p v-else-if="!error" class="grid min-h-0 flex-1 place-items-center text-13 text-dimmed">
+            <p
+              v-else-if="!error"
+              class="grid min-h-0 flex-1 place-items-center text-13 text-dimmed"
+            >
               Drawing the canvas
             </p>
           </template>

@@ -5,7 +5,11 @@ import { computed } from "vue";
 import ValueField from "./ValueField.vue";
 
 /** A Swatch is one color the picker offers: the value it sets, its CSS background and its name for a screen reader. */
-type Swatch = { value: string; background: string; label: string };
+interface Swatch {
+  value: string;
+  background: string;
+  label: string;
+}
 
 const { items, note } = defineProps<{
   items: readonly Swatch[];

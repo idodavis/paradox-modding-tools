@@ -33,7 +33,9 @@ const visualStore = useVisualStore();
 const editorStore = useEditorStore();
 const workspaceStore = useWorkspaceStore();
 const overlay = useOverlay();
-const scroll = useTemplateRef<{ virtualizer?: { range?: { startIndex: number } | null } }>("scroll");
+const scroll = useTemplateRef<{ virtualizer?: { range?: { startIndex: number } | null } }>(
+  "scroll",
+);
 const [DefineHeading, ReuseHeading] = createReusableTemplate<{ row: Heading }>();
 
 const place = computed(() => editorStore.activeFile());
@@ -60,6 +62,7 @@ const rows = computed<Row[]>(() => {
   }
 
   const matches = symbols.value.filter(({ name, title }) => matchQuery(query.value, name, title));
+
   return [...Map.groupBy(matches, ({ database }) => database).values()].flatMap((group) => [
     { heading: group[0].kind, count: group.length },
     ...group.map(({ name, range, title }) => ({ entry: { key: name, range, title } })),
@@ -69,6 +72,7 @@ const rows = computed<Row[]>(() => {
 const pinned = computed(() => {
   const top = scroll.value?.virtualizer?.range?.startIndex ?? 0;
   if (rows.value[top] && "heading" in rows.value[top]) return undefined;
+
   return rows.value.slice(0, top).findLast((row): row is Heading => "heading" in row);
 });
 const canvases = new WeakSet<HTMLCanvasElement>();
@@ -84,7 +88,8 @@ function flatten(nested: DocumentSymbol[]): DocumentSymbol[] {
 function openEntry({ key, range }: Entry): void {
   if (!place.value) return;
   if (isVisual.value) visualStore.showCoat(place.value.path, key);
-  else editorStore.show(place.value, { lineNumber: range.startLineNumber, column: range.startColumn });
+  else
+    editorStore.show(place.value, { lineNumber: range.startLineNumber, column: range.startColumn });
 }
 
 /** Draws a coat's picture on a canvas in the list, once per canvas. */
@@ -120,7 +125,13 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
       </UTooltip>
     </div>
     <template v-if="count">
-      <UInput v-model="search" icon="i-lucide-search" size="sm" placeholder="Find a definition" class="mx-2 mb-1.5" />
+      <UInput
+        v-model="search"
+        icon="i-lucide-search"
+        size="sm"
+        placeholder="Find a definition"
+        class="mx-2 mb-1.5"
+      />
       <div class="relative flex min-h-0 flex-1 flex-col">
         <div v-if="pinned" class="absolute inset-x-0 top-0 z-10">
           <ReuseHeading :row="pinned" />
@@ -137,7 +148,10 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
             v-else-if="isVisual"
             type="button"
             class="flex h-19 w-full min-w-0 items-center gap-2.5 px-3 text-start hover:bg-accented"
-            :class="item.entry.key === drawnCoat && 'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]'"
+            :class="
+              item.entry.key === drawnCoat &&
+              'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]'
+            "
             :title="item.entry.key"
             @click="openEntry(item.entry)"
           >
@@ -148,10 +162,16 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
             />
             <span class="flex min-w-0 grow flex-col">
               <span class="flex min-w-0 items-baseline gap-2">
-                <span class="truncate font-mono text-12 text-highlighted">{{ item.entry.key }}</span>
-                <span class="ms-auto shrink-0 text-11 text-dimmed">L{{ item.entry.range.startLineNumber }}</span>
+                <span class="truncate font-mono text-12 text-highlighted">{{
+                  item.entry.key
+                }}</span>
+                <span class="ms-auto shrink-0 text-11 text-dimmed"
+                  >L{{ item.entry.range.startLineNumber }}</span
+                >
               </span>
-              <span class="truncate text-11 text-dimmed first-letter:uppercase">{{ item.entry.title }}</span>
+              <span class="truncate text-11 text-dimmed first-letter:uppercase">{{
+                item.entry.title
+              }}</span>
             </span>
           </button>
           <button
@@ -169,7 +189,9 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
                 {{ item.entry.range.startLineNumber }}
               </span>
             </span>
-            <span v-if="item.entry.title" class="truncate font-mono text-11 text-dimmed">{{ item.entry.key }}</span>
+            <span v-if="item.entry.title" class="truncate font-mono text-11 text-dimmed">{{
+              item.entry.key
+            }}</span>
           </button>
         </UScrollArea>
       </div>

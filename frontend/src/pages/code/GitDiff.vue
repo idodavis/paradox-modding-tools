@@ -19,17 +19,26 @@ const { data: log } = useQuery(() => ({
   ...commitsQuery({ dir: root, refs: [], limit: 1 }),
   enabled: !!root,
 }));
-const entry = computed(() => status.value?.changes?.find((change) => change.place.foldedPath === tab.key));
+const entry = computed(() =>
+  status.value?.changes?.find((change) => change.place.foldedPath === tab.key),
+);
 const deleted = computed(() => entry.value?.status === "deleted");
 const gitPath = computed(() => entry.value?.path ?? place.value?.relativePath ?? "");
 const sides = computed(() => {
   const last = `Last commit, ${log.value?.[0]?.short ?? ""}`;
   const short = tab.hash?.slice(0, 7);
+
   return {
-    changes: { revisions: [":0", ""], labels: [entry.value?.staged ? "Staged" : last, "Working tree"] },
+    changes: {
+      revisions: [":0", ""],
+      labels: [entry.value?.staged ? "Staged" : last, "Working tree"],
+    },
     staged: { revisions: ["HEAD", ":0"], labels: [last, "Staged"] },
     conflict: { revisions: [":2", ":3"], labels: ["Current (HEAD)", "Incoming"] },
-    commit: { revisions: [`${tab.hash}^`, tab.hash ?? ""], labels: [`Before ${short}`, `Commit ${short}`] },
+    commit: {
+      revisions: [`${tab.hash}^`, tab.hash ?? ""],
+      labels: [`Before ${short}`, `Commit ${short}`],
+    },
   }[side];
 });
 
@@ -52,10 +61,14 @@ watchEffect((onCleanup) => {
   const model = findModel(tab.key);
   if (!model) {
     working.value = file.value?.text.text ?? "";
+
     return;
   }
+
   working.value = model.model.getValue();
-  const subscription = model.model.onDidChangeContent(() => (working.value = model.model.getValue()));
+  const subscription = model.model.onDidChangeContent(
+    () => (working.value = model.model.getValue()),
+  );
   onCleanup(() => subscription.dispose());
 });
 const right = computed(() => (side === "changes" ? working.value : (revised.value ?? "")));

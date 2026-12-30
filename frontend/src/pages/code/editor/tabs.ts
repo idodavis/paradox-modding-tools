@@ -60,11 +60,15 @@ const EXTENSION_ICONS: Partial<Record<Format, Readonly<Record<string, string>>>>
 export function findIcon(place: Place): string {
   const name = place.name.toLowerCase();
   const extensions = Object.entries(EXTENSION_ICONS[place.format] ?? {});
-  return extensions.find(([extension]) => name.endsWith(extension))?.[1] ?? VIEWS[place.format].icon;
+
+  return (
+    extensions.find(([extension]) => name.endsWith(extension))?.[1] ?? VIEWS[place.format].icon
+  );
 }
 
 /** listIcons lists every file icon once. */
 export function listIcons(): string[] {
   const extensions = Object.values(EXTENSION_ICONS).flatMap((icons) => Object.values(icons));
+
   return [...new Set([...Object.values(VIEWS).map(({ icon }) => icon), ...extensions])];
 }

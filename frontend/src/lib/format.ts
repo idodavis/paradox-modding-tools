@@ -62,7 +62,8 @@ export function describeCost(cost: Cost): string {
   if (!/^[A-Za-z]{3}$/.test(cost.currency)) return `${describeCount(cost.amount)} ${cost.currency}`;
 
   const format = new Intl.NumberFormat(undefined, { style: "currency", currency: cost.currency });
-  const smallest = 10 ** -(format.formatToParts(0).find((part) => part.type === "fraction")?.value.length ?? 0);
+  const smallest =
+    10 ** -(format.formatToParts(0).find((part) => part.type === "fraction")?.value.length ?? 0);
   if (cost.amount > 0 && cost.amount < smallest / 2) return `under ${format.format(smallest)}`;
 
   return format.format(cost.amount);
@@ -81,6 +82,7 @@ export function toSentence(text: string): string {
 /** abbreviate returns the letters an avatar shows for a name, such as GC for GitHub Copilot or Cl for Claude. */
 export function abbreviate(name: string): string {
   const words = name.split(/\s+/).filter(Boolean);
+
   return words.length > 1 ? `${words[0]?.[0]}${words[1]?.[0]}` : name.slice(0, 2);
 }
 
@@ -88,7 +90,10 @@ export function abbreviate(name: string): string {
  * list joins items into a phrase, such as "a, b and c", or "a, b or c" for a
  * disjunction. It is "" for no items.
  */
-export function list(items: readonly string[], type: "conjunction" | "disjunction" = "conjunction"): string {
+export function list(
+  items: readonly string[],
+  type: "conjunction" | "disjunction" = "conjunction",
+): string {
   return LISTS[type].format(items);
 }
 
@@ -122,24 +127,28 @@ export function describeError(error: unknown): string {
 /** splitError splits an error's message into its first line and up to the given count of lines after it. */
 export function splitError(error: unknown, count = Infinity): [summary: string, details: string] {
   const [summary = "", ...details] = describeError(error).split("\n");
+
   return [summary, details.slice(0, count).join("\n")];
 }
 
 /** matchQuery reports whether the query occurs in the texts joined by spaces, ignoring case. */
 export function matchQuery(query: string, ...texts: (string | null | undefined)[]): boolean {
   const needle = query.trim().toLowerCase();
+
   return !needle || texts.join(" ").toLowerCase().includes(needle);
 }
 
 /** day returns a date as the user reads it, such as "21 April", or "" if the time is unset. */
 export function day(date: Date | string): string {
   const parsed = parseTime(date);
+
   return parsed ? DAYS.format(parsed) : "";
 }
 
 /** parseTime returns a time as a Date, or undefined if it is unset. */
 export function parseTime(time: Date | string): Date | undefined {
   const parsed = new Date(time);
+
   // Go writes an unset time as the year 1.
   return parsed.getFullYear() > 1 ? parsed : undefined;
 }
@@ -147,6 +156,7 @@ export function parseTime(time: Date | string): Date | undefined {
 /** describeAge returns how long ago a time was, short as "4 min ago" or long as "4 minutes ago". */
 export function describeAge(time: Date | string, wording: "short" | "long"): string {
   const parsed = parseTime(time);
+
   return parsed ? formatTimeAgo(parsed, wording === "short" ? { messages: AGO } : {}) : "";
 }
 
@@ -165,6 +175,7 @@ export function describeDuration(milliseconds: number): string {
 /** bytes returns a size as the user reads it, such as "1.2 MB". */
 export function bytes(count: number): string {
   const megabytes = count >= 1048576;
+
   return new Intl.NumberFormat(undefined, {
     style: "unit",
     unit: megabytes ? "megabyte" : "kilobyte",
@@ -198,7 +209,9 @@ export function toSiteKey(diagnostic: Diagnostic): string {
 
 /** listSiteKeys returns the keys of a diagnostic's first site and its repeats' sites. */
 export function listSiteKeys(diagnostic: Diagnostic): string[] {
-  return [diagnostic.sites?.[0], ...(diagnostic.repeats ?? [])].map(describeSiteKey).filter(Boolean);
+  return [diagnostic.sites?.[0], ...(diagnostic.repeats ?? [])]
+    .map(describeSiteKey)
+    .filter(Boolean);
 }
 
 /** describeSiteKey returns the key of a site, such as "path:line", or "" for none. */
@@ -224,6 +237,7 @@ export function describeTime(time: Date | string): string {
   const parsed = parseTime(time);
   if (!parsed) return "";
   const clock = CLOCK.format(parsed);
+
   return parsed.toDateString() === new Date().toDateString()
     ? `today at ${clock}`
     : `${DAYS.format(parsed)} at ${clock}`;
@@ -233,6 +247,7 @@ export function describeTime(time: Date | string): string {
 export function installLine(game: string, version: string, scannedAt: string): string {
   const age = describeAge(scannedAt, "short");
   const scanned = age ? `scanned ${age}` : "not scanned";
+
   return [[game, version].filter(Boolean).join(" "), scanned].filter(Boolean).join(", ");
 }
 
@@ -243,11 +258,14 @@ export function describeLexicon(state: State): string {
     plural(state.triggers, "trigger"),
     plural(state.scopes, "scope type"),
   ];
+
   return counts.join(", ");
 }
 
 /** MARKS holds, for each status of a difference, its letter, color, and words in a count ("3 new") and a sentence. */
-export const MARKS: Readonly<Record<string, { letter: string; color: string; count: string; sentence: string }>> = {
+export const MARKS: Readonly<
+  Record<string, { letter: string; color: string; count: string; sentence: string }>
+> = {
   changed: { letter: "M", color: "text-warning", count: "changed", sentence: "changed" },
   added: { letter: "A", color: "text-success", count: "new", sentence: "is new" },
   removed: { letter: "D", color: "text-error", count: "removed", sentence: "was removed" },
@@ -274,9 +292,20 @@ export function describeDifferenceLabel({ field, relativePath = "" }: Difference
 }
 
 /** describeDifference summarizes a difference in a few characters. */
-export function describeDifference({ added, removed, gained, lost, before, after }: Difference): string {
-  const items = [...(added ?? []).map((item) => `+${item}`), ...(removed ?? []).map((item) => `−${item}`)];
+export function describeDifference({
+  added,
+  removed,
+  gained,
+  lost,
+  before,
+  after,
+}: Difference): string {
+  const items = [
+    ...(added ?? []).map((item) => `+${item}`),
+    ...(removed ?? []).map((item) => `−${item}`),
+  ];
   const lines = [gained ? `+${gained}` : "", lost ? `−${lost}` : ""].filter(Boolean);
   const values = before || after ? `${before ?? ""} → ${after ?? ""}` : "";
+
   return (items.length ? items : lines).join(" ") || values;
 }

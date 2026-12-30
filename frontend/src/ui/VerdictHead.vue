@@ -19,6 +19,7 @@ const {
 /** describeRing returns the style of a ring in a Nuxt UI color. */
 function describeRing(): Record<string, string> {
   const base = color === "neutral" ? "var(--ui-text-muted)" : `var(--ui-${color})`;
+
   return {
     color: base,
     background: `color-mix(in oklab, ${base} 16%, transparent)`,
@@ -29,7 +30,10 @@ function describeRing(): Record<string, string> {
 
 <template>
   <div class="flex items-center gap-3">
-    <span class="flex size-10 shrink-0 items-center justify-center rounded-full" :style="describeRing()">
+    <span
+      class="flex size-10 shrink-0 items-center justify-center rounded-full"
+      :style="describeRing()"
+    >
       <UIcon :name="icon" class="size-5" />
     </span>
     <span class="flex min-w-0 grow flex-col">

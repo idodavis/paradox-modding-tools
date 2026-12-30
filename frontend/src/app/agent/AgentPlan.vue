@@ -23,7 +23,9 @@ const editor = useEditorStore();
 const dialog = shallowRef<"" | "text" | "changes">("");
 
 const current = computed(
-  () => session.documents.find((document) => document.id === session.shownPlan) ?? session.documents.at(-1),
+  () =>
+    session.documents.find((document) => document.id === session.shownPlan) ??
+    session.documents.at(-1),
 );
 const picker = computed(
   () =>
@@ -54,9 +56,12 @@ function describeState(document: PlanDocument): string {
  */
 async function open(document: PlanDocument): Promise<void> {
   agent.showPlan(session, document.id);
-  const place = document.path ? await loadQuery(placeQuery(document.path)).catch(() => undefined) : undefined;
+  const place = document.path
+    ? await loadQuery(placeQuery(document.path)).catch(() => undefined)
+    : undefined;
   if (!place) {
     dialog.value = "text";
+
     return;
   }
 
@@ -72,7 +77,11 @@ async function open(document: PlanDocument): Promise<void> {
   >
     <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0 text-dimmed" />
     <span class="shrink-0 text-dimmed">Plan</span>
-    <UDropdownMenu v-if="session.documents.length > 1" :items="picker" :content="{ align: 'start' }">
+    <UDropdownMenu
+      v-if="session.documents.length > 1"
+      :items="picker"
+      :content="{ align: 'start' }"
+    >
       <UButton
         :label="describePlan(current)"
         trailing-icon="i-lucide-chevron-down"
@@ -97,11 +106,19 @@ async function open(document: PlanDocument): Promise<void> {
             variant="subtle"
             size="sm"
           />
-          <UBadge v-if="item.document.previousText" label="updated" color="neutral" variant="subtle" size="sm" />
+          <UBadge
+            v-if="item.document.previousText"
+            label="updated"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+          />
         </span>
       </template>
     </UDropdownMenu>
-    <span v-else class="min-w-0 truncate font-medium" :title="describePlan(current)">{{ describePlan(current) }}</span>
+    <span v-else class="min-w-0 truncate font-medium" :title="describePlan(current)">{{
+      describePlan(current)
+    }}</span>
     <UBadge
       v-if="describeState(current)"
       :label="describeState(current)"
@@ -113,14 +130,22 @@ async function open(document: PlanDocument): Promise<void> {
     <span class="grow" />
     <template v-if="current.previousText">
       <UBadge label="updated" color="neutral" variant="subtle" size="sm" class="shrink-0" />
-      <UButton label="Show changes" variant="ghost" color="neutral" size="xs" @click="dialog = 'changes'" />
+      <UButton
+        label="Show changes"
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        @click="dialog = 'changes'"
+      />
     </template>
     <UButton label="Open" variant="ghost" color="neutral" size="xs" @click="open(current)" />
 
     <UModal
       :open="!!dialog"
       :title="describePlan(current)"
-      :description="dialog === 'changes' ? 'What the agent changed in the plan' : 'The agent\'s plan'"
+      :description="
+        dialog === 'changes' ? 'What the agent changed in the plan' : 'The agent\'s plan'
+      "
       :ui="{ content: 'max-w-4xl', body: 'p-0 sm:p-0' }"
       @update:open="(isOpen) => isOpen || (dialog = '')"
     >

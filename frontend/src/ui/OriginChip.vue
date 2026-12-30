@@ -16,7 +16,10 @@ const workspace = useWorkspaceStore();
       'h-5 max-w-full gap-1.5 rounded-chip border border-default bg-elevated ps-1.5 pe-2 text-11 font-medium text-toned'
     "
   >
-    <span class="size-1.5 shrink-0 rounded-full" :style="{ background: workspace.originColor(origin) }" />
+    <span
+      class="size-1.5 shrink-0 rounded-full"
+      :style="{ background: workspace.originColor(origin) }"
+    />
     <span v-if="!dot" class="truncate">{{ workspace.originName(origin) }}</span>
   </span>
 </template>

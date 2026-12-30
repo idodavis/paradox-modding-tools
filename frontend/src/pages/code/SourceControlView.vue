@@ -16,7 +16,7 @@ import OriginChip from "../../ui/OriginChip.vue";
 import RepositorySection from "./RepositorySection.vue";
 
 /** A GraphRow is one commit in the graph, placed on a lane. */
-type GraphRow = {
+interface GraphRow {
   commit: Commit;
   lane: number;
   arrives: boolean;
@@ -24,9 +24,14 @@ type GraphRow = {
   joins: number[];
   merges: number[];
   below: number[];
-};
+}
 /** An Entry is one row of the log: a commit, or a file the open commit changed. */
-type Entry = { key: string; row: GraphRow; change?: Change; paths: { path: string; lane: number }[] };
+interface Entry {
+  key: string;
+  row: GraphRow;
+  change?: Change;
+  paths: { path: string; lane: number }[];
+}
 
 const GIT_DOWNLOADS = "https://git-scm.com/downloads";
 const LANE_WIDTH = 12;
@@ -64,7 +69,9 @@ const options = computed(() =>
     origin: origins?.[0] ?? "",
   })),
 );
-const graphOrigin = computed(() => options.value.find((option) => option.value === dir.value)?.origin ?? "");
+const graphOrigin = computed(
+  () => options.value.find((option) => option.value === dir.value)?.origin ?? "",
+);
 // The commit box of the first repository is focused, unless the commit command asked for another.
 git.commitTarget ||= git.repositories[0]?.root ?? "";
 const { data: status } = useQuery(() => ({ ...gitStatusQuery(dir.value), enabled: !!dir.value }));
@@ -103,7 +110,11 @@ const rows = computed(() => buildGraph(commits.value ?? []));
 const graphWidth = computed(
   () =>
     LANE_WIDTH *
-      (Math.max(0, ...rows.value.flatMap((row) => [row.lane, ...row.through, ...row.joins, ...row.merges])) + 1) +
+      (Math.max(
+        0,
+        ...rows.value.flatMap((row) => [row.lane, ...row.through, ...row.joins, ...row.merges]),
+      ) +
+        1) +
     4,
 );
 const entries = computed<Entry[]>(() =>
@@ -122,10 +133,13 @@ const entries = computed<Entry[]>(() =>
 function buildGraph(log: readonly Commit[]): GraphRow[] {
   const lanes: string[] = [];
   const freeLane = () => (lanes.includes("") ? lanes.indexOf("") : lanes.length);
+
   return log.map((commit) => {
     const waiting = lanes.indexOf(commit.hash);
     const lane = waiting >= 0 ? waiting : freeLane();
-    const through = lanes.flatMap((hash, i) => (hash && i !== lane && hash !== commit.hash ? [i] : []));
+    const through = lanes.flatMap((hash, i) =>
+      hash && i !== lane && hash !== commit.hash ? [i] : [],
+    );
     const joins = lanes.flatMap((hash, i) => (hash === commit.hash && i !== lane ? [i] : []));
     joins.forEach((i) => (lanes[i] = ""));
     const [first = "", ...rest] = commit.parents ?? [];
@@ -133,10 +147,12 @@ function buildGraph(log: readonly Commit[]): GraphRow[] {
     const merges = rest.map((parent) => {
       const merged = lanes.includes(parent) ? lanes.indexOf(parent) : freeLane();
       lanes[merged] = parent;
+
       return merged;
     });
     while (lanes.at(-1) === "") lanes.pop();
     const below = lanes.flatMap((hash, i) => (hash ? [i] : []));
+
     return { commit, lane, arrives: waiting >= 0, through, joins, merges, below };
   });
 }
@@ -150,11 +166,17 @@ const laneColor = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length];
 function buildLines(row: GraphRow): { path: string; lane: number }[] {
   const middle = ROW_HEIGHT / 2;
   const dot = laneX(row.lane);
+
   return [
     ...row.through.map((lane) => ({ path: `M${laneX(lane)} 0V${ROW_HEIGHT}`, lane })),
-    ...row.joins.map((lane) => ({ path: `M${laneX(lane)} 0Q${laneX(lane)} ${middle} ${dot} ${middle}`, lane })),
+    ...row.joins.map((lane) => ({
+      path: `M${laneX(lane)} 0Q${laneX(lane)} ${middle} ${dot} ${middle}`,
+      lane,
+    })),
     ...(row.arrives ? [{ path: `M${dot} 0V${middle}`, lane: row.lane }] : []),
-    ...(row.commit.parents?.length ? [{ path: `M${dot} ${middle}V${ROW_HEIGHT}`, lane: row.lane }] : []),
+    ...(row.commit.parents?.length
+      ? [{ path: `M${dot} ${middle}V${ROW_HEIGHT}`, lane: row.lane }]
+      : []),
     ...row.merges.map((lane) => ({
       path: `M${dot} ${middle}Q${laneX(lane)} ${middle} ${laneX(lane)} ${ROW_HEIGHT}`,
       lane,
@@ -169,7 +191,12 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
       <div v-for="root in git.bare" :key="root.origin" class="flex items-center gap-2">
         <OriginChip :origin="root.origin" dot />
         <span class="min-w-0 grow truncate">{{ workspace.originName(root.origin) }}</span>
-        <UButton label="Initialize" icon="i-lucide-git-branch-plus" size="xs" @click="git.initialize(root.path)" />
+        <UButton
+          label="Initialize"
+          icon="i-lucide-git-branch-plus"
+          size="xs"
+          @click="git.initialize(root.path)"
+        />
       </div>
     </DefineBare>
     <DefineLane v-slot="{ entry }">
@@ -201,11 +228,13 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
       <div class="flex flex-col gap-3 rounded-lg border border-accented bg-elevated p-3.5">
         <div class="flex items-center gap-2">
           <UIcon name="i-lucide-info" class="size-3.5 shrink-0 text-toned" />
-          <span class="text-13 font-semibold text-highlighted">Git isn't installed on this computer</span>
+          <span class="text-13 font-semibold text-highlighted"
+            >Git isn't installed on this computer</span
+          >
         </div>
         <p class="text-12 text-toned">
-          Source control shows your mods' git history: what you changed, and every earlier version of a file. It runs
-          the git on your computer, which PMT doesn't include.
+          Source control shows your mods' git history: what you changed, and every earlier version
+          of a file. It runs the git on your computer, which PMT doesn't include.
         </p>
         <UButton
           label="Get git"
@@ -213,7 +242,9 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
           class="self-start"
           @click="Browser.OpenURL(GIT_DOWNLOADS)"
         />
-        <p class="text-12 text-dimmed">PMT looks for git again when it starts. Nothing else in PMT needs it.</p>
+        <p class="text-12 text-dimmed">
+          PMT looks for git again when it starts. Nothing else in PMT needs it.
+        </p>
       </div>
     </div>
     <div v-else-if="!git.repositories.length" class="flex flex-col gap-1 px-3 py-2.5">
@@ -226,7 +257,15 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
         { id: 'repositories', slot: 'repositories', order: 1, minSize: 20 },
         graphOpen
           ? { id: 'graph', slot: 'graph', order: 2, defaultSize: 35, minSize: 10 }
-          : { id: 'folded', slot: 'graph', order: 2, sizeUnit: 'px', defaultSize: 29, minSize: 29, maxSize: 29 },
+          : {
+              id: 'folded',
+              slot: 'graph',
+              order: 2,
+              sizeUnit: 'px',
+              defaultSize: 29,
+              minSize: 29,
+              maxSize: 29,
+            },
       ]"
       orientation="vertical"
       :disabled="!graphOpen"
@@ -236,7 +275,12 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
       <template #repositories>
         <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-1">
           <!-- A moving bar while a git command that takes long runs. -->
-          <UProgress v-if="git.activity" size="2xs" class="absolute inset-x-0 top-0" :aria-label="`${git.activity}…`" />
+          <UProgress
+            v-if="git.activity"
+            size="2xs"
+            class="absolute inset-x-0 top-0"
+            :aria-label="`${git.activity}…`"
+          />
           <RepositorySection
             v-for="{ root, origins } in git.repositories"
             :key="root"
@@ -258,7 +302,10 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
               :aria-expanded="graphOpen"
               @click="graphOpen = !graphOpen"
             >
-              <UIcon :name="graphOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5" />Graph
+              <UIcon
+                :name="graphOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                class="size-3.5"
+              />Graph
             </button>
             <USelect
               :model-value="dir"
@@ -284,7 +331,12 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
                 class="contents"
                 @click="
                   editor.open(
-                    { key: entry.change.place.foldedPath, side: 'commit', root: dir, hash: entry.row.commit.hash },
+                    {
+                      key: entry.change.place.foldedPath,
+                      side: 'commit',
+                      root: dir,
+                      hash: entry.row.commit.hash,
+                    },
                     entry.change.place,
                     undefined,
                     'changes',
@@ -314,7 +366,9 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
                   class="max-w-30 shrink-0"
                   :ui="{ label: 'truncate' }"
                 />
-                <span class="shrink-0 font-mono text-11 text-dimmed">{{ entry.row.commit.short }}</span>
+                <span class="shrink-0 font-mono text-11 text-dimmed">{{
+                  entry.row.commit.short
+                }}</span>
               </div>
             </template>
             <p v-if="commits && !commits.length" class="px-3 py-1 text-dimmed">No commits yet.</p>

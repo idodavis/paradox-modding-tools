@@ -18,15 +18,22 @@ const saveDds = useOverlay().create(SaveDdsModal);
 const failed = shallowRef(false);
 const level = shallowRef(0);
 // Go reads headers only for the formats the games read, so a web image has no facts line.
-const { data: header } = useQuery(() => ({ ...headerQuery(place.path), enabled: place.format === Format.FormatImage }));
+const { data: header } = useQuery(() => ({
+  ...headerQuery(place.path),
+  enabled: place.format === Format.FormatImage,
+}));
 const facts = computed(() => {
   if (!header.value) return "";
   const { width, height, format, pixelFormat, mipmaps, bytes: size } = header.value;
   const mipText = mipmaps > 1 ? `${mipmaps} mip levels` : "";
-  return [`${width} × ${height}`, format.toUpperCase(), pixelFormat, mipText, bytes(size)].filter(Boolean).join(" · ");
+
+  return [`${width} × ${height}`, format.toUpperCase(), pixelFormat, mipText, bytes(size)]
+    .filter(Boolean)
+    .join(" · ");
 });
 const levels = computed(() => {
   const { width = 0, height = 0, mipmaps = 1 } = header.value ?? {};
+
   return Array.from({ length: mipmaps }, (_, index) => ({
     index,
     width: Math.max(1, width >> index),
@@ -48,6 +55,7 @@ function toSource(index: number): string {
 /** snapshot returns the shown level as a PNG, decoded by the files route, or null if the fetch fails. */
 async function snapshot(): Promise<Blob | null> {
   const response = await fetch(source.value);
+
   return response.ok ? response.blob() : null;
 }
 </script>
@@ -85,9 +93,14 @@ async function snapshot(): Promise<Blob | null> {
           />
         </template>
       </PictureViewport>
-      <p v-if="failed" class="absolute inset-x-0 top-12 text-center text-12 text-dimmed">This image is not shown.</p>
+      <p v-if="failed" class="absolute inset-x-0 top-12 text-center text-12 text-dimmed">
+        This image is not shown.
+      </p>
     </div>
-    <aside v-if="levels.length > 1" class="flex w-64 shrink-0 flex-col border-l border-default bg-muted">
+    <aside
+      v-if="levels.length > 1"
+      class="flex w-64 shrink-0 flex-col border-l border-default bg-muted"
+    >
       <div class="flex h-9 shrink-0 items-center gap-1.5 px-3 text-12 font-semibold text-toned">
         Mip levels<span class="font-normal text-dimmed">{{ levels.length }}</span>
       </div>
@@ -111,7 +124,9 @@ async function snapshot(): Promise<Blob | null> {
             />
           </span>
           Level {{ mip.index }}
-          <span class="ms-auto font-mono text-11 text-dimmed">{{ mip.width }} × {{ mip.height }}</span>
+          <span class="ms-auto font-mono text-11 text-dimmed"
+            >{{ mip.width }} × {{ mip.height }}</span
+          >
         </button>
       </div>
     </aside>

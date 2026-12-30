@@ -16,15 +16,22 @@ vi.stubGlobal("useOverlay", () => ({ create: () => ({ open: vi.fn() }) }));
 // the runtime's events and calls go nowhere; the bindings call Create.* at load, so the rest of the module is real
 vi.mock("@wailsio/runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@wailsio/runtime")>();
+
   return {
     ...actual,
     Events: { Emit: vi.fn(() => Promise.resolve()), On: vi.fn(() => () => undefined) },
-    Call: { ...actual.Call, ByID: vi.fn(() => Promise.resolve(null)), ByName: vi.fn(() => Promise.resolve(null)) },
+    Call: {
+      ...actual.Call,
+      ByID: vi.fn(() => Promise.resolve(null)),
+      ByName: vi.fn(() => Promise.resolve(null)),
+    },
   };
 });
 // the models need Monaco and the page; the stores open a file's model and close it, and read which are unsaved
 vi.mock("./src/pages/code/editor/models", () => ({
-  openModel: vi.fn(() => Promise.resolve({ caret: { line: 1, column: 1 }, model: { setValue: vi.fn() } })),
+  openModel: vi.fn(() =>
+    Promise.resolve({ caret: { line: 1, column: 1 }, model: { setValue: vi.fn() } }),
+  ),
   findModel: vi.fn(() => null),
   closeModel: vi.fn(),
   unsavedModels: vi.fn(() => []),
@@ -58,5 +65,6 @@ export function inApp<T>(make: () => T): T {
   app.use(pinia);
   app.use(PiniaColada);
   setActivePinia(pinia);
+
   return app.runWithContext(make);
 }

@@ -48,10 +48,14 @@ export function phrase(condition: Condition, refused: boolean): Piece[] {
   const check: Tone = refused ? "refused" : "required";
   if (isGranter(condition)) {
     const kinds = [...new Set(nodes.map((node) => node.what))].join(", ");
+
     return [...joinNodes(nodes), word(`(${kinds})`, "aside")];
   }
-  const block = condition.class === ConditionClass.ClassList ? "list" : condition.negated ? "refused" : "logic";
+
+  const block =
+    condition.class === ConditionClass.ClassList ? "list" : condition.negated ? "refused" : "logic";
   const value = !nodes.length && (condition.title || condition.value);
+
   return [
     ...(condition.negated && !condition.class ? [word("not", "refused")] : []),
     ...(condition.subject ? [word(condition.subject, "scope")] : []),
@@ -68,6 +72,7 @@ export function phrase(condition: Condition, refused: boolean): Piece[] {
 export function describeGate(conditions: Condition[]): string {
   const [first] = conditions;
   if (first && isGranter(first)) return `only ${describeHaving(first, !!first.negated)}`;
+
   return first?.negated ? "only if not" : "only if";
 }
 
@@ -76,14 +81,21 @@ export function describeGate(conditions: Condition[]): string {
  * With no dot to say it, having what grants a parameter takes a word: "has", or, negated, "lacks" the one or "has
  * none of" the several.
  */
-export function describeConditions(conditions: Condition[] | null | undefined, depth = 0): string[] {
+export function describeConditions(
+  conditions: Condition[] | null | undefined,
+  depth = 0,
+): string[] {
   return (conditions ?? []).flatMap((condition) => {
     const count = condition.text ? 0 : (condition.nodes?.length ?? 0);
     const verb = !count ? [] : [!condition.negated ? "has" : count > 1 ? "has none of" : "lacks"];
     const words = phrase(condition, false).map((piece) =>
       "text" in piece ? piece.text : labelOf(piece.node) + (piece.comma ? "," : ""),
     );
-    return ["  ".repeat(depth) + [...verb, ...words].join(" "), ...describeConditions(condition.conditions, depth + 1)];
+
+    return [
+      "  ".repeat(depth) + [...verb, ...words].join(" "),
+      ...describeConditions(condition.conditions, depth + 1),
+    ];
   });
 }
 </script>
@@ -107,7 +119,8 @@ const TONES: Record<Tone, string> = {
     <template v-for="(piece, position) in pieces" :key="position">
       <span v-if="'text' in piece" :class="TONES[piece.tone]">{{ piece.text }}</span>
       <span v-else class="inline-flex max-w-full items-center"
-        ><DefinitionPill :shown="piece.node" class="text-(--syn-reference)" /><template v-if="piece.comma"
+        ><DefinitionPill :shown="piece.node" class="text-(--syn-reference)" /><template
+          v-if="piece.comma"
           >,</template
         ></span
       >

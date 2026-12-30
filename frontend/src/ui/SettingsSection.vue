@@ -42,7 +42,9 @@ const { data: checks } = useQuery(checksQuery);
 const { data: topics } = useQuery(topicsQuery);
 const rows = computed(() =>
   catalog.value?.filter(
-    (row) => row.section === section && (keys.length ? keys.includes(row.key) : !DRAWN_APART.includes(row.key)),
+    (row) =>
+      row.section === section &&
+      (keys.length ? keys.includes(row.key) : !DRAWN_APART.includes(row.key)),
   ),
 );
 const off = computed(() => settings.value("code.checks").split(",").filter(Boolean));
@@ -75,7 +77,10 @@ function classifyControl(type: string) {
 
 /** describeScales returns one tab for each size of the interface the given setting allows. */
 function describeScales(row: Setting) {
-  return range(row.min ?? 0, (row.max ?? 0) + 1, 10).map((size) => ({ label: `${size}%`, value: `${size}` }));
+  return range(row.min ?? 0, (row.max ?? 0) + 1, 10).map((size) => ({
+    label: `${size}%`,
+    value: `${size}`,
+  }));
 }
 </script>
 

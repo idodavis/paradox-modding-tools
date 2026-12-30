@@ -27,7 +27,16 @@ const agentWidth = useSavedPixelSize(useTemplateRef("splitter"), 1, "pmt.agent.w
 const panes = computed<SplitterItem[]>(() => [
   { id: "page", slot: "page", order: 1, minSize: 40 },
   ...(THIS_WINDOW === "main" && agent.isPaneOpen && route.name && isWorkspacePage(route.name)
-    ? [{ id: "agent", slot: "agent", order: 2, sizeUnit: "px" as const, defaultSize: agentWidth.size(), minSize: 320 }]
+    ? [
+        {
+          id: "agent",
+          slot: "agent",
+          order: 2,
+          sizeUnit: "px" as const,
+          defaultSize: agentWidth.size(),
+          minSize: 320,
+        },
+      ]
     : []),
 ]);
 </script>

@@ -26,7 +26,13 @@ import SeverityCounts from "@/ui/SeverityCounts.vue";
 import SeverityMeter from "@/ui/SeverityMeter.vue";
 import VerdictHead from "@/ui/VerdictHead.vue";
 import { Severity, type SentenceSegment } from "@internal/facts/models";
-import { CheckKind, type Diagnostic, type ErrorLog, type Report, type Tally } from "@services/health/models";
+import {
+  CheckKind,
+  type Diagnostic,
+  type ErrorLog,
+  type Report,
+  type Tally,
+} from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
 
 const {
@@ -47,7 +53,10 @@ const {
   /** How many lines of the error log are the game's own. */
   game: number;
 }>();
-const emit = defineEmits<{ open: [view: string, mod?: string, diagnostic?: Diagnostic]; check: [code: string] }>();
+const emit = defineEmits<{
+  open: [view: string, mod?: string, diagnostic?: Diagnostic];
+  check: [code: string];
+}>();
 
 /** How many rows a panel lists. */
 const ROWS_SHOWN = 4;
@@ -72,7 +81,9 @@ const marks = computed(() => keyBy(severities.value ?? [], (row) => row.key));
 /** The severities that count, the worst first. */
 const counted = computed(() => (severities.value ?? []).filter((row) => row.counts));
 /** The severities a mod needs a fix for, where the game loses something. */
-const fixes = computed((): string[] => (severities.value ?? []).filter((row) => row.fix).map((row) => row.key));
+const fixes = computed((): string[] =>
+  (severities.value ?? []).filter((row) => row.fix).map((row) => row.key),
+);
 
 const checked = useTimeAgo(() => report.checkedAt);
 const order = computed(() => mods.map((mod) => mod.id));
@@ -90,11 +101,17 @@ const modRows = computed(() =>
         diagnostic,
         logged: listSiteKeys(diagnostic).some((key) => loggedSites.value.has(key)),
       }));
+
       return { mod, group, worst };
     }),
 );
 const busiest = computed(() =>
-  Math.max(1, ...modRows.value.map(({ group }) => sumBy(counted.value, ({ key }) => group?.counts?.[key] ?? 0))),
+  Math.max(
+    1,
+    ...modRows.value.map(({ group }) =>
+      sumBy(counted.value, ({ key }) => group?.counts?.[key] ?? 0),
+    ),
+  ),
 );
 const brokenCount = computed(
   () => modRows.value.filter(({ group }) => fixes.value.includes(group?.worst ?? "")).length,
@@ -102,6 +119,7 @@ const brokenCount = computed(
 /** The segments of the log's meter: the user's mods', the external mods' and the game's own lines. */
 const logShares = computed(() => {
   const all = Math.max(1, yours + external + game);
+
   return [
     { color: "bg-(--fg-2)", width: `${(yours / all) * 100}%` },
     { color: "bg-(--fg-3)", width: `${(external / all) * 100}%` },
@@ -132,6 +150,7 @@ const infoChecks = computed(() =>
       ),
       ({ count }) => count,
     );
+
     return count ? [plural(count, row.one, row.many)] : [];
   }).join(" · "),
 );
@@ -141,7 +160,10 @@ const panels = computed(() => [
     kicker: "Workspace compatibility",
     icon: "i-lucide-git-merge",
     color: resolveColor(report.conflicts),
-    verdict: describeVerdict(report.conflicts, report.conflicts.phrases?.[report.conflicts.worst] ?? ""),
+    verdict: describeVerdict(
+      report.conflicts,
+      report.conflicts.phrases?.[report.conflicts.worst] ?? "",
+    ),
     note: [
       ...(severities.value ?? []).flatMap(({ key, fix }) =>
         fix && key === report.conflicts.worst ? [] : (report.conflicts.phrases?.[key] ?? []),
@@ -171,7 +193,10 @@ const panels = computed(() => [
     icon: "i-lucide-terminal",
     color: "neutral",
     verdict: yours ? `${plural(yours, "line")} from your mods` : "Nothing from your mods",
-    note: [`${plural(yours + external + game, "line")} in all`, lastRun.value && `last run ${lastRun.value}`]
+    note: [
+      `${plural(yours + external + game, "line")} in all`,
+      lastRun.value && `last run ${lastRun.value}`,
+    ]
       .filter(Boolean)
       .join(" · "),
     footer: "Open the error log",
@@ -181,6 +206,7 @@ const panels = computed(() => [
 /** describeVerdict returns a panel's headline: the given words if something needs a fix. */
 function describeVerdict(tally: Tally, fix: string): string {
   if (fixes.value.includes(tally.worst)) return fix;
+
   return tally.counts?.warning ? "Nothing needs a fix" : "No problems";
 }
 
@@ -192,16 +218,22 @@ function resolveColor(tally: Tally): string {
 /** describeMeter returns a mod's meter, one segment for each severity that counts, or one whole segment for none. */
 function describeMeter(counts: Tally["counts"] | undefined): { color: string; count: number }[] {
   const segments = counted.value.map(({ key, color }) => ({ color, count: counts?.[key] ?? 0 }));
-  return segments.some((segment) => segment.count) ? segments : [{ color: "success", count: busiest.value }];
+
+  return segments.some((segment) => segment.count)
+    ? segments
+    : [{ color: "success", count: busiest.value }];
 }
 
 /** describeLogPlace returns the mod a log row is about and the file it names. */
 function describeLogPlace(row: Diagnostic): SentenceSegment[] {
   const site = row.sites?.[0];
+
   return [
     { text: workspace.originName(row.origin), style: "mod" },
     { text: " · " },
-    site ? { text: site.place.relativePath, style: "path" } : { text: row.facts?.named ?? "", style: "code" },
+    site
+      ? { text: site.place.relativePath, style: "path" }
+      : { text: row.facts?.named ?? "", style: "code" },
   ];
 }
 </script>
@@ -209,10 +241,14 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
 <template>
   <div class="flex h-full min-h-0 flex-col gap-4 px-6 py-4.5">
     <div class="flex shrink-0 items-start gap-2">
-      <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted">Load order</span>
+      <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted"
+        >Load order</span
+      >
       <LoadOrder :order="order" :editable="false" class="min-w-0" />
       <span class="grow" />
-      <span v-if="checked" class="shrink-0 text-11 leading-7 whitespace-nowrap text-dimmed">Checked {{ checked }}</span>
+      <span v-if="checked" class="shrink-0 text-11 leading-7 whitespace-nowrap text-dimmed"
+        >Checked {{ checked }}</span
+      >
     </div>
     <div class="grid min-h-0 grow grid-cols-[1.1fr_1fr_1fr] gap-3.5">
       <section
@@ -249,7 +285,9 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
                 :style="{ color: `var(--ui-${marks[check.severity]?.color})` }"
               />
               <span class="min-w-0 grow truncate">{{ check.label }}</span>
-              <span class="shrink-0 font-semibold tabular-nums">{{ describeCount(check.count) }}</span>
+              <span class="shrink-0 font-semibold tabular-nums">{{
+                describeCount(check.count)
+              }}</span>
             </button>
             <p v-if="infoChecks" class="flex items-start gap-2.5 px-3 py-2 text-12 text-dimmed">
               <UIcon :name="marks.info?.icon ?? 'i-lucide-info'" class="mt-0.5 size-3.5 shrink-0" />
@@ -266,12 +304,17 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
                 <ModAvatar :mod="modRow.mod" size="sm" />
                 <span class="flex min-w-0 grow flex-col gap-1.25">
                   <span class="flex items-center gap-2 text-12">
-                    <span class="grow truncate font-medium text-highlighted">{{ modRow.mod.descriptor.name }}</span>
+                    <span class="grow truncate font-medium text-highlighted">{{
+                      modRow.mod.descriptor.name
+                    }}</span>
                     <LeftOutMark v-if="modRow.mod.leftOut" />
                     <SeverityCounts :counts="modRow.group?.counts" />
                   </span>
                   <UTooltip text="Problems by severity, against the mod with the most">
-                    <SeverityMeter :segments="describeMeter(modRow.group?.counts)" :scale="busiest" />
+                    <SeverityMeter
+                      :segments="describeMeter(modRow.group?.counts)"
+                      :scale="busiest"
+                    />
                   </UTooltip>
                 </span>
               </button>
@@ -289,10 +332,18 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
                   /></span>
                 </template>
                 <template v-if="diagnostic.brief?.length" #detail>
-                  <span class="min-w-0 truncate text-11 text-dimmed"><FactText :segments="diagnostic.brief" /></span>
+                  <span class="min-w-0 truncate text-11 text-dimmed"
+                    ><FactText :segments="diagnostic.brief"
+                  /></span>
                 </template>
                 <template v-if="logged" #trailing>
-                  <UBadge label="in the log" color="neutral" variant="subtle" size="sm" class="shrink-0" />
+                  <UBadge
+                    label="in the log"
+                    color="neutral"
+                    variant="subtle"
+                    size="sm"
+                    class="shrink-0"
+                  />
                 </template>
               </DiagnosticRow>
             </template>
@@ -310,13 +361,16 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
               </span>
               <span class="flex items-center gap-3 text-11 text-dimmed">
                 <span class="flex items-center gap-1.25">
-                  <span class="size-1.5 rounded-full bg-(--fg-2)" />{{ plural(yours, "line") }} from your mods
+                  <span class="size-1.5 rounded-full bg-(--fg-2)" />{{ plural(yours, "line") }} from
+                  your mods
                 </span>
                 <span v-if="external" class="flex items-center gap-1.25">
-                  <span class="size-1.5 rounded-full bg-(--fg-3)" />{{ plural(external, "line") }} from external mods
+                  <span class="size-1.5 rounded-full bg-(--fg-3)" />{{ plural(external, "line") }}
+                  from external mods
                 </span>
                 <span class="flex items-center gap-1.25">
-                  <span class="size-1.5 rounded-full bg-accented" />{{ plural(game, "line") }} the game's own
+                  <span class="size-1.5 rounded-full bg-accented" />{{ plural(game, "line") }} the
+                  game's own
                 </span>
               </span>
             </div>
@@ -327,7 +381,9 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
               @open="emit('open', 'log', undefined, row)"
             >
               <template #detail>
-                <span class="min-w-0 truncate text-11 text-dimmed"><FactText :segments="describeLogPlace(row)" /></span>
+                <span class="min-w-0 truncate text-11 text-dimmed"
+                  ><FactText :segments="describeLogPlace(row)"
+                /></span>
               </template>
               <template v-if="topRepeated" #leading>
                 <span class="flex w-9 shrink-0 justify-center">

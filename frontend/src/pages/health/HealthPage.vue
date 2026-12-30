@@ -46,14 +46,14 @@ const {
 }>();
 
 /** A RailRow is one row of the rail, a view or one mod's view. */
-type RailRow = {
+interface RailRow {
   view: string;
   label: string;
   icon?: string;
   mod?: Mod;
   counts?: Tally["counts"];
   lines?: number;
-};
+}
 
 /** The rail's pane, wide enough for a long mod name and its counts. */
 const RAIL = {
@@ -87,7 +87,10 @@ const { data: report, error } = useQuery(() => ({
   ...reportQuery(order.value),
   enabled: workspace.isOpen() && !!state.value,
 }));
-const { data: errorLog, error: logError } = useQuery(() => ({ ...errorLogQuery, enabled: workspace.isOpen() }));
+const { data: errorLog, error: logError } = useQuery(() => ({
+  ...errorLogQuery,
+  enabled: workspace.isOpen(),
+}));
 const visible = useShown();
 // The mods' files may have changed while the page was away.
 onActivated(() => {
@@ -115,8 +118,11 @@ const landing = computed(() => {
   if (!wanted.value) return { view: "summary", mod: "" };
   if (conflicts.value.some(matchDiagnostic)) return { view: "conflicts", mod: "" };
   if (patches.value.some(matchDiagnostic)) return { view: "patch", mod: "" };
-  const owner = mods.value.find((other) => groups.value[other.id]?.diagnostics?.some(matchDiagnostic));
+  const owner = mods.value.find((other) =>
+    groups.value[other.id]?.diagnostics?.some(matchDiagnostic),
+  );
   if (owner) return { view: "mod", mod: owner.id };
+
   return { view: logRows.value.some(matchLogRow) ? "log" : "summary", mod: "" };
 });
 const shown = computed(() => view || landing.value.view);
@@ -125,7 +131,9 @@ const panes = computed<SplitterItem[]>(() =>
   shown.value === "summary" ? [VIEW] : [{ ...RAIL, defaultSize: railWidth.size() }, VIEW],
 );
 const currentId = computed(() => mod || landing.value.mod);
-const current = computed(() => mods.value.find((other) => other.id === currentId.value) ?? mods.value[0]);
+const current = computed(
+  () => mods.value.find((other) => other.id === currentId.value) ?? mods.value[0],
+);
 const filter = shallowRef(name);
 watch(
   () => name,
@@ -139,13 +147,16 @@ watch(
 );
 /** The diagnostics of the view shown, where the route's row is the index of the open one. */
 const shownDiagnostics = computed(() => listDiagnostics(shown.value, current.value?.id));
-const opened = computed((): Diagnostic | undefined => (row ? shownDiagnostics.value[Number(row)] : undefined));
+const opened = computed((): Diagnostic | undefined =>
+  row ? shownDiagnostics.value[Number(row)] : undefined,
+);
 useChip(() => {
   if (!opened.value) return null;
 
   const { code: check, key, sites } = opened.value;
   const site = sites?.[0];
   const where = site ? ` at ${site.place.path} line ${site.line}` : "";
+
   return makeChip(check, `Health's ${check} diagnostic about ${key}${where}`);
 });
 
@@ -153,7 +164,9 @@ const { data: overview } = useQuery(() => ({
   ...overviewQuery,
   enabled: workspace.isOpen() && shown.value === "mod",
 }));
-const currentOverview = computed(() => overview.value?.find((counts) => counts.mod === current.value?.id));
+const currentOverview = computed(() =>
+  overview.value?.find((counts) => counts.mod === current.value?.id),
+);
 
 const { mutate: reorder, isLoading: saving } = useMutation({
   mutation: (next: string[]) => ReorderMods(id, next),
@@ -183,10 +196,18 @@ const rail = computed((): { title: string; rows: RailRow[] }[] =>
           icon: "i-lucide-git-merge",
           counts: report.value?.conflicts.counts,
         },
-        { view: "patch", label: "Patches", icon: "i-lucide-history", counts: report.value?.patch.counts },
+        {
+          view: "patch",
+          label: "Patches",
+          icon: "i-lucide-history",
+          counts: report.value?.patch.counts,
+        },
       ],
     },
-    { title: "Your mods", rows: mods.value.filter((workspaceMod) => !workspaceMod.external).map(toModRow) },
+    {
+      title: "Your mods",
+      rows: mods.value.filter((workspaceMod) => !workspaceMod.external).map(toModRow),
+    },
     {
       title: "External mods · not yours to fix",
       rows: mods.value.filter((workspaceMod) => workspaceMod.external).map(toModRow),
@@ -228,6 +249,7 @@ function listDiagnostics(view: string, modId?: string): Diagnostic[] {
   if (view === "conflicts") return conflicts.value;
   if (view === "patch") return patches.value;
   if (view === "log") return logRows.value;
+
   return view === "mod" ? (groups.value[modId ?? ""]?.diagnostics ?? []) : [];
 }
 
@@ -236,7 +258,11 @@ function show(next: string, modId?: string, diagnostic?: Diagnostic): void {
   filter.value = "";
   checks.value = [];
   void router.replace({
-    query: { view: next, mod: modId, row: diagnostic && String(listDiagnostics(next, modId).indexOf(diagnostic)) },
+    query: {
+      view: next,
+      mod: modId,
+      row: diagnostic && String(listDiagnostics(next, modId).indexOf(diagnostic)),
+    },
   });
 }
 
@@ -288,7 +314,9 @@ function openRow(diagnostic: Diagnostic): void {
       @dragging="railWidth.save"
     >
       <template #rail>
-        <nav class="flex min-w-0 grow flex-col gap-0.5 overflow-y-auto border-e border-default bg-muted p-2">
+        <nav
+          class="flex min-w-0 grow flex-col gap-0.5 overflow-y-auto border-e border-default bg-muted p-2"
+        >
           <template v-for="group in rail" :key="group.title">
             <span v-if="group.title" class="px-2 pt-3 pb-1 text-11 font-semibold text-dimmed">
               {{ group.title }}
@@ -310,11 +338,18 @@ function openRow(diagnostic: Diagnostic): void {
               </span>
               <span class="min-w-0 grow truncate font-medium">{{ railRow.label }}</span>
               <UTooltip v-if="railRow.mod?.external" text="External mod">
-                <UIcon name="i-lucide-package" class="size-3.5 shrink-0 text-dimmed" aria-label="External mod" />
+                <UIcon
+                  name="i-lucide-package"
+                  class="size-3.5 shrink-0 text-dimmed"
+                  aria-label="External mod"
+                />
               </UTooltip>
               <LeftOutMark v-if="railRow.mod?.leftOut" />
               <SeverityCounts v-if="railRow.counts" :counts="railRow.counts" />
-              <span v-else-if="railRow.lines !== undefined" class="shrink-0 text-11 text-toned tabular-nums">
+              <span
+                v-else-if="railRow.lines !== undefined"
+                class="shrink-0 text-11 text-toned tabular-nums"
+              >
                 {{ describeCount(railRow.lines) }}
               </span>
             </button>

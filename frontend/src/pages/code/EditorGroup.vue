@@ -9,7 +9,14 @@ import type { ContextMenuItem, DropdownMenuItem } from "@nuxt/ui";
 import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
 
-import { compare, compareWithGame, findCommand, findGameCopy, findKbds, hideDisabled } from "../../app/commands";
+import {
+  compare,
+  compareWithGame,
+  findCommand,
+  findGameCopy,
+  findKbds,
+  hideDisabled,
+} from "../../app/commands";
 import { copiesQuery, fileQuery, folderQuery, loadQuery, outlineQuery } from "../../queries";
 import { useAgentStore } from "../../stores/agent";
 import { canSplit, useEditorStore, type Group, type Side, type Tab } from "../../stores/editor";
@@ -63,17 +70,28 @@ const zone = shallowRef<Zone | null>(null);
 
 const activeTab = computed(() => group.tabs.find((tab) => tab.id === group.active));
 const place = computed(() => (activeTab.value ? editor.placeOf(activeTab.value.key) : null));
-const model = computed(() => (activeTab.value && !activeTab.value.side ? findModel(activeTab.value.key) : null));
-const hasCode = computed(() => !activeTab.value?.side && !!place.value && VIEWS[place.value.format].view === "code");
-const { data: file } = useQuery(() => ({ ...fileQuery(place.value?.path ?? ""), enabled: hasCode.value }));
-const isUnshown = computed(() => !!place.value && (!VIEWS[place.value.format].view || !!file.value?.binary));
+const model = computed(() =>
+  activeTab.value && !activeTab.value.side ? findModel(activeTab.value.key) : null,
+);
+const hasCode = computed(
+  () => !activeTab.value?.side && !!place.value && VIEWS[place.value.format].view === "code",
+);
+const { data: file } = useQuery(() => ({
+  ...fileQuery(place.value?.path ?? ""),
+  enabled: hasCode.value,
+}));
+const isUnshown = computed(
+  () => !!place.value && (!VIEWS[place.value.format].view || !!file.value?.binary),
+);
 const isDrawable = computed(() => editor.isDrawable(activeTab.value));
 const isVisual = computed(() => active && editor.mode === "visual" && isDrawable.value);
 const isMarkdown = computed(() => editor.isMarkdown(activeTab.value));
 // A Markdown file shown rendered, in its tab's own Visual.
 const isRendered = computed(() => isMarkdown.value && editor.viewOf(activeTab.value) === "visual");
 const markdownBar = useTemplateRef<HTMLElement>("markdownBar");
-const isTopRight = computed(() => THIS_WINDOW === "main" && editor.layout().rows[0]?.columns.at(-1)?.id === group.id);
+const isTopRight = computed(
+  () => THIS_WINDOW === "main" && editor.layout().rows[0]?.columns.at(-1)?.id === group.id,
+);
 const rows = computed(() => group.tabs.map(describe));
 const code = useTemplateRef("code");
 
@@ -93,7 +111,8 @@ const {
   data: within,
   variables: located,
 } = useMutation({
-  mutation: ({ place: { path }, caret }: Model) => editorApi.ListAncestors(path, caret.line, caret.column),
+  mutation: ({ place: { path }, caret }: Model) =>
+    editorApi.ListAncestors(path, caret.line, caret.column),
 });
 // A file outside the workspace is under no root: its path is its one crumb. A tab with no text has no keys.
 const crumbs = computed(() => [
@@ -109,7 +128,9 @@ const { data: copies } = useQuery(() => ({
   enabled: place.value?.origin === VANILLA && !activeTab.value?.side,
 }));
 const replacement = computed(() =>
-  place.value?.origin === VANILLA && copies.value && copies.value.length > 1 ? copies.value.at(-1) : undefined,
+  place.value?.origin === VANILLA && copies.value && copies.value.length > 1
+    ? copies.value.at(-1)
+    : undefined,
 );
 // The file of the tab whose menu is open.
 const menuPlace = shallowRef<Place | null>(null);
@@ -117,11 +138,16 @@ const { data: menuCopies } = useQuery(() => ({
   ...copiesQuery(menuPlace.value?.path ?? ""),
   enabled: !!menuPlace.value && menuPlace.value.origin !== VANILLA,
 }));
-const menuGameCopy = computed(() => menuPlace.value && findGameCopy(menuPlace.value, menuCopies.value));
+const menuGameCopy = computed(
+  () => menuPlace.value && findGameCopy(menuPlace.value, menuCopies.value),
+);
 
 watch(
   () => group.active,
-  (id) => strip.value?.querySelector(`[data-tab="${CSS.escape(id ?? "")}"]`)?.scrollIntoView({ inline: "nearest" }),
+  (id) =>
+    strip.value
+      ?.querySelector(`[data-tab="${CSS.escape(id ?? "")}"]`)
+      ?.scrollIntoView({ inline: "nearest" }),
   { flush: "post" },
 );
 watchDebounced(
@@ -160,6 +186,7 @@ async function loadCrumb(dir?: string): Promise<void> {
 /** toFolder returns the path of the folder a breadcrumb names, by its index among the crumbs. */
 function toFolder(index: number): string {
   const shown = place.value;
+
   return shown
     ? `${shown.root}/${shown.relativePath
         .split("/")
@@ -171,6 +198,7 @@ function toFolder(index: number): string {
 /** describeFolder returns the menu of a folder's entries. A file opens, and a folder lists its own entries instead. */
 async function describeFolder(dir: string): Promise<DropdownMenuItem[]> {
   const entries = (await loadQuery(folderQuery(dir))) ?? [];
+
   return entries.map((entry) => ({
     label: entry.name,
     icon: entry.isDir ? "i-lucide-folder" : findIcon(entry),
@@ -188,9 +216,14 @@ async function describeEntries(): Promise<DropdownMenuItem[]> {
   const shown = place.value;
   if (!shown) return [];
   const symbols = (await loadQuery(outlineQuery(shown.path))) ?? [];
+
   return symbols.map((symbol) => ({
     label: symbol.title || symbol.name,
-    onSelect: () => editor.show(shown, { lineNumber: symbol.range.startLineNumber, column: symbol.range.startColumn }),
+    onSelect: () =>
+      editor.show(shown, {
+        lineNumber: symbol.range.startLineNumber,
+        column: symbol.range.startColumn,
+      }),
   }));
 }
 
@@ -198,6 +231,7 @@ async function describeEntries(): Promise<DropdownMenuItem[]> {
 function describe(tab: Tab) {
   const tabPlace = editor.placeOf(tab.key);
   const path = tabPlace?.relativePath ?? tab.key;
+
   return {
     tab,
     tabPlace,
@@ -211,6 +245,7 @@ function describe(tab: Tab) {
     stale: !!findModel(tab.key)?.diskText,
   };
 }
+
 type Row = ReturnType<typeof describe>;
 
 /** setMode activates this group and shows its tab's code or Visual, as the switch picked. */
@@ -234,7 +269,8 @@ function renderedText(fileModel: Model): string {
 function writeMarkdown(fileModel: Model, markdown: string): void {
   const current = fileModel.model.getValue();
   const text = current.endsWith("\n") && !markdown.endsWith("\n") ? `${markdown}\n` : markdown;
-  if (text !== current) applyEdits(fileModel, [{ range: fileModel.model.getFullModelRange(), text }]);
+  if (text !== current)
+    applyEdits(fileModel, [{ range: fileModel.model.getFullModelRange(), text }]);
 }
 
 /** select makes this group active and shows a row's tab, if the tab has a file or is the start tab. */
@@ -245,7 +281,8 @@ function select(row: Row): void {
 
 /** activateGroup makes this group active when the pointer goes down in it. On a tab it waits for the click. */
 function activateGroup(event: PointerEvent): void {
-  if (!(event.target instanceof Element && event.target.closest("[data-tab]"))) editor.activate(group.id);
+  if (!(event.target instanceof Element && event.target.closest("[data-tab]")))
+    editor.activate(group.id);
 }
 
 /** closeTabs closes the given tabs of this group. It asks about unsaved files first and closes none on a no. */
@@ -275,14 +312,18 @@ function startDrag(event: DragEvent, row: Row): void {
 
 /** dropOutside moves a tab into a window of its own when it was dropped outside this window. The start tab stays. */
 function dropOutside(event: DragEvent): void {
-  const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-tab]")?.dataset.tab : "";
+  const id =
+    event.target instanceof HTMLElement
+      ? event.target.closest<HTMLElement>("[data-tab]")?.dataset.tab
+      : "";
   const outside =
     event.screenX < window.screenX ||
     event.screenX > window.screenX + window.outerWidth ||
     event.screenY < window.screenY ||
     event.screenY > window.screenY + window.outerHeight;
   const isStart = group.tabs.some((tab) => tab.id === id && tab.start);
-  if (id && !isStart && outside && event.dataTransfer?.dropEffect === "none") windows.popOut("editor", [id]);
+  if (id && !isStart && outside && event.dataTransfer?.dropEffect === "none")
+    windows.popOut("editor", [id]);
 }
 
 /** dropTab brings a dragged tab, from this window or another, to this group or to a new group beside it. */
@@ -299,8 +340,10 @@ function findLanding(event: DragEvent): number {
   const tabs = [...(strip.value?.querySelectorAll("[data-tab]") ?? [])];
   const index = tabs.findIndex((tab) => {
     const box = tab.getBoundingClientRect();
+
     return event.clientX < box.left + box.width / 2;
   });
+
   return index < 0 ? tabs.length : index;
 }
 
@@ -375,6 +418,7 @@ function endDrag(): void {
 function buildMenu(row: Row): ContextMenuItem[][] {
   const filePlace = row.tabPlace;
   const fileModel = findModel(row.tab.key);
+
   return hideDisabled([
     [
       {
@@ -383,14 +427,21 @@ function buildMenu(row: Row): ContextMenuItem[][] {
         disabled: !fileModel?.unsaved,
         onSelect: () => fileModel && saveModel(fileModel),
       },
-      { label: "Save all", disabled: !SAVE_ALL?.when(), onSelect: (event) => SAVE_ALL?.onSelect?.(event) },
+      {
+        label: "Save all",
+        disabled: !SAVE_ALL?.when(),
+        onSelect: (event) => SAVE_ALL?.onSelect?.(event),
+      },
     ],
     [
       { label: "Close", onSelect: () => void closeTabs([row.tab]) },
       { label: "Close the others", onSelect: () => void closeTabs(listOthers(row.tab.id)) },
       {
         label: "Close tabs to the right",
-        onSelect: () => void closeTabs(group.tabs.slice(group.tabs.findIndex((tab) => tab.id === row.tab.id) + 1)),
+        onSelect: () =>
+          void closeTabs(
+            group.tabs.slice(group.tabs.findIndex((tab) => tab.id === row.tab.id) + 1),
+          ),
       },
       {
         label: "Close saved",
@@ -417,13 +468,23 @@ function buildMenu(row: Row): ContextMenuItem[][] {
       {
         label: "Compare with the game's copy",
         // menuGameCopy belongs to the tab whose menu opened last.
-        disabled: !!row.tab.side || menuPlace.value?.foldedPath !== filePlace?.foldedPath || !menuGameCopy.value,
+        disabled:
+          !!row.tab.side ||
+          menuPlace.value?.foldedPath !== filePlace?.foldedPath ||
+          !menuGameCopy.value,
         onSelect: () => filePlace && compareWithGame(filePlace),
       },
-      { label: "Select for compare", disabled: !filePlace, onSelect: () => (editor.compareFile = filePlace ?? null) },
+      {
+        label: "Select for compare",
+        disabled: !filePlace,
+        onSelect: () => (editor.compareFile = filePlace ?? null),
+      },
       {
         label: `Compare with ${editor.compareFile?.relativePath}`,
-        disabled: !filePlace || !editor.compareFile || editor.compareFile.foldedPath === filePlace.foldedPath,
+        disabled:
+          !filePlace ||
+          !editor.compareFile ||
+          editor.compareFile.foldedPath === filePlace.foldedPath,
         onSelect: () => filePlace && editor.compareFile && compare(editor.compareFile, filePlace),
       },
     ],
@@ -449,7 +510,11 @@ function buildMenu(row: Row): ContextMenuItem[][] {
           ],
         ]),
     [
-      { label: "Copy path", disabled: !filePlace, onSelect: () => filePlace && void Clipboard.SetText(filePlace.path) },
+      {
+        label: "Copy path",
+        disabled: !filePlace,
+        onSelect: () => filePlace && void Clipboard.SetText(filePlace.path),
+      },
       {
         label: "Reveal in explorer",
         disabled: !filePlace || !REVEAL?.when(),
@@ -487,7 +552,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
       <template v-if="!isVisual">
         <div
           ref="strip"
-          class="flex min-w-0 items-start overflow-x-auto overflow-y-hidden [scrollbar-color:auto] [scrollbar-width:auto]"
+          class="flex min-w-0 [scrollbar-width:auto] [scrollbar-color:auto] items-start overflow-x-auto overflow-y-hidden"
           @wheel.passive="strip && !$event.deltaX && (strip.scrollLeft += $event.deltaY)"
           @dragover="overStrip"
           @dragleave="leaveStrip"
@@ -531,10 +596,21 @@ const actions = computed<DropdownMenuItem[]>(() => [
               <UIcon v-else name="i-lucide-file" class="size-3.5 shrink-0 text-dimmed" />
               <span class="truncate" :class="{ italic: row.tab.preview }">{{ row.label }}</span>
               <span v-if="row.suffix" class="text-dimmed">{{ row.suffix }}</span>
-              <UIcon v-else-if="row.readOnly" name="i-lucide-lock" class="size-3 shrink-0 text-dimmed" />
-              <span v-if="row.stale" class="size-1.5 shrink-0 rounded-full bg-warning" title="Changed on disk" />
+              <UIcon
+                v-else-if="row.readOnly"
+                name="i-lucide-lock"
+                class="size-3 shrink-0 text-dimmed"
+              />
+              <span
+                v-if="row.stale"
+                class="size-1.5 shrink-0 rounded-full bg-warning"
+                title="Changed on disk"
+              />
               <span class="flex size-5 shrink-0 items-center justify-center">
-                <span v-if="row.unsaved" class="size-1.5 rounded-full bg-(--fg-2) group-hover:hidden" />
+                <span
+                  v-if="row.unsaved"
+                  class="size-1.5 rounded-full bg-(--fg-2) group-hover:hidden"
+                />
                 <UButton
                   icon="i-lucide-x"
                   variant="ghost"
@@ -554,7 +630,13 @@ const actions = computed<DropdownMenuItem[]>(() => [
         <span class="grow" />
         <div class="flex shrink-0 items-center gap-0.5 px-2">
           <UDropdownMenu :items="actions">
-            <UButton icon="i-lucide-ellipsis" variant="ghost" size="sm" square aria-label="Tab actions" />
+            <UButton
+              icon="i-lucide-ellipsis"
+              variant="ghost"
+              size="sm"
+              square
+              aria-label="Tab actions"
+            />
           </UDropdownMenu>
           <UTooltip v-if="isTopRight" text="Wiki pane" :kbds="findKbds('editor.toggleWiki')">
             <UButton
@@ -571,7 +653,11 @@ const actions = computed<DropdownMenuItem[]>(() => [
           </UTooltip>
         </div>
       </template>
-      <div v-else id="visual-tools" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-2" />
+      <div
+        v-else
+        id="visual-tools"
+        class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-2"
+      />
       <UTooltip v-if="isDrawable || isMarkdown" text="Code or Visual" :kbds="findKbds('code.mode')">
         <UTabs
           :model-value="isVisual || isRendered ? 'visual' : 'code'"
@@ -598,8 +684,20 @@ const actions = computed<DropdownMenuItem[]>(() => [
         variant="outline"
         @click="comparing = true"
       />
-      <UButton label="Keep mine" size="xs" color="neutral" variant="ghost" @click="saveMine(model)" />
-      <UButton label="Take the disk's" size="xs" color="neutral" variant="ghost" @click="applyDisk(model)" />
+      <UButton
+        label="Keep mine"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="saveMine(model)"
+      />
+      <UButton
+        label="Take the disk's"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="applyDisk(model)"
+      />
       <UModal
         :open="comparing"
         fullscreen
@@ -608,15 +706,27 @@ const actions = computed<DropdownMenuItem[]>(() => [
       >
         <template #header>
           <span class="text-13 font-semibold">Compare</span>
-          <UBadge label="Changed on disk while you had unsaved text" color="warning" variant="subtle" />
+          <UBadge
+            label="Changed on disk while you had unsaved text"
+            color="warning"
+            variant="subtle"
+          />
           <span class="font-mono text-11.5 text-dimmed">{{ model.place.relativePath }}</span>
           <span class="grow" />
           <UButton label="Keep mine" color="neutral" variant="outline" @click="saveMine(model)" />
           <UButton label="Take the disk's" @click="applyDisk(model)" />
-          <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" @click="comparing = false" />
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            aria-label="Close"
+            @click="comparing = false"
+          />
         </template>
         <template #body>
-          <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-default">
+          <div
+            class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-default"
+          >
             <CompareView
               :left="model.diskText.text"
               :right="model.model.getValue()"
@@ -654,9 +764,13 @@ const actions = computed<DropdownMenuItem[]>(() => [
           v-if="index <= folderCount"
           :items="crumbMenu"
           :content="{ align: 'start' }"
-          @update:open="(open) => open && loadCrumb(index < folderCount ? toFolder(index) : undefined)"
+          @update:open="
+            (open) => open && loadCrumb(index < folderCount ? toFolder(index) : undefined)
+          "
         >
-          <button type="button" :class="[CRUMB, index === folderCount && 'text-toned']">{{ part }}</button>
+          <button type="button" :class="[CRUMB, index === folderCount && 'text-toned']">
+            {{ part }}
+          </button>
         </UDropdownMenu>
         <span v-else class="font-mono text-highlighted">{{ part }}</span>
       </template>
@@ -676,11 +790,18 @@ const actions = computed<DropdownMenuItem[]>(() => [
         :root="activeTab.root"
       />
       <template v-else-if="place">
-        <ImageView v-if="VIEWS[place.format].view === 'image'" :key="place.foldedPath" :place="place" />
+        <ImageView
+          v-if="VIEWS[place.format].view === 'image'"
+          :key="place.foldedPath"
+          :place="place"
+        />
         <template v-else-if="model">
           <VisualPane v-if="isVisual" :key="place.foldedPath" :model="model" />
           <template v-else-if="isRendered">
-            <div ref="markdownBar" class="flex h-9 shrink-0 items-center border-b border-default bg-elevated px-2" />
+            <div
+              ref="markdownBar"
+              class="flex h-9 shrink-0 items-center border-b border-default bg-elevated px-2"
+            />
             <RichEditor
               :key="place.foldedPath"
               :model-value="renderedText(model)"
@@ -739,7 +860,10 @@ const actions = computed<DropdownMenuItem[]>(() => [
             <CodeEditor ref="code" :key="place.foldedPath" :model="model" :active="active" />
           </template>
         </template>
-        <p v-else-if="isUnshown" class="flex flex-1 items-center justify-center bg-(--bg-0) text-12 text-dimmed">
+        <p
+          v-else-if="isUnshown"
+          class="flex flex-1 items-center justify-center bg-(--bg-0) text-12 text-dimmed"
+        >
           PMT can't show this file.
         </p>
       </template>

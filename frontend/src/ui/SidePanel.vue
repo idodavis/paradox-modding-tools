@@ -34,7 +34,9 @@ function isNamed(tab: T): boolean {
   <aside class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted">
     <div
       class="flex shrink-0 items-center gap-0.5"
-      :class="collapsed ? 'flex-col px-1 py-1.5' : '@container/tabs border-b border-default px-1.5 py-0.5'"
+      :class="
+        collapsed ? 'flex-col px-1 py-1.5' : '@container/tabs border-b border-default px-1.5 py-0.5'
+      "
       :style="!collapsed && { minHeight: `${tabsHeight}rem` }"
     >
       <UTooltip
@@ -48,7 +50,10 @@ function isNamed(tab: T): boolean {
           :icon="tab.icon"
           :label="isNamed(tab) ? tab.label : undefined"
           :square="!isNamed(tab)"
-          :ui="{ leadingIcon: collapsed ? ICON.rail : ICON.open, label: '@max-[20rem]/tabs:hidden' }"
+          :ui="{
+            leadingIcon: collapsed ? ICON.rail : ICON.open,
+            label: '@max-[20rem]/tabs:hidden',
+          }"
           :aria-label="tab.label"
           :color="shown === tab.value ? 'primary' : 'neutral'"
           :variant="shown === tab.value ? 'soft' : 'ghost'"

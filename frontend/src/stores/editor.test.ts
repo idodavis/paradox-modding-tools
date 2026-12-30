@@ -106,11 +106,9 @@ describe("groups", () => {
     expect(second?.tabs.map((tab) => tab.id)).toEqual(["file:a", "file:c"]);
     editor.activate(first?.id ?? "");
     editor.move("file:b", first?.id ?? "", "right");
-    expect(editor.layout().rows[0]?.columns.map((group) => group.tabs.map((tab) => tab.id))).toEqual([
-      ["file:c"],
-      ["file:b"],
-      ["file:a", "file:c"],
-    ]);
+    expect(
+      editor.layout().rows[0]?.columns.map((group) => group.tabs.map((tab) => tab.id)),
+    ).toEqual([["file:c"], ["file:b"], ["file:a", "file:c"]]);
   });
 
   it("closes a file's model only when its last tab closes", () => {

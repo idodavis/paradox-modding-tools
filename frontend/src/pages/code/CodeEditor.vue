@@ -28,7 +28,14 @@ import {
   hideDisabled,
   overrideEntry,
 } from "../../app/commands";
-import { baselineQuery, copiesQuery, detailQuery, loadQuery, reportQuery, wikiPagesQuery } from "../../queries";
+import {
+  baselineQuery,
+  copiesQuery,
+  detailQuery,
+  loadQuery,
+  reportQuery,
+  wikiPagesQuery,
+} from "../../queries";
 import { useAgentStore } from "../../stores/agent";
 import { useEditorStore } from "../../stores/editor";
 import { useSearchStore } from "../../stores/search";
@@ -42,7 +49,14 @@ import { attachHover } from "./editor/hover";
 import type { Model } from "./editor/models";
 import { editorOptions } from "./editor/monaco";
 import { SHOW_DETAILS } from "./editor/providers";
-import { attachReview, closeReview, followBaseline, keepChange, undoChange, type LineChange } from "./editor/review";
+import {
+  attachReview,
+  closeReview,
+  followBaseline,
+  keepChange,
+  undoChange,
+  type LineChange,
+} from "./editor/review";
 
 const { model, active } = defineProps<{ model: Model; active: boolean }>();
 
@@ -73,7 +87,9 @@ const host = useTemplateRef("host");
 const view = shallowRef<editor.IStandaloneCodeEditor>();
 const diff = shallowRef<editor.IStandaloneDiffEditor>();
 const hovering = shallowRef<ReturnType<typeof attachHover>>();
-const anchor = { getBoundingClientRect: () => hovering.value?.hover.value?.anchor ?? new DOMRect() };
+const anchor = {
+  getBoundingClientRect: () => hovering.value?.hover.value?.anchor ?? new DOMRect(),
+};
 let stopChanges = () => {};
 defineExpose({ view });
 
@@ -87,6 +103,7 @@ const { mutate: loadCaret, data: caretFacts } = useMutation({
       findOverride(model.place, caret.lineNumber, caret.column),
       editorApi.ListAncestors(model.place.path, caret.lineNumber, caret.column),
     ]);
+
     return { hoverCard, fixes: fixes ?? [], override, within: within ?? [] };
   },
 });
@@ -114,8 +131,10 @@ const { data: pages } = useQuery(() => ({
 }));
 /** lookup is the hover card's wiki lookup: its lexicon row, else its file's first wiki page, else undefined. */
 const lookup = computed((): WikiLookup | undefined => {
-  if (hoverCard.value?.lexicon) return { database: hoverCard.value.lexicon, key: hoverCard.value.title };
+  if (hoverCard.value?.lexicon)
+    return { database: hoverCard.value.lexicon, key: hoverCard.value.title };
   const title = pages.value?.[0];
+
   return title ? { title } : undefined;
 });
 const { data: copies } = useQuery(() => ({
@@ -173,7 +192,8 @@ const askRefusal = computed(() => {
 const { mutate: sendAsk, isLoading: isAsking } = useMutation({
   mutation: async () => {
     const lines = model.lines ?? { start: model.caret.line, end: model.caret.line };
-    const lineLabel = lines.start === lines.end ? `line ${lines.start}` : `lines ${lines.start} to ${lines.end}`;
+    const lineLabel =
+      lines.start === lines.end ? `line ${lines.start}` : `lines ${lines.start} to ${lines.end}`;
     await agent.run(
       `In the file ${model.place.path}, at ${lineLabel}: ${askText.value}\n` +
         "Change only that file, with your file tools, and answer in one short sentence.",
@@ -188,7 +208,8 @@ function openAsk(): void {
   const caret = view.value?.getPosition();
   const spot = caret && view.value?.getScrolledVisiblePosition(caret);
   const frame = view.value?.getDomNode()?.getBoundingClientRect();
-  if (spot && frame) askRect.value = new DOMRect(frame.left + spot.left, frame.top + spot.top, 0, spot.height);
+  if (spot && frame)
+    askRect.value = new DOMRect(frame.left + spot.left, frame.top + spot.top, 0, spot.height);
 }
 
 /**
@@ -208,7 +229,8 @@ let isRevealing = false;
 
 onMounted(() => {
   const isAsked = active && !!editorStore.findRequest(model.place.foldedPath);
-  isRevealing = isUnderReview.value && !isAsked && model.caret.line === 1 && model.caret.column === 1;
+  isRevealing =
+    isUnderReview.value && !isAsked && model.caret.line === 1 && model.caret.column === 1;
   build();
 });
 onBeforeUnmount(teardown);
@@ -256,7 +278,9 @@ function build(): void {
   });
   codeEditor.onDidChangeCursorSelection(({ selection }) => {
     // eslint-disable-next-line vue/no-mutating-props -- the model is state shared by every group that shows the file
-    model.lines = selection.isEmpty() ? null : { start: selection.startLineNumber, end: selection.endLineNumber };
+    model.lines = selection.isEmpty()
+      ? null
+      : { start: selection.startLineNumber, end: selection.endLineNumber };
   });
   codeEditor.addAction({
     id: "pmt.findAllReferences",
@@ -330,7 +354,10 @@ function describeReadOnly(place: Place): string {
   if (place.origin === VANILLA)
     return "Game files are read only. Right-click to override a definition in a mod, or to copy the file into one.";
   const isWorkshop = workspace.listMods().some((mod) => mod.id === place.origin && mod.workshop);
-  const advice = isWorkshop ? "" : " If it is your own mod, switch off External mod on its card in Settings.";
+  const advice = isWorkshop
+    ? ""
+    : " If it is your own mod, switch off External mod on its card in Settings.";
+
   return `${workspace.originName(place.origin)} is an external mod, so PMT keeps it read only. Make a mod for your changes.${advice}`;
 }
 
@@ -348,7 +375,9 @@ function run(action: string): void {
 
 /** joinSelections joins the text of the selections with line breaks. */
 function joinSelections(): string {
-  return (view.value?.getSelections() ?? []).map((range) => model.model.getValueInRange(range)).join("\n");
+  return (view.value?.getSelections() ?? [])
+    .map((range) => model.model.getValueInRange(range))
+    .join("\n");
 }
 
 /** replaceSelections replaces the selections with the given text. An empty text deletes them. */
@@ -389,14 +418,36 @@ const groups = computed<ContextMenuItem[][]>(() => [
     })),
   ],
   [
-    { label: "Go to definition", kbds: ["F12"], onSelect: () => run("editor.action.revealDefinition") },
-    { label: "Peek definition", kbds: ["Alt F12"], onSelect: () => run("editor.action.peekDefinition") },
-    { label: "Peek references", kbds: ["Shift F12"], onSelect: () => run("editor.action.goToReferences") },
+    {
+      label: "Go to definition",
+      kbds: ["F12"],
+      onSelect: () => run("editor.action.revealDefinition"),
+    },
+    {
+      label: "Peek definition",
+      kbds: ["Alt F12"],
+      onSelect: () => run("editor.action.peekDefinition"),
+    },
+    {
+      label: "Peek references",
+      kbds: ["Shift F12"],
+      onSelect: () => run("editor.action.goToReferences"),
+    },
     { label: "Find all references", kbds: ["Shift Alt F12"], onSelect: () => findAll() },
     ...(hoverCard.value?.node
-      ? [{ label: "Find what fires this", onSelect: () => hoverCard.value && findFirers(hoverCard.value) }]
+      ? [
+          {
+            label: "Find what fires this",
+            onSelect: () => hoverCard.value && findFirers(hoverCard.value),
+          },
+        ]
       : []),
-    { label: "Rename", kbds: ["F2"], disabled: model.place.readOnly, onSelect: () => run("editor.action.rename") },
+    {
+      label: "Rename",
+      kbds: ["F2"],
+      disabled: model.place.readOnly,
+      onSelect: () => run("editor.action.rename"),
+    },
   ],
   [
     {
@@ -464,7 +515,13 @@ const groups = computed<ContextMenuItem[][]>(() => [
       onSelect: () => void Clipboard.Text().then(replaceSelections),
     },
   ],
-  [{ label: "Command palette", kbds: findKbds("palette.open"), onSelect: () => commandBus.emit("palette.open") }],
+  [
+    {
+      label: "Command palette",
+      kbds: findKbds("palette.open"),
+      onSelect: () => commandBus.emit("palette.open"),
+    },
+  ],
 ]);
 const menu = computed(() => hideDisabled(groups.value));
 </script>
@@ -522,7 +579,11 @@ const menu = computed(() => hideDisabled(groups.value));
               class="w-max max-w-198"
             >
               <template #footer>
-                <span v-for="[key, action] in HOVER_KEYS" :key="key" class="flex items-center gap-1">
+                <span
+                  v-for="[key, action] in HOVER_KEYS"
+                  :key="key"
+                  class="flex items-center gap-1"
+                >
                   <UKbd :value="key" />{{ action }}
                 </span>
                 <span v-if="hovering.hover.value.hoverCard?.node" class="flex items-center gap-1">
@@ -565,7 +626,13 @@ const menu = computed(() => hideDisabled(groups.value));
               size="sm"
               @click="closeAsk()"
             />
-            <UButton v-else type="submit" label="Send" size="sm" :disabled="!!askRefusal || !askText.trim()" />
+            <UButton
+              v-else
+              type="submit"
+              label="Send"
+              size="sm"
+              :disabled="!!askRefusal || !askText.trim()"
+            />
           </form>
         </template>
       </UPopover>

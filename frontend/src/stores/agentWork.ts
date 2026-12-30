@@ -28,17 +28,17 @@ export type Subagent = Thread & {
 };
 
 /** A PlanDocument is a plan an agent wrote as a document, in Markdown. */
-export type PlanDocument = {
+export interface PlanDocument {
   id: string; // the agent's id for it, or its file's path where the agent gave none
   text: string;
   path: string; // its file on disk, "" for a document the agent keeps in no file
   previousText: string; // its text before the agent last changed it, "" if it never did
   request: string; // the id of the part that asks to start on it, "" while none asks
   isApproved: boolean; // whether the user's last answer was to start on it
-};
+}
 
 /** A Work is what a session has beside its own thread. */
-export type Work = {
+export interface Work {
   subagents: Subagent[];
 
   /**
@@ -53,7 +53,7 @@ export type Work = {
   shownPlan: string; // the id of the document the pinned row shows, "" for none
   planFolder: string; // the folder where its agent keeps its plan files, "" where it has none
   homePlanFolder: string; // a part of the path of the agent's own folder of plan files outside the workspace, "" for none
-};
+}
 
 /** A SessionWork is a session as this file sees it: its own thread and its work. */
 type SessionWork = Thread & Work;
@@ -149,19 +149,29 @@ export function applyPlanRequest(
  * of the text, which is cut. A new document and a changed one get a line in
  * the transcript.
  */
-export function applyDocument(session: SessionWork, update: { id: string; text: string; path: string }): PlanDocument {
+export function applyDocument(
+  session: SessionWork,
+  update: { id: string; text: string; path: string },
+): PlanDocument {
   const text = update.text.trimEnd();
   const existing =
-    session.documents.find((other) => other.id === update.id) ?? session.documents.find((other) => other.text === text);
+    session.documents.find((other) => other.id === update.id) ??
+    session.documents.find((other) => other.text === text);
   const isChanged = existing?.text !== text;
   const fresh = { ...update, text, previousText: "", request: "", isApproved: false };
   if (!existing) session.documents.push(fresh);
-  else if (isChanged) Object.assign(existing, { previousText: existing.text, text, isApproved: false });
+  else if (isChanged)
+    Object.assign(existing, { previousText: existing.text, text, isApproved: false });
   // A new document is taken back from the session, where it is reactive.
   const document = existing ?? session.documents.find((other) => other.id === update.id) ?? fresh;
   if (update.path) document.path = update.path;
   if (isChanged)
-    session.parts.push({ kind: "plan", id: `d${session.parts.length}`, plan: document.id, isUpdate: !!existing });
+    session.parts.push({
+      kind: "plan",
+      id: `d${session.parts.length}`,
+      plan: document.id,
+      isUpdate: !!existing,
+    });
   session.shownPlan = document.id;
 
   return document;
@@ -177,7 +187,8 @@ export function applyDocument(session: SessionWork, update: { id: string; text: 
 export function isPlanFile(session: Work, path: string): boolean {
   const folder = `${session.planFolder}/`.replaceAll("\\", "/").toLowerCase();
   const file = path.replaceAll("\\", "/").toLowerCase();
-  const isHome = !!session.homePlanFolder && file.includes(`/${session.homePlanFolder.toLowerCase()}/`);
+  const isHome =
+    !!session.homePlanFolder && file.includes(`/${session.homePlanFolder.toLowerCase()}/`);
 
   return ((!!session.planFolder && file.startsWith(folder)) || isHome) && file.endsWith(".md");
 }

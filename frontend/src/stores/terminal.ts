@@ -25,17 +25,24 @@ import { useSettingsStore } from "./settings";
 import { THIS_WINDOW, useWindowsStore } from "./windows";
 
 /** A Console is one shell as this window draws it: its xterm and its stream from Go. */
-type Console = {
+interface Console {
   shell: Shell;
   xterm: Terminal;
   fit: FitAddon;
   serialize: SerializeAddon;
   stream: ReturnType<typeof Stream>;
   offset: number; // the output xterm has drawn up to
-};
+}
 
 /** A Message is what this window sends Go on a shell's stream. */
-type Message = { shell?: string; input?: string; binary?: string; columns?: number; rows?: number; offset?: number };
+interface Message {
+  shell?: string;
+  input?: string;
+  binary?: string;
+  columns?: number;
+  rows?: number;
+  offset?: number;
+}
 
 /** ANSI holds the eight ANSI colors, as xterm's theme names them. */
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
@@ -60,7 +67,8 @@ export const useTerminalStore = defineStore("terminal", () => {
       launch((path, columns, rows) => terminal.Start(path, program, columns, rows), folder),
   });
   const { mutateAsync: run } = useMutation({
-    mutation: (command: string[]) => launch((path, columns, rows) => terminal.Run(path, command, columns, rows)),
+    mutation: (command: string[]) =>
+      launch((path, columns, rows) => terminal.Run(path, command, columns, rows)),
   });
   const { mutate: close } = useMutation({ mutation: (id: string) => terminal.Close(id) });
   const { mutate: sendFile } = useMutation({
@@ -105,9 +113,11 @@ export const useTerminalStore = defineStore("terminal", () => {
       shellConsole.xterm.dispose();
       consoles.delete(id);
     }
+
     for (const shell of running) if (!consoles.has(shell.id)) consoles.set(shell.id, attach(shell));
     // The shell shown stays until the list has loaded and lacks it.
-    if (holding.value && shells.value && !consoles.has(active.value)) active.value = running.at(-1)?.id ?? "";
+    if (holding.value && shells.value && !consoles.has(active.value))
+      active.value = running.at(-1)?.id ?? "";
   }
 
   /** attach makes a shell's console. Go sends the screen to write first on its stream. */
@@ -135,30 +145,38 @@ export const useTerminalStore = defineStore("terminal", () => {
     ];
     addons.forEach((addon) => xterm.loadAddon(addon));
     xterm.unicode.activeVersion = "11";
-    xterm.registerLinkProvider({ provideLinks: (row, callback) => void listLinks(shellConsole, row).then(callback) });
+    xterm.registerLinkProvider({
+      provideLinks: (row, callback) => void listLinks(shellConsole, row).then(callback),
+    });
     xterm.attachCustomKeyEventHandler((event) => applyKey(shellConsole, event));
     const send = (message: Message): void => {
       if (shellConsole.stream.readyState === shellConsole.stream.OPEN) {
         shellConsole.stream.send(JSON.stringify(message));
       }
     };
+
     xterm.onData((input) => send({ input }));
     xterm.onBinary((binary) => send({ binary }));
     xterm.onResize(({ cols, rows }) => send({ columns: cols, rows }));
-    shellConsole.stream.addEventListener("open", () => shellConsole.stream.send(JSON.stringify({ shell: shell.id })));
+    shellConsole.stream.addEventListener("open", () =>
+      shellConsole.stream.send(JSON.stringify({ shell: shell.id })),
+    );
     let isScreen = true;
     shellConsole.stream.addEventListener("message", (event) => {
       const bytes = new Uint8Array((event as MessageEvent<ArrayBuffer>).data);
       if (isScreen) {
         isScreen = false;
         writeScreen(shellConsole, JSON.parse(decoder.decode(bytes)) as Screen);
+
         return;
       }
+
       xterm.write(bytes, () => {
         shellConsole.offset += bytes.length;
         send({ offset: shellConsole.offset });
       });
     });
+
     return shellConsole;
   }
 
@@ -188,27 +206,34 @@ export const useTerminalStore = defineStore("terminal", () => {
 
   /** applyKey handles a key pressed in a shell's terminal. It returns true if xterm should handle the key too. */
   function applyKey(shellConsole: Console, event: KeyboardEvent): boolean {
-    const isShiftEnter = event.key === "Enter" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    const isShiftEnter =
+      event.key === "Enter" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
     // Shift Enter sends ESC CR, which adds a line in Claude Code. xterm asks again for the keypress, which would send
     // a CR of its own.
     if (isShiftEnter) {
       if (event.type === "keydown") shellConsole.xterm.input("\x1b\r");
+
       return false;
     }
+
     if (event.type !== "keydown" || !event.ctrlKey || event.altKey || event.metaKey) return true;
     const key = event.key.toLowerCase();
     if (key === "c" && (event.shiftKey || shellConsole.xterm.hasSelection())) {
       event.preventDefault();
       event.stopPropagation();
       void Clipboard.SetText(shellConsole.xterm.getSelection());
+
       return false;
     }
+
     if (key === "f" && !event.shiftKey) {
       event.preventDefault();
       event.stopPropagation();
       findOpen.value = true;
+
       return false;
     }
+
     return key !== "v" && !isAppKey(event);
   }
 
@@ -216,13 +241,20 @@ export const useTerminalStore = defineStore("terminal", () => {
   async function listLinks(shellConsole: Console, row: number): Promise<ILink[] | undefined> {
     const { text, cells } = readLine(shellConsole.xterm, row);
     if (!text.trim()) return undefined;
-    return ((await terminal.FindOutputSites(shellConsole.shell.id, text)) ?? []).flatMap((found) => {
-      const [start, end] = [cells[found.start], cells[found.end - 1]];
-      if (!start || !end) return [];
-      const position = { lineNumber: found.site.line, column: Math.max(found.site.range.startColumn, 1) };
-      const activate = (): void => editor.show(found.site.place, position, "navigate");
-      return [{ range: { start, end }, text: text.slice(found.start, found.end), activate }];
-    });
+
+    return ((await terminal.FindOutputSites(shellConsole.shell.id, text)) ?? []).flatMap(
+      (found) => {
+        const [start, end] = [cells[found.start], cells[found.end - 1]];
+        if (!start || !end) return [];
+        const position = {
+          lineNumber: found.site.line,
+          column: Math.max(found.site.range.startColumn, 1),
+        };
+        const activate = (): void => editor.show(found.site.place, position, "navigate");
+
+        return [{ range: { start, end }, text: text.slice(found.start, found.end), activate }];
+      },
+    );
   }
 
   /** findFile returns the file the shells work on: this window's active file, else the main window's, or null. */
@@ -275,6 +307,7 @@ export const useTerminalStore = defineStore("terminal", () => {
 function resolveTheme(): ITheme {
   const style = getComputedStyle(document.documentElement);
   const token = (suffix: string): string => style.getPropertyValue(`--${suffix}`).trim();
+
   return {
     background: token("bg-0"),
     foreground: token("fg-1"),
@@ -293,6 +326,7 @@ function resolveTheme(): ITheme {
 /** isAppKey reports whether a key is the shortcut of a command that reaches the app from a terminal. */
 function isAppKey(event: KeyboardEvent): boolean {
   const command = findBinding(listPressedKeys(event));
+
   return !!command && APP_COMMANDS.includes(command.id);
 }
 
@@ -315,6 +349,7 @@ function readLine(xterm: Terminal, row: number): { text: string; cells: IBufferC
       for (let unit = 0; unit < chars.length; unit++) cells.push({ x: x + 1, y: y + 1 });
     }
   }
+
   return { text, cells };
 }
 

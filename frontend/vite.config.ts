@@ -85,7 +85,9 @@ const contextual = {
   variants: {
     size: { md: menu.item },
     active: {
-      false: { item: "data-highlighted:before:bg-(--accent-soft) data-[state=open]:before:bg-(--accent-soft)" },
+      false: {
+        item: "data-highlighted:before:bg-(--accent-soft) data-[state=open]:before:bg-(--accent-soft)",
+      },
     },
   },
 };
@@ -135,16 +137,40 @@ export default defineConfig({
           slots: { leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
           variants: {
             size: {
-              xs: { base: "h-6 px-2 py-0 text-12 gap-1.5", leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
-              sm: { base: "h-7 px-2.5 py-0 text-12 gap-1.5", leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
-              md: { base: "h-8 px-3.5 py-0 text-13 gap-1.5", leadingIcon: "size-3.5", trailingIcon: "size-3.5" },
+              xs: {
+                base: "h-6 px-2 py-0 text-12 gap-1.5",
+                leadingIcon: "size-3.5",
+                trailingIcon: "size-3.5",
+              },
+              sm: {
+                base: "h-7 px-2.5 py-0 text-12 gap-1.5",
+                leadingIcon: "size-3.5",
+                trailingIcon: "size-3.5",
+              },
+              md: {
+                base: "h-8 px-3.5 py-0 text-13 gap-1.5",
+                leadingIcon: "size-3.5",
+                trailingIcon: "size-3.5",
+              },
             },
           },
           compoundVariants: [
-            { color: "neutral", variant: "outline", class: "bg-elevated text-highlighted hover:bg-accented" },
-            { color: "neutral", variant: "ghost", class: "text-toned hover:bg-accented hover:text-highlighted" },
+            {
+              color: "neutral",
+              variant: "outline",
+              class: "bg-elevated text-highlighted hover:bg-accented",
+            },
+            {
+              color: "neutral",
+              variant: "ghost",
+              class: "text-toned hover:bg-accented hover:text-highlighted",
+            },
             // pressed
-            { color: "neutral", variant: "soft", class: "bg-accented text-highlighted ring ring-inset ring-accented" },
+            {
+              color: "neutral",
+              variant: "soft",
+              class: "bg-accented text-highlighted ring ring-inset ring-accented",
+            },
             // disabled, it loses the accent
             {
               color: "primary",
@@ -163,20 +189,37 @@ export default defineConfig({
             },
             // danger
             { color: "error", variant: "soft", class: "bg-(--red-soft) hover:bg-(--red-soft)" },
-            { square: true, size: "xs", class: { base: "size-5.5 px-0 justify-center", leadingIcon: "size-3.5" } },
-            { square: true, size: "sm", class: { base: "w-7 px-0 justify-center", leadingIcon: "size-4" } },
-            { square: true, size: "md", class: { base: "w-8 px-0 justify-center", leadingIcon: "size-4" } },
+            {
+              square: true,
+              size: "xs",
+              class: { base: "size-5.5 px-0 justify-center", leadingIcon: "size-3.5" },
+            },
+            {
+              square: true,
+              size: "sm",
+              class: { base: "w-7 px-0 justify-center", leadingIcon: "size-4" },
+            },
+            {
+              square: true,
+              size: "md",
+              class: { base: "w-8 px-0 justify-center", leadingIcon: "size-4" },
+            },
           ],
           defaultVariants: { color: "neutral", variant: "outline" },
         },
-        input: { variants: { size: field.sizes, variant: field.variant }, compoundVariants: field.compoundVariants },
+        input: {
+          variants: { size: field.sizes, variant: field.variant },
+          compoundVariants: field.compoundVariants,
+        },
         select: listbox,
         selectMenu: listbox,
         inputMenu: listbox,
         dropdownMenu: contextual,
         contextMenu: contextual,
         // content stays inside the rounded corners
-        popover: { slots: { content: "overflow-hidden bg-elevated rounded-xl ring-0 shadow-(--shadow)" } },
+        popover: {
+          slots: { content: "overflow-hidden bg-elevated rounded-xl ring-0 shadow-(--shadow)" },
+        },
         // a toast has a menu's shadow in place of the ring
         toast: { slots: { root: "ring-0 shadow-(--shadow)" } },
         // a dialog has 12px corners and the theme's shadow
@@ -194,7 +237,8 @@ export default defineConfig({
               md: {
                 base: "w-7.5",
                 container: "h-4.5",
-                thumb: "size-3 data-[state=checked]:translate-x-3 data-[state=checked]:rtl:-translate-x-3",
+                thumb:
+                  "size-3 data-[state=checked]:translate-x-3 data-[state=checked]:rtl:-translate-x-3",
               },
             },
           },
@@ -224,7 +268,10 @@ export default defineConfig({
             },
           },
           compoundVariants: [
-            { active: false, class: { item: "data-highlighted:not-data-disabled:before:bg-(--accent-soft)" } },
+            {
+              active: false,
+              class: { item: "data-highlighted:not-data-disabled:before:bg-(--accent-soft)" },
+            },
           ],
         },
         // a field's label sits over its control; horizontal is a settings row with the control at the end
@@ -306,7 +353,8 @@ export default defineConfig({
                 header: "items-center gap-3",
                 item: "flex w-auto flex-1 items-center gap-2 text-start last:flex-none",
                 container: "contents",
-                separator: "static order-last h-px flex-1 bg-accented group-data-[state=completed]:bg-accented",
+                separator:
+                  "static order-last h-px flex-1 bg-accented group-data-[state=completed]:bg-accented",
                 title:
                   "text-12 font-medium whitespace-nowrap text-dimmed group-data-[state=completed]:text-toned group-data-[state=active]:text-highlighted",
               },
@@ -342,7 +390,9 @@ export default defineConfig({
             {
               color: "primary",
               variant: "card",
-              class: { item: "has-data-[state=checked]:border-primary has-data-[state=checked]:bg-(--accent-soft)" },
+              class: {
+                item: "has-data-[state=checked]:border-primary has-data-[state=checked]:bg-(--accent-soft)",
+              },
             },
           ],
         },
@@ -357,17 +407,31 @@ export default defineConfig({
                 trigger: "grow-0 h-5.5 rounded-sm text-toned",
                 indicator: "rounded-sm bg-accented shadow-none",
               },
-              link: { list: "py-0 ps-2 pe-1.5 gap-0.5", trigger: "h-8 text-dimmed", indicator: "h-0.5 -bottom-px" },
+              link: {
+                list: "py-0 ps-2 pe-1.5 gap-0.5",
+                trigger: "h-8 text-dimmed",
+                indicator: "h-0.5 -bottom-px",
+              },
             },
           },
           compoundVariants: [
             {
               variant: "pill",
-              class: { indicator: "inset-y-0.5 bg-accented", trigger: "data-[state=active]:text-highlighted" },
+              class: {
+                indicator: "inset-y-0.5 bg-accented",
+                trigger: "data-[state=active]:text-highlighted",
+              },
             },
             // a pill list is as wide as its buttons
-            { orientation: "horizontal", variant: "pill", class: { root: "items-start", list: "w-fit" } },
-            { variant: "link", class: { indicator: "bg-primary", trigger: "data-[state=active]:text-highlighted" } },
+            {
+              orientation: "horizontal",
+              variant: "pill",
+              class: { root: "items-start", list: "w-fit" },
+            },
+            {
+              variant: "link",
+              class: { indicator: "bg-primary", trigger: "data-[state=active]:text-highlighted" },
+            },
           ],
           defaultVariants: { color: "neutral" },
         },
@@ -395,7 +459,9 @@ export default defineConfig({
         kbd: {
           base: "normal-case font-mono rounded-sm",
           variants: { size: { md: "h-4.5 min-w-4.5 px-1.25 text-tiny" } },
-          compoundVariants: [{ color: "neutral", variant: "outline", class: "bg-muted text-dimmed ring-accented" }],
+          compoundVariants: [
+            { color: "neutral", variant: "outline", class: "bg-muted text-dimmed ring-accented" },
+          ],
         },
         table: {
           slots: {

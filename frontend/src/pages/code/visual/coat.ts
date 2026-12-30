@@ -2,7 +2,14 @@ import Color from "colorjs.io";
 import { Range } from "monaco-editor/editor/editor.api";
 
 import { fileUrl } from "@/queries";
-import type { ChannelWeight, Coat, CoatOverlay, Instance, Layer, Recolor } from "@services/visual/models";
+import type {
+  ChannelWeight,
+  Coat,
+  CoatOverlay,
+  Instance,
+  Layer,
+  Recolor,
+} from "@services/visual/models";
 import type { Mod, Place } from "@services/workspace/models";
 
 /** An Rgba is a color as red, green, blue and alpha, each out of one. */
@@ -29,6 +36,7 @@ export function drawCoat(canvas: HTMLCanvasElement, coat: Coat, size: number): P
   const { width, height } = findSize(coat, size);
   const drawing = {};
   latest.set(canvas, drawing);
+
   return buildCoat(coat, coat.shading, width, height).then((field) => {
     if (latest.get(canvas) !== drawing) return;
     canvas.width = width;
@@ -49,18 +57,27 @@ export async function drawTile(canvas: unknown, path: string, rule: Recolor | nu
 /** Reports whether a layer may be changed: it is writable, in the given file, and in the coat's own block. */
 export function isOwn(coat: Coat, layer: Layer, place: Place): boolean {
   const isInFile = layer.place.foldedPath === place.foldedPath;
+
   return !layer.place.readOnly && isInFile && Range.containsRange(coat.range, layer.range);
 }
 
 /** listMods lists the given mods as select items. */
-export function listMods(mods: readonly Mod[] | null | undefined): { label: string; value: string }[] {
+export function listMods(
+  mods: readonly Mod[] | null | undefined,
+): { label: string; value: string }[] {
   return (mods ?? []).map((mod) => ({ label: mod.descriptor.name || mod.id, value: mod.id }));
 }
 
 /** findBoxes finds the boxes each layer's instances cover on the coat's canvas. A layer with none covers it all. */
 export function findBoxes(coat: Coat, size: number): Map<number, DOMRect[]> {
   const { width, height } = findSize(coat, size);
-  const corners = [new DOMPoint(-1, -1), new DOMPoint(1, -1), new DOMPoint(1, 1), new DOMPoint(-1, 1)];
+  const corners = [
+    new DOMPoint(-1, -1),
+    new DOMPoint(1, -1),
+    new DOMPoint(1, 1),
+    new DOMPoint(-1, 1),
+  ];
+
   return new Map(
     (coat.layers ?? []).map((layer, index) => {
       const boxes = (layer.instances ?? []).map((instance) => {
@@ -68,34 +85,54 @@ export function findBoxes(coat: Coat, size: number): Map<number, DOMRect[]> {
         const points = corners.map(({ x, y }) =>
           matrix.transformPoint(new DOMPoint((x * width) / 2, (y * height) / 2)),
         );
-        const [left, right] = [Math.min(...points.map(({ x }) => x)), Math.max(...points.map(({ x }) => x))];
-        const [top, bottom] = [Math.min(...points.map(({ y }) => y)), Math.max(...points.map(({ y }) => y))];
+        const [left, right] = [
+          Math.min(...points.map(({ x }) => x)),
+          Math.max(...points.map(({ x }) => x)),
+        ];
+        const [top, bottom] = [
+          Math.min(...points.map(({ y }) => y)),
+          Math.max(...points.map(({ y }) => y)),
+        ];
+
         return new DOMRect(left, top, right - left, bottom - top);
       });
+
       return [index, boxes.length ? boxes : [new DOMRect(0, 0, width, height)]];
     }),
   );
 }
 
 /** recolor recolors pixels as the shader does: the first color blends toward each other color by its channel. */
-export function recolor(pixels: ImageData, channels: readonly string[], colors: readonly string[]): ImageData {
+export function recolor(
+  pixels: ImageData,
+  channels: readonly string[],
+  colors: readonly string[],
+): ImageData {
   const [start, ...targets] = colors.map(toRgba);
   const result = new ImageData(pixels.width, pixels.height);
   for (let offset = 0; offset < pixels.data.length; offset += 4) {
     const color: Rgba = [...start];
     channels.forEach((channel, position) => {
       const fraction = findChannel(pixels, offset, channel);
-      color.forEach((value, part) => (color[part] = value + ((targets[position]?.[part] ?? value) - value) * fraction));
+      color.forEach(
+        (value, part) =>
+          (color[part] = value + ((targets[position]?.[part] ?? value) - value) * fraction),
+      );
     });
     writeColor(result, offset, color);
   }
+
   return result;
 }
 
 /** findSize finds the size of the canvas a coat is drawn on, its longer side being the given size. */
 function findSize(coat: Coat, size: number): { width: number; height: number } {
   const scale = size / (Math.max(coat.width, coat.height) || size);
-  return { width: Math.round(coat.width * scale) || size, height: Math.round(coat.height * scale) || size };
+
+  return {
+    width: Math.round(coat.width * scale) || size,
+    height: Math.round(coat.height * scale) || size,
+  };
 }
 
 /** buildCoat draws a coat's layers onto a canvas the size of its field, then lays the cloth's shading over them. */
@@ -111,6 +148,7 @@ async function buildCoat(
     const layerCanvas = await buildLayer(layer, shading, width, height);
     if (layerCanvas) context?.drawImage(layerCanvas, 0, 0);
   }
+
   if (context && shading?.overlay.strength) {
     const cloth = await loadPixels(shading.path, width, height);
     const gray = new ImageData(width, height);
@@ -118,10 +156,12 @@ async function buildCoat(
       const value = findChannel(cloth, offset, shading.overlay.channel);
       writeColor(gray, offset, [value, value, value, 1]);
     }
+
     context.globalCompositeOperation = "hard-light";
     context.globalAlpha = shading.overlay.strength;
     context.drawImage(toCanvas(gray), 0, 0);
   }
+
   return field;
 }
 
@@ -139,6 +179,7 @@ function listPasses(coat: Coat): Layer[] {
     if (last?.layer === layer && last.instances.length) last.instances.push(instance);
     else passes.push({ layer, instances: [instance] });
   }
+
   return passes.map(({ layer, instances }) => (instances.length ? { ...layer, instances } : layer));
 }
 
@@ -165,8 +206,10 @@ async function buildLayer(
     } else {
       context.drawImage(source, 0, 0, width, height);
     }
+
     context.restore();
   }
+
   const masks = [
     ...(layer.mask ? [{ path: layer.mask, alpha: buildRegionMask(layer.maskChannels ?? []) }] : []),
     ...(layer.isEmblem && shading?.grain.strength
@@ -179,9 +222,11 @@ async function buildLayer(
     for (let offset = 0; offset < alphas.data.length; offset += 4) {
       writeColor(alphas, offset, [1, 1, 1, mask.alpha(pixels, offset)]);
     }
+
     context.globalCompositeOperation = "destination-in";
     context.drawImage(toCanvas(alphas), 0, 0);
   }
+
   return canvas;
 }
 
@@ -197,6 +242,7 @@ async function buildTexture(
   if (!path) return null;
   const image = await loadImage(path, side);
   if (!rule) return image;
+
   return toCanvas(resolveRecolor(readPixels(image, image.naturalWidth, image.naturalHeight), rule));
 }
 
@@ -205,8 +251,11 @@ function buildMatrix(instance: Instance, isSub: boolean, width: number, height: 
   const [scaleX, scaleY] = instance.scale;
   const [across, down] = instance.position;
   // A sub is placed by its corner, and any other layer by its center.
-  const [centerX, centerY] = isSub ? [across + Math.abs(scaleX) / 2, down + Math.abs(scaleY) / 2] : [across, down];
+  const [centerX, centerY] = isSub
+    ? [across + Math.abs(scaleX) / 2, down + Math.abs(scaleY) / 2]
+    : [across, down];
   const aspect = width / height;
+
   return new DOMMatrix()
     .translate(centerX * width, centerY * height)
     .scale(Math.abs(scaleX), Math.abs(scaleY))
@@ -234,25 +283,31 @@ function resolveRecolor(pixels: ImageData, rule: Recolor): ImageData {
         color[part] += (target - color[part]) * rule.overlay.strength;
       }
     }
+
     if (rule.alpha) color[3] = findChannel(pixels, offset, rule.alpha);
     writeColor(result, offset, color);
   }
+
   return result;
 }
 
 /** buildRegionMask builds the alpha a mask keeps of a pattern's pixel. */
-function buildRegionMask(channels: readonly string[]): (pixels: ImageData, offset: number) => number {
+function buildRegionMask(
+  channels: readonly string[],
+): (pixels: ImageData, offset: number) => number {
   return (pixels, offset) =>
     channels.reduce((sum, channel) => {
       const later = CHANNELS.slice(CHANNELS.indexOf(channel) + 1, REGION_CHANNELS).split("");
       const rest = later.reduce((total, other) => total + findChannel(pixels, offset, other), 0);
+
       return sum + Math.max(0, findChannel(pixels, offset, channel) - rest);
     }, 0);
 }
 
 /** buildGrainMask builds the alpha the cloth's grain gives an emblem's pixel. */
 function buildGrainMask(grain: ChannelWeight): (pixels: ImageData, offset: number) => number {
-  return (pixels, offset) => Math.min(1, findChannel(pixels, offset, grain.channel) * grain.strength);
+  return (pixels, offset) =>
+    Math.min(1, findChannel(pixels, offset, grain.channel) * grain.strength);
 }
 
 /**
@@ -268,6 +323,7 @@ function loadImage(path: string, side: number): Promise<HTMLImageElement> {
     image = element.decode().then(() => element);
     images.set(url, image);
   }
+
   return image;
 }
 
@@ -282,6 +338,7 @@ function readPixels(image: HTMLImageElement, width: number, height: number): Ima
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return new ImageData(width, height);
   context.drawImage(image, 0, 0, width, height);
+
   return context.getImageData(0, 0, width, height);
 }
 
@@ -294,6 +351,7 @@ function buildCanvas(width: number, height: number): HTMLCanvasElement {
 function toCanvas(pixels: ImageData): HTMLCanvasElement {
   const canvas = buildCanvas(pixels.width, pixels.height);
   canvas.getContext("2d")?.putImageData(pixels, 0, 0);
+
   return canvas;
 }
 
@@ -304,7 +362,10 @@ function findChannel(pixels: ImageData, offset: number, channel: string): number
 
 /** writeColor writes four numbers out of one as the pixel at the given offset, each kept between zero and one. */
 function writeColor(pixels: ImageData, offset: number, color: Rgba): void {
-  color.forEach((value, part) => (pixels.data[offset + part] = Math.round(Math.min(1, Math.max(0, value)) * 255)));
+  color.forEach(
+    (value, part) =>
+      (pixels.data[offset + part] = Math.round(Math.min(1, Math.max(0, value)) * 255)),
+  );
 }
 
 /** toRgba converts a CSS color, Go's rgba() or a picked #rrggbb, to four numbers out of one. "" is clear. */
@@ -312,5 +373,6 @@ export function toRgba(css: string): Rgba {
   if (!css) return [0, 0, 0, 0];
   const color = new Color(css).to("srgb");
   const [red, green, blue] = color.coords;
+
   return [red ?? 0, green ?? 0, blue ?? 0, color.alpha];
 }

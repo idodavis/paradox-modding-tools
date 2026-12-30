@@ -5,20 +5,26 @@ import type { RouteRecordInfo } from "vue-router";
 import { useSettingsStore } from "../stores/settings";
 
 /** A HelpSection is one topic of a page's help: a heading and the text under it. */
-export type HelpSection = { heading: string; text: string };
+export interface HelpSection {
+  heading: string;
+  text: string;
+}
 
 /** A Page is one page of the catalog. */
-export type Page = {
+export interface Page {
   title: string;
   help: readonly HelpSection[];
   start?: readonly string[];
   icon?: string;
   workspace?: true;
-};
+}
 
 /** TERMS holds the words PMT uses that a new modder may not know, each with its meaning. */
 export const TERMS: readonly { term: string; meaning: string }[] = [
-  { term: "workspace", meaning: "One game install and the mods you load with it. PMT reads them together." },
+  {
+    term: "workspace",
+    meaning: "One game install and the mods you load with it. PMT reads them together.",
+  },
   { term: "install", meaning: "The game's folder on this computer. PMT only reads it." },
   {
     term: "load order",
@@ -27,7 +33,8 @@ export const TERMS: readonly { term: string; meaning: string }[] = [
   },
   {
     term: "game files",
-    meaning: "The game's own files. They are read only; a mod changes them by overriding. Modders call them vanilla.",
+    meaning:
+      "The game's own files. They are read only; a mod changes them by overriding. Modders call them vanilla.",
   },
   {
     term: "game documentation",
@@ -107,7 +114,10 @@ export const PAGES = {
         heading: "Load order",
         text: "Add an existing mod folder or make a new mod, and drag the mods into load order. All of it can be changed later in Settings.",
       },
-      { heading: "Where it opens", text: "The new workspace opens on the page you chose to start on." },
+      {
+        heading: "Where it opens",
+        text: "The new workspace opens on the page you chose to start on.",
+      },
     ],
   },
   code: {
@@ -351,7 +361,9 @@ export const PANE_HELP: readonly HelpSection[] = [
 /** A PageName is the route name of a page. */
 export type PageName = keyof typeof PAGES;
 /** A WorkspacePage is the route name of a page that takes a workspace's id. */
-export type WorkspacePage = { [N in PageName]: (typeof PAGES)[N] extends { workspace: true } ? N : never }[PageName];
+export type WorkspacePage = {
+  [N in PageName]: (typeof PAGES)[N] extends { workspace: true } ? N : never;
+}[PageName];
 declare module "vue-router" {
   interface TypesConfig {
     RouteNamedMap: {
@@ -384,6 +396,7 @@ export const TOOL_CHOICES: { label: string; value: string }[] = WORKSPACE_TOOLS.
 /** listShownTools returns the top bar's tabs that the settings show, in order. */
 export function listShownTools(): WorkspacePage[] {
   const pages = useSettingsStore().value("appearance.pages").split(",");
+
   return WORKSPACE_TOOLS.filter((tool) => pages.includes(tool));
 }
 
@@ -392,6 +405,7 @@ export function useShown(): Readonly<ShallowRef<boolean>> {
   const shown = shallowRef(true);
   onActivated(() => (shown.value = true));
   onDeactivated(() => (shown.value = false));
+
   return shown;
 }
 
@@ -399,5 +413,6 @@ export function useShown(): Readonly<ShallowRef<boolean>> {
 export function homeRoute(workspaceId: string, homePage: string) {
   const visible = listShownTools();
   const name = visible.find((tool) => tool === homePage) ?? visible[0] ?? "code";
+
   return { name, params: { id: workspaceId } };
 }

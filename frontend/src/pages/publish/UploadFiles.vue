@@ -25,22 +25,40 @@ const { data: upload, refetch: refetchUpload } = useQuery(() => ({
 }));
 // The mod's own patterns: the text of its .workshop-ignore file, "" when the
 // folder has none.
-const { data: ignore, refetch: refetchIgnore } = useQuery(() => ({ ...ignoreQuery(mod.id), enabled: enabled.value }));
+const { data: ignore, refetch: refetchIgnore } = useQuery(() => ({
+  ...ignoreQuery(mod.id),
+  enabled: enabled.value,
+}));
 
 const included = computed(() => upload.value?.files?.map((file) => file.relativePath) ?? []);
 const excluded = computed(() => Object.keys(upload.value?.excluded ?? {}).sort());
 /** Every ignore rule with the files it leaves out, then each other reason a file is left out for, with its files. */
 const exclusions = computed(() => {
-  const byReason = groupBy(excluded.value, (relativePath) => upload.value?.excluded?.[relativePath] ?? "");
-  const ruleRows = (ignoreRules.value ?? []).map((row) => ({ ...row, files: byReason[row.reason] ?? [] }));
+  const byReason = groupBy(
+    excluded.value,
+    (relativePath) => upload.value?.excluded?.[relativePath] ?? "",
+  );
+  const ruleRows = (ignoreRules.value ?? []).map((row) => ({
+    ...row,
+    files: byReason[row.reason] ?? [],
+  }));
   const others = Object.entries(byReason)
     .filter(([reason]) => !ruleRows.some((row) => row.reason === reason))
     .map(([reason, files]) => ({ rule: "", reason, files }));
+
   return [...ruleRows, ...others];
 });
 const tabs = computed(() => [
-  { label: `Sent (${describeCount(included.value.length)})`, value: "included", icon: "i-lucide-upload" },
-  { label: `Left out (${describeCount(excluded.value.length)})`, value: "excluded", icon: "i-lucide-eye-off" },
+  {
+    label: `Sent (${describeCount(included.value.length)})`,
+    value: "included",
+    icon: "i-lucide-upload",
+  },
+  {
+    label: `Left out (${describeCount(excluded.value.length)})`,
+    value: "excluded",
+    icon: "i-lucide-eye-off",
+  },
 ]);
 
 // Writes the patterns to the file, then lists again what an upload sends.
@@ -91,12 +109,22 @@ const { mutate: writeIgnore } = useMutation({
             class="flex flex-col gap-1.5 rounded-lg border border-default bg-muted px-3 py-2.5 text-12"
           >
             <p class="text-dimmed">
-              <code v-if="row.rule" class="me-1.5 rounded-sm bg-elevated px-1 py-px font-mono text-default">
+              <code
+                v-if="row.rule"
+                class="me-1.5 rounded-sm bg-elevated px-1 py-px font-mono text-default"
+              >
                 {{ row.rule }}
               </code>
               {{ row.reason }}
             </p>
-            <p v-for="file in row.files" :key="file" class="truncate font-mono text-toned" :title="file">{{ file }}</p>
+            <p
+              v-for="file in row.files"
+              :key="file"
+              class="truncate font-mono text-toned"
+              :title="file"
+            >
+              {{ file }}
+            </p>
             <p v-if="!row.files.length" class="text-11 text-dimmed">Nothing in this mod.</p>
           </section>
         </div>
@@ -121,8 +149,9 @@ const { mutate: writeIgnore } = useMutation({
         <p class="flex items-start gap-2 rounded-lg bg-muted p-3 text-12 text-dimmed">
           <UIcon name="i-lucide-info" class="mt-0.5 size-3.5 shrink-0" />
           <span>
-            PMT keeps the mod's Workshop page in <span class="font-mono text-toned">.workshop/</span> inside the mod. An
-            upload never sends it.
+            PMT keeps the mod's Workshop page in
+            <span class="font-mono text-toned">.workshop/</span> inside the mod. An upload never
+            sends it.
           </span>
         </p>
       </div>

@@ -36,15 +36,24 @@ const steps = computed(() => listChecklist(session));
 // The step the agent is on: the one in progress, else the first not done.
 const current = computed(
   () =>
-    steps.value.find((step) => step.status === "in_progress") ?? steps.value.find((step) => step.status === "pending"),
+    steps.value.find((step) => step.status === "in_progress") ??
+    steps.value.find((step) => step.status === "pending"),
 );
 // Where the checklist stands: the current step's place, or every step once
 // all are done.
-const position = computed(() => (current.value ? steps.value.indexOf(current.value) + 1 : steps.value.length));
-const runningSubagentCount = computed(() => session.subagents.filter((subagent) => subagent.isRunning).length);
+const position = computed(() =>
+  current.value ? steps.value.indexOf(current.value) + 1 : steps.value.length,
+);
+const runningSubagentCount = computed(
+  () => session.subagents.filter((subagent) => subagent.isRunning).length,
+);
 // The commands that ran in the background, the ended ones too.
-const backgroundTerminals = computed(() => session.backgroundTerminalIds.flatMap((id) => session.terminals[id] ?? []));
-const runningCommandCount = computed(() => backgroundTerminals.value.filter((terminal) => !terminal.isDone).length);
+const backgroundTerminals = computed(() =>
+  session.backgroundTerminalIds.flatMap((id) => session.terminals[id] ?? []),
+);
+const runningCommandCount = computed(
+  () => backgroundTerminals.value.filter((terminal) => !terminal.isDone).length,
+);
 const tabs = computed(() =>
   [
     {
@@ -134,7 +143,10 @@ function listLines(terminal: Terminal): string[] {
       />
     </div>
 
-    <div v-else class="flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40">
+    <div
+      v-else
+      class="flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40"
+    >
       <div class="flex h-8.5 shrink-0 items-center gap-1 border-b border-default ps-1 pe-1">
         <UButton
           v-for="tab in tabs"
@@ -161,15 +173,22 @@ function listLines(terminal: Terminal): string[] {
 
       <div class="flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1 text-12">
         <template v-if="openTab === 'checklist'">
-          <span v-for="(step, index) in steps" :key="index" class="flex min-h-6 items-center gap-2 px-2 text-toned">
+          <span
+            v-for="(step, index) in steps"
+            :key="index"
+            class="flex min-h-6 items-center gap-2 px-2 text-toned"
+          >
             <UIcon
               :name="STATUSES[step.status]?.icon ?? 'i-lucide-circle'"
               :class="STATUSES[step.status]?.color"
               class="size-3.5 shrink-0"
             />
-            <span class="min-w-0 truncate" :class="STATUSES[step.status]?.text" :title="step.text">{{
-              step.text
-            }}</span>
+            <span
+              class="min-w-0 truncate"
+              :class="STATUSES[step.status]?.text"
+              :title="step.text"
+              >{{ step.text }}</span
+            >
           </span>
         </template>
 
@@ -182,7 +201,9 @@ function listLines(terminal: Terminal): string[] {
                 class="size-3.5 shrink-0"
               />
               <span class="shrink-0 font-medium">{{ subagent.description || "Subagent" }}</span>
-              <span class="min-w-0 grow truncate text-toned" :title="subagent.title">{{ subagent.title }}</span>
+              <span class="min-w-0 grow truncate text-toned" :title="subagent.title">{{
+                subagent.title
+              }}</span>
               <span class="shrink-0 text-11 text-dimmed tabular-nums">
                 {{ describeRunTime(subagent.startedAt, subagent.endedAt) }}
               </span>
@@ -197,13 +218,19 @@ function listLines(terminal: Terminal): string[] {
                 @click="agent.cancelSubagent(session, subagent)"
               />
               <UButton
-                :icon="isUnfolded(subagent.id, subagent.isRunning) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :icon="
+                  isUnfolded(subagent.id, subagent.isRunning)
+                    ? 'i-lucide-chevron-down'
+                    : 'i-lucide-chevron-right'
+                "
                 variant="ghost"
                 color="neutral"
                 size="xs"
                 square
                 :aria-label="
-                  isUnfolded(subagent.id, subagent.isRunning) ? 'Fold its tool calls' : 'Show its tool calls'
+                  isUnfolded(subagent.id, subagent.isRunning)
+                    ? 'Fold its tool calls'
+                    : 'Show its tool calls'
                 "
                 @click="toggle(subagent.id)"
               />
@@ -213,13 +240,21 @@ function listLines(terminal: Terminal): string[] {
               class="ms-3.5 mb-1 flex flex-col gap-1 border-s border-accented ps-3"
             >
               <template v-for="part in subagent.parts" :key="part.id">
-                <span v-if="part.kind === 'tool'" class="flex min-h-5 items-center gap-1.5 text-toned">
+                <span
+                  v-if="part.kind === 'tool'"
+                  class="flex min-h-5 items-center gap-1.5 text-toned"
+                >
                   <UIcon
                     :name="STATUSES[part.status]?.icon ?? 'i-lucide-wrench'"
-                    :class="[STATUSES[part.status]?.color, { 'animate-spin': part.status === 'in_progress' }]"
+                    :class="[
+                      STATUSES[part.status]?.color,
+                      { 'animate-spin': part.status === 'in_progress' },
+                    ]"
                     class="size-3.5 shrink-0"
                   />
-                  <span class="min-w-0 truncate" :title="part.title">{{ describeToolCall(part).text }}</span>
+                  <span class="min-w-0 truncate" :title="part.title">{{
+                    describeToolCall(part).text
+                  }}</span>
                 </span>
               </template>
               <UButton
@@ -247,7 +282,8 @@ function listLines(terminal: Terminal): string[] {
                 {{ terminal.command }}
               </span>
               <span class="shrink-0 text-11 text-dimmed tabular-nums">
-                {{ terminal.isDone ? "ended after " : "" }}{{ describeRunTime(terminal.startedAt, terminal.endedAt) }}
+                {{ terminal.isDone ? "ended after " : ""
+                }}{{ describeRunTime(terminal.startedAt, terminal.endedAt) }}
               </span>
               <UButton
                 v-if="!terminal.isDone && terminal.canCancel"
@@ -260,12 +296,18 @@ function listLines(terminal: Terminal): string[] {
                 @click="agent.cancelTerminal(session, session, terminal.id)"
               />
               <UButton
-                :icon="isUnfolded(terminal.id, !terminal.isDone) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :icon="
+                  isUnfolded(terminal.id, !terminal.isDone)
+                    ? 'i-lucide-chevron-down'
+                    : 'i-lucide-chevron-right'
+                "
                 variant="ghost"
                 color="neutral"
                 size="xs"
                 square
-                :aria-label="isUnfolded(terminal.id, !terminal.isDone) ? 'Fold its output' : 'Show its output'"
+                :aria-label="
+                  isUnfolded(terminal.id, !terminal.isDone) ? 'Fold its output' : 'Show its output'
+                "
                 @click="toggle(terminal.id)"
               />
             </div>
@@ -275,7 +317,8 @@ function listLines(terminal: Terminal): string[] {
                 >{{ listLines(terminal).slice(-TAIL).join("\n") }}</pre>
               <div class="flex items-center ps-2 pe-0.5">
                 <span class="grow text-dimmed">
-                  {{ plural(listLines(terminal).length, "line") }}{{ terminal.isDone ? "" : " so far" }}
+                  {{ plural(listLines(terminal).length, "line")
+                  }}{{ terminal.isDone ? "" : " so far" }}
                 </span>
                 <UButton
                   label="Whole output"
@@ -304,9 +347,10 @@ function listLines(terminal: Terminal): string[] {
     >
       <template #body>
         <AgentTranscript v-if="dialog?.subagent" :session="session" :thread="dialog.subagent" />
-        <pre v-else-if="dialog?.terminal" class="font-mono text-11 leading-4.5 whitespace-pre-wrap text-toned">{{
-          describeTerminal(dialog.terminal)
-        }}</pre>
+        <pre
+          v-else-if="dialog?.terminal"
+          class="font-mono text-11 leading-4.5 whitespace-pre-wrap text-toned"
+          >{{ describeTerminal(dialog.terminal) }}</pre>
       </template>
     </UModal>
   </div>

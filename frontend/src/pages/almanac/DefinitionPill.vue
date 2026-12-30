@@ -3,7 +3,10 @@
 import type { InjectionKey } from "vue";
 
 /** An Opening is how the Almanac page shows a definition a pill names, and opens its canvas. */
-export type Opening = { select: (id: string) => void; ask: (id: string) => void };
+export interface Opening {
+  select: (id: string) => void;
+  ask: (id: string) => void;
+}
 export const OPENING: InjectionKey<Opening> = Symbol("opening");
 /** CANVAS is the button that makes a node the canvas's subject. */
 export const CANVAS = { icon: "i-lucide-locate-fixed", label: "Open its canvas" };
@@ -21,7 +24,9 @@ const opening = inject(OPENING, undefined);
 </script>
 
 <template>
-  <span class="inline-flex h-6 max-w-full items-stretch overflow-hidden rounded-chip bg-elevated text-12 leading-4">
+  <span
+    class="inline-flex h-6 max-w-full items-stretch overflow-hidden rounded-chip bg-elevated text-12 leading-4"
+  >
     <button
       type="button"
       class="inline-flex min-w-0 cursor-pointer items-center gap-1.5 ps-1 pe-2 hover:bg-accented"

@@ -13,23 +13,23 @@ import type { Agent } from "@services/agent/models";
  * in, and the metadata and text each of its sessions is given, or the error
  * that kept it from starting.
  */
-export type Start = {
+export interface Start {
   folder: string;
   folders: string[] | null;
   planFolder: string;
   meta: Record<string, unknown> | null;
   instructions: string;
   error: string;
-};
+}
 
 /** An AgentStream is an agent's stream as the SDK reads it. */
-export type AgentStream = {
+export interface AgentStream {
   stream: v2.Stream;
   // started resolves with Go's Start. It rejects if Go reports an error or the
   // stream ends before it.
   started: Promise<Start>;
   close: () => void;
-};
+}
 
 /**
  * openStream opens a stream to an agent's program and sends the opening: the
@@ -62,6 +62,7 @@ export function openStream(agent: Agent, path: string, onEnd: () => void): Agent
       if (first.error) reject(new Error(first.error));
       else resolve(first);
     };
+
     // A stream closed to start the agent again is not the session's end.
     socket.onclose = () => {
       if (!isCancelled) controller.close();

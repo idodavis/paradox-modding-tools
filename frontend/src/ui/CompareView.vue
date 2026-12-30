@@ -88,10 +88,16 @@ onMounted(async () => {
     const count = (start: number, end: number) => (end ? end - start + 1 : 0);
     // An empty text has no lines, though Monaco gives its model one.
     additions.value = right
-      ? lines.reduce((sum, line) => sum + count(line.modifiedStartLineNumber, line.modifiedEndLineNumber), 0)
+      ? lines.reduce(
+          (sum, line) => sum + count(line.modifiedStartLineNumber, line.modifiedEndLineNumber),
+          0,
+        )
       : 0;
     removals.value = left
-      ? lines.reduce((sum, line) => sum + count(line.originalStartLineNumber, line.originalEndLineNumber), 0)
+      ? lines.reduce(
+          (sum, line) => sum + count(line.originalStartLineNumber, line.originalEndLineNumber),
+          0,
+        )
       : 0;
   });
 });
@@ -150,7 +156,11 @@ async function showSide(side: editor.ITextModel): Promise<void> {
   if (side.getValue() !== text) side.setValue(text);
   if (!legend || !data) return;
   const tokenTypes = legend.tokenTypes ?? [];
-  paintModel(side, { legend: { tokenTypes, tokenModifiers: legend.tokenModifiers ?? [] }, data }, true);
+  paintModel(
+    side,
+    { legend: { tokenTypes, tokenModifiers: legend.tokenModifiers ?? [] }, data },
+    true,
+  );
 }
 
 /** compareAgain compares the two texts anew, folding the unchanged regions again. */
@@ -190,7 +200,12 @@ function compareAgain(): void {
         <span class="font-mono text-error tabular-nums">−{{ removals }}</span>
       </div>
       <USeparator orientation="vertical" class="h-4" />
-      <USwitch v-model="all" label="Show all lines" size="xs" :ui="{ label: 'text-12 font-normal text-dimmed' }" />
+      <USwitch
+        v-model="all"
+        label="Show all lines"
+        size="xs"
+        :ui="{ label: 'text-12 font-normal text-dimmed' }"
+      />
       <USeparator orientation="vertical" class="h-4" />
       <UTabs
         :model-value="style"
@@ -202,7 +217,10 @@ function compareAgain(): void {
       />
     </div>
     <div class="flex h-8 shrink-0 items-center border-b border-default bg-muted whitespace-nowrap">
-      <div class="flex min-w-0 items-center gap-2 ps-3" :class="split ? 'flex-1 border-e border-default pe-3' : 'pe-2'">
+      <div
+        class="flex min-w-0 items-center gap-2 ps-3"
+        :class="split ? 'flex-1 border-e border-default pe-3' : 'pe-2'"
+      >
         <UBadge
           :label="leftLabel"
           icon="i-lucide-minus"

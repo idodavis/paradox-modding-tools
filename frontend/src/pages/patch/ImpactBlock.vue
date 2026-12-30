@@ -23,7 +23,10 @@ const shown = computed(() => (expanded.value ? rows : rows.slice(0, ROWS_SHOWN))
 </script>
 
 <template>
-  <section v-if="rows.length" class="min-w-0 overflow-hidden rounded-lg border border-default bg-muted">
+  <section
+    v-if="rows.length"
+    class="min-w-0 overflow-hidden rounded-lg border border-default bg-muted"
+  >
     <header
       class="flex h-8.5 items-center gap-2 px-3 text-12 font-semibold text-highlighted"
       :style="{

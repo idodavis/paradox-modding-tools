@@ -10,7 +10,11 @@ const { boxes, selected, hovered } = defineProps<{
 
 const DISPLAYS = {
   hovered: { outline: "dashed var(--link)", offset: 0, badge: "bg-(--link) text-(--bg-0)" },
-  selected: { outline: "solid var(--accent)", offset: 2, badge: "bg-(--accent) text-(--accent-ink)" },
+  selected: {
+    outline: "solid var(--accent)",
+    offset: 2,
+    badge: "bg-(--accent) text-(--accent-ink)",
+  },
 };
 
 const marks = computed(() => {

@@ -29,12 +29,15 @@ const drawn = computed(() => {
     const key = `${segment.style}:${segment.text}`;
     const style = keys.has(key) ? "" : segment.style;
     keys.add(key);
+
     return { text: segment.text, style };
   });
+
   return styled.map(({ text, style }, index) => {
     const gainsPossessive = style === "mod" && !!styled[index + 1]?.text.startsWith("'s");
     const losesPossessive = styled[index - 1]?.style === "mod" && text.startsWith("'s");
     const fileStart = style === "path" ? text.lastIndexOf("/") + 1 : 0;
+
     return {
       text: (losesPossessive ? text.slice(2) : text) + (gainsPossessive ? "'s" : ""),
       style,
@@ -57,11 +60,14 @@ const drawn = computed(() => {
     >
     <code
       v-else-if="segment.style === 'code'"
-      class="rounded-sm bg-elevated px-1 py-px font-mono text-[0.88em] box-decoration-clone wrap-anywhere text-default"
+      class="rounded-sm bg-elevated box-decoration-clone px-1 py-px font-mono text-[0.88em] wrap-anywhere text-default"
       ><template v-for="(piece, at) in segment.pieces" :key="at">{{ piece }}<wbr /></template
     ></code>
-    <span v-else-if="segment.style === 'path'" class="font-mono text-[0.92em] wrap-anywhere text-dimmed"
-      >{{ segment.folder }}<span class="font-medium text-highlighted">{{ segment.file }}</span></span
+    <span
+      v-else-if="segment.style === 'path'"
+      class="font-mono text-[0.92em] wrap-anywhere text-dimmed"
+      >{{ segment.folder
+      }}<span class="font-medium text-highlighted">{{ segment.file }}</span></span
     >
     <template v-else>{{ segment.text }}</template>
   </template>

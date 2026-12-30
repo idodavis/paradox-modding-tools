@@ -14,11 +14,14 @@ const brokenThumbnail = shallowRef("");
 const { data: tags } = useQuery(tagsQuery);
 const { data: dlc } = useQuery(dlcQuery);
 
-const categories = computed(() => [...new Set([...(tags.value?.categories ?? []), ...(listing.value.tags ?? [])])]);
+const categories = computed(() => [
+  ...new Set([...(tags.value?.categories ?? []), ...(listing.value.tags ?? [])]),
+]);
 const requirement = computed(() => {
   const mods = (listing.value.dependencies ?? []).map((dependency) => dependency.name);
   const count = listing.value.dlc?.length ?? 0;
   const needs = [...mods, ...(count ? [plural(count, "DLC", "DLC")] : [])];
+
   return `Requires ${needs.length ? list(needs) : "nothing"}`;
 });
 
@@ -62,11 +65,20 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
             class="size-full object-cover"
             @error="brokenThumbnail = listing.thumbnail"
           />
-          <span v-else class="flex size-full flex-col items-center justify-center gap-1 pb-5 text-11 text-dimmed">
-            <UIcon :name="listing.thumbnail ? 'i-lucide-image-off' : 'i-lucide-image'" class="size-6" />
+          <span
+            v-else
+            class="flex size-full flex-col items-center justify-center gap-1 pb-5 text-11 text-dimmed"
+          >
+            <UIcon
+              :name="listing.thumbnail ? 'i-lucide-image-off' : 'i-lucide-image'"
+              class="size-6"
+            />
             {{ listing.thumbnail ? "File not found" : "No thumbnail" }}
           </span>
-          <span class="absolute inset-x-0 bottom-0 bg-(--bg-0)/75 py-1 text-center text-11 text-toned">Change</span>
+          <span
+            class="absolute inset-x-0 bottom-0 bg-(--bg-0)/75 py-1 text-center text-11 text-toned"
+            >Change</span
+          >
         </button>
       </template>
     </FileSelector>
@@ -120,7 +132,9 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
           <UIcon name="i-lucide-plus" class="size-3.5" />
           Tag
           <template #content-bottom>
-            <span class="block px-2.5 py-1.5 text-11 text-dimmed">Type a new tag and press Enter to add it.</span>
+            <span class="block px-2.5 py-1.5 text-11 text-dimmed"
+              >Type a new tag and press Enter to add it.</span
+            >
           </template>
         </USelectMenu>
       </div>
@@ -138,14 +152,20 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
           <template #content>
             <div class="flex max-h-96 w-96 flex-col gap-1 overflow-y-auto p-2.5">
               <span class="text-11 font-medium text-dimmed">Required mods</span>
-              <p v-if="!listing.dependencies?.length" class="text-12 text-dimmed">The descriptor names none.</p>
+              <p v-if="!listing.dependencies?.length" class="text-12 text-dimmed">
+                The descriptor names none.
+              </p>
               <UCheckbox
                 v-for="mod in listing.dependencies ?? []"
                 :key="mod.name"
                 :model-value="!!mod.workshopId"
                 disabled
                 :label="mod.name"
-                :description="mod.workshopId ? 'From the descriptor' : 'Not on the Workshop, so not sent to Steam'"
+                :description="
+                  mod.workshopId
+                    ? 'From the descriptor'
+                    : 'Not on the Workshop, so not sent to Steam'
+                "
                 :ui="{ label: 'text-13 font-normal break-all', description: 'text-11' }"
               />
               <template v-if="dlc?.length">

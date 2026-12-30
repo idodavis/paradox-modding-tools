@@ -39,14 +39,33 @@ const { mutate: create } = useMutation({
   >
     <template #body>
       <div class="flex flex-col gap-3">
-        <UFormField label="Mod" description="The coat goes into a new file in the mod's coat of arms folder.">
-          <USelect v-model="modId" :items="mods" placeholder="This workspace has no mod" class="w-full" />
+        <UFormField
+          label="Mod"
+          description="The coat goes into a new file in the mod's coat of arms folder."
+        >
+          <USelect
+            v-model="modId"
+            :items="mods"
+            placeholder="This workspace has no mod"
+            class="w-full"
+          />
         </UFormField>
-        <UFormField label="Key" description="A title's, a dynasty's or a house's key draws this coat for it.">
+        <UFormField
+          label="Key"
+          description="A title's, a dynasty's or a house's key draws this coat for it."
+        >
           <UInput v-model="key" class="w-full font-mono" placeholder="k_my_kingdom" autofocus />
         </UFormField>
-        <UFormField label="Script" description="Paste what the game's coat designer copies, or leave it empty.">
-          <UTextarea v-model="script" :rows="10" class="w-full font-mono" :ui="{ base: 'text-12' }" />
+        <UFormField
+          label="Script"
+          description="Paste what the game's coat designer copies, or leave it empty."
+        >
+          <UTextarea
+            v-model="script"
+            :rows="10"
+            class="w-full font-mono"
+            :ui="{ base: 'text-12' }"
+          />
         </UFormField>
       </div>
     </template>

@@ -36,7 +36,9 @@ const emit = defineEmits<{ chosen: [] }>();
 const agent = useAgentStore();
 // An agent may send one choice twice, as GitHub Copilot does its Auto model.
 const choices = computed(() =>
-  uniqBy(listChoices(option), (choice) => choice.value).filter((choice) => !hiddenChoices.includes(choice.value)),
+  uniqBy(listChoices(option), (choice) => choice.value).filter(
+    (choice) => !hiddenChoices.includes(choice.value),
+  ),
 );
 
 function choose(value: string): void {
@@ -69,7 +71,10 @@ function choose(value: string): void {
         :class="choice.value !== option.currentValue && 'invisible'"
       />
       <span class="flex min-w-0 grow flex-col">
-        <span class="text-13" :class="isBypassMode(session.agent, option, choice.value) && 'text-error'">
+        <span
+          class="text-13"
+          :class="isBypassMode(session.agent, option, choice.value) && 'text-error'"
+        >
           {{ choice.name }}
         </span>
         <span

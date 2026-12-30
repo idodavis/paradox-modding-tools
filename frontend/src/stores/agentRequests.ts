@@ -13,10 +13,14 @@ import { loadQuery, placeQuery } from "../queries";
 import { fileLabel } from "./edits";
 
 /** A LinkRequest is a link an agent asks the user to open. */
-export type LinkRequest = { id: string; message: string; url: string };
+export interface LinkRequest {
+  id: string;
+  message: string;
+  url: string;
+}
 
 /** A FormProperty is one question of a form an agent asks the user to fill in. */
-export type FormProperty = {
+export interface FormProperty {
   key: string;
   title: string;
   description: string;
@@ -30,20 +34,24 @@ export type FormProperty = {
   /** choices are what the user picks from. A typed answer has none. */
   choices: { value: string; title: string; description: string }[];
   isRequired: boolean;
-};
+}
 
 /** A FormRequest is a form an agent asks the user to fill in. */
-export type FormRequest = { id: string; message: string; properties: FormProperty[] };
+export interface FormRequest {
+  id: string;
+  message: string;
+  properties: FormProperty[];
+}
 
 /** A Property is one property of a form's schema, of any type. */
-type Property = {
+interface Property {
   type?: string;
   title?: string | null;
   description?: string | null;
   enum?: string[] | null;
   oneOf?: v2.EnumOption[] | null;
   items?: { enum?: string[] | null; anyOf?: v2.EnumOption[] | null } | null;
-};
+}
 
 /** CHANGE_KINDS holds the kinds of tool call that change files. */
 const CHANGE_KINDS = ["edit", "delete", "move"];
@@ -60,7 +68,10 @@ export function toPermissionResponse(optionId: string | null): v2.RequestPermiss
  * findOption returns the first option of a permission request that has one
  * of the kinds, in their order.
  */
-export function findOption(options: v2.PermissionOption[], ...kinds: string[]): v2.PermissionOption | undefined {
+export function findOption(
+  options: v2.PermissionOption[],
+  ...kinds: string[]
+): v2.PermissionOption | undefined {
   return kinds.flatMap((kind) => options.filter((option) => option.kind === kind))[0];
 }
 
@@ -68,7 +79,11 @@ export function findOption(options: v2.PermissionOption[], ...kinds: string[]): 
  * describePermission returns a permission prompt for a tool of PMT's: which
  * agent wants to do what, and to which file if the call names one.
  */
-export function describePermission(agentName: string, tool: Tool, toolCall: v2.ToolCallUpdate | undefined): string {
+export function describePermission(
+  agentName: string,
+  tool: Tool,
+  toolCall: v2.ToolCallUpdate | undefined,
+): string {
   const path = findPath(toolCall);
 
   return `${agentName} wants to ${lowerFirst(tool.title)}${path ? `: ${fileLabel(path)}` : ""}`;
@@ -135,23 +150,31 @@ export function answerLink(url: string, action: string | null): v2.CreateElicita
 export function toForm(request: v2.CreateElicitationRequest, id: string): FormRequest | null {
   if (request.mode !== "form" || !("requestedSchema" in request)) return null;
   const schema = request.requestedSchema as v2.ElicitationSchema;
-  const properties = Object.entries(schema.properties as Record<string, Property>).map(([key, property]) => {
-    const plain = (property.enum ?? property.items?.enum ?? []).map((value) => ({ const: value, title: value }));
-    const options: v2.EnumOption[] = [...(property.oneOf ?? property.items?.anyOf ?? []), ...plain];
+  const properties = Object.entries(schema.properties as Record<string, Property>).map(
+    ([key, property]) => {
+      const plain = (property.enum ?? property.items?.enum ?? []).map((value) => ({
+        const: value,
+        title: value,
+      }));
+      const options: v2.EnumOption[] = [
+        ...(property.oneOf ?? property.items?.anyOf ?? []),
+        ...plain,
+      ];
 
-    return {
-      key,
-      title: property.title ?? key,
-      description: property.description ?? "",
-      type: property.type ?? "string",
-      choices: options.map((choice) => ({
-        value: choice.const,
-        title: choice.title,
-        description: choice.description ?? "",
-      })),
-      isRequired: !!schema.required?.includes(key),
-    };
-  });
+      return {
+        key,
+        title: property.title ?? key,
+        description: property.description ?? "",
+        type: property.type ?? "string",
+        choices: options.map((choice) => ({
+          value: choice.const,
+          title: choice.title,
+          description: choice.description ?? "",
+        })),
+        isRequired: !!schema.required?.includes(key),
+      };
+    },
+  );
 
   return { id, message: request.message, properties };
 }

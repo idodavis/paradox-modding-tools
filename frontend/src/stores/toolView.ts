@@ -34,9 +34,11 @@ export const useToolViewStore = defineStore("toolView", () => {
   const toolPrompts = computed(() =>
     (allPrompts.value ?? []).filter((prompt) => {
       if (prompt.pages?.length && !prompt.pages.includes(String(route.name))) return false;
-      if (prompt.chip === "file") return !!chip.value?.path && !(prompt.edits && editor.activeFile()?.readOnly);
+      if (prompt.chip === "file")
+        return !!chip.value?.path && !(prompt.edits && editor.activeFile()?.readOnly);
       if (prompt.chip === "mod") return workspace.listOwnMods().length > 0;
       if (prompt.chip === "event") return route.name === "almanac" && !!chip.value;
+
       return true;
     }),
   );
@@ -45,7 +47,9 @@ export const useToolViewStore = defineStore("toolView", () => {
   const sendView = (): void =>
     void mcp.SetView({
       page: String(route.name ?? ""),
-      query: Object.fromEntries(Object.entries(route.query).map(([key, value]) => [key, String(value ?? "")])),
+      query: Object.fromEntries(
+        Object.entries(route.query).map(([key, value]) => [key, String(value ?? "")]),
+      ),
       chip: chip.value ?? makeChip("", ""),
     });
   watch([() => route.fullPath, chip], sendView, { immediate: true });
@@ -80,8 +84,11 @@ export const useToolViewStore = defineStore("toolView", () => {
     if (request.page && isPage(request.page)) {
       const name = request.page;
       const params = isWorkspacePage(name) ? { id: workspace.activeId() } : {};
-      await router.push({ name, params, query: request.query ?? {} } as Parameters<typeof router.push>[0]);
+      await router.push({ name, params, query: request.query ?? {} } as Parameters<
+        typeof router.push
+      >[0]);
     }
+
     if (request.path) {
       const place = await loadQuery(placeQuery(request.path));
       if (!place) return;
@@ -91,7 +98,9 @@ export const useToolViewStore = defineStore("toolView", () => {
       const range = { startLineNumber: start, startColumn: 1, ...end };
       if (request.coat) {
         // The coat's own lines are selected, so the caret is in the coat the Visual view draws.
-        const coat = (await loadQuery(coatsQuery(place.path)))?.find(({ key }) => key === request.coat);
+        const coat = (await loadQuery(coatsQuery(place.path)))?.find(
+          ({ key }) => key === request.coat,
+        );
         editor.showVisual(place, coat?.range ?? range);
         useVisualStore().showCoat(place.path, request.coat);
         if (request.picks) useVisualStore().pick(request.picks);
@@ -99,6 +108,7 @@ export const useToolViewStore = defineStore("toolView", () => {
         editor.show(place, range);
       }
     }
+
     if (request.lookup) {
       const { title = "", database = "", key = "" } = request.lookup;
       windows.lookUp(title ? { title } : { database, key });

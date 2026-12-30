@@ -31,11 +31,19 @@ const parts = computed(() => {
     <span class="flex items-center gap-2 text-12 font-medium">
       {{ agent }} asks to open a link
       <span class="grow" />
-      <UButton icon="i-lucide-x" variant="ghost" size="xs" square aria-label="Close" @click="emit('answer', null)" />
+      <UButton
+        icon="i-lucide-x"
+        variant="ghost"
+        size="xs"
+        square
+        aria-label="Close"
+        @click="emit('answer', null)"
+      />
     </span>
     <span class="text-12">{{ message }}</span>
     <span class="font-mono text-11 break-all text-toned">
-      {{ parts.before }}<span class="rounded-xs bg-(--accent-soft) px-0.5 text-highlighted">{{ parts.host }}</span
+      {{ parts.before
+      }}<span class="rounded-xs bg-(--accent-soft) px-0.5 text-highlighted">{{ parts.host }}</span
       >{{ parts.after }}
     </span>
     <span v-if="parts.lookalike" class="text-12 text-warning">
@@ -51,6 +59,8 @@ const parts = computed(() => {
       />
       <UButton label="Decline" class="grow justify-center" @click="emit('answer', 'decline')" />
     </div>
-    <span class="text-11 text-dimmed">Opens in your browser. Nothing is fetched before you choose.</span>
+    <span class="text-11 text-dimmed"
+      >Opens in your browser. Nothing is fetched before you choose.</span
+    >
   </div>
 </template>

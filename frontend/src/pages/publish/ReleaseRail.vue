@@ -41,7 +41,10 @@ const uploads = useUploadStore();
 const enabled = computed(() => workspace.isOpen());
 const { data: state } = useQuery(stateQuery);
 const { data: tags } = useQuery(() => ({ ...tagsQuery, enabled: enabled.value }));
-const { data: notes } = useQuery(() => ({ ...changeNotesQuery({ modId, key: listingKey }), enabled: enabled.value }));
+const { data: notes } = useQuery(() => ({
+  ...changeNotesQuery({ modId, key: listingKey }),
+  enabled: enabled.value,
+}));
 const { data: comparison, error: unreachable } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
   enabled: enabled.value,
@@ -55,6 +58,7 @@ const bumps = computed(() => {
   const match = RELEASE.exec(listing.value.version);
   if (!match) return [];
   const [major = 0, minor = 0, hotfix = 0] = match.slice(1).map((part) => Number(part ?? 0));
+
   return [`${major}.${minor + 1}.0`, `${major}.${minor}.${hotfix + 1}`];
 });
 // The game's major and minor version when Steam lists no tag for it, else "".
@@ -63,35 +67,51 @@ const untaggedVersion = computed(() =>
 );
 // The draft the change note was filled from, if it is unedited.
 const filledNote = computed(() =>
-  listing.value.changelog ? notes.value?.find((note) => note.text === listing.value.changelog) : undefined,
+  listing.value.changelog
+    ? notes.value?.find((note) => note.text === listing.value.changelog)
+    : undefined,
 );
 const hint = computed(() => {
   const note = filledNote.value;
   if (!note) return "";
   if (note.origin !== "git") return `Taken from ${note.origin}. Edit it before you upload.`;
-  const since = parseTime(note.since) ? `since your last upload, ${day(note.since)}` : "since the start";
+  const since = parseTime(note.since)
+    ? `since your last upload, ${day(note.since)}`
+    : "since the start";
   if (!note.count) return `No commits ${since}. Write what changed before you upload.`;
+
   return `Drafted from the ${plural(note.count, "commit")} ${since}. Edit it before you upload.`;
 });
 
 const groups = computed(() => {
   const page = comparison.value?.listing ?? [];
-  const version = (comparison.value?.files ?? []).filter((difference) => difference.field === "version");
-  return [...(page.length ? [{ label: "Page", differences: page }] : []), { label: "Files", differences: version }];
+  const version = (comparison.value?.files ?? []).filter(
+    (difference) => difference.field === "version",
+  );
+
+  return [
+    ...(page.length ? [{ label: "Page", differences: page }] : []),
+    { label: "Files", differences: version },
+  ];
 });
 const fileSummary = computed(() => {
-  const changes = (comparison.value?.files ?? []).filter((difference) => difference.field === "file");
+  const changes = (comparison.value?.files ?? []).filter(
+    (difference) => difference.field === "file",
+  );
   const upload = comparison.value?.upload;
   const counted = countBy(changes, (difference) => difference.status);
   const counts = Object.entries(MARKS)
     .filter(([status]) => counted[status])
     .map(([status, { count }]) => `${describeCount(counted[status] ?? 0)} ${count}`);
+
   return {
     // A summary with no id cannot be picked.
     id: changes[0] ? toDifferenceId(changes[0]) : "",
     lit: comparing && changes.some((difference) => toDifferenceId(difference) === picked),
     text: counts.join(", ") || "Files are the same as Steam's",
-    total: upload?.files?.length ? `${describeCount(upload.files.length)} · ${bytes(upload.bytes)}` : "",
+    total: upload?.files?.length
+      ? `${describeCount(upload.files.length)} · ${bytes(upload.bytes)}`
+      : "",
   };
 });
 
@@ -138,7 +158,9 @@ function change(changes: Partial<Listing>): void {
         <div class="flex min-w-0 flex-col gap-1.5">
           <UFormField
             label="For game version"
-            :help="state?.install.version ? `Installed game is ${state.install.version}` : undefined"
+            :help="
+              state?.install.version ? `Installed game is ${state.install.version}` : undefined
+            "
             :ui="{ label: 'text-12 text-toned', help: 'text-11 text-dimmed' }"
           >
             <UInput
@@ -192,7 +214,9 @@ function change(changes: Partial<Listing>): void {
           <UIcon name="i-lucide-cloud" class="size-3.5 text-dimmed" />
           Not on the Workshop yet
         </span>
-        <span class="text-11 text-dimmed">Uploading creates the Workshop item and fills its page from the left.</span>
+        <span class="text-11 text-dimmed"
+          >Uploading creates the Workshop item and fills its page from the left.</span
+        >
         <UButton
           label="Already on Steam? Link it"
           variant="link"
@@ -221,7 +245,9 @@ function change(changes: Partial<Listing>): void {
             />
           </UTooltip>
         </div>
-        <p v-if="!comparison && !unreachable" class="px-3 py-2.5 text-12 text-dimmed">Asking Steam…</p>
+        <p v-if="!comparison && !unreachable" class="px-3 py-2.5 text-12 text-dimmed">
+          Asking Steam…
+        </p>
         <div
           v-else-if="!comparison || comparison.status === 'unknown'"
           class="flex flex-col items-start gap-2 px-3 py-2.5"
@@ -240,17 +266,27 @@ function change(changes: Partial<Listing>): void {
         </div>
         <template v-else>
           <div class="pb-1">
-            <DifferenceList :groups="groups" :lit="comparing ? picked : ''" @pick="emit('compare', $event)" />
+            <DifferenceList
+              :groups="groups"
+              :lit="comparing ? picked : ''"
+              @pick="emit('compare', $event)"
+            />
             <button
               type="button"
               :disabled="!fileSummary.id"
               class="flex h-7 w-full items-center gap-2 ps-3 pe-2.5 text-start text-12 enabled:hover:bg-accented"
-              :class="{ 'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]': fileSummary.lit }"
+              :class="{
+                'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]': fileSummary.lit,
+              }"
               @click="emit('compare', fileSummary.id)"
             >
               <UIcon name="i-lucide-file" class="size-3.5 shrink-0 text-dimmed" />
-              <span class="grow truncate text-toned" :title="fileSummary.text">{{ fileSummary.text }}</span>
-              <span v-if="fileSummary.total" class="shrink-0 text-11 text-dimmed">{{ fileSummary.total }}</span>
+              <span class="grow truncate text-toned" :title="fileSummary.text">{{
+                fileSummary.text
+              }}</span>
+              <span v-if="fileSummary.total" class="shrink-0 text-11 text-dimmed">{{
+                fileSummary.total
+              }}</span>
               <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0 text-dimmed" />
             </button>
           </div>
@@ -258,6 +294,11 @@ function change(changes: Partial<Listing>): void {
       </section>
     </div>
 
-    <UploadAction :mod-id="modId" :listing-key="listingKey" :listing="listing" @review="emit('review')" />
+    <UploadAction
+      :mod-id="modId"
+      :listing-key="listingKey"
+      :listing="listing"
+      @review="emit('review')"
+    />
   </aside>
 </template>

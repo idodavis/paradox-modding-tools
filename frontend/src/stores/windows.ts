@@ -4,7 +4,13 @@
  */
 import { defineStore } from "pinia";
 import { useMutation, useQuery } from "@pinia/colada";
-import { until, useBroadcastChannel, useEventBus, useEventListener, type EventBusKey } from "@vueuse/core";
+import {
+  until,
+  useBroadcastChannel,
+  useEventBus,
+  useEventListener,
+  type EventBusKey,
+} from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import type { IPosition, IRange } from "monaco-editor";
 import { computed, nextTick, shallowReactive, watch } from "vue";
@@ -22,18 +28,22 @@ import { useWorkspaceStore, VANILLA } from "./workspace";
 type WindowName = string;
 
 /** A WindowState is what a window holds, announced on the shared channel. */
-export type WindowState = {
+export interface WindowState {
   name: WindowName;
   files: string[];
   active: Place | null;
   folder: string; // the folded path of the folder a folder's window shows; "" for any other window
-};
+}
 
 /** A WikiLookup is a wiki page by its title, or a lexicon row by its database and key. */
 export type WikiLookup = { title: string } | { database: string; key: string };
 
 /** A HandedTab is a tab on its way to another window, with its file's place and any unsaved text. */
-type HandedTab = { tab: Tab; place: Place; text: string | null };
+interface HandedTab {
+  tab: Tab;
+  place: Place;
+  text: string | null;
+}
 
 type Message =
   | { type: "hello"; state: WindowState }
@@ -58,10 +68,13 @@ export const THIS_WINDOW: WindowName = WINDOW_QUERY.get("window") ?? "main";
 export const IS_EXPLORER = ["game", "external", "files"].includes(THIS_WINDOW.split(":")[0] ?? "");
 
 /** HAS_EDITORS reports whether this window holds editors: the main window, an editor window or an explorer window. */
-export const HAS_EDITORS = IS_EXPLORER || THIS_WINDOW === "main" || THIS_WINDOW.startsWith("editor:");
+export const HAS_EDITORS =
+  IS_EXPLORER || THIS_WINDOW === "main" || THIS_WINDOW.startsWith("editor:");
 
 /** POP_OUT_PAGES holds the pages that open in a window of their own: every workspace page but Code. */
-export const POP_OUT_PAGES: readonly WorkspacePage[] = WORKSPACE_TOOLS.filter((tool) => tool !== "code");
+export const POP_OUT_PAGES: readonly WorkspacePage[] = WORKSPACE_TOOLS.filter(
+  (tool) => tool !== "code",
+);
 
 /** CODE_WINDOWS holds each kind of app window that shows one part of Code, by its kind, with its title. */
 const CODE_WINDOWS: Record<string, string> = {
@@ -87,6 +100,7 @@ export function describeWindow(name: WindowName): string {
   if (kind === "editor") return `Editor ${rest}`;
   if (kind === "files") return rest.split(/[\\/]/).at(-1) ?? rest;
   if (kind === "main") return "Main window";
+
   return CODE_WINDOWS[kind] ?? name;
 }
 
@@ -106,22 +120,33 @@ export const useWindowsStore = defineStore("windows", () => {
     mutation: (handed: { from: WindowName; tabs: HandedTab[] }) => {
       const work = received.then(() => receiveTabs(handed));
       received = work.catch(() => undefined);
+
       return work;
     },
   });
-  const { mutate: showWindow } = useMutation({ mutation: (name: WindowName) => app.ShowWindow(name) });
-  const { mutate: closeOther } = useMutation({ mutation: (name: WindowName) => app.CloseWindow(name) });
+  const { mutate: showWindow } = useMutation({
+    mutation: (name: WindowName) => app.ShowWindow(name),
+  });
+  const { mutate: closeOther } = useMutation({
+    mutation: (name: WindowName) => app.CloseWindow(name),
+  });
   const { mutate: closeWindow } = useMutation({
     mutation: async () => {
       if (THIS_WINDOW === "main") {
-        const holders = [...others.values()].filter((held) => held.files.length).map((held) => held.name);
+        const holders = [...others.values()]
+          .filter((held) => held.files.length)
+          .map((held) => held.name);
         await Promise.all(holders.map((name) => app.CloseWindow(name)));
-        await until(() => holders.every((name) => !others.has(name))).toBe(true, { timeout: 5_000 });
+        await until(() => holders.every((name) => !others.has(name))).toBe(true, {
+          timeout: 5_000,
+        });
         await received;
         if (!(await saveUnsaved("Closing PMT"))) return;
       }
+
       // Imported here because the terminal store needs the command table, which needs this store.
-      if (THIS_WINDOW === "terminal") await (await import("./terminal")).useTerminalStore().handOver();
+      if (THIS_WINDOW === "terminal")
+        await (await import("./terminal")).useTerminalStore().handOver();
       await app.CloseWindow(THIS_WINDOW);
     },
   });
@@ -130,7 +155,10 @@ export const useWindowsStore = defineStore("windows", () => {
       await app.OpenWindow(opened.name, opened.url);
       if (!opened.tabs.length) return;
       // A window is ready for tabs once it has said what it holds.
-      await until(() => others.has(opened.name)).toBe(true, { timeout: 10_000, throwOnTimeout: true });
+      await until(() => others.has(opened.name)).toBe(true, {
+        timeout: 10_000,
+        throwOnTimeout: true,
+      });
       link(opened.name).post({ type: "tab-handed", from: THIS_WINDOW, tabs: opened.tabs });
       opened.tabs.forEach(({ tab }) => editor.close(tab.id));
     },
@@ -143,6 +171,7 @@ export const useWindowsStore = defineStore("windows", () => {
   // The active file goes as a copy, since a message cannot carry a proxy.
   const state = computed<WindowState>(() => {
     const active = editor.activeFile();
+
     return {
       name: THIS_WINDOW,
       files: [...new Set(editor.listTabs().flatMap((tab) => (tab.start ? [] : tab.key)))],
@@ -184,14 +213,17 @@ export const useWindowsStore = defineStore("windows", () => {
       shared.close();
       own.close();
     }
+
     closeWindow();
   });
   Events.On("app:window-closed", ({ data }) => others.delete(data));
 
   /** link returns the channel that reaches the given window alone. */
   function link(name: WindowName): Channel {
-    const channel = links.get(name) ?? useBroadcastChannel<Message, Message>({ name: `pmt.window.${name}` });
+    const channel =
+      links.get(name) ?? useBroadcastChannel<Message, Message>({ name: `pmt.window.${name}` });
     links.set(name, channel);
+
     return channel;
   }
 
@@ -204,8 +236,15 @@ export const useWindowsStore = defineStore("windows", () => {
   function toHanded(tab: Tab): HandedTab[] {
     const place = editor.placeOf(tab.key);
     const model = findModel(tab.key);
+
     return place
-      ? [{ tab: { ...tab }, place: { ...place }, text: model?.unsaved ? model.model.getValue() : null }]
+      ? [
+          {
+            tab: { ...tab },
+            place: { ...place },
+            text: model?.unsaved ? model.model.getValue() : null,
+          },
+        ]
       : [];
   }
 
@@ -214,13 +253,18 @@ export const useWindowsStore = defineStore("windows", () => {
     const sender = others.get(handed.from);
     if (sender) {
       const keysHanded = handed.tabs.map(({ tab }) => tab.key);
-      others.set(handed.from, { ...sender, files: sender.files.filter((key) => !keysHanded.includes(key)) });
+      others.set(handed.from, {
+        ...sender,
+        files: sender.files.filter((key) => !keysHanded.includes(key)),
+      });
     }
+
     for (const { tab, place, text } of handed.tabs) {
       if (tab.side) editor.open(tab, place);
       else editor.show(place);
       if (text !== null) (await openModel(place)).model.setValue(text);
     }
+
     // Showing a drawable file could open it in Visual, so the editor goes back to Code.
     if (handed.tabs.length) editor.mode = "code";
   }
@@ -243,6 +287,7 @@ export const useWindowsStore = defineStore("windows", () => {
   function resolveEditor(): WindowName {
     let number = 1;
     while (others.has(`editor:${number}`) || THIS_WINDOW === `editor:${number}`) number++;
+
     return `editor:${number}`;
   }
 
@@ -260,22 +305,32 @@ export const useWindowsStore = defineStore("windows", () => {
   const explorerOf = (place: Place): WindowName => {
     const open = [state.value, ...others.values()];
     if (place.origin === VANILLA) return open.find((held) => held.name === "game")?.name ?? "";
-    if (workspace.isExternal(place.origin)) return open.find((held) => held.name === "external")?.name ?? "";
-    return open.find((held) => held.folder && place.foldedPath.startsWith(`${held.folder}/`))?.name ?? "";
+    if (workspace.isExternal(place.origin))
+      return open.find((held) => held.name === "external")?.name ?? "";
+
+    return (
+      open.find((held) => held.folder && place.foldedPath.startsWith(`${held.folder}/`))?.name ?? ""
+    );
   };
 
   /**
    * popOut opens the window of the given name with the given tabs, or brings it to the front if it is open. The name is
    * a page's window or one of Code's parts; any other name does nothing.
    */
-  const popOut = (name: WindowName, tabIds: string[] = [], query: Record<string, string> = {}): void => {
+  const popOut = (
+    name: WindowName,
+    tabIds: string[] = [],
+    query: Record<string, string> = {},
+  ): void => {
     const target = name === "editor" ? resolveEditor() : name;
     const tool = POP_OUT_PAGES.find((candidate) => pageWindow(candidate) === target);
     if (!tool && !(target.split(":")[0] in CODE_WINDOWS)) return;
     if (others.has(target)) {
       showWindow(target);
+
       return;
     }
+
     // A page shown here takes its query along.
     const current = router.currentRoute.value;
     const route = router.resolve({
@@ -284,7 +339,9 @@ export const useWindowsStore = defineStore("windows", () => {
       query: tool && current.name === tool ? current.query : undefined,
     });
     const url = `/?${new URLSearchParams({ window: target, ...query })}${route.href}`;
-    const tabs = tabIds.flatMap((id) => editor.listTabs().find((tab) => tab.id === id && !tab.start) ?? []);
+    const tabs = tabIds.flatMap(
+      (id) => editor.listTabs().find((tab) => tab.id === id && !tab.start) ?? [],
+    );
     open({ name: target, url, tabs: tabs.flatMap(toHanded) });
   };
 
@@ -294,11 +351,22 @@ export const useWindowsStore = defineStore("windows", () => {
   };
 
   /** requestTab asks the other windows for a tab by its id. The window that holds it hands it over. */
-  const requestTab = (tabId: string): void => shared.post({ type: "tab-requested", tab: tabId, from: THIS_WINDOW });
+  const requestTab = (tabId: string): void =>
+    shared.post({ type: "tab-requested", tab: tabId, from: THIS_WINDOW });
 
   /** showElsewhere shows a place in the given window and brings that window to the front. */
-  const showElsewhere = (window: WindowName, place: Place, selection?: IPosition | IRange, source?: Source): void => {
-    link(window).post({ type: "show", place: { ...place }, selection: selection && { ...selection }, source });
+  const showElsewhere = (
+    window: WindowName,
+    place: Place,
+    selection?: IPosition | IRange,
+    source?: Source,
+  ): void => {
+    link(window).post({
+      type: "show",
+      place: { ...place },
+      selection: selection && { ...selection },
+      source,
+    });
     showWindow(window);
   };
 
@@ -309,7 +377,8 @@ export const useWindowsStore = defineStore("windows", () => {
   };
 
   /** holderOfPage returns the other window that shows the page with the given route name, or "" when none does. */
-  const holderOfPage = (name: string): WindowName => (others.has(pageWindow(name)) ? pageWindow(name) : "");
+  const holderOfPage = (name: string): WindowName =>
+    others.has(pageWindow(name)) ? pageWindow(name) : "";
 
   /** findActive returns the place the given window's active tab shows, or null. */
   const findActive = (name: WindowName): Place | null => others.get(name)?.active ?? null;
@@ -323,8 +392,10 @@ export const useWindowsStore = defineStore("windows", () => {
     const holder = others.has("wiki") ? "wiki" : "main";
     if (holder === THIS_WINDOW) {
       void showLookup(lookup);
+
       return;
     }
+
     link(holder).post({ type: "wiki", lookup });
     showWindow(holder);
   };
@@ -333,8 +404,10 @@ export const useWindowsStore = defineStore("windows", () => {
   const sendCommand = (command: string, name: WindowName = THIS_WINDOW): void => {
     if (name === THIS_WINDOW) {
       void runCommand(command);
+
       return;
     }
+
     link(name).post({ type: "command", command });
     showWindow(name);
   };

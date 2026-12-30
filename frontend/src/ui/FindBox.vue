@@ -6,7 +6,10 @@ import { useCycleList } from "@vueuse/core";
 import { matchQuery } from "../lib/format";
 
 const term = defineModel<string>("term", { default: "" });
-const { texts, autofocus = false } = defineProps<{ texts: readonly string[]; autofocus?: boolean }>();
+const { texts, autofocus = false } = defineProps<{
+  texts: readonly string[];
+  autofocus?: boolean;
+}>();
 const emit = defineEmits<{ hit: [index: number]; close: [] }>();
 
 const input = useTemplateRef("input");
@@ -14,7 +17,9 @@ const id = useId();
 
 // the indexes of the texts that hold the term, in order
 const hits = computed(() =>
-  term.value.trim() ? texts.flatMap((text, index) => (matchQuery(term.value, text) ? [index] : [])) : [],
+  term.value.trim()
+    ? texts.flatMap((text, index) => (matchQuery(term.value, text) ? [index] : []))
+    : [],
 );
 const { state, index, go, next, prev } = useCycleList(hits);
 
@@ -76,7 +81,13 @@ defineShortcuts({
           aria-label="Next match"
           @click="step(1)"
         />
-        <UButton icon="i-lucide-x" variant="ghost" size="xs" aria-label="Close the find" @click="emit('close')" />
+        <UButton
+          icon="i-lucide-x"
+          variant="ghost"
+          size="xs"
+          aria-label="Close the find"
+          @click="emit('close')"
+        />
       </template>
       <UKbd v-else value="Ctrl F" />
     </template>

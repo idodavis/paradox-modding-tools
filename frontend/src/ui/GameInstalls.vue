@@ -10,7 +10,9 @@ const { gameId } = defineProps<{ gameId: string }>();
 const { data: recorded } = useQuery(() => installsQuery(gameId));
 const { data: scanned } = useQuery(() => detectedInstallsQuery(gameId));
 const detected = computed(() =>
-  (scanned.value ?? []).filter((candidate) => !recorded.value?.some((install) => install.path === candidate.path)),
+  (scanned.value ?? []).filter(
+    (candidate) => !recorded.value?.some((install) => install.path === candidate.path),
+  ),
 );
 </script>
 

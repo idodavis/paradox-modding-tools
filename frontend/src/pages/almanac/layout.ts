@@ -5,21 +5,38 @@ import { describeCount, plural } from "@/lib/format";
 import { NodeRole, type Canvas, type Node, type Wire } from "@services/almanac/models";
 
 /** A Size is a node's measured width and height. */
-export type Size = { width: number; height: number };
+export interface Size {
+  width: number;
+  height: number;
+}
 /** A Point is a place on the canvas. A node's is its top left corner. */
-export type Point = { x: number; y: number };
+export interface Point {
+  x: number;
+  y: number;
+}
 /** A Tie is one wire the layered layout places, from one node to another. */
-export type Tie = { from: string; to: string };
+export interface Tie {
+  from: string;
+  to: string;
+}
 /** A Region is a named part of a tree, drawn as a panel behind its cards: a root's tree, an era or a block. */
 export type Region = Point & Size & { id: string; title: string; summary: string };
 /** A Placed is a layout: where each node stands, and the points each wire runs through, in its ties' order. */
-type Placed = { points: Map<string, Point>; routes: (Point[] | undefined)[] };
+interface Placed {
+  points: Map<string, Point>;
+  routes: (Point[] | undefined)[];
+}
 /**
  * A Layering is how one layered layout runs: the room between its layers, whether it reads top to bottom, the node
  * whose wires turn halfway to the nodes beside it, and each node's partition, whose layers keep to the partitions'
  * order.
  */
-type Layering = { gap: number; isDown?: boolean; hub?: string; partitions?: ReadonlyMap<string, number> };
+interface Layering {
+  gap: number;
+  isDown?: boolean;
+  hub?: string;
+  partitions?: ReadonlyMap<string, number>;
+}
 
 /** LAYERED is the layered layout's settings: 14 between the nodes of a layer and 10 between wires. */
 const LAYERED = {
@@ -34,7 +51,10 @@ const LAYERED = {
   "elk.padding": "[top=40,left=20,bottom=40,right=20]",
 };
 /** PARTITIONED keeps the partitions in order across the whole canvas, which ELK otherwise lays out a part at a time. */
-const PARTITIONED = { "elk.partitioning.activate": "true", "elk.separateConnectedComponents": "false" };
+const PARTITIONED = {
+  "elk.partitioning.activate": "true",
+  "elk.separateConnectedComponents": "false",
+};
 /**
  * TREE is a tree's spacing in pixels: between its layers, between the cards of a block, the strip a region's title
  * takes, the gutter an era's title takes beside its band, the room inside a region's edge, the gap between regions
@@ -69,7 +89,9 @@ export async function placeLayers(
     children: [...sizes].map(([id, size]) => ({
       id,
       ...size,
-      ...(partitions && { layoutOptions: { "elk.partitioning.partition": String(partitions.get(id) ?? 0) } }),
+      ...(partitions && {
+        layoutOptions: { "elk.partitioning.partition": String(partitions.get(id) ?? 0) },
+      }),
     })),
     edges: ties.flatMap((tie, position) =>
       sizes.has(tie.from) && sizes.has(tie.to) && tie.from !== tie.to
@@ -77,16 +99,26 @@ export async function placeLayers(
         : [],
     ),
   });
-  const points = new Map((layout.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }]));
+  const points = new Map(
+    (layout.children ?? []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }]),
+  );
   const routes = ties.map((tie) => {
     const [point, size] = [points.get(tie.from), sizes.get(tie.from)];
+
     return tie.from === tie.to && point && size ? routeLoop(point, size) : undefined;
   });
   for (const edge of (layout.edges ?? []) as ElkExtendedEdge[]) {
     const section = edge.sections?.[0];
-    if (section) routes[Number(edge.id)] = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint];
+    if (section)
+      routes[Number(edge.id)] = [
+        section.startPoint,
+        ...(section.bendPoints ?? []),
+        section.endPoint,
+      ];
   }
+
   if (hub) centerTurns(routes, ties, hub);
+
   return { points, routes };
 }
 
@@ -100,6 +132,7 @@ const LOOP = { rise: 8, reach: 14 };
 function routeLoop(point: Point, size: Size): Point[] {
   const [right, top] = [point.x + size.width, point.y];
   const enter = top + Math.min(LOOP.reach, size.height / 4);
+
   return [
     { x: right - LOOP.reach, y: top },
     { x: right - LOOP.reach, y: top - LOOP.rise },
@@ -119,11 +152,16 @@ function centerTurns(routes: (Point[] | undefined)[], ties: readonly Tie[], hub:
     const tie = ties[position];
     const [start, down, up, end] = route ?? [];
     const turns = route?.length === 4 && start && down && up && end && down.x === up.x;
+
     return turns && (tie?.from === hub || tie?.to === hub) ? { tie, start, down, up, end } : [];
   });
   for (const wire of turning) {
-    const starts = turning.filter((other) => other.tie.to === wire.tie.to).map((other) => other.start.x);
-    const ends = turning.filter((other) => other.tie.from === wire.tie.from).map((other) => other.end.x);
+    const starts = turning
+      .filter((other) => other.tie.to === wire.tie.to)
+      .map((other) => other.start.x);
+    const ends = turning
+      .filter((other) => other.tie.from === wire.tie.from)
+      .map((other) => other.end.x);
     const [near, far] = [Math.max(...starts), Math.min(...ends)];
     if (near < far) wire.down.x = wire.up.x = (near + far) / 2;
   }
@@ -134,8 +172,15 @@ function centerTurns(routes: (Point[] | undefined)[], ties: readonly Tie[], hub:
  * and every region. A canvas's gaps then grow with its text. Points land on whole pixels: ELK gives one height of a
  * wire as values a hair apart, which a corner would take for a turn.
  */
-export function scaleLayout(placed: Placed & { regions: Region[] }, scale: number): Placed & { regions: Region[] } {
-  const grow = (point: Point): Point => ({ x: Math.round(point.x * scale), y: Math.round(point.y * scale) });
+export function scaleLayout(
+  placed: Placed & { regions: Region[] },
+  scale: number,
+): Placed & { regions: Region[] } {
+  const grow = (point: Point): Point => ({
+    x: Math.round(point.x * scale),
+    y: Math.round(point.y * scale),
+  });
+
   return {
     points: new Map([...placed.points].map(([id, point]) => [id, grow(point)])),
     routes: placed.routes.map((route) => route?.map(grow)),
@@ -174,6 +219,7 @@ export function placeOver(
     ]);
     x += width + OVER.between;
   }
+
   return routes;
 }
 
@@ -190,6 +236,7 @@ export function drawRoute(points: readonly Point[]): string {
       path += `L${point.x},${point.y}`;
       continue;
     }
+
     const reach = Math.abs(after.x - point.x) + Math.abs(after.y - point.y);
     const radius = Math.min(CORNER, length / 2, reach / 2);
     const enter = {
@@ -202,6 +249,7 @@ export function drawRoute(points: readonly Point[]): string {
     };
     path += `L${enter.x},${enter.y}Q${point.x},${point.y} ${leave.x},${leave.y}`;
   }
+
   return path;
 }
 
@@ -211,7 +259,11 @@ export function drawRoute(points: readonly Point[]): string {
  * other, then its blocks. Any other, as Vic3, has its whole tree in one layout, each era a band of layers of its own,
  * in order. It returns where each card stands, the regions and the points of each wire, in the wires' order.
  */
-export async function placeTree(canvas: Canvas, card: Size, isDown: boolean): Promise<Placed & { regions: Region[] }> {
+export async function placeTree(
+  canvas: Canvas,
+  card: Size,
+  isDown: boolean,
+): Promise<Placed & { regions: Region[] }> {
   const all = canvas.nodes ?? [];
   const nodes = all.filter((node) => node.role !== NodeRole.RoleBlock);
   const blocks = all.filter((node) => node.role === NodeRole.RoleBlock);
@@ -222,8 +274,13 @@ export async function placeTree(canvas: Canvas, card: Size, isDown: boolean): Pr
       : await placeEras(canvas, nodes, wires, card, isDown);
   const routes = wires.map((wire, position) => {
     const [source, target] = [placed.points.get(wire.from), placed.points.get(wire.to)];
-    return placed.routes[position] ?? (source && target ? routeWire(source, target, card, isDown) : undefined);
+
+    return (
+      placed.routes[position] ??
+      (source && target ? routeWire(source, target, card, isDown) : undefined)
+    );
   });
+
   return { ...placed, routes };
 }
 
@@ -237,18 +294,25 @@ function routeWire(source: Point, target: Point, card: Size, isDown: boolean): P
   if (isDown) {
     const start = { x: source.x + card.width / 2, y: source.y + card.height };
     const end = { x: target.x + card.width / 2, y: target.y };
+
     return [start, { x: start.x, y: end.y - turn }, { x: end.x, y: end.y - turn }, end];
   }
+
   const start = { x: source.x + card.width, y: source.y + card.height / 2 };
   const end = { x: target.x, y: target.y + card.height / 2 };
+
   return [start, { x: end.x - turn, y: start.y }, { x: end.x - turn, y: end.y }, end];
 }
 
 /** measure returns the box round cards of one size at the given places. */
 function measure(points: readonly Point[], card: Size): Point & Size {
-  const [x, y] = [Math.min(...points.map((point) => point.x)), Math.min(...points.map((point) => point.y))];
+  const [x, y] = [
+    Math.min(...points.map((point) => point.x)),
+    Math.min(...points.map((point) => point.y)),
+  ];
   const right = Math.max(...points.map((point) => point.x)) + card.width;
   const bottom = Math.max(...points.map((point) => point.y)) + card.height;
+
   return { x, y, width: right - x, height: bottom - y };
 }
 
@@ -268,8 +332,10 @@ async function placeEras(
   const eras = canvas.eras ?? [];
   const eraOf = (node: Node) => {
     const position = eras.findIndex((era) => era.id === node.era);
+
     return position < 0 ? eras.length : position;
   };
+
   const placed = await placeLayers(new Map(nodes.map((node) => [node.id, card])), wires, {
     gap: TREE.main,
     isDown,
@@ -283,7 +349,9 @@ async function placeEras(
   });
   const points = new Map([...placed.points].map(([id, point]) => [id, shift(point)]));
   const regions = [...eras, undefined].flatMap((era, position) => {
-    const members = nodes.flatMap((node) => (eraOf(node) === position ? (points.get(node.id) ?? []) : []));
+    const members = nodes.flatMap((node) =>
+      eraOf(node) === position ? (points.get(node.id) ?? []) : [],
+    );
     if (!members.length) return [];
     const band = measure(members, card);
     const box = isDown
@@ -299,6 +367,7 @@ async function placeEras(
           width: band.width + 2 * TREE.pad,
           height: room.y + bounds.height + 2 * TREE.pad,
         };
+
     return {
       id: `era:${era?.id ?? ""}`,
       title: era ? era.title || era.key : "",
@@ -306,6 +375,7 @@ async function placeEras(
       ...box,
     };
   });
+
   return { points, routes: placed.routes.map((route) => route?.map(shift)), regions };
 }
 
@@ -337,8 +407,12 @@ async function placeRoots(
         const hung = members.flatMap((member) =>
           member === head || led.has(member.id) ? [] : { from: head.id, to: member.id },
         );
-        const { points, routes } = await placeLayers(sizes, [...wires, ...hung], { gap: TREE.main, isDown });
+        const { points, routes } = await placeLayers(sizes, [...wires, ...hung], {
+          gap: TREE.main,
+          isDown,
+        });
         const placed = { points, routes: routes.slice(0, wires.length) };
+
         return { head, members, placed, bounds: measure([...points.values()], card) };
       }),
   );
@@ -346,9 +420,14 @@ async function placeRoots(
     const members = nodes.filter((node) => node.parent === block.id);
     const width = Math.min(members.length, TREE.row) * (card.width + TREE.cross) - TREE.cross;
     const height = Math.ceil(members.length / TREE.row) * (card.height + TREE.cross) - TREE.cross;
+
     return members.length ? { block, members, width, height } : [];
   });
-  const inner = Math.max(0, ...trees.map((tree) => tree.bounds.width), ...grids.map((grid) => grid.width));
+  const inner = Math.max(
+    0,
+    ...trees.map((tree) => tree.bounds.width),
+    ...grids.map((grid) => grid.width),
+  );
   const points = new Map<string, Point>();
   const routes: (Point[] | undefined)[] = wires.map(() => undefined);
   const regions: Region[] = [];
@@ -365,16 +444,27 @@ async function placeRoots(
     });
     const corner = { x: TREE.margin + TREE.pad, y: top + TREE.header };
     top += TREE.header + height + TREE.pad + TREE.gap;
+
     return corner;
   };
 
   for (const { head, members, placed, bounds } of trees) {
-    const corner = frame(`band:${head.id}`, head.title || head.key, plural(members.length, head.what), bounds.height);
+    const corner = frame(
+      `band:${head.id}`,
+      head.title || head.key,
+      plural(members.length, head.what),
+      bounds.height,
+    );
     const left = corner.x + (isDown ? (inner - bounds.width) / 2 : 0);
-    const shift = (point: Point): Point => ({ x: point.x - bounds.x + left, y: point.y - bounds.y + corner.y });
+    const shift = (point: Point): Point => ({
+      x: point.x - bounds.x + left,
+      y: point.y - bounds.y + corner.y,
+    });
     for (const [id, point] of placed.points) points.set(id, shift(point));
-    for (const [position, route] of placed.routes.entries()) if (route) routes[position] = route.map(shift);
+    for (const [position, route] of placed.routes.entries())
+      if (route) routes[position] = route.map(shift);
   }
+
   for (const { block, members, height } of grids) {
     const corner = frame(block.id, block.title, describeCount(members.length), height);
     for (const [position, member] of members.entries()) {
@@ -384,5 +474,6 @@ async function placeRoots(
       });
     }
   }
+
   return { points, routes, regions };
 }

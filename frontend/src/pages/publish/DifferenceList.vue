@@ -22,7 +22,10 @@ const emit = defineEmits<{ pick: [id: string] }>();
       :key="toDifferenceId(difference)"
       type="button"
       class="flex h-7 w-full items-center gap-2 ps-3 pe-2.5 text-start text-12 hover:bg-accented"
-      :class="{ 'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]': toDifferenceId(difference) === lit }"
+      :class="{
+        'bg-(--accent-soft) shadow-[inset_2px_0_0_var(--accent)]':
+          toDifferenceId(difference) === lit,
+      }"
       :aria-current="toDifferenceId(difference) === lit"
       @click="emit('pick', toDifferenceId(difference))"
     >
@@ -49,8 +52,12 @@ const emit = defineEmits<{ pick: [id: string] }>();
         :title="describeDifference(difference)"
       >
         <template v-if="difference.added?.length || difference.removed?.length">
-          <span v-for="entry in difference.added" :key="`+${entry}`" class="text-success">+{{ entry }}</span>
-          <span v-for="entry in difference.removed" :key="`−${entry}`" class="text-error">−{{ entry }}</span>
+          <span v-for="entry in difference.added" :key="`+${entry}`" class="text-success"
+            >+{{ entry }}</span
+          >
+          <span v-for="entry in difference.removed" :key="`−${entry}`" class="text-error"
+            >−{{ entry }}</span
+          >
         </template>
         <template v-else-if="difference.gained || difference.lost">
           <span v-if="difference.gained" class="text-success">+{{ difference.gained }}</span>

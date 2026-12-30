@@ -9,7 +9,12 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import type { ToolPrompt } from "@services/mcp/models";
 import { abbreviate, describeAge, matchQuery, plural } from "../../lib/format";
 import { agentsQuery } from "../../queries";
-import { describeTitle, useAgentStore, type SessionRecord, type SessionState } from "../../stores/agent";
+import {
+  describeTitle,
+  useAgentStore,
+  type SessionRecord,
+  type SessionState,
+} from "../../stores/agent";
 import { useCompletionStore } from "../../stores/completion";
 import { useToolViewStore } from "../../stores/toolView";
 import { COMMAND_BUS, THIS_WINDOW } from "../../stores/windows";
@@ -40,16 +45,24 @@ const draft = shallowRef<string | null>(null);
 const query = shallowRef("");
 
 const session = computed(() => agent.active);
-const lacksCompletion = computed(() => !!agents.value && !agents.value.some((row) => row.completion && row.installed));
+const lacksCompletion = computed(
+  () => !!agents.value && !agents.value.some((row) => row.completion && row.installed),
+);
 const reviewed = computed(() => agent.reviews ?? []);
 
 /** buildMoveMenu returns the menu that moves a file of the agent folder to its path in one of the user's own mods. */
 function buildMoveMenu(path: string): DropdownMenuItem[][] {
   return [
-    [{ type: "label", label: "The game won't load this file here. Move it to the same path in a mod:" }],
+    [
+      {
+        type: "label",
+        label: "The game won't load this file here. Move it to the same path in a mod:",
+      },
+    ],
     workspace.listMoves(path),
   ];
 }
+
 watch(
   () => workspace.activeId(),
   () => void agent.resumeLatest(),
@@ -61,7 +74,10 @@ const recent = computed(() =>
     .filter((record) => !record.isArchived)
     .flatMap((record) => {
       const row = agent.ready.find((candidate) => candidate.id === record.agent);
-      return row ? [{ record, line: `${row.name} · ${describeAge(new Date(record.updatedAt), "short")}` }] : [];
+
+      return row
+        ? [{ record, line: `${row.name} · ${describeAge(new Date(record.updatedAt), "short")}` }]
+        : [];
     })
     .slice(0, 8),
 );
@@ -80,25 +96,49 @@ const menu = computed(() => {
   const toItem = (record: SessionRecord) => {
     const title = describeTitle(record);
     const isUntitled = !title || title === "New session";
+
     return {
-      label: isUntitled ? `Untitled session · ${describeAge(new Date(record.updatedAt), "short")}` : title,
+      label: isUntitled
+        ? `Untitled session · ${describeAge(new Date(record.updatedAt), "short")}`
+        : title,
       slot: "session" as const,
       record,
       state: agent.classify(record),
       onSelect: () => agent.open(record),
     };
   };
+
   const groups = agents.flatMap((row) => {
-    const items = records.filter((record) => record.agent === row.id && !record.isArchived).map(toItem);
-    return items.length ? [[{ type: "label" as const, label: `Sessions with ${row.name}` }, ...items]] : [];
+    const items = records
+      .filter((record) => record.agent === row.id && !record.isArchived)
+      .map(toItem);
+
+    return items.length
+      ? [[{ type: "label" as const, label: `Sessions with ${row.name}` }, ...items]]
+      : [];
   });
+
   return [
     ...groups,
     [
       ...(archived.length
-        ? [{ label: `Archived (${archived.length})`, icon: "i-lucide-archive", children: archived.map(toItem) }]
+        ? [
+            {
+              label: `Archived (${archived.length})`,
+              icon: "i-lucide-archive",
+              children: archived.map(toItem),
+            },
+          ]
         : []),
-      ...(shown ? [{ label: "New session", icon: "i-lucide-plus", onSelect: () => agent.start(shown.agent.id) }] : []),
+      ...(shown
+        ? [
+            {
+              label: "New session",
+              icon: "i-lucide-plus",
+              onSelect: () => agent.start(shown.agent.id),
+            },
+          ]
+        : []),
       // A quick session starts on the agent's Quick model and effort.
       ...(shown
         ? [
@@ -113,7 +153,9 @@ const menu = computed(() => {
       ...(shown
         ? [
             {
-              label: shown.forkable ? "Duplicate" : `Duplicate (${shown.agent.name} cannot copy a session)`,
+              label: shown.forkable
+                ? "Duplicate"
+                : `Duplicate (${shown.agent.name} cannot copy a session)`,
               icon: "i-lucide-copy",
               disabled: !shown.forkable || !shown.id,
               onSelect: () => void agent.fork(shown),
@@ -123,11 +165,21 @@ const menu = computed(() => {
       {
         label: "Another agent",
         icon: "i-lucide-bot",
-        children: agent.ready.map((row) => ({ label: row.name, onSelect: () => agent.start(row.id) })),
+        children: agent.ready.map((row) => ({
+          label: row.name,
+          onSelect: () => agent.start(row.id),
+        })),
       },
       { label: "Agents and tools", icon: "i-lucide-settings", onSelect: openSettings },
     ],
-    shown ? [{ type: "label" as const, label: `${plural(agent.sessions.length, "session")} running here` }] : [],
+    shown
+      ? [
+          {
+            type: "label" as const,
+            label: `${plural(agent.sessions.length, "session")} running here`,
+          },
+        ]
+      : [],
   ] satisfies DropdownMenuItem[][];
 });
 
@@ -146,7 +198,8 @@ async function startRename(record?: SessionRecord): Promise<void> {
 
 /** endRename gives the shown session the typed title, unless the rename is cancelled. */
 function endRename(isKept: boolean): void {
-  if (isKept && session.value?.id && draft.value !== null) agent.rename(session.value.id, draft.value);
+  if (isKept && session.value?.id && draft.value !== null)
+    agent.rename(session.value.id, draft.value);
   draft.value = null;
 }
 
@@ -320,8 +373,13 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
     <UCollapsible v-if="reviewed.length" class="shrink-0 border-b border-default">
       <template #default="{ open }">
         <div class="flex h-8 cursor-pointer items-center gap-1.5 ps-2.5 pe-1.5 hover:bg-elevated">
-          <UIcon :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5 text-dimmed" />
-          <span class="grow text-12 font-medium">{{ plural(reviewed.length, "file") }} to review</span>
+          <UIcon
+            :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            class="size-3.5 text-dimmed"
+          />
+          <span class="grow text-12 font-medium"
+            >{{ plural(reviewed.length, "file") }} to review</span
+          >
           <LineCounts
             :added="sumBy(reviewed, (review) => review.added)"
             :removed="sumBy(reviewed, (review) => review.removed)"
@@ -345,7 +403,11 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
       </template>
       <template #content>
         <div class="flex max-h-48 flex-col overflow-y-auto pb-1">
-          <span v-for="place in reviewed" :key="place.foldedPath" class="flex items-center gap-1 ps-7.5 pe-1.5">
+          <span
+            v-for="place in reviewed"
+            :key="place.foldedPath"
+            class="flex items-center gap-1 ps-7.5 pe-1.5"
+          >
             <button
               type="button"
               class="min-w-0 grow truncate text-start font-mono text-11 hover:underline"
@@ -355,7 +417,13 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
               {{ place.name }}
             </button>
             <UDropdownMenu v-if="isUnmounted(place)" :items="buildMoveMenu(place.path)">
-              <UButton label="Not in a mod" icon="i-lucide-triangle-alert" color="warning" variant="ghost" size="xs" />
+              <UButton
+                label="Not in a mod"
+                icon="i-lucide-triangle-alert"
+                color="warning"
+                variant="ghost"
+                size="xs"
+              />
             </UDropdownMenu>
             <LineCounts :added="place.added" :removed="place.removed" />
             <UButton
@@ -380,8 +448,16 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
       </template>
     </UCollapsible>
 
-    <AgentSession v-if="session && !isFullscreen" :key="session.key" :session="session" :narrow="!IS_WINDOW" />
-    <div v-else-if="!session" class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3.5 py-4">
+    <AgentSession
+      v-if="session && !isFullscreen"
+      :key="session.key"
+      :session="session"
+      :narrow="!IS_WINDOW"
+    />
+    <div
+      v-else-if="!session"
+      class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3.5 py-4"
+    >
       <span class="text-12 text-dimmed">Start a session with an agent, or with a task.</span>
       <div
         v-if="completion.signInNotice"

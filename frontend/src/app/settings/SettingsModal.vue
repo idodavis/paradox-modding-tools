@@ -51,15 +51,24 @@ const GROUPS = [
       {
         value: "appearance",
         label: "Appearance",
-        about: "The theme, light or dark or the game's own, the interface scale, the pages shown and the mods' colors.",
+        about:
+          "The theme, light or dark or the game's own, the interface scale, the pages shown and the mods' colors.",
       },
       {
         value: "guidance",
         label: "Guidance",
         about: "One switch for the parts of PMT that teach modding, and what stays either way.",
       },
-      { value: "shortcuts", label: "Keyboard shortcuts", about: "Every command's keys, and the ones you changed." },
-      { value: "terminal", label: "Terminal", about: "The shell a new terminal starts, and where it starts." },
+      {
+        value: "shortcuts",
+        label: "Keyboard shortcuts",
+        about: "Every command's keys, and the ones you changed.",
+      },
+      {
+        value: "terminal",
+        label: "Terminal",
+        about: "The shell a new terminal starts, and where it starts.",
+      },
       {
         value: "agents",
         label: "Agents and tools",
@@ -75,7 +84,11 @@ const GROUPS = [
     workspace: true,
     catalog: true,
     sections: [
-      { value: "editor", label: "Editor", about: "The font, indentation, wrapping, folding and minimap." },
+      {
+        value: "editor",
+        label: "Editor",
+        about: "The font, indentation, wrapping, folding and minimap.",
+      },
       {
         value: "explorer",
         label: "Explorer",
@@ -92,7 +105,11 @@ const GROUPS = [
         about: "Which problems the editor shows. Health still counts them all.",
       },
       { value: "visual", label: "Visual view", about: "Whether a coat of arms file opens drawn." },
-      { value: "wiki", label: "Wiki", about: "Whether the Wiki pane follows the file you are editing." },
+      {
+        value: "wiki",
+        label: "Wiki",
+        about: "Whether the Wiki pane follows the file you are editing.",
+      },
     ],
   },
   {
@@ -113,13 +130,18 @@ const GROUPS = [
       {
         value: "mods",
         label: "Mods and load order",
-        about: "The mods, dragged into the order the game loads them, and each mod's name, color, eras and links.",
+        about:
+          "The mods, dragged into the order the game loads them, and each mod's name, color, eras and links.",
       },
     ],
   },
 ];
 const GUIDED = [
-  { icon: "i-lucide-layers", title: "How a mod works", note: "A link on Make a new mod. Help keeps it either way." },
+  {
+    icon: "i-lucide-layers",
+    title: "How a mod works",
+    note: "A link on Make a new mod. Help keeps it either way.",
+  },
   {
     icon: "i-lucide-list-checks",
     title: "Your first mod",
@@ -147,8 +169,10 @@ const PANES = [{ slot: "list", defaultSize: 45, minSize: 35, maxSize: 70 }, { sl
 const LAUNCH = findCommand("game.launch");
 const CREATE = findCommand("mod.create");
 const GUIDE = findCommand("docs.guide");
-const ROW = "relative flex h-14 min-w-0 items-center gap-2.5 border-b border-default ps-2 pe-3 text-start";
-const PICKED = "bg-(--accent-soft) before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-primary";
+const ROW =
+  "relative flex h-14 min-w-0 items-center gap-2.5 border-b border-default ps-2 pe-3 text-start";
+const PICKED =
+  "bg-(--accent-soft) before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-primary";
 // The record holds the game's automatic color as "".
 const GAME_COLORS = [{ value: "", background: "var(--game)", label: "Automatic" }];
 // The shell picker's two choices that are no path: PMT's own choice, which the setting holds as "", and a program
@@ -169,7 +193,12 @@ const [DefinePage, Page] = createReusableTemplate<
   { default: undefined; actions: undefined }
 >();
 // A row's setting key makes it a row the palette can open Settings at.
-const [DefineRow, Row] = createReusableTemplate<{ title: string; note: string; last?: boolean; setting?: string }>();
+const [DefineRow, Row] = createReusableTemplate<{
+  title: string;
+  note: string;
+  last?: boolean;
+  setting?: string;
+}>();
 /**
  * SlotContent draws a slot handed to a reusable template. It keeps the slot's controls when the page draws again,
  * where `<component :is>` would make them anew and close an open select.
@@ -209,7 +238,9 @@ commandBus.on((command, target) => {
   if (setting) search.value = "";
   open.value = true;
   if (setting) {
-    void nextTick().then(() => document.getElementById(`setting-${setting.key}`)?.scrollIntoView({ block: "center" }));
+    void nextTick().then(() =>
+      document.getElementById(`setting-${setting.key}`)?.scrollIntoView({ block: "center" }),
+    );
   }
 });
 useEventListener(document, "pointerdown", () => (highlighted.value = ""), { capture: true });
@@ -228,9 +259,14 @@ const baseLanguage = computed(() => languages.value?.find((language) => language
 const mods = computed(() => store.listMods());
 const ownIds = computed(() => store.listOwnMods().map((mod) => mod.id));
 // a mod's own listing holds its Workshop id as Go resolves it, from its record or else its descriptor
-const { data: ownListings } = useQuery(() => ({ ...ownListingsQuery(ownIds.value), enabled: store.isOpen() }));
+const { data: ownListings } = useQuery(() => ({
+  ...ownListingsQuery(ownIds.value),
+  enabled: store.isOpen(),
+}));
 const selected = computed(
-  () => mods.value.find((mod) => mod.id === origin.value) ?? (origin.value === VANILLA ? undefined : mods.value[0]),
+  () =>
+    mods.value.find((mod) => mod.id === origin.value) ??
+    (origin.value === VANILLA ? undefined : mods.value[0]),
 );
 const order = computed({
   get: () => preview.value ?? mods.value,
@@ -240,7 +276,9 @@ const order = computed({
   },
 });
 const dumps = computed(() => state.value?.dumps);
-const custom = computed(() => !!record.value?.gameColor || mods.value.some((mod) => store.isCustom(mod.color)));
+const custom = computed(
+  () => !!record.value?.gameColor || mods.value.some((mod) => store.isCustom(mod.color)),
+);
 const theme = computed(() => settings.theme());
 const pickedFamily = computed(() => settings.value("appearance.theme"));
 const chips = computed(() => [VANILLA, ...mods.value.map((mod) => mod.id)]);
@@ -252,9 +290,14 @@ const sections = computed(() => {
     matchQuery(
       search.value,
       item.label,
-      ...(catalog.value ?? []).filter((row) => row.section === item.value).map((row) => `${row.label} ${row.words}`),
-      ...(item.value === "checks" ? (checks.value ?? []).map(({ label, code }) => `${label} ${code}`) : []),
+      ...(catalog.value ?? [])
+        .filter((row) => row.section === item.value)
+        .map((row) => `${row.label} ${row.words}`),
+      ...(item.value === "checks"
+        ? (checks.value ?? []).map(({ label, code }) => `${label} ${code}`)
+        : []),
     );
+
   return shownGroups.value
     .map((group) => ({ ...group, sections: group.sections.filter(matches) }))
     .filter((group) => group.sections.length);
@@ -278,7 +321,9 @@ const tabs = computed<TabsItem[]>(() =>
   ]),
 );
 const current = computed({
-  get: () => (listed.value.find((item) => item.value === section.value) ?? listed.value[0])?.value ?? "appearance",
+  get: () =>
+    (listed.value.find((item) => item.value === section.value) ?? listed.value[0])?.value ??
+    "appearance",
   set: (value: string | number) => (section.value = `${value}`),
 });
 
@@ -288,7 +333,11 @@ function openSection(value: string): void {
   helping.value = false;
 }
 
-useSortable(useTemplateRef<HTMLElement>("list"), order, { handle: ".mod-handle", animation: 150, watchElement: true });
+useSortable(useTemplateRef<HTMLElement>("list"), order, {
+  handle: ".mod-handle",
+  animation: 150,
+  watchElement: true,
+});
 watch(mods, () => (preview.value = undefined));
 
 const { update } = store;
@@ -297,20 +346,32 @@ const { mutate: reorder } = useMutation({
   onError: () => (preview.value = undefined),
 });
 const { mutate: updateMod } = useMutation({
-  mutation: ({ modId, dir }: { modId: string; dir: string }) => store.updateMod(id.value, modId, { dir }),
+  mutation: ({ modId, dir }: { modId: string; dir: string }) =>
+    store.updateMod(id.value, modId, { dir }),
 });
 const { mutate: resetColors } = useMutation({ mutation: () => workspace.ResetColors(id.value) });
 const { mutate: rescan } = useRescan();
 
 const isTerminalShown = computed(() => open.value && current.value === "terminal");
-const { data: installedShells } = useQuery(() => ({ ...installedShellsQuery, enabled: isTerminalShown.value }));
-const { data: shellVariables } = useQuery(() => ({ ...shellVariablesQuery, enabled: isTerminalShown.value }));
+const { data: installedShells } = useQuery(() => ({
+  ...installedShellsQuery,
+  enabled: isTerminalShown.value,
+}));
+const { data: shellVariables } = useQuery(() => ({
+  ...shellVariablesQuery,
+  enabled: isTerminalShown.value,
+}));
 const shellRow = computed(() => catalog.value?.find((row) => row.key === "terminal.shell"));
 const shellChoices = computed<SelectItem[]>(() => {
   const installed = installedShells.value ?? [];
   const chosen = settings.value("terminal.shell");
+
   return [
-    { label: "Found by PMT", description: installed[0]?.name ?? "No shell was found", value: DEFAULT_SHELL },
+    {
+      label: "Found by PMT",
+      description: installed[0]?.name ?? "No shell was found",
+      value: DEFAULT_SHELL,
+    },
     ...installed.map(({ name, path }) => ({ label: name, description: path, value: path })),
     ...(chosen && !installed.some(({ path }) => path === chosen)
       ? [{ label: "Your program", description: chosen, value: chosen }]
@@ -323,7 +384,10 @@ const { mutate: writeShell } = useMutation({
   mutation: async (choice: string) => {
     const path =
       choice === OTHER_SHELL
-        ? await pickPath(settings.value("terminal.shell"), { CanChooseFiles: true, Title: "The shell to run" })
+        ? await pickPath(settings.value("terminal.shell"), {
+            CanChooseFiles: true,
+            Title: "The shell to run",
+          })
         : choice;
     if (path) settings.write("terminal.shell", path === DEFAULT_SHELL ? "" : path);
   },
@@ -333,18 +397,23 @@ const { mutate: writeShell } = useMutation({
 function describeStanding(mod: Mod): string {
   if (mod.workshop) return "Steam's copy";
   if (mod.external) return "External mod";
-  return ownListings.value?.[ownIds.value.indexOf(mod.id)]?.workshopId ? "On Steam" : "Not published";
+
+  return ownListings.value?.[ownIds.value.indexOf(mod.id)]?.workshopId
+    ? "On Steam"
+    : "Not published";
 }
 
 /** pickIcon returns the icon at the end of a mod's row: a lock for Steam's copy, a package for an external mod. */
 function pickIcon(mod: Mod): string {
   if (mod.workshop) return "i-lucide-lock";
+
   return mod.external ? "i-lucide-package" : "i-lucide-chevron-right";
 }
 
 /** resetSection puts every setting of the given section back to its default. */
 function resetSection(value: string): void {
-  for (const row of catalog.value ?? []) if (row.section === value) settings.write(row.key, row.default);
+  for (const row of catalog.value ?? [])
+    if (row.section === value) settings.write(row.key, row.default);
 }
 
 /** remove removes the workspace after asking, then goes to the Library. */
@@ -372,12 +441,16 @@ async function remove(): Promise<void> {
         <UButton label="Help" icon="i-lucide-circle-help" variant="ghost" size="sm" />
         <template #content>
           <div class="flex w-[min(60rem,90vw)] flex-col gap-3 p-4">
-            <p class="text-12 text-dimmed">Every change saves as you make it. Pick a page to open it.</p>
+            <p class="text-12 text-dimmed">
+              Every change saves as you make it. Pick a page to open it.
+            </p>
             <div class="grid grid-cols-3 gap-4">
               <section v-for="group in shownGroups" :key="group.label" class="flex flex-col gap-1">
                 <h3 class="flex items-center gap-2 text-13 font-semibold">
                   <UIcon :name="group.mark" class="size-4 text-dimmed" />{{ group.label }}
-                  <span class="text-11 font-normal text-dimmed">{{ group.sub ?? record?.name }}</span>
+                  <span class="text-11 font-normal text-dimmed">{{
+                    group.sub ?? record?.name
+                  }}</span>
                 </h3>
                 <button
                   v-for="item in group.sections"
@@ -415,7 +488,10 @@ async function remove(): Promise<void> {
         <section
           :id="setting && `setting-${setting}`"
           class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 border-accented"
-          :class="[last ? 'border-t pt-5' : 'border-b pb-5', setting && setting === highlighted && SETTING_HIGHLIGHT]"
+          :class="[
+            last ? 'border-t pt-5' : 'border-b pb-5',
+            setting && setting === highlighted && SETTING_HIGHLIGHT,
+          ]"
         >
           <div class="min-w-0">
             <h2 class="text-13 font-semibold">{{ title }}</h2>
@@ -443,7 +519,13 @@ async function remove(): Promise<void> {
         }"
       >
         <template #list-leading>
-          <UInput v-model="search" icon="i-lucide-search" placeholder="Find a setting" size="sm" class="w-full" />
+          <UInput
+            v-model="search"
+            icon="i-lucide-search"
+            placeholder="Find a setting"
+            size="sm"
+            class="w-full"
+          />
         </template>
         <template #list-trailing>
           <UButton
@@ -462,7 +544,9 @@ async function remove(): Promise<void> {
             <span class="flex items-center gap-2 text-13 font-semibold text-highlighted">
               <UIcon :name="`${item.mark}`" class="size-4" />{{ item.label }}
             </span>
-            <span class="max-w-full truncate ps-6 text-11 font-normal text-dimmed">{{ item.sub }}</span>
+            <span class="max-w-full truncate ps-6 text-11 font-normal text-dimmed">{{
+              item.sub
+            }}</span>
           </template>
           <template v-else>{{ item.label }}</template>
         </template>
@@ -470,7 +554,9 @@ async function remove(): Promise<void> {
           <Page
             :title="item.label ?? ''"
             :note="
-              item.value === 'checks' ? 'Kept for this workspace.' : 'Applies to every workspace and every PMT window.'
+              item.value === 'checks'
+                ? 'Kept for this workspace.'
+                : 'Applies to every workspace and every PMT window.'
             "
           >
             <template #actions>
@@ -481,12 +567,20 @@ async function remove(): Promise<void> {
                 @click="resetSection(String(item.value))"
               />
             </template>
-            <SettingsSection :section="String(item.value)" :highlight="highlighted" :search="search" />
+            <SettingsSection
+              :section="String(item.value)"
+              :highlight="highlighted"
+              :search="search"
+            />
           </Page>
         </template>
 
         <template #general>
-          <Page v-if="record" title="General" note="This workspace's name, language and Code's start.">
+          <Page
+            v-if="record"
+            title="General"
+            note="This workspace's name, language and Code's start."
+          >
             <div :class="SETTING_ROWS">
               <UFormField
                 label="Name"
@@ -497,7 +591,9 @@ async function remove(): Promise<void> {
                   :model-value="record.name"
                   :model-modifiers="{ lazy: true }"
                   class="w-80"
-                  @update:model-value="update({ ...record, name: `${$event}`.trim() || record.name })"
+                  @update:model-value="
+                    update({ ...record, name: `${$event}`.trim() || record.name })
+                  "
                 />
               </UFormField>
               <UFormField
@@ -576,7 +672,9 @@ async function remove(): Promise<void> {
             <div class="flex items-center gap-4 border-t border-accented pt-4">
               <div class="flex min-w-0 grow flex-col gap-0.75">
                 <h2 class="text-13 font-semibold">Launch</h2>
-                <p class="text-12 text-dimmed">Starts {{ state.game?.name }} with its debug flag.</p>
+                <p class="text-12 text-dimmed">
+                  Starts {{ state.game?.name }} with its debug flag.
+                </p>
               </div>
               <UButton label="Launch" icon="i-lucide-play" @click="LAUNCH?.onSelect?.($event)" />
             </div>
@@ -587,8 +685,8 @@ async function remove(): Promise<void> {
                   <TermInfo term="game documentation" />
                 </h2>
                 <p class="text-12 text-dimmed">
-                  The game writes its own documentation once you ask it to. PMT reads it rather than guessing, and keeps
-                  its own copy for when it is missing.
+                  The game writes its own documentation once you ask it to. PMT reads it rather than
+                  guessing, and keeps its own copy for when it is missing.
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -598,7 +696,11 @@ async function remove(): Promise<void> {
                   icon="i-lucide-book-open"
                   @click="GUIDE?.onSelect?.($event)"
                 />
-                <UButton label="Rescan the install" icon="i-lucide-refresh-cw" @click="rescan(state.install.id)" />
+                <UButton
+                  label="Rescan the install"
+                  icon="i-lucide-refresh-cw"
+                  @click="rescan(state.install.id)"
+                />
               </div>
             </div>
           </Page>
@@ -622,9 +724,16 @@ async function remove(): Promise<void> {
                 />
               </AddModMenu>
             </template>
-            <USplitter :items="PANES" auto-save-id="pmt.settings.mods" class="min-h-0 grow" :ui="{ handle: 'mx-2.5' }">
+            <USplitter
+              :items="PANES"
+              auto-save-id="pmt.settings.mods"
+              class="min-h-0 grow"
+              :ui="{ handle: 'mx-2.5' }"
+            >
               <template #list>
-                <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-default bg-muted">
+                <div
+                  class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-default bg-muted"
+                >
                   <div class="flex h-10 shrink-0 items-center border-b border-default px-3.5">
                     <span class="text-13 font-semibold">Load order</span>
                     <span class="grow" />
@@ -644,7 +753,9 @@ async function remove(): Promise<void> {
                         :style="{ background: store.originColor(VANILLA) }"
                       />
                       <span class="flex min-w-0 grow flex-col">
-                        <span class="truncate text-13 font-medium text-toned">{{ state.game?.name }}</span>
+                        <span class="truncate text-13 font-medium text-toned">{{
+                          state.game?.name
+                        }}</span>
                         <span class="truncate text-11">Game install, read only</span>
                       </span>
                       <UIcon name="i-lucide-lock" class="size-3.5" />
@@ -663,14 +774,20 @@ async function remove(): Promise<void> {
                           name="i-lucide-grip-vertical"
                           class="mod-handle size-3.5 shrink-0 cursor-grab text-dimmed"
                         />
-                        <span class="w-3.5 shrink-0 text-center font-mono text-11 text-dimmed">{{ index + 1 }}</span>
+                        <span class="w-3.5 shrink-0 text-center font-mono text-11 text-dimmed">{{
+                          index + 1
+                        }}</span>
                         <span
                           class="size-5.5 shrink-0 rounded-md border border-accented"
                           :style="{ background: store.originColor(mod.id) }"
                         />
                         <span class="flex min-w-0 grow flex-col">
-                          <span class="truncate text-13 font-medium">{{ mod.descriptor.name }}</span>
-                          <span v-if="mod.broken" class="truncate text-11 text-error">Folder not found</span>
+                          <span class="truncate text-13 font-medium">{{
+                            mod.descriptor.name
+                          }}</span>
+                          <span v-if="mod.broken" class="truncate text-11 text-error"
+                            >Folder not found</span
+                          >
                           <span v-else class="truncate text-11 text-dimmed">
                             {{ mod.descriptor.version }} · {{ describeStanding(mod) }}
                           </span>
@@ -691,13 +808,18 @@ async function remove(): Promise<void> {
                     </div>
                   </div>
                   <p class="shrink-0 border-t border-default px-3.5 py-3 text-12 text-dimmed">
-                    Health and Almanac follow a new order as soon as you drop it. Colors stay with the mod, not the
-                    position.
+                    Health and Almanac follow a new order as soon as you drop it. Colors stay with
+                    the mod, not the position.
                   </p>
                 </div>
               </template>
               <template #card>
-                <WorkspaceModCard v-if="selected" :key="selected.id" :workspace-id="id" :mod="selected" />
+                <WorkspaceModCard
+                  v-if="selected"
+                  :key="selected.id"
+                  :workspace-id="id"
+                  :mod="selected"
+                />
                 <div
                   v-else
                   class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-default bg-muted"
@@ -724,7 +846,11 @@ async function remove(): Promise<void> {
 
         <template #appearance>
           <Page title="Appearance" note="Applies to every workspace and every PMT window.">
-            <SettingsSection section="appearance" :keys="['appearance.simple']" :highlight="highlighted" />
+            <SettingsSection
+              section="appearance"
+              :keys="['appearance.simple']"
+              :highlight="highlighted"
+            />
             <Row
               setting="appearance.theme"
               title="Theme"
@@ -742,13 +868,17 @@ async function remove(): Promise<void> {
                     :data-theme="`${choice.value}-${theme.dark ? 'dark' : 'light'}`"
                     class="flex size-full flex-col bg-(--bg-1)"
                   >
-                    <div class="flex h-1/5 items-center gap-1 border-b border-(--line-1) bg-(--bg-2) px-1">
+                    <div
+                      class="flex h-1/5 items-center gap-1 border-b border-(--line-1) bg-(--bg-2) px-1"
+                    >
                       <span class="size-1.5 rounded-[2px] bg-(--accent)" />
                       <span class="h-0.5 w-3 rounded-full bg-(--fg-2)" />
                       <span class="h-0.5 w-3 rounded-full bg-(--fg-3)" />
                     </div>
                     <div class="flex min-h-0 grow">
-                      <div class="flex w-1/4 flex-col gap-1 border-e border-(--line-1) bg-(--bg-2) py-1 ps-1">
+                      <div
+                        class="flex w-1/4 flex-col gap-1 border-e border-(--line-1) bg-(--bg-2) py-1 ps-1"
+                      >
                         <span
                           v-for="n in 3"
                           :key="n"
@@ -765,7 +895,9 @@ async function remove(): Promise<void> {
                         />
                       </div>
                     </div>
-                    <div class="flex h-1/5 items-center gap-1 border-t border-(--line-1) bg-(--bg-1) px-1">
+                    <div
+                      class="flex h-1/5 items-center gap-1 border-t border-(--line-1) bg-(--bg-1) px-1"
+                    >
                       <span class="h-1.5 w-3 rounded-[2px] bg-(--accent)" />
                       <span class="h-1.5 w-1.5 rounded-[2px] bg-(--red)" />
                       <span class="h-1.5 w-1.5 rounded-[2px] bg-(--orange)" />
@@ -791,7 +923,12 @@ async function remove(): Promise<void> {
                   class="h-auto p-0 text-12"
                   @click="openSection('mods')"
                 />
-                <UButton label="Reset all to automatic" size="sm" :disabled="!custom" @click="resetColors()" />
+                <UButton
+                  label="Reset all to automatic"
+                  size="sm"
+                  :disabled="!custom"
+                  @click="resetColors()"
+                />
               </div>
             </Row>
           </Page>
@@ -802,8 +939,14 @@ async function remove(): Promise<void> {
             <SettingsSection section="guidance" :highlight="highlighted" />
             <section class="flex flex-col gap-2.5">
               <h2 class="text-13 font-semibold">What it shows</h2>
-              <div class="flex flex-col divide-y divide-default rounded-lg border border-default bg-muted">
-                <div v-for="part in GUIDED" :key="part.title" class="flex items-center gap-3.5 px-3.5 py-2.5">
+              <div
+                class="flex flex-col divide-y divide-default rounded-lg border border-default bg-muted"
+              >
+                <div
+                  v-for="part in GUIDED"
+                  :key="part.title"
+                  class="flex items-center gap-3.5 px-3.5 py-2.5"
+                >
                   <UIcon :name="part.icon" class="size-4 shrink-0 text-dimmed" />
                   <div class="flex min-w-0 flex-col gap-px">
                     <span class="text-13 font-medium">{{ part.title }}</span>
@@ -814,7 +957,9 @@ async function remove(): Promise<void> {
             </section>
             <section class="flex flex-col gap-2.5">
               <h2 class="text-13 font-semibold">Always there</h2>
-              <p class="text-12 text-dimmed">These are part of PMT and stay whatever the switch says.</p>
+              <p class="text-12 text-dimmed">
+                These are part of PMT and stay whatever the switch says.
+              </p>
               <div class="flex flex-wrap gap-1.5">
                 <UBadge v-for="name in ALWAYS_THERE" :key="name" :label="name" />
               </div>
@@ -833,7 +978,11 @@ async function remove(): Promise<void> {
 
         <template #terminal>
           <Page title="Terminal" note="The shells in Code's panel and in their own window.">
-            <Row setting="terminal.shell" :title="shellRow?.label ?? ''" :note="shellRow?.help ?? ''">
+            <Row
+              setting="terminal.shell"
+              :title="shellRow?.label ?? ''"
+              :note="shellRow?.help ?? ''"
+            >
               <USelect
                 :model-value="settings.value('terminal.shell') || DEFAULT_SHELL"
                 :items="shellChoices"
@@ -855,9 +1004,13 @@ async function remove(): Promise<void> {
             />
             <section class="flex flex-col gap-2.5">
               <h2 class="text-13 font-semibold">What every shell is given</h2>
-              <dl class="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-12">
+              <dl
+                class="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-12"
+              >
                 <template v-for="row in shellVariables ?? []" :key="row.name">
-                  <dt class="font-mono text-highlighted">{{ row.value ? `${row.name}=${row.value}` : row.name }}</dt>
+                  <dt class="font-mono text-highlighted">
+                    {{ row.value ? `${row.name}=${row.value}` : row.name }}
+                  </dt>
                   <dd class="text-dimmed">{{ row.help }}</dd>
                 </template>
               </dl>
@@ -870,7 +1023,11 @@ async function remove(): Promise<void> {
             title="Agents and tools"
             note="The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself."
           >
-            <AgentsSection v-model:tab="agentsTab" :highlight="highlighted" @opened="open = false" />
+            <AgentsSection
+              v-model:tab="agentsTab"
+              :highlight="highlighted"
+              @opened="open = false"
+            />
           </Page>
         </template>
       </UTabs>

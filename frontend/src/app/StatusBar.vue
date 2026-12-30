@@ -77,11 +77,16 @@ const installMenu = computed<DropdownMenuItem[]>(() => [
     icon: "i-lucide-refresh-cw",
     onSelect: () => state.value && rescan(state.value.install.id),
   },
-  { label: "How to get the game's documentation", icon: "i-lucide-book-open", onSelect: () => (guiding.value = true) },
+  {
+    label: "How to get the game's documentation",
+    icon: "i-lucide-book-open",
+    onSelect: () => (guiding.value = true),
+  },
 ]);
 const agentDot = computed(() => {
   if (!agent.active) return "";
   if (agent.isWaiting(agent.active)) return "bg-warning";
+
   return agent.active.state === "running" ? "animate-pulse bg-primary" : "bg-success";
 });
 const { data: state } = useQuery(stateQuery);
@@ -95,7 +100,11 @@ const {
   isLoading: checking,
 } = useQuery({ ...updateQuery, staleTime: CHECK_INTERVAL, enabled: THIS_WINDOW === "main" });
 if (THIS_WINDOW === "main") useIntervalFn(() => void checkUpdate(), CHECK_INTERVAL);
-const { data: releases, error: listError, refetch: refetchReleases } = useQuery({ ...releasesQuery, enabled: false });
+const {
+  data: releases,
+  error: listError,
+  refetch: refetchReleases,
+} = useQuery({ ...releasesQuery, enabled: false });
 const releasesById = computed(() => keyBy(releases.value ?? [], (release) => release.id));
 const { data: crashed } = useQuery(crashedQuery);
 const { data: configError } = useQuery(configErrorQuery);
@@ -105,7 +114,9 @@ const terms = computed(() => [
   ...(severities.value ?? []).map(({ key, sentence }) => ({ term: key, meaning: sentence })),
 ]);
 const { mutate: applyUpdate } = useMutation({ mutation: () => app.ApplyUpdate() });
-const { mutate: installRelease } = useMutation({ mutation: (target: string) => app.InstallRelease(target) });
+const { mutate: installRelease } = useMutation({
+  mutation: (target: string) => app.InstallRelease(target),
+});
 
 /**
  * installVersion installs a release and restarts into it. It asks first for an older one, which can leave the user's
@@ -115,8 +126,10 @@ async function installVersion(release: Release): Promise<void> {
   const target = release.version;
   if (!release.older) {
     installRelease(target);
+
     return;
   }
+
   const confirmed = await confirm.open({
     title: `Install ${target}?`,
     body:
@@ -126,9 +139,14 @@ async function installVersion(release: Release): Promise<void> {
   });
   if (confirmed) installRelease(target);
 }
+
 const { mutate: copyDiagnostics } = useMutation({
   mutation: async () =>
-    copyText(await app.BuildDiagnostics(), "Diagnostics", "Paste them into a bug report on GitHub."),
+    copyText(
+      await app.BuildDiagnostics(),
+      "Diagnostics",
+      "Paste them into a bug report on GitHub.",
+    ),
 });
 
 const wiki = shallowRef<Progress | null>(null);
@@ -143,7 +161,11 @@ onScopeDispose(
 
 const scan = shallowRef<ScanProgress | null>(null);
 onScopeDispose(Events.On("workspace:install-progress", ({ data }) => (scan.value = data)));
-for (const event of ["workspace:install-scanned", "workspace:opened", "workspace:failed"] as const) {
+for (const event of [
+  "workspace:install-scanned",
+  "workspace:opened",
+  "workspace:failed",
+] as const) {
   onScopeDispose(Events.On(event, () => (scan.value = null)));
 }
 
@@ -169,6 +191,7 @@ watch(
         icon: "i-lucide-triangle-alert",
       });
     }
+
     if (wasCrashed) {
       showToast("crashed", {
         title: "PMT closed unexpectedly",
@@ -176,9 +199,12 @@ watch(
           "The last session ended without closing. Copy diagnostics and paste them into a bug report on GitHub.",
         color: "warning",
         icon: "i-lucide-triangle-alert",
-        actions: [{ label: "Copy diagnostics", color: "warning", onClick: () => copyDiagnostics() }],
+        actions: [
+          { label: "Copy diagnostics", color: "warning", onClick: () => copyDiagnostics() },
+        ],
       });
     }
+
     if (!current?.open) return;
     if (current.updatedFrom) {
       showToast(`updated ${current.install.id}`, {
@@ -214,11 +240,18 @@ const LAUNCH = findCommand("game.launch");
     class="flex h-6 shrink-0 items-center gap-3.5 border-t border-default bg-muted px-3 text-11 whitespace-nowrap text-dimmed"
   >
     <template v-if="scan || state?.open">
-      <UDropdownMenu :items="installMenu" :disabled="!!scan" :content="{ side: 'top', align: 'start' }">
+      <UDropdownMenu
+        :items="installMenu"
+        :disabled="!!scan"
+        :content="{ side: 'top', align: 'start' }"
+      >
         <button type="button" :class="[STATUS_ITEM, 'text-toned']">
           <span
             class="size-1.5 shrink-0 rounded-full"
-            :class="[state?.installFound === false ? 'bg-error' : 'bg-success', { 'animate-pulse': scan }]"
+            :class="[
+              state?.installFound === false ? 'bg-error' : 'bg-success',
+              { 'animate-pulse': scan },
+            ]"
           />
           <template v-if="scan">
             <span>{{ scan.step }}</span>
@@ -226,7 +259,13 @@ const LAUNCH = findCommand("game.launch");
           </template>
           <span v-else-if="state?.installFound === false">Install not found</span>
           <span v-else-if="state?.open">
-            {{ installLine(state.game?.shortName ?? "", state.install.version, state.install.scannedAt) }}
+            {{
+              installLine(
+                state.game?.shortName ?? "",
+                state.install.version,
+                state.install.scannedAt,
+              )
+            }}
           </span>
         </button>
       </UDropdownMenu>
@@ -254,7 +293,12 @@ const LAUNCH = findCommand("game.launch");
         {{ git.activity }}…
       </button>
     </UTooltip>
-    <button v-if="agent.status && agent.active" type="button" :class="STATUS_ITEM" @click="agent.showPane()">
+    <button
+      v-if="agent.status && agent.active"
+      type="button"
+      :class="STATUS_ITEM"
+      @click="agent.showPane()"
+    >
       <span class="size-1.5 shrink-0 rounded-full" :class="agentDot" />
       {{ agent.status }}
     </button>
@@ -270,10 +314,14 @@ const LAUNCH = findCommand("game.launch");
     <button
       v-if="agent.warnedLimit && agent.active"
       type="button"
-      :class="[STATUS_ITEM, agent.warnedLimit.status === 'rejected' ? 'text-error' : 'text-warning']"
+      :class="[
+        STATUS_ITEM,
+        agent.warnedLimit.status === 'rejected' ? 'text-error' : 'text-warning',
+      ]"
       @click="agent.showPane()"
     >
-      {{ agent.active.agent.name }}: {{ agent.warnedLimit.window }} {{ describeLimit(agent.warnedLimit) }}
+      {{ agent.active.agent.name }}: {{ agent.warnedLimit.window }}
+      {{ describeLimit(agent.warnedLimit) }}
     </button>
     <span v-if="wiki" class="flex items-center gap-1.25 tabular-nums">
       <span class="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
@@ -290,19 +338,31 @@ const LAUNCH = findCommand("game.launch");
         </div>
       </template>
     </UPopover>
-    <UDropdownMenu v-if="THIS_WINDOW === 'main' && others.length" :items="others" :content="{ side: 'top' }">
+    <UDropdownMenu
+      v-if="THIS_WINDOW === 'main' && others.length"
+      :items="others"
+      :content="{ side: 'top' }"
+    >
       <button type="button" :class="STATUS_ITEM">
         <UIcon name="i-lucide-app-window" class="size-3" />{{ others.length + 1 }} windows
       </button>
     </UDropdownMenu>
-    <UModal v-model:open="helping" :title="`Help: ${page?.title ?? 'PMT'}`" :ui="{ content: 'h-[80vh] sm:max-w-4xl' }">
+    <UModal
+      v-model:open="helping"
+      :title="`Help: ${page?.title ?? 'PMT'}`"
+      :ui="{ content: 'h-[80vh] sm:max-w-4xl' }"
+    >
       <template #body>
         <div class="flex flex-col gap-3 text-13 text-toned">
           <section class="flex flex-col gap-3 rounded-lg bg-elevated p-3.5">
             <template v-if="page?.start">
               <h3 class="text-13 font-semibold text-highlighted">Start here</h3>
               <ol class="flex flex-col gap-2.5">
-                <li v-for="(step, index) in page.start" :key="index" class="flex items-start gap-2.5">
+                <li
+                  v-for="(step, index) in page.start"
+                  :key="index"
+                  class="flex items-start gap-2.5"
+                >
                   <span
                     class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-accented text-11 font-medium"
                   >
@@ -312,26 +372,47 @@ const LAUNCH = findCommand("game.launch");
                 </li>
               </ol>
             </template>
-            <div class="flex flex-col gap-2" :class="page?.start && 'border-t border-default pt-2.5'">
+            <div
+              class="flex flex-col gap-2"
+              :class="page?.start && 'border-t border-default pt-2.5'"
+            >
               <span class="text-12 text-dimmed">Words PMT uses</span>
               <div class="flex flex-wrap gap-1.5">
-                <TermInfo v-for="row in terms" :key="row.term" :term="row.term" :meaning="row.meaning">
+                <TermInfo
+                  v-for="row in terms"
+                  :key="row.term"
+                  :term="row.term"
+                  :meaning="row.meaning"
+                >
                   <UBadge :label="row.term" />
                 </TermInfo>
               </div>
-              <span class="text-11 text-dimmed">The same words show beside an (i) on the pages that use them.</span>
+              <span class="text-11 text-dimmed"
+                >The same words show beside an (i) on the pages that use them.</span
+              >
             </div>
           </section>
           <section v-for="section in sections" :key="section.heading" class="flex flex-col gap-1">
             <h3 class="text-13 font-semibold text-highlighted">{{ section.heading }}</h3>
             <p>{{ section.text }}</p>
           </section>
-          <UButton label="How a mod works" icon="i-lucide-layers" class="mt-2 self-start" @click="explaining = true" />
+          <UButton
+            label="How a mod works"
+            icon="i-lucide-layers"
+            class="mt-2 self-start"
+            @click="explaining = true"
+          />
         </div>
       </template>
       <template #footer>
-        <span class="grow text-12 text-dimmed">Found a bug? Copy diagnostics and paste them into a GitHub issue.</span>
-        <UButton label="Copy diagnostics" icon="i-lucide-clipboard-copy" @click="copyDiagnostics()" />
+        <span class="grow text-12 text-dimmed"
+          >Found a bug? Copy diagnostics and paste them into a GitHub issue.</span
+        >
+        <UButton
+          label="Copy diagnostics"
+          icon="i-lucide-clipboard-copy"
+          @click="copyDiagnostics()"
+        />
       </template>
     </UModal>
     <HowModWorks v-model:open="explaining" :game-id="state?.game?.id ?? ''" mod-title="" />
@@ -343,8 +424,11 @@ const LAUNCH = findCommand("game.launch");
     >
       <template #body>
         <div class="flex flex-col gap-6">
-          <pre class="font-mono text-12 whitespace-pre-wrap text-toned">{{ NOTICE }}{{ "\n" }}{{ LICENSE }}</pre>
-          <pre v-if="notices" class="font-mono text-12 whitespace-pre-wrap text-toned">{{ notices }}</pre>
+          <pre class="font-mono text-12 whitespace-pre-wrap text-toned"
+            >{{ NOTICE }}{{ "\n" }}{{ LICENSE }}</pre>
+          <pre v-if="notices" class="font-mono text-12 whitespace-pre-wrap text-toned">{{
+            notices
+          }}</pre>
           <p v-else class="text-13 text-dimmed">
             A release build lists the third-party packages here. This build was made without them.
           </p>
@@ -358,8 +442,17 @@ const LAUNCH = findCommand("game.launch");
       :ui="{ content: 'h-160 sm:max-w-3xl', body: 'flex min-h-0 flex-col p-0 sm:p-0' }"
       @update:open="(opened) => opened && refetchReleases()"
     >
-      <UTooltip :text="update ? 'Releases and updates: a newer version is out' : 'Releases and updates'">
-        <UButton v-if="update" :label="version" icon="i-lucide-download" size="xs" color="primary" variant="soft" />
+      <UTooltip
+        :text="update ? 'Releases and updates: a newer version is out' : 'Releases and updates'"
+      >
+        <UButton
+          v-if="update"
+          :label="version"
+          icon="i-lucide-download"
+          size="xs"
+          color="primary"
+          variant="soft"
+        />
         <button v-else type="button" :class="STATUS_ITEM">
           <UIcon name="i-lucide-tag" class="size-3" />{{ version }}
         </button>
@@ -368,9 +461,18 @@ const LAUNCH = findCommand("game.launch");
         <p v-if="listError" class="px-4 pt-3 text-13 text-error">
           The releases could not be read. {{ toSentence(listError.message) }}
         </p>
-        <DocumentView :html="(releases ?? []).map((release) => release.notes).join('')" save-id="releases">
+        <DocumentView
+          :html="(releases ?? []).map((release) => release.notes).join('')"
+          save-id="releases"
+        >
           <template #entry="{ id }">
-            <UBadge v-if="releasesById[id]?.running" label="Running" color="primary" variant="subtle" size="sm" />
+            <UBadge
+              v-if="releasesById[id]?.running"
+              label="Running"
+              color="primary"
+              variant="subtle"
+              size="sm"
+            />
           </template>
           <!-- The rail's entry is a button, so the install button sits here. -->
           <template #section="{ id }">

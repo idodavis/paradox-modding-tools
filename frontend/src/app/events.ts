@@ -10,10 +10,10 @@ import { errorLogQuery, isGitStatus, keys, reviewsQuery } from "../queries";
  * nothing stale: the data belongs to a workspace that is gone, and a query that asks Go again before the next
  * workspace opens would be answered by that one.
  */
-type EventRow<E extends keyof Events.CustomEvents> = {
+interface EventRow<E extends keyof Events.CustomEvents> {
   stale: (data: Events.CustomEvents[E]) => readonly (readonly unknown[])[];
   forgets?: true;
-};
+}
 
 /** WORKSPACE_KEYS holds the queries that depend on the open workspace. */
 const WORKSPACE_KEYS = [
@@ -102,8 +102,10 @@ export function subscribeEvents(): void {
       const affected = stale(data);
       if (forgets) {
         affected.forEach((key) => forget(cache, key));
+
         return;
       }
+
       void refresh(cache, affected);
     });
   }

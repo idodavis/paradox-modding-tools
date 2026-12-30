@@ -6,7 +6,12 @@ import { useGitStore } from "../../../stores/git";
 import { applyEdits, type Model } from "./models";
 
 /** One conflict block: its first and last lines, and the line range of each side. */
-type Conflict = { start: number; end: number; ours: [number, number]; theirs: [number, number] };
+interface Conflict {
+  start: number;
+  end: number;
+  ours: [number, number];
+  theirs: [number, number];
+}
 
 type Side = "ours" | "theirs" | "both";
 
@@ -26,6 +31,7 @@ const lenses: monaco.languages.CodeLensProvider = {
   onDidChange: lensChange.event,
   provideCodeLenses: (textModel) => {
     const uri = textModel.uri.toString();
+
     return {
       lenses: (decorations.get(uri)?.conflicts ?? []).flatMap((conflict) =>
         LINKS.map(({ title, side }) => ({
@@ -41,17 +47,20 @@ const lenses: monaco.languages.CodeLensProvider = {
 /** registerConflicts registers the code lens links over conflict blocks and the command they run. */
 export function registerConflicts(): void {
   monaco.languages.registerCodeLensProvider("*", lenses);
-  monaco.editor.registerCommand("pmt.conflict", (_accessor, uri: string, line: number, side: Side | "compare") => {
-    const block = decorations.get(uri);
-    const conflict = block?.conflicts.find((candidate) => candidate.start === line);
-    if (!block || !conflict) return;
-    if (side !== "compare") resolve(block.model, conflict, side);
-    else {
-      const { place } = block.model;
-      const root = useGitStore().findRoot(place);
-      useEditorStore().open({ key: place.foldedPath, side: "conflict", root }, place);
-    }
-  });
+  monaco.editor.registerCommand(
+    "pmt.conflict",
+    (_accessor, uri: string, line: number, side: Side | "compare") => {
+      const block = decorations.get(uri);
+      const conflict = block?.conflicts.find((candidate) => candidate.start === line);
+      if (!block || !conflict) return;
+      if (side !== "compare") resolve(block.model, conflict, side);
+      else {
+        const { place } = block.model;
+        const root = useGitStore().findRoot(place);
+        useEditorStore().open({ key: place.foldedPath, side: "conflict", root }, place);
+      }
+    },
+  );
 }
 
 /** findConflicts finds the conflict blocks in a model's text. An empty side has a range that ends before it starts. */
@@ -69,22 +78,34 @@ function findConflicts(model: Model): Conflict[] {
     } else if (start && !middle && text.startsWith("=======")) {
       middle = line;
     } else if (middle && text.startsWith(">>>>>>>")) {
-      conflicts.push({ start, end: line, ours: [start + 1, (base || middle) - 1], theirs: [middle + 1, line - 1] });
+      conflicts.push({
+        start,
+        end: line,
+        ours: [start + 1, (base || middle) - 1],
+        theirs: [middle + 1, line - 1],
+      });
       [start, base, middle] = [0, 0, 0];
     }
   });
+
   return conflicts;
 }
 
 /** resolve replaces a conflict block with one side or both, as one undoable edit. */
 function resolve(model: Model, conflict: Conflict, side: Side): void {
   const lines = model.model.getLinesContent();
-  const sideLines = ([first, last]: [number, number]) => lines.slice(first - 1, Math.max(last, first - 1));
+  const sideLines = ([first, last]: [number, number]) =>
+    lines.slice(first - 1, Math.max(last, first - 1));
   const ours = sideLines(conflict.ours);
   const theirs = sideLines(conflict.theirs);
   const kept = { ours, theirs, both: [...ours, ...theirs] }[side];
   const text = kept.map((line) => line + model.model.getEOL()).join("");
-  const range = { startLineNumber: conflict.start, startColumn: 1, endLineNumber: conflict.end + 1, endColumn: 1 };
+  const range = {
+    startLineNumber: conflict.start,
+    startColumn: 1,
+    endLineNumber: conflict.end + 1,
+    endColumn: 1,
+  };
   applyEdits(model, [{ range, text }]);
 }
 
@@ -94,6 +115,7 @@ export function decorate(model: Model): void {
     model.model.onDidChangeContent(() => decorate(model));
     model.model.onWillDispose(() => decorations.delete(model.uri));
   }
+
   const conflicts = findConflicts(model);
   const band = (first: number, last: number, className: string) => ({
     range: new monaco.Range(first, 1, last, 1),

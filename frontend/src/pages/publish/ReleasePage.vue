@@ -148,29 +148,39 @@ const {
   error: listingError,
   isLoading: loading,
 } = useQuery(() => ({ ...listingQuery(target.value), enabled: enabled.value }));
-const { data: listings } = useQuery(() => ({ ...listingsQuery(modId.value), enabled: publishable.value }));
+const { data: listings } = useQuery(() => ({
+  ...listingsQuery(modId.value),
+  enabled: publishable.value,
+}));
 const { data: comparison, isLoading: asking } = useQuery(() => ({
   ...comparisonQuery(target.value),
   enabled: publishable.value,
 }));
 
 const shown = computed(() => {
-  const ids = [...(comparison.value?.listing ?? []), ...(comparison.value?.files ?? [])].map(toDifferenceId);
+  const ids = [...(comparison.value?.listing ?? []), ...(comparison.value?.files ?? [])].map(
+    toDifferenceId,
+  );
+
   return ids.includes(picked.value) ? picked.value : (ids[0] ?? "");
 });
 
 const draft = computed(() =>
-  unsaved.value?.modId === modId.value && unsaved.value.key === listingKey.value ? unsaved.value.listing : saved.value,
+  unsaved.value?.modId === modId.value && unsaved.value.key === listingKey.value
+    ? unsaved.value.listing
+    : saved.value,
 );
 const badge = computed((): Badge | undefined => {
   if (current.value?.external) return current.value.workshop ? STEAM_COPY_BADGE : EXTERNAL_BADGE;
   if (!comparison.value) return asking.value ? ASKING : undefined;
+
   return comparison.value.status === "new" ? undefined : STATUSES[comparison.value.status];
 });
 // A mod PMT does not publish: external, or a mod of the user's whose Workshop item another Steam user owns.
 const notice = computed(() => {
   if (current.value?.workshop) return NOTICES.steam;
   if (current.value?.external) return NOTICES.external;
+
   return comparison.value?.steam?.owned === false ? NOTICES.foreign : undefined;
 });
 const showCompare = computed(() => comparing.value && !!comparison.value);
@@ -231,7 +241,11 @@ const menu = computed<DropdownMenuItem[][]>(() => [
           },
         ]
       : []),
-    { label: "Link to another Workshop item…", icon: "i-lucide-link", onSelect: () => (linking.value = true) },
+    {
+      label: "Link to another Workshop item…",
+      icon: "i-lucide-link",
+      onSelect: () => (linking.value = true),
+    },
     {
       label: "New listing for an older game version…",
       icon: "i-lucide-history",
@@ -269,9 +283,13 @@ const {
     if (unsaved.value === edit) unsaved.value = undefined;
   },
 });
-const { mutate: makeExternal } = useMutation({ mutation: () => workspaceApi.SetExternal(id, modId.value, true) });
+const { mutate: makeExternal } = useMutation({
+  mutation: () => workspaceApi.SetExternal(id, modId.value, true),
+});
 const { mutate: writeZip } = useZip(modId);
-const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(current.value?.dir ?? "") });
+const { mutate: showFolder } = useMutation({
+  mutation: () => app.ShowFolder(current.value?.dir ?? ""),
+});
 const { mutate: link, isLoading: linkingItem } = useMutation({
   mutation: (text: string) => publish.LinkItem(modId.value, listingKey.value, text),
   onSuccess: () => {
@@ -281,6 +299,7 @@ const { mutate: link, isLoading: linkingItem } = useMutation({
 });
 const facts = computed(() => {
   if (writeError.value) return [{ label: "Not saved", value: writeError.value.message }];
+
   return unsaved.value || writing.value ? [{ label: "Saving…", value: "" }] : [];
 });
 
@@ -342,13 +361,17 @@ function toModItem(workspaceMod: Mod) {
 function describeMod(workspaceMod: Mod): string {
   if (workspaceMod.external) return workspaceMod.workshop ? "Steam's copy" : "External mod";
   const asked = queryCache.getQueryData(comparisonQuery({ modId: workspaceMod.id, key: "" }).key);
-  return [workspaceMod.descriptor.version, asked && STATUSES[asked.status]?.label].filter(Boolean).join(" · ");
+
+  return [workspaceMod.descriptor.version, asked && STATUSES[asked.status]?.label]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** describeListing returns a listing's second line in the picker. */
 function describeListing(modListing: Listing): string {
   const where = modListing.archive ? `from ${modListing.archive}` : "from the mod's folder";
   const item = modListing.workshopId ? `item ${modListing.workshopId}` : "not on the Workshop";
+
   return `For game ${modListing.supportedVersion} · ${item} · ${where}`;
 }
 
@@ -446,15 +469,19 @@ function openCompare(differenceId: string): void {
               @update:picked="picked = $event"
               @back="comparing = false"
             />
-            <div v-else-if="draft" class="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-7 pt-5.5 pb-8">
+            <div
+              v-else-if="draft"
+              class="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-7 pt-5.5 pb-8"
+            >
               <div
                 v-if="listingKey"
                 class="flex max-w-300 items-center gap-2.5 rounded-lg border border-default bg-muted px-3 py-2.5 text-13"
               >
                 <UIcon name="i-lucide-info" class="size-4 shrink-0 text-dimmed" />
                 <span class="grow">
-                  A separate Workshop item for players on game {{ draft.supportedVersion }}. Its files come from
-                  <span class="font-mono text-12">{{ draft.archive }}</span>, not the mod's folder.
+                  A separate Workshop item for players on game {{ draft.supportedVersion }}. Its
+                  files come from <span class="font-mono text-12">{{ draft.archive }}</span>, not
+                  the mod's folder.
                 </span>
                 <FileSelector
                   :path="draft.archive"
@@ -469,7 +496,12 @@ function openCompare(differenceId: string): void {
               </div>
               <div class="flex max-w-300 flex-col gap-4.5">
                 <WorkshopPage :listing="draft" @update:listing="edit" />
-                <ListingImages :mod-id="modId" :listing-key="listingKey" :listing="draft" :comparison="comparison" />
+                <ListingImages
+                  :mod-id="modId"
+                  :listing-key="listingKey"
+                  :listing="draft"
+                  :comparison="comparison"
+                />
                 <DescriptionEditor
                   :listing="draft"
                   :mod-id="modId"
@@ -489,7 +521,10 @@ function openCompare(differenceId: string): void {
             />
             <p v-else-if="loading" class="px-7 pt-5.5 text-13 text-dimmed">Reading the listing.</p>
           </div>
-          <div v-if="notice" class="absolute inset-0 flex items-center justify-center overflow-y-auto p-6">
+          <div
+            v-if="notice"
+            class="absolute inset-0 flex items-center justify-center overflow-y-auto p-6"
+          >
             <UCard :ui="{ root: 'w-120 max-w-full shadow-lg', body: 'flex flex-col gap-3' }">
               <template #header>
                 <h2 class="flex items-center gap-2.5 text-16">
@@ -517,7 +552,12 @@ function openCompare(differenceId: string): void {
         </div>
       </section>
 
-      <div v-if="draft && !current.external" class="h-full shrink-0" :class="notice && BLURRED" :inert="!!notice">
+      <div
+        v-if="draft && !current.external"
+        class="h-full shrink-0"
+        :class="notice && BLURRED"
+        :inert="!!notice"
+      >
         <ReleaseRail
           :mod-id="modId"
           :listing-key="listingKey"
@@ -551,7 +591,10 @@ function openCompare(differenceId: string): void {
     >
       <template #body>
         <form class="flex flex-col gap-4" @submit.prevent="submitLink">
-          <UFormField label="Workshop item" help="The item's id or the address of its Workshop page.">
+          <UFormField
+            label="Workshop item"
+            help="The item's id or the address of its Workshop page."
+          >
             <UInput
               v-model="workshopItem"
               placeholder="The item's id or its address"

@@ -26,7 +26,10 @@ const folder = shallowRef("");
 const explaining = shallowRef(false);
 
 const { data: games } = useQuery(gamesQuery);
-const { data: languages } = useQuery(() => ({ ...languagesQuery(installId.value), enabled: !!installId.value }));
+const { data: languages } = useQuery(() => ({
+  ...languagesQuery(installId.value),
+  enabled: !!installId.value,
+}));
 const { data: parent } = useQuery(() => ({
   ...modFolderQuery({ installId: installId.value, dir: folder.value, name: "" }),
   enabled: !!installId.value,
@@ -37,12 +40,26 @@ const { data: modFolder } = useQuery(() => ({
 }));
 
 const current = computed(() => games.value?.find((game) => game.id === gameId.value));
-const shownLanguage = computed(() => language.value ?? languages.value?.find((row) => row.base)?.folder);
+const shownLanguage = computed(
+  () => language.value ?? languages.value?.find((row) => row.base)?.folder,
+);
 
 const { mutate: pick } = useMutation({
-  mutation: async ({ game, recorded, local }: { game: Game; recorded?: Install; local?: DetectedInstall }) => {
+  mutation: async ({
+    game,
+    recorded,
+    local,
+  }: {
+    game: Game;
+    recorded?: Install;
+    local?: DetectedInstall;
+  }) => {
     const install =
-      recorded ?? (local ? await workspace.AddInstall(game.id, local.path, local.name, local.version) : undefined);
+      recorded ??
+      (local
+        ? await workspace.AddInstall(game.id, local.path, local.name, local.version)
+        : undefined);
+
     return { gameId: game.id, installId: install?.id ?? "" };
   },
   onSuccess: (choice) => {
@@ -79,11 +96,19 @@ const { mutate: make, isLoading: making } = useMutation({
         <UButton label="Cancel" size="md" :to="{ name: 'library' }" />
       </div>
 
-      <form class="flex flex-col gap-5 rounded-lg border border-default bg-elevated p-6" @submit.prevent="make()">
+      <form
+        class="flex flex-col gap-5 rounded-lg border border-default bg-elevated p-6"
+        @submit.prevent="make()"
+      >
         <div class="flex flex-col gap-2.5">
           <h2 class="text-16">Which game is it for?</h2>
           <div class="grid grid-cols-3 gap-2.5">
-            <GameInstalls v-for="game in games ?? []" v-slot="{ recorded, detected }" :key="game.id" :game-id="game.id">
+            <GameInstalls
+              v-for="game in games ?? []"
+              v-slot="{ recorded, detected }"
+              :key="game.id"
+              :game-id="game.id"
+            >
               <button
                 type="button"
                 class="flex items-center gap-2.5 rounded-md border bg-muted p-3 text-start disabled:cursor-not-allowed disabled:opacity-60"
@@ -95,7 +120,11 @@ const { mutate: make, isLoading: making } = useMutation({
                 :disabled="!recorded.length && !detected.length"
                 @click="pick({ game, recorded: recorded[0], local: detected[0] })"
               >
-                <img :src="gameIcon(game.id)" :alt="game.name" class="size-7 rounded-sm object-contain" />
+                <img
+                  :src="gameIcon(game.id)"
+                  :alt="game.name"
+                  class="size-7 rounded-sm object-contain"
+                />
                 <span class="flex min-w-0 flex-col gap-px">
                   <span class="truncate text-13 font-medium">{{ game.name }}</span>
                   <span class="text-12 text-dimmed">
@@ -116,7 +145,10 @@ const { mutate: make, isLoading: making } = useMutation({
             <UFormField label="Mod name" help="Shown in the game's launcher and on the Workshop.">
               <UInput v-model="title" placeholder="Better Feasts" class="w-full" autofocus />
             </UFormField>
-            <UFormField label="Language" help="The mod's text starts in this language. Others can be added later.">
+            <UFormField
+              label="Language"
+              help="The mod's text starts in this language. Others can be added later."
+            >
               <USelect
                 :model-value="shownLanguage"
                 :items="languages ?? []"
@@ -133,16 +165,31 @@ const { mutate: make, isLoading: making } = useMutation({
             label="Folder"
             help="The game's mod folder, unless you choose another."
           >
-            <FileSelector :path="folder || parent?.path" folder :filter="[]" @update:path="folder = $event" />
+            <FileSelector
+              :path="folder || parent?.path"
+              folder
+              :filter="[]"
+              @update:path="folder = $event"
+            />
           </UFormField>
-          <p v-else class="text-12 text-dimmed">{{ current?.name }} reads local mods only from its mod folder.</p>
+          <p v-else class="text-12 text-dimmed">
+            {{ current?.name }} reads local mods only from its mod folder.
+          </p>
 
           <div class="flex flex-col gap-2">
             <span class="text-12 font-medium text-toned">PMT makes</span>
-            <div class="flex flex-col gap-1 rounded-lg border border-default bg-muted px-3.5 py-2.5">
-              <span v-if="modFolder?.error" class="text-12 text-error">{{ toSentence(modFolder.error) }}</span>
-              <span v-else class="truncate font-mono text-12 text-toned">{{ modFolder?.path ?? parent?.path }}</span>
-              <span class="text-12 text-dimmed">A descriptor, the game's mod folders and a localization file.</span>
+            <div
+              class="flex flex-col gap-1 rounded-lg border border-default bg-muted px-3.5 py-2.5"
+            >
+              <span v-if="modFolder?.error" class="text-12 text-error">{{
+                toSentence(modFolder.error)
+              }}</span>
+              <span v-else class="truncate font-mono text-12 text-toned">{{
+                modFolder?.path ?? parent?.path
+              }}</span>
+              <span class="text-12 text-dimmed"
+                >A descriptor, the game's mod folders and a localization file.</span
+              >
             </div>
           </div>
         </template>

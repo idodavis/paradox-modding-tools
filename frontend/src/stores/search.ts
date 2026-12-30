@@ -12,7 +12,7 @@ import type { Hits, TextSearch } from "@services/search/models";
 import { THIS_WINDOW } from "./windows";
 
 /** Results is the standing of a search, which the window that started it sends to the others. */
-type Results = {
+interface Results {
   type: "results";
   query: TextSearch | null;
   title: string;
@@ -20,7 +20,7 @@ type Results = {
   capped: boolean;
   reset: boolean;
   hits: Hits[];
-};
+}
 
 export const useSearchStore = defineStore("search", () => {
   const query = shallowRef<TextSearch | null>(null);
@@ -37,6 +37,7 @@ export const useSearchStore = defineStore("search", () => {
       files.value = [];
       arrived = [];
       started = true;
+
       return next.text ? searchApi.SearchText(next) : false;
     },
     onSettled: (stopped, _error, next) => {
@@ -47,7 +48,8 @@ export const useSearchStore = defineStore("search", () => {
     },
   });
   const { mutate: searchFile } = useMutation({
-    mutation: ({ asked, path }: { asked: TextSearch; path: string }) => searchApi.SearchFile(asked, path),
+    mutation: ({ asked, path }: { asked: TextSearch; path: string }) =>
+      searchApi.SearchFile(asked, path),
     onSuccess: (found, { asked }) => {
       if (asked === query.value && !running.value) replaceHits(found);
     },
@@ -56,7 +58,12 @@ export const useSearchStore = defineStore("search", () => {
   /** sendResults sends the search's standing to the other windows. */
   function sendResults(change: Partial<Pick<Results, "reset" | "hits">>): void {
     const plainQuery = query.value && { ...query.value, origins: [...(query.value.origins ?? [])] };
-    const message = { query: plainQuery, title: title.value, running: running.value, capped: capped.value };
+    const message = {
+      query: plainQuery,
+      title: title.value,
+      running: running.value,
+      capped: capped.value,
+    };
     post({ type: "results", ...message, reset: false, hits: [], ...change });
   }
 
@@ -122,8 +129,8 @@ export const useSearchStore = defineStore("search", () => {
     title.value = heading;
     running.value = false;
     capped.value = false;
-    files.value = Object.values(groupBy(sites, (site) => site.place.foldedPath)).flatMap(([first, ...rest]) =>
-      first ? [{ place: first.place, hits: [first, ...rest] }] : [],
+    files.value = Object.values(groupBy(sites, (site) => site.place.foldedPath)).flatMap(
+      ([first, ...rest]) => (first ? [{ place: first.place, hits: [first, ...rest] }] : []),
     );
     sendResults({ reset: true, hits: files.value });
   };
@@ -138,7 +145,8 @@ export const useSearchStore = defineStore("search", () => {
       if (!arrived.length) requestAnimationFrame(takeArrived);
       arrived.push(data);
     });
-    if (THIS_WINDOW === "main") Events.On("workspace:file-changed", ({ data }) => refresh(data.path));
+    if (THIS_WINDOW === "main")
+      Events.On("workspace:file-changed", ({ data }) => refresh(data.path));
     useEventListener(channel, "message", ({ data }: MessageEvent<Results>) => {
       if (data.type !== "results") return;
       started = false;

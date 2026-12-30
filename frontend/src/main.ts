@@ -37,6 +37,7 @@ app.config.errorHandler = (error, _instance, info) => {
   console.error(error);
   writeLog(error, info);
 };
+
 app.runWithContext(takeToasts);
 app.use(createPinia());
 app.use(PiniaColada, {

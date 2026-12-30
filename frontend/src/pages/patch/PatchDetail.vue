@@ -61,7 +61,10 @@ const { data: databases } = useQuery(lexiconDatabasesQuery);
 const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
 const { data: patch } = useQuery(() => ({ ...patchQuery(version), enabled: workspace.isOpen() }));
 const { data: allTies } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
-const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
+const { data: report } = useQuery(() => ({
+  ...reportQuery(workspace.listModIds()),
+  enabled: workspace.isOpen(),
+}));
 const listed = computed(() => patches.value?.find((row) => row.version === version));
 const { data: page } = useQuery(() => ({
   ...wikiPageQuery(listed.value?.title ?? ""),
@@ -98,8 +101,12 @@ watch(
 /** The article whose line of mods is shown whole. */
 const opened = shallowRef("");
 
-const scriptDatabases = computed(() => (databases.value ?? []).filter((own) => own.id !== DATA_FUNCTIONS));
-const dataDatabases = computed(() => (databases.value ?? []).filter((own) => own.id === DATA_FUNCTIONS));
+const scriptDatabases = computed(() =>
+  (databases.value ?? []).filter((own) => own.id !== DATA_FUNCTIONS),
+);
+const dataDatabases = computed(() =>
+  (databases.value ?? []).filter((own) => own.id === DATA_FUNCTIONS),
+);
 const scriptDatabase = shallowRef<string>(SymbolKind.SymbolEffect);
 const dataDatabase = shallowRef<string>(DATA_FUNCTIONS);
 /** How many of the version's changed keys are data functions, and how many not. */
@@ -107,6 +114,7 @@ const changed = computed(() => {
   const functions = dataDatabases.value[0]?.database;
   const changes = patch.value?.dumpChanges ?? [];
   const data = changes.filter((change) => change.database === functions).length;
+
   return { data, script: changes.length - data };
 });
 /** The version's tabs. The digest has one only where it has written notes. */
@@ -121,13 +129,18 @@ const tabs = computed(() => [
 const shown = computed(() => {
   if (tabs.value.some((row) => row.value === tab)) return tab;
   if (articles.value.length) return "digest";
+
   return listed.value?.title ? "notes" : "script";
 });
 /** The digest as one document: each group's heading, then its articles. */
 const digest = computed(() =>
   GROUPS.map(({ title, has }) => {
     const held = articles.value.filter(has);
-    return (title && held.length ? `<h1>${title}</h1>` : "") + held.map((article) => article.html).join("");
+
+    return (
+      (title && held.length ? `<h1>${title}</h1>` : "") +
+      held.map((article) => article.html).join("")
+    );
   }).join(""),
 );
 const fileList = useTemplateRef("fileList");
@@ -145,7 +158,13 @@ function showFile(index: number): void {
  */
 function isUntied(id: string): boolean {
   const article = byId.value[id];
-  return !!article && (article.breaking || article.new) && !article.folders?.length && !article.keys?.length;
+
+  return (
+    !!article &&
+    (article.breaking || article.new) &&
+    !article.folders?.length &&
+    !article.keys?.length
+  );
 }
 </script>
 
@@ -153,7 +172,9 @@ function isUntied(id: string): boolean {
   <section class="flex min-h-0 min-w-0 grow flex-col bg-(--bg-0)">
     <div class="flex h-13 shrink-0 items-center gap-3 border-b border-default px-6">
       <h1 class="truncate text-16">Update {{ version }}</h1>
-      <span v-if="listed?.released" class="text-12 whitespace-nowrap text-dimmed">{{ listed.released }}</span>
+      <span v-if="listed?.released" class="text-12 whitespace-nowrap text-dimmed">{{
+        listed.released
+      }}</span>
       <span v-if="patch?.version" class="min-w-0 truncate text-12 text-dimmed">
         {{ patch.local ? "Compared by PMT" : `Digest by the ${gameName} Modding Co-op, compared` }}
         with {{ patch.base || "nothing before it" }}
@@ -191,11 +212,19 @@ function isUntied(id: string): boolean {
     </div>
 
     <template v-if="shown === 'notes'">
-      <DocumentView v-if="page" v-model:find="term" :html="page.html" save-id="patch-notes" jump="Modding" />
+      <DocumentView
+        v-if="page"
+        v-model:find="term"
+        :html="page.html"
+        save-id="patch-notes"
+        jump="Modding"
+      />
       <UEmpty
         v-else
         icon="i-lucide-newspaper"
-        :title="listed?.title ? 'Reading the wiki\'s notes' : `The wiki has no notes for ${version}`"
+        :title="
+          listed?.title ? 'Reading the wiki\'s notes' : `The wiki has no notes for ${version}`
+        "
         size="sm"
         class="m-auto"
       />
@@ -209,13 +238,27 @@ function isUntied(id: string): boolean {
       class="m-auto"
     />
 
-    <DocumentView v-else-if="shown === 'digest'" v-model:find="term" :html="digest" :anchor="article" save-id="digest">
+    <DocumentView
+      v-else-if="shown === 'digest'"
+      v-model:find="term"
+      :html="digest"
+      :anchor="article"
+      save-id="digest"
+    >
       <template #entry="{ id }">
-        <OriginChip v-for="tie in ties[id]?.slice(0, MODS_SHOWN)" :key="tie.modId" :origin="tie.modId" dot />
+        <OriginChip
+          v-for="tie in ties[id]?.slice(0, MODS_SHOWN)"
+          :key="tie.modId"
+          :origin="tie.modId"
+          dot
+        />
         <span v-if="(ties[id]?.length ?? 0) > MODS_SHOWN" class="text-11 text-toned">
           +{{ (ties[id]?.length ?? 0) - MODS_SHOWN }}
         </span>
-        <UTooltip v-if="isUntied(id)" text="Names no folder or definition, so PMT cannot say which mods it touches">
+        <UTooltip
+          v-if="isUntied(id)"
+          text="Names no folder or definition, so PMT cannot say which mods it touches"
+        >
           <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
         </UTooltip>
       </template>
@@ -283,9 +326,16 @@ function isUntied(id: string): boolean {
         class="flex h-7 items-center gap-3 rounded-sm px-2 font-mono text-12 text-toned"
         :class="item.relativePath === found && 'bg-(--accent-soft) ring-1 ring-primary'"
       >
-        <span class="w-16 shrink-0 text-11" :class="MARKS[item.status]?.color">{{ item.status }}</span>
+        <span class="w-16 shrink-0 text-11" :class="MARKS[item.status]?.color">{{
+          item.status
+        }}</span>
         <span class="min-w-0 truncate" :title="item.relativePath">{{ item.relativePath }}</span>
-        <OriginChip v-for="{ origin } in replacing[item.relativePath]" :key="origin" :origin="origin" dot />
+        <OriginChip
+          v-for="{ origin } in replacing[item.relativePath]"
+          :key="origin"
+          :origin="origin"
+          dot
+        />
       </div>
     </UScrollArea>
   </section>

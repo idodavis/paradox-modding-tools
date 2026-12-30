@@ -1,22 +1,33 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import pluginVue from "eslint-plugin-vue";
-import { defineConfigWithVueTs, vueTsConfigs } from "@vue/eslint-config-typescript";
+import stylistic from "@stylistic/eslint-plugin";
 import prettier from "@vue/eslint-config-prettier/skip-formatting";
+import { defineConfigWithVueTs, vueTsConfigs } from "@vue/eslint-config-typescript";
+import pluginVue from "eslint-plugin-vue";
 
 const PAGES = readdirSync(path.join(import.meta.dirname, "src/pages"));
 
 // A page imports from stores/, queries.ts, lib/, ui/ and its own folder. ui/ and lib/ import no page. The frame and
 // the stores reach a page through the router, and read the editor modules of Code alone.
-const imports = (files, patterns) => ({ files, rules: { "no-restricted-imports": ["error", { patterns }] } });
+const imports = (files, patterns) => ({
+  files,
+  rules: { "no-restricted-imports": ["error", { patterns }] },
+});
 const pageImports = (page, depth) => {
   const up = "\\.\\./".repeat(depth);
+
   return imports(
     [`src/pages/${page}/${"*/".repeat(depth - 1)}*.{ts,vue}`],
     [
-      { regex: `^(${up}\\.\\./|@/)app/.*\\.vue$`, message: "a page never imports the frame's components" },
-      { regex: `^(${up}|@/pages/)(?!${page}/)[a-z]+/`, message: "a page never imports another page's folder" },
+      {
+        regex: `^(${up}\\.\\./|@/)app/.*\\.vue$`,
+        message: "a page never imports the frame's components",
+      },
+      {
+        regex: `^(${up}|@/pages/)(?!${page}/)[a-z]+/`,
+        message: "a page never imports another page's folder",
+      },
     ],
   );
 };
@@ -26,16 +37,28 @@ export default defineConfigWithVueTs(
   pluginVue.configs["flat/recommended"],
   vueTsConfigs.recommendedTypeChecked,
   {
+    plugins: { "@stylistic": stylistic },
     rules: {
       "vue/no-mutating-props": "error",
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
+      "@typescript-eslint/consistent-type-definitions": ["error", "interface"],
+      "@stylistic/padding-line-between-statements": [
+        "error",
+        { blankLine: "always", prev: "*", next: "return" },
+        { blankLine: "always", prev: "multiline-block-like", next: "*" },
+      ],
     },
   },
   ...PAGES.flatMap((page) => [1, 2].map((depth) => pageImports(page, depth))),
   imports(
     ["src/ui/**/*.{ts,vue}", "src/lib/**"],
-    [{ regex: "^(\\.\\./|@/)(pages/|app/(?!pages$))", message: "ui and lib import no page or frame module" }],
+    [
+      {
+        regex: "^(\\.\\./|@/)(pages/|app/(?!pages$))",
+        message: "ui and lib import no page or frame module",
+      },
+    ],
   ),
   imports(
     ["src/stores/**", "src/app/**"],

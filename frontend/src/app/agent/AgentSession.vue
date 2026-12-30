@@ -6,7 +6,14 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/experimental/v2";
 import type { DropdownMenuItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
-import { refDebounced, until, useEventBus, useEventListener, useIntervalFn, useTimestamp } from "@vueuse/core";
+import {
+  refDebounced,
+  until,
+  useEventBus,
+  useEventListener,
+  useIntervalFn,
+  useTimestamp,
+} from "@vueuse/core";
 import { groupBy } from "es-toolkit";
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
@@ -17,7 +24,13 @@ import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
 import { reportError } from "../../lib/feedback";
 import { describeCost, describeDuration, list, plural } from "../../lib/format";
-import { agentFilesQuery, fileSearchQuery, loadQuery, placeQuery, symbolsQuery } from "../../queries";
+import {
+  agentFilesQuery,
+  fileSearchQuery,
+  loadQuery,
+  placeQuery,
+  symbolsQuery,
+} from "../../queries";
 import {
   CHOICE_CATEGORIES,
   createAgentFile,
@@ -73,7 +86,8 @@ const PANELS: Record<string, { name: string; title: string; description: string 
   model: {
     name: "Model",
     title: "Model",
-    description: "The model {agent} answers with in this session. A change takes effect with your next message.",
+    description:
+      "The model {agent} answers with in this session. A change takes effect with your next message.",
   },
   thought_level: {
     name: "Effort",
@@ -102,7 +116,8 @@ const EFFORTS: Record<string, string> = {
 // GitHub Copilot's, which ends in "#plan".
 const PLAN = /(^|#)plan$/;
 // A panel is as wide as the usage one and scrolls inside the room it has.
-const PANEL_CLASS = "flex max-h-(--reka-popover-content-available-height) w-90 flex-col overflow-y-auto";
+const PANEL_CLASS =
+  "flex max-h-(--reka-popover-content-available-height) w-90 flex-col overflow-y-auto";
 // Where the list of commands puts each: the agent's own, the user's, a plugin.
 const YOURS = "Yours";
 
@@ -166,26 +181,37 @@ const waiting = computed(() => agent.isWaiting(session));
 const empty = computed(() => session.state === "idle" && !session.parts.length);
 // The request to start on a plan, which the prompt box holds: the agent's
 // own choices to start, and its own to go on planning.
-const planRequest = computed(() => session.parts.find((part) => part.kind === "permission" && !!part.plan));
-const options = computed(() => (planRequest.value?.kind === "permission" ? planRequest.value.options : []));
+const planRequest = computed(() =>
+  session.parts.find((part) => part.kind === "permission" && !!part.plan),
+);
+const options = computed(() =>
+  planRequest.value?.kind === "permission" ? planRequest.value.options : [],
+);
 const approvals = computed(() => options.value.filter((option) => option.kind.startsWith("allow")));
 const refusals = computed(() => options.value.filter((option) => !option.kind.startsWith("allow")));
 const otherApprovals = computed<DropdownMenuItem[]>(() =>
-  approvals.value.slice(1).map((option) => ({ label: option.name, onSelect: () => answer(option.id) })),
+  approvals.value
+    .slice(1)
+    .map((option) => ({ label: option.name, onSelect: () => answer(option.id) })),
 );
 // While a turn runs, the box says what a message does: an agent that steers
 // takes it into the turn, and for any other it waits in the queue.
 const placeholder = computed(() => {
   const { name, steers } = session.agent;
   if (planRequest.value) return `Or tell ${name} what to change`;
-  if (busy.value) return steers ? `Tell ${name} something while it works` : "Queue a message for when this turn ends";
+  if (busy.value)
+    return steers
+      ? `Tell ${name} something while it works`
+      : "Queue a message for when this turn ends";
 
   return session.commands.length
     ? `Ask ${name}, type @ to add a file or / for a command`
     : `Ask ${name}, or type @ to add a file`;
 });
 // How long the running turn has run, "" while none runs.
-const duration = computed(() => (session.startedAt ? describeDuration(now.value - session.startedAt) : ""));
+const duration = computed(() =>
+  session.startedAt ? describeDuration(now.value - session.startedAt) : "",
+);
 // The chips of the next prompt: the page's own, then the ones picked.
 const chips = computed(() => [
   ...(toolView.promptChip ? [{ chip: toolView.promptChip, isPage: true }] : []),
@@ -197,7 +223,10 @@ const fileGroups = computed(() => [
   {
     id: "files",
     label: "Files",
-    items: (places.value ?? []).map((place) => ({ label: place.relativePath, onSelect: () => pick(toChip(place)) })),
+    items: (places.value ?? []).map((place) => ({
+      label: place.relativePath,
+      onSelect: () => pick(toChip(place)),
+    })),
   },
   {
     id: "definitions",
@@ -205,7 +234,8 @@ const fileGroups = computed(() => [
     items: (definitions.value ?? []).map(({ name, database, label, site }) => ({
       label: name,
       suffix: `${label || database} · ${site.place.relativePath}:${site.line}`,
-      onSelect: () => pick(toChip(site.place, name, site.line, site.range.endLineNumber || site.line)),
+      onSelect: () =>
+        pick(toChip(site.place, name, site.line, site.range.endLineNumber || site.line)),
     })),
   },
 ]);
@@ -220,6 +250,7 @@ const commands = computed(() => {
   const rows = session.commands.map((command) => {
     const plugin = command.name.includes(":") ? (command.name.split(":")[0] ?? "") : "";
     const source = plugin || (/\(user\)\s*$/.test(command.description) ? YOURS : own);
+
     return {
       label: `/${command.name}`,
       suffix: command.description,
@@ -279,10 +310,14 @@ const commands = computed(() => {
 // The row of the list the keys or the pointer are on, read whole under it.
 const highlight = shallowRef<{ label: string; suffix?: string; source?: string }>();
 
-const selects = computed(() => session.options.filter((option): option is SelectOption => option.type === "select"));
+const selects = computed(() =>
+  session.options.filter((option): option is SelectOption => option.type === "select"),
+);
 // The setting whose choices are the agent's subagents, which is no setting
 // of the session's own: the list of commands shows them.
-const subagentOption = computed(() => selects.value.find((option) => option.configId === SUBAGENTS));
+const subagentOption = computed(() =>
+  selects.value.find((option) => option.configId === SUBAGENTS),
+);
 // The mode the session had before Plan was turned on, to go back to.
 const lastMode = shallowRef("");
 // The category of the picker whose panel is open, "" while none is.
@@ -293,12 +328,15 @@ const openPicker = shallowRef("");
 // its own, to its other choice. It is undefined for an agent with no plan
 // mode.
 const plan = computed(() => {
-  const option = selects.value.find((row) => listChoices(row).some((choice) => PLAN.test(choice.value)));
+  const option = selects.value.find((row) =>
+    listChoices(row).some((choice) => PLAN.test(choice.value)),
+  );
   if (!option) return undefined;
 
   const others = listChoices(option).filter((choice) => !PLAN.test(choice.value));
   const planValue = listChoices(option).find((choice) => PLAN.test(choice.value))?.value ?? "";
-  const previousValue = (others.find((choice) => choice.value === lastMode.value) ?? others[0])?.value ?? "";
+  const previousValue =
+    (others.find((choice) => choice.value === lastMode.value) ?? others[0])?.value ?? "";
 
   return { option, planValue, previousValue, isOn: option.currentValue === planValue };
 });
@@ -318,8 +356,11 @@ const pickers = computed(() =>
     const option = selects.value.find((row) => row.category === category);
     const panel = PANELS[category] ?? { name: category, title: "", description: "" };
     const holdsPlan = !!option && plan.value?.option.configId === option.configId;
-    const currentValue = holdsPlan && plan.value?.isOn ? plan.value.previousValue : option?.currentValue;
-    const quick = option ? agent.resolveKeptChoices(session.agent.id, true)[option.configId] : undefined;
+    const currentValue =
+      holdsPlan && plan.value?.isOn ? plan.value.previousValue : option?.currentValue;
+    const quick = option
+      ? agent.resolveKeptChoices(session.agent.id, true)[option.configId]
+      : undefined;
 
     return {
       category,
@@ -327,10 +368,15 @@ const pickers = computed(() =>
       option,
       title: panel.title.replace("{agent}", session.agent.name),
       description: panel.description.replace("{agent}", session.agent.name),
-      label: (option && listChoices(option).find((choice) => choice.value === currentValue)?.name) || panel.name,
+      label:
+        (option && listChoices(option).find((choice) => choice.value === currentValue)?.name) ||
+        panel.name,
       isPlanned: holdsPlan && !!plan.value?.isOn,
       hiddenChoices: holdsPlan && plan.value ? [plan.value.planValue] : [],
-      badges: typeof quick === "string" && CHOICE_CATEGORIES.includes(category) ? { [quick]: "Quick" } : {},
+      badges:
+        typeof quick === "string" && CHOICE_CATEGORIES.includes(category)
+          ? { [quick]: "Quick" }
+          : {},
     };
   }),
 );
@@ -359,7 +405,11 @@ const switches = computed(() => [
     isOn: option.currentValue === true || option.currentValue === "on",
     isBypass: isBypassMode(session.agent, option, "on"),
     set: (isOn: boolean) =>
-      void agent.configure(session, option.configId, option.type === "boolean" ? isOn : isOn ? "on" : "off"),
+      void agent.configure(
+        session,
+        option.configId,
+        option.type === "boolean" ? isOn : isOn ? "on" : "off",
+      ),
   })),
 ]);
 // The model a new session starts on and the one a quick session uses, by
@@ -368,6 +418,7 @@ const keptModels = computed(() => {
   const model = selects.value.find((option) => option.category === "model");
   const find = (isQuick: boolean): string => {
     const keptChoice = model && agent.resolveKeptChoices(session.agent.id, isQuick)[model.configId];
+
     return (model && listChoices(model).find((choice) => choice.value === keptChoice)?.name) || "";
   };
 
@@ -432,7 +483,12 @@ function answer(optionId: string | null): void {
  * toChip returns a file as a chip: the whole file under its path in its
  * root, or the given lines of it under the given label.
  */
-function toChip(place: Place, label = place.relativePath || place.name, startLine = 0, endLine = 0): Chip {
+function toChip(
+  place: Place,
+  label = place.relativePath || place.name,
+  startLine = 0,
+  endLine = 0,
+): Chip {
   return { label, path: place.path, startLine, endLine, text: "" };
 }
 
@@ -450,17 +506,21 @@ async function dropFile(event: DragEvent): Promise<void> {
  * agent that takes no images it adds none and says so.
  */
 async function pasteImages(event: ClipboardEvent): Promise<void> {
-  const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+  const files = [...(event.clipboardData?.files ?? [])].filter((file) =>
+    file.type.startsWith("image/"),
+  );
   if (!files.length) return;
   event.preventDefault();
   if (!session.takesImages) {
     toast.add({ title: `${session.agent.name} takes no images in a prompt` });
+
     return;
   }
 
   const newImages = await Promise.all(
     files.map(async (file): Promise<Image> => {
       const base64 = new Uint8Array(await file.arrayBuffer()).toBase64();
+
       return { type: "image", mimeType: file.type, data: base64 };
     }),
   );
@@ -469,7 +529,9 @@ async function pasteImages(event: ClipboardEvent): Promise<void> {
 
 /** pick adds a chip to the next prompt, once. */
 function pick(chip: Chip): void {
-  const isPicked = pickedChips.value.some((other) => other.path === chip.path && other.startLine === chip.startLine);
+  const isPicked = pickedChips.value.some(
+    (other) => other.path === chip.path && other.startLine === chip.startLine,
+  );
   if (!isPicked) pickedChips.value = [...pickedChips.value, chip];
   picking.value = false;
   term.value = "";
@@ -513,6 +575,7 @@ function describeFollowed(): string {
   const files = followed.value.filter((file) => !file.place.isDir).length;
   const skills = followed.value.flatMap((file) => file.skills ?? []).length;
   const phrases = [plural(files, "instruction file"), skills ? plural(skills, "skill") : ""];
+
   return `${session.agent.name} follows ${phrases.filter(Boolean).join(" and ")}`;
 }
 
@@ -553,7 +616,10 @@ function setHighlight(row: typeof highlight.value): void {
 function isSwitch(option: SessionConfigOption): boolean {
   const values = listChoices(option).map((choice) => choice.value);
 
-  return option.type === "boolean" || (values.length === 2 && values.includes("on") && values.includes("off"));
+  return (
+    option.type === "boolean" ||
+    (values.length === 2 && values.includes("on") && values.includes("off"))
+  );
 }
 
 /**
@@ -561,7 +627,8 @@ function isSwitch(option: SessionConfigOption): boolean {
  * from: the user's own account, a plugin, or nothing for the agent's own.
  */
 function describeSource(source = ""): string {
-  if (source === YOURS) return `Installed for your user account, so every session of ${session.agent.name} has it.`;
+  if (source === YOURS)
+    return `Installed for your user account, so every session of ${session.agent.name} has it.`;
   if (source === "Subagents") return `One of ${session.agent.name}'s subagents.`;
 
   return !source || source.endsWith("'s own") ? "" : `From the plugin ${source}.`;
@@ -572,7 +639,10 @@ function describeSource(source = ""): string {
   <AgentPlan :session="session" />
   <UChatPalette :ui="frame">
     <div class="flex flex-col" :class="frame.column">
-      <UCollapsible v-if="isFollowingShown" class="mb-3 rounded-md border border-default bg-muted text-12">
+      <UCollapsible
+        v-if="isFollowingShown"
+        class="mb-3 rounded-md border border-default bg-muted text-12"
+      >
         <template #default="{ open }">
           <button
             type="button"
@@ -580,7 +650,10 @@ function describeSource(source = ""): string {
           >
             <UIcon name="i-lucide-sparkles" class="size-3.5 shrink-0 text-dimmed" />
             <span class="grow truncate text-start">{{ describeFollowed() }}</span>
-            <UIcon :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-3.5 text-dimmed" />
+            <UIcon
+              :name="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              class="size-3.5 text-dimmed"
+            />
           </button>
         </template>
         <template #content>
@@ -594,19 +667,31 @@ function describeSource(source = ""): string {
             >
               <span class="font-mono">{{ file.place.relativePath || file.place.name }}</span>
               <span class="min-w-0 grow truncate text-dimmed">
-                {{ file.place.origin ? workspace.originName(file.place.origin) : "Your home folder" }}
+                {{
+                  file.place.origin ? workspace.originName(file.place.origin) : "Your home folder"
+                }}
               </span>
-              <UBadge :label="lookupChip(file).label" :color="lookupChip(file).color" variant="subtle" size="sm" />
+              <UBadge
+                :label="lookupChip(file).label"
+                :color="lookupChip(file).color"
+                variant="subtle"
+                size="sm"
+              />
             </button>
-            <div v-if="joined.length" class="mt-1 flex items-center gap-2 rounded-md bg-warning/10 px-2 py-1">
+            <div
+              v-if="joined.length"
+              class="mt-1 flex items-center gap-2 rounded-md bg-warning/10 px-2 py-1"
+            >
               <span class="grow">
-                {{ list(joined.map((mod) => mod.descriptor.name)) }} joined the workspace after this session started. A
-                new session reads its files.
+                {{ list(joined.map((mod) => mod.descriptor.name)) }} joined the workspace after this
+                session started. A new session reads its files.
               </span>
               <UButton label="New session" size="xs" @click="agent.start(session.agent.id)" />
             </div>
             <div class="mt-1 flex items-center gap-2 text-11 text-dimmed">
-              <span class="min-w-0 grow truncate">Started in {{ workspace.active()?.agentFolder }}</span>
+              <span class="min-w-0 grow truncate"
+                >Started in {{ workspace.active()?.agentFolder }}</span
+              >
               <UButton
                 label="Edit in Settings"
                 variant="link"
@@ -618,13 +703,14 @@ function describeSource(source = ""): string {
         </template>
       </UCollapsible>
       <div v-if="session.state === 'starting'" class="flex items-center gap-2 text-12 text-dimmed">
-        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />{{ session.agent.name }} is starting…
+        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />{{ session.agent.name }}
+        is starting…
       </div>
       <div v-else-if="session.state === 'sign-in'" class="flex max-w-180 flex-col gap-2.5">
         <span class="text-13 font-medium">Sign in to {{ session.agent.name }}</span>
         <span class="text-12 text-toned">
-          {{ session.agent.name }} signs in to its own account, and PMT never sees it. A sign-in in PMT's Terminal comes
-          back here once it is done.
+          {{ session.agent.name }} signs in to its own account, and PMT never sees it. A sign-in in
+          PMT's Terminal comes back here once it is done.
         </span>
         <AgentSignIn
           :methods="session.methods"
@@ -634,11 +720,20 @@ function describeSource(source = ""): string {
       </div>
       <div v-else-if="session.state === 'ended'" class="flex max-w-180 flex-col gap-2.5">
         <span class="text-13 font-medium">The session ended</span>
-        <span v-if="session.error" class="text-12 whitespace-pre-wrap text-error">{{ session.error }}</span>
-        <UButton label="Start it again" icon="i-lucide-refresh-cw" class="self-start" @click="agent.restart(session)" />
+        <span v-if="session.error" class="text-12 whitespace-pre-wrap text-error">{{
+          session.error
+        }}</span>
+        <UButton
+          label="Start it again"
+          icon="i-lucide-refresh-cw"
+          class="self-start"
+          @click="agent.restart(session)"
+        />
       </div>
       <div v-else-if="empty" class="flex flex-col gap-2">
-        <span class="text-12 text-dimmed">Ask {{ session.agent.name }} anything, or start with a task.</span>
+        <span class="text-12 text-dimmed"
+          >Ask {{ session.agent.name }} anything, or start with a task.</span
+        >
         <UButton
           v-for="toolPrompt in toolView.toolPrompts"
           :key="toolPrompt.name"
@@ -689,7 +784,11 @@ function describeSource(source = ""): string {
                     :items="otherApprovals"
                     :content="{ align: 'start', side: 'top' }"
                   >
-                    <UButton icon="i-lucide-chevron-up" square :aria-label="`${session.agent.name}'s other choices`" />
+                    <UButton
+                      icon="i-lucide-chevron-up"
+                      square
+                      :aria-label="`${session.agent.name}'s other choices`"
+                    />
                   </UDropdownMenu>
                 </UFieldGroup>
                 <UButton
@@ -735,10 +834,17 @@ function describeSource(source = ""): string {
                 :key="`${isPage}${chip.path}${chip.startLine}`"
                 class="flex h-5.5 items-center gap-1.5 rounded-sm bg-accented ps-1.75 pe-1 text-11"
               >
-                <UIcon :name="chip.path ? 'i-lucide-file' : 'i-lucide-scan-text'" class="size-3 text-dimmed" />
+                <UIcon
+                  :name="chip.path ? 'i-lucide-file' : 'i-lucide-scan-text'"
+                  class="size-3 text-dimmed"
+                />
                 <span :class="chip.path && 'font-mono'">{{ chip.label }}</span>
                 <span v-if="chip.startLine" class="text-dimmed">
-                  {{ chip.endLine > chip.startLine ? `${chip.startLine}–${chip.endLine}` : chip.startLine }}
+                  {{
+                    chip.endLine > chip.startLine
+                      ? `${chip.startLine}–${chip.endLine}`
+                      : chip.startLine
+                  }}
                 </span>
                 <UButton
                   icon="i-lucide-x"
@@ -774,7 +880,13 @@ function describeSource(source = ""): string {
           <template #footer>
             <UPopover v-model:open="picking" :content="{ align: 'start', side: 'top' }">
               <UTooltip text="Add a file (@)">
-                <UButton icon="i-lucide-at-sign" variant="ghost" size="sm" square aria-label="Add a file" />
+                <UButton
+                  icon="i-lucide-at-sign"
+                  variant="ghost"
+                  size="sm"
+                  square
+                  aria-label="Add a file"
+                />
               </UTooltip>
               <template #content>
                 <UCommandPalette
@@ -871,10 +983,16 @@ function describeSource(source = ""): string {
                         <p v-if="session.usage?.cost" class="text-12 text-toned tabular-nums">
                           {{ describeCost(session.usage.cost) }} at API prices so far
                         </p>
-                        <p v-if="keptModels.chat || keptModels.quick" class="text-11 leading-4 text-dimmed">
-                          <template v-if="keptModels.chat">New sessions start on {{ keptModels.chat }}. </template>
+                        <p
+                          v-if="keptModels.chat || keptModels.quick"
+                          class="text-11 leading-4 text-dimmed"
+                        >
+                          <template v-if="keptModels.chat"
+                            >New sessions start on {{ keptModels.chat }}.
+                          </template>
                           <template v-if="keptModels.quick">
-                            Quick sessions, the inline ask and a drafted commit message use {{ keptModels.quick }}.
+                            Quick sessions, the inline ask and a drafted commit message use
+                            {{ keptModels.quick }}.
                           </template>
                         </p>
                         <UButton
@@ -889,8 +1007,8 @@ function describeSource(source = ""): string {
                         v-else-if="picker.category === 'mode' && session.agent.bypasses?.length"
                         class="border-t border-default px-3 py-2.5 text-11 leading-4 text-dimmed"
                       >
-                        A red choice lets {{ session.agent.name }} work without asking PMT. It asks you first and lasts
-                        for this session only.
+                        A red choice lets {{ session.agent.name }} work without asking PMT. It asks
+                        you first and lasts for this session only.
                       </p>
                     </AgentSetting>
                   </div>
@@ -910,11 +1028,22 @@ function describeSource(source = ""): string {
               @update:model-value="
                 (isOn) =>
                   plan &&
-                  agent.configure(session, plan.option.configId, isOn ? plan.planValue : plan.previousValue, false)
+                  agent.configure(
+                    session,
+                    plan.option.configId,
+                    isOn ? plan.planValue : plan.previousValue,
+                    false,
+                  )
               "
             />
             <UPopover :content="{ align: 'start', side: 'top' }">
-              <UButton icon="i-lucide-sliders-horizontal" variant="ghost" size="sm" square aria-label="More settings" />
+              <UButton
+                icon="i-lucide-sliders-horizontal"
+                variant="ghost"
+                size="sm"
+                square
+                aria-label="More settings"
+              />
               <template #content>
                 <div :class="PANEL_CLASS">
                   <label
@@ -923,10 +1052,19 @@ function describeSource(source = ""): string {
                     class="flex items-center gap-3 border-b border-default px-3 py-2.5"
                   >
                     <span class="flex min-w-0 grow flex-col gap-0.5">
-                      <span class="text-13 font-semibold" :class="row.isBypass && 'text-error'">{{ row.name }}</span>
-                      <span v-if="row.description" class="text-12 leading-4.5 text-toned">{{ row.description }}</span>
+                      <span class="text-13 font-semibold" :class="row.isBypass && 'text-error'">{{
+                        row.name
+                      }}</span>
+                      <span v-if="row.description" class="text-12 leading-4.5 text-toned">{{
+                        row.description
+                      }}</span>
                     </span>
-                    <USwitch :model-value="row.isOn" size="sm" :aria-label="row.name" @update:model-value="row.set" />
+                    <USwitch
+                      :model-value="row.isOn"
+                      size="sm"
+                      :aria-label="row.name"
+                      @update:model-value="row.set"
+                    />
                   </label>
                   <AgentSetting
                     v-for="option in others.filter((row) => !isSwitch(row))"
@@ -959,7 +1097,11 @@ function describeSource(source = ""): string {
               v-if="!busy || text.trim()"
               :text="busy && !session.agent.steers ? 'Queue it for when this turn ends' : 'Send'"
             >
-              <UChatPromptSubmit :disabled="(session.state !== 'idle' && !busy) || !text.trim()" size="sm" square />
+              <UChatPromptSubmit
+                :disabled="(session.state !== 'idle' && !busy) || !text.trim()"
+                size="sm"
+                square
+              />
             </UTooltip>
           </template>
         </UChatPrompt>

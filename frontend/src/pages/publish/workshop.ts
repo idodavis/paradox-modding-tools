@@ -19,6 +19,7 @@ export function toPageURL(workshopId: string): string {
 /** useZip returns a mutation that saves a mod's upload as a zip. A cancelled dialog saves nothing. */
 export function useZip(modId: MaybeRefOrGetter<string>, saved?: (path: string) => void) {
   const toast = useToast();
+
   return useMutation({
     mutation: async (filename: string) => {
       const path = await Dialogs.SaveFile({
@@ -26,6 +27,7 @@ export function useZip(modId: MaybeRefOrGetter<string>, saved?: (path: string) =
         Filters: ZIP,
       });
       if (path) await publish.WriteZip(toValue(modId), path);
+
       return path;
     },
     onSuccess: (path) => {

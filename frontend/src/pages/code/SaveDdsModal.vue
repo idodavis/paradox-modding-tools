@@ -26,11 +26,14 @@ const mipmaps = shallowRef(false);
 const { data } = useQuery(() => ddsPicturesQuery(place.path));
 const pictures = computed(() => data.value?.pictures ?? []);
 // A mod's root folder has no path inside the mod, so the mod's name labels it.
-const folder = computed(() => (place.isDir ? place.relativePath : place.folder) || workspace.originName(place.origin));
+const folder = computed(
+  () => (place.isDir ? place.relativePath : place.folder) || workspace.originName(place.origin),
+);
 const summary = computed(() => {
   const [first] = pictures.value;
   if (!first) return "No PNG or TGA pictures";
   if (pictures.value.length === 1) return `${first.name} → ${data.value?.names?.[0]}`;
+
   return `${pictures.value.length} pictures → a .dds beside each`;
 });
 // Says which DDS files the settings were taken from, or nothing if from none.
@@ -39,7 +42,9 @@ const likeness = computed(() => {
   const reference = data.value?.references?.[pictures.value[0]?.path ?? ""];
   if (matched > 1) return `Set like the ${matched} DDS files these replace`;
   if (!matched || !reference) return "";
-  if (reference.place.origin === VANILLA) return `Set like the game's ${reference.place.relativePath}`;
+  if (reference.place.origin === VANILLA)
+    return `Set like the game's ${reference.place.relativePath}`;
+
   return `Set like ${reference.place.name} beside it`;
 });
 // The choices start as the settings Go gives, and follow the replaced DDS
@@ -70,7 +75,8 @@ const {
     // starts with.
     void cache.invalidateQueries({ key: ddsPicturesQuery(place.path).key });
     const [name] = data.value?.names ?? [];
-    const title = pictures.value.length === 1 && name ? name : plural(pictures.value.length, "DDS file");
+    const title =
+      pictures.value.length === 1 && name ? name : plural(pictures.value.length, "DDS file");
     toast.add({
       title: `Saved ${title}`,
       color: "success",
@@ -91,14 +97,24 @@ async function open(path: string): Promise<void> {
 </script>
 
 <template>
-  <UModal title="Save as DDS" :ui="{ content: 'max-w-115' }" @update:open="(open) => !open && emit('close')">
+  <UModal
+    title="Save as DDS"
+    :ui="{ content: 'max-w-115' }"
+    @update:open="(open) => !open && emit('close')"
+  >
     <template #body>
       <div class="flex flex-col gap-3.5">
         <div class="flex flex-col gap-1">
           <span class="font-mono text-12 text-highlighted">{{ summary }}</span>
           <span class="text-11 text-dimmed">in {{ folder }}</span>
         </div>
-        <URadioGroup v-model="format" legend="Format" variant="card" value-key="dxgi" :items="data?.formats ?? []" />
+        <URadioGroup
+          v-model="format"
+          legend="Format"
+          variant="card"
+          value-key="dxgi"
+          :items="data?.formats ?? []"
+        />
         <UCheckbox
           :model-value="mipmaps"
           label="Mipmaps"
@@ -112,7 +128,13 @@ async function open(path: string): Promise<void> {
     <template #footer>
       <span class="grow" />
       <UButton label="Cancel" @click="emit('close')" />
-      <UButton label="Save" color="primary" :disabled="!pictures.length" :loading="isLoading" @click="save()" />
+      <UButton
+        label="Save"
+        color="primary"
+        :disabled="!pictures.length"
+        :loading="isLoading"
+        @click="save()"
+      />
     </template>
   </UModal>
 </template>

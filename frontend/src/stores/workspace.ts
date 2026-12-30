@@ -21,8 +21,11 @@ export const ORIGIN_AGENT_FOLDER = "agentFolder";
 
 /** isUnmounted reports whether a file sits in the agent folder at a path the game would load in a mod. */
 export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): boolean {
-  return place.origin === ORIGIN_AGENT_FOLDER && place.hiding === Hiding.HidingUnmounted && !place.isDir;
+  return (
+    place.origin === ORIGIN_AGENT_FOLDER && place.hiding === Hiding.HidingUnmounted && !place.isDir
+  );
 }
+
 /**
  * FILE_DRAG is the kind of drag data that holds a dragged file's path on
  * disk, which the explorer adds beside the tree's own.
@@ -36,7 +39,8 @@ export const LAYOUT_KEY = "pmt.code.layout.";
 export function deleteLayouts(workspaceId: string, keep: string[] = []): void {
   const prefix = `reka:${LAYOUT_KEY}${workspaceId}.`;
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix) && !keep.includes(key.slice(prefix.length))) localStorage.removeItem(key);
+    if (key.startsWith(prefix) && !keep.includes(key.slice(prefix.length)))
+      localStorage.removeItem(key);
   }
 }
 
@@ -46,13 +50,21 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const router = useRouter();
   const { data: state } = useQuery(stateQuery);
   const { data: workspaces } = useQuery(workspacesQuery);
-  const { mutate: openWorkspace } = useMutation({ mutation: (workspaceId: string) => workspace.Open(workspaceId) });
-  const { mutate: update } = useMutation({ mutation: (record: Workspace) => workspace.UpdateWorkspace(record) });
+  const { mutate: openWorkspace } = useMutation({
+    mutation: (workspaceId: string) => workspace.Open(workspaceId),
+  });
+  const { mutate: update } = useMutation({
+    mutation: (record: Workspace) => workspace.UpdateWorkspace(record),
+  });
   const { mutate: deleteWorkspace } = useMutation({
     mutation: ({ record, agentFolder }: { record: Workspace; agentFolder: boolean }) =>
       workspace.DeleteWorkspace(record.id, agentFolder),
     onSuccess: (kept, { record }) => {
-      toast.add({ title: `${record.name} removed`, description: kept, color: kept ? "warning" : "success" });
+      toast.add({
+        title: `${record.name} removed`,
+        description: kept,
+        color: kept ? "warning" : "success",
+      });
       deleteLayouts(record.id);
       if (id.value === record.id) id.value = "";
     },
@@ -87,11 +99,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const originName = (origin: string): string => {
     if (origin === ORIGIN_AGENT_FOLDER) return "Agent Notes";
     if (origin !== VANILLA) return findMod(origin)?.descriptor.name || origin;
+
     return active()?.game?.name ?? origin;
   };
 
   /** describeFolder returns a file's folder as a list shows it, after its origin's name. */
-  const describeFolder = (place: Place): string => [originName(place.origin), place.folder].filter(Boolean).join(" › ");
+  const describeFolder = (place: Place): string =>
+    [originName(place.origin), place.folder].filter(Boolean).join(" › ");
 
   /** originColor returns an origin's color as CSS. The given color is the mod's own, for another workspace. */
   const originColor = (origin: string, recorded?: string): string => {
@@ -104,11 +118,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
           ? record?.agentFolderColor
           : findMod(origin)?.color);
     if (!color) return origin === ORIGIN_AGENT_FOLDER ? "var(--fg-2)" : "var(--game)";
+
     return isCustom(color) ? color : `var(--${color})`;
   };
 
   /** originTextColor returns an origin's color for its name in text, lifted toward the text so a dark one reads. */
-  const originTextColor = (origin: string): string => `color-mix(in oklab, ${originColor(origin)} 70%, var(--fg-1))`;
+  const originTextColor = (origin: string): string =>
+    `color-mix(in oklab, ${originColor(origin)} 70%, var(--fg-1))`;
 
   /** isLeftOut reports whether the active workspace leaves a mod out of its compatibility checks. */
   const isLeftOut = (modId: string): boolean => !!findMod(modId)?.leftOut;
@@ -161,13 +177,19 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       await workspace.DeleteWorkspace(row.id, false);
       throw error;
     }
+
     open(row.id);
     void router.replace({ ...page, params: { id: row.id } });
+
     return row;
   }
 
   /** updateMod writes some fields of a mod's record. It rejects if the mod has no record. */
-  async function updateMod(workspaceId: string, modId: string, changes: Partial<ModRecord>): Promise<void> {
+  async function updateMod(
+    workspaceId: string,
+    modId: string,
+    changes: Partial<ModRecord>,
+  ): Promise<void> {
     const row = workspaces.value?.find((listed) => listed.record.id === workspaceId);
     const record = row?.record.mods?.find((mod) => mod.id === modId);
     if (!record) throw new Error("The mod's record was not found, so the change was not saved.");
@@ -176,7 +198,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   /** listMoves returns menu items that move an agent folder's file to its path in one of the user's own mods. */
   const listMoves = (path: string) =>
-    listOwnMods().map((mod) => ({ label: mod.descriptor.name, onSelect: () => moveToMod({ path, modId: mod.id }) }));
+    listOwnMods().map((mod) => ({
+      label: mod.descriptor.name,
+      onSelect: () => moveToMod({ path, modId: mod.id }),
+    }));
 
   /** remove asks, then removes a workspace, and its agent folder if the user says so. It returns whether it went. */
   async function remove(record: Workspace): Promise<boolean> {
@@ -191,6 +216,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       destructive: true,
     });
     if (choice) deleteWorkspace({ record, agentFolder: choice === "alternative" });
+
     return choice !== false;
   }
 

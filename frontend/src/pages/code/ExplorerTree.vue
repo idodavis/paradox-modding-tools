@@ -40,7 +40,13 @@ import { tabId, useEditorStore } from "../../stores/editor";
 import { useGitStore } from "../../stores/git";
 import { useSettingsStore } from "../../stores/settings";
 import { COMMAND_BUS, useWindowsStore } from "../../stores/windows";
-import { FILE_DRAG, isUnmounted, ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "../../stores/workspace";
+import {
+  FILE_DRAG,
+  isUnmounted,
+  ORIGIN_AGENT_FOLDER,
+  useWorkspaceStore,
+  VANILLA,
+} from "../../stores/workspace";
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
@@ -69,7 +75,9 @@ const STROKE = `fill="none" stroke="currentColor" stroke-width="2" stroke-lineca
 /** EXTERNAL is the root mark of an external mod: a package and a lock. */
 const EXTERNAL = { name: "pmt-external", width: 32, height: 16, viewBox: "0 0 32 16" };
 /** SPRITE is the SVG sheet of the file icons, one symbol for each, and of the root marks. */
-const SPRITE = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute">${[...SYMBOLS]
+const SPRITE = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute">${[
+  ...SYMBOLS,
+]
   .map(
     ([icon, id]) =>
       `<symbol id="${id}" viewBox="0 0 800 800"><image href="${icon}" width="800" height="800"/></symbol>`,
@@ -86,7 +94,11 @@ const MENU_CONTENT = { onCloseAutoFocus: resume };
  * A Move is one rename, move or delete done in the explorer, with the path on disk before it and the path after it.
  * A delete's path after it is in PMT's trash, and `isTrash` marks it.
  */
-type Move = { oldPath: string; newPath: string; isTrash?: true };
+interface Move {
+  oldPath: string;
+  newPath: string;
+  isTrash?: true;
+}
 
 const agent = useAgentStore();
 const editor = useEditorStore();
@@ -121,11 +133,13 @@ let deferred: (() => void) | undefined;
 
 const labels = computed(() => {
   const counts = new Map<string, number>();
+
   return roots.map((root) => {
     // The tree reads a "/" as a folder, so a mod's name writes it as a look-alike slash.
     const label = workspace.originName(root.origin).replaceAll("/", "∕");
     const count = (counts.get(label) ?? 0) + 1;
     counts.set(label, count);
+
     return count > 1 ? `${label} (${count})` : label;
   });
 });
@@ -183,18 +197,25 @@ function mount(): void {
     density: settings.value("code.density") as FileTreeDensityKeyword,
     stickyFolders: settings.isOn("code.stickyFolders"),
     renderRowDecoration: ({ item }) =>
-      isRoot(item.path) ? markRoot(roots[rootIndex(item.path)]) : (markReview(item.path) ?? markUnmounted(item.path)),
+      isRoot(item.path)
+        ? markRoot(roots[rootIndex(item.path)])
+        : (markReview(item.path) ?? markUnmounted(item.path)),
     onSelectionChange: select,
     renaming: writable.value && {
       canRename: ({ path, isFolder }) => {
         const row = rowOf(path, isFolder);
+
         return isWritable(row) && !isRoot(row);
       },
       onRename: ({ sourcePath, destinationPath, isFolder }) =>
-        rename({ source: rowOf(sourcePath, isFolder), destination: rowOf(destinationPath, isFolder) }),
+        rename({
+          source: rowOf(sourcePath, isFolder),
+          destination: rowOf(destinationPath, isFolder),
+        }),
     },
     dragAndDrop: writable.value && {
-      canDrop: ({ target }) => target.kind === "directory" && isWritable(target.directoryPath ?? ""),
+      canDrop: ({ target }) =>
+        target.kind === "directory" && isWritable(target.directoryPath ?? ""),
       onDropComplete: ({ draggedPaths, target }) => {
         for (const path of draggedPaths)
           rename({
@@ -225,6 +246,7 @@ function buildStyles(): string {
       const row = CSS.escape(`${labels.value[index]}/`);
       const color = workspace.originColor(root.origin);
       const text = settings.isOn("code.rootColors") ? `color: ${color};` : "";
+
       return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }
         [data-item-path="${row}"] [data-item-section="decoration"] { font-size: var(--text-11); font-weight: 400; }`;
     })
@@ -238,13 +260,16 @@ function buildStyles(): string {
 function markRoot(root: Place | undefined): FileTreeRowDecoration | null {
   if (root?.origin === ORIGIN_AGENT_FOLDER) {
     const words = "agent folder";
+
     return {
       text: words,
       parts: [{ text: words, color: "var(--fg-3)" }],
       title: "Where this workspace's agents start",
     };
   }
+
   if (!root?.readOnly) return null;
+
   return workspace.isExternal(root.origin)
     ? { icon: EXTERNAL, title: "External mod, read only" }
     : { icon: "file-tree-icon-lock", title: "Read only" };
@@ -273,6 +298,7 @@ function markUnmounted(row: string): FileTreeRowDecoration | null {
   if (!place || !isUnmounted(place)) return null;
 
   const words = "not in a mod";
+
   return {
     text: words,
     parts: [{ text: words, color: "var(--orange)" }],
@@ -331,6 +357,7 @@ function takeName(row: string): string {
 /** findHandle finds the handle of a folder row in the tree. It is undefined for a file or a row the tree lacks. */
 function findHandle(row: string): FileTreeDirectoryHandle | undefined {
   const item = view.value?.getItem(row);
+
   return item && "expand" in item ? item : undefined;
 }
 
@@ -372,10 +399,14 @@ function apply(row: string, children: Place[]): void {
     const path = `${row}${child.name}${child.isDir ? "/" : ""}`;
     listing.add(path);
     places.set(path, child);
-    if (!child.isDir) icons[child.name] = { name: SYMBOLS.get(findIcon(child)) ?? "", viewBox: "0 0 800 800" };
+    if (!child.isDir)
+      icons[child.name] = { name: SYMBOLS.get(findIcon(child)) ?? "", viewBox: "0 0 800 800" };
   }
+
   const tree = view.value;
-  const removed = [...(members.get(row) ?? [])].filter((path) => !listing.has(path) && tree?.getItem(path));
+  const removed = [...(members.get(row) ?? [])].filter(
+    (path) => !listing.has(path) && tree?.getItem(path),
+  );
   const added = [...listing].filter((path) => !tree?.getItem(path));
   tree?.batch([
     ...removed.map((path) => ({ type: "remove" as const, path, recursive: true })),
@@ -388,7 +419,8 @@ function apply(row: string, children: Place[]): void {
 
 /** forget drops a row and the rows under it from places and members, after the tree moved or removed them. */
 function forget(row: string): void {
-  for (const map of [places, members]) for (const path of map.keys()) if (path.startsWith(row)) map.delete(path);
+  for (const map of [places, members])
+    for (const path of map.keys()) if (path.startsWith(row)) map.delete(path);
 }
 
 const pending = new Set<string>();
@@ -407,6 +439,7 @@ function changed(change: FileChange): void {
     const dir = findPath(row);
     if (dir && change.path.startsWith(dir)) pending.add(row);
   }
+
   void refresh();
 }
 
@@ -423,6 +456,7 @@ async function markGit(): Promise<void> {
       const row = buildRow(change.place);
       if (row) marks.push({ path: row, status: GIT_MARKS[change.status] ?? "modified" });
     }
+
     for (const place of data?.ignored ?? []) {
       const row = buildRow(place);
       if (!row) continue;
@@ -430,6 +464,7 @@ async function markGit(): Promise<void> {
       dimmed.push(buildSelector(row + (place.isDir ? "/" : ""), place.isDir));
     }
   }
+
   tree.setGitStatus(marks);
   dim(ignoredSheet, dimmed);
 }
@@ -446,7 +481,10 @@ function buildSelector(row: string, isFolder: boolean): string {
 
 /** dimUndrawable dims the files listed that Visual cannot draw. In Code nothing is dimmed. */
 function dimUndrawable(): void {
-  const rows = editor.mode === "visual" ? [...places].filter(([, place]) => !place.isDir && !place.drawable) : [];
+  const rows =
+    editor.mode === "visual"
+      ? [...places].filter(([, place]) => !place.isDir && !place.drawable)
+      : [];
   dim(
     undrawableSheet,
     rows.map(([row]) => buildSelector(row, false)),
@@ -462,12 +500,15 @@ function buildRow(place: Place): string {
   let index = roots.findIndex((root) => root.path === place.root);
   if (index < 0) {
     index = roots.findIndex(
-      (root) => place.root.startsWith(root.path) && /^[\\/]/.test(place.root.slice(root.path.length)),
+      (root) =>
+        place.root.startsWith(root.path) && /^[\\/]/.test(place.root.slice(root.path.length)),
     );
   }
+
   const root = roots[index];
   if (!root) return "";
   const folders = place.root.slice(root.path.length).split(/[\\/]/);
+
   return `${labels.value[index]}/${[...folders, place.relativePath].filter(Boolean).join("/")}`;
 }
 
@@ -503,7 +544,8 @@ async function reveal(): Promise<void> {
 
   // select adds to the selection, so the others go after it, and no other file is ever left alone and opened.
   tree.getItem(row)?.select();
-  for (const selected of [...tree.getSelectedPaths()]) if (selected !== row) tree.getItem(selected)?.deselect();
+  for (const selected of [...tree.getSelectedPaths()])
+    if (selected !== row) tree.getItem(selected)?.deselect();
   tree.scrollToPath(row, { focus: false, offset: "nearest" });
 }
 
@@ -521,6 +563,7 @@ async function loadFolders(place: Place): Promise<string[]> {
     if (!findPath(folder)) return [];
     if (!members.has(folder)) await load(folder);
   }
+
   return folders;
 }
 
@@ -543,7 +586,13 @@ function collapseAll(): void {
 
 // The tree has moved the row already; a move Go refuses puts it back, and the app's toast says why.
 const { mutate: rename } = useMutation({
-  mutation: async ({ source, destination }: { source: string; destination: string }): Promise<Move> => {
+  mutation: async ({
+    source,
+    destination,
+  }: {
+    source: string;
+    destination: string;
+  }): Promise<Move> => {
     const move = {
       oldPath: findPath(source),
       newPath: `${findPath(findParent(destination))}/${takeName(destination)}`,
@@ -554,6 +603,7 @@ const { mutate: rename } = useMutation({
       view.value?.move(destination, source);
       throw error;
     }
+
     return move;
   },
   onSuccess: (move, { source }) => {
@@ -573,16 +623,21 @@ function record(move: Move): void {
 // Undoing a delete brings the file back from the trash, and redoing it deletes it again. The watcher updates the tree.
 const { mutate: replay } = useMutation({
   mutation: async (isUndo: boolean) => {
-    const [stack, opposite] = isUndo ? [history.done, history.undone] : [history.undone, history.done];
+    const [stack, opposite] = isUndo
+      ? [history.done, history.undone]
+      : [history.undone, history.done];
     const move = stack.pop();
     if (!move) return;
     if (!move.isTrash) {
-      await (isUndo ? editor.rename(move.newPath, move.oldPath) : editor.rename(move.oldPath, move.newPath));
+      await (isUndo
+        ? editor.rename(move.newPath, move.oldPath)
+        : editor.rename(move.oldPath, move.newPath));
     } else if (isUndo) {
       await service.Restore(move.newPath, move.oldPath);
     } else {
       move.newPath = await service.Delete(move.oldPath);
     }
+
     opposite.push(move);
   },
 });
@@ -611,6 +666,7 @@ const { mutate: create } = useMutation({
     const path = `${findPath(folder)}/${label}`;
     await (dir ? service.CreateFolder(path) : service.CreateFile(path));
     if (draft?.text.text) await service.Write(path, draft.text);
+
     return { row, path };
   },
   onSuccess: ({ row, path }) => {
@@ -630,14 +686,20 @@ const { mutate: create } = useMutation({
 
 /** ROOT_DELETES holds the words for deleting a root's own folder: the menu's label, and what the question adds. */
 const ROOT_DELETES = {
-  agentFolder: { label: "Delete the agent folder", note: " PMT makes it again when an agent next starts." },
+  agentFolder: {
+    label: "Delete the agent folder",
+    note: " PMT makes it again when an agent next starts.",
+  },
   mod: { label: "Delete the mod's folder", note: " The mod also leaves this workspace." },
 };
 
 /** describeRootDelete returns the words for deleting a root's own row, or undefined for any other row. */
 function describeRootDelete(row: string): (typeof ROOT_DELETES)["mod"] | undefined {
   if (!isRoot(row)) return undefined;
-  return roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER ? ROOT_DELETES.agentFolder : ROOT_DELETES.mod;
+
+  return roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER
+    ? ROOT_DELETES.agentFolder
+    : ROOT_DELETES.mod;
 }
 
 /**
@@ -648,6 +710,7 @@ const { mutate: remove } = useMutation({
   mutation: async (row: string) => {
     const path = findPath(row);
     if (drafts.has(row)) return service.Delete(path);
+
     return trashFile(path, path, describeRootDelete(row)?.note);
   },
   onSuccess: (trashed, row) => {
@@ -662,7 +725,8 @@ const { mutate: remove } = useMutation({
 });
 
 const { mutate: leaveWorkspace } = useMutation({
-  mutation: (root: Place) => removeMod(workspace.activeId(), root.origin, workspace.originName(root.origin)),
+  mutation: (root: Place) =>
+    removeMod(workspace.activeId(), root.origin, workspace.originName(root.origin)),
 });
 
 // What each command of the command table does in the context menu. `writes` marks one that changes files, `shows`
@@ -676,8 +740,14 @@ const ACTIONS: Record<
     run: (row: string) => void;
   }
 > = {
-  "file.new": { writes: true, run: (row) => (deferred = () => create({ folder: findFolder(row), dir: false })) },
-  "file.newFolder": { writes: true, run: (row) => (deferred = () => create({ folder: findFolder(row), dir: true })) },
+  "file.new": {
+    writes: true,
+    run: (row) => (deferred = () => create({ folder: findFolder(row), dir: false })),
+  },
+  "file.newFolder": {
+    writes: true,
+    run: (row) => (deferred = () => create({ folder: findFolder(row), dir: true })),
+  },
   "file.rename": { writes: true, run: (row) => (deferred = () => view.value?.startRenaming(row)) },
   "file.delete": {
     writes: true,
@@ -693,7 +763,8 @@ const ACTIONS: Record<
   },
   "image.saveDds": {
     writes: true,
-    shows: (row) => !isRoot(row) && (row.endsWith("/") ? holdsPictures(row) : canSaveAsDds(places.get(row))),
+    shows: (row) =>
+      !isRoot(row) && (row.endsWith("/") ? holdsPictures(row) : canSaveAsDds(places.get(row))),
     label: (row) => (row.endsWith("/") ? "Save its pictures as DDS…" : undefined),
     run: onPlace((place) => void saveDds.open({ place })),
   },
@@ -736,26 +807,39 @@ function buildMenu(row: string): ContextMenuItem[][] {
   const dir = findPath(row);
   const commands = COMMANDS.flatMap((command) => {
     const action = ACTIONS[command.id];
-    if (!action || (action.writes && !isWritable(row)) || (action.shows && !action.shows(row))) return [];
+    if (!action || (action.writes && !isWritable(row)) || (action.shows && !action.shows(row)))
+      return [];
     const disabled = command.id === "file.rename" && isRoot(row);
     const label = action.label?.(row) ?? command.label;
-    return [{ label, icon: command.icon, kbds: command.kbds, disabled, onSelect: () => action.run(row) }];
+
+    return [
+      { label, icon: command.icon, kbds: command.kbds, disabled, onSelect: () => action.run(row) },
+    ];
   });
   const readme: ContextMenuItem[] = place?.readme
     ? [
         {
           label: "Open the game's readme/info",
           icon: "i-lucide-book-open",
-          onSelect: () => void loadQuery(placeQuery(place.readme)).then((doc) => doc && emit("open", doc, false)),
+          onSelect: () =>
+            void loadQuery(placeQuery(place.readme)).then((doc) => doc && emit("open", doc, false)),
         },
       ]
     : [];
   const coat: ContextMenuItem[] =
     !file && place?.drawable && isWritable(row)
-      ? [{ label: "New coat of arms", icon: "i-lucide-shield-plus", onSelect: () => commandBus.emit("visual.newCoat") }]
+      ? [
+          {
+            label: "New coat of arms",
+            icon: "i-lucide-shield-plus",
+            onSelect: () => commandBus.emit("visual.newCoat"),
+          },
+        ]
       : [];
   const init: ContextMenuItem[] =
-    git.isInstalled && isRoot(row) && git.bare.some((root) => root.origin === roots[rootIndex(row)]?.origin)
+    git.isInstalled &&
+    isRoot(row) &&
+    git.bare.some((root) => root.origin === roots[rootIndex(row)]?.origin)
       ? [
           {
             label: "Initialize a git repository",
@@ -783,7 +867,13 @@ function buildMenu(row: string): ContextMenuItem[][] {
       : [];
   const moveItems: ContextMenuItem[] =
     file && isUnmounted(file)
-      ? [{ label: "Move to a mod", icon: "i-lucide-folder-input", children: workspace.listMoves(file.path) }]
+      ? [
+          {
+            label: "Move to a mod",
+            icon: "i-lucide-folder-input",
+            children: workspace.listMoves(file.path),
+          },
+        ]
       : [];
   const selected = findCommand("compare.selected");
   const comparisons = file
@@ -794,10 +884,22 @@ function buildMenu(row: string): ContextMenuItem[][] {
           disabled: !editor.compareFile || editor.compareFile.foldedPath === file.foldedPath,
           onSelect: () => editor.compareFile && compare(editor.compareFile, file),
         },
-        ...(selected?.when() ? [{ label: "Compare the two selected", onSelect: selected.onSelect }] : []),
+        ...(selected?.when()
+          ? [{ label: "Compare the two selected", onSelect: selected.onSelect }]
+          : []),
       ]
     : [];
-  return hideDisabled([buildOpenItems(file, dir), readme, coat, init, moveItems, commands, modItems, comparisons]);
+
+  return hideDisabled([
+    buildOpenItems(file, dir),
+    readme,
+    coat,
+    init,
+    moveItems,
+    commands,
+    modItems,
+    comparisons,
+  ]);
 }
 
 /** buildOpenItems builds the menu items that open a row elsewhere: beside the editor, in a window or in Visual. */
@@ -821,11 +923,19 @@ function buildOpenItems(file: Place | undefined, dir: string): ContextMenuItem[]
         },
       },
       ...(file.drawable
-        ? [{ label: "Open as Visual", icon: "i-lucide-eye", onSelect: () => editor.showVisual(file) }]
+        ? [
+            {
+              label: "Open as Visual",
+              icon: "i-lucide-eye",
+              onSelect: () => editor.showVisual(file),
+            },
+          ]
         : []),
     ];
   }
+
   const folderWindow = `files:${dir}`;
+
   return windows.listWindows().includes(folderWindow)
     ? [
         {
@@ -847,7 +957,10 @@ function buildOpenItems(file: Place | undefined, dir: string): ContextMenuItem[]
 function findRowElement(event: MouseEvent): HTMLElement | undefined {
   return event
     .composedPath()
-    .find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.itemPath !== undefined);
+    .find(
+      (node): node is HTMLElement =>
+        node instanceof HTMLElement && node.dataset.itemPath !== undefined,
+    );
 }
 
 /** pick finds the row under a right click and builds its menu. A click off every row opens no menu. */
@@ -871,7 +984,14 @@ function resume(event: Event): void {
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
     <div v-if="filtering" class="shrink-0 px-2 pt-1 pb-1.5" @keydown.esc="filtering = false">
-      <UInput v-model="filter" placeholder="Filter files" icon="i-lucide-search" size="xs" autofocus class="w-full" />
+      <UInput
+        v-model="filter"
+        placeholder="Filter files"
+        icon="i-lucide-search"
+        size="xs"
+        autofocus
+        class="w-full"
+      />
     </div>
     <!-- The menu's trigger takes its child's ref, so the tree's element sits inside the wrapper div. -->
     <UContextMenu :items="menu" :content="MENU_CONTENT">

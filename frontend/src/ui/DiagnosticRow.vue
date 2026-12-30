@@ -29,7 +29,9 @@ const emit = defineEmits<{ open: [] }>();
 const { findSeverity } = useSeverities();
 const mark = computed(() => findSeverity(severity));
 // a path shortens in its folders so its file name stays whole; any other second line is all "folder"
-const folder = computed(() => (mono ? detail.slice(0, Math.max(detail.lastIndexOf("/"), 0)) : detail));
+const folder = computed(() =>
+  mono ? detail.slice(0, Math.max(detail.lastIndexOf("/"), 0)) : detail,
+);
 const file = computed(() => detail.slice(folder.value.length));
 </script>
 
@@ -56,7 +58,10 @@ const file = computed(() => detail.slice(folder.value.length));
       :style="{ color: `var(--ui-${mark.color})` }"
     />
     <span class="flex min-w-0 grow" :class="dense ? 'items-center gap-2' : 'flex-col'">
-      <span class="line-clamp-2 break-words" :class="dense ? 'min-w-0' : 'text-13 text-highlighted'">
+      <span
+        class="line-clamp-2 break-words"
+        :class="dense ? 'min-w-0' : 'text-13 text-highlighted'"
+      >
         <slot name="sentence">
           <span :title="sentence">{{ sentence }}</span>
         </slot>

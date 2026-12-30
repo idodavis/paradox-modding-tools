@@ -33,13 +33,20 @@ const {
  * copy shows its whole definition, with none.
  */
 const focus = computed((): [number, number] | undefined =>
-  site.kept || site.reason || site.place.hiding || ignored ? undefined : [site.line, snippet?.last ?? site.line],
+  site.kept || site.reason || site.place.hiding || ignored
+    ? undefined
+    : [site.line, snippet?.last ?? site.line],
 );
 </script>
 
 <template>
   <div class="flex min-w-0 flex-col gap-2">
-    <SourceLink :place="site.place" :line="site.line" :column="site.range.startColumn || undefined" class="self-start">
+    <SourceLink
+      :place="site.place"
+      :line="site.line"
+      :column="site.range.startColumn || undefined"
+      class="self-start"
+    >
       <template #leading><ModTitle :origin="site.place.origin" class="shrink-0" /></template>
     </SourceLink>
     <ScriptSnippet

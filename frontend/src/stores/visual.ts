@@ -35,7 +35,10 @@ export const useVisualStore = defineStore("visual", () => {
   const isPanelOpen = useLocalStorage("pmt.visual.panel", false);
   const isCodeOpen = useLocalStorage("pmt.visual.code", false);
   /** The option picked for each list, by list id, by workspace id. */
-  const savedPicks = useLocalStorage<Record<string, Partial<Record<string, string>>>>("pmt.visual.picks", {});
+  const savedPicks = useLocalStorage<Record<string, Partial<Record<string, string>>>>(
+    "pmt.visual.picks",
+    {},
+  );
   const picks = computed(() => savedPicks.value[workspace.activeId()] ?? {});
 
   watch(
@@ -55,6 +58,7 @@ export const useVisualStore = defineStore("visual", () => {
     const created = ref(makeFile(null)).value;
     // Set on the raw map, so the reader that starts a file does not trigger itself.
     toRaw(files.value).set(path, created);
+
     return created;
   }
 
@@ -74,7 +78,10 @@ export const useVisualStore = defineStore("visual", () => {
 
   /** Saves the option picked for each list in the open workspace. */
   function pick(options: Partial<Record<string, string>>): void {
-    savedPicks.value = { ...savedPicks.value, [workspace.activeId()]: { ...picks.value, ...options } };
+    savedPicks.value = {
+      ...savedPicks.value,
+      [workspace.activeId()]: { ...picks.value, ...options },
+    };
   }
 
   /** Draws a coat of a file. Another coat starts with nothing selected or hidden. */
@@ -109,5 +116,13 @@ export const useVisualStore = defineStore("visual", () => {
 });
 
 function makeFile(coat: string | null): VisualFile {
-  return { coat, selected: null, instance: null, hovered: null, hoveredInstance: null, hidden: [], batch: [] };
+  return {
+    coat,
+    selected: null,
+    instance: null,
+    hovered: null,
+    hoveredInstance: null,
+    hidden: [],
+    batch: [],
+  };
 }

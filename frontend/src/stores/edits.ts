@@ -9,7 +9,7 @@ import { plural } from "../lib/format";
 import type { Part } from "./agentThread";
 
 /** A FileEdit is the change one tool call makes to one file. */
-export type FileEdit = {
+export interface FileEdit {
   path: string;
   label: string;
   patch: string;
@@ -19,19 +19,22 @@ export type FileEdit = {
   isNew: boolean; // the change creates the file
   /** reviewError is why Go could not start the file's review; "" if it did. */
   reviewError: string;
-};
+}
 
 /** A Hunk is one run of a change, with its lines before and after. */
-type Hunk = { before: string[]; after: string[] };
+interface Hunk {
+  before: string[];
+  after: string[];
+}
 
 /** A DiffContent is a tool call's diff in either protocol version. */
-export type DiffContent = {
+export interface DiffContent {
   path?: string;
   oldText?: string | null;
   newText?: string;
   changes?: { path: string; operation?: string }[];
   patch?: { text: string } | null;
-};
+}
 
 /**
  * trackEdits has Go start the review of a file, given the edits one tool call
@@ -40,6 +43,7 @@ export type DiffContent = {
  */
 export function trackEdits(edits: FileEdit[], turn: string): Promise<void> {
   const hunks = edits.map((edit) => edit.hunks);
+
   return workspaceApi.TrackEdits(edits[0]?.path ?? "", hunks, !!edits[0]?.isNew, turn);
 }
 
@@ -65,7 +69,8 @@ export function listChanges(parts: Part[]): FileEdit[] {
  */
 export async function confirmUndo(places: Place[], isTurn = false): Promise<boolean> {
   const [first] = places;
-  const subject = first && places.length === 1 ? first.relativePath || first.path : plural(places.length, "file");
+  const subject =
+    first && places.length === 1 ? first.relativePath || first.path : plural(places.length, "file");
   const effect = isTurn
     ? `${subject} ${places.length === 1 ? "goes" : "go"} back to the text from before this turn. ` +
       "What a later turn changed in the same file goes back too. "
@@ -102,9 +107,12 @@ export function toEdits(diff: DiffContent): FileEdit[] {
       },
     ];
   }
+
   const patch = diff.patch?.text ?? "";
+
   return (diff.changes ?? []).map((change) => {
     const lines = splitPatch(patch, change.path);
+
     return {
       path: change.path,
       label: fileLabel(change.path),
@@ -135,11 +143,22 @@ function splitPatch(patch: string, path: string): string[] {
   });
   const lines = splitLines(filePart ?? (parts.length === 1 ? patch : ""));
   const first = lines.findIndex((line) => line.startsWith("@@"));
+
   return first < 0 ? [] : lines.slice(first);
 }
 
 /** GIT_ESCAPES holds the byte that each of git's letter escapes stands for. */
-const GIT_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+const GIT_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  t: 9,
+  n: 10,
+  v: 11,
+  f: 12,
+  r: 13,
+  '"': 34,
+  "\\": 92,
+};
 
 /**
  * unquoteGitPath returns a path from a patch's header without git's quotes:
@@ -187,6 +206,7 @@ function toHunks(lines: string[]): Hunk[] {
       hunk?.after.push(line.slice(1));
     }
   }
+
   return hunks;
 }
 

@@ -13,7 +13,10 @@ import DiagnosticRow from "./DiagnosticRow.vue";
 import OriginChip from "./OriginChip.vue";
 import SourceLink from "./SourceLink.vue";
 
-const { hoverCard, diagnostics = [] } = defineProps<{ hoverCard: HoverCard | null; diagnostics?: Diagnostic[] }>();
+const { hoverCard, diagnostics = [] } = defineProps<{
+  hoverCard: HoverCard | null;
+  diagnostics?: Diagnostic[];
+}>();
 defineSlots<{
   /** The host's hints at the foot, such as the editor's keys. */
   footer?: () => unknown;
@@ -34,6 +37,7 @@ const tint = computed(() => {
   const syntax = SYNTAX[hoverCard?.category ?? ""];
   if (!syntax) return undefined;
   const color = `var(--syn-${syntax})`;
+
   return {
     color,
     fontWeight: `var(--syn-${syntax}-weight, inherit)`,
@@ -53,7 +57,11 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
 
 <template>
   <div class="flex flex-col divide-y divide-default overflow-hidden">
-    <div v-if="diagnostics.length" class="flex flex-col py-1" :class="hoverCard && 'border-b border-accented'">
+    <div
+      v-if="diagnostics.length"
+      class="flex flex-col py-1"
+      :class="hoverCard && 'border-b border-accented'"
+    >
       <div v-for="(diagnostic, position) in diagnostics" :key="position" class="flex flex-col">
         <DiagnosticRow
           dense
@@ -68,7 +76,9 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
             </span>
           </template>
         </DiagnosticRow>
-        <div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1 px-3 pt-1 pb-1.5 text-12">
+        <div
+          class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1 px-3 pt-1 pb-1.5 text-12"
+        >
           <template v-for="{ label, text } in describeDiagnostic(diagnostic)" :key="label">
             <span class="text-dimmed">{{ label }}</span>
             <span class="text-toned">{{ text }}</span>
@@ -82,7 +92,10 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           <span
             v-if="hoverCard.picture && hoverCard.silhouette"
             class="block size-6 shrink-0 bg-(--fg-1)"
-            :style="{ ...MASK, maskImage: `url('${fileUrl(hoverCard.picture, PICTURE_SIDES.icon)}')` }"
+            :style="{
+              ...MASK,
+              maskImage: `url('${fileUrl(hoverCard.picture, PICTURE_SIDES.icon)}')`,
+            }"
           />
           <img
             v-else-if="hoverCard.picture"
@@ -90,8 +103,16 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
             alt=""
             class="size-6 shrink-0 object-contain"
           />
-          <UBadge :label="hoverCard.kind" color="neutral" variant="subtle" size="sm" :style="tint" />
-          <span class="min-w-0 font-mono text-13 font-semibold break-all text-highlighted">{{ hoverCard.title }}</span>
+          <UBadge
+            :label="hoverCard.kind"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+            :style="tint"
+          />
+          <span class="min-w-0 font-mono text-13 font-semibold break-all text-highlighted">{{
+            hoverCard.title
+          }}</span>
           <span class="grow" />
           <UTooltip
             v-if="hoverCard.stale"
@@ -102,15 +123,22 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
         </div>
       </div>
       <div v-if="!isShort && (hoverCard.rows?.length || hoverCard.color)" class="px-3.5 py-2.5">
-        <div class="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 text-12">
+        <div
+          class="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 text-12"
+        >
           <template v-for="row in hoverCard.rows ?? []" :key="row.label">
             <span class="text-dimmed">{{ row.label }}</span>
-            <span class="line-clamp-3 font-mono text-11 break-words text-toned" :title="row.text">{{ row.text }}</span>
+            <span class="line-clamp-3 font-mono text-11 break-words text-toned" :title="row.text">{{
+              row.text
+            }}</span>
           </template>
           <template v-if="hoverCard.color">
             <span class="text-dimmed">Color</span>
             <span class="flex items-center gap-2 font-mono text-11 text-toned">
-              <span class="size-3 rounded-sm border border-default" :style="{ background: hoverCard.color }" />
+              <span
+                class="size-3 rounded-sm border border-default"
+                :style="{ background: hoverCard.color }"
+              />
               {{ hoverCard.color }}
             </span>
           </template>
@@ -126,7 +154,9 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
         >
           {{ hoverCard.quote }}
         </blockquote>
-        <p v-if="hoverCard.description" class="text-12 whitespace-pre-line text-toned">{{ hoverCard.description }}</p>
+        <p v-if="hoverCard.description" class="text-12 whitespace-pre-line text-toned">
+          {{ hoverCard.description }}
+        </p>
         <p
           v-if="!isShort && hoverCard.comment"
           class="font-mono text-11 whitespace-pre-line text-(--syn-comment) italic"
@@ -143,12 +173,19 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           <SourceLink :place="site.place" :line="site.line" class="text-11">
             <template #leading>
               <OriginChip :origin="site.place.origin" dot />
-              <span class="max-w-32 truncate font-sans text-dimmed">{{ workspace.originName(site.place.origin) }}</span>
+              <span class="max-w-32 truncate font-sans text-dimmed">{{
+                workspace.originName(site.place.origin)
+              }}</span>
             </template>
           </SourceLink>
           <UBadge v-if="site.holder" :label="site.holder" size="sm" class="font-mono" />
           <template v-if="!site.holder || !site.kept">
-            <UBadge v-if="site.kept && (hoverCard.sites?.length ?? 0) > 1" label="Kept" color="success" size="sm" />
+            <UBadge
+              v-if="site.kept && (hoverCard.sites?.length ?? 0) > 1"
+              label="Kept"
+              color="success"
+              size="sm"
+            />
             <UBadge v-if="site.label" :label="site.label" size="sm" />
           </template>
         </div>
@@ -158,7 +195,9 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
       </div>
       <div v-if="hoverCard.history?.length" class="flex flex-col gap-1.5 px-3.5 py-2.5">
         <span class="text-11 font-medium text-dimmed">History</span>
-        <div class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-12 text-toned">
+        <div
+          class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-12 text-toned"
+        >
           <template v-for="change in hoverCard.history" :key="change.label">
             <span class="font-mono text-11 text-dimmed">{{ change.label }}</span>
             <span>{{ change.text }}</span>

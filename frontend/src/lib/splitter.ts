@@ -3,10 +3,10 @@ import { useResizeObserver } from "@vueuse/core";
 import { onActivated, type ShallowRef } from "vue";
 
 /** A Splitter is a USplitter's template ref. Its element is always there, though its type leaves it out. */
-type Splitter = {
+interface Splitter {
   $el?: HTMLElement;
   panelsRef: ({ resize(size: number): void; isCollapsed: boolean } | null | undefined)[];
-};
+}
 
 /**
  * useKeptPixelSize keeps the size of the given pane of a splitter while its page is hidden. It returns the function
@@ -27,10 +27,12 @@ export function useKeptPixelSize(splitter: Readonly<ShallowRef<Splitter | null>>
       if (splitter.value?.panelsRef.length === panes) splitter.value.panelsRef[pane]?.resize(size);
     },
   );
+
   return (sizes: number[]): boolean => {
     if (returning) return false;
     size = sizes[pane] ?? 0;
     panes = sizes.length;
+
     return true;
   };
 }
@@ -49,6 +51,7 @@ export function useSavedPixelSize(
 ) {
   const keepSize = useKeptPixelSize(splitter, pane);
   let kept = 0;
+
   return {
     // Read from storage, not a ref, so dragging the pane does not change the panes.
     size: () => Number(localStorage.getItem(key)) || size,

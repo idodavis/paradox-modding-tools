@@ -42,7 +42,10 @@ const items = computed(() =>
 // The mods already in the workspace show checked, and the choice holds only the others.
 const empty = computed(() => {
   if (isLoading.value) return "Reading the downloads.";
-  return mods.value?.length ? "No mod matches." : "Steam has downloaded no Workshop mod for this game.";
+
+  return mods.value?.length
+    ? "No mod matches."
+    : "Steam has downloaded no Workshop mod for this game.";
 });
 const checked = computed({
   get: () => [...picked.value, ...taken],

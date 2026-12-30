@@ -75,9 +75,11 @@ const topic = shallowRef<string | number>("");
 
 const subtitle = computed(() => {
   const judged = overview?.judged ?? [];
+
   return [
     mod.descriptor.version && `Version ${mod.descriptor.version}`,
-    overview && `judged ${judged.length ? `with ${list(judged.map(workspace.originName))}` : "on its own"}`,
+    overview &&
+      `judged ${judged.length ? `with ${list(judged.map(workspace.originName))}` : "on its own"}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -109,11 +111,15 @@ const coverage = computed(() =>
     const have = Number(language.facts?.have);
     const total = Number(language.facts?.of);
     const name = language.facts?.name ?? "";
+
     return {
       name,
       label: installLanguages.value?.find((installed) => installed.folder === name)?.label ?? name,
       percent: (have / total) * 100,
-      text: have === total ? `all ${describeCount(total)}` : `${describeCount(have)} of ${describeCount(total)}`,
+      text:
+        have === total
+          ? `all ${describeCount(total)}`
+          : `${describeCount(have)} of ${describeCount(total)}`,
       missing: total - have,
     };
   }),
@@ -121,11 +127,15 @@ const coverage = computed(() =>
 /** The topic tabs' items, "All topics" first and then each topic that has a diagnostic. */
 const topicItems = computed(() => {
   const counted = countDiagnosticsBy(diagnostics, (diagnostic) => diagnostic.topic);
+
   return [
     { label: "All topics", value: "" },
     ...(topics.value ?? [])
       .filter(({ key }) => counted[key])
-      .map(({ key, label }) => ({ label: `${label} ${describeCount(counted[key] ?? 0)}`, value: key })),
+      .map(({ key, label }) => ({
+        label: `${label} ${describeCount(counted[key] ?? 0)}`,
+        value: key,
+      })),
   ];
 });
 /** The diagnostics of the picked topic, or all of them if no topic is picked. */
@@ -140,9 +150,11 @@ const hitLines = computed(() => countDiagnostics(hits.value));
 /** The conflict about the file where another mod defines the open diagnostic's key. */
 const related = computed(() => {
   const path = opened?.defined?.[0]?.place.path;
+
   return path
     ? conflicts.find(
-        ({ kind, sites }) => kind === CheckKind.KindRemovedKeys && sites?.some((site) => site.place.path === path),
+        ({ kind, sites }) =>
+          kind === CheckKind.KindRemovedKeys && sites?.some((site) => site.place.path === path),
       )
     : undefined;
 });
@@ -182,8 +194,13 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-12 text-muted">
-        <span v-for="fact in facts" :key="fact.label" class="rounded-chip border border-default bg-muted px-2 py-0.5">
-          <b class="font-semibold text-highlighted tabular-nums">{{ describeCount(fact.count) }}</b> {{ fact.label }}
+        <span
+          v-for="fact in facts"
+          :key="fact.label"
+          class="rounded-chip border border-default bg-muted px-2 py-0.5"
+        >
+          <b class="font-semibold text-highlighted tabular-nums">{{ describeCount(fact.count) }}</b>
+          {{ fact.label }}
         </span>
         <UButton
           v-if="!allDatabases && databases.length > DATABASES_SHOWN"
@@ -217,7 +234,10 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
       class="flex shrink-0 flex-col gap-1.5 px-4 pb-3"
       :ui="{ content: 'flex flex-col gap-1.5' }"
     >
-      <button type="button" class="group flex items-center gap-2 self-start text-13 text-highlighted">
+      <button
+        type="button"
+        class="group flex items-center gap-2 self-start text-13 text-highlighted"
+      >
         <UIcon
           name="i-lucide-chevron-right"
           class="size-3.5 shrink-0 text-dimmed transition-transform group-data-[state=open]:rotate-90"
@@ -279,7 +299,11 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
       <template #detail>
         <HealthDetail v-if="opened" :diagnostic="opened">
           <HealthSection v-if="related" title="Related">
-            <HealthLink :severity="related.severity" :sentence="relatedSentence" @open="emit('conflict', related)" />
+            <HealthLink
+              :severity="related.severity"
+              :sentence="relatedSentence"
+              @open="emit('conflict', related)"
+            />
           </HealthSection>
           <HealthSection v-if="hits[0]" title="In the error log" :count="hitLines">
             <template #actions>

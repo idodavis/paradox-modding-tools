@@ -23,12 +23,12 @@ const { root, origins } = defineProps<{ root: string; origins: string[] }>();
 /** A Mode is which list the branch menu shows. */
 type Mode = "main" | "name" | "start" | "tag" | "pull" | "merge" | "delete";
 /** A Section is a list of changed files with the buttons that act on all of them. */
-type Section = {
+interface Section {
   title: string;
   rows: Change[];
   side: "staged" | "changes" | "conflict";
   all: { label: string; icon: string; color?: "error"; run: (rows: Change[]) => void }[];
-};
+}
 
 /** CHECKOUT_COMMITS is how many of the newest commits the branch menu offers to check out. */
 const CHECKOUT_COMMITS = 200;
@@ -117,7 +117,12 @@ const sections = computed<Section[]>(() => [
     rows: changes.value.filter((file) => file.unstaged && file.status !== "conflict"),
     side: "changes",
     all: [
-      { label: "Discard all changes", icon: "i-lucide-undo-2", color: "error", run: (rows) => discard(rows) },
+      {
+        label: "Discard all changes",
+        icon: "i-lucide-undo-2",
+        color: "error",
+        run: (rows) => discard(rows),
+      },
       { label: "Stage all changes", icon: "i-lucide-plus", run: (rows) => change(STAGE, rows) },
     ],
   },
@@ -163,6 +168,7 @@ const mainAction = computed(() => {
     return { label: "Publish the branch", icon: "i-lucide-cloud-upload", onClick: sync };
   if (idle && (ahead || behind))
     return { label: `Sync ${ahead}↑ ${behind}↓`, icon: "i-lucide-arrow-down-up", onClick: sync };
+
   return {
     label: `Commit ${plural(stagedCount.value, "staged file")}`,
     icon: "i-lucide-check",
@@ -186,14 +192,34 @@ const commitOptions = computed<DropdownMenuItem[]>(() => [
 ]);
 const moreActions = computed<DropdownMenuItem[][]>(() => [
   [
-    ...SYNC.map(({ label, icon, args }) => ({ label, icon, onSelect: () => run(buildCommand(...args)) })),
-    ...(status.value?.upstream ? [] : [{ label: "Publish the branch", icon: "i-lucide-cloud-upload", onSelect: sync }]),
+    ...SYNC.map(({ label, icon, args }) => ({
+      label,
+      icon,
+      onSelect: () => run(buildCommand(...args)),
+    })),
+    ...(status.value?.upstream
+      ? []
+      : [{ label: "Publish the branch", icon: "i-lucide-cloud-upload", onSelect: sync }]),
   ],
   [
-    { label: "Stage all changes", icon: "i-lucide-plus", onSelect: () => change(STAGE, changes.value) },
-    { label: "Unstage all", icon: "i-lucide-minus", onSelect: () => change(UNSTAGE, changes.value) },
+    {
+      label: "Stage all changes",
+      icon: "i-lucide-plus",
+      onSelect: () => change(STAGE, changes.value),
+    },
+    {
+      label: "Unstage all",
+      icon: "i-lucide-minus",
+      onSelect: () => change(UNSTAGE, changes.value),
+    },
   ],
-  [{ label: "Show the Git output", icon: "i-lucide-terminal", onSelect: () => (editor.panel = "output") }],
+  [
+    {
+      label: "Show the Git output",
+      icon: "i-lucide-terminal",
+      onSelect: () => (editor.panel = "output"),
+    },
+  ],
 ]);
 const footer = computed(() => {
   const [fetchButton, pullButton, pushButton] = SYNC.map(({ label, icon, args }) => ({
@@ -201,6 +227,7 @@ const footer = computed(() => {
     icon,
     onClick: () => act(buildCommand(...args)),
   }));
+
   return [
     fetchButton,
     pullButton,
@@ -213,9 +240,18 @@ const footer = computed(() => {
 });
 const picks = computed(() => {
   const all = [...local.value, ...remoteBranches.value];
+
   return {
-    start: { label: "Make the new branch from", refs: all, pick: (ref: string) => show("name", ref) },
-    pull: { label: "Pull from", refs: remoteBranches.value, pick: (ref: string) => act(() => gitApi.Pull(root, ref)) },
+    start: {
+      label: "Make the new branch from",
+      refs: all,
+      pick: (ref: string) => show("name", ref),
+    },
+    pull: {
+      label: "Pull from",
+      refs: remoteBranches.value,
+      pick: (ref: string) => act(() => gitApi.Pull(root, ref)),
+    },
     merge: {
       label: `Merge into ${current.value}`,
       refs: all.filter((ref) => !ref.current),
@@ -231,7 +267,8 @@ const picks = computed(() => {
 const groups = computed<CommandPaletteGroup[]>(() => {
   const typed = term.value.trim();
   if (mode.value === "main") return buildMainGroups(typed);
-  if (mode.value === "name") return [{ id: "create", ignoreFilter: true, items: buildCreateItems(typed, base.value) }];
+  if (mode.value === "name")
+    return [{ id: "create", ignoreFilter: true, items: buildCreateItems(typed, base.value) }];
   if (mode.value === "tag") return buildTagGroups();
   const { label: title, refs: choices, pick } = picks.value[mode.value];
   const items = choices.map((ref) => ({
@@ -239,6 +276,7 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     icon: "i-lucide-git-branch",
     onSelect: () => pick(ref.name),
   }));
+
   return [{ id: mode.value, label: title, items }];
 });
 
@@ -249,7 +287,14 @@ const groups = computed<CommandPaletteGroup[]>(() => {
 function buildCreateItems(typed: string, start: string): CommandPaletteItem[] {
   if (!typed || local.value.some((ref) => ref.name === typed)) return [];
   const create = () => gitApi.Run(root, "switch", "-c", typed, start);
-  return [{ label: `Create branch ${typed} from ${start}`, icon: "i-lucide-plus", onSelect: () => act(create) }];
+
+  return [
+    {
+      label: `Create branch ${typed} from ${start}`,
+      icon: "i-lucide-plus",
+      onSelect: () => act(create),
+    },
+  ];
 }
 
 /** buildMainGroups returns the branch menu's main groups: ways to start a branch, then the local and remote ones. */
@@ -260,11 +305,24 @@ function buildMainGroups(typed: string): CommandPaletteGroup[] {
       icon: "i-lucide-plus",
       onSelect: () => show("name", current.value),
     },
-    { label: "Create a branch from another branch…", icon: "i-lucide-plus", onSelect: () => show("start") },
-    { label: "Check out a tag or commit…", icon: "i-lucide-git-commit-horizontal", onSelect: () => show("tag") },
+    {
+      label: "Create a branch from another branch…",
+      icon: "i-lucide-plus",
+      onSelect: () => show("start"),
+    },
+    {
+      label: "Check out a tag or commit…",
+      icon: "i-lucide-git-commit-horizontal",
+      onSelect: () => show("tag"),
+    },
   ];
+
   return [
-    { id: "actions", ignoreFilter: true, items: [...buildCreateItems(typed, current.value), ...(typed ? [] : ways)] },
+    {
+      id: "actions",
+      ignoreFilter: true,
+      items: [...buildCreateItems(typed, current.value), ...(typed ? [] : ways)],
+    },
     {
       id: "local",
       label: "Local branches",
@@ -297,6 +355,7 @@ function describeBranch(ref: Ref): string {
   if (ref.current) return upstream ? `current, ${ahead} up, ${behind} down` : "current";
   if (ref.kind === "branch") return age;
   if (ref.name === upstream && behind) return `${plural(behind, "commit")} you don't have`;
+
   return `${age}, checks out as a new local branch`;
 }
 
@@ -360,13 +419,15 @@ function toggle(): void {
 
 /** open opens a changed file, or its diff on the given side. A conflicted file opens as a file. */
 function open(place: Place, side?: Section["side"]): void {
-  if (side && side !== "conflict") editor.open({ key: place.foldedPath, side, root }, place, undefined, "changes");
+  if (side && side !== "conflict")
+    editor.open({ key: place.foldedPath, side, root }, place, undefined, "changes");
   else editor.show(place);
 }
 
 /** isLit reports whether the active tab is the diff of the given side of the given changed file. */
 function isLit(side: Section["side"], row: Change): boolean {
   const tab = editor.activeTab();
+
   return tab?.side === side && tab.key === row.place.foldedPath;
 }
 
@@ -379,7 +440,14 @@ function change(command: readonly string[], files: Change[]): void {
 function discard(files: Change[]): void {
   const body = `The changes to ${files.length === 1 ? files[0]?.path : plural(files.length, "file")} go, and a file git does not track yet is deleted. This cannot be undone.`;
   run(async () => {
-    if (await confirm.open({ title: "Discard the changes?", body, confirm: "Discard", destructive: true }))
+    if (
+      await confirm.open({
+        title: "Discard the changes?",
+        body,
+        confirm: "Discard",
+        destructive: true,
+      })
+    )
       await gitApi.Discard(
         root,
         files.map((file) => file.path),
@@ -446,7 +514,9 @@ async function deleteBranch(branch: string): Promise<void> {
         @click="toggle"
       />
       <OriginChip :origin="origin" dot />
-      <span class="min-w-0 truncate text-11 font-semibold text-highlighted">{{ workspace.originName(origin) }}</span>
+      <span class="min-w-0 truncate text-11 font-semibold text-highlighted">{{
+        workspace.originName(origin)
+      }}</span>
       <UTooltip v-if="others.length" :text="others.join(', ')">
         <span class="shrink-0 text-11 text-dimmed">+ {{ others.length }}</span>
       </UTooltip>
@@ -472,16 +542,37 @@ async function deleteBranch(branch: string): Promise<void> {
               <div v-if="mode === 'main'" class="flex flex-wrap gap-1.5">
                 <UButton v-for="button in footer" :key="button.label" v-bind="button" size="sm" />
               </div>
-              <UButton v-else label="Back" icon="i-lucide-arrow-left" variant="ghost" size="sm" @click="show('main')" />
+              <UButton
+                v-else
+                label="Back"
+                icon="i-lucide-arrow-left"
+                variant="ghost"
+                size="sm"
+                @click="show('main')"
+              />
             </template>
           </UCommandPalette>
         </template>
       </UPopover>
       <UTooltip v-if="status?.upstream" :text="`${status.ahead} to push, ${status.behind} to pull`">
-        <UButton :label="`${status.ahead}↑ ${status.behind}↓`" variant="ghost" size="xs" @click="sync" />
+        <UButton
+          :label="`${status.ahead}↑ ${status.behind}↓`"
+          variant="ghost"
+          size="xs"
+          @click="sync"
+        />
       </UTooltip>
-      <UTooltip v-else-if="status?.branch" text="This branch is only on your computer. Publish pushes it to a remote.">
-        <UButton label="Publish" icon="i-lucide-cloud-upload" variant="ghost" size="xs" @click="sync" />
+      <UTooltip
+        v-else-if="status?.branch"
+        text="This branch is only on your computer. Publish pushes it to a remote."
+      >
+        <UButton
+          label="Publish"
+          icon="i-lucide-cloud-upload"
+          variant="ghost"
+          size="xs"
+          @click="sync"
+        />
       </UTooltip>
       <UTooltip text="Commit">
         <UButton
@@ -506,14 +597,23 @@ async function deleteBranch(branch: string): Promise<void> {
         />
       </UTooltip>
       <UDropdownMenu :items="moreActions" :content="{ align: 'end' }">
-        <UButton icon="i-lucide-ellipsis" variant="ghost" size="xs" square aria-label="More source control actions" />
+        <UButton
+          icon="i-lucide-ellipsis"
+          variant="ghost"
+          size="xs"
+          square
+          aria-label="More source control actions"
+        />
       </UDropdownMenu>
     </div>
     <UCollapsible :open="!folded">
       <template #content>
         <p v-if="error" class="px-3 py-1.5 text-dimmed">{{ describeError(error) }}</p>
         <template v-else>
-          <div class="flex flex-col gap-2 px-3 pt-1 pb-2" @keydown.ctrl.enter="canCommit && commit({})">
+          <div
+            class="flex flex-col gap-2 px-3 pt-1 pb-2"
+            @keydown.ctrl.enter="canCommit && commit({})"
+          >
             <UTextarea
               ref="box"
               v-model="message"
@@ -523,9 +623,20 @@ async function deleteBranch(branch: string): Promise<void> {
               class="[&_textarea]:resize-none"
             />
             <div class="flex gap-1">
-              <UButton v-bind="mainAction" color="primary" variant="solid" size="sm" class="grow justify-center" />
+              <UButton
+                v-bind="mainAction"
+                color="primary"
+                variant="solid"
+                size="sm"
+                class="grow justify-center"
+              />
               <UDropdownMenu :items="commitOptions">
-                <UButton icon="i-lucide-chevron-down" size="sm" square aria-label="Commit options" />
+                <UButton
+                  icon="i-lucide-chevron-down"
+                  size="sm"
+                  square
+                  aria-label="Commit options"
+                />
               </UDropdownMenu>
               <UTooltip
                 v-if="agent.current"
@@ -550,7 +661,8 @@ async function deleteBranch(branch: string): Promise<void> {
           <template v-for="section in sections" :key="section.title">
             <template v-if="section.rows.length || section.side !== 'conflict'">
               <div :class="HEADING_CLASS">
-                {{ section.title }}<span class="font-normal text-dimmed">{{ section.rows.length }}</span>
+                {{ section.title
+                }}<span class="font-normal text-dimmed">{{ section.rows.length }}</span>
                 <span class="grow" />
                 <UButton
                   v-for="action in section.rows.length ? section.all : []"
@@ -564,7 +676,12 @@ async function deleteBranch(branch: string): Promise<void> {
                   @click="action.run(section.rows)"
                 />
               </div>
-              <div v-for="row in section.rows" :key="row.path" class="contents" @click="open(row.place, section.side)">
+              <div
+                v-for="row in section.rows"
+                :key="row.path"
+                class="contents"
+                @click="open(row.place, section.side)"
+              >
                 <GitFileRow
                   :class="{ 'bg-accented': isLit(section.side, row) }"
                   :change="row"
@@ -589,7 +706,11 @@ async function deleteBranch(branch: string): Promise<void> {
       <template #body>
         <div class="flex flex-col gap-2 text-12">
           <p v-if="!remoteList?.length" class="text-dimmed">This repository has no remote yet.</p>
-          <div v-for="row in remoteList ?? []" :key="row.label" class="flex h-7 items-center gap-1.5">
+          <div
+            v-for="row in remoteList ?? []"
+            :key="row.label"
+            class="flex h-7 items-center gap-1.5"
+          >
             <span class="w-16 shrink-0 truncate font-mono text-highlighted">{{ row.label }}</span>
             <span class="min-w-0 grow truncate font-mono text-toned">{{ row.url }}</span>
             <UButton
@@ -610,15 +731,29 @@ async function deleteBranch(branch: string): Promise<void> {
               @click="removeRemote(row.label)"
             />
           </div>
-          <form class="flex items-center gap-1.5 border-t border-default pt-3" @submit.prevent="saveRemote">
-            <UInput v-model="remote.label" placeholder="origin" size="sm" class="w-16 shrink-0 font-mono" />
+          <form
+            class="flex items-center gap-1.5 border-t border-default pt-3"
+            @submit.prevent="saveRemote"
+          >
+            <UInput
+              v-model="remote.label"
+              placeholder="origin"
+              size="sm"
+              class="w-16 shrink-0 font-mono"
+            />
             <UInput
               v-model="remote.url"
               placeholder="https://github.com/you/my-mod.git"
               size="sm"
               class="min-w-0 grow font-mono"
             />
-            <UButton type="submit" label="Save" icon="i-lucide-plus" size="sm" :disabled="!remote.url.trim()" />
+            <UButton
+              type="submit"
+              label="Save"
+              icon="i-lucide-plus"
+              size="sm"
+              :disabled="!remote.url.trim()"
+            />
           </form>
         </div>
       </template>

@@ -12,7 +12,10 @@ import type { Mod } from "@services/workspace/models";
 
 const ROW = "h-auto py-1.5";
 // A closing menu must not take the focus back from the dialog it opened.
-const CONTENT = { align: "end" as const, onCloseAutoFocus: (event: Event) => event.preventDefault() };
+const CONTENT = {
+  align: "end" as const,
+  onCloseAutoFocus: (event: Event) => event.preventDefault(),
+};
 
 const store = useWorkspaceStore();
 const picking = shallowRef(false);

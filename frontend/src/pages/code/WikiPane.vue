@@ -101,8 +101,10 @@ useEventBus<WikiLookup>("pmt.wiki").on((lookup) => {
   if ("title" in lookup) {
     view.value = "pages";
     title.value = lookup.title;
+
     return;
   }
+
   view.value = "lexicon";
   lexiconDatabase.value = lookup.database;
   filter.value = lookup.key;
@@ -135,7 +137,9 @@ const versions = computed(() =>
 </script>
 
 <template>
-  <aside class="flex min-h-0 flex-col border-s border-default bg-muted text-(length:--code-ui-font)">
+  <aside
+    class="flex min-h-0 flex-col border-s border-default bg-muted text-(length:--code-ui-font)"
+  >
     <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-default ps-1 pe-1.5">
       <UTabs
         :model-value="view"
@@ -225,7 +229,9 @@ const versions = computed(() =>
       </div>
       <template v-if="article">
         <DocumentView :key="article.title" :html="article.html" save-id="wiki" />
-        <div class="flex shrink-0 items-center gap-1 border-t border-default px-3 py-2 text-11 text-dimmed">
+        <div
+          class="flex shrink-0 items-center gap-1 border-t border-default px-3 py-2 text-11 text-dimmed"
+        >
           <UButton
             :label="`Open on ${host}`"
             trailing-icon="i-lucide-external-link"

@@ -4,7 +4,13 @@ import { computed } from "vue";
 
 import { toRoman } from "@/lib/format";
 import OriginChip from "@/ui/OriginChip.vue";
-import { Tone, type BuildingTable, type GoodAmount, type MethodTotal, type Node } from "@services/almanac/models";
+import {
+  Tone,
+  type BuildingTable,
+  type GoodAmount,
+  type MethodTotal,
+  type Node,
+} from "@services/almanac/models";
 
 import { describeGate } from "./ConditionPhrase.vue";
 import ConditionPill from "./ConditionPill.vue";
@@ -28,7 +34,10 @@ const emit = defineEmits<{
   select: [id: string];
 }>();
 
-const TONES: Record<string, string> = { [Tone.ToneGain]: "text-(--green)", [Tone.ToneLoss]: "text-(--red)" };
+const TONES: Record<string, string> = {
+  [Tone.ToneGain]: "text-(--green)",
+  [Tone.ToneLoss]: "text-(--red)",
+};
 const CELL = "h-7 border-t border-(--line-1) px-3";
 const BAND =
   "flex items-center gap-2 border-t border-(--line-1) bg-(--bg-1) px-3 pt-1.75 pb-1.25 text-11 text-(--fg-3)";
@@ -61,15 +70,26 @@ function describeUnlock(unlocks: Node[] | null): string {
         :title="labelOf(amount.good)"
         class="inline-flex items-center gap-1 tabular-nums"
         :class="
-          amount.text.startsWith('-') ? 'text-(--red)' : produced ? 'font-semibold text-(--blue)' : 'text-(--fg-2)'
+          amount.text.startsWith('-')
+            ? 'text-(--red)'
+            : produced
+              ? 'font-semibold text-(--blue)'
+              : 'text-(--fg-2)'
         "
       >
         <NodePicture :node="amount.good" class="size-4.5" />{{ amount.text }}
-        <small v-if="'unscaled' in amount && amount.unscaled" class="text-tiny font-normal text-(--fg-3)">
+        <small
+          v-if="'unscaled' in amount && amount.unscaled"
+          class="text-tiny font-normal text-(--fg-3)"
+        >
           for the building
         </small>
-        <s v-if="'before' in amount && amount.before" class="text-11 font-normal text-(--fg-3)">{{ amount.before }}</s>
-        <small v-if="'new' in amount && amount.new" class="text-tiny font-normal text-(--fg-3)">new</small>
+        <s v-if="'before' in amount && amount.before" class="text-11 font-normal text-(--fg-3)">{{
+          amount.before
+        }}</s>
+        <small v-if="'new' in amount && amount.new" class="text-tiny font-normal text-(--fg-3)"
+          >new</small
+        >
       </span>
     </span>
   </DefineAmounts>
@@ -99,7 +119,11 @@ function describeUnlock(unlocks: Node[] | null): string {
           v-for="{ building, number, unlock } in levels"
           :key="building.id"
           class="h-9.5 cursor-pointer px-3 py-1.5 text-end align-middle font-semibold even:bg-(--fg-1)/3.5 hover:text-(--fg-1)"
-          :class="building.id === selected ? 'text-primary shadow-[inset_0_-2px_0_var(--accent)]' : 'text-(--fg-2)'"
+          :class="
+            building.id === selected
+              ? 'text-primary shadow-[inset_0_-2px_0_var(--accent)]'
+              : 'text-(--fg-2)'
+          "
           :title="`Select ${labelOf(building)}`"
           @click.stop="emit('select', building.id)"
         >
@@ -131,15 +155,24 @@ function describeUnlock(unlocks: Node[] | null): string {
             {{ band.heading }}
           </td>
         </tr>
-        <tr v-for="(row, position) in band.rows" :key="`${row.subject?.id}|${row.label}|${position}`">
-          <td :class="[CELL, row.conditions?.length && 'py-1']" class="max-w-60 text-start font-medium text-(--fg-1)">
+        <tr
+          v-for="(row, position) in band.rows"
+          :key="`${row.subject?.id}|${row.label}|${position}`"
+        >
+          <td
+            :class="[CELL, row.conditions?.length && 'py-1']"
+            class="max-w-60 text-start font-medium text-(--fg-1)"
+          >
             <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span class="min-w-0" :class="!row.conditions?.length && 'truncate'">
                 <template v-if="row.subject">
-                  <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
-                    labelOf(row.subject)
-                  }}
-                  <small v-if="row.label" class="ms-1 text-11 font-normal text-(--fg-3)">{{ row.label }}</small>
+                  <NodePicture
+                    :node="row.subject"
+                    class="me-1.75 inline-block size-4.5 align-[-0.25rem]"
+                  />{{ labelOf(row.subject) }}
+                  <small v-if="row.label" class="ms-1 text-11 font-normal text-(--fg-3)">{{
+                    row.label
+                  }}</small>
                 </template>
                 <template v-else>{{ row.label }}</template>
               </span>
@@ -223,10 +256,16 @@ function describeUnlock(unlocks: Node[] | null): string {
         <Amounts v-if="table.employing" :amounts="method.employs" />
       </button>
     </template>
-    <div v-if="table.totals" :class="METHOD" class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12">
+    <div
+      v-if="table.totals"
+      :class="METHOD"
+      class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12"
+    >
       <span class="min-w-0">
         <b class="block font-semibold text-(--fg-1)">With these methods</b>
-        <small class="block text-tiny leading-3.25 text-(--fg-3)">{{ table.totals.employed }}</small>
+        <small class="block text-tiny leading-3.25 text-(--fg-3)">{{
+          table.totals.employed
+        }}</small>
       </span>
       <Amounts :amounts="table.totals.consumes" />
       <Amounts :amounts="table.totals.produces" produced />

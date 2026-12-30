@@ -24,7 +24,11 @@ const SEARCH_DEBOUNCE_MS = 200;
  */
 const HEADING_LOOKS = {
   top: { rem: 2.125, text: "text-[0.78125rem] text-highlighted", picture: "size-5" },
-  inner: { rem: 1.875, text: "text-12 text-[color-mix(in_srgb,var(--fg-1),var(--fg-2))]", picture: "size-4" },
+  inner: {
+    rem: 1.875,
+    text: "text-12 text-[color-mix(in_srgb,var(--fg-1),var(--fg-2))]",
+    picture: "size-4",
+  },
 };
 const ROW_REM = 1.75;
 /** The height in rem of the canvas's bar, which the row of tabs meets. */
@@ -32,7 +36,10 @@ const BAR_REM = 2.5;
 /** How far a line stands in from the one above it, in rem, so it starts under its heading's picture. */
 const INDENT_REM = 1.375;
 /** The icon of an event's folder and namespace, drawn where none of its events has a picture. */
-const GROUP_ICONS: Record<string, string> = { folder: "i-lucide-folder", namespace: "i-lucide-app-window" };
+const GROUP_ICONS: Record<string, string> = {
+  folder: "i-lucide-folder",
+  namespace: "i-lucide-app-window",
+};
 
 const { subject = undefined, collapsed = false } = defineProps<{
   /** The subject's node, whose row is filled. */
@@ -46,7 +53,10 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const settings = useSettingsStore();
 const tree = useTemplateRef("tree");
-const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({
+  ...browserTabsQuery,
+  enabled: workspace.isOpen(),
+}));
 /** The tab the user picked. It is "" while the list follows the subject. */
 const picked = shallowRef("");
 const current = computed(
@@ -81,10 +91,14 @@ const {
 }));
 const headings = computed(() => (sections.value ?? []).map(makeHeading));
 /** The keys of the open headings. A search opens every one. */
-const expanded = computed(() => (search.value ? listKeys(sections.value ?? [], () => true) : opened.value));
+const expanded = computed(() =>
+  search.value ? listKeys(sections.value ?? [], () => true) : opened.value,
+);
 /** The heights in rem of the lines the tree shows, in order, which place each line and the subject's row. */
 const heights = computed(() => listHeights(headings.value, 1));
-const virtualize = { estimateSize: (position: number) => settings.toPixels(heights.value[position]?.rem ?? ROW_REM) };
+const virtualize = {
+  estimateSize: (position: number) => settings.toPixels(heights.value[position]?.rem ?? ROW_REM),
+};
 
 // The list follows the subject again from the next subject of another tab.
 watch(
@@ -100,7 +114,9 @@ watch(
 let revealed = "";
 watch([sections, () => subject?.id], async ([listed, id]) => {
   const path =
-    id && id !== revealed && !isPlaceholderData.value ? listKeys(listed ?? [], (section) => !!section.holds) : [];
+    id && id !== revealed && !isPlaceholderData.value
+      ? listKeys(listed ?? [], (section) => !!section.holds)
+      : [];
   if (!id || !path.length) return;
   revealed = id;
   opened.value = [...new Set([...opened.value, ...path])];
@@ -112,6 +128,7 @@ onActivated(() => subject && showRow(subject.id));
 
 function makeHeading(section: BrowserSection): Line {
   const subjects = (section.subjects ?? []).map((node) => ({ ...node, label: labelOf(node) }));
+
   return {
     ...section,
     label: labelOf(section.group),
@@ -119,7 +136,10 @@ function makeHeading(section: BrowserSection): Line {
   };
 }
 
-function listKeys(listed: BrowserSection[], predicate: (section: BrowserSection) => boolean): string[] {
+function listKeys(
+  listed: BrowserSection[],
+  predicate: (section: BrowserSection) => boolean,
+): string[] {
   return listed.flatMap((section) =>
     predicate(section) ? [section.key, ...listKeys(section.sections ?? [], predicate)] : [],
   );
@@ -129,7 +149,10 @@ function listHeights(lines: Line[], level: number): { id: string; rem: number }[
   return lines.flatMap((line) => {
     if (!("children" in line)) return [{ id: line.id, rem: ROW_REM }];
     const heading = { id: line.key, rem: lookOf(level).rem };
-    return expanded.value.includes(line.key) ? [heading, ...listHeights(line.children, level + 1)] : [heading];
+
+    return expanded.value.includes(line.key)
+      ? [heading, ...listHeights(line.children, level + 1)]
+      : [heading];
   });
 }
 
@@ -218,13 +241,20 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
           v-if="'children' in line"
           class="flex items-center gap-2 rounded-md pe-1 font-semibold hover:bg-elevated/60"
           :class="lookOf(level).text"
-          :style="{ height: `${lookOf(level).rem}rem`, paddingInlineStart: `${(level - 1) * INDENT_REM}rem` }"
+          :style="{
+            height: `${lookOf(level).rem}rem`,
+            paddingInlineStart: `${(level - 1) * INDENT_REM}rem`,
+          }"
         >
           <UIcon
             :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
             class="size-3.5 shrink-0 text-dimmed"
           />
-          <NodePicture v-if="line.group.picture" :node="line.group" :class="lookOf(level).picture" />
+          <NodePicture
+            v-if="line.group.picture"
+            :node="line.group"
+            :class="lookOf(level).picture"
+          />
           <img
             v-else-if="line.group.painting"
             :src="fileUrl(line.group.painting, PICTURE_SIDES.icon)"
@@ -263,7 +293,11 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
         <div
           v-else
           class="flex items-center gap-2 rounded-sm pe-2 text-12 hover:bg-elevated"
-          :class="line.id === subject?.id ? 'bg-accented text-highlighted hover:bg-accented' : 'text-toned'"
+          :class="
+            line.id === subject?.id
+              ? 'bg-accented text-highlighted hover:bg-accented'
+              : 'text-toned'
+          "
           :style="{ height: `${ROW_REM}rem`, paddingInlineStart: `${(level - 1) * INDENT_REM}rem` }"
           :aria-current="line.id === subject?.id"
           :title="line.label"
@@ -277,11 +311,19 @@ function lookOf(level: number): (typeof HEADING_LOOKS)["top"] {
           >
             <bdi>{{ line.summary }}</bdi>
           </code>
-          <OriginChip v-if="line.origin !== VANILLA" :origin="line.origin" dot :class="!line.summary && 'ms-auto'" />
+          <OriginChip
+            v-if="line.origin !== VANILLA"
+            :origin="line.origin"
+            dot
+            :class="!line.summary && 'ms-auto'"
+          />
         </div>
       </template>
     </UTree>
-    <p v-else-if="search && !isPending" class="border-t border-default px-3 py-3 text-12 text-dimmed">
+    <p
+      v-else-if="search && !isPending"
+      class="border-t border-default px-3 py-3 text-12 text-dimmed"
+    >
       Nothing matches.
     </p>
   </SidePanel>

@@ -26,7 +26,10 @@ import type { Rgba } from "./coat";
 const { model, coat } = defineProps<{ model: Model; coat: Coat }>();
 
 /** A Row is one layer of the list with its index among the coat's layers. */
-type Row = { layer: Layer; index: number };
+interface Row {
+  layer: Layer;
+  index: number;
+}
 
 const SORTING = { handle: ".pmt-grip", animation: 150, watchElement: true };
 // The instance columns, in order. One whose input is a pair holds two
@@ -49,10 +52,14 @@ const pattern = computed(() => rows.value.find(({ layer }) => layer.role === "pa
 const emblems = computed(() => rows.value.filter(({ layer }) => layer.isEmblem));
 const subs = computed(() => rows.value.filter(({ layer }) => layer.role === "sub"));
 const current = computed(() => rows.value.find(({ index }) => index === file.value.selected));
-const batchRows = computed(() => rows.value.filter(({ index }) => file.value.batch.includes(index)));
+const batchRows = computed(() =>
+  rows.value.filter(({ index }) => file.value.batch.includes(index)),
+);
 const isAnyEditable = computed(() => batchRows.value.some(({ layer }) => canEdit(layer)));
 const columns = computed(() => COLUMNS.filter(({ key }) => current.value?.layer.inputs?.[key]));
-const isDepthOrdered = computed(() => emblems.value.some(({ layer }) => layer.instances?.some(({ depth }) => depth)));
+const isDepthOrdered = computed(() =>
+  emblems.value.some(({ layer }) => layer.instances?.some(({ depth }) => depth)),
+);
 const isDrawnShown = computed(
   () => isDepthOrdered.value && emblems.value.some(({ index }) => index === current.value?.index),
 );
@@ -75,12 +82,19 @@ const locks = shallowRef(new Set<string>());
 /** The color key the gallery picks for, the first where none is picked. */
 const colorKey = computed(() => {
   const keys = listKeys("color");
+
   return keys.includes(pickedColorKey.value) ? pickedColorKey.value : (keys[0] ?? "");
 });
 const colorChoices = computed<GalleryChoice[]>(() => {
-  const named = (colors.value ?? []).map(({ name, css }) => ({ value: name, label: name, color: css }));
+  const named = (colors.value ?? []).map(({ name, css }) => ({
+    value: name,
+    label: name,
+    color: css,
+  }));
   const layer = current.value?.layer;
-  const custom = layer && !findColorName(layer, colorKey.value) ? findColor(layer, colorKey.value) : "";
+  const custom =
+    layer && !findColorName(layer, colorKey.value) ? findColor(layer, colorKey.value) : "";
+
   return custom ? [...named, { value: custom, label: "Custom", color: custom }] : named;
 });
 watch(
@@ -91,7 +105,8 @@ watch(
 const [DefineRow, ReuseRow] = createReusableTemplate<{ row: Row }>();
 
 const { mutate: edit } = useMutation({
-  mutation: async (request: () => Promise<Edit[] | null>) => applyEdits(model, (await request()) ?? []),
+  mutation: async (request: () => Promise<Edit[] | null>) =>
+    applyEdits(model, (await request()) ?? []),
 });
 
 const canEdit = (layer: Layer) => isOwn(coat, layer, model.place);
@@ -110,11 +125,13 @@ const findColorPosition = (key: string) => (coat.colorKeys ?? []).indexOf(key) +
 const findColor = (layer: Layer, key: string) => layer.colors?.[findColorPosition(key)] ?? "";
 
 /** Returns the name of the game's color a layer has for a color key, or "" if it has none. */
-const findColorName = (layer: Layer, key: string) => layer.colorNames?.[findColorPosition(key)] ?? "";
+const findColorName = (layer: Layer, key: string) =>
+  layer.colorNames?.[findColorPosition(key)] ?? "";
 
 /** findNumbers returns the numbers an instance has for a key. */
 function findNumbers(instance: Instance, key: string): number[] {
   if (key === "scale") return instance.scale;
+
   return key === "rotation" || key === "depth" ? [instance[key]] : instance.position;
 }
 
@@ -124,7 +141,10 @@ const findBlock = (layer: Layer) => (layer.role === "pattern" ? coat.range : lay
 /** writeLayer writes one key of the block that writes the selected layer. */
 function writeLayer(key: string, text: string): void {
   const layer = current.value?.layer;
-  if (layer) edit(() => visual.EditProperties(model.place.path, [{ block: findBlock(layer), key, value: text }]));
+  if (layer)
+    edit(() =>
+      visual.EditProperties(model.place.path, [{ block: findBlock(layer), key, value: text }]),
+    );
 }
 
 /** writeQuoted writes a name or a file of the selected layer in quotes. */
@@ -148,19 +168,29 @@ async function toCoatColor(layer: Layer, key: string): Promise<string> {
   const name = findColorName(layer, key);
   const color = findColor(layer, key);
   if (name || !color) return name && `"${name}"`;
+
   return presentColor(layer, toRgba(color));
 }
 
 /** presentColor returns the text to write for a custom color in the block of a layer. */
 function presentColor(layer: Layer, [red, green, blue, alpha]: Rgba): Promise<string> {
-  return editor.PresentColor(model.place.path, findBlock(layer), { r: red, g: green, b: blue, a: alpha });
+  return editor.PresentColor(model.place.path, findBlock(layer), {
+    r: red,
+    g: green,
+    b: blue,
+    a: alpha,
+  });
 }
 
 /** copyColors copies a layer's colors for pasting onto other layers. */
 async function copyColors(layer: Layer): Promise<void> {
-  const keys = Object.entries(layer.inputs ?? {}).flatMap(([key, input]) => (input === "color" ? [key] : []));
+  const keys = Object.entries(layer.inputs ?? {}).flatMap(([key, input]) =>
+    input === "color" ? [key] : [],
+  );
   const texts = await Promise.all(keys.map((key) => toCoatColor(layer, key)));
-  store.colors = Object.fromEntries(keys.flatMap((key, position) => (texts[position] ? [[key, texts[position]]] : [])));
+  store.colors = Object.fromEntries(
+    keys.flatMap((key, position) => (texts[position] ? [[key, texts[position]]] : [])),
+  );
 }
 
 /** pasteColors pastes the copied colors onto the given layers as one edit. */
@@ -195,8 +225,10 @@ function writeInstance(instance: Instance, key: string, axis: number, number: nu
  */
 function changeTogether(key: string, numbers: number[], axis: number, number: number): number[] {
   const [mine = 0, other = 0] = axis === 0 ? numbers : numbers.toReversed();
-  const follower = key === "scale" ? (mine ? (other * number) / mine : number) : other + number - mine;
+  const follower =
+    key === "scale" ? (mine ? (other * number) / mine : number) : other + number - mine;
   const pair = [number, Number(follower.toFixed(6))];
+
   return axis === 0 ? pair : pair.toReversed();
 }
 
@@ -210,7 +242,8 @@ function toggleLock(key: string): void {
 /** add adds a layer of the given role after the coat's last layer of its kind. */
 function add(role: string): void {
   const layers = coat.layers ?? [];
-  const position = role === "sub" ? layers.length : layers.findLastIndex((layer) => layer.role !== "sub") + 1;
+  const position =
+    role === "sub" ? layers.length : layers.findLastIndex((layer) => layer.role !== "sub") + 1;
   edit(() => visual.AddLayer(model.place.path, coat.key, role, position));
 }
 
@@ -245,7 +278,9 @@ function hideBatch(): void {
 
 /** check checks a layer for acting on several, or unchecks it. */
 function check(index: number, isChecked: boolean): void {
-  file.value.batch = isChecked ? [...file.value.batch, index] : file.value.batch.filter((other) => other !== index);
+  file.value.batch = isChecked
+    ? [...file.value.batch, index]
+    : file.value.batch.filter((other) => other !== index);
 }
 
 /** drop moves the layer of a dragged row to where it was dropped. */
@@ -262,8 +297,12 @@ function drop(list: Row[], event: SortableEvent): void {
 
 /** sort makes the rows of a list sortable by their grips. */
 function sort(list: Readonly<ShallowRef<HTMLElement | null>>, listed: ComputedRef<Row[]>): void {
-  useSortable(list, listed, { ...SORTING, onUpdate: (event: SortableEvent) => drop(listed.value, event) });
+  useSortable(list, listed, {
+    ...SORTING,
+    onUpdate: (event: SortableEvent) => drop(listed.value, event),
+  });
 }
+
 sort(useTemplateRef<HTMLElement>("emblemList"), emblems);
 sort(useTemplateRef<HTMLElement>("subList"), subs);
 </script>
@@ -273,7 +312,8 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
     <div
       class="flex h-9 min-w-0 cursor-pointer items-center gap-2 ps-2 pe-2.5 text-12 whitespace-nowrap text-toned"
       :class="[
-        row.index === file.selected && 'bg-(--accent-soft) text-highlighted shadow-[inset_2px_0_0_var(--accent)]',
+        row.index === file.selected &&
+          'bg-(--accent-soft) text-highlighted shadow-[inset_2px_0_0_var(--accent)]',
         file.hidden.includes(row.index) && 'opacity-50',
       ]"
       @click="store.select(model.place.path, row.index)"
@@ -311,9 +351,11 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
           class="size-full"
         />
       </span>
-      <span class="min-w-0 truncate font-mono text-11.5 text-highlighted" :title="row.layer.texture">{{
-        row.layer.texture.replace(/\.[^.]+$/, "")
-      }}</span>
+      <span
+        class="min-w-0 truncate font-mono text-11.5 text-highlighted"
+        :title="row.layer.texture"
+        >{{ row.layer.texture.replace(/\.[^.]+$/, "") }}</span
+      >
       <span class="ms-auto shrink-0 text-11 text-dimmed">
         {{ toSentence(row.layer.role.replaceAll("_", " ")) }}
         <template v-if="row.layer.role !== 'pattern'">
@@ -322,7 +364,10 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
       </span>
     </div>
   </DefineRow>
-  <div class="flex min-h-0 flex-1 flex-col overflow-auto" @mouseleave="store.hover(model.place.path, null)">
+  <div
+    class="flex min-h-0 flex-1 flex-col overflow-auto"
+    @mouseleave="store.hover(model.place.path, null)"
+  >
     <div class="flex h-9 shrink-0 items-center gap-1.5 ps-3.5 pe-1.5 text-12 font-semibold">
       {{ plural(rows.length, "layer") }}<span class="grow" />
       <UDropdownMenu v-if="!model.place.readOnly" :items="addMenu">
@@ -334,7 +379,8 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
       <div ref="emblemList"><ReuseRow v-for="row in emblems" :key="row.index" :row="row" /></div>
       <div ref="subList"><ReuseRow v-for="row in subs" :key="row.index" :row="row" /></div>
       <p v-if="isDepthOrdered" class="px-3.5 pt-1.5 pb-1 text-11 text-dimmed">
-        Depth orders this coat: a larger depth is drawn behind. A drop changes the order among equal depths.
+        Depth orders this coat: a larger depth is drawn behind. A drop changes the order among equal
+        depths.
       </p>
     </div>
     <div
@@ -360,7 +406,14 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
         :disabled="!Object.keys(store.colors).length || !isAnyEditable"
         @click="pasteColors(batchRows.map(({ layer }) => layer))"
       />
-      <UButton label="Hide" icon="i-lucide-eye-off" variant="ghost" color="neutral" size="xs" @click="hideBatch" />
+      <UButton
+        label="Hide"
+        icon="i-lucide-eye-off"
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        @click="hideBatch"
+      />
       <UTooltip text="Remove the checked layers from the file">
         <UButton
           icon="i-lucide-trash-2"
@@ -403,7 +456,10 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
           size="xs"
           @click="store.showCode(current.layer.place, current.layer.range)"
         />
-        <UTooltip v-if="current.layer.role !== 'pattern' && canEdit(current.layer)" text="Remove it from the file">
+        <UTooltip
+          v-if="current.layer.role !== 'pattern' && canEdit(current.layer)"
+          text="Remove it from the file"
+        >
           <UButton
             icon="i-lucide-trash-2"
             aria-label="Remove"
@@ -417,9 +473,15 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
       </div>
       <div v-if="current.layer.role === 'sub'" class="flex items-center gap-2.5 px-3.5 pb-2">
         <span class="w-16 shrink-0 text-dimmed">Parent</span>
-        <span class="truncate font-mono text-11.5 text-highlighted">{{ current.layer.texture }}</span>
+        <span class="truncate font-mono text-11.5 text-highlighted">{{
+          current.layer.texture
+        }}</span>
       </div>
-      <div v-for="key in listKeys('texture')" :key="key" class="border-t border-default px-3.5 py-3">
+      <div
+        v-for="key in listKeys('texture')"
+        :key="key"
+        class="border-t border-default px-3.5 py-3"
+      >
         <ChoiceGallery
           :choices="textureChoices"
           :value="current.layer.texture"
@@ -431,13 +493,18 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
           <template #tile="{ choice }">
             <canvas
               :key="`${choice.path}|${current.layer.colors?.join()}`"
-              :ref="(canvas) => void drawTile(canvas, choice.path ?? '', current?.layer.recolor ?? null)"
+              :ref="
+                (canvas) => void drawTile(canvas, choice.path ?? '', current?.layer.recolor ?? null)
+              "
               class="size-full object-contain"
             />
           </template>
         </ChoiceGallery>
       </div>
-      <div v-if="listKeys('color').length" class="flex flex-col gap-2.5 border-t border-default px-3.5 py-3">
+      <div
+        v-if="listKeys('color').length"
+        class="flex flex-col gap-2.5 border-t border-default px-3.5 py-3"
+      >
         <div class="flex items-center gap-1.5">
           <UFieldGroup size="xs">
             <UButton
@@ -491,8 +558,13 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
         >
           <template #extra>
             <UPopover>
-              <button type="button" class="flex min-w-0 flex-col gap-1 text-start text-11 text-toned">
-                <span class="flex h-7 w-full items-center justify-center rounded-md ring-1 ring-default">
+              <button
+                type="button"
+                class="flex min-w-0 flex-col gap-1 text-start text-11 text-toned"
+              >
+                <span
+                  class="flex h-7 w-full items-center justify-center rounded-md ring-1 ring-default"
+                >
                   <UIcon name="i-lucide-pipette" class="size-3.5" />
                 </span>
                 <span class="truncate">Custom</span>
@@ -509,7 +581,10 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
           </template>
         </ChoiceGallery>
       </div>
-      <div v-if="listKeys('regions').length" class="flex items-center gap-2.5 border-t border-default px-3.5 py-2.5">
+      <div
+        v-if="listKeys('regions').length"
+        class="flex items-center gap-2.5 border-t border-default px-3.5 py-2.5"
+      >
         <span class="w-16 shrink-0 text-dimmed">Mask</span>
         <UButton
           label="Whole field"
@@ -567,7 +642,11 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
                   {{ title }}
                   <UTooltip
                     v-if="current.layer.inputs?.[key] === 'pair'"
-                    :text="locks.has(key) ? 'Both numbers change together' : 'Each number changes on its own'"
+                    :text="
+                      locks.has(key)
+                        ? 'Both numbers change together'
+                        : 'Each number changes on its own'
+                    "
                   >
                     <UButton
                       :icon="locks.has(key) ? 'i-lucide-link' : 'i-lucide-unlink'"
@@ -583,7 +662,11 @@ sort(useTemplateRef<HTMLElement>("subList"), subs);
                   </UTooltip>
                 </span>
               </th>
-              <th v-if="isDrawnShown" class="w-12 ps-2 text-start font-normal" title="Its place from the back">
+              <th
+                v-if="isDrawnShown"
+                class="w-12 ps-2 text-start font-normal"
+                title="Its place from the back"
+              >
                 Drawn
               </th>
               <th class="w-6" />

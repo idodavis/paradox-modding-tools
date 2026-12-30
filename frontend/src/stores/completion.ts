@@ -12,7 +12,15 @@ import type { Agent } from "@services/agent/models";
 import { describeError } from "../lib/format";
 import { openStream } from "../lib/stream";
 import { agentsQuery } from "../queries";
-import { CLIENT, isAuthRequired, runSignIn, toSignIn, toUri, V1_INITIALIZE, type SignIn } from "./agent";
+import {
+  CLIENT,
+  isAuthRequired,
+  runSignIn,
+  toSignIn,
+  toUri,
+  V1_INITIALIZE,
+  type SignIn,
+} from "./agent";
 import { answerLink, toLink, type LinkRequest } from "./agentRequests";
 import { useSettingsStore } from "./settings";
 
@@ -26,11 +34,11 @@ export type State = "off" | "starting" | "ready" | "sign-in" | "error";
  * A Connection is a ready connection: the agent to ask, its session for
  * suggestions and what the agent asks to be told of.
  */
-export type Connection = {
+export interface Connection {
   agent: nes.ClientContext;
   sessionId: string;
   capabilities: nes.NesCapabilities;
-};
+}
 
 /** SETTING is the setting that turns tab completion on. */
 const SETTING = "agents.completion";

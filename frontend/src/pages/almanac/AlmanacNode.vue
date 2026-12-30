@@ -1,6 +1,12 @@
 <script lang="ts">
 import { RelationKind } from "@internal/engine/index/models";
-import { ConditionClass, NodeRole, type Condition, type Fact, type Node } from "@services/almanac/models";
+import {
+  ConditionClass,
+  NodeRole,
+  type Condition,
+  type Fact,
+  type Node,
+} from "@services/almanac/models";
 
 import { HIDDEN, labelOf, LOOKS, QUIET } from "./NodePicture.vue";
 
@@ -40,6 +46,7 @@ export function shapeOf(node: Node, kind: CanvasKind, root: string): Shape {
   if (node.id === root) return node.building ? "building" : "subject";
   if (GOODS.includes(node.kind)) return "good";
   if (node.kind === "technology") return "technology";
+
   return node.role === NodeRole.RoleMember ? "member" : "card";
 }
 
@@ -114,6 +121,7 @@ const emit = defineEmits<{
 /** The ring of the subject, in the second color, or of the selection, in gold. An opened group has none. */
 const state = computed(() => {
   if (isSelected) return "border-primary ring-3 ring-(--accent-soft)";
+
   return isSubject ? "border-secondary ring-3 ring-(--link-soft)" : "";
 });
 /** What a good's pill shows: one need's own conditions, since the words over the good are its heading. */
@@ -143,9 +151,13 @@ const look = computed(() => LOOKS[node.display ?? ""] ?? QUIET);
 const isHidden = computed(() => node.display === HIDDEN);
 /** The depth stopped at a node that leads further, never the subject. */
 const isDashed = computed(() => node.deep && node.distance !== 0);
-const hint = computed(() => (isDashed.value ? "Past the depth. Click to draw what it leads to." : undefined));
+const hint = computed(() =>
+  isDashed.value ? "Past the depth. Click to draw what it leads to." : undefined,
+);
 const scene = computed(() =>
-  node.picture ? { backgroundImage: `url('${fileUrl(node.picture, PICTURE_SIDES.picture)}')` } : undefined,
+  node.picture
+    ? { backgroundImage: `url('${fileUrl(node.picture, PICTURE_SIDES.picture)}')` }
+    : undefined,
 );
 const caption = computed(() => node.title || (isHidden.value ? "hidden event" : node.what));
 </script>
@@ -193,7 +205,11 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
       :class="isHidden ? HATCHED : !scene && 'bg-(--bg-2)'"
       :style="isHidden ? undefined : scene"
     >
-      <UIcon v-if="isHidden || !scene" :name="isHidden ? 'i-lucide-eye-off' : look.icon" class="size-4.5" />
+      <UIcon
+        v-if="isHidden || !scene"
+        :name="isHidden ? 'i-lucide-eye-off' : look.icon"
+        class="size-4.5"
+      />
       <span
         class="absolute start-1.5 top-1.5 flex size-4.5 items-center justify-center rounded-full bg-(--bg-1) shadow-[0_0_0_2px_color-mix(in_srgb,var(--bg-0)_60%,transparent)]"
       >
@@ -205,13 +221,16 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         class="absolute end-1.5 top-1.5 rounded-full shadow-[0_0_0_2px_color-mix(in_srgb,var(--bg-0)_60%,transparent)]"
       />
     </div>
-    <div class="flex flex-col pt-1 pe-1.75 pb-1.25 ps-1.75">
+    <div class="flex flex-col ps-1.75 pe-1.75 pt-1 pb-1.25">
       <b
         class="line-clamp-2 h-8 text-11.5 leading-4 font-medium"
         :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'"
         >{{ caption }}</b
       >
-      <code class="truncate font-mono text-[0.625rem] leading-3.5 whitespace-nowrap text-(--fg-3)">{{ node.key }}</code>
+      <code
+        class="truncate font-mono text-[0.625rem] leading-3.5 whitespace-nowrap text-(--fg-3)"
+        >{{ node.key }}</code
+      >
     </div>
   </div>
   <div
@@ -222,7 +241,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <UIcon :name="look.icon" class="size-6 shrink-0" :style="{ color: look.color }" />
     <div class="flex min-w-0 flex-col">
-      <span class="text-tiny leading-3.5 font-medium" :style="{ color: look.color }">{{ node.what }}</span>
+      <span class="text-tiny leading-3.5 font-medium" :style="{ color: look.color }">{{
+        node.what
+      }}</span>
       <span class="truncate text-12 leading-4 text-(--fg-1)">{{ labelOf(node) }}</span>
     </div>
     <OriginChip :origin="node.origin" dot :class="DOT" />
@@ -259,7 +280,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <NodePicture :node="node" :side="PICTURE_SIDES.picture" class="size-14" />
     <span class="min-w-0 flex-1">
-      <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)">{{ labelOf(node) }}</b>
+      <b class="block truncate text-16 leading-6 font-semibold text-(--fg-1)">{{
+        labelOf(node)
+      }}</b>
       <small :class="LINE">{{ toSentence(node.what) }}</small>
       <small v-if="node.summary" :class="LINE">{{ node.summary }}</small>
       <span v-if="node.members?.length" class="flex items-center gap-1 pt-0.5">
@@ -290,10 +313,14 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <NodePicture :node="node" class="size-6.5" />
     <b :class="NAME" class="min-w-0 flex-1 text-13">{{ labelOf(node) }}</b>
-    <span class="rounded-chip bg-(--bg-4) px-1.75 text-11 leading-4.5 font-medium text-(--fg-2) tabular-nums">{{
-      describeCount(node.count)
-    }}</span>
-    <UIcon :name="isOpen ? 'i-lucide-chevron-left' : 'i-lucide-chevron-right'" class="size-3.5 text-(--fg-3)" />
+    <span
+      class="rounded-chip bg-(--bg-4) px-1.75 text-11 leading-4.5 font-medium text-(--fg-2) tabular-nums"
+      >{{ describeCount(node.count) }}</span
+    >
+    <UIcon
+      :name="isOpen ? 'i-lucide-chevron-left' : 'i-lucide-chevron-right'"
+      class="size-3.5 text-(--fg-3)"
+    />
     <OriginChip v-if="node.origin" :origin="node.origin" dot :class="DOT" />
   </div>
   <div
@@ -308,9 +335,12 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     <div class="flex h-7.5 items-center gap-2">
       <OriginChip :origin="node.origin" dot class="ms-1" />
       <NodePicture :node="node" class="size-5.5" />
-      <b :class="NAME" class="min-w-0 flex-1" :title="[labelOf(node), node.summary].filter(Boolean).join('\n')">{{
-        labelOf(node)
-      }}</b>
+      <b
+        :class="NAME"
+        class="min-w-0 flex-1"
+        :title="[labelOf(node), node.summary].filter(Boolean).join('\n')"
+        >{{ labelOf(node) }}</b
+      >
       <span class="shrink-0 font-semibold text-(--blue) tabular-nums">{{ amount }}</span>
     </div>
     <ConditionPill
@@ -329,7 +359,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
   >
     <NodePicture :node="node" class="size-6.5" />
     <span class="min-w-0 flex-1">
-      <b class="line-clamp-2 text-[0.78125rem] leading-4 font-medium text-(--fg-1)">{{ labelOf(node) }}</b>
+      <b class="line-clamp-2 text-[0.78125rem] leading-4 font-medium text-(--fg-1)">{{
+        labelOf(node)
+      }}</b>
       <small class="line-clamp-2 text-tiny leading-3.5 text-(--fg-3)">{{ node.summary }}</small>
     </span>
     <span
@@ -358,7 +390,11 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         :key="`${fact.label}|${fact.text}`"
         :title="describeConditions(fact.conditions).join('\n') || undefined"
         class="flex flex-col items-end rounded-md border px-1.75 py-0.5 tabular-nums"
-        :class="fact.conditions?.length ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
+        :class="
+          fact.conditions?.length
+            ? 'border-dashed border-(--line-2)'
+            : 'border-transparent bg-(--bg-1)'
+        "
       >
         <b class="text-12 leading-4 font-semibold" :class="colorOf(fact)">{{ fact.text }}</b>
         <small class="text-tiny leading-3.25 text-(--fg-3)">{{ fact.label }}</small>
@@ -367,5 +403,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     <OriginChip :origin="node.origin" dot :class="DOT" />
   </div>
   <Handle type="target" :position="isDown ? Position.Top : Position.Left" :connectable="false" />
-  <Handle type="source" :position="isDown ? Position.Bottom : Position.Right" :connectable="false" />
+  <Handle
+    type="source"
+    :position="isDown ? Position.Bottom : Position.Right"
+    :connectable="false"
+  />
 </template>

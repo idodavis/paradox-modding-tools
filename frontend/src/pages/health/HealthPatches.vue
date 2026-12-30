@@ -19,8 +19,8 @@ const checks = defineModel<string[]>("checks", { default: () => [] });
     <div class="flex min-h-12 shrink-0 items-center gap-2.5 px-4 pt-1.5">
       <span class="shrink-0 text-16 text-highlighted">Patches</span>
       <span class="min-w-0 text-12 text-dimmed">
-        What the game changed after the version each mod is made for: names it removed or renamed, and files the mods
-        copy.
+        What the game changed after the version each mod is made for: names it removed or renamed,
+        and files the mods copy.
       </span>
     </div>
     <HealthList

@@ -28,7 +28,12 @@ import { labelService, registerProviders } from "./providers";
 const LANGUAGES = [
   { id: "paradox-script", label: "Paradox Script", grammar: SCRIPT, word: /[\w.:@$-]+/ },
   { id: "paradox-gui", label: "Paradox GUI", grammar: SCRIPT, word: /[\w.:@$-]+/ },
-  { id: "paradox-localization", label: "Paradox localization", grammar: LOCALIZATION, word: /[\w$.-]+/ },
+  {
+    id: "paradox-localization",
+    label: "Paradox localization",
+    grammar: LOCALIZATION,
+    word: /[\w$.-]+/,
+  },
   // a game's readme/info is prose around script examples: the script's colors, and Go's answers where an example
   // names something, though Go reports no problem in it
   { id: "paradox-readme", label: "Game readme/info", grammar: SCRIPT, word: /[\w.:@$-]+/ },
@@ -75,7 +80,11 @@ export function setupMonaco(): void {
 
             const place = await loadQuery(placeQuery(uri.fsPath));
             if (!place) throw new Error(`${uri.fsPath} could not be read`);
-            return { object: { textEditorModel: (await openModel(place)).model }, dispose: () => undefined };
+
+            return {
+              object: { textEditorModel: (await openModel(place)).model },
+              dispose: () => undefined,
+            };
           },
         },
         labelService,
@@ -89,6 +98,7 @@ export function setupMonaco(): void {
     monaco.languages.setMonarchTokensProvider(id, grammar);
     monaco.languages.setLanguageConfiguration(id, { ...CONFIGURATION, wordPattern: word });
   }
+
   const commandBus = useEventBus(COMMAND_BUS);
   monaco.editor.registerCommand("pmt.palette", () => commandBus.emit("palette.open"));
   monaco.editor.registerCommand("pmt.files", () => commandBus.emit("editor.goToFile"));
@@ -99,7 +109,10 @@ export function setupMonaco(): void {
     // Ctrl+L asks the agent, in place of Monaco's own "select the line".
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, command: "pmt.ask" },
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, command: "pmt.palette" },
-    { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP, command: "pmt.palette" },
+    {
+      keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP,
+      command: "pmt.palette",
+    },
     { keybinding: monaco.KeyCode.F1, command: "pmt.palette" },
     { keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, command: "pmt.files" },
     { keybinding: monaco.KeyMod.Alt | monaco.KeyCode.LeftArrow, command: "pmt.back" },
@@ -116,13 +129,19 @@ export function setupMonaco(): void {
   );
   void loadQuery(legendQuery).then((legend) => {
     const ids = LANGUAGES.map(({ id }) => id);
-    registerProviders(ids, { tokenTypes: legend?.tokenTypes ?? [], tokenModifiers: legend?.tokenModifiers ?? [] });
+    registerProviders(ids, {
+      tokenTypes: legend?.tokenTypes ?? [],
+      tokenModifiers: legend?.tokenModifiers ?? [],
+    });
   });
 }
 
 /** describeLanguage returns the name Monaco knows an editor language by, such as Paradox Script or Markdown. */
 export function describeLanguage(id: string): string {
-  return monaco.languages.getLanguages().find((language) => language.id === id)?.aliases?.[0] ?? "Plain text";
+  return (
+    monaco.languages.getLanguages().find((language) => language.id === id)?.aliases?.[0] ??
+    "Plain text"
+  );
 }
 
 /** applyTheme applies Monaco's theme for the given page theme, defining the theme first if it is new. */
@@ -132,6 +151,7 @@ function applyTheme(family: string, dark: boolean): void {
     defined.add(id);
     monaco.editor.defineTheme(id, makeTheme(`${family}-${dark ? "dark" : "light"}`, dark));
   }
+
   monaco.editor.setTheme(id);
   repaintModels();
 }
@@ -139,6 +159,7 @@ function applyTheme(family: string, dark: boolean): void {
 /** editorOptions returns the Monaco editor options built from the settings. */
 export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
   const settings = useSettingsStore();
+
   return {
     ...settings.codeFont(),
     tabSize: Number(settings.value("code.indentation")),
@@ -159,7 +180,9 @@ export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
     wordWrap: settings.isOn("code.wordWrap") ? "on" : "off",
     autoClosingBrackets: settings.isOn("code.closeBrackets") ? "languageDefined" : "never",
     autoClosingQuotes: settings.isOn("code.closeBrackets") ? "languageDefined" : "never",
-    quickSuggestions: settings.isOn("code.complete") ? { other: true, comments: false, strings: true } : false,
+    quickSuggestions: settings.isOn("code.complete")
+      ? { other: true, comments: false, strings: true }
+      : false,
     // PMT's predicted text and Copilot's suggestions each check their own.
     inlineSuggest: { enabled: settings.isOn("code.predict") || settings.isOn("agents.completion") },
     parameterHints: { enabled: settings.isOn("code.signature") },
@@ -187,14 +210,17 @@ function makeTheme(pageTheme: string, dark: boolean): editor.IStandaloneThemeDat
     const color = style.getPropertyValue(`--${key}`).trim();
     if (!color) return color;
     probe.style.color = color;
+
     return new Color(style.color).to("srgb").toString({ format: "hex", collapse: false });
   };
+
   // A theme may give a syntax color a weight, which Monaco takes as a font
   // style.
   const rules = Object.entries(SYNTAX).map(([type, syntax]) => ({
     token: type,
     foreground: token(`syn-${syntax}`),
-    fontStyle: type === "comment" ? "italic" : style.getPropertyValue(`--syn-${syntax}-weight`).trim(),
+    fontStyle:
+      type === "comment" ? "italic" : style.getPropertyValue(`--syn-${syntax}-weight`).trim(),
   }));
   const theme: editor.IStandaloneThemeData = {
     base: dark ? "vs-dark" : "vs",
@@ -203,6 +229,7 @@ function makeTheme(pageTheme: string, dark: boolean): editor.IStandaloneThemeDat
     colors: buildColors(token, dark),
   };
   probe.remove();
+
   return theme;
 }
 
@@ -213,6 +240,7 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
   // A page theme may define diff-add and diff-del; otherwise diffs use its green and red.
   const added = token("diff-add") || token("green");
   const removed = token("diff-del") || token("red");
+
   return {
     "editor.background": token("bg-0"),
     "editor.foreground": token("fg-1"),

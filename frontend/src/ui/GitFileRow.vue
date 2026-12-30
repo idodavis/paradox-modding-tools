@@ -70,8 +70,10 @@ const COLORS: Record<string, string> = {
       aria-label="Unstage"
       @click.stop="emit('unstage')"
     />
-    <b class="w-3.5 shrink-0 text-center font-mono font-medium uppercase" :class="COLORS[change.status]">{{
-      change.status === "conflict" ? "!" : change.status.charAt(0)
-    }}</b>
+    <b
+      class="w-3.5 shrink-0 text-center font-mono font-medium uppercase"
+      :class="COLORS[change.status]"
+      >{{ change.status === "conflict" ? "!" : change.status.charAt(0) }}</b
+    >
   </div>
 </template>

@@ -32,8 +32,12 @@ const ownLayers = computed(() =>
     .filter(({ place }) => place.foldedPath === model.place.foldedPath),
 );
 // One eye hides every layer whose block starts on its line.
-const firstLines = computed(() => Map.groupBy(ownLayers.value, ({ range }) => range.startLineNumber));
-const selectedLayer = computed(() => ownLayers.value.find(({ position }) => position === file.value.selected));
+const firstLines = computed(() =>
+  Map.groupBy(ownLayers.value, ({ range }) => range.startLineNumber),
+);
+const selectedLayer = computed(() =>
+  ownLayers.value.find(({ position }) => position === file.value.selected),
+);
 
 const marks = computed<monacoEditor.IModelDeltaDecoration[]>(() => [
   ...markBlock(selectedLayer.value?.range, { isWholeLine: true, className: "pmt-selected-layer" }),
@@ -43,6 +47,7 @@ const marks = computed<monacoEditor.IModelDeltaDecoration[]>(() => [
   ...[...firstLines.value].flatMap(([line, layers]) => {
     const isOff = layers.every(({ position }) => file.value.hidden.includes(position));
     const eye = isOff ? "codicon codicon-eye-closed pmt-eye-off" : "codicon codicon-eye pmt-eye";
+
     return [
       { range: new Range(line, 1, line, 1), options: { glyphMarginClassName: eye } },
       ...markSize(line, boxes.get(layers[0].position)),
@@ -51,7 +56,9 @@ const marks = computed<monacoEditor.IModelDeltaDecoration[]>(() => [
 ]);
 const hoverMarks = computed(() => {
   const { selected, hovered } = file.value;
-  const layer = hovered === selected ? undefined : ownLayers.value.find(({ position }) => position === hovered);
+  const layer =
+    hovered === selected ? undefined : ownLayers.value.find(({ position }) => position === hovered);
+
   return markBlock(layer?.range, { isWholeLine: true, className: "pmt-hovered-layer" });
 });
 
@@ -59,7 +66,9 @@ function markBlock(
   range: IRange | undefined,
   options: monacoEditor.IModelDecorationOptions,
 ): monacoEditor.IModelDeltaDecoration[] {
-  return range ? [{ range: new Range(range.startLineNumber, 1, range.endLineNumber, 1), options }] : [];
+  return range
+    ? [{ range: new Range(range.startLineNumber, 1, range.endLineNumber, 1), options }]
+    : [];
 }
 
 /** Returns the badge after a line that says the size its layer is drawn at. */
@@ -91,6 +100,7 @@ function findLayer(position: IPosition | null): number | undefined {
 /** Returns the layers whose eye the pointer is on. */
 function listEyed({ type, position }: monacoEditor.IMouseTarget) {
   const isEye = type === monacoEditor.MouseTargetType.GUTTER_GLYPH_MARGIN;
+
   return (isEye && firstLines.value.get(position?.lineNumber ?? 0)) || [];
 }
 
@@ -146,7 +156,8 @@ const caret = refDebounced(
 // A new coat selects too, since the caret that drew it is already in one of its layers.
 watch([caret, () => coat.key], () => {
   const layer = findLayer(caret.value);
-  if (layer !== undefined && layer !== file.value.selected) visualStore.select(model.place.path, layer);
+  if (layer !== undefined && layer !== file.value.selected)
+    visualStore.select(model.place.path, layer);
 });
 </script>
 

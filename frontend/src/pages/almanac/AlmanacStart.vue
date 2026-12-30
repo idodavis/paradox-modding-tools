@@ -2,7 +2,10 @@
 import type { Node } from "@services/almanac/models";
 
 /** A Recent is a subject opened before, with what the start page shows of it. */
-export type Recent = Pick<Node, "id" | "key" | "title" | "what" | "kind" | "display" | "picture" | "silhouette">;
+export type Recent = Pick<
+  Node,
+  "id" | "key" | "title" | "what" | "kind" | "display" | "picture" | "silhouette"
+>;
 </script>
 
 <script setup lang="ts">
@@ -23,10 +26,14 @@ const emit = defineEmits<{ select: [id: string] }>();
 
 /** The members a shelf's card shows as picture buttons. */
 const CARD_ICONS = 4;
-const ROW_CLASS = "flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 text-start text-12 hover:bg-elevated";
+const ROW_CLASS =
+  "flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 text-start text-12 hover:bg-elevated";
 
 const workspace = useWorkspaceStore();
-const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({
+  ...browserTabsQuery,
+  enabled: workspace.isOpen(),
+}));
 const { data: own } = useQuery(() => ({ ...ownSubjectsQuery, enabled: workspace.isOpen() }));
 const goods = useBrowserTab("good");
 const buildings = useBrowserTab("building");
@@ -41,7 +48,9 @@ const tabs = computed(() =>
 /** A shelf for the buildings and one for the technologies, each a card for every widest group. */
 const shelves = computed(() =>
   [buildings, technologies].flatMap(({ tab, sections, count }) =>
-    tab.value && sections.value?.length ? { label: tab.value.label, sections: sections.value, count: count.value } : [],
+    tab.value && sections.value?.length
+      ? { label: tab.value.label, sections: sections.value, count: count.value }
+      : [],
   ),
 );
 
@@ -54,10 +63,18 @@ function useBrowserTab(kind: string) {
     enabled: workspace.isOpen() && !!tab.value,
   }));
   const { data: sections } = useQuery(() => ({
-    ...browserQuery({ kinds: kinds.value, search: "", subject: "", open: listKeys(groups.value ?? []) }),
+    ...browserQuery({
+      kinds: kinds.value,
+      search: "",
+      subject: "",
+      open: listKeys(groups.value ?? []),
+    }),
     enabled: workspace.isOpen() && !!groups.value,
   }));
-  const count = computed(() => (groups.value ?? []).reduce((total, section) => total + section.group.count, 0));
+  const count = computed(() =>
+    (groups.value ?? []).reduce((total, section) => total + section.group.count, 0),
+  );
+
   return { tab, sections, count };
 }
 
@@ -77,21 +94,31 @@ function listSubjects(section: BrowserSection): Node[] {
     <div class="flex flex-col gap-6 px-8 py-6">
       <header class="flex items-end gap-4">
         <div class="flex flex-col">
-          <h1 class="text-20 font-semibold text-highlighted">{{ workspace.active()?.game?.name }}</h1>
-          <p class="text-13 text-muted">Start from the {{ tabs }} on the left, or from one of these.</p>
+          <h1 class="text-20 font-semibold text-highlighted">
+            {{ workspace.active()?.game?.name }}
+          </h1>
+          <p class="text-13 text-muted">
+            Start from the {{ tabs }} on the left, or from one of these.
+          </p>
         </div>
         <span class="ms-auto flex items-center gap-1.5 text-12 text-dimmed">
-          In the editor <UKbd value="Ctrl" /> <UKbd value="Shift" /> <UKbd value="G" /> opens the definition under the
-          cursor here
+          In the editor <UKbd value="Ctrl" /> <UKbd value="Shift" /> <UKbd value="G" /> opens the
+          definition under the cursor here
         </span>
       </header>
       <div class="grid items-start gap-8 @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section v-if="goods.tab.value && goods.sections.value?.length" class="flex flex-col gap-3">
           <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
             {{ toSentence(goods.tab.value.label) }}
-            <small class="text-12 font-normal text-dimmed">{{ describeCount(goods.count.value) }}</small>
+            <small class="text-12 font-normal text-dimmed">{{
+              describeCount(goods.count.value)
+            }}</small>
           </h2>
-          <div v-for="section in goods.sections.value" :key="section.group.id" class="flex flex-col gap-1.5">
+          <div
+            v-for="section in goods.sections.value"
+            :key="section.group.id"
+            class="flex flex-col gap-1.5"
+          >
             <div class="flex h-6 items-center gap-2 text-12 font-semibold text-toned">
               {{ labelOf(section.group) }}
               <span class="font-normal text-dimmed">{{ describeCount(section.group.count) }}</span>
@@ -108,7 +135,12 @@ function listSubjects(section: BrowserSection): Node[] {
               >
                 <NodePicture :node="good" class="size-12" />
                 <span class="line-clamp-2 wrap-anywhere">{{ labelOf(good) }}</span>
-                <OriginChip v-if="good.origin !== VANILLA" :origin="good.origin" dot class="absolute end-1.5 top-1.5" />
+                <OriginChip
+                  v-if="good.origin !== VANILLA"
+                  :origin="good.origin"
+                  dot
+                  class="absolute end-1.5 top-1.5"
+                />
               </button>
             </div>
           </div>
@@ -117,7 +149,9 @@ function listSubjects(section: BrowserSection): Node[] {
           <section v-for="shelf in shelves" :key="shelf.label" class="flex flex-col gap-3">
             <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
               {{ toSentence(shelf.label) }}
-              <small class="text-12 font-normal text-dimmed">{{ describeCount(shelf.count) }}</small>
+              <small class="text-12 font-normal text-dimmed">{{
+                describeCount(shelf.count)
+              }}</small>
             </h2>
             <div class="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
               <PaintingBand
@@ -127,10 +161,14 @@ function listSubjects(section: BrowserSection): Node[] {
                 class="flex h-22.5 flex-col justify-between rounded-xl border border-accented bg-muted p-3"
               >
                 <span class="flex items-baseline gap-2">
-                  <b class="truncate text-14 font-semibold text-highlighted" :title="labelOf(section.group)">{{
-                    labelOf(section.group)
-                  }}</b>
-                  <span class="ms-auto text-12 text-muted tabular-nums">{{ describeCount(section.group.count) }}</span>
+                  <b
+                    class="truncate text-14 font-semibold text-highlighted"
+                    :title="labelOf(section.group)"
+                    >{{ labelOf(section.group) }}</b
+                  >
+                  <span class="ms-auto text-12 text-muted tabular-nums">{{
+                    describeCount(section.group.count)
+                  }}</span>
                 </span>
                 <span class="flex items-center gap-1">
                   <button
@@ -150,7 +188,10 @@ function listSubjects(section: BrowserSection): Node[] {
                       class="absolute -end-0.5 -top-0.5"
                     />
                   </button>
-                  <span v-if="section.group.count > CARD_ICONS" class="ms-1 text-12 text-muted tabular-nums">
+                  <span
+                    v-if="section.group.count > CARD_ICONS"
+                    class="ms-1 text-12 text-muted tabular-nums"
+                  >
                     +{{ describeCount(section.group.count - CARD_ICONS) }}
                   </span>
                 </span>
@@ -169,8 +210,12 @@ function listSubjects(section: BrowserSection): Node[] {
                   @click="emit('select', row.id)"
                 >
                   <OriginChip :origin="row.origin" dot />
-                  <span class="max-w-1/2 shrink-0 truncate font-mono text-12 text-highlighted">{{ row.key }}</span>
-                  <span class="min-w-0 grow truncate text-12 text-dimmed">{{ row.title || row.what }}</span>
+                  <span class="max-w-1/2 shrink-0 truncate font-mono text-12 text-highlighted">{{
+                    row.key
+                  }}</span>
+                  <span class="min-w-0 grow truncate text-12 text-dimmed">{{
+                    row.title || row.what
+                  }}</span>
                   <UBadge
                     :label="row.copyOrigin ? 'replaces' : 'added'"
                     :color="row.copyOrigin ? 'warning' : 'success'"
@@ -190,7 +235,9 @@ function listSubjects(section: BrowserSection): Node[] {
                 @click="emit('select', row.id)"
               >
                 <NodePicture :node="row" class="size-5.5" />
-                <span class="min-w-0 grow truncate text-12 text-highlighted">{{ labelOf(row) }}</span>
+                <span class="min-w-0 grow truncate text-12 text-highlighted">{{
+                  labelOf(row)
+                }}</span>
                 <span class="shrink-0 text-12 text-dimmed">{{ row.what }}</span>
               </button>
             </section>

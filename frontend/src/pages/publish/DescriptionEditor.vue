@@ -14,9 +14,15 @@ import type { Comparison, Listing } from "@services/publish/models";
 import * as publish from "@services/publish/service";
 
 /** An Export is a format the description is copied or saved in, with how its text is made from the BBCode. */
-type Export = { label: string; file: string; note: string; write: (bbcode: string) => Promise<string> };
+interface Export {
+  label: string;
+  file: string;
+  note: string;
+  write: (bbcode: string) => Promise<string>;
+}
 
-const PLACEHOLDER = "Describe the mod for players. While this is empty, an upload leaves Steam's description as it is.";
+const PLACEHOLDER =
+  "Describe the mod for players. While this is empty, an upload leaves Steam's description as it is.";
 /** The description's two views. */
 const VIEWS: TabsItem[] = [
   { label: "Visual", value: "visual" },
@@ -24,7 +30,8 @@ const VIEWS: TabsItem[] = [
 ];
 /** The notice in each view when the visual editor would change the description. */
 const LOSSY_NOTES: Record<string, string> = {
-  visual: "Editing here changes some of this description's line breaks or markup to the visual editor's own.",
+  visual:
+    "Editing here changes some of this description's line breaks or markup to the visual editor's own.",
   bbcode:
     "The visual editor would change some of this description's line breaks or markup, so it opened as BBCode. " +
     "Choose Visual to edit it there anyway.",
@@ -98,7 +105,8 @@ const { mutate: convert } = useMutation({
   },
 });
 const { mutate: copyAs } = useMutation({
-  mutation: async (format: Export) => copyText(await format.write(description.value), format.label, format.note),
+  mutation: async (format: Export) =>
+    copyText(await format.write(description.value), format.label, format.note),
 });
 const { mutate: saveAs } = useMutation({
   mutation: async (format: Export) => {
@@ -110,7 +118,11 @@ const { mutate: saveAs } = useMutation({
     });
     if (!target) return;
     await publish.ExportDescription(target, await format.write(description.value));
-    toast?.add({ title: `The description saved as ${format.label}`, description: target, color: "success" });
+    toast?.add({
+      title: `The description saved as ${format.label}`,
+      description: target,
+      color: "success",
+    });
   },
 });
 
@@ -121,7 +133,9 @@ watch([() => modId, () => listingKey], () => {
   view.value = "visual";
 });
 // The description is drawn again when the listing or the view changes, never while the user types.
-watch([() => modId, () => listingKey, view], () => showDescription(description.value), { immediate: true });
+watch([() => modId, () => listingKey, view], () => showDescription(description.value), {
+  immediate: true,
+});
 
 /** showDescription draws BBCode in the visual editor and notes whether the editor would change it. */
 async function showDescription(bbcode: string): Promise<void> {
@@ -135,7 +149,9 @@ async function showDescription(bbcode: string): Promise<void> {
   await nextTick();
   const visualEditor = await until(editor).toBeTruthy({ timeout: 2000 });
   if (!visualEditor) return;
-  const roundTrip = await loadQuery(htmlQuery((await loadQuery(bbcodeQuery(visualEditor.getHTML()))) ?? ""));
+  const roundTrip = await loadQuery(
+    htmlQuery((await loadQuery(bbcodeQuery(visualEditor.getHTML()))) ?? ""),
+  );
   if (turn !== drawing) return;
   lossy.value = roundTrip !== drawn;
   if (lossy.value && !chosen.value) view.value = "bbcode";
@@ -178,13 +194,23 @@ function copySteamText(): void {
         class="me-1.5"
         @click="copySteamText"
       />
-      <span class="me-2 shrink-0 text-11 whitespace-nowrap text-dimmed">{{ plural(words, "word") }}</span>
+      <span class="me-2 shrink-0 text-11 whitespace-nowrap text-dimmed">{{
+        plural(words, "word")
+      }}</span>
       <UDropdownMenu :items="exportItems" :content="{ align: 'end' }">
         <UButton label="Export" icon="i-lucide-share" size="xs" variant="ghost" class="me-1.5" />
       </UDropdownMenu>
-      <UTabs :model-value="view" :items="VIEWS" :content="false" size="xs" @update:model-value="choose" />
+      <UTabs
+        :model-value="view"
+        :items="VIEWS"
+        :content="false"
+        size="xs"
+        @update:model-value="choose"
+      />
     </div>
-    <p v-if="lossy" class="border-b border-default px-5.5 py-1.5 text-12 text-warning">{{ LOSSY_NOTES[view] }}</p>
+    <p v-if="lossy" class="border-b border-default px-5.5 py-1.5 text-12 text-warning">
+      {{ LOSSY_NOTES[view] }}
+    </p>
     <RichEditor
       v-if="view === 'visual' && html !== undefined"
       ref="visual"

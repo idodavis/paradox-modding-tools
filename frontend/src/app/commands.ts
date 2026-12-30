@@ -14,7 +14,13 @@ import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import { confirm, copyText, reportError, toast } from "../lib/feedback";
-import { findModel, save, saveUnsaved, unsavedModels, type Model } from "@/pages/code/editor/models";
+import {
+  findModel,
+  save,
+  saveUnsaved,
+  unsavedModels,
+  type Model,
+} from "@/pages/code/editor/models";
 import { copiesQuery, loadQuery, placeQuery } from "../queries";
 import { useAgentStore } from "../stores/agent";
 import { canSplit, useEditorStore, type Tab } from "../stores/editor";
@@ -399,6 +405,7 @@ export const COMMANDS: readonly Command[] = [
     kbds: ["meta", "shift", "V"],
     when: () => {
       const editor = useEditorStore();
+
       return editor.isDrawable(editor.activeTab()) || editor.isMarkdown(editor.activeTab());
     },
     onSelect: () => {
@@ -446,28 +453,34 @@ export const COMMANDS: readonly Command[] = [
     prefix: "Code:",
     icon: "i-lucide-at-sign",
     when: hasFile,
-    onSelect: () => useWindowsStore().sendCommand("terminal.sendFile", useWindowsStore().resolveTerminal()),
+    onSelect: () =>
+      useWindowsStore().sendCommand("terminal.sendFile", useWindowsStore().resolveTerminal()),
   },
   {
     id: "git.stage",
     label: "Stage the file",
     icon: "i-lucide-plus",
     when: canUseGit,
-    onSelect: actOn(activeFile, (place) => run(() => git.Run(useGitStore().findRoot(place), ...STAGE, place.path))),
+    onSelect: actOn(activeFile, (place) =>
+      run(() => git.Run(useGitStore().findRoot(place), ...STAGE, place.path)),
+    ),
   },
   {
     id: "git.unstage",
     label: "Unstage the file",
     icon: "i-lucide-minus",
     when: canUseGit,
-    onSelect: actOn(activeFile, (place) => run(() => git.Run(useGitStore().findRoot(place), ...UNSTAGE, place.path))),
+    onSelect: actOn(activeFile, (place) =>
+      run(() => git.Run(useGitStore().findRoot(place), ...UNSTAGE, place.path)),
+    ),
   },
   {
     id: "git.commit",
     label: "Commit",
     icon: "i-lucide-git-commit-horizontal",
     when: () => useGitStore().repositories.length > 0,
-    onSelect: () => chooseRepository("git.commit", "Choose the repository to commit in", showCommit),
+    onSelect: () =>
+      chooseRepository("git.commit", "Choose the repository to commit in", showCommit),
   },
   {
     id: "git.discard",
@@ -478,7 +491,14 @@ export const COMMANDS: readonly Command[] = [
     onSelect: actOn(activeFile, (place) =>
       run(async () => {
         const body = `The changes to ${place.relativePath} are lost.`;
-        if (await confirm.open({ title: "Discard the changes?", body, confirm: "Discard", destructive: true })) {
+        if (
+          await confirm.open({
+            title: "Discard the changes?",
+            body,
+            confirm: "Discard",
+            destructive: true,
+          })
+        ) {
           await git.Discard(useGitStore().findRoot(place), [place.path]);
         }
       }),
@@ -607,6 +627,7 @@ export function registerShortcuts(): void {
           shortcuts[keys] = { handler, usingInput: !OWN_KEYS.has(row.id) };
         }
       }
+
       return shortcuts;
     }),
   );
@@ -620,15 +641,21 @@ export function listDefaultBindings(command: Command): string[][] {
 /** listBindings returns a command's shortcuts as the user set them. */
 export function listBindings(command: Command): string[][] {
   const changed = changedBindings.value[command.id];
-  return listDefaultBindings(command).map((own, slot) => (changed?.[slot] ? splitShortcut(changed[slot]) : own));
+
+  return listDefaultBindings(command).map((own, slot) =>
+    changed?.[slot] ? splitShortcut(changed[slot]) : own,
+  );
 }
 
 /** writeBinding sets the shortcut in a slot of a command to the given keys, or restores its own if there are none. */
 export function writeBinding(command: Command, slot: number, kbds?: string[]): void {
   const own = listDefaultBindings(command);
-  const next = listBindings(command).map((keys, index) => (index === slot ? (kbds ?? own[index]) : keys));
+  const next = listBindings(command).map((keys, index) =>
+    index === slot ? (kbds ?? own[index]) : keys,
+  );
   const changed = { ...changedBindings.value };
-  if (next.every((keys, index) => joinShortcut(keys) === joinShortcut(own[index] ?? []))) delete changed[command.id];
+  if (next.every((keys, index) => joinShortcut(keys) === joinShortcut(own[index] ?? [])))
+    delete changed[command.id];
   else changed[command.id] = next.map(joinShortcut);
   useSettingsStore().write(BINDINGS, JSON.stringify(changed));
 }
@@ -636,12 +663,16 @@ export function writeBinding(command: Command, slot: number, kbds?: string[]): v
 /** findBinding returns the command that has the given keys as one of its shortcuts. It is undefined if none does. */
 export function findBinding(kbds: string[]): Command | undefined {
   const shortcut = joinShortcut(kbds);
-  return COMMANDS.find((command) => listBindings(command).some((keys) => joinShortcut(keys) === shortcut));
+
+  return COMMANDS.find((command) =>
+    listBindings(command).some((keys) => joinShortcut(keys) === shortcut),
+  );
 }
 
 /** listPressedKeys returns the keys of a key press as a command row writes them. */
 export function listPressedKeys(event: KeyboardEvent): string[] {
   const key = event.key.length === 1 ? event.key.toUpperCase() : event.key.toLowerCase();
+
   return [event.ctrlKey && "meta", event.shiftKey && "shift", event.altKey && "alt", key].filter(
     (part) => typeof part === "string",
   );
@@ -655,6 +686,7 @@ export function findCommand(id: string): Command | undefined {
 /** findKbds returns the keys of a command's first shortcut. It is empty for an unknown command. */
 export function findKbds(id: string): string[] {
   const command = findCommand(id);
+
   return (command && listBindings(command)[0]) ?? [];
 }
 
@@ -664,7 +696,9 @@ export function findKbds(id: string): string[] {
  * be chosen.
  */
 export function hideDisabled(groups: ContextMenuItem[][]): ContextMenuItem[][] {
-  return groups.map((group) => group.filter((item) => !item.disabled)).filter((group) => group.length);
+  return groups
+    .map((group) => group.filter((item) => !item.disabled))
+    .filter((group) => group.length);
 }
 
 /** joinShortcut returns keys as Nuxt UI writes a shortcut, such as meta_shift_p. */
@@ -674,7 +708,9 @@ export function joinShortcut(kbds: string[]): string {
 
 /** splitShortcut returns a shortcut's keys as the command rows write them. */
 function splitShortcut(shortcut: string): string[] {
-  return shortcut.split("_").map((key) => (key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key));
+  return shortcut
+    .split("_")
+    .map((key) => (key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key));
 }
 
 /** compare opens the compare of two files in Code, the first on the left. */
@@ -695,7 +731,11 @@ export function compareWithGame(place: Place): void {
 /** compareWithFile asks for another file and opens the compare of the given file with it. */
 export function compareWithFile(place: Place): void {
   run(async () => {
-    const path = await Dialogs.OpenFile({ Title: "Compare with", Directory: place.root, CanChooseFiles: true });
+    const path = await Dialogs.OpenFile({
+      Title: "Compare with",
+      Directory: place.root,
+      CanChooseFiles: true,
+    });
     const other = path ? await loadQuery(placeQuery(path)) : undefined;
     if (other) compare(other, place);
   });
@@ -706,7 +746,9 @@ export function compareWithFile(place: Place): void {
  * a mod they can all be copied into. No files have none.
  */
 export function canCopyToMod(places: Place[]): boolean {
-  return places.length > 0 && places.every((place) => !place.isDir) && listCopyTargets(places).length > 0;
+  return (
+    places.length > 0 && places.every((place) => !place.isDir) && listCopyTargets(places).length > 0
+  );
 }
 
 /**
@@ -718,7 +760,9 @@ export function copyToMod(places: Place[]): void {
   chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(places), (modId) => {
     for (const place of places)
       run(async () => {
-        const target = await loadQuery(placeQuery(await workspaceApi.CreateCopy(place.path, modId)));
+        const target = await loadQuery(
+          placeQuery(await workspaceApi.CreateCopy(place.path, modId)),
+        );
         if (target) useEditorStore().show(target);
       });
   });
@@ -729,9 +773,14 @@ function chooseMod(id: string, label: string, mods: string[], act: (modId: strin
   const [only] = mods;
   if (mods.length === 1 && only) {
     act(only);
+
     return;
   }
-  const items = mods.map((modId) => ({ label: useWorkspaceStore().originName(modId), onSelect: () => act(modId) }));
+
+  const items = mods.map((modId) => ({
+    label: useWorkspaceStore().originName(modId),
+    onSelect: () => act(modId),
+  }));
   choicesBus.emit({ id, label, items });
 }
 
@@ -747,8 +796,13 @@ function listCopyTargets(places: Place[]): string[] {
 }
 
 /** findOverride returns the fix that overrides the entry at a position. It is null if there is nothing to override. */
-export async function findOverride(place: Place, line: number, column: number): Promise<Fix | null> {
+export async function findOverride(
+  place: Place,
+  line: number,
+  column: number,
+): Promise<Fix | null> {
   if (!place.readOnly) return null;
+
   return editorApi.BuildOverride(place.path, line, column, "").catch(() => null);
 }
 
@@ -759,7 +813,13 @@ let overriding = false;
  * where it went. It does nothing while another override is under way. The promise stays unsettled if the palette's
  * question is closed unanswered.
  */
-export function overrideEntry(place: Place, line: number, column: number, text: string, modId?: string): Promise<void> {
+export function overrideEntry(
+  place: Place,
+  line: number,
+  column: number,
+  text: string,
+  modId?: string,
+): Promise<void> {
   return new Promise((settle) => {
     chooseMod(
       "editor.override",
@@ -768,8 +828,10 @@ export function overrideEntry(place: Place, line: number, column: number, text: 
       (target) => {
         if (overriding) {
           settle();
+
           return;
         }
+
         overriding = true;
         run(async () => {
           try {
@@ -798,12 +860,15 @@ export function overrideEntry(place: Place, line: number, column: number, text: 
 
 /** canSaveAsDds reports whether a file is a mod's picture that is not a DDS already. */
 export function canSaveAsDds(place: Place | null | undefined): boolean {
-  return !!place && !place.readOnly && place.format === Format.FormatImage && !/\.dds$/i.test(place.name);
+  return (
+    !!place && !place.readOnly && place.format === Format.FormatImage && !/\.dds$/i.test(place.name)
+  );
 }
 
 /** findGameCopy returns the game's copy of a mod's file, or undefined if there is none. */
 export function findGameCopy(place: Place, copies: Place[] | null | undefined): Place | undefined {
   const [first] = copies ?? [];
+
   return place.origin !== VANILLA && first?.origin === VANILLA ? first : undefined;
 }
 
@@ -813,10 +878,12 @@ export function findGameCopy(place: Place, copies: Place[] | null | undefined): 
  */
 export async function trashFile(path: string, label: string, note = ""): Promise<string> {
   const body = `${label} goes to PMT's trash.${note}`;
-  if (!(await confirm.open({ title: "Delete?", body, confirm: "Delete", destructive: true }))) return "";
+  if (!(await confirm.open({ title: "Delete?", body, confirm: "Delete", destructive: true })))
+    return "";
   const trashed = await workspaceApi.Delete(path);
   const undo = () => run(() => workspaceApi.Restore(trashed, path));
   toast?.add({ title: "Deleted", description: label, actions: [{ label: "Undo", onClick: undo }] });
+
   return trashed;
 }
 
@@ -833,7 +900,9 @@ export async function removeMod(workspaceId: string, modId: string, name: string
   });
   const editor = useEditorStore();
   const isActive = workspaceId === useWorkspaceStore().activeId();
-  const tabs = isActive ? editor.listTabs().filter((tab) => editor.placeOf(tab.key)?.origin === modId) : [];
+  const tabs = isActive
+    ? editor.listTabs().filter((tab) => editor.placeOf(tab.key)?.origin === modId)
+    : [];
   if (!confirmed || !(await editor.confirmClose(tabs))) return;
   tabs.forEach((tab) => editor.close(tab.id));
   await workspaceApi.RemoveMod(workspaceId, modId);
@@ -842,6 +911,7 @@ export async function removeMod(workspaceId: string, modId: string, name: string
 /** activeModel returns the model of the active tab's file, or null. */
 function activeModel(): Model | null {
   const tab = activeTab();
+
   return tab ? findModel(tab.key) : null;
 }
 
@@ -856,13 +926,17 @@ function actOn<T>(find: () => T | null | undefined, act: (value: T) => void): ()
 /** canChange reports whether the active tab's file is a mod's. */
 function canChange(): boolean {
   const place = useEditorStore().activeFile();
+
   return !!place && !place.readOnly;
 }
 
 /** hasGameCopy reports whether the active tab's file is a mod's with a game copy already loaded. */
 function hasGameCopy(): boolean {
   const place = useEditorStore().activeFile();
-  return !!place && !!findGameCopy(place, useQueryCache().getQueryData(copiesQuery(place.path).key));
+
+  return (
+    !!place && !!findGameCopy(place, useQueryCache().getQueryData(copiesQuery(place.path).key))
+  );
 }
 
 /** canUseGit reports whether the active tab's file is a mod's, and that mod is in a repository. */
@@ -877,8 +951,10 @@ function chooseRepository(id: string, label: string, act: (root: string) => void
   if (!root && repositories.length === 1) root = repositories[0]?.root ?? "";
   if (root) {
     act(root);
+
     return;
   }
+
   const items = repositories.map((repository) => ({
     label: (repository.origins ?? []).map(useWorkspaceStore().originName).join(", "),
     suffix: repository.root,
@@ -920,7 +996,8 @@ function runAction(id: string): void {
   const editors = monaco.editor.getEditors();
   const model = activeModel()?.model;
   const target =
-    editors.find((editor) => editor.hasTextFocus()) ?? editors.find((editor) => editor.getModel() === model);
+    editors.find((editor) => editor.hasTextFocus()) ??
+    editors.find((editor) => editor.getModel() === model);
   void target?.getAction(id)?.run();
 }
 
@@ -952,6 +1029,10 @@ async function openAlmanac(model: Model): Promise<void> {
 /** createPath asks where to make a new file or folder. Cancelling does nothing. */
 async function createPath(place: Place, folder: boolean): Promise<void> {
   const title = folder ? "New folder" : "New file";
-  const path = await Dialogs.SaveFile({ Title: title, Directory: place.root, ButtonText: "Create" });
+  const path = await Dialogs.SaveFile({
+    Title: title,
+    Directory: place.root,
+    ButtonText: "Create",
+  });
   if (path) await (folder ? workspaceApi.CreateFolder(path) : workspaceApi.CreateFile(path));
 }

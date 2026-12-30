@@ -65,24 +65,33 @@ const { isNew: patchIsNew } = useSeenPatch();
  */
 const tabDots = computed((): Partial<Record<WorkspacePage, { color: string; title: string }>> => {
   const worst = findSeverity(report.value?.worst);
+
   return {
-    health: worst?.counts ? { color: `var(--ui-${worst.color})`, title: `Health found ${worst.label}` } : undefined,
+    health: worst?.counts
+      ? { color: `var(--ui-${worst.color})`, title: `Health found ${worst.label}` }
+      : undefined,
     "patch-center": patchIsNew.value
       ? { color: "var(--purple)", title: "A version that touches your mods is new" }
       : undefined,
   };
 });
 
-const active = computed(() => workspaces.value?.find((row) => row.record.id === workspace.activeId()));
+const active = computed(() =>
+  workspaces.value?.find((row) => row.record.id === workspace.activeId()),
+);
 const activeGame = computed(() => active.value?.game?.id ?? "");
 const tools = computed(listShownTools);
 const activeIcon = computed(() => gameIcon(activeGame.value));
 const { mutate: rescan } = useRescan();
 
-if (IS_MAIN) onScopeDispose(Events.On("workspace:game-exited", ({ data }) => void announceExit(data)));
+if (IS_MAIN)
+  onScopeDispose(Events.On("workspace:game-exited", ({ data }) => void announceExit(data)));
 
 const maximized = shallowRef(false);
-const checkMaximized = useDebounceFn(async () => (maximized.value = await Window.IsMaximised()), 100);
+const checkMaximized = useDebounceFn(
+  async () => (maximized.value = await Window.IsMaximised()),
+  100,
+);
 useEventListener(window, "resize", () => void checkMaximized());
 void checkMaximized();
 
@@ -103,7 +112,9 @@ const windowButtons = computed(() => [
 const bar = useTemplateRef("bar");
 const { width } = useElementSize(bar);
 const compact = computed(
-  () => width.value > 0 && width.value < (1110 * (Number(settings.value("appearance.scale")) || 100)) / 100,
+  () =>
+    width.value > 0 &&
+    width.value < (1110 * (Number(settings.value("appearance.scale")) || 100)) / 100,
 );
 
 /** isPopped reports whether a page is shown in a window of its own. */
@@ -165,11 +176,13 @@ const switcher = computed(
       ...(games.value ?? []).flatMap((game) => {
         const rows = (workspaces.value ?? []).filter((row) => row.game?.id === game.id);
         if (!rows.length) return [];
+
         return [
           [
             { type: "label" as const, label: game.name, slot: "game" as const, game: game.id },
             ...rows.map(({ record }) => {
               const active = record.id === workspace.activeId();
+
               return {
                 label: record.name,
                 slot: "workspace" as const,
@@ -194,12 +207,17 @@ function toggleDark(): void {
 function resolveLink(id: string) {
   const name = route.name;
   if (name && isWorkspacePage(name)) return { name, params: { id } };
-  return homeRoute(id, workspaces.value?.find((row) => row.record.id === id)?.record.homePage ?? "");
+
+  return homeRoute(
+    id,
+    workspaces.value?.find((row) => row.record.id === id)?.record.homePage ?? "",
+  );
 }
 
 /** resolveTabLink returns the link of a page's tab: where the page was last shown, or its start if it is shown now. */
 function resolveTabLink(name: WorkspacePage) {
   const first = { name, params: { id: workspace.activeId() } };
+
   return route.name === name ? first : (paths.get(router.resolve(first).path) ?? first);
 }
 
@@ -212,9 +230,16 @@ function tabClass(isShown: boolean): string[] {
 function tabMenu(name: WorkspacePage): ContextMenuItem[] {
   if (!canPopOut(name)) return [];
   if (!isPopped(name))
-    return [{ label: "Open in a new window", icon: "i-lucide-app-window", onSelect: () => popOut(name) }];
+    return [
+      { label: "Open in a new window", icon: "i-lucide-app-window", onSelect: () => popOut(name) },
+    ];
+
   return [
-    { label: "Show window", icon: "i-lucide-app-window", onSelect: () => windows.showWindow(pageWindow(name)) },
+    {
+      label: "Show window",
+      icon: "i-lucide-app-window",
+      onSelect: () => windows.showWindow(pageWindow(name)),
+    },
     {
       label: "Back into the main window",
       icon: "i-lucide-panel-top-close",
@@ -248,10 +273,20 @@ async function announceExit(dumpsFresher: boolean): Promise<void> {
         label: "Open the error log",
         icon: "i-lucide-activity",
         onClick: () =>
-          void router.push({ name: "health", params: { id: workspace.activeId() }, query: { view: "log" } }),
+          void router.push({
+            name: "health",
+            params: { id: workspace.activeId() },
+            query: { view: "log" },
+          }),
       },
       ...(dumpsFresher && install
-        ? [{ label: "Rescan the install", icon: "i-lucide-refresh-cw", onClick: () => rescan(install) }]
+        ? [
+            {
+              label: "Rescan the install",
+              icon: "i-lucide-refresh-cw",
+              onClick: () => rescan(install),
+            },
+          ]
         : []),
     ],
     duration: dumpsFresher ? 0 : undefined,
@@ -265,7 +300,10 @@ async function describeLog(): Promise<string | undefined> {
     const logged = (diagnostics ?? []).filter((diagnostic) => diagnostic.origin);
     const lines = countDiagnostics(logged);
     if (!lines) return "Your mods logged nothing in the game's error log.";
-    const names = list([...new Set(logged.map((diagnostic) => workspace.originName(diagnostic.origin)))]);
+    const names = list([
+      ...new Set(logged.map((diagnostic) => workspace.originName(diagnostic.origin))),
+    ]);
+
     return `${names} logged ${plural(lines, "line")} in the game's error log this run.`;
   } catch {
     return undefined;
@@ -276,7 +314,10 @@ async function describeLog(): Promise<string | undefined> {
 function styleButton(region: string): string[] {
   if (ROUND) return [ROUND_BUTTON];
   const hover =
-    region === "close" ? "hover:bg-(--window-close) hover:text-white" : "hover:bg-accented hover:text-highlighted";
+    region === "close"
+      ? "hover:bg-(--window-close) hover:text-white"
+      : "hover:bg-accented hover:text-highlighted";
+
   return [SQUARE_BUTTON, hover];
 }
 </script>
@@ -295,7 +336,8 @@ function styleButton(region: string): string[] {
       class="-my-px flex shrink-0 items-center gap-1.5 self-stretch border-y-2 border-transparent px-1 text-13 font-semibold text-highlighted"
       :class="[
         IS_MAIN && 'hover:bg-accented',
-        (route.name === 'library' || route.name === 'new-mod' || route.name === 'wizard') && 'border-b-primary',
+        (route.name === 'library' || route.name === 'new-mod' || route.name === 'wizard') &&
+          'border-b-primary',
       ]"
       data-art
     >
@@ -322,7 +364,12 @@ function styleButton(region: string): string[] {
         }"
       >
         <template #game-leading="{ item }">
-          <img :src="gameIcon(item.game)" :alt="item.game" class="size-4 shrink-0 rounded-sm object-contain" data-art />
+          <img
+            :src="gameIcon(item.game)"
+            :alt="item.game"
+            class="size-4 shrink-0 rounded-sm object-contain"
+            data-art
+          />
         </template>
         <template #workspace-trailing="{ active: isOpen }">
           <UIcon v-if="isOpen" name="i-lucide-check" class="size-3.5 text-primary" />
@@ -340,13 +387,23 @@ function styleButton(region: string): string[] {
             class="size-4.5 shrink-0 rounded-sm object-contain"
             data-art
           />
-          <span class="min-w-0 flex-1 truncate text-start">{{ active?.record.name ?? "Choose a workspace" }}</span>
+          <span class="min-w-0 flex-1 truncate text-start">{{
+            active?.record.name ?? "Choose a workspace"
+          }}</span>
         </UButton>
       </UDropdownMenu>
 
       <!-- The tabs give way last, after the search bar and the switcher; the window buttons never do. -->
-      <nav v-if="active" class="-my-px ms-1 flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden">
-        <UContextMenu v-for="name in tools" :key="name" :items="tabMenu(name)" :disabled="!canPopOut(name)">
+      <nav
+        v-if="active"
+        class="-my-px ms-1 flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden"
+      >
+        <UContextMenu
+          v-for="name in tools"
+          :key="name"
+          :items="tabMenu(name)"
+          :disabled="!canPopOut(name)"
+        >
           <button
             v-if="isPopped(name)"
             type="button"
@@ -408,7 +465,13 @@ function styleButton(region: string): string[] {
       >
         <UIcon name="i-lucide-search" class="size-3.5 shrink-0" />
         <span class="grow truncate text-start @max-[5rem]:hidden">Search and commands</span>
-        <UKbd v-for="kbd in findKbds('palette.open')" :key="kbd" :value="kbd" size="sm" class="@max-[11rem]:hidden" />
+        <UKbd
+          v-for="kbd in findKbds('palette.open')"
+          :key="kbd"
+          :value="kbd"
+          size="sm"
+          class="@max-[11rem]:hidden"
+        />
       </button>
     </span>
     <span :class="CAPTION" class="min-w-6 grow" @dblclick="Window.ToggleMaximise()" />
@@ -431,7 +494,13 @@ function styleButton(region: string): string[] {
       </UChip>
     </UTooltip>
     <UDropdownMenu :items="gearMenu" :content="{ align: 'end' }">
-      <UButton icon="i-lucide-settings" variant="ghost" size="sm" square aria-label="Settings and help" />
+      <UButton
+        icon="i-lucide-settings"
+        variant="ghost"
+        size="sm"
+        square
+        aria-label="Settings and help"
+      />
     </UDropdownMenu>
     <div class="-my-px flex shrink-0 self-stretch" :class="ROUND && 'items-center gap-2.5 pe-2.5'">
       <button

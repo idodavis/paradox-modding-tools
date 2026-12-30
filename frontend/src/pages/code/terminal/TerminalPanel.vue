@@ -44,7 +44,9 @@ const term = shallowRef("");
 // The active shell's rows as text, read while the find box is open.
 const rows = shallowRef<string[]>([]);
 
-const current = computed(() => terminal.consoles.find((session) => session.shell.id === terminal.active));
+const current = computed(() =>
+  terminal.consoles.find((session) => session.shell.id === terminal.active),
+);
 const hasFile = computed(() => !!terminal.findFile());
 const windows = useWindowsStore();
 const { data: installedShells } = useQuery(installedShellsQuery);
@@ -63,7 +65,10 @@ const programItems = computed<DropdownMenuItem[]>(() =>
 const loadRows = useThrottleFn(() => {
   const buffer = current.value?.xterm.buffer.active;
   rows.value = buffer
-    ? Array.from({ length: buffer.length }, (_, row) => buffer.getLine(row)?.translateToString(true) ?? "")
+    ? Array.from(
+        { length: buffer.length },
+        (_, row) => buffer.getLine(row)?.translateToString(true) ?? "",
+      )
     : [];
 }, 200);
 
@@ -112,7 +117,9 @@ function newShell(): void {
 
 /** describeShell returns where a shell started: the name of the mod in its folder, else the folder. */
 function describeShell(shell: Shell): string {
-  return workspace.listMods().find((mod) => mod.dir === shell.folder)?.descriptor.name ?? shell.folder;
+  return (
+    workspace.listMods().find((mod) => mod.dir === shell.folder)?.descriptor.name ?? shell.folder
+  );
 }
 
 /** showHit scrolls the active shell to the given row and selects the find term in it. */
@@ -121,7 +128,11 @@ function showHit(row: number): void {
   const needle = term.value.trim().toLowerCase();
   if (!xterm) return;
   xterm.scrollToLine(row);
-  xterm.select(Math.max((rows.value[row] ?? "").toLowerCase().indexOf(needle), 0), row, needle.length);
+  xterm.select(
+    Math.max((rows.value[row] ?? "").toLowerCase().indexOf(needle), 0),
+    row,
+    needle.length,
+  );
 }
 
 /** closeFind closes the find box and returns the focus to the shell. */
@@ -136,7 +147,14 @@ function closeFind(): void {
 <template>
   <div v-if="!terminal.holding" class="flex flex-col gap-2 px-3 py-2 text-12 text-dimmed">
     The shells are in the terminal's own window.
-    <div><UButton label="Show window" size="xs" variant="ghost" @click="windows.showWindow('terminal')" /></div>
+    <div>
+      <UButton
+        label="Show window"
+        size="xs"
+        variant="ghost"
+        @click="windows.showWindow('terminal')"
+      />
+    </div>
   </div>
   <USplitter
     v-else
@@ -171,7 +189,10 @@ function closeFind(): void {
           @hit="showHit"
           @close="closeFind"
         />
-        <p v-if="!terminal.consoles.length" class="absolute inset-0 px-3.5 py-2 text-12 text-dimmed">
+        <p
+          v-if="!terminal.consoles.length"
+          class="absolute inset-0 px-3.5 py-2 text-12 text-dimmed"
+        >
           No shell is running.
         </p>
       </div>
@@ -184,7 +205,13 @@ function closeFind(): void {
         <UContextMenu
           v-for="session in terminal.consoles"
           :key="session.shell.id"
-          :items="[{ label: 'Close the shell', icon: 'i-lucide-x', onSelect: () => terminal.close(session.shell.id) }]"
+          :items="[
+            {
+              label: 'Close the shell',
+              icon: 'i-lucide-x',
+              onSelect: () => terminal.close(session.shell.id),
+            },
+          ]"
         >
           <div
             role="button"
@@ -195,10 +222,17 @@ function closeFind(): void {
                 ? 'bg-elevated text-highlighted ring ring-accented ring-inset'
                 : 'text-dimmed hover:text-toned',
             ]"
-            :title="collapsed ? `${session.shell.name}, ${describeShell(session.shell)}` : session.shell.folder"
+            :title="
+              collapsed
+                ? `${session.shell.name}, ${describeShell(session.shell)}`
+                : session.shell.folder
+            "
             @click="terminal.active = session.shell.id"
           >
-            <UIcon :name="ICONS[session.shell.name] ?? 'i-codicon-terminal'" class="size-3.5 shrink-0" />
+            <UIcon
+              :name="ICONS[session.shell.name] ?? 'i-codicon-terminal'"
+              class="size-3.5 shrink-0"
+            />
             <template v-if="!collapsed">
               <span class="flex min-w-0 grow flex-col">
                 <span class="truncate">{{ session.shell.name }}</span>
@@ -251,7 +285,13 @@ function closeFind(): void {
             />
           </UDropdownMenu>
           <UDropdownMenu :items="programItems" :content="{ align: 'end' }">
-            <UButton icon="i-lucide-chevron-down" variant="ghost" color="neutral" square aria-label="Choose a shell" />
+            <UButton
+              icon="i-lucide-chevron-down"
+              variant="ghost"
+              color="neutral"
+              square
+              aria-label="Choose a shell"
+            />
           </UDropdownMenu>
         </UFieldGroup>
       </div>

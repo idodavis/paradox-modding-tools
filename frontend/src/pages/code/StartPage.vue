@@ -18,9 +18,19 @@ import OriginChip from "../../ui/OriginChip.vue";
 import SettingsSection from "../../ui/SettingsSection.vue";
 
 /** An Action is the button on a line of Where you left off: a page to open or a thing to do. */
-type Action = { label: string; to?: RouteLocationRaw; onSelect?: () => void };
+interface Action {
+  label: string;
+  to?: RouteLocationRaw;
+  onSelect?: () => void;
+}
 /** A Line is one page, or the game's documentation, that needs the user: its dot's color, what it says, its action. */
-type Line = { id: string; color: string; title: string; note: string; action: Action };
+interface Line {
+  id: string;
+  color: string;
+  title: string;
+  note: string;
+  action: Action;
+}
 
 /** The most mods a line names; the rest are counted. */
 const MODS_NAMED = 3;
@@ -49,7 +59,9 @@ const GUIDE = findCommand("docs.guide");
 
 const row = computed(() => workspace.active());
 const mods = computed(() => workspace.listOwnMods());
-const roots = computed(() => [...new Set(mods.value.flatMap((mod) => git.findRoot({ origin: mod.id }) || []))]);
+const roots = computed(() => [
+  ...new Set(mods.value.flatMap((mod) => git.findRoot({ origin: mod.id }) || [])),
+]);
 
 const { data: state } = useQuery(stateQuery);
 const { severities, findSeverity } = useSeverities();
@@ -63,12 +75,15 @@ const { data: work, refresh: refreshWork } = useQuery(() => ({
 }));
 
 const groups = computed(() => keyBy(report.value?.mods ?? [], (group) => group.mod));
-const countedSeverities = computed(() => (severities.value ?? []).filter((severity) => severity.counts));
+const countedSeverities = computed(() =>
+  (severities.value ?? []).filter((severity) => severity.counts),
+);
 const recent = computed(() => editor.listRecent());
 const known = computed(() =>
-  KNOWN.map((hint) => ({ note: hint.note, keys: hint.command ? findKbds(hint.command) : (hint.keys ?? []) })).filter(
-    (hint) => hint.keys.length,
-  ),
+  KNOWN.map((hint) => ({
+    note: hint.note,
+    keys: hint.command ? findKbds(hint.command) : (hint.keys ?? []),
+  })).filter((hint) => hint.keys.length),
 );
 const lines = computed<Line[]>(() =>
   [describePatchNotes(), describeKnowledge(), describeHealth(), describeSourceControl()].filter(
@@ -91,7 +106,10 @@ function severityColor(key: string | undefined): string {
 /** describeMods names the given mods, then counts the rest. */
 function describeMods(ids: string[]): string {
   const names = ids.slice(0, MODS_NAMED).map((id) => workspace.originName(id));
-  return ids.length > MODS_NAMED ? `${names.join(", ")} and ${ids.length - MODS_NAMED} more…` : list(names);
+
+  return ids.length > MODS_NAMED
+    ? `${names.join(", ")} and ${ids.length - MODS_NAMED} more…`
+    : list(names);
 }
 
 /**
@@ -105,12 +123,16 @@ function describePatchNotes(): Line | undefined {
   );
   const [first] = diagnostics;
   if (!first) return undefined;
+
   return {
     id: "patch-center",
     color: severityColor(first.severity),
     title: first.label,
     note: describeMods(diagnostics.map(findOwner)),
-    action: { label: "Open Patch Center", to: { name: "patch-center", params: { id: workspace.activeId() } } },
+    action: {
+      label: "Open Patch Center",
+      to: { name: "patch-center", params: { id: workspace.activeId() } },
+    },
   };
 }
 
@@ -118,6 +140,7 @@ function describePatchNotes(): Line | undefined {
 function describeKnowledge(): Line | undefined {
   const dumps = state.value?.open ? state.value.dumps : undefined;
   if (!dumps || dumps.current) return undefined;
+
   return {
     id: "knowledge",
     color: "var(--ui-warning)",
@@ -133,7 +156,10 @@ function describeHealth(): Line | undefined {
     countedSeverities.value.some(({ key }) => groups.value[mod.id]?.phrases?.[key]),
   );
   if (!flagged.length) return undefined;
-  const worst = countedSeverities.value.find(({ key }) => flagged.some((mod) => groups.value[mod.id]?.worst === key));
+  const worst = countedSeverities.value.find(({ key }) =>
+    flagged.some((mod) => groups.value[mod.id]?.worst === key),
+  );
+
   return {
     id: "health",
     color: severityColor(worst?.key),
@@ -147,6 +173,7 @@ function describeHealth(): Line | undefined {
 function describeSourceControl(): Line | undefined {
   const changed = mods.value.filter((mod) => countChanges(mod));
   if (!changed.length) return undefined;
+
   return {
     id: "source-control",
     color: "var(--fg-3)",
@@ -160,6 +187,7 @@ function describeSourceControl(): Line | undefined {
 function countChanges(mod: Mod): number {
   const repository = work.value?.[roots.value.indexOf(git.findRoot({ origin: mod.id }))];
   if (!repository?.commit) return 0;
+
   return repository.status?.changes?.filter((change) => change.place.origin === mod.id).length ?? 0;
 }
 </script>
@@ -168,10 +196,17 @@ function countChanges(mod: Mod): number {
   <div class="flex min-h-0 flex-1 flex-col items-center overflow-y-auto bg-(--bg-0) px-6 py-9">
     <div class="flex w-205 max-w-full flex-col gap-6.5">
       <div v-if="row" class="flex items-center gap-3.5">
-        <img v-if="row.game" :src="gameIcon(row.game.id)" :alt="row.game.name" class="size-10 object-contain" />
+        <img
+          v-if="row.game"
+          :src="gameIcon(row.game.id)"
+          :alt="row.game.name"
+          class="size-10 object-contain"
+        />
         <div class="flex min-w-0 flex-col gap-0.5">
           <h1 class="truncate text-20">{{ row.record.name }}</h1>
-          <span class="text-12 text-dimmed">{{ [row.game?.name, row.install.version].filter(Boolean).join(" ") }}</span>
+          <span class="text-12 text-dimmed">{{
+            [row.game?.name, row.install.version].filter(Boolean).join(" ")
+          }}</span>
         </div>
       </div>
 
@@ -251,8 +286,14 @@ function countChanges(mod: Mod): number {
       <section v-if="known.length" class="flex flex-col gap-2.5">
         <h2 class="text-12 font-semibold text-dimmed">Worth knowing</h2>
         <div class="grid grid-cols-3 gap-x-6 gap-y-2.5">
-          <span v-for="hint in known" :key="hint.note" class="flex items-center gap-2 text-12 text-toned">
-            <span class="flex shrink-0 gap-1"><UKbd v-for="key in hint.keys" :key="key" :value="key" /></span>
+          <span
+            v-for="hint in known"
+            :key="hint.note"
+            class="flex items-center gap-2 text-12 text-toned"
+          >
+            <span class="flex shrink-0 gap-1"
+              ><UKbd v-for="key in hint.keys" :key="key" :value="key"
+            /></span>
             {{ hint.note }}
           </span>
         </div>

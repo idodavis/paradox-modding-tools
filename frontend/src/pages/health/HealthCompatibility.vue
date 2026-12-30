@@ -41,7 +41,10 @@ const filter = defineModel<string>("filter", { default: "" });
 const checks = defineModel<string[]>("checks", { default: () => [] });
 
 /** The kinds of check whose rows have a menu to compare, open or ignore their copies. */
-const MENU_KINDS: (CheckKind | undefined)[] = [CheckKind.KindConflict, CheckKind.KindSharedLocalization];
+const MENU_KINDS: (CheckKind | undefined)[] = [
+  CheckKind.KindConflict,
+  CheckKind.KindSharedLocalization,
+];
 
 const workspace = useWorkspaceStore();
 const { data: state } = useQuery(stateQuery);
@@ -53,6 +56,7 @@ const gains = computed(() => Object.entries(groupBy(changes, (change) => change.
 /** describeGain returns what a mod would win, as "3 definitions and 1 file". */
 function describeGain(moved: WinnerChange[]): string {
   const [files, definitions] = partition(moved, (change) => change.isFile);
+
   return list([
     ...(definitions.length ? [plural(definitions.length, "definition")] : []),
     ...(files.length ? [plural(files.length, "file")] : []),
@@ -66,7 +70,8 @@ const { mutate: stopIgnoring } = useMutation({
   mutation: (pair: [string, string]) => RemoveIgnoredPair(pair[0], pair[1]),
 });
 const { mutate: switchMod } = useMutation({
-  mutation: (mod: string) => workspace.updateMod(workspace.activeId(), mod, { leftOut: !workspace.isLeftOut(mod) }),
+  mutation: (mod: string) =>
+    workspace.updateMod(workspace.activeId(), mod, { leftOut: !workspace.isLeftOut(mod) }),
 });
 /** The mods left out of the checks. */
 const leftOut = computed(() => listLeftOut(mods));
@@ -95,6 +100,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
     icon: "i-lucide-eye-off",
     onSelect: () => ignorePair([first, second]),
   }));
+
   return [[...compare, ...copies], ignores].filter((group) => group.length);
 }
 </script>
@@ -119,12 +125,23 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
           class="shrink-0"
           @click="order = mods.map((mod) => mod.id)"
         />
-        <UButton label="Save as workspace order" class="shrink-0" :loading="saving" @click="emit('save')" />
+        <UButton
+          label="Save as workspace order"
+          class="shrink-0"
+          :loading="saving"
+          @click="emit('save')"
+        />
       </template>
     </div>
-    <UCollapsible v-if="guide" class="mx-4 mb-2.5 shrink-0 rounded-lg border border-default bg-muted text-12">
+    <UCollapsible
+      v-if="guide"
+      class="mx-4 mb-2.5 shrink-0 rounded-lg border border-default bg-muted text-12"
+    >
       <template #default="{ open: guiding }">
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-1.5 text-toned hover:text-highlighted">
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 px-3 py-1.5 text-toned hover:text-highlighted"
+        >
           <UIcon
             name="i-lucide-chevron-right"
             class="size-3.5 text-dimmed transition-transform"
@@ -134,38 +151,46 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
         </button>
       </template>
       <template #content>
-        <div class="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto border-t border-default px-3 py-2.5 text-toned">
+        <div
+          class="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto border-t border-default px-3 py-2.5 text-toned"
+        >
           <p>
-            <b class="font-semibold text-highlighted">Files.</b> The game and every mod are read as one set of folders.
-            When two mods ship a file at the same path, only the one lower in the load order is read, and it replaces
-            the whole file. {{ guide.files }}
+            <b class="font-semibold text-highlighted">Files.</b> The game and every mod are read as
+            one set of folders. When two mods ship a file at the same path, only the one lower in
+            the load order is read, and it replaces the whole file. {{ guide.files }}
           </p>
           <p>
-            <b class="font-semibold text-highlighted">Definitions.</b> Inside a folder, the game reads every file, its
-            own and all the mods', in one list sorted by file name (digits before capital letters before small ones; a
-            folder's files before its subfolders'). The load order does not change that list, which is why mods name
-            files 00_ or zz_.
+            <b class="font-semibold text-highlighted">Definitions.</b> Inside a folder, the game
+            reads every file, its own and all the mods', in one list sorted by file name (digits
+            before capital letters before small ones; a folder's files before its subfolders'). The
+            load order does not change that list, which is why mods name files 00_ or zz_.
           </p>
           <p><b class="font-semibold text-highlighted">Which copy is kept.</b> {{ guide.kept }}</p>
           <p>
-            <b class="font-semibold text-highlighted">What the load order changes.</b> {{ guide.changes }} Health
-            suggests a new order only where it would change the outcome.
+            <b class="font-semibold text-highlighted">What the load order changes.</b>
+            {{ guide.changes }} Health suggests a new order only where it would change the outcome.
           </p>
           <p>
-            <b class="font-semibold text-highlighted">Severities.</b> Critical: a mod's copy is never used, a file it
-            replaces leaves out keys still in use, a dependency is missing, or which copy the game keeps is not
-            documented. Warning: a localization key several mods define. Info: a mod overriding the game, or a conflict
-            between mods where the winner declares the other as a dependency or you ignored the pair. A declared
-            dependency lowering a conflict is Health's judgment, not a game rule.
+            <b class="font-semibold text-highlighted">Severities.</b> Critical: a mod's copy is
+            never used, a file it replaces leaves out keys still in use, a dependency is missing, or
+            which copy the game keeps is not documented. Warning: a localization key several mods
+            define. Info: a mod overriding the game, or a conflict between mods where the winner
+            declares the other as a dependency or you ignored the pair. A declared dependency
+            lowering a conflict is Health's judgment, not a game rule.
           </p>
         </div>
       </template>
     </UCollapsible>
     <div class="flex shrink-0 items-start gap-2 px-4 pb-2.5">
-      <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted">Load order</span>
+      <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted"
+        >Load order</span
+      >
       <LoadOrder v-model:order="order" editable class="min-w-0" @toggle="switchMod" />
     </div>
-    <p v-if="leftOut.length" class="flex shrink-0 items-center gap-1.5 px-4 pb-2.5 text-12 text-dimmed">
+    <p
+      v-if="leftOut.length"
+      class="flex shrink-0 items-center gap-1.5 px-4 pb-2.5 text-12 text-dimmed"
+    >
       <UIcon name="i-lucide-eye-off" class="size-3.5 shrink-0" />
       {{ list(leftOut) }}
       {{
@@ -183,7 +208,11 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
           {{ workspace.originName(mod) }} would then win {{ describeGain(moved) }}
         </span>
         <span class="max-h-14 overflow-auto text-11 text-dimmed">
-          <span v-for="change in moved" :key="`${change.database}:${change.key}`" class="me-3 inline-block">
+          <span
+            v-for="change in moved"
+            :key="`${change.database}:${change.key}`"
+            class="me-3 inline-block"
+          >
             <span class="font-mono text-toned">{{ change.key }}</span>
             from {{ workspace.originName(change.before) }}
           </span>
@@ -212,7 +241,10 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
           class="shrink-0"
           @click.stop="stopIgnoring([diagnostic.mods?.[0] ?? '', diagnostic.mods?.[1] ?? ''])"
         />
-        <UDropdownMenu v-else-if="MENU_KINDS.includes(diagnostic.kind)" :items="buildMenu(diagnostic)">
+        <UDropdownMenu
+          v-else-if="MENU_KINDS.includes(diagnostic.kind)"
+          :items="buildMenu(diagnostic)"
+        >
           <UTooltip text="Compare, open or ignore">
             <UButton
               icon="i-lucide-ellipsis"

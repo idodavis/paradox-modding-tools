@@ -37,7 +37,9 @@ const store = useVisualStore();
 const toast = useToast();
 const pane = useTemplateRef("pane");
 const content = useTemplateRef("content");
-const paint = computed(() => BACKDROPS.find(({ value }) => value === store.backdrop)?.paint ?? store.backdrop);
+const paint = computed(
+  () => BACKDROPS.find(({ value }) => value === store.backdrop)?.paint ?? store.backdrop,
+);
 
 const { mutate: exportPng, isLoading: isExporting } = useMutation({
   mutation: async () => {
@@ -50,9 +52,11 @@ const { mutate: exportPng, isLoading: isExporting } = useMutation({
     if (!target) return "";
     const bytes = new Uint8Array(await blob.arrayBuffer());
     await visual.ExportPNG(target, bytes.toBase64());
+
     return target;
   },
-  onSuccess: (target) => target && toast.add({ title: "PNG saved", description: target, color: "success" }),
+  onSuccess: (target) =>
+    target && toast.add({ title: "PNG saved", description: target, color: "success" }),
 });
 
 let camera: PanzoomObject | null = null;
@@ -72,7 +76,9 @@ const sharpen = useDebounceFn(() => {
   const layer = content.value;
   if (!layer) return;
   layer.style.willChange = "auto";
-  requestAnimationFrame(() => requestAnimationFrame(() => layer.style.removeProperty("will-change")));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => layer.style.removeProperty("will-change")),
+  );
 }, 250);
 
 /** fit shows a box of the picture whole in the middle of the pane, or all of the picture with no box. */
@@ -82,7 +88,11 @@ function fit(box?: DOMRect): void {
   if (!camera || !room || !picture?.offsetWidth || !picture.offsetHeight) return;
   const area = box ?? new DOMRect(0, 0, picture.offsetWidth, picture.offsetHeight);
   if (!area.width || !area.height) return;
-  const scale = Math.min(1, (room.clientWidth - MARGIN) / area.width, (room.clientHeight - MARGIN) / area.height);
+  const scale = Math.min(
+    1,
+    (room.clientWidth - MARGIN) / area.width,
+    (room.clientHeight - MARGIN) / area.height,
+  );
   camera.zoom(scale, { animate: false });
   camera.pan(
     picture.offsetWidth / 2 - (area.x + area.width / 2),
@@ -99,7 +109,13 @@ function reveal(box: DOMRect): void {
   if (!camera || !room || !origin) return;
   const [left, top] = [origin.left + box.left * zoom.value, origin.top + box.top * zoom.value];
   const [width, height] = [box.width * zoom.value, box.height * zoom.value];
-  if (left >= room.left && left + width <= room.right && top >= room.top && top + height <= room.bottom) return;
+  if (
+    left >= room.left &&
+    left + width <= room.right &&
+    top >= room.top &&
+    top + height <= room.bottom
+  )
+    return;
   const across = room.left + room.width / 2 - (left + width / 2);
   const down = room.top + room.height / 2 - (top + height / 2);
   camera.pan(across / zoom.value, down / zoom.value, { relative: true, animate: false });
@@ -115,7 +131,11 @@ function applyZoom(level: number): void {
 /** onWheel zooms around the pointer with Ctrl and the wheel, and pans with the wheel alone. */
 function onWheel(event: WheelEvent): void {
   if (event.ctrlKey) camera?.zoomWithWheel(event, { step: 0.25 });
-  else camera?.pan(-event.deltaX / zoom.value, -event.deltaY / zoom.value, { relative: true, animate: false });
+  else
+    camera?.pan(-event.deltaX / zoom.value, -event.deltaY / zoom.value, {
+      relative: true,
+      animate: false,
+    });
   fitBox.value = null;
 }
 
@@ -128,7 +148,12 @@ function onClick(event: MouseEvent): void {
 onMounted(() => {
   const element = content.value;
   if (!element) return;
-  const panzoom = Panzoom(element, { canvas: true, minScale: MIN_ZOOM, maxScale: MAX_ZOOM, cursor: "grab" });
+  const panzoom = Panzoom(element, {
+    canvas: true,
+    minScale: MIN_ZOOM,
+    maxScale: MAX_ZOOM,
+    cursor: "grab",
+  });
   camera = panzoom;
   element.addEventListener("panzoomchange", () => {
     if (panzoom.getScale() !== zoom.value) void sharpen();

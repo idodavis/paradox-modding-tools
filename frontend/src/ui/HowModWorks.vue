@@ -33,7 +33,11 @@ const uses = computed(() => [
 /** openCompatibility shows Health's compatibility for the open workspace and closes the dialog. */
 function openCompatibility(): void {
   open.value = false;
-  void router.push({ name: "health", params: { id: workspace.activeId() }, query: { view: "conflicts" } });
+  void router.push({
+    name: "health",
+    params: { id: workspace.activeId() },
+    query: { view: "conflicts" },
+  });
 }
 </script>
 
@@ -47,7 +51,9 @@ function openCompatibility(): void {
     <template #body>
       <div class="flex flex-col gap-5">
         <div class="flex items-stretch gap-2.5">
-          <div class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-default bg-muted px-3.5 py-3">
+          <div
+            class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-default bg-muted px-3.5 py-3"
+          >
             <div class="flex items-center gap-1.5">
               <span class="size-2 shrink-0 rounded-full bg-(--game)" />
               <span class="text-13 font-semibold">The game's files</span>
@@ -56,11 +62,18 @@ function openCompatibility(): void {
             </div>
             <span class="font-mono text-12 text-dimmed">{{ example?.folder }}</span>
             <div class="flex flex-col items-start gap-1">
-              <UBadge v-for="entry in example?.names ?? []" :key="entry" :label="entry" class="font-mono" />
+              <UBadge
+                v-for="entry in example?.names ?? []"
+                :key="entry"
+                :label="entry"
+                class="font-mono"
+              />
             </div>
           </div>
           <UIcon name="i-lucide-arrow-right" class="size-5 shrink-0 self-center text-dimmed" />
-          <div class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-default bg-muted px-3.5 py-3">
+          <div
+            class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-default bg-muted px-3.5 py-3"
+          >
             <div class="flex items-center gap-1.5">
               <span class="size-2 shrink-0 rounded-full bg-(--o1)" />
               <span class="truncate text-13 font-semibold">{{ title }}</span>
@@ -70,7 +83,10 @@ function openCompatibility(): void {
             <span class="font-mono text-12 text-dimmed">{{ example?.folder }}</span>
             <div class="flex flex-col gap-1">
               <span class="flex items-center gap-2">
-                <UBadge :label="`${example?.modes ? 'REPLACE:' : ''}${example?.names?.[0] ?? ''}`" class="font-mono" />
+                <UBadge
+                  :label="`${example?.modes ? 'REPLACE:' : ''}${example?.names?.[0] ?? ''}`"
+                  class="font-mono"
+                />
                 <span class="text-12 text-dimmed">changed</span>
               </span>
               <span class="flex items-center gap-2">
@@ -80,7 +96,9 @@ function openCompatibility(): void {
             </div>
           </div>
           <UIcon name="i-lucide-arrow-right" class="size-5 shrink-0 self-center text-dimmed" />
-          <div class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-accented bg-elevated px-3.5 py-3">
+          <div
+            class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-accented bg-elevated px-3.5 py-3"
+          >
             <span class="text-13 font-semibold">What the game uses</span>
             <span class="text-12 text-dimmed">One copy of each definition</span>
             <div class="flex flex-col gap-1">
@@ -105,10 +123,14 @@ function openCompatibility(): void {
     </template>
     <template #footer="{ close }">
       <span class="grow text-12 text-dimmed">
-        What a key is, a trait or an event, decides which copy the game keeps. The rules are at the top of Health's
-        compatibility.
+        What a key is, a trait or an event, decides which copy the game keeps. The rules are at the
+        top of Health's compatibility.
       </span>
-      <UButton v-if="workspace.isOpen()" label="Open Health's compatibility" @click="openCompatibility" />
+      <UButton
+        v-if="workspace.isOpen()"
+        label="Open Health's compatibility"
+        @click="openCompatibility"
+      />
       <UButton label="Got it" color="primary" variant="solid" @click="close" />
     </template>
   </UModal>

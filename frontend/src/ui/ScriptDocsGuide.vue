@@ -61,12 +61,16 @@ const name = computed(() => games.value?.find((row) => row.id === game)?.name ??
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Get the game's documentation" :ui="{ content: 'sm:max-w-2xl' }">
+  <UModal
+    v-model:open="open"
+    title="Get the game's documentation"
+    :ui="{ content: 'sm:max-w-2xl' }"
+  >
     <template #body>
       <div class="flex flex-col gap-5 text-13">
         <p class="text-dimmed">
-          {{ name }} writes a list of every effect, trigger and scope it has when asked. PMT reads it for completion,
-          hover and the checks.
+          {{ name }} writes a list of every effect, trigger and scope it has when asked. PMT reads
+          it for completion, hover and the checks.
         </p>
         <ol class="space-y-3">
           <li v-for="(step, i) in STEPS" :key="step.title" class="flex gap-3">

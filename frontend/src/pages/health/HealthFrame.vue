@@ -27,7 +27,11 @@ const {
           <slot name="title" />
         </span>
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-12 text-dimmed">
-          <UBadge :label="label" :color="color ?? 'neutral'" class="shrink-0 rounded-full font-semibold">
+          <UBadge
+            :label="label"
+            :color="color ?? 'neutral'"
+            class="shrink-0 rounded-full font-semibold"
+          >
             <template #leading><span class="size-1.5 rounded-full bg-current" /></template>
           </UBadge>
           <slot name="line" />

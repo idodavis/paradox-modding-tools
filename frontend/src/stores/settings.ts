@@ -89,8 +89,14 @@ export const useSettingsStore = defineStore("settings", () => {
 
   /** theme returns the theme in force: the family and whether it is dark. */
   const theme = (): { family: string; dark: boolean } => {
-    const game = isOn("appearance.matchGame") ? GAMES.find((row) => row.id === state.value?.game?.id) : undefined;
-    return { family: game?.id ?? (value("appearance.theme") || "pmt"), dark: isOn("appearance.dark") };
+    const game = isOn("appearance.matchGame")
+      ? GAMES.find((row) => row.id === state.value?.game?.id)
+      : undefined;
+
+    return {
+      family: game?.id ?? (value("appearance.theme") || "pmt"),
+      dark: isOn("appearance.dark"),
+    };
   };
 
   /** codeFont returns the Monaco options every code view uses. */
@@ -124,5 +130,17 @@ export const useSettingsStore = defineStore("settings", () => {
     root.style.setProperty("--code-ui-font", `${value("code.panelTextSize")}px`);
   });
 
-  return { value, list, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, scale, toPixels };
+  return {
+    value,
+    list,
+    isHidden,
+    isOn,
+    isGuided,
+    write,
+    writeItem,
+    theme,
+    codeFont,
+    scale,
+    toPixels,
+  };
 });

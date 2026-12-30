@@ -5,7 +5,15 @@ import { refDebounced, useEventListener, useLocalStorage } from "@vueuse/core";
 import { Range } from "monaco-editor/editor/editor.api";
 import type { IPosition } from "monaco-editor";
 import { storeToRefs } from "pinia";
-import { computed, nextTick, shallowRef, useTemplateRef, watch, watchEffect, watchPostEffect } from "vue";
+import {
+  computed,
+  nextTick,
+  shallowRef,
+  useTemplateRef,
+  watch,
+  watchEffect,
+  watchPostEffect,
+} from "vue";
 
 import { findCommand, findKbds } from "@/app/commands";
 import { describeError } from "@/lib/format";
@@ -52,7 +60,12 @@ const visualStore = useVisualStore();
 const workspaceStore = useWorkspaceStore();
 const { isCodeOpen, isPanelOpen } = storeToRefs(visualStore);
 const PANE_BUTTONS = [
-  { pane: "code", icon: "i-lucide-panel-left", tooltip: "The code beside the picture", isOpen: isCodeOpen },
+  {
+    pane: "code",
+    icon: "i-lucide-panel-left",
+    tooltip: "The code beside the picture",
+    isOpen: isCodeOpen,
+  },
   { pane: "panel", icon: "i-lucide-panel-right", tooltip: "The panel", isOpen: isPanelOpen },
 ];
 
@@ -63,7 +76,10 @@ const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 const hasGrid = useLocalStorage("pmt.visual.grid", false);
 const file = computed(() => visualStore.file(model.place.path));
 
-const { data: coats } = useQuery(() => ({ ...coatsQuery(model.place.path), enabled: workspaceStore.isOpen() }));
+const { data: coats } = useQuery(() => ({
+  ...coatsQuery(model.place.path),
+  enabled: workspaceStore.isOpen(),
+}));
 // The caret settles before its coat is drawn, so moving through the file does not draw each coat passed.
 const caret = refDebounced(
   computed(() => ({ lineNumber: model.caret.line, column: model.caret.column })),
@@ -72,6 +88,7 @@ const caret = refDebounced(
 const coatKey = computed(() => {
   const listed = coats.value ?? [];
   const shown = listed.find(({ key }) => key === file.value.coat);
+
   return (shown ?? findCoat(caret.value) ?? listed[0])?.key ?? "";
 });
 watchEffect(() => {
@@ -92,20 +109,27 @@ const {
   enabled: !!coatKey.value,
 }));
 const drag = shallowRef<Drag | null>(null);
-const boxes = computed(() => (coat.value ? moveBox(findBoxes(coat.value, COAT_SIZE)) : new Map<number, DOMRect[]>()));
+const boxes = computed(() =>
+  coat.value ? moveBox(findBoxes(coat.value, COAT_SIZE)) : new Map<number, DOMRect[]>(),
+);
 /** The box of each layer: its selected or hovered instance's, else its first. */
 const layerBoxes = computed(() => {
   const { selected, instance, hovered, hoveredInstance } = file.value;
 
   return new Map(
     [...boxes.value].map(([layer, instances]) => {
-      const position = (layer === selected ? instance : null) ?? (layer === hovered ? hoveredInstance : null);
+      const position =
+        (layer === selected ? instance : null) ?? (layer === hovered ? hoveredInstance : null);
+
       return [layer, instances[position ?? 0] ?? instances[0]];
     }),
   );
 });
 const hiddenLayers = computed(() =>
-  file.value.hidden.map((layer) => ({ layer, texture: coat.value?.layers?.[layer]?.texture ?? "" })),
+  file.value.hidden.map((layer) => ({
+    layer,
+    texture: coat.value?.layers?.[layer]?.texture ?? "",
+  })),
 );
 
 const { data: frames } = useQuery(() => ({ ...framesQuery, enabled: workspaceStore.isOpen() }));
@@ -113,13 +137,18 @@ const { data: frames } = useQuery(() => ({ ...framesQuery, enabled: workspaceSto
 const frameOptions = computed(() => [
   { label: "Field", value: "Field" },
   ...(frames.value ?? []).map(({ label, place }) => ({
-    label: place.origin === VANILLA ? label : `${label} · ${workspaceStore.originName(place.origin)}`,
+    label:
+      place.origin === VANILLA ? label : `${label} · ${workspaceStore.originName(place.origin)}`,
     value: label,
   })),
 ]);
-const framePlace = computed(() => frames.value?.find(({ label }) => label === visualStore.frame)?.place);
+const framePlace = computed(
+  () => frames.value?.find(({ label }) => label === visualStore.frame)?.place,
+);
 const frameMask = computed(() =>
-  framePlace.value ? { maskImage: `url("${fileUrl(framePlace.value.path)}")`, maskSize: "100% 100%" } : {},
+  framePlace.value
+    ? { maskImage: `url("${fileUrl(framePlace.value.path)}")`, maskSize: "100% 100%" }
+    : {},
 );
 
 const { mutate: writePosition } = useMutation({
@@ -135,7 +164,8 @@ const renderedMs = shallowRef(0);
 watchPostEffect(() => {
   if (!canvas.value || !coat.value) return;
 
-  const layers = coat.value.layers?.filter((_, layer) => !file.value.hidden.includes(layer)) ?? null;
+  const layers =
+    coat.value.layers?.filter((_, layer) => !file.value.hidden.includes(layer)) ?? null;
   const started = performance.now();
   void drawCoat(canvas.value, { ...coat.value, layers }, COAT_SIZE).then(() => {
     renderedMs.value = Math.round(performance.now() - started);
@@ -179,6 +209,7 @@ function findCoat(position: IPosition): ListedCoat | undefined {
 /** Returns how much the viewport scales the picture. */
 function findScale(): number {
   const element = canvas.value;
+
   return element?.offsetWidth ? element.getBoundingClientRect().width / element.offsetWidth : 1;
 }
 
@@ -186,6 +217,7 @@ function findScale(): number {
 function findPoint(event: MouseEvent): DOMPoint {
   const { left, top } = canvas.value?.getBoundingClientRect() ?? new DOMRect();
   const scale = findScale();
+
   return new DOMPoint((event.clientX - left) / scale, (event.clientY - top) / scale);
 }
 
@@ -196,9 +228,13 @@ function contains(box: DOMRect, point: DOMPoint): boolean {
 /** Returns the layers under the pointer, the one with the smallest box first. */
 function listHits(event: MouseEvent): number[] {
   const point = findPoint(event);
+
   return [...boxes.value]
     .filter(([, instances]) => instances.some((box) => contains(box, point)))
-    .map(([layer, instances]) => ({ layer, area: Math.min(...instances.map((box) => box.width * box.height)) }))
+    .map(([layer, instances]) => ({
+      layer,
+      area: Math.min(...instances.map((box) => box.width * box.height)),
+    }))
     .toSorted((first, second) => first.area - second.area)
     .map(({ layer }) => layer);
 }
@@ -212,12 +248,14 @@ function findTarget(hits: number[]): number | null {
 function findInstance(layer: number | null, event: MouseEvent): number | null {
   const point = findPoint(event);
   const position = boxes.value.get(layer ?? -1)?.findIndex((box) => contains(box, point)) ?? -1;
+
   return position < 0 ? null : position;
 }
 
 /** Selects what is clicked, or nothing for a click off the picture. A selected layer opens the panel. */
 function applyClick(event: MouseEvent): void {
-  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
+  if (event.currentTarget instanceof HTMLElement)
+    event.currentTarget.focus({ preventScroll: true });
   // The click that ends a drag selects nothing more.
   if (drag.value) return;
 
@@ -251,13 +289,30 @@ function startDrag(event: PointerEvent): void {
   const layer = coat.value?.layers?.[target ?? -1];
   const instance = layer?.instances?.[position ?? -1];
   const key = POSITION_KEYS.find((name) => layer?.inputs?.[name]);
-  if (event.button !== 0 || target === null || position === null || !coat.value || !layer || !instance || !key) return;
+  if (
+    event.button !== 0 ||
+    target === null ||
+    position === null ||
+    !coat.value ||
+    !layer ||
+    !instance ||
+    !key
+  )
+    return;
   if (!instance.range.startLineNumber || !isOwn(coat.value, layer, model.place)) return;
 
   event.stopPropagation();
   canvas.value?.setPointerCapture(event.pointerId);
   const start = findPoint(event);
-  drag.value = { layer: target, position, instance, key, start, offset: new DOMPoint(), isDropped: false };
+  drag.value = {
+    layer: target,
+    position,
+    instance,
+    key,
+    start,
+    offset: new DOMPoint(),
+    isDropped: false,
+  };
 }
 
 function moveDrag(event: PointerEvent): void {
@@ -265,7 +320,10 @@ function moveDrag(event: PointerEvent): void {
   if (!moving || moving.isDropped) return;
 
   const point = findPoint(event);
-  drag.value = { ...moving, offset: new DOMPoint(point.x - moving.start.x, point.y - moving.start.y) };
+  drag.value = {
+    ...moving,
+    offset: new DOMPoint(point.x - moving.start.x, point.y - moving.start.y),
+  };
   if (isDragged(drag.value)) visualStore.select(model.place.path, moving.layer, moving.position);
 }
 
@@ -276,12 +334,16 @@ function dropDrag(): void {
 
   if (!isDragged(moving) || !canvas.value) {
     drag.value = null;
+
     return;
   }
 
   drag.value = { ...moving, isDropped: true };
   const [across, down] = moving.instance.position;
-  const place = [across + moving.offset.x / canvas.value.width, down + moving.offset.y / canvas.value.height];
+  const place = [
+    across + moving.offset.x / canvas.value.width,
+    down + moving.offset.y / canvas.value.height,
+  ];
   writePosition({ moving, value: `{ ${place.map((part) => Number(part.toFixed(3))).join(" ")} }` });
 }
 
@@ -296,7 +358,12 @@ function moveBox(found: Map<number, DOMRect[]>): Map<number, DOMRect[]> {
   const instances = found.get(moving?.layer ?? -1);
   const box = instances?.[moving?.position ?? -1];
   if (moving && instances && box) {
-    instances[moving.position] = new DOMRect(box.x + moving.offset.x, box.y + moving.offset.y, box.width, box.height);
+    instances[moving.position] = new DOMRect(
+      box.x + moving.offset.x,
+      box.y + moving.offset.y,
+      box.width,
+      box.height,
+    );
   }
 
   return found;
@@ -405,7 +472,8 @@ function followPane(index: number, size: number, previous: number | undefined): 
                 <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin" />Drawing
               </span>
               <span v-else-if="coat" class="flex items-center gap-1.5 px-1">
-                <UIcon name="i-lucide-circle-check" class="size-3.5 text-success" />Rendered in {{ renderedMs }} ms
+                <UIcon name="i-lucide-circle-check" class="size-3.5 text-success" />Rendered in
+                {{ renderedMs }} ms
               </span>
               <UPopover v-if="hiddenLayers.length" :content="{ side: 'top', align: 'start' }">
                 <UButton
@@ -491,7 +559,13 @@ function followPane(index: number, size: number, previous: number | undefined): 
         <CoatDetail v-if="!collapsed" :model="model" :coat="coat ?? null" />
       </template>
     </USplitter>
-    <CodeLink v-if="isCodeOpen && coat" :model="model" :code-editor="code?.view" :coat="coat" :boxes="layerBoxes" />
+    <CodeLink
+      v-if="isCodeOpen && coat"
+      :model="model"
+      :code-editor="code?.view"
+      :coat="coat"
+      :boxes="layerBoxes"
+    />
   </div>
 </template>
 

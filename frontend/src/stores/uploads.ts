@@ -10,13 +10,13 @@ import * as publish from "@services/publish/service";
 import type { Listing, Progress } from "@services/publish/models";
 
 /** An Attempt is one try at uploading a listing to Steam, running or ended. */
-type Attempt = {
+interface Attempt {
   status: "running" | "done" | "failed";
   progress: Progress | null;
   heard: number;
   message: string;
   listing: Listing;
-};
+}
 
 /** UPLOAD_STEPS holds each step of an upload by Go's name, and how many idle minutes count as stalled. */
 export const UPLOAD_STEPS: Record<string, { words: string; pip: number; stall: number }> = {
@@ -41,14 +41,26 @@ export const useUploadStore = defineStore("upload", () => {
   });
 
   /** find returns the upload of a mod's listing, or undefined. */
-  const find = (modId: string, key: string): Attempt | undefined => attempts.value[toId(modId, key)];
+  const find = (modId: string, key: string): Attempt | undefined =>
+    attempts.value[toId(modId, key)];
 
   /** start writes a mod's listing and uploads it to Steam. It does nothing while another upload runs. */
-  async function start(modId: string, key: string, listing: Listing, visibility: string): Promise<void> {
+  async function start(
+    modId: string,
+    key: string,
+    listing: Listing,
+    visibility: string,
+  ): Promise<void> {
     if (active.value) return;
     const id = toId(modId, key);
     active.value = id;
-    attempts.value[id] = { status: "running", progress: null, heard: Date.now(), message: "", listing: { ...listing } };
+    attempts.value[id] = {
+      status: "running",
+      progress: null,
+      heard: Date.now(),
+      message: "",
+      listing: { ...listing },
+    };
     try {
       await publish.WriteListing(modId, key, listing);
       running = publish.Publish(modId, key, visibility);
@@ -85,7 +97,9 @@ export const useUploadStore = defineStore("upload", () => {
 /** isAhead reports whether a progress is further than the last one, if there is one. */
 function isAhead(progress: Progress, last: Progress | null): boolean {
   if (!last) return true;
-  if (progress.step !== last.step) return UPLOAD_STEPS[progress.step].pip > UPLOAD_STEPS[last.step].pip;
+  if (progress.step !== last.step)
+    return UPLOAD_STEPS[progress.step].pip > UPLOAD_STEPS[last.step].pip;
+
   return progress.done > last.done;
 }
 

@@ -10,7 +10,11 @@ import { describeCost, describeCount } from "../../lib/format";
 import { describeLimit, useAgentStore, type Session } from "../../stores/agent";
 
 /** An Action is a button of the panel: it sends one of the agent's commands. */
-type Action = { command: string; label: string; icon: string };
+interface Action {
+  command: string;
+  label: string;
+  icon: string;
+}
 
 const { session } = defineProps<{ session: Session }>();
 
@@ -18,7 +22,9 @@ const CONTEXT_ACTIONS: Action[] = [
   { command: "compact", label: "Compact now", icon: "i-lucide-shrink" },
   { command: "context", label: "Show breakdown", icon: "i-lucide-chart-pie" },
 ];
-const PLAN_ACTIONS: Action[] = [{ command: "usage", label: "Show plan usage", icon: "i-lucide-gauge" }];
+const PLAN_ACTIONS: Action[] = [
+  { command: "usage", label: "Show plan usage", icon: "i-lucide-gauge" },
+];
 
 const agent = useAgentStore();
 const [DefineActions, ShowActions] = createReusableTemplate<{ actions: Action[] }>();
@@ -67,7 +73,11 @@ function run(command: string): void {
         class="mx-1 flex size-6 items-center justify-center rounded-md hover:bg-accented"
         :aria-label="`Context: ${percent}% used`"
       >
-        <svg viewBox="0 0 20 20" class="size-4 shrink-0 -rotate-90 fill-none stroke-3" aria-hidden="true">
+        <svg
+          viewBox="0 0 20 20"
+          class="size-4 shrink-0 -rotate-90 fill-none stroke-3"
+          aria-hidden="true"
+        >
           <circle cx="10" cy="10" r="8" class="stroke-(color:--line-2)" />
           <circle
             cx="10"
@@ -100,7 +110,8 @@ function run(command: string): void {
           <span class="text-12 font-semibold">Context window</span>
           <UProgress :model-value="percent" size="sm" :ui="{ base: 'bg-(--line-2)' }" />
           <span class="text-12 text-toned tabular-nums">
-            {{ describeCount(session.usage.used) }} of {{ describeCount(session.usage.size) }} tokens ({{ percent }}%)
+            {{ describeCount(session.usage.used) }} of
+            {{ describeCount(session.usage.size) }} tokens ({{ percent }}%)
           </span>
           <span class="text-12 text-dimmed">
             {{ session.agent.name }} compacts the conversation by itself when the window fills.

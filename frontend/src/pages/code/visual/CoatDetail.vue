@@ -21,7 +21,10 @@ const editorStore = useEditorStore();
 const workspaceStore = useWorkspaceStore();
 
 const mods = computed(() =>
-  listMods(workspaceStore.listOwnMods()).map(({ label, value }) => ({ label, onSelect: () => copyCoat(value) })),
+  listMods(workspaceStore.listOwnMods()).map(({ label, value }) => ({
+    label,
+    onSelect: () => copyCoat(value),
+  })),
 );
 const actions = computed(() => [
   {
@@ -52,14 +55,16 @@ const actions = computed(() => [
 ]);
 
 const { mutate: edit } = useMutation({
-  mutation: async (request: () => Promise<Edit[] | null>) => applyEdits(model, (await request()) ?? []),
+  mutation: async (request: () => Promise<Edit[] | null>) =>
+    applyEdits(model, (await request()) ?? []),
 });
 const { mutate: copyCoat } = useMutation({
   mutation: (modId: string) => visual.CopyCoat(model.place.path, coat?.key ?? "", modId),
   onSuccess: (place) => editorStore.show(place),
 });
 const { mutate: copyScript } = useMutation({
-  mutation: async () => Clipboard.SetText(await visual.ReadCoatScript(model.place.path, coat?.key ?? "")),
+  mutation: async () =>
+    Clipboard.SetText(await visual.ReadCoatScript(model.place.path, coat?.key ?? "")),
 });
 
 async function pasteScript(): Promise<Edit[] | null> {

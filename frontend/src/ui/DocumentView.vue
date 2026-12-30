@@ -52,7 +52,12 @@ const body = useTemplateRef("body");
 const content = useTemplateRef("content");
 const rail = useTemplateRef("rail");
 const railHidden = useLocalStorage(`pmt.document.${saveId}.railHidden`, false);
-const railWidth = useSavedPixelSize(useTemplateRef("splitter"), 0, `pmt.document.${saveId}.railWidth`, 180);
+const railWidth = useSavedPixelSize(
+  useTemplateRef("splitter"),
+  0,
+  `pmt.document.${saveId}.railWidth`,
+  180,
+);
 const headings = shallowRef<HTMLElement[]>([]);
 const blocks = shallowRef<HTMLElement[]>([]);
 const texts = shallowRef<string[]>([]);
@@ -100,9 +105,14 @@ watch(
     if (!root) return;
     unmark();
     headings.value = [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4")];
-    blocks.value = [...root.querySelectorAll<HTMLElement>(BLOCKS)].filter((block) => !block.querySelector(BLOCKS));
+    blocks.value = [...root.querySelectorAll<HTMLElement>(BLOCKS)].filter(
+      (block) => !block.querySelector(BLOCKS),
+    );
     texts.value = blocks.value.map((block) => block.textContent ?? "");
-    codeBlocks.value = [...root.querySelectorAll("pre")].map((pre) => ({ pre, text: pre.textContent ?? "" }));
+    codeBlocks.value = [...root.querySelectorAll("pre")].map((pre) => ({
+      pre,
+      text: pre.textContent ?? "",
+    }));
     // The snippets replace the code blocks' own text, which find has kept.
     for (const { pre } of codeBlocks.value) pre.replaceChildren();
     sections.value = headings.value
@@ -110,6 +120,7 @@ watch(
       .map((heading) => {
         const place = document.createElement("div");
         heading.after(place);
+
         return { id: heading.id, place };
       });
     body.value?.scrollTo({ top: 0 });
@@ -120,12 +131,16 @@ watch(
 );
 watch(() => anchor, reveal);
 useEventListener(body, "scroll", markActive, { passive: true });
-watch(active, (index) => rail.value?.querySelector(`[data-heading="${index}"]`)?.scrollIntoView({ block: "nearest" }));
+watch(active, (index) =>
+  rail.value?.querySelector(`[data-heading="${index}"]`)?.scrollIntoView({ block: "nearest" }),
+);
 
 /** markActive marks the last heading that has scrolled past the top. */
 function markActive(): void {
   const top = (body.value?.getBoundingClientRect().top ?? 0) + 24;
-  active.value = headings.value.findLastIndex((heading) => heading.getBoundingClientRect().top <= top);
+  active.value = headings.value.findLastIndex(
+    (heading) => heading.getBoundingClientRect().top <= top,
+  );
 }
 
 /** show marks one of the find's hits as the current one and scrolls to it. */
@@ -182,7 +197,7 @@ function follow(event: MouseEvent): void {
     <template #rail>
       <nav
         ref="rail"
-        class="flex min-w-0 flex-1 flex-col overflow-auto border-e border-default pt-2 ps-3.5 pe-2 [scrollbar-gutter:stable]"
+        class="flex min-w-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-auto border-e border-default ps-3.5 pe-2 pt-2"
       >
         <div class="flex items-center ps-2.5">
           <span class="grow text-11 font-medium text-dimmed">On this page</span>
@@ -263,13 +278,19 @@ function follow(event: MouseEvent): void {
           class="absolute end-5 top-2 z-10"
           @click="finding = true"
         />
-        <div ref="body" class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 py-3 wrap-break-word">
+        <div
+          ref="body"
+          class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 py-3 wrap-break-word"
+        >
           <!-- the first lines wrap clear of the find button -->
           <div aria-hidden="true" class="float-end h-5 w-8" />
           <!-- eslint-disable-next-line vue/no-v-html -- sanitized by Go -->
           <div ref="content" class="art max-w-none" @click="follow" v-html="html" />
           <Teleport v-for="(codeBlock, index) in codeBlocks" :key="index" :to="codeBlock.pre">
-            <ScriptSnippet :text="codeBlock.text" class="my-3 rounded-lg border border-default px-3 pb-1.5" />
+            <ScriptSnippet
+              :text="codeBlock.text"
+              class="my-3 rounded-lg border border-default px-3 pb-1.5"
+            />
           </Teleport>
           <template v-if="$slots.section">
             <Teleport v-for="section in sections" :key="section.id" :to="section.place">

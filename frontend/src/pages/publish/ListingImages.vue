@@ -40,15 +40,19 @@ const previews = computed(() => listing.previews ?? []);
 // An oversized picture takes two places for its warning, or one with a tooltip at a row's end.
 const tiles = computed(() => {
   let column = 0;
+
   return previews.value.map((preview) => {
     const warning = describeSize(preview.path, preview.bytes);
     const wide = !!warning && column < COLUMNS - 1;
     column = (column + (wide ? 2 : 1)) % COLUMNS;
+
     return { preview, warning, wide };
   });
 });
 const missing = computed(
-  () => comparison?.listing?.find((difference) => difference.field === "previews")?.removed?.length ?? 0,
+  () =>
+    comparison?.listing?.find((difference) => difference.field === "previews")?.removed?.length ??
+    0,
 );
 const { data: header } = useQuery(() => ({
   ...headerQuery(listing.thumbnail),
@@ -60,17 +64,23 @@ const hint = computed(() => {
     : "No pictures or videos yet.";
   if (!listing.thumbnail) return `${count} No thumbnail yet.`;
   const size = header.value ? `, ${describePicture(header.value)},` : "";
+
   return `${count} The thumbnail${size} shows in the launcher and on Steam.`;
 });
-const thumbnailWarning = computed(() => (header.value ? describeSize(listing.thumbnail, header.value.bytes) : ""));
+const thumbnailWarning = computed(() =>
+  header.value ? describeSize(listing.thumbnail, header.value.bytes) : "",
+);
 const viewTitle = computed(() => {
   if (!viewing.value) return "";
   const { preview, place } = viewing.value;
+
   return `${preview.kind === "video" ? "Video" : "Picture"} ${place} of ${previews.value.length}`;
 });
 
 // Each of these sends publish:listing-changed, which reloads the listing.
-const { mutate: add } = useMutation({ mutation: (preview: Preview) => publish.AddPreview(modId, listingKey, preview) });
+const { mutate: add } = useMutation({
+  mutation: (preview: Preview) => publish.AddPreview(modId, listingKey, preview),
+});
 const { mutate: remove } = useMutation({
   mutation: (preview: Preview) => publish.RemovePreview(modId, listingKey, preview),
 });
@@ -94,6 +104,7 @@ function addVideo(): void {
 /** describeSize returns what Steam does to a picture that is too big, or "" if Steam takes it as it is. */
 function describeSize(path: string, size: number): string {
   if (size < STEAM_LIMIT) return "";
+
   return path.toLowerCase().endsWith(".gif") ? RESIZE_GIF : RESIZED;
 }
 
@@ -105,7 +116,9 @@ function view(preview: Preview, place: number): void {
 
 /** drawPreview returns the URL of a preview's picture. A video's is its YouTube thumbnail. */
 function drawPreview(preview: Preview): string {
-  return preview.kind === "video" ? `https://img.youtube.com/vi/${preview.video}/mqdefault.jpg` : fileUrl(preview.path);
+  return preview.kind === "video"
+    ? `https://img.youtube.com/vi/${preview.video}/mqdefault.jpg`
+    : fileUrl(preview.path);
 }
 </script>
 
@@ -174,7 +187,8 @@ function drawPreview(preview: Preview): string {
     </div>
 
     <p v-if="thumbnailWarning" class="text-12 text-warning">
-      The thumbnail is {{ header ? bytes(header.bytes) : "" }}, over Steam's 1 MB limit. {{ thumbnailWarning }}
+      The thumbnail is {{ header ? bytes(header.bytes) : "" }}, over Steam's 1 MB limit.
+      {{ thumbnailWarning }}
     </p>
 
     <div class="flex items-center gap-1.5">
@@ -190,11 +204,23 @@ function drawPreview(preview: Preview): string {
         @click="importPreviews()"
       />
       <UPopover v-model:open="linking">
-        <UButton label="Add a YouTube link" icon="i-lucide-play" size="sm" variant="ghost" class="shrink-0" />
+        <UButton
+          label="Add a YouTube link"
+          icon="i-lucide-play"
+          size="sm"
+          variant="ghost"
+          class="shrink-0"
+        />
         <template #content>
           <form class="flex gap-2 p-2.5" @submit.prevent="addVideo">
             <UInput v-model="link" placeholder="A YouTube link" autofocus class="w-64" />
-            <UButton type="submit" label="Add" color="primary" variant="solid" :disabled="!link.trim()" />
+            <UButton
+              type="submit"
+              label="Add"
+              color="primary"
+              variant="solid"
+              :disabled="!link.trim()"
+            />
           </form>
         </template>
       </UPopover>
@@ -207,7 +233,10 @@ function drawPreview(preview: Preview): string {
       :ui="{ content: 'sm:max-w-4xl', description: 'break-all' }"
     >
       <template #body>
-        <div v-if="viewing" class="aspect-video w-full overflow-hidden rounded-lg border border-default bg-(--bg-0)">
+        <div
+          v-if="viewing"
+          class="aspect-video w-full overflow-hidden rounded-lg border border-default bg-(--bg-0)"
+        >
           <iframe
             v-if="viewing.preview.kind === 'video'"
             :src="`https://www.youtube.com/embed/${encodeURIComponent(viewing.preview.video)}`"
@@ -217,7 +246,12 @@ function drawPreview(preview: Preview): string {
             referrerpolicy="strict-origin-when-cross-origin"
             class="size-full"
           />
-          <img v-else :src="fileUrl(viewing.preview.path)" alt="" class="size-full object-contain" />
+          <img
+            v-else
+            :src="fileUrl(viewing.preview.path)"
+            alt=""
+            class="size-full object-contain"
+          />
         </div>
       </template>
     </UModal>

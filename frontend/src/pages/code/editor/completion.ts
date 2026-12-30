@@ -55,7 +55,9 @@ export function registerSuggestions(selector: languages.LanguageFilter[]): void 
         uri: toUri(model.uri.fsPath),
       });
   });
-  monaco.editor.onDidCreateEditor((editor) => editor.onDidFocusEditorText(() => focusDocument(editor)));
+  monaco.editor.onDidCreateEditor((editor) =>
+    editor.onDidFocusEditorText(() => focusDocument(editor)),
+  );
 
   const provider: languages.InlineCompletionsProvider<languages.InlineCompletions<Item>> = {
     groupId: GROUP,
@@ -129,7 +131,15 @@ function focusDocument(editor: monaco.editor.ICodeEditor): void {
   const model = editor.getModel();
   const position = editor.getPosition();
   const visible = editor.getVisibleRanges()[0];
-  if (!connection || !model || !isFile(model) || !position || !visible || !isWanted(connection, "didFocus")) return;
+  if (
+    !connection ||
+    !model ||
+    !isFile(model) ||
+    !position ||
+    !visible ||
+    !isWanted(connection, "didFocus")
+  )
+    return;
 
   void connection.agent.notify("document/didFocus", {
     sessionId: connection.sessionId,
@@ -163,20 +173,27 @@ async function suggest(
       version: model.getVersionId(),
       position: toPosition(position),
       triggerKind:
-        context.triggerKind === monaco.languages.InlineCompletionTriggerKind.Explicit ? "manual" : "automatic",
-      context: connection.capabilities.context?.diagnostics ? { diagnostics: listDiagnostics(model) } : undefined,
+        context.triggerKind === monaco.languages.InlineCompletionTriggerKind.Explicit
+          ? "manual"
+          : "automatic",
+      context: connection.capabilities.context?.diagnostics
+        ? { diagnostics: listDiagnostics(model) }
+        : undefined,
     })
     .catch((cause: unknown) => {
       if (!isAuthRequired(cause)) throw cause;
 
       completion.requireSignIn(connection);
+
       return null;
     });
   if (!response || token.isCancellationRequested) return undefined;
 
   const items = response.suggestions
     .flatMap((suggestion) => toItem(model, position, suggestion) ?? [])
-    .filter((item) => (item.isInlineEdit ? context.includeInlineEdits : context.includeInlineCompletions));
+    .filter((item) =>
+      item.isInlineEdit ? context.includeInlineEdits : context.includeInlineCompletions,
+    );
 
   return { items };
 }
@@ -209,7 +226,8 @@ function toItem(
   if (!suggestion.edits.length) return null;
 
   const { range, text } = mergeEdits(model, suggestion.edits);
-  if (isAtCaret(model, position, range, text)) return { id: suggestion.id, insertText: text, range };
+  if (isAtCaret(model, position, range, text))
+    return { id: suggestion.id, insertText: text, range };
 
   const line = position.lineNumber;
   const showRange = new monaco.Range(line, 1, line, model.getLineMaxColumn(line));
@@ -221,7 +239,10 @@ function toItem(
  * mergeEdits returns the one edit that does what the given edits do together:
  * it replaces the text from the first edit's start to the last edit's end.
  */
-function mergeEdits(model: monaco.editor.ITextModel, edits: nes.NesTextEdit[]): { range: monaco.Range; text: string } {
+function mergeEdits(
+  model: monaco.editor.ITextModel,
+  edits: nes.NesTextEdit[],
+): { range: monaco.Range; text: string } {
   const sorted = edits
     .map((edit) => ({ range: fromRange(edit.range), text: edit.newText }))
     .sort((first, second) => monaco.Range.compareRangesUsingStarts(first.range, second.range));
@@ -230,7 +251,9 @@ function mergeEdits(model: monaco.editor.ITextModel, edits: nes.NesTextEdit[]): 
   let text = "";
   let end = range.getStartPosition();
   for (const edit of sorted) {
-    text += model.getValueInRange(monaco.Range.fromPositions(end, edit.range.getStartPosition())) + edit.text;
+    text +=
+      model.getValueInRange(monaco.Range.fromPositions(end, edit.range.getStartPosition())) +
+      edit.text;
     end = edit.range.getEndPosition();
   }
 

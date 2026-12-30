@@ -17,7 +17,10 @@ export function useSeenPatch() {
   const workspace = useWorkspaceStore();
   const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
   const { data: ties } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
-  const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
+  const { data: report } = useQuery(() => ({
+    ...reportQuery(workspace.listModIds()),
+    enabled: workspace.isOpen(),
+  }));
   const shown = useLocalStorage(() => `pmt.patchCenter.shown.${workspace.activeId()}`, "");
 
   // An external mod is not the user's to patch, so what touches it is not new.
@@ -29,10 +32,13 @@ export function useSeenPatch() {
         .filter((diagnostic) => own.has(diagnostic.origin))
         .map((diagnostic) => diagnostic.facts?.version ?? ""),
     ]);
+
     return patches.value?.find((patch) => touching.has(patch.version))?.version ?? "";
   });
   const isNew = computed(() => {
-    const position = (version: string) => patches.value?.findIndex((patch) => patch.version === version) ?? -1;
+    const position = (version: string) =>
+      patches.value?.findIndex((patch) => patch.version === version) ?? -1;
+
     return !!newest.value && (!shown.value || position(newest.value) < position(shown.value));
   });
 

@@ -2,20 +2,45 @@
 import type { Node } from "@services/almanac/models";
 
 /** A Look is how the nodes of one display are drawn in an event's canvas. */
-export type Look = { shape: "frame" | "toast" | "pill"; filled: boolean; color: string; icon: string };
+export interface Look {
+  shape: "frame" | "toast" | "pill";
+  filled: boolean;
+  color: string;
+  icon: string;
+}
 
-const EVENT: Look = { shape: "frame", filled: false, color: "var(--kind-event)", icon: "i-lucide-app-window" };
+const EVENT: Look = {
+  shape: "frame",
+  filled: false,
+  color: "var(--kind-event)",
+  icon: "i-lucide-app-window",
+};
 /** LOOKS holds the look of each display Go names, each in its family's color. */
 export const LOOKS: Record<string, Look> = {
   window: EVENT,
   hidden: EVENT,
-  message: { shape: "toast", filled: false, color: "var(--kind-on-action)", icon: "i-lucide-message-square" },
-  on_action: { shape: "pill", filled: true, color: "var(--kind-on-action)", icon: "i-lucide-timer" },
+  message: {
+    shape: "toast",
+    filled: false,
+    color: "var(--kind-on-action)",
+    icon: "i-lucide-message-square",
+  },
+  on_action: {
+    shape: "pill",
+    filled: true,
+    color: "var(--kind-on-action)",
+    icon: "i-lucide-timer",
+  },
   decision: { shape: "pill", filled: false, color: "var(--kind-decision)", icon: "i-lucide-gavel" },
   effect: { shape: "pill", filled: false, color: "var(--kind-effect)", icon: "i-lucide-zap" },
 };
 /** QUIET is the look of a node of an event's canvas with no display. */
-export const QUIET: Look = { shape: "pill", filled: false, color: "var(--fg-3)", icon: "i-lucide-box" };
+export const QUIET: Look = {
+  shape: "pill",
+  filled: false,
+  color: "var(--fg-3)",
+  icon: "i-lucide-box",
+};
 /** HIDDEN is the display of an event the player never sees. */
 export const HIDDEN = "hidden";
 
@@ -78,7 +103,10 @@ const url = computed(() => (node.picture ? fileUrl(node.picture, side) : ""));
 const look = computed(() => LOOKS[node.display ?? ""]);
 const icon = computed(() => {
   if (node.display === HIDDEN) return "i-lucide-eye-off";
-  return look.value?.icon ?? KIND_ICONS[node.kind ?? ""] ?? FAMILY_ICONS[node.family ?? ""] ?? QUIET.icon;
+
+  return (
+    look.value?.icon ?? KIND_ICONS[node.kind ?? ""] ?? FAMILY_ICONS[node.family ?? ""] ?? QUIET.icon
+  );
 });
 </script>
 

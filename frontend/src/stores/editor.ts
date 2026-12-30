@@ -35,7 +35,7 @@ export type Mode = "code" | "visual";
 export type DiffSide = "changes" | "staged" | "conflict" | "commit";
 
 /** A Tab is one tab in a group. It shows a file, a diff of a file, or the start page, whose key is empty. */
-export type Tab = {
+export interface Tab {
   id: string;
   key: string;
   side?: DiffSide;
@@ -44,17 +44,27 @@ export type Tab = {
   start?: true;
   preview: boolean;
   visual?: true; // a Markdown file's tab shows the file's text rendered; absent shows its code
-};
+}
 /** A Group is one column of tabs, one of them active. */
-export type Group = { id: string; tabs: Tab[]; active: string | null };
+export interface Group {
+  id: string;
+  tabs: Tab[];
+  active: string | null;
+}
 
 /** A Side is a side of a group where a new group goes. */
 export type Side = "left" | "right" | "up" | "down";
 
 /** A Layout is the groups laid out in rows of columns. */
-export type Layout = { rows: { columns: Group[] }[] };
+export interface Layout {
+  rows: { columns: Group[] }[];
+}
 
-type SavedLayout = { layout: Layout; active: string; paths: Record<string, string> };
+interface SavedLayout {
+  layout: Layout;
+  active: string;
+  paths: Record<string, string>;
+}
 
 /**
  * A Source is what showed a place: the explorer, a list of changed files
@@ -64,7 +74,10 @@ type SavedLayout = { layout: Layout; active: string; paths: Record<string, strin
 export type Source = "explorer" | "changes" | "search" | "navigate" | "history" | "agent";
 
 /** A Visit is one place the user was in: a file and a caret position in it. */
-type Visit = { place: Place; position: IPosition };
+interface Visit {
+  place: Place;
+  position: IPosition;
+}
 
 /** HISTORY is how many places the history keeps. */
 const HISTORY = 50;
@@ -107,6 +120,7 @@ export const useEditorStore = defineStore("editor", () => {
       { immediate: true },
     );
   }
+
   const compareFile = useLocalStorage<Place | null>("pmt.code.compare", null, {
     serializer: StorageSerializers.object,
   });
@@ -162,13 +176,16 @@ export const useEditorStore = defineStore("editor", () => {
   async function applyFixAsync(fix: Fix): Promise<void> {
     if (fix.creates) {
       const place = await loadQuery(placeQuery(fix.creates));
-      if (place?.format === Format.FormatLocalization) await workspaceApi.CreateLocalization(fix.creates);
+      if (place?.format === Format.FormatLocalization)
+        await workspaceApi.CreateLocalization(fix.creates);
       else await workspaceApi.CreateFile(fix.creates);
     }
+
     for (const [path, edits] of Object.entries(fix.edits ?? {})) {
       const place = await loadQuery(placeQuery(path));
       if (place) applyEdits(await openModel(place), edits ?? []);
     }
+
     if (!fix.reveal) return;
     const group = activeGroup();
     const row = state.value.rows.find((candidate) => !!group && candidate.columns.includes(group));
@@ -200,8 +217,10 @@ export const useEditorStore = defineStore("editor", () => {
   Events.On("workspace:file-changed", ({ data }) => {
     if (!data.deleted) {
       void applyChange(data.path);
+
       return;
     }
+
     void loadQuery(placeQuery(data.path)).then((place) => {
       if (!place) return;
       for (const { foldedPath } of listUnder(place.foldedPath)) {
@@ -236,18 +255,23 @@ export const useEditorStore = defineStore("editor", () => {
     const reloaded = lastWorkspace.value === id;
     lastWorkspace.value = id;
     if (!id || THIS_WINDOW !== "main") return;
-    const { record } = await until(() => records.value?.find((row) => row.record.id === id)).toBeTruthy();
+    const { record } = await until(() =>
+      records.value?.find((row) => row.record.id === id),
+    ).toBeTruthy();
     // Go finds a file's place only once the workspace is open.
     await until(() => workspace.isOpen()).toBe(true);
     if (workspace.activeId() !== id) return;
     if (saved && !record.resetTabs) {
       state.value = structuredClone(toRaw(saved.layout));
       const groups = listGroups();
-      activeId.value = groups.some((group) => group.id === saved.active) ? saved.active : (groups[0]?.id ?? "");
+      activeId.value = groups.some((group) => group.id === saved.active)
+        ? saved.active
+        : (groups[0]?.id ?? "");
       // Saving before the files are found would lose the saved paths.
       await Promise.allSettled(Object.values(saved.paths).map((path) => openPath(path)));
       if (workspace.activeId() !== id) return;
     }
+
     if (!record.hideStartPage && !reloaded) showStart();
     tracking.value = true;
   }
@@ -288,12 +312,15 @@ export const useEditorStore = defineStore("editor", () => {
       const index = group?.tabs.findIndex((tab) => tab.id === id) ?? -1;
       if (group && index >= 0) return { group, index };
     }
+
     return null;
   }
 
   function remove(group: Group, index: number): Tab | undefined {
     const [tab] = group.tabs.splice(index, 1);
-    if (tab && group.active === tab.id) group.active = (group.tabs[index] ?? group.tabs[index - 1])?.id ?? null;
+    if (tab && group.active === tab.id)
+      group.active = (group.tabs[index] ?? group.tabs[index - 1])?.id ?? null;
+
     return tab;
   }
 
@@ -310,6 +337,7 @@ export const useEditorStore = defineStore("editor", () => {
         group.tabs.splice(group.tabs.findIndex((other) => other.id === group.active) + 1, 0, tab);
       }
     }
+
     group.active = tab.id;
   }
 
@@ -337,6 +365,7 @@ export const useEditorStore = defineStore("editor", () => {
 
   const activeTab = (): Tab | null => {
     const group = activeGroup();
+
     return group?.tabs.find((tab) => tab.id === group.active) ?? null;
   };
 
@@ -348,6 +377,7 @@ export const useEditorStore = defineStore("editor", () => {
   /** activeFile returns the place of the active tab's file, for a diff tab too, or null when there is none. */
   const activeFile = (): Place | null => {
     const tab = activeTab();
+
     return tab ? placeOf(tab.key) : null;
   };
 
@@ -370,6 +400,7 @@ export const useEditorStore = defineStore("editor", () => {
 
   const viewOf = (tab: Tab | null | undefined): Mode => {
     if (isMarkdown(tab)) return tab?.visual ? "visual" : "code";
+
     return isDrawable(tab) ? mode.value : "code";
   };
 
@@ -404,6 +435,7 @@ export const useEditorStore = defineStore("editor", () => {
       places.set(place.foldedPath, place);
       record(locate(place));
     }
+
     add(group, { ...target, id, preview: !!SOURCES[source].preview });
     activeId.value = group.id;
     release(id);
@@ -414,7 +446,11 @@ export const useEditorStore = defineStore("editor", () => {
    * else here. An explorer window opens only its own files; any other goes to the main window. It does nothing for a
    * folder.
    */
-  const show = (place: Place, selection?: IPosition | IRange, source: Source = "navigate"): void => {
+  const show = (
+    place: Place,
+    selection?: IPosition | IRange,
+    source: Source = "navigate",
+  ): void => {
     if (place.isDir) return;
     const windows = useWindowsStore();
     const target =
@@ -434,12 +470,16 @@ export const useEditorStore = defineStore("editor", () => {
     if (THIS_WINDOW === "main" && page && page !== "code") {
       void router.push({ name: "code", params: { id: workspace.activeId() } });
     }
+
     const id = tabId({ key: place.foldedPath });
     const isShown = activeTab()?.id === id;
     // Follow replaces only its own preview tab, so the user's is pinned.
     if (row.follow && row.preview) {
-      group.tabs.filter((tab) => tab.preview && tab.id !== agentTab.value).forEach((tab) => pin(tab.id));
+      group.tabs
+        .filter((tab) => tab.preview && tab.id !== agentTab.value)
+        .forEach((tab) => pin(tab.id));
     }
+
     agentTab.value = row.follow ? id : "";
     const tab = group.tabs.find((candidate) => candidate.id === id);
     if (tab && !row.preview) tab.preview = false;
@@ -492,7 +532,8 @@ export const useEditorStore = defineStore("editor", () => {
     const here = locate();
     const kept = visits.value.slice(0, current.value + 1);
     if (here && kept.at(-1)?.place.foldedPath === here.place.foldedPath) kept.pop();
-    for (const visit of here ? [here, target] : [target]) if (!isSame(kept.at(-1), visit)) kept.push(visit);
+    for (const visit of here ? [here, target] : [target])
+      if (!isSame(kept.at(-1), visit)) kept.push(visit);
     entry.value -= Math.max(0, kept.length - HISTORY);
     visits.value = kept.slice(-HISTORY);
     current.value = visits.value.length - 1;
@@ -509,17 +550,22 @@ export const useEditorStore = defineStore("editor", () => {
     } else if (here) {
       record(here);
     }
+
     const target = visits.value[current.value + steps];
     if (!target || (steps < 0 && current.value <= entry.value)) return false;
     current.value += steps;
     show(target.place, target.position, "history");
+
     return true;
   };
 
   /** locate returns a visit to the given file, or the active one, at its caret. It is undefined for no file. */
   function locate(place = activeFile()): Visit | undefined {
     const caret = place && findModel(place.foldedPath)?.caret;
-    return place ? { place, position: { lineNumber: caret?.line ?? 1, column: caret?.column ?? 1 } } : undefined;
+
+    return place
+      ? { place, position: { lineNumber: caret?.line ?? 1, column: caret?.column ?? 1 } }
+      : undefined;
   }
 
   /** isSame reports whether a visit is to the same line of the same file as another. */
@@ -545,7 +591,9 @@ export const useEditorStore = defineStore("editor", () => {
   }
 
   const pin = (id: string): void => {
-    listGroups().forEach((group) => group.tabs.filter((tab) => tab.id === id).forEach((tab) => (tab.preview = false)));
+    listGroups().forEach((group) =>
+      group.tabs.filter((tab) => tab.id === id).forEach((tab) => (tab.preview = false)),
+    );
   };
 
   /** confirmClose asks whether to close the given tabs if that leaves unsaved files. It is true if none would. */
@@ -553,6 +601,7 @@ export const useEditorStore = defineStore("editor", () => {
     const unsaved = listUnsaved(tabs);
     const body = `${list(unsaved)} ${unsaved.length > 1 ? "have" : "has"} changes that are not saved.`;
     const question = { title: "Close without saving?", body, confirm: "Close", destructive: true };
+
     return !unsaved.length || (await confirm.open(question)) === true;
   };
 
@@ -561,8 +610,10 @@ export const useEditorStore = defineStore("editor", () => {
     const others = listTabs()
       .filter((tab) => !tabs.includes(tab))
       .map((tab) => tab.key);
+
     return [...new Set(tabs.map((tab) => tab.key))].flatMap((key) => {
       const model = findModel(key);
+
       return model?.unsaved && !others.includes(key) ? [model.place.relativePath] : [];
     });
   }
@@ -582,8 +633,10 @@ export const useEditorStore = defineStore("editor", () => {
     const row = rows.find((candidate) => candidate.columns.includes(group)) ?? rows[0];
     const newGroup: Group = { id: crypto.randomUUID(), tabs, active };
     const offset = side === "right" || side === "down" ? 1 : 0;
-    if (side === "left" || side === "right") row.columns.splice(row.columns.indexOf(group) + offset, 0, newGroup);
+    if (side === "left" || side === "right")
+      row.columns.splice(row.columns.indexOf(group) + offset, 0, newGroup);
     else rows.splice(rows.indexOf(row) + offset, 0, { columns: [newGroup] });
+
     // Return the reactive copy, so a tab added later is drawn at once.
     return listGroups().find((candidate) => candidate.id === newGroup.id) ?? newGroup;
   }
@@ -592,8 +645,15 @@ export const useEditorStore = defineStore("editor", () => {
   const split = (direction: "row" | "column"): void => {
     const group = activeGroup();
     if (!group || !canSplit(activeTab())) return;
-    const active = group.tabs.filter((tab) => tab.id === group.active).map((tab) => ({ ...tab, preview: false }));
-    activeId.value = insertGroup(group, direction === "row" ? "right" : "down", active, group.active).id;
+    const active = group.tabs
+      .filter((tab) => tab.id === group.active)
+      .map((tab) => ({ ...tab, preview: false }));
+    activeId.value = insertGroup(
+      group,
+      direction === "row" ? "right" : "down",
+      active,
+      group.active,
+    ).id;
   };
 
   /** move moves a tab to an index of a group, or into a new group on a side of it. */
@@ -602,10 +662,15 @@ export const useEditorStore = defineStore("editor", () => {
     const group = listGroups().find((candidate) => candidate.id === groupId);
     const tab = home && group && remove(home.group, home.index);
     if (!home || !group || !tab) return;
-    const target = typeof destination === "number" ? group : insertGroup(group, destination, [], null);
+    const target =
+      typeof destination === "number" ? group : insertGroup(group, destination, [], null);
     const existing = target.tabs.findIndex((other) => other.id === id);
     if (existing >= 0) target.tabs.splice(existing, 1);
-    target.tabs.splice(Math.min(typeof destination === "number" ? destination : 0, target.tabs.length), 0, tab);
+    target.tabs.splice(
+      Math.min(typeof destination === "number" ? destination : 0, target.tabs.length),
+      0,
+      tab,
+    );
     target.active = id;
     activeId.value = target.id;
     closeGroup(home.group);
@@ -632,9 +697,12 @@ export const useEditorStore = defineStore("editor", () => {
         tab.id = id;
       }
     }
+
     places.delete(key);
     places.set(place.foldedPath, place);
-    visits.value = visits.value.map((visit) => (visit.place.foldedPath === key ? { ...visit, place } : visit));
+    visits.value = visits.value.map((visit) =>
+      visit.place.foldedPath === key ? { ...visit, place } : visit,
+    );
     renameModel(key, place);
   }
 
@@ -696,8 +764,15 @@ export const useEditorStore = defineStore("editor", () => {
   };
 });
 
-export function tabId({ key, side, start, root = "", hash = "" }: Omit<Tab, "id" | "preview">): string {
+export function tabId({
+  key,
+  side,
+  start,
+  root = "",
+  hash = "",
+}: Omit<Tab, "id" | "preview">): string {
   if (start) return "start";
+
   return side ? `diff:${side}@${hash}:${root}:${key}` : `file:${key}`;
 }
 
@@ -710,5 +785,11 @@ export function canSplit(tab: Tab | null | undefined): boolean {
 function toRange(selection: IPosition | IRange): IRange {
   if ("startLineNumber" in selection) return selection;
   const { lineNumber, column } = selection;
-  return { startLineNumber: lineNumber, startColumn: column, endLineNumber: lineNumber, endColumn: column };
+
+  return {
+    startLineNumber: lineNumber,
+    startColumn: column,
+    endLineNumber: lineNumber,
+    endColumn: column,
+  };
 }

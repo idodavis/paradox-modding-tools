@@ -7,7 +7,13 @@ import { keyBy } from "es-toolkit";
 import type { RouteLocationRaw } from "vue-router";
 
 import { list } from "@/lib/format";
-import { overviewQuery, ownListingsQuery, reportQuery, severitiesQuery, stateQuery } from "@/queries";
+import {
+  overviewQuery,
+  ownListingsQuery,
+  reportQuery,
+  severitiesQuery,
+  stateQuery,
+} from "@/queries";
 import { useSettingsStore } from "../stores/settings";
 import { COMMAND_BUS } from "../stores/windows";
 import { useWorkspaceStore } from "../stores/workspace";
@@ -16,9 +22,19 @@ import { useWorkspaceStore } from "../stores/workspace";
 const STEPS = [
   { id: "make", title: "Make the mod" },
   { id: "file", title: "Write a file of your own" },
-  { id: "errors", title: "Clear your mod's errors", button: "Open Health", icon: "i-lucide-activity" },
+  {
+    id: "errors",
+    title: "Clear your mod's errors",
+    button: "Open Health",
+    icon: "i-lucide-activity",
+  },
   { id: "knowledge", title: "Get the game's documentation", button: "Show me how" },
-  { id: "listing", title: "Write the Workshop listing", button: "Open Publish", icon: "i-lucide-upload" },
+  {
+    id: "listing",
+    title: "Write the Workshop listing",
+    button: "Open Publish",
+    icon: "i-lucide-upload",
+  },
 ] as const;
 
 const settings = useSettingsStore();
@@ -28,7 +44,11 @@ const commandBus = useEventBus(COMMAND_BUS);
 const record = computed(() => workspace.active()?.record);
 const mods = computed(() => workspace.listOwnMods());
 const wanted = computed(
-  () => settings.isGuided() && !record.value?.hideChecklist && workspace.isOpen() && !!mods.value.length,
+  () =>
+    settings.isGuided() &&
+    !record.value?.hideChecklist &&
+    workspace.isOpen() &&
+    !!mods.value.length,
 );
 
 const { data: state } = useQuery(stateQuery);
@@ -37,7 +57,10 @@ const { data: report, refresh: refreshReport } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
   enabled: wanted.value,
 }));
-const { data: overview, refresh: refreshOverview } = useQuery(() => ({ ...overviewQuery, enabled: wanted.value }));
+const { data: overview, refresh: refreshOverview } = useQuery(() => ({
+  ...overviewQuery,
+  enabled: wanted.value,
+}));
 const { data: listings, refresh: refreshListings } = useQuery(() => ({
   ...ownListingsQuery(mods.value.map((mod) => mod.id)),
   enabled: wanted.value,
@@ -46,12 +69,16 @@ const { data: listings, refresh: refreshListings } = useQuery(() => ({
 const rows = computed(() => {
   const dumps = state.value?.dumps;
   const listed = listings.value;
-  if (!wanted.value || !severities.value || !report.value || !overview.value || !listed || !dumps) return [];
+  if (!wanted.value || !severities.value || !report.value || !overview.value || !listed || !dumps)
+    return [];
   const groups = keyBy(report.value.mods ?? [], (group) => group.mod);
   const fixes = severities.value.filter((severity) => severity.fix);
   const trouble = mods.value.flatMap((mod) => {
     const phrases = fixes.flatMap((severity) => groups[mod.id]?.phrases?.[severity.key] ?? []);
-    return phrases.length ? [`Health finds ${list(phrases)} in ${workspace.originName(mod.id)}.`] : [];
+
+    return phrases.length
+      ? [`Health finds ${list(phrases)} in ${workspace.originName(mod.id)}.`]
+      : [];
   });
   const defined = overview.value.flatMap((entry) =>
     mods.value.some((mod) => mod.id === entry.mod)
@@ -62,6 +89,7 @@ const rows = computed(() => {
   );
   const unlisted = mods.value.filter((_, index) => {
     const listing = listed[index];
+
     return !listing?.description || !listing.thumbnail;
   });
   const facts: Record<
@@ -90,10 +118,15 @@ const rows = computed(() => {
       ? {
           done: false,
           note: "A description and a thumbnail, for when you publish.",
-          to: { name: "publish", params: { id: workspace.activeId() }, query: { mod: unlisted[0]?.id } },
+          to: {
+            name: "publish",
+            params: { id: workspace.activeId() },
+            query: { mod: unlisted[0]?.id },
+          },
         }
       : { done: true, note: "" },
   };
+
   return STEPS.map((step) => ({ ...step, ...facts[step.id] }));
 });
 const current = computed(() => rows.value.find((row) => !row.done));
@@ -149,8 +182,14 @@ function hide(): void {
         <template v-else>{{ index + 1 }}</template>
       </span>
       <div class="flex min-w-0 grow flex-col gap-px">
-        <span class="text-13" :class="row.done ? 'text-toned' : 'font-medium'">{{ row.title }}</span>
-        <span v-if="row.note" class="truncate text-12 text-dimmed" :class="{ 'font-mono': row.id === 'make' }">
+        <span class="text-13" :class="row.done ? 'text-toned' : 'font-medium'">{{
+          row.title
+        }}</span>
+        <span
+          v-if="row.note"
+          class="truncate text-12 text-dimmed"
+          :class="{ 'font-mono': row.id === 'make' }"
+        >
           {{ row.note }}
         </span>
       </div>

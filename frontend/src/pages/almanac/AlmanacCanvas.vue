@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { BaseEdge, MarkerType, useVueFlow, VueFlow, type Edge as FlowEdge, type Node as Box } from "@vue-flow/core";
+import {
+  BaseEdge,
+  MarkerType,
+  useVueFlow,
+  VueFlow,
+  type Edge as FlowEdge,
+  type Node as Box,
+} from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
 import { computed, markRaw, nextTick, shallowRef, watch } from "vue";
 import "@vue-flow/core/dist/style.css";
@@ -7,11 +14,26 @@ import "@vue-flow/minimap/dist/style.css";
 
 import { useSettingsStore } from "@/stores/settings";
 import { RelationKind } from "@internal/engine/index/models";
-import { NodeRole, type Canvas, type Condition, type Node, type Wire } from "@services/almanac/models";
+import {
+  NodeRole,
+  type Canvas,
+  type Condition,
+  type Node,
+  type Wire,
+} from "@services/almanac/models";
 
 import AlmanacNode, { GOODS, shapeOf, type CanvasKind, type Shape } from "./AlmanacNode.vue";
 import { describeConditions } from "./ConditionPhrase.vue";
-import { drawRoute, placeLayers, placeOver, placeTree, scaleLayout, type Point, type Region, type Tie } from "./layout";
+import {
+  drawRoute,
+  placeLayers,
+  placeOver,
+  placeTree,
+  scaleLayout,
+  type Point,
+  type Region,
+  type Tie,
+} from "./layout";
 
 const {
   canvas,
@@ -49,7 +71,7 @@ const emit = defineEmits<{
 }>();
 
 /** A Drawn is what a flow node hands AlmanacNode. */
-type Drawn = {
+interface Drawn {
   node: Node;
   shape: Shape;
   amount: string;
@@ -57,9 +79,13 @@ type Drawn = {
   mark: string;
   isOpen: boolean;
   conditions: Condition[];
-};
+}
 /** A Heading is the words over a column of a good's or a building's canvas, wrapped to the room its column leaves. */
-type Heading = { title: string; summary: string; width: number };
+interface Heading {
+  title: string;
+  summary: string;
+  width: number;
+}
 
 /** The smallest zoom a canvas opens fitted at. One that needs less opens at full size on its subject. */
 const READABLE_ZOOM = 0.8;
@@ -86,7 +112,11 @@ const GOOD_LEGEND = [
   SUBJECT,
   SELECTED,
   { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)", mark: RelationKind.RelationProduces },
-  { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)", mark: RelationKind.RelationBoost },
+  {
+    label: "Boosts or gives",
+    sample: "h-0.5 w-3.5 bg-(--purple)",
+    mark: RelationKind.RelationBoost,
+  },
   { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)", mark: RelationKind.RelationConsumes },
   {
     label: "Under a condition",
@@ -97,7 +127,11 @@ const GOOD_LEGEND = [
 /** LEGENDS holds a row for each mark of a canvas, with a sample. A row with a mark shows where that mark is drawn. */
 const LEGENDS: Record<CanvasKind, { label: string; sample: string; mark?: string }[]> = {
   event: [
-    { label: "Event", sample: "h-3 w-5.5 rounded-xs border border-inverted/40 bg-(--bg-3)", mark: "window" },
+    {
+      label: "Event",
+      sample: "h-3 w-5.5 rounded-xs border border-inverted/40 bg-(--bg-3)",
+      mark: "window",
+    },
     {
       label: "Hidden event",
       sample:
@@ -109,19 +143,35 @@ const LEGENDS: Record<CanvasKind, { label: string; sample: string; mark?: string
       sample: "h-3 w-5.5 rounded-[0.1875rem] border border-inverted/40 bg-(--bg-2)",
       mark: "message",
     },
-    { label: "On action", sample: "h-2.5 w-5 rounded-full border border-inverted/40 bg-(--bg-2)", mark: "on_action" },
+    {
+      label: "On action",
+      sample: "h-2.5 w-5 rounded-full border border-inverted/40 bg-(--bg-2)",
+      mark: "on_action",
+    },
     SUBJECT,
     SELECTED,
     { label: "Selected path", sample: "h-0.5 w-3.5 bg-(--link)" },
-    { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)", mark: "delayed" },
-    { label: "Through a scripted effect", sample: "w-5 border-t-2 border-dotted border-(--fg-3)", mark: "via" },
+    {
+      label: "Delayed",
+      sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)",
+      mark: "delayed",
+    },
+    {
+      label: "Through a scripted effect",
+      sample: "w-5 border-t-2 border-dotted border-(--fg-3)",
+      mark: "via",
+    },
   ],
   good: GOOD_LEGEND,
   building: [
     ...GOOD_LEGEND,
     { label: "Runs", sample: "h-3 w-5.5 rounded-xs bg-(--bg-4)", mark: "methods" },
     { label: "Employs fewer", sample: "h-0.5 w-3.5 bg-(--red)", mark: "fewer" },
-    { label: "Unlocked after the era you chose", sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45", mark: "late" },
+    {
+      label: "Unlocked after the era you chose",
+      sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45",
+      mark: "late",
+    },
   ],
   tree: [
     SELECTED,
@@ -140,12 +190,16 @@ const isTree = computed(() => kind === "tree");
 const isDown = computed(() => isTree.value && direction !== "right");
 
 /** The nodes drawn: every node of the answer but a tree's blocks, which are regions. */
-const nodes = computed(() => (canvas.nodes ?? []).filter((node) => node.role !== NodeRole.RoleBlock));
+const nodes = computed(() =>
+  (canvas.nodes ?? []).filter((node) => node.role !== NodeRole.RoleBlock),
+);
 const byId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
 const wires = computed(() =>
   (canvas.wires ?? []).filter((wire) => byId.value.has(wire.from) && byId.value.has(wire.to)),
 );
-const audiences = computed(() => new Map((canvas.audiences ?? []).map((audience) => [audience.id, audience.title])));
+const audiences = computed(
+  () => new Map((canvas.audiences ?? []).map((audience) => [audience.id, audience.title])),
+);
 /** How much each node's wires carry, where they all say the same: a pill several lines take differently says none. */
 const amounts = computed(() => {
   const said = new Map<string, string>();
@@ -154,10 +208,13 @@ const amounts = computed(() => {
       said.set(end, (said.get(end) ?? wire.amount) === wire.amount ? (wire.amount ?? "") : "");
     }
   }
+
   return said;
 });
 /** The selected node where the canvas draws it, "" for none and for a level of the subject building. */
-const picked = computed(() => (selected !== canvas.root && byId.value.has(selected) ? selected : ""));
+const picked = computed(() =>
+  selected !== canvas.root && byId.value.has(selected) ? selected : "",
+);
 /**
  * The path that is lit. On a tree it runs from the roots to the selection, else to the subject: that technology and
  * what it requires at any distance, never what follows it. On any other canvas it runs from the subject to the
@@ -166,13 +223,17 @@ const picked = computed(() => (selected !== canvas.root && byId.value.has(select
 const path = computed(() => {
   if (!isTree.value) {
     const ids = new Set<string>();
-    for (let id = picked.value; id && !ids.has(id); id = byId.value.get(id)?.parent ?? "") ids.add(id);
+    for (let id = picked.value; id && !ids.has(id); id = byId.value.get(id)?.parent ?? "")
+      ids.add(id);
+
     return ids;
   }
+
   const ids = new Set([picked.value || canvas.root]);
   for (const id of ids) {
     for (const wire of wires.value) if (wire.to === id) ids.add(wire.from);
   }
+
   return ids;
 });
 /** The lines of what meeting a need gives, each over the first of the pills that share it. */
@@ -184,32 +245,44 @@ const lines = computed(() => {
     if (node.summary !== last) runs.set(node.id, node.summary);
     last = node.summary;
   }
+
   return runs;
 });
 /** The conditions a good's needs are written under, by the good. */
 const conditions = computed(
   () =>
-    new Map(wires.value.flatMap((wire) => (wire.conditions?.length ? [[wire.from, wire.conditions] as const] : []))),
+    new Map(
+      wires.value.flatMap((wire) =>
+        wire.conditions?.length ? [[wire.from, wire.conditions] as const] : [],
+      ),
+    ),
 );
 /** The marks the canvas draws, which pick the rows of its legend. A wire that gives is drawn as one that boosts. */
 const marks = computed(() => {
   const building = byId.value.get(canvas.root)?.building;
   const methods = (building?.groups ?? []).flatMap((group) => group.methods ?? []);
+
   return new Set<string>([
     ...nodes.value.map((node) => node.display ?? ""),
     ...wires.value.flatMap((wire) => [
-      wire.relation === RelationKind.RelationGives ? RelationKind.RelationBoost : (wire.relation ?? ""),
+      wire.relation === RelationKind.RelationGives
+        ? RelationKind.RelationBoost
+        : (wire.relation ?? ""),
       wire.delay ? "delayed" : "",
       wire.via?.length ? "via" : "",
     ]),
     conditions.value.size ? "conditions" : "",
     audiences.value.size ? "audience" : "",
     methods.length ? "methods" : "",
-    methods.some((method) => method.employs?.some((amount) => amount.text.startsWith("-"))) ? "fewer" : "",
+    methods.some((method) => method.employs?.some((amount) => amount.text.startsWith("-")))
+      ? "fewer"
+      : "",
     methods.some((method) => method.late) ? "late" : "",
   ]);
 });
-const legend = computed(() => LEGENDS[kind].filter((row) => !row.mark || marks.value.has(row.mark)));
+const legend = computed(() =>
+  LEGENDS[kind].filter((row) => !row.mark || marks.value.has(row.mark)),
+);
 /** What unlocks the subject. It stands in a row over the subject, outside the layered layout. */
 const unlocks = computed(() =>
   isTree.value
@@ -227,8 +300,11 @@ const ties = computed<Tie[]>(() => {
   const joined = new Set(drawn.flatMap(({ from, to }) => [from, to]));
   const folds = nodes.value
     .filter((node) => node.parent && !joined.has(node.id))
-    .map((node) => (node.distance > 0 ? { from: node.parent, to: node.id } : { from: node.id, to: node.parent }));
+    .map((node) =>
+      node.distance > 0 ? { from: node.parent, to: node.id } : { from: node.id, to: node.parent },
+    );
   const added = [...lines.value.keys()].map((id) => ({ from: LINE + id, to: canvas.root }));
+
   return [...drawn, ...folds, ...added];
 });
 
@@ -247,17 +323,23 @@ const columns = computed(() => {
     nodes.value
       .filter((node) => node.distance === distance)
       .flatMap((node) =>
-        [layout.value.points.get(node.id) ?? [], layout.value.points.get(LINE + node.id) ?? []].flat(),
+        [
+          layout.value.points.get(node.id) ?? [],
+          layout.value.points.get(LINE + node.id) ?? [],
+        ].flat(),
       );
   const lefts = [...new Set(nodes.value.map((node) => node.distance))].flatMap((distance) => {
     const points = placed(distance);
+
     return points.length ? Math.min(...points.map((point) => point.x)) : [];
   });
+
   return (canvas.columns ?? []).flatMap((column) => {
     const points = placed(column.distance);
     if (!points.length) return [];
     const x = Math.min(...points.map((point) => point.x));
     const next = Math.min(...lefts.filter((left) => left > x));
+
     return {
       id: COLUMN + column.distance,
       data: {
@@ -267,7 +349,10 @@ const columns = computed(() => {
           ? next - x - settings.toPixels(HEADING_REM.gap)
           : settings.toPixels(HEADING_REM.most),
       },
-      position: { x, y: Math.min(...points.map((point) => point.y)) - settings.toPixels(HEADING_REM.rise) },
+      position: {
+        x,
+        y: Math.min(...points.map((point) => point.y)) - settings.toPixels(HEADING_REM.rise),
+      },
     };
   });
 });
@@ -285,7 +370,8 @@ const boxes = computed<Box[]>(() => {
   }));
   for (const node of nodes.value) {
     const line = lines.value.get(node.id);
-    if (line) drawn.push({ id: LINE + node.id, type: "line", position: place(LINE + node.id), data: line });
+    if (line)
+      drawn.push({ id: LINE + node.id, type: "line", position: place(LINE + node.id), data: line });
     const data: Drawn = {
       node,
       shape: shapeOf(node, kind, canvas.root),
@@ -303,30 +389,41 @@ const boxes = computed<Box[]>(() => {
       class: layout.value.points.has(node.id) ? "" : "unplaced",
     });
   }
-  return [...drawn, ...columns.value.map((heading) => ({ ...heading, type: "words", selectable: false }))];
+
+  return [
+    ...drawn,
+    ...columns.value.map((heading) => ({ ...heading, type: "words", selectable: false })),
+  ];
 });
 
 /** The wires as Vue Flow draws them. */
 const drawnWires = computed<FlowEdge[]>(() => {
   const seen = new Set<string>();
+
   return wires.value.map((wire, position) => {
     const isSecond = isTree.value && seen.has(wire.to);
     seen.add(wire.to);
     const lit = path.value.has(wire.from) && path.value.has(wire.to);
+
     return {
       id: `${wire.from}>${wire.to}#${position}`,
       source: wire.from,
       target: wire.to,
       type: "wire",
       markerEnd: ARROW,
-      data: { conditions: describeBlocks(wire), path: drawRoute(layout.value.routes[position] ?? []) },
+      data: {
+        conditions: describeBlocks(wire),
+        path: drawRoute(layout.value.routes[position] ?? []),
+      },
       class: [
         lit ? "lit" : (isTree.value || picked.value) && "dim",
         wire.delay && "delayed",
         wire.via?.length && "via",
         isSecond && "second",
         wire.relation === RelationKind.RelationProduces && "produces",
-        (wire.relation === RelationKind.RelationBoost || wire.relation === RelationKind.RelationGives) && "boosts",
+        (wire.relation === RelationKind.RelationBoost ||
+          wire.relation === RelationKind.RelationGives) &&
+          "boosts",
       ]
         .filter(Boolean)
         .join(" "),
@@ -335,8 +432,12 @@ const drawnWires = computed<FlowEdge[]>(() => {
 });
 
 /** The boxes the layout places: the nodes, and the lines of words that stand among them. */
-const placed = computed(() => flow.getNodes.value.filter((box) => ["almanac", "line"].includes(box.type)));
-const isMeasured = computed(() => placed.value.length > 0 && placed.value.every((box) => box.dimensions.width > 0));
+const placed = computed(() =>
+  flow.getNodes.value.filter((box) => ["almanac", "line"].includes(box.type)),
+);
+const isMeasured = computed(
+  () => placed.value.length > 0 && placed.value.every((box) => box.dimensions.width > 0),
+);
 /**
  * What a layout is made from, as one text: the measured sizes of the boxes, the ties and the direction. A layout
  * is made again only when it changes, so a node that grows is placed again and a click places nothing.
@@ -385,8 +486,15 @@ async function arrange(): Promise<void> {
   const layered = new Map([...sizes].filter(([id]) => !unlocks.value.includes(id)));
   const next =
     isTree.value && card
-      ? await placeTree({ ...canvas, nodes: [...nodes.value, ...blocks], wires: wires.value }, card, isDown.value)
-      : { ...(await placeLayers(layered, ties.value, { gap: LAYER_GAPS[kind], hub: root })), regions: [] };
+      ? await placeTree(
+          { ...canvas, nodes: [...nodes.value, ...blocks], wires: wires.value },
+          card,
+          isDown.value,
+        )
+      : {
+          ...(await placeLayers(layered, ties.value, { gap: LAYER_GAPS[kind], hub: root })),
+          regions: [],
+        };
   if (root !== canvas.root) return;
   const over = placeOver(next.points, sizes, root, unlocks.value);
   for (const [position, wire] of wires.value.entries())
@@ -398,13 +506,19 @@ async function arrange(): Promise<void> {
   if (before.root !== root) {
     isFollowing = true;
     frame();
+
     return;
   }
+
   const anchor = [held, selected, root].find((id) => before.points.has(id) && grown.points.has(id));
   const [from, to] = [before.points.get(anchor ?? ""), grown.points.get(anchor ?? "")];
   const { x, y, zoom: scale } = flow.viewport.value;
   if (from && to)
-    void flow.setViewport({ x: x + (from.x - to.x) * scale, y: y + (from.y - to.y) * scale, zoom: scale });
+    void flow.setViewport({
+      x: x + (from.x - to.x) * scale,
+      y: y + (from.y - to.y) * scale,
+      zoom: scale,
+    });
   held = "";
 }
 
@@ -425,20 +539,33 @@ function frame(): void {
   const { width, height } = flow.dimensions.value;
   for (const boxes of [drawn, near]) {
     const { left, top, right, bottom } = boundsOf(boxes);
-    if (Math.min((width * room) / (right - left), (height * room) / (bottom - top)) >= READABLE_ZOOM) {
+    if (
+      Math.min((width * room) / (right - left), (height * room) / (bottom - top)) >= READABLE_ZOOM
+    ) {
       void flow.fitView({ nodes: boxes.map((box) => box.id), padding: FIT_PADDING, maxZoom: 1 });
+
       return;
     }
   }
+
   const subject = near.find((box) => box.id === root) ?? drawn[0];
   const { top } = boundsOf(near.length ? near : drawn);
-  void flow.setCenter(subject.position.x + subject.dimensions.width / 2, top + height / 2 - height * FIT_PADDING, {
-    zoom: 1,
-  });
+  void flow.setCenter(
+    subject.position.x + subject.dimensions.width / 2,
+    top + height / 2 - height * FIT_PADDING,
+    {
+      zoom: 1,
+    },
+  );
 }
 
 /** boundsOf returns the edges of the box round the given nodes, on the canvas. */
-function boundsOf(boxes: typeof flow.getNodes.value): { left: number; top: number; right: number; bottom: number } {
+function boundsOf(boxes: typeof flow.getNodes.value): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+} {
   return {
     left: Math.min(...boxes.map((box) => box.position.x)),
     top: Math.min(...boxes.map((box) => box.position.y)),
@@ -461,6 +588,7 @@ function describeMark(node: Node): string {
   if (!isTree.value) return "";
   if (node.id === (picked.value || canvas.root)) return "selected";
   if (path.value.has(node.id)) return "path";
+
   return node.count > 0 ? "root" : "";
 }
 
@@ -475,7 +603,10 @@ function hasLevels(node: Node): boolean {
 
 /** isSelected reports whether a node is the selection, or a building one of whose levels is. */
 function isSelected(node: Node): boolean {
-  return node.id === selected || !!node.building?.levels?.some(({ building }) => building.id === selected);
+  return (
+    node.id === selected ||
+    !!node.building?.levels?.some(({ building }) => building.id === selected)
+  );
 }
 
 /**
@@ -571,7 +702,12 @@ defineExpose({ fit });
         :width="MINIMAP.width"
         :height="MINIMAP.height"
         :node-color="
-          (box) => (box.type !== 'almanac' ? 'transparent' : box.id === canvas.root ? 'var(--link)' : 'var(--line-2)')
+          (box) =>
+            box.type !== 'almanac'
+              ? 'transparent'
+              : box.id === canvas.root
+                ? 'var(--link)'
+                : 'var(--line-2)'
         "
         node-stroke-color="transparent"
         mask-color="color-mix(in srgb, var(--bg-0) 55%, transparent)"
@@ -591,15 +727,31 @@ defineExpose({ fit });
       v-else
       class="absolute start-3 bottom-3 flex max-w-[calc(100%-15rem)] flex-wrap items-center gap-x-3.5 gap-y-1 rounded-lg border border-default bg-muted px-2.5 py-1.5 text-11 text-dimmed"
     >
-      <span v-for="row in legend" :key="row.label" class="flex items-center gap-1.5 whitespace-nowrap">
+      <span
+        v-for="row in legend"
+        :key="row.label"
+        class="flex items-center gap-1.5 whitespace-nowrap"
+      >
         <span :class="row.sample" />{{ row.label }}
       </span>
     </div>
     <div class="absolute end-43 bottom-3 flex items-end gap-1.5">
       <UBadge v-if="full" :label="`${zoom}%`" />
       <div class="flex flex-col gap-1">
-        <UButton icon="i-lucide-plus" size="sm" square aria-label="Zoom in" @click="flow.zoomIn()" />
-        <UButton icon="i-lucide-minus" size="sm" square aria-label="Zoom out" @click="flow.zoomOut()" />
+        <UButton
+          icon="i-lucide-plus"
+          size="sm"
+          square
+          aria-label="Zoom in"
+          @click="flow.zoomIn()"
+        />
+        <UButton
+          icon="i-lucide-minus"
+          size="sm"
+          square
+          aria-label="Zoom out"
+          @click="flow.zoomOut()"
+        />
       </div>
     </div>
   </div>

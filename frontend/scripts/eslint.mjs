@@ -12,7 +12,11 @@ import { pathToFileURL } from "node:url";
 const require = createRequire(import.meta.url);
 const resolve = Module._resolveFilename;
 Module._resolveFilename = function (request, ...rest) {
-  const alias = request === "typescript" || request.startsWith("typescript/") ? request.replace("typescript", "tsc-js") : request;
+  const alias =
+    request === "typescript" || request.startsWith("typescript/")
+      ? request.replace("typescript", "tsc-js")
+      : request;
+
   return resolve.call(this, alias, ...rest);
 };
 

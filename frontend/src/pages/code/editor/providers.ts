@@ -46,13 +46,17 @@ export const labelService = {
   getUriLabel: (uri: monaco.Uri): string => {
     const place = folders.get(uri.toString());
     if (place) return useWorkspaceStore().describeFolder(place);
+
     return uri.scheme === "file" ? uri.fsPath : uri.path;
   },
   getUriBasenameLabel: (uri: monaco.Uri): string => uri.path.slice(uri.path.lastIndexOf("/") + 1),
 };
 
 /** registerProviders registers every provider for the given languages, which must already be registered. */
-export function registerProviders(languageIds: string[], legend: languages.SemanticTokensLegend): void {
+export function registerProviders(
+  languageIds: string[],
+  legend: languages.SemanticTokensLegend,
+): void {
   const selector = languageIds.map((language) => ({ language, scheme: "file" }));
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, dotSheet];
   registerNavigation(selector);
@@ -66,17 +70,30 @@ export function registerProviders(languageIds: string[], legend: languages.Seman
 function registerNavigation(selector: languages.LanguageFilter[]): void {
   monaco.languages.registerDefinitionProvider(selector, {
     provideDefinition: async (model, position) =>
-      toLocations(await editorApi.Definition(model.uri.fsPath, position.lineNumber, position.column)),
+      toLocations(
+        await editorApi.Definition(model.uri.fsPath, position.lineNumber, position.column),
+      ),
   });
   monaco.languages.registerReferenceProvider(selector, {
     provideReferences: async (model, position) =>
-      toLocations(await editorApi.References(model.uri.fsPath, position.lineNumber, position.column)),
+      toLocations(
+        await editorApi.References(model.uri.fsPath, position.lineNumber, position.column),
+      ),
   });
   monaco.languages.registerRenameProvider(selector, {
     resolveRenameLocation: async (model, position) => {
-      const range = await editorApi.PrepareRename(model.uri.fsPath, position.lineNumber, position.column);
+      const range = await editorApi.PrepareRename(
+        model.uri.fsPath,
+        position.lineNumber,
+        position.column,
+      );
       if (range) return { range, text: model.getValueInRange(range) };
-      return { range: monaco.Range.fromPositions(position), text: "", rejectReason: "Nothing here can be renamed." };
+
+      return {
+        range: monaco.Range.fromPositions(position),
+        text: "",
+        rejectReason: "Nothing here can be renamed.",
+      };
     },
     provideRenameEdits: (model, position, name) =>
       editorApi
@@ -92,6 +109,7 @@ function registerNavigation(selector: languages.LanguageFilter[]): void {
   monaco.editor.registerEditorOpener({
     openCodeEditor: (_source, resource, selection) => {
       void show(resource, selection);
+
       return true;
     },
   });
@@ -107,8 +125,14 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
     triggerCharacters: [".", "@", "$", ":", "["],
     provideCompletionItems: async (model, position) => {
       const { word, completions, cut } = await resolveCompletions(model, position);
-      const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+      const range = new monaco.Range(
+        position.lineNumber,
+        word.startColumn,
+        position.lineNumber,
+        word.endColumn,
+      );
       const snippet = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+
       return {
         // Monaco asks again as typing narrows a list that Go cut short.
         incomplete: cut,
@@ -127,7 +151,10 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
     },
     // Monaco opens the details beside the list only when asked, so the editor being typed in is asked to.
     resolveCompletionItem: async (item: ImageCompletion) => {
-      const picture = item.image && settings.isOn("code.completionPictures") ? await fetchPicture(item.image) : "";
+      const picture =
+        item.image && settings.isOn("code.completionPictures")
+          ? await fetchPicture(item.image)
+          : "";
       if (!picture) return item;
       item.documentation = { value: `<img src="${picture}">`, supportHtml: true };
       void monaco.editor
@@ -135,6 +162,7 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
         .find((codeEditor) => codeEditor.hasTextFocus())
         ?.getAction(SHOW_DETAILS.id)
         ?.run();
+
       return item;
     },
   });
@@ -148,7 +176,13 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
       const { word, completions } = await resolveCompletions(model, position);
       const top = completions[0];
       if (!top || !word.word || word.endColumn > position.column) return { items: [] };
-      const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, position.column);
+      const range = new monaco.Range(
+        position.lineNumber,
+        word.startColumn,
+        position.lineNumber,
+        position.column,
+      );
+
       return { items: [{ insertText: top.label, range }] };
     },
     disposeInlineCompletions: () => undefined,
@@ -157,7 +191,11 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
   monaco.languages.registerSignatureHelpProvider(selector, {
     signatureHelpTriggerCharacters: [" ", "="],
     provideSignatureHelp: async (model, position) => {
-      const signature = await editorApi.Signature(model.uri.fsPath, position.lineNumber, position.column);
+      const signature = await editorApi.Signature(
+        model.uri.fsPath,
+        position.lineNumber,
+        position.column,
+      );
       if (!signature) return null;
       const parameters = (signature.parameters ?? []).map((label) => ({ label }));
       const value = {
@@ -165,6 +203,7 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
         activeSignature: 0,
         activeParameter: signature.active ?? 0,
       };
+
       return { value, dispose: () => undefined };
     },
   });
@@ -203,24 +242,36 @@ function registerWriting(selector: languages.LanguageFilter[]): void {
         const title = `Fix with ${agent.name}`;
         // The model's own place has the path as the workspace spells it.
         const args = [fileModel?.place ?? place, diagnostics];
-        actions.push({ title, kind: "quickfix", command: { id: ASK_COMMAND, title, arguments: args } });
+        actions.push({
+          title,
+          kind: "quickfix",
+          command: { id: ASK_COMMAND, title, arguments: args },
+        });
       }
 
       return { actions, dispose: () => undefined };
     },
   });
   // The editor store runs a fix because a fix may create a file and place the caret.
-  monaco.editor.registerCommand(FIX_COMMAND, (_accessor, fix: Fix) => useEditorStore().applyFix(fix));
+  monaco.editor.registerCommand(FIX_COMMAND, (_accessor, fix: Fix) =>
+    useEditorStore().applyFix(fix),
+  );
   monaco.editor.registerCommand(ASK_COMMAND, (_accessor, place: Place, diagnostics: Diagnostic[]) =>
     useAgentStore().ask(toFixPrompt(place, diagnostics)),
   );
 }
 
 /** registerDecoration registers folding, inlay hints, colors and semantic tokens. */
-function registerDecoration(selector: languages.LanguageFilter[], legend: languages.SemanticTokensLegend): void {
+function registerDecoration(
+  selector: languages.LanguageFilter[],
+  legend: languages.SemanticTokensLegend,
+): void {
   monaco.languages.registerFoldingRangeProvider(selector, {
     provideFoldingRanges: async (model) =>
-      ((await editorApi.ListFolds(model.uri.fsPath)) ?? []).map(({ start, end }) => ({ start, end })),
+      ((await editorApi.ListFolds(model.uri.fsPath)) ?? []).map(({ start, end }) => ({
+        start,
+        end,
+      })),
   });
   const settings = useSettingsStore();
   const hintsChanged = new monaco.Emitter<void>();
@@ -235,6 +286,7 @@ function registerDecoration(selector: languages.LanguageFilter[], legend: langua
       hints: ((await editorApi.ListHints(model.uri.fsPath)) ?? [])
         .filter((hint) => {
           const key = HINT_SETTINGS[hint.kind];
+
           return !key || settings.isOn(key);
         })
         .map((hint) => ({
@@ -267,6 +319,7 @@ function registerDecoration(selector: languages.LanguageFilter[], legend: langua
     getLegend: () => legend,
     provideDocumentRangeSemanticTokens: async (model, range) => {
       await flushModel(model);
+
       return { data: Uint32Array.from((await editorApi.Tokens(model.uri.fsPath, range)) ?? []) };
     },
   });
@@ -295,6 +348,7 @@ async function resolveCompletions(
   const word = model.getWordUntilPosition(position);
   await flushModel(model);
   const list = await editorApi.Complete(model.uri.fsPath, position.lineNumber, position.column);
+
   return { word, completions: list.completions ?? [], cut: list.cut };
 }
 
@@ -305,7 +359,9 @@ async function resolveCompletions(
  */
 async function fetchPicture(path: string): Promise<string> {
   const response = await fetch(fileUrl(path, PICTURE_WIDTH));
-  const bitmap = response.ok ? await createImageBitmap(await response.blob()).catch(() => null) : null;
+  const bitmap = response.ok
+    ? await createImageBitmap(await response.blob()).catch(() => null)
+    : null;
   if (!bitmap) return "";
   const scale = Math.min(1, PICTURE_WIDTH / bitmap.width);
   const canvas = document.createElement("canvas");
@@ -313,11 +369,15 @@ async function fetchPicture(path: string): Promise<string> {
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
+
   return canvas.toDataURL();
 }
 
 /** show opens the file a Monaco resource names in a tab, at the given selection or position. */
-async function show(resource: monaco.Uri, selection?: monaco.IRange | monaco.IPosition): Promise<void> {
+async function show(
+  resource: monaco.Uri,
+  selection?: monaco.IRange | monaco.IPosition,
+): Promise<void> {
   const place = await loadQuery(placeQuery(resource.fsPath));
   if (!place) return;
   const position =
@@ -331,6 +391,7 @@ async function show(resource: monaco.Uri, selection?: monaco.IRange | monaco.IPo
 function toLocations(sites: Site[] | null): languages.Location[] {
   const locations = (sites ?? []).map(({ place, range }) => ({ uri: markPlace(place), range }));
   dotSheet.replaceSync([...dots.values()].join("\n"));
+
   return locations;
 }
 
@@ -344,14 +405,18 @@ function markPlace(place: Place): monaco.Uri {
   const label = JSON.stringify(`full path ${uri.fsPath}`);
   const color = useWorkspaceStore().originColor(place.origin);
   dots.set(uri.fsPath, `.monaco-list-row[aria-label$=${label}] { --origin: ${color}; }`);
+
   return uri;
 }
 
 /** toWorkspaceEdit turns Go's edits, grouped by path, into a workspace edit. It first opens the files to edit. */
-async function toWorkspaceEdit(pathEdits: Record<string, Edit[] | null | undefined>): Promise<languages.WorkspaceEdit> {
+async function toWorkspaceEdit(
+  pathEdits: Record<string, Edit[] | null | undefined>,
+): Promise<languages.WorkspaceEdit> {
   const entries = Object.entries(pathEdits);
   const places = await Promise.all(entries.map(([path]) => loadQuery(placeQuery(path))));
   await Promise.all(places.flatMap((place) => (place ? [openModel(place)] : [])));
+
   return {
     edits: entries.flatMap(([path, edits]) =>
       (edits ?? []).map(({ range, text }) => ({

@@ -30,7 +30,10 @@ const emit = defineEmits<{ preview: [order: string[]] }>();
 const comparing = defineModel<boolean>("comparing", { default: false });
 
 /** The kinds of check about a localization key. */
-const LOCALIZATION_KINDS: (CheckKind | undefined)[] = [CheckKind.KindLocalization, CheckKind.KindSharedLocalization];
+const LOCALIZATION_KINDS: (CheckKind | undefined)[] = [
+  CheckKind.KindLocalization,
+  CheckKind.KindSharedLocalization,
+];
 /** How many of the keys still used show before the rest fold behind a button. */
 const REFERENCES_SHOWN = 6;
 
@@ -46,6 +49,7 @@ const isMissing = computed(() => diagnostic.kind === CheckKind.KindMissingKey);
 const subtitle = computed(() => {
   const { count, database, databaseLabel } = diagnostic;
   const frequency = isMissing.value ? `used ${describeCount(count)} times` : plural(count, "place");
+
   return [databaseLabel || database, count > 1 ? frequency : ""].filter(Boolean).join(" · ");
 });
 /** The places drawn as code. The places of the diagnostics folded into it are listed as lines. */
@@ -61,7 +65,10 @@ const hasKeptCopy = computed(() => copies.value.some((copy) => copy.kept));
 /** The folded places grouped by file. */
 const others = computed(() =>
   Object.values(groupBy(diagnostic.repeats ?? [], (site) => site.place.path)).map((group) => ({
-    file: group[0]?.place.path === places.value[0]?.place.path ? "this file" : (group[0]?.place.relativePath ?? ""),
+    file:
+      group[0]?.place.path === places.value[0]?.place.path
+        ? "this file"
+        : (group[0]?.place.relativePath ?? ""),
     sites: group,
   })),
 );
@@ -83,17 +90,25 @@ const reorderSentence = computed((): SentenceSegment[] => [
 const referencesFilter = shallowRef("");
 const allReferences = shallowRef(false);
 const references = computed(() =>
-  (diagnostic.references ?? []).filter((reference) => matchQuery(referencesFilter.value, reference.key)),
+  (diagnostic.references ?? []).filter((reference) =>
+    matchQuery(referencesFilter.value, reference.key),
+  ),
 );
 const shownReferences = computed(() =>
-  allReferences.value || referencesFilter.value ? references.value : references.value.slice(0, REFERENCES_SHOWN),
+  allReferences.value || referencesFilter.value
+    ? references.value
+    : references.value.slice(0, REFERENCES_SHOWN),
 );
-const mostReferences = computed(() => maxBy(diagnostic.references ?? [], ({ count }) => count)?.count ?? 1);
+const mostReferences = computed(
+  () => maxBy(diagnostic.references ?? [], ({ count }) => count)?.count ?? 1,
+);
 const hiddenReferences = computed(() => references.value.slice(shownReferences.value.length));
 const hiddenReferenceCount = computed(() => sumBy(hiddenReferences.value, ({ count }) => count));
 /** The keys the kept file leaves out that no loaded file refers to. */
 const unused = computed(() =>
-  (diagnostic.removed ?? []).filter((removed) => !diagnostic.references?.some(({ key }) => key === removed)),
+  (diagnostic.removed ?? []).filter(
+    (removed) => !diagnostic.references?.some(({ key }) => key === removed),
+  ),
 );
 
 const { data: snippets } = useQuery(() => ({
@@ -126,17 +141,24 @@ function describeSite(site: Site): string {
 </script>
 
 <template>
-  <HealthFrame :icon="mark?.icon ?? 'i-lucide-info'" :label="mark?.label ?? ''" :color="mark?.color">
+  <HealthFrame
+    :icon="mark?.icon ?? 'i-lucide-info'"
+    :label="mark?.label ?? ''"
+    :color="mark?.color"
+  >
     <template #title>
       <span :title="diagnostic.key" :class="{ 'font-mono': diagnostic.key }">
         <template v-if="file">
           <span class="font-normal text-dimmed"
-            ><template v-for="(folder, index) in file.folder ? file.folder.split('/') : []" :key="index"
+            ><template
+              v-for="(folder, index) in file.folder ? file.folder.split('/') : []"
+              :key="index"
               >{{ folder }}/<wbr /></template></span
           >{{ file.name }}
         </template>
         <template v-else-if="diagnostic.key"
-          ><template v-for="(piece, at) in diagnostic.key.split(/(?<=_)/)" :key="at">{{ piece }}<wbr /></template
+          ><template v-for="(piece, at) in diagnostic.key.split(/(?<=_)/)" :key="at"
+            >{{ piece }}<wbr /></template
         ></template>
         <template v-else>{{ diagnostic.label || diagnostic.code }}</template>
       </span>
@@ -146,7 +168,12 @@ function describeSite(site: Site): string {
       <span v-if="subtitle" class="whitespace-nowrap">· {{ subtitle }}</span>
     </template>
     <template #buttons>
-      <UButton v-if="diagnostic.comparable" label="Compare the two" icon="i-lucide-diff" @click="comparing = true" />
+      <UButton
+        v-if="diagnostic.comparable"
+        label="Compare the two"
+        icon="i-lucide-diff"
+        @click="comparing = true"
+      />
       <UButton
         v-if="replacing"
         label="Compare with the game's copy"
@@ -168,22 +195,29 @@ function describeSite(site: Site): string {
       />
     </template>
     <HealthSection title="What's wrong">
-      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :segments="diagnostic.sentence" /></p>
+      <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
+        <FactText :segments="diagnostic.sentence" />
+      </p>
       <p v-if="check?.advice" class="max-w-[74ch] text-12 leading-5 text-dimmed">
         <span class="font-medium text-toned">What to do:</span> {{ check.advice }}
       </p>
       <p v-if="!sites.length" class="text-12 text-dimmed">This diagnostic points at no place.</p>
     </HealthSection>
-    <HealthSection v-if="diagnostic.why?.length" :title="`Why ${diagnostic.facts?.winner}'s copy wins`">
-      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :segments="diagnostic.why" /></p>
+    <HealthSection
+      v-if="diagnostic.why?.length"
+      :title="`Why ${diagnostic.facts?.winner}'s copy wins`"
+    >
+      <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
+        <FactText :segments="diagnostic.why" />
+      </p>
     </HealthSection>
     <HealthSection v-if="reorders" title="A load order that fixes it">
       <template #actions>
         <UButton label="Try this order" @click="emit('preview', diagnostic.order ?? [])" />
       </template>
       <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
-        <FactText :segments="reorderSentence" /> The preview shows what else would change hands before you keep the
-        order.
+        <FactText :segments="reorderSentence" /> The preview shows what else would change hands
+        before you keep the order.
       </p>
     </HealthSection>
     <HealthSection
@@ -204,9 +238,20 @@ function describeSite(site: Site): string {
       :count="diagnostic.count > 1 ? diagnostic.count : undefined"
       @open="places[0] && openSite(places[0])"
     >
-      <HealthSite v-for="site in places" :key="site.place.path" :site="site" :snippet="snippets?.[0]" />
-      <div v-for="group in others" :key="group.file" class="flex flex-wrap items-center gap-1 text-12 text-dimmed">
-        <span class="me-1">Also in {{ group.file }} at {{ group.sites.length === 1 ? "line" : "lines" }}</span>
+      <HealthSite
+        v-for="site in places"
+        :key="site.place.path"
+        :site="site"
+        :snippet="snippets?.[0]"
+      />
+      <div
+        v-for="group in others"
+        :key="group.file"
+        class="flex flex-wrap items-center gap-1 text-12 text-dimmed"
+      >
+        <span class="me-1"
+          >Also in {{ group.file }} at {{ group.sites.length === 1 ? "line" : "lines" }}</span
+        >
         <button
           v-for="site in group.sites"
           :key="`${site.line}:${site.range.startColumn}`"
@@ -259,7 +304,11 @@ function describeSite(site: Site): string {
         :snippet="snippets?.[index]"
       />
     </HealthSection>
-    <HealthSection v-if="diagnostic.references?.length" title="Still used" :count="diagnostic.references.length">
+    <HealthSection
+      v-if="diagnostic.references?.length"
+      title="Still used"
+      :count="diagnostic.references.length"
+    >
       <template #actions>
         <UInput
           v-model="referencesFilter"
@@ -276,13 +325,17 @@ function describeSite(site: Site): string {
           class="flex min-h-9.5 items-center gap-3 border-t border-default py-1.5 first:border-t-0"
         >
           <span class="flex min-w-0 grow flex-col items-start">
-            <span class="max-w-full truncate font-mono text-12 text-highlighted">{{ reference.key }}</span>
+            <span class="max-w-full truncate font-mono text-12 text-highlighted">{{
+              reference.key
+            }}</span>
             <span class="flex max-w-full items-center gap-1 text-11 text-dimmed">
               first used in
               <SourceLink :place="reference.first.place" :line="reference.first.line" />
             </span>
           </span>
-          <span class="flex shrink-0 items-center gap-2 text-12 font-medium text-highlighted tabular-nums">
+          <span
+            class="flex shrink-0 items-center gap-2 text-12 font-medium text-highlighted tabular-nums"
+          >
             <span
               class="h-1 rounded-full bg-error opacity-60"
               :style="{ width: `${Math.max(2, (reference.count / mostReferences) * 40)}px` }"
@@ -297,7 +350,8 @@ function describeSite(site: Site): string {
           @click="allReferences = true"
         >
           <UIcon name="i-lucide-chevron-down" class="size-3.5" />
-          Show {{ describeCount(hiddenReferences.length) }} more, used {{ plural(hiddenReferenceCount, "time") }}
+          Show {{ describeCount(hiddenReferences.length) }} more, used
+          {{ plural(hiddenReferenceCount, "time") }}
         </button>
         <p v-if="!references.length" class="text-12 text-dimmed">No definition matches.</p>
       </div>
@@ -327,7 +381,9 @@ function describeSite(site: Site): string {
           @click="openSite(copy)"
         >
           <ModTitle :origin="copy.place.origin" />
-          <span class="shrink-0 text-dimmed">defines {{ describeCount(copy.defines?.length ?? 0) }}</span>
+          <span class="shrink-0 text-dimmed"
+            >defines {{ describeCount(copy.defines?.length ?? 0) }}</span
+          >
           <span class="grow" />
           <span v-if="copy.label" class="truncate text-dimmed">{{ copy.label }}</span>
           <UBadge

@@ -12,7 +12,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import OriginChip from "@/ui/OriginChip.vue";
 import ScriptSnippet from "@/ui/ScriptSnippet.vue";
 import SourceLink from "@/ui/SourceLink.vue";
-import { Markup } from "@internal/loc/models";
+import { Markup } from "@internal/engine/loc/models";
 import {
   Tone,
   type BuildingRow,
@@ -23,7 +23,7 @@ import {
   type TextVariant,
   type Wire,
 } from "@services/almanac/models";
-import type { Site } from "@services/editor/models";
+import type { Site } from "@services/workspace/models";
 
 import { colorOf, GOODS } from "./AlmanacNode.vue";
 import { describeGate } from "./ConditionPhrase.vue";
@@ -655,7 +655,7 @@ function showText({ localization, line }: TextVariant): void {
 
     <UAlert v-if="error" color="error" variant="subtle" :description="describeError(error)" class="m-3" />
     <p v-else-if="!id && !group" class="grid flex-1 place-items-center px-6 text-center text-13 text-dimmed">
-      Pick something on the left to see what it is, what it says and what it links to.
+      Pick a subject on the left to see what it is, what it says and what it links to.
     </p>
     <template v-else>
       <header v-if="detail && node" class="relative shrink-0">
@@ -1164,7 +1164,7 @@ function showText({ localization, line }: TextVariant): void {
             <Sorts name="others" :kinds="others" />
           </section>
           <p v-if="!referenceCount && tab === REFERENCES" class="px-4 py-3 text-12 text-dimmed">
-            No modifier is built on its name, and no other script names it.
+            No modifier is built on its key, and no other script names it.
           </p>
         </template>
 

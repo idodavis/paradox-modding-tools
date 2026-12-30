@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"paradox-modding-tools/internal/markup"
 )
 
 var (
@@ -178,7 +180,7 @@ func writeElement(bbcode *strings.Builder, node *html.Node) {
 	}
 
 	fmt.Fprintf(bbcode, "[%s", tag)
-	argument := cmp.Or(lookupHTMLAttribute(node, "href"), lookupHTMLAttribute(node, "title"))
+	argument := cmp.Or(markup.LookupAttribute(node, "href"), markup.LookupAttribute(node, "title"))
 	if argument != "" && !isLiteral {
 		fmt.Fprintf(bbcode, "=%s", argument)
 	}
@@ -187,7 +189,7 @@ func writeElement(bbcode *strings.Builder, node *html.Node) {
 
 	switch {
 	case node.DataAtom == atom.Img:
-		bbcode.WriteString(lookupHTMLAttribute(node, "src"))
+		bbcode.WriteString(markup.LookupAttribute(node, "src"))
 
 	case isLiteral:
 		if isBlock {
@@ -219,16 +221,6 @@ func writeElement(bbcode *strings.Builder, node *html.Node) {
 	if isBlock {
 		bbcode.WriteString("\n")
 	}
-}
-
-func lookupHTMLAttribute(node *html.Node, key string) string {
-	for _, attr := range node.Attr {
-		if attr.Key == key {
-			return attr.Val
-		}
-	}
-
-	return ""
 }
 
 func lookupBBCodeTag(element string) (tag string, isBlock, isLiteral, ok bool) {

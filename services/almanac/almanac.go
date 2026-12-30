@@ -18,10 +18,9 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/services/editor"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -30,14 +29,28 @@ type Service struct {
 	Workspace *workspace.Service
 }
 
+// NodeRole is what a canvas node stands for. The zero NodeRole is a definition on its own.
+type NodeRole string
+
+// NodeRole values.
+const (
+	RoleFold   NodeRole = "fold"   // definitions left out until it is opened
+	RoleLoop   NodeRole = "loop"   // the fold of what leads back to its parent
+	RoleMarker NodeRole = "marker" // a definition drawn already
+	RoleGroup  NodeRole = "group"  // the definitions of one group
+	RoleMember NodeRole = "member" // a definition of an opened group
+	RoleBlock  NodeRole = "block"  // technologies in no tree
+)
+
 // Node is one definition drawn on an Almanac canvas or listed in the browser, or a synthetic fold,
 // group or loop marker standing for several definitions.
 type Node struct {
-	ID       string `json:"id"`
-	Database string `json:"database"`
-	Key      string `json:"key"`
-	Kind     string `json:"kind,omitempty"`
-	Canvas   string `json:"canvas,omitempty"`
+	ID       string   `json:"id"`
+	Role     NodeRole `json:"role,omitempty"`
+	Database string   `json:"database"`
+	Key      string   `json:"key"`
+	Kind     string   `json:"kind,omitempty"`
+	Canvas   string   `json:"canvas,omitempty"`
 
 	// What is the singular phrase for the definition's database, such as "scripted effect".
 	What string `json:"what"`
@@ -58,9 +71,9 @@ type Node struct {
 	Comment   string      `json:"comment,omitempty"`
 	Hardcoded bool        `json:"hardcoded,omitempty"`
 
-	Origin     string      `json:"origin"`
-	CopyOrigin string      `json:"copyOrigin,omitempty"`
-	Site       editor.Site `json:"site"`
+	Origin     string         `json:"origin"`
+	CopyOrigin string         `json:"copyOrigin,omitempty"`
+	Site       workspace.Site `json:"site"`
 
 	Distance int    `json:"distance"`
 	Parent   string `json:"parent"`
@@ -91,7 +104,7 @@ type Wire struct {
 	Share      bool               `json:"share,omitempty"`
 	Tone       Tone               `json:"tone,omitempty"`
 	Conditions []Condition        `json:"conditions,omitempty"`
-	Site       editor.Site        `json:"site"`
+	Site       workspace.Site     `json:"site"`
 }
 
 // Filter controls which databases, origins, depth, fan-out, era, audience and production methods a
@@ -142,7 +155,6 @@ const (
 	displayDecision = "decision"
 	displayEffect   = "effect"
 	hiddenKey       = "hidden"
-	conceptPrefix   = "concept_"
 
 	defaultDepth  = 3
 	defaultLimit  = 200
@@ -196,7 +208,7 @@ func (s *Service) Defaults() Filter {
 
 	filter := Filter{
 		Databases: slices.Concat(ws.Schema.FireDatabases, []string{ws.Schema.Effects}),
-		Origins:   []string{files.OriginVanilla},
+		Origins:   []string{game.OriginVanilla},
 		Depth:     defaultDepth,
 		Limit:     defaultLimit,
 		Fanout:    defaultFanout,
@@ -209,7 +221,7 @@ func (s *Service) Defaults() Filter {
 	}
 
 	for _, database := range filter.Databases {
-		filter.Labels[database] = describeDatabaseKind(ws, database, true)
+		filter.Labels[database] = ws.Schema.DescribeDefinition(database, true)
 	}
 
 	return filter
@@ -236,9 +248,9 @@ func (s *Service) BuildCanvas(subject string, filter Filter) (Canvas, error) {
 	}
 	build, ok := builders[findCanvas(ws.Schema, database)]
 	if !ok {
-		noun := describeDatabaseKind(ws, database, false)
+		noun := lang.WithArticle(ws.Schema.DescribeDefinition(database, false))
 
-		return Canvas{}, fmt.Errorf("nothing is drawn for a %s such as %s", noun, subject)
+		return Canvas{}, fmt.Errorf("nothing is drawn for %s such as %s", noun, subject)
 	}
 
 	return build(ws, definition, filter), nil
@@ -264,14 +276,13 @@ func findCanvas(schema *lang.Schema, database string) string {
 }
 
 func findSubject(ws *workspace.Workspace, id string) (index.Site, error) {
-	database, key, _ := strings.Cut(id, ":")
-	reference := lang.Reference{Database: database, Name: key}
+	reference := lang.ParseID(id)
 	if winner, ok := ws.Index.FindKept(ws.Schema, reference); ok {
 		return winner.Site, nil
 	}
 
-	caseless := ws.Index.ToCaseless(database, key)
-	for _, local := range ws.Index.ListDefinitions(database) {
+	caseless := ws.Index.ToCaseless(reference.Database, reference.Name)
+	for _, local := range ws.Index.ListDefinitions(reference.Database) {
 		if ws.Index.ToReference(local).Name != caseless {
 			continue
 		}
@@ -284,8 +295,9 @@ func findSubject(ws *workspace.Workspace, id string) (index.Site, error) {
 	return index.Site{}, fmt.Errorf("the game keeps no definition %q", id)
 }
 
-func findFamily(what string) string {
-	padded := " " + what + " "
+// findFamily goes by the words of a database's key, which a new label does not change.
+func findFamily(keyWords string) string {
+	padded := " " + keyWords + " "
 	for _, row := range families {
 		matches := slices.ContainsFunc(row.Words, func(words string) bool {
 			return strings.Contains(padded, " "+words+" ")
@@ -298,49 +310,22 @@ func findFamily(what string) string {
 	return ""
 }
 
-func describeDatabaseKind(ws *workspace.Workspace, database string, plural bool) string {
-	stem := strings.ReplaceAll(lang.DescribeDefinition(database, false), " ", "_")
-	for _, concept := range []string{stem, strings.TrimSuffix(stem, "_type")} {
-		for _, spelling := range []string{concept, conceptPrefix + concept} {
-			reference := lang.Reference{Database: ws.Schema.Concepts, Name: spelling}
-			textKey, hasText := ws.FindBuiltKey(reference, lang.TitleKey)
-			if _, isConcept := ws.Index.FindKept(ws.Schema, reference); !isConcept || !hasText {
-				continue
-			}
-
-			one := strings.ToLower(ws.FillText(textKey, nil))
-			if !plural {
-				return one
-			}
-
-			if many := ws.FillText(textKey+"s", nil); many != "" {
-				return strings.ToLower(many)
-			}
-
-			return lang.DescribeDefinition(strings.ReplaceAll(one, " ", "_"), true)
-		}
-	}
-
-	return lang.DescribeDefinition(database, plural)
-}
-
 func makeNode(ws *workspace.Workspace, definition index.Site) Node {
 	reference := ws.Index.ToReference(definition)
 	winner, _ := ws.Index.FindKeptLocal(ws.Schema, reference, definition.File)
 	origins := listNodeOrigins(ws.Index, winner, definition)
-	what := describeDatabaseKind(ws, reference.Database, false)
 	node := Node{
 		ID:       reference.ToID(),
 		Database: reference.Database,
 		Key:      reference.Name,
 		Kind:     ws.Schema.LookupKind(reference.Database),
-		What:     what,
-		Family:   findFamily(what),
+		What:     ws.Schema.DescribeDefinition(reference.Database, false),
+		Family:   findFamily(lang.DescribeDefinition(reference.Database, false)),
 		Canvas:   findCanvas(ws.Schema, reference.Database),
 		Title:    ws.LookupTitle(definition),
 		Display:  findDisplay(ws.Schema, reference.Database),
 		Origin:   origins[len(origins)-1],
-		Site:     editor.ToSite(ws, ws.Index, definition),
+		Site:     workspace.ToSite(ws, ws.Index, definition),
 	}
 	node.Picture, node.Silhouette = ws.FindPicture(definition)
 	if sym := ws.Schema.LookupSymbol(reference.Database, reference.Name); sym != nil {

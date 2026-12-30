@@ -6,17 +6,62 @@
 import * as facts$0 from "../../internal/facts/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
+import * as workspace$0 from "../workspace/models.js";
+
+/**
+ * Check pairs a facts.Check with its Health question grouping.
+ */
+export interface Check {
+    "code": string;
+    "label": string;
+    "description": string;
+    "message": string;
+    "whenElsewhere"?: string;
+    "advice": string;
+    "severity": facts$0.Severity;
+    "topic": string;
+    "question": string;
+}
 
 /**
  * CheckCount pairs one check code at one severity with its total diagnostic count in a group.
  */
 export interface CheckCount {
     "code": string;
+    "kind"?: CheckKind;
     "label": string;
     "severity": facts$0.Severity;
     "count": number;
 }
+
+/**
+ * CheckKind is what a check finds, by which pages tell diagnostics apart. The zero CheckKind is one
+ * no page asks for.
+ */
+export enum CheckKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CheckKind values.
+     */
+    KindConflict = "conflict",
+    KindSharedLocalization = "shared-localization",
+    KindOverride = "override",
+    KindIgnoredPair = "ignored-pair",
+    KindRemovedKeys = "removed-keys",
+    KindMissingKey = "missing-key",
+    KindLocalization = "localization",
+    KindOtherVersion = "other-version",
+    KindPatchRenamed = "patch-renamed",
+    KindPatchRemoved = "patch-removed",
+    KindChangedFile = "changed-file",
+    KindChangedDefinition = "changed-definition",
+    KindStaleDumps = "stale-dumps",
+    KindMissingDependency = "missing-dependency",
+};
 
 /**
  * Compared holds the texts of two statements for side-by-side comparison.
@@ -31,6 +76,7 @@ export interface Compared {
  */
 export interface Diagnostic {
     "code": string;
+    "kind"?: CheckKind;
     "label": string;
     "topic": string;
     "question": string;
@@ -50,9 +96,15 @@ export interface Diagnostic {
     "key": string;
 
     /**
-     * Database is the singular phrase for the definition's database.
+     * Database is the database key, and DatabaseLabel is its singular noun for display.
      */
     "database": string;
+    "databaseLabel"?: string;
+
+    /**
+     * IsFile is true for a diagnostic about a whole file, whose Key is the file's path.
+     */
+    "isFile": boolean;
 
     /**
      * Origin is the mod the diagnostic belongs to, or "" for the game's own error log rows.
@@ -64,7 +116,7 @@ export interface Diagnostic {
      */
     "mods": string[] | null;
     "facts": { [_ in string]?: string } | null;
-    "sites": editor$0.Site[] | null;
+    "sites": workspace$0.Site[] | null;
 
     /**
      * Removed lists keys that replaced sites define and the kept file leaves out.
@@ -79,7 +131,7 @@ export interface Diagnostic {
     /**
      * Defined lists where non-dependency mods in the workspace define an unresolved key.
      */
-    "defined"?: editor$0.Site[] | null;
+    "defined"?: workspace$0.Site[] | null;
 
     /**
      * Judged is true for diagnostics produced by the editor service.
@@ -104,7 +156,7 @@ export interface Diagnostic {
     /**
      * Repeats holds the sites of repeated diagnostics folded into this row.
      */
-    "repeats"?: editor$0.Site[] | null;
+    "repeats"?: workspace$0.Site[] | null;
 
     /**
      * Pairs lists each pair of workspace mods set against each other, in load order.
@@ -137,6 +189,7 @@ export interface ErrorLog {
 export interface Overview {
     "mod": string;
     "counts": { [_ in string]?: number } | null;
+    "labels"?: { [_ in string]?: string } | null;
     "files": number;
     "localizations": number;
     "judged": string[] | null;
@@ -148,7 +201,7 @@ export interface Overview {
 export interface RemovedReference {
     "key": string;
     "count": number;
-    "first": editor$0.Site;
+    "first": workspace$0.Site;
 }
 
 /**
@@ -198,6 +251,21 @@ export interface ReportGroup {
 }
 
 /**
+ * SeverityRow describes how one diagnostic severity is presented on screen.
+ */
+export interface SeverityRow {
+    "key": facts$0.Severity;
+    "label": string;
+    "icon": string;
+    "color": string;
+    "noun": string;
+    "nouns": string;
+    "counts": boolean;
+    "fix": boolean;
+    "sentence": string;
+}
+
+/**
  * Snippet holds the lines of source text around one diagnostic site.
  */
 export interface Snippet {
@@ -224,11 +292,21 @@ export interface Tally {
 }
 
 /**
+ * Topic is one topic grouping of checks shown in Health and Settings.
+ */
+export interface Topic {
+    "key": string;
+    "label": string;
+}
+
+/**
  * WinnerChange is one key or file whose winning copy moves to another origin in a previewed load
  * order.
  */
 export interface WinnerChange {
     "database": string;
+    "databaseLabel"?: string;
+    "isFile": boolean;
     "key": string;
     "before": string;
     "after": string;

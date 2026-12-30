@@ -7,9 +7,4 @@
 export interface Heading {
     "id": string;
     "title": string;
-
-    /**
-     * 1 for an h1
-     */
-    "headingLevel": number;
 }

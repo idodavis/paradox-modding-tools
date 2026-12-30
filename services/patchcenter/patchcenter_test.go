@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"paradox-modding-tools/internal/patch"
+	"paradox-modding-tools/internal/engine/patch"
 )
 
 func TestReadArticles(t *testing.T) {

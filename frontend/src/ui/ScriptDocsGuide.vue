@@ -37,7 +37,7 @@ const COLUMNS = [
     color: "text-success",
     lines: [
       "Scope-aware completion: only the effects and triggers valid in the block you are editing",
-      "Typed hover: what an object is to the engine, and what a token runs against",
+      "Typed hover: what an effect, a trigger or a field is, and what scope it runs in",
       "Wrong-scope diagnostics",
       "The citable prefix table (culture:, title:, c:, …)",
     ],

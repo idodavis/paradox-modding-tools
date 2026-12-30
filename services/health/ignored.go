@@ -3,10 +3,9 @@ package health
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -107,7 +106,7 @@ func listPairDiagnostics(
 
 		firstTitle := ws.DescribeMod(ids[0])
 		secondTitle := ws.DescribeMod(ids[1])
-		countText := strconv.Itoa(count)
+		countText := lang.DescribeCount(count)
 		diagFacts := lang.DescribeReference(lang.Reference{Name: firstTitle})
 		diagFacts["other"] = secondTitle
 		diagFacts["count"] = countText

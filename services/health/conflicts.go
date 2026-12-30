@@ -3,14 +3,13 @@ package health
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
@@ -33,14 +32,9 @@ func listDefinitionDiagnostics(
 ) []Diagnostic {
 	sites := listLoaded(modIndex, modIndex.ResolveLocal(ws.Schema, reference, -1))
 	database := ws.Schema.Databases[reference.Database]
-	var rule lang.WinnerRule
-	if database != nil {
-		rule = database.WinnerRule
-	}
-
-	diagnostics := listBlockConflicts(ws, modIndex, sites, rule.Once)
+	diagnostics := listBlockConflicts(ws, modIndex, sites, database)
 	if winner.Reason == lang.ReasonUnsettled {
-		cause := describeCause(winner, rule)
+		cause := describeCause(winner, database)
 		if diag, ok := makeUndecided(ws, modIndex, sites, cause); ok {
 			diagnostics = append(diagnostics, diag)
 		}
@@ -48,18 +42,18 @@ func listDefinitionDiagnostics(
 		return diagnostics
 	}
 
-	if rule.KeepsEvery() {
+	if database.WinnerRule.KeepsEvery() {
 		return diagnostics
 	}
 
 	origins := listOrigins(modIndex, sites)
 	modCount := len(origins)
-	hasGame := slices.Contains(origins, files.OriginVanilla)
+	hasGame := slices.Contains(origins, game.OriginVanilla)
 	if hasGame {
 		modCount--
 	}
 
-	copies := editor.ResolveSites(ws, modIndex, sites, &winner)
+	copies := workspace.ResolveSites(ws, modIndex, sites, &winner)
 	if modCount >= 2 && isMod(modIndex, winner.Site) {
 		diag := makeDiagnostic(modIndex, checkConflict, lang.DescribeReference(reference), copies)
 		if len(listBeaten(diag)) > 0 {
@@ -79,7 +73,7 @@ func listDefinitionDiagnostics(
 		diagFacts := lang.DescribeReference(reference)
 		diagFacts["kept"] = describeKept(ws.Schema, modIndex, sites[kept])
 		modTitle := ws.DescribeMod(modIndex.File(sites[kept]).Origin)
-		subject := diagFacts["database"] + " " + reference.Name
+		subject := ws.Schema.DescribeDefinition(reference.Database, false) + " " + reference.Name
 		diag := makeDiagnostic(
 			modIndex, checkOverride, diagFacts, copies, modTitle, subject,
 		)
@@ -94,10 +88,10 @@ func listDefinitionDiagnostics(
 }
 
 func listBlockConflicts(
-	ws *workspace.Workspace, modIndex *index.Index, sites []index.Site, blocks []string,
+	ws *workspace.Workspace, modIndex *index.Index, sites []index.Site, database *lang.Database,
 ) []Diagnostic {
 	var diagnostics []Diagnostic
-	for _, block := range blocks {
+	for _, block := range database.Facts.SingleFields {
 		var writers []index.Site
 		for _, site := range sites {
 			if writesBlock(ws, site, block) {
@@ -136,7 +130,7 @@ func makeUndecided(
 	ws *workspace.Workspace, modIndex *index.Index, definitions []index.Site, why string,
 ) (Diagnostic, bool) {
 	unsettled := &index.Winner{Reason: lang.ReasonUnsettled}
-	sites := editor.ResolveSites(ws, modIndex, definitions, unsettled)
+	sites := workspace.ResolveSites(ws, modIndex, definitions, unsettled)
 	parties := listParties(sites)
 	if len(parties) < 2 {
 		return Diagnostic{}, false
@@ -154,10 +148,10 @@ func makeUndecided(
 	return diag, true
 }
 
-func describeCause(winner index.Winner, rule lang.WinnerRule) string {
+func describeCause(winner index.Winner, database *lang.Database) string {
 	switch winner.Cause {
 	case lang.CausePriority:
-		return "both have the same override priority; give one a higher " + rule.PriorityKey
+		return "both have the same override priority; give one a higher " + database.Facts.Keep.Priority
 
 	case lang.CauseKeyword:
 		return "no source says that the folder takes the " + winner.Prefix +
@@ -178,10 +172,10 @@ func describeKept(schema *lang.Schema, modIndex *index.Index, site index.Site) s
 		return "the game keeps the mod's"
 
 	case mode.Replaces():
-		return "the mod's entry replaces the game's"
+		return "the mod's copy replaces the game's"
 	}
 
-	return "the mod adds to the game's entry"
+	return "the mod adds to the game's copy"
 }
 
 func listUnusedCopies(
@@ -194,7 +188,7 @@ func listUnusedCopies(
 		isKept := false
 		for _, site := range sites {
 			origin := modIndex.File(site).Origin
-			if origin != mod && origin != files.OriginVanilla {
+			if origin != mod && origin != game.OriginVanilla {
 				continue
 			}
 
@@ -210,7 +204,7 @@ func listUnusedCopies(
 		winnerTitle := ws.DescribeMod(modIndex.File(winner.Site).Origin)
 		beatenTitle := ws.DescribeMod(mod)
 		diagFacts["winner"], diagFacts["beaten"] = winnerTitle, beatenTitle
-		copySites := editor.ResolveSites(ws, modIndex, copies, &winner)
+		copySites := workspace.ResolveSites(ws, modIndex, copies, &winner)
 		diagnostics = append(diagnostics, makeDiagnostic(
 			modIndex, checkCopyNeverUsed, diagFacts, copySites, reference.Name, beatenTitle,
 		))
@@ -224,12 +218,8 @@ func listShippedPaths(modIndex *index.Index) []string {
 	groups := make(map[string]bool)
 	for _, position := range modIndex.ListOwnFiles() {
 		file := modIndex.Files[position]
-		loaded, copies, ok := modIndex.FindLoaded(file.RelativePath)
-		if ok {
-			copies = append(copies, loaded)
-		}
-
-		isCopy := slices.ContainsFunc(copies, func(other files.File) bool {
+		copies := modIndex.ListCopies(file.RelativePath)
+		isCopy := slices.ContainsFunc(copies, func(other game.File) bool {
 			return other.FoldedPath == file.FoldedPath
 		})
 		if !modIndex.IsGameFolder(position) || !isCopy || groups[copies[0].FoldedPath] {
@@ -250,8 +240,8 @@ func listShippedPaths(modIndex *index.Index) []string {
 func listPathDiagnostics(
 	ws *workspace.Workspace, modIndex *index.Index, relPath string,
 ) []Diagnostic {
-	installed, shipped := splitSites(makeFileSites(ws, modIndex, relPath), func(site editor.Site) bool {
-		return site.Place.Origin == files.OriginVanilla
+	installed, shipped := splitSites(makeFileSites(ws, modIndex, relPath), func(site workspace.Site) bool {
+		return site.Place.Origin == game.OriginVanilla
 	})
 	kept := slices.ContainsFunc(shipped, isKeptSite)
 	var diagnostics []Diagnostic
@@ -287,15 +277,14 @@ func listPathDiagnostics(
 	if len(references) > 0 {
 		describeRemoved(ws, modIndex, &override, references)
 	} else {
-		setDiagnosticArgs(
-			&override,
+		override.args = []string{
 			ws.DescribeMod(override.Origin),
-			"file "+installed[0].Place.RelativePath,
-		)
+			"file " + installed[0].Place.RelativePath,
+		}
 	}
 
 	hasOtherReferrer := slices.ContainsFunc(referrers, func(origin string) bool {
-		return origin != override.Origin && origin != files.OriginVanilla
+		return origin != override.Origin && origin != game.OriginVanilla
 	})
 	if hasOtherReferrer {
 		override.Question = editor.QuestionConflicts
@@ -306,28 +295,22 @@ func listPathDiagnostics(
 
 func makeFileSites(
 	ws *workspace.Workspace, modIndex *index.Index, relPath string,
-) []editor.Site {
-	loaded, hidden, ok := modIndex.FindLoaded(relPath)
-	if ok {
-		hidden = append(hidden, loaded)
+) []workspace.Site {
+	var sites []workspace.Site
+	for _, file := range modIndex.ListCopies(relPath) {
+		position, _ := modIndex.FindFile(file.Path)
+		sites = append(sites, makeFileSite(ws, modIndex, position))
 	}
 
-	sites := make([]editor.Site, len(hidden))
-	for position, file := range hidden {
-		listed, _ := modIndex.FindFile(file.Path)
-		sites[position] = makeFileSite(ws, modIndex, listed)
-	}
-
-	if ok && len(sites) > 1 {
-		last := &sites[len(sites)-1]
-		last.Reason = lang.ReasonPath
-		last.Label = lang.LookupWinnerReasonLabel(lang.ReasonPath)
+	if last := len(sites) - 1; last > 0 && sites[last].Kept {
+		sites[last].Reason = lang.ReasonPath
+		sites[last].Label = lang.LookupWinnerReasonLabel(lang.ReasonPath)
 	}
 
 	return sites
 }
 
-func listRemoved(sites []editor.Site) []string {
+func listRemoved(sites []workspace.Site) []string {
 	kept, replaced := splitSites(sites, isKeptSite)
 	keptKeys := listDefines(kept)
 
@@ -336,7 +319,7 @@ func listRemoved(sites []editor.Site) []string {
 	})
 }
 
-func listDefines(sites []editor.Site) []string {
+func listDefines(sites []workspace.Site) []string {
 	var keys []string
 	for _, site := range sites {
 		keys = append(keys, site.Defines...)
@@ -378,7 +361,7 @@ func listRemovedReferences(
 			references = append(references, RemovedReference{
 				Key:   reference.Name,
 				Count: len(loaded),
-				First: editor.ToSite(ws, modIndex, loaded[0]),
+				First: workspace.ToSite(ws, modIndex, loaded[0]),
 			})
 		}
 
@@ -399,21 +382,21 @@ func describeRemoved(
 	references []RemovedReference,
 ) {
 	kept := diag.Sites[0]
-	vanillaIdx := slices.IndexFunc(diag.Sites, func(site editor.Site) bool {
-		return site.Place.Origin == files.OriginVanilla
+	vanillaIdx := slices.IndexFunc(diag.Sites, func(site workspace.Site) bool {
+		return site.Place.Origin == game.OriginVanilla
 	})
 	original := diag.Sites[vanillaIdx]
 
 	modTitle := ws.DescribeMod(diag.Origin)
-	total := strconv.Itoa(len(listDefines([]editor.Site{original})))
-	removed := strconv.Itoa(len(listRemoved([]editor.Site{kept, original})))
-	stillUsed := strconv.Itoa(len(references))
+	total := lang.DescribeCount(len(listDefines([]workspace.Site{original})))
+	removed := lang.DescribeCount(len(listRemoved([]workspace.Site{kept, original})))
+	stillUsed := lang.DescribeCount(len(references))
 	noun := "definitions"
 
 	position, _ := modIndex.FindFile(original.Place.Path)
 	if counts := modIndex.CountDefinitions(position); len(counts) == 1 {
 		for database := range counts {
-			noun = lang.DescribeDefinition(database, true)
+			noun = ws.Schema.DescribeDefinition(database, true)
 		}
 	}
 
@@ -422,9 +405,9 @@ func describeRemoved(
 	diag.Facts["total"] = total
 	diag.Facts["removed"] = removed
 	diag.Facts["count"] = stillUsed
-	diag.Facts["references"] = strconv.Itoa(countReferences(references))
+	diag.Facts["references"] = lang.DescribeCount(countReferences(references))
 	diag.Facts["definitions"] = noun
-	setDiagnosticArgs(diag, modTitle, removed, total, noun, stillUsed)
+	diag.args = []string{modTitle, removed, total, noun, stillUsed}
 }
 
 func listSharedLocalizations(
@@ -448,7 +431,7 @@ func listSharedLocalizations(
 		diagFacts["mods"] = describeMods(ws, mods)
 
 		var shown *index.Winner
-		winnerOrigin := mods[len(mods)-1]
+		var winnerOrigin string
 		if winner, ok := modIndex.FindLocalizationInLanguage(ws.Schema, reference.Name, language); ok {
 			shown = &winner
 			if winner.Reason != lang.ReasonUnsettled {
@@ -456,21 +439,33 @@ func listSharedLocalizations(
 			}
 		}
 
-		others := slices.DeleteFunc(slices.Clone(mods), func(id string) bool {
-			return id == winnerOrigin
-		})
-		winnerTitle := ws.DescribeMod(winnerOrigin)
+		resolvedSites := workspace.ResolveSites(ws, modIndex, sites, shown)
 		diag := makeDiagnostic(
 			modIndex,
 			checkSharedLoc,
 			diagFacts,
-			editor.ResolveSites(ws, modIndex, sites, shown),
-			winnerTitle,
-			describeMods(ws, others),
+			resolvedSites,
+			ws.DescribeMod(mods[0]),
+			describeMods(ws, mods[1:]),
 			reference.Name,
 			loc.DescribeLanguage(language),
-			winnerTitle,
 		)
+		if winnerOrigin != "" {
+			others := slices.DeleteFunc(slices.Clone(mods), func(id string) bool {
+				return id == winnerOrigin
+			})
+			winnerTitle := ws.DescribeMod(winnerOrigin)
+			check, _ := facts.LookupCheck(checkSharedLoc)
+			diag.Sentence = facts.FormatSegments(
+				check.WhenSettled,
+				winnerTitle,
+				describeMods(ws, others),
+				reference.Name,
+				loc.DescribeLanguage(language),
+				winnerTitle,
+			)
+		}
+
 		diagnostics = append(diagnostics, diag)
 	}
 
@@ -489,7 +484,7 @@ func findWinnerOrigin(diag Diagnostic) string {
 
 func listBeaten(diag Diagnostic) []string {
 	return slices.DeleteFunc(slices.Clone(diag.Mods), func(id string) bool {
-		return slices.ContainsFunc(diag.Sites, func(site editor.Site) bool {
+		return slices.ContainsFunc(diag.Sites, func(site workspace.Site) bool {
 			return site.Kept && site.Place.Origin == id
 		})
 	})
@@ -506,11 +501,9 @@ func resolveConflict(
 	beatenTitle := describeMods(ws, beaten)
 	diag.Facts["winner"] = winnerTitle
 	diag.Facts["beaten"] = beatenTitle
-	setDiagnosticArgs(diag, winnerTitle, beatenTitle, diag.Key, winnerTitle)
+	diag.args = []string{winnerTitle, beatenTitle, diag.Key, winnerTitle}
 
-	check, _ := facts.LookupCheck(diag.Code)
-	forgivenSeverity := cmp.Or(check.DependencySeverity, facts.SeverityInfo)
-	diag.Severity = forgivenSeverity
+	diag.Severity = facts.SeverityInfo
 	diag.Pairs = make([][2]string, len(beaten))
 	for position, id := range beaten {
 		if !forgiven[[2]string{winner, id}] {
@@ -531,7 +524,7 @@ func resolveOrder(
 	declared map[[2]string]bool,
 ) {
 	isDecided := diag.Code == checkFileConflict ||
-		slices.ContainsFunc(diag.Sites, func(site editor.Site) bool {
+		slices.ContainsFunc(diag.Sites, func(site workspace.Site) bool {
 			return site.Kept && site.Reason == lang.ReasonLastInLoadOrder
 		})
 	if !isDecided || diag.Severity != facts.SeverityCritical ||
@@ -567,20 +560,20 @@ func listEveryPair(ids []string) [][2]string {
 }
 
 func splitWhy(diag Diagnostic) []facts.SentenceSegment {
-	kept := slices.IndexFunc(diag.Sites, func(site editor.Site) bool {
-		row, ok := facts.LookupWinnerReason(string(site.Reason))
+	kept := slices.IndexFunc(diag.Sites, func(site workspace.Site) bool {
+		row, ok := facts.LookupLabel("winner_reason." + string(site.Reason))
 
-		return site.Kept && ok && row.Sentence != ""
+		return site.Kept && ok && row.Description != ""
 	})
-	if kept < 0 || diag.Facts["winner"] == "" || diag.Database == "file" {
+	if kept < 0 || diag.Facts["winner"] == "" || diag.IsFile {
 		return nil
 	}
 
 	winner := diag.Sites[kept]
-	reasonRow, _ := facts.LookupWinnerReason(string(winner.Reason))
+	reasonRow, _ := facts.LookupLabel("winner_reason." + string(winner.Reason))
 	var beaten []string
 	for _, site := range diag.Sites {
-		if site.Kept || site.Place.Origin == files.OriginVanilla {
+		if site.Kept || site.Place.Origin == game.OriginVanilla {
 			continue
 		}
 
@@ -593,7 +586,7 @@ func splitWhy(diag Diagnostic) []facts.SentenceSegment {
 	}
 
 	return facts.FormatSegments(
-		reasonRow.Sentence,
+		reasonRow.Description,
 		winner.Place.Folder+"/",
 		winner.Place.Name,
 		lang.JoinList(beaten, "and"),
@@ -632,10 +625,11 @@ func listDefinitionChanges(
 
 		if after := modIndex.File(winner.Site).Origin; after != before {
 			changes = append(changes, WinnerChange{
-				Database: lang.DescribeDefinition(reference.Database, false),
-				Key:      reference.Name,
-				Before:   before,
-				After:    after,
+				Database:      reference.Database,
+				DatabaseLabel: ws.Schema.DescribeDefinition(reference.Database, false),
+				Key:           reference.Name,
+				Before:        before,
+				After:         after,
 			})
 		}
 	}
@@ -661,10 +655,12 @@ func listPathChanges(
 		current, _, _ := modIndex.FindLoaded(relPath)
 		if previous.Origin != current.Origin {
 			changes = append(changes, WinnerChange{
-				Database: lang.DescribeDefinition(lang.FilesDatabase, false),
-				Key:      relPath,
-				Before:   previous.Origin,
-				After:    current.Origin,
+				Database:      lang.FilesDatabase,
+				DatabaseLabel: lang.DescribeDefinition(lang.FilesDatabase, false),
+				IsFile:        true,
+				Key:           relPath,
+				Before:        previous.Origin,
+				After:         current.Origin,
 			})
 		}
 	}

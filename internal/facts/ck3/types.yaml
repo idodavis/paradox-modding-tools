@@ -1,0 +1,155 @@
+# The blocks that have a name in Crusader Kings III.
+
+blocks:
+  weight block:                     # what shared says of these two holds as well
+    fields:
+      compatibility_modifier: compatibility_modifier
+      opinion_modifier: opinion_modifier
+      compare_modifier: compare_modifier
+      ai_value_modifier: ai_value_modifier
+
+  random_list_case:
+    fields:
+      opinion_modifier: opinion_modifier
+      compare_modifier: compare_modifier
+      ai_value_modifier: ai_value_modifier
+
+  compatibility_modifier:
+    accepts: trigger block
+    fields:
+      who: scope
+      compatibility_target: scope
+      multiplier: number
+      min: number
+      max: number
+      desc: key from localization
+      trigger: trigger block
+    source: observed
+
+  opinion_modifier:                 # opinion_modifier = { opinion_target = root multiplier = 0.5 }
+    accepts: trigger block
+    fields:
+      who: scope
+      opinion_target: scope
+      multiplier: number
+      step: number
+      min: number
+      max: number
+      desc: key from localization
+      trigger: trigger block
+    source: observed
+
+  compare_modifier:
+    accepts: trigger block
+    fields:
+      target: scope
+      value: number
+      multiplier: number
+      offset: number
+      step: number
+      min: number
+      max: number
+      desc: key from localization
+      trigger: trigger block
+    source: observed
+
+  ai_value_modifier:                # ai_value_modifier = { ai_boldness = 0.5 }
+    accepts: trigger block
+    fields:
+      who: scope
+      ai_boldness: number
+      ai_compassion: number
+      ai_energy: number
+      ai_greed: number
+      ai_honor: number
+      ai_rationality: number
+      ai_sociability: number
+      ai_vengefulness: number
+      ai_zeal: number
+      min: number
+      max: number
+      desc: key from localization
+      trigger: trigger block
+    source: observed
+
+  random_traits_list:               # random_traits_list = { brave = { } shy = { } }
+    accepts: open block
+    fields:
+      key from traits:
+    source: observed
+
+  event_portrait:                   # left_portrait = { character = root animation = fear }
+    fields:
+      animation: key from portrait_animations
+    source: observed
+
+  event_widgets:                    # widgets = { widget = { gui = "event_window_widget_name" } }
+    fields:
+      widget: event_widget
+    source: observed
+
+  event_widget:
+    fields:
+      gui: key from event_window_widgets
+    source: observed
+
+  title_history:                    # 1066.10.14 = { holder = 140 liege = e_france }
+    fields:
+      holder: key from characters or string
+      liege: key from landed_titles
+    source: observed
+
+  dated_effect:                     # 867.1.1 = { effect = { } }
+    accepts: open block
+    fields:
+      effect: effect block
+    source: observed
+
+  terrain_modifier:                 # province_terrain_modifier = { terrain = hills }
+    fields:
+      terrain: key from terrain_types
+    source: docs
+
+  potential_trade_good_modifier:
+    fields:
+      trade_good: key from trade_good_types
+    source: docs
+
+  trade_good_need:                  # trade_good_need = { trade_good = iron amount = 2 }
+    fields:
+      trade_good_category: key from trade_good_categories
+      terrain: key from terrain_types
+      potential_trade_good: key from trade_good_types
+    source: docs
+
+  send_option:                      # send_option = { flag = hook }
+    fields:
+      flag: new key in saved_scopes
+    source: docs
+
+  decision_widget:
+    fields:
+      item: decision_widget_item
+    source: docs
+
+  decision_widget_item:
+    fields:
+      value: new key in saved_scopes
+    source: docs
+
+  default_animation:                # idle = { default = { default = { } incapable = { } } }
+    accepts: block
+    fields:
+      default:
+      force:
+      portrait_modifier:
+      portrait_modifier_pack:
+      portrait_modifier_set:
+      "*":
+    source: observed
+
+  animation_variants:               # idle = { male = { incapable = { } } }
+    accepts: block
+    fields:
+      "*":
+    source: docs

@@ -10,7 +10,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/program"
 )
 
@@ -201,7 +201,7 @@ func (s *Service) placeChat(agent Agent) (Start, []string, error) {
 }
 
 func buildClaudeSettings(
-	readOnly []files.Root, allowPrefixes, denyPrefixes, skillFolders []string,
+	readOnly []game.Root, allowPrefixes, denyPrefixes, skillFolders []string,
 ) map[string]any {
 	deny := make([]string, len(readOnly), len(readOnly)+len(denyPrefixes))
 	for pos, root := range readOnly {

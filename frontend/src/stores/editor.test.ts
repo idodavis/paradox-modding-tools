@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Format, Hiding } from "@internal/files/models";
+import { Format, Hiding } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 import { inApp } from "../../vitest.setup";
 import { closeModel } from "@/pages/code/editor/models";

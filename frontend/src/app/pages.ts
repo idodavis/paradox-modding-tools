@@ -42,7 +42,7 @@ export const TERMS: readonly { term: string; meaning: string }[] = [
   {
     term: "scope",
     meaning:
-      "What a line of script acts on, such as a character or a country. Each effect and trigger works only in some scopes, and a link such as root moves to another.",
+      "What a line of script acts on, such as a character or a country. Each effect and trigger works only in some scopes, and an event target such as root moves to another.",
   },
 ];
 
@@ -134,7 +134,7 @@ export const PAGES = {
       },
       {
         heading: "Hover, go to and rename",
-        text: "Rest the pointer on a key or a value for what it is and where it is defined. Ctrl click goes to a definition, F2 renames a name in every mod file, and completion offers what fits the block you are in.",
+        text: "Rest the pointer on any word of script for what it is and where it is defined. Ctrl click goes to a definition, F2 renames a definition in every mod file, and completion offers what fits the block you are in.",
       },
       {
         heading: "Problems",
@@ -146,7 +146,7 @@ export const PAGES = {
       },
       {
         heading: "The editor's right-click menu",
-        text: "The editor's right-click menu also finds what fires an event, an on_action, a decision or a scripted effect, listed in the sidebar's search; looks the name up in the Wiki pane, as a lexicon entry or its file's page; and compares a mod's file with the game's copy or with another file you pick. Ctrl Shift D compares the active file with its last commit.",
+        text: "The editor's right-click menu also finds what fires an event, an on action, a decision or a scripted effect, listed in the sidebar's search; looks the key up in the Wiki pane, in the lexicon or its file's page; and compares a mod's file with the game's copy or with another file you pick. Ctrl Shift D compares the active file with its last commit.",
       },
       {
         heading: "Going back",
@@ -162,15 +162,15 @@ export const PAGES = {
       },
       {
         heading: "Wiki",
-        text: "The Wiki button at the end of the editor's tabs (Ctrl Shift W) opens the wiki's pages for the file you are in, and the Lexicon of the game's triggers, effects and scopes.",
+        text: "The Wiki button at the end of the editor's tabs (Ctrl Shift W) opens the wiki's pages for the file you are in, and the Lexicon of the game's triggers, effects and scope types.",
       },
       {
         heading: "Source control",
         text: "Source control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the palette opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
       },
       {
-        heading: "Entries",
-        text: "Entries, the sidebar's fourth view, lists the active file's entries grouped by kind, with their titles and their keys. Find an entry searches both, and a click opens an entry at its line.",
+        heading: "Definitions",
+        text: "Definitions, the sidebar's fourth view, lists the active file's definitions grouped by database, with their titles and their keys. Find a definition searches both, and a click opens a definition at its line.",
       },
     ],
   },
@@ -186,7 +186,7 @@ export const PAGES = {
     help: [
       {
         heading: "Subject",
-        text: "The list on the left holds the game's goods, buildings, technologies and events, each tab under the game's own groups. Click a row to make it the subject; Back and Forward step through what you opened. In Code, Ctrl Shift G opens the name under the cursor. Every subject is drawn on one canvas: the subject in the middle, what leads to it on its left, what it leads to on its right.",
+        text: "The list on the left holds the game's goods, buildings, technologies and events, each tab under the game's own groups. Click a row to make it the subject; Back and Forward step through what you opened. In Code, Ctrl Shift G opens the definition under the cursor. Every subject is drawn on one canvas: the subject in the middle, what leads to it on its left, what it leads to on its right.",
       },
       {
         heading: "The canvas",
@@ -210,7 +210,7 @@ export const PAGES = {
       },
       {
         heading: "An event",
-        text: "An event, an on_action, a decision, a message or a scripted effect is drawn as what fires it and what it fires. Show picks which of those are drawn, From which origins, Through scripted effects follows an effect to what it fires, and Reach sets how deep and how many nodes. Reset puts them back. A dashed node is one the depth stopped at, and an N more group holds the rest: click either to open it, and Collapse all closes what you opened.",
+        text: "An event, an on action, a decision, a message or a scripted effect is drawn as what fires it and what it fires. Show picks which of those are drawn, From which origins, Through scripted effects follows an effect to what it fires, and Reach sets how deep and how many nodes. Reset puts them back. A dashed node is one the depth stopped at, and an N more group holds the rest: click either to open it, and Collapse all closes what you opened.",
       },
       {
         heading: "What Almanac does not work out",
@@ -223,14 +223,14 @@ export const PAGES = {
     icon: "i-lucide-activity",
     workspace: true,
     start: [
-      "Compatibility shows how your mods touch the same things.",
+      "Compatibility shows how your mods touch the same definitions and files.",
       "Mods shows whether each mod is sound on its own, and Error log what the game's last run logged.",
       "Each panel lists its worst rows first. Open a panel for its view; the rail on the left switches between them.",
     ],
     help: [
       {
         heading: "The summary",
-        text: "The summary has three panels, one for each question: Compatibility, how the mods touch the same things; Mods, whether each mod is sound on its own; and Error log, what the game's last run logged. Each lists its worst rows first. Open a panel for its view; the rail on the left switches between them, and its edge drags to make it wider.",
+        text: "The summary has three panels, one for each question: Compatibility, how the mods touch the same definitions and files; Mods, whether each mod is sound on its own; and Error log, what the game's last run logged. Each lists its worst rows first. Open a panel for its view; the rail on the left switches between them, and its edge drags to make it wider.",
       },
       {
         heading: "Severities",
@@ -242,7 +242,7 @@ export const PAGES = {
       },
       {
         heading: "Compatibility",
-        text: "Compatibility shows the load order. How the game picks a copy, at its top, says for this workspace's game which copy the game keeps and what the load order can change. Drag the order's chips to preview another order without saving it; the page then lists the names that change hands, Save as workspace order keeps it, and Back to the workspace order drops it. A row opens beside the list with each copy, whether the game uses it and why, and Compare the two puts them side by side. Where the load order decides a conflict and another order would fix it, Try this order previews it. A row's menu can ignore the conflicts between two mods; Stop ignoring brings them back.",
+        text: "Compatibility shows the load order. How the game picks a copy, at its top, says for this workspace's game which copy the game keeps and what the load order can change. Drag the order's chips to preview another order without saving it; the page then lists the definitions that change hands, Save as workspace order keeps it, and Back to the workspace order drops it. A row opens beside the list with each copy, whether the game uses it and why, and Compare the two puts them side by side. Where the load order decides a conflict and another order would fix it, Try this order previews it. A row's menu can ignore the conflicts between two mods; Stop ignoring brings them back.",
       },
       {
         heading: "A mod's view",

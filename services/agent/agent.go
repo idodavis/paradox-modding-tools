@@ -15,11 +15,7 @@
 package agent
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,77 +51,6 @@ const (
 	installLimit  = 10 * time.Minute
 	versionLimit  = 10 * time.Second
 	registryFresh = 24 * time.Hour
-)
-
-var (
-	skillSkeleton = app.Skeleton{
-		Label:  "skill",
-		Path:   ".agents/skills/%s/SKILL.md",
-		Text:   "---\nname: %s\ndescription: \n---\n\n",
-		InMods: true,
-	}
-
-	offeredAgents = []app.Agent{
-		{
-			ID:         "claude-acp",
-			Name:       "Claude",
-			Guards:     true,
-			ShellRules: true,
-			Steers:     true,
-			Bypasses:   []string{"bypassPermissions"},
-			Register:   `claude mcp add --transport http pmt {url} --header "Authorization: Bearer {token}"`,
-			Skeletons: []app.Skeleton{
-				skillSkeleton,
-				{
-					Label: "command",
-					Path:  ".claude/commands/%s.md",
-					Text:  "---\ndescription: \n---\n\n",
-				},
-				{
-					Label: "subagent",
-					Path:  ".claude/agents/%s.md",
-					Text:  "---\nname: %s\ndescription: \n---\n\n",
-				},
-			},
-		},
-		{
-			ID:              "github-copilot-cli",
-			Name:            "GitHub Copilot",
-			Guards:          true,
-			Args:            []string{"--allow-all-mcp-server-instructions"},
-			FolderArg:       "--add-dir",
-			DenyArg:         "--deny-tool=write(%s/**)",
-			Env:             []string{"COPILOT_SKILLS_DIRS={skills}"},
-			Register:        `copilot mcp add --transport http pmt {url} --header "Authorization: Bearer {token}"`,
-			Skeletons:       []app.Skeleton{skillSkeleton},
-			MissingFeatures: []string{"subagents", "background commands", "copies of a session", "session titles"},
-			Bypasses: []string{
-				"https://agentclientprotocol.com/protocol/session-modes#autopilot",
-				"allow_all=on",
-			},
-			HomePlanFolder: ".copilot/session-state",
-		},
-		{
-			ID:         "copilot-language-server",
-			Name:       "GitHub Copilot",
-			Chat:       "github-copilot-cli",
-			Completion: true,
-			Package:    "@github/copilot-language-server",
-			Script:     "dist/language-server.js",
-			Args:       []string{"--acp"},
-			Env:        []string{"GITHUB_COPILOT_ACP_USE_CLI=0"},
-		},
-		{
-			ID:              "codex-acp",
-			Name:            "Codex",
-			Steers:          true,
-			StartMode:       "workspace-write",
-			Bypasses:        []string{"agent", "agent-full-access"},
-			Register:        "[mcp_servers.pmt]\nurl = \"{url}\"\nhttp_headers = { Authorization = \"Bearer {token}\" }",
-			Skeletons:       []app.Skeleton{skillSkeleton},
-			MissingFeatures: []string{"background commands"},
-		},
-	}
 )
 
 func init() {
@@ -199,8 +124,8 @@ func (s *Service) ListAgents() []Agent {
 	access := s.MCP.ResolveAccess()
 	replacer := strings.NewReplacer("{url}", access.URL, "{token}", access.AccessToken)
 
-	listed := make([]Agent, 0, len(offeredAgents))
-	for _, row := range offeredAgents {
+	listed := make([]Agent, 0, len(app.Agents))
+	for _, row := range app.Agents {
 		row.Register = replacer.Replace(row.Register)
 		profile, _ := s.loadProfile(row, listing)
 		listed = append(listed, s.makeOffer(row, profile, node))
@@ -258,19 +183,23 @@ func (s *Service) InstallNode() error {
 		return errors.New("nodejs.org lists no long-term Node version")
 	}
 
-	newest := entries[pos].Version
-	asset := nodeArchiveAsset(newest)
-	archive, err := s.fetchBytes(nodeURL + newest + "/" + asset)
+	release := nodeURL + entries[pos].Version + "/"
+	asset := nodeArchiveAsset(entries[pos].Version)
+	sums, err := s.fetchBytes(release + "SHASUMS256.txt")
 	if err != nil {
 		return err
 	}
 
-	sums, err := s.fetchBytes(nodeURL + newest + "/SHASUMS256.txt")
-	if err != nil {
-		return err
+	sum := findNodeSum(string(sums), asset)
+	if sum == "" {
+		return fmt.Errorf("nodejs.org publishes no sum for %s", asset)
 	}
 
-	if err := verifyNodeSum(sums, asset, archive); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	defer cancel()
+
+	archive, err := s.Fetch.FetchVerified(ctx, release+asset, sum, nil)
+	if err != nil {
 		return err
 	}
 
@@ -285,12 +214,12 @@ func (s *Service) InstallNode() error {
 // InstallAgent installs an offered agent via npm on the active Node runtime and removes older
 // installed versions.
 func (s *Service) InstallAgent(id string) error {
-	pos := slices.IndexFunc(offeredAgents, func(row app.Agent) bool { return row.ID == id })
+	pos := slices.IndexFunc(app.Agents, func(row app.Agent) bool { return row.ID == id })
 	if pos < 0 {
 		return fmt.Errorf("PMT offers no agent %s", id)
 	}
 
-	row := offeredAgents[pos]
+	row := app.Agents[pos]
 	listing, listErr := s.loadRegistry()
 	profile, err := s.loadProfile(row, listing)
 	if err != nil {
@@ -344,7 +273,7 @@ func (s *Service) InstallAgent(id string) error {
 // UninstallAgent removes every installed version of id, stopping tab-completion processes first and
 // refusing while a chat session with id is running.
 func (s *Service) UninstallAgent(id string) error {
-	found := slices.ContainsFunc(offeredAgents, func(row app.Agent) bool { return row.ID == id })
+	found := slices.ContainsFunc(app.Agents, func(row app.Agent) bool { return row.ID == id })
 	if !found {
 		return fmt.Errorf("PMT offers no agent %s", id)
 	}
@@ -369,19 +298,11 @@ func (s *Service) UninstallAgent(id string) error {
 	return s.removeVersions(id, "")
 }
 
-func (s *Service) fetchClient() *fetch.Client {
-	if s.Fetch != nil {
-		return s.Fetch
-	}
-
-	return fetch.New("")
-}
-
 func (s *Service) fetchBytes(url string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 	defer cancel()
 
-	return s.fetchClient().Fetch(ctx, url, nil)
+	return s.Fetch.Fetch(ctx, url, nil)
 }
 
 func (s *Service) makeOffer(row app.Agent, profile registryAgent, node Node) Agent {
@@ -416,18 +337,20 @@ func (s *Service) removeVersions(id, kept string) error {
 }
 
 func (s *Service) findAgent(id string, node Node) (Agent, error) {
-	pos := slices.IndexFunc(offeredAgents, func(row app.Agent) bool { return row.ID == id })
+	pos := slices.IndexFunc(app.Agents, func(row app.Agent) bool { return row.ID == id })
 	if pos < 0 {
 		return Agent{}, fmt.Errorf("PMT has no agent %s", id)
 	}
 
 	var profile registryAgent
-	if offeredAgents[pos].Package == "" {
-		saved, _ := app.ReadJSON[acpRegistry](s.resolveRegistryPath())
-		profile, _ = s.loadProfile(offeredAgents[pos], saved)
+	if app.Agents[pos].Package == "" {
+		var listing acpRegistry
+		kept, _ := s.Fetch.ReadKept(registryURL)
+		_ = json.Unmarshal(kept.Content, &listing)
+		profile, _ = s.loadProfile(app.Agents[pos], listing)
 	}
 
-	agent := s.makeOffer(offeredAgents[pos], profile, node)
+	agent := s.makeOffer(app.Agents[pos], profile, node)
 	switch {
 	case agent.Program != "":
 		return agent, nil
@@ -441,12 +364,23 @@ func (s *Service) findAgent(id string, node Node) (Agent, error) {
 
 func (s *Service) loadRegistry() (acpRegistry, error) {
 	var listing acpRegistry
-	content, err := s.loadCachedURL(s.resolveRegistryPath(), registryURL, "the ACP registry")
-	if err != nil {
-		return listing, err
+	err := s.fetchJSON(registryURL, &listing)
+
+	return listing, err
+}
+
+// fetchJSON decodes the answer at url into value, asking the server at most once a day and using an
+// older answer when it cannot be asked.
+func (s *Service) fetchJSON(url string, value any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	defer cancel()
+
+	answer, err := s.Fetch.FetchKept(ctx, url, registryFresh)
+	if len(answer.Content) == 0 {
+		return err
 	}
 
-	return listing, json.Unmarshal(content, &listing)
+	return json.Unmarshal(answer.Content, value)
 }
 
 func (s *Service) loadProfile(row app.Agent, listing acpRegistry) (registryAgent, error) {
@@ -463,39 +397,14 @@ func (s *Service) loadProfile(row app.Agent, listing acpRegistry) (registryAgent
 		return listing.Agents[pos], nil
 	}
 
-	cachePath := filepath.Join(s.resolveAgentsFolder(), row.ID+".json")
-	content, err := s.loadCachedURL(cachePath, npmURL+row.Package+"/latest", "npm")
-	if err != nil {
-		return registryAgent{}, err
-	}
-
 	var profile registryAgent
-	if err := json.Unmarshal(content, &profile); err != nil {
+	if err := s.fetchJSON(npmURL+row.Package+"/latest", &profile); err != nil {
 		return registryAgent{}, err
 	}
 
 	profile.Distribution.Npx = &registryProgram{Package: row.Package + "@" + profile.Version}
 
 	return profile, nil
-}
-
-func (s *Service) loadCachedURL(path, url, label string) ([]byte, error) {
-	content, err := os.ReadFile(path)
-	if info, statErr := os.Stat(path); statErr != nil || time.Since(info.ModTime()) > registryFresh {
-		if fetched, fetchErr := s.fetchBytes(url); fetchErr == nil {
-			content, err = fetched, files.WriteAtomic(path, fetched)
-		}
-	}
-
-	if len(content) == 0 {
-		return nil, errors.Join(err, fmt.Errorf("%s could not be fetched", label))
-	}
-
-	return content, nil
-}
-
-func (s *Service) resolveRegistryPath() string {
-	return filepath.Join(s.resolveAgentsFolder(), "registry.json")
 }
 
 func (s *Service) findInstalled(row app.Agent) (version, script string) {
@@ -561,21 +470,12 @@ func findAgentScript(dir string, row app.Agent) (string, error) {
 	return filepath.Join(packageFolder, filepath.FromSlash(script)), nil
 }
 
-func verifyNodeSum(sums []byte, asset string, archive []byte) error {
-	digest := sha256.Sum256(archive)
-	scanner := bufio.NewScanner(bytes.NewReader(sums))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) == 2 && fields[1] == asset {
-			if fields[0] != hex.EncodeToString(digest[:]) {
-				return fmt.Errorf(
-					"%s does not match the sum nodejs.org publishes for it", asset,
-				)
-			}
-
-			return nil
+func findNodeSum(sums, asset string) string {
+	for line := range strings.Lines(sums) {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == asset {
+			return fields[0]
 		}
 	}
 
-	return fmt.Errorf("nodejs.org publishes no sum for %s", asset)
+	return ""
 }

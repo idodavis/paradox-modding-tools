@@ -12,10 +12,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as files$0 from "../../internal/files/models.js";
+import * as game$0 from "../../internal/engine/game/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as jomini$0 from "../../internal/jomini/models.js";
+import * as jomini$0 from "../../internal/engine/jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as workspace$0 from "../workspace/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -48,7 +51,7 @@ export function CloseFile(filePath: string): $CancellablePromise<void> {
  * ColorText returns semantic tokens for a snippet shown outside the editor, preserving file
  * context when filePath still holds text at 1-based line.
  */
-export function ColorText(filePath: string, format: files$0.Format, text: string, line: number): $CancellablePromise<number[] | null> {
+export function ColorText(filePath: string, format: game$0.Format, text: string, line: number): $CancellablePromise<number[] | null> {
     return $Call.ByID(1573167041, filePath, format, text, line);
 }
 
@@ -63,7 +66,7 @@ export function Complete(filePath: string, line: number, column: number): $Cance
  * Definition returns the definition sites of the key at 1-based line and column, kept copies
  * first, or the image file named there.
  */
-export function Definition(filePath: string, line: number, column: number): $CancellablePromise<$models.Site[] | null> {
+export function Definition(filePath: string, line: number, column: number): $CancellablePromise<workspace$0.Site[] | null> {
     return $Call.ByID(1209957542, filePath, line, column);
 }
 
@@ -101,7 +104,7 @@ export function FindSymbols(searchText: string, localization: boolean, limit: nu
  * Format returns the edits formatting a script file while keeping its indentation, or an empty
  * list for read-only, non-script or unparseable files.
  */
-export function Format(filePath: string, tabSize: number, insertSpaces: boolean): $CancellablePromise<$models.Edit[] | null> {
+export function Format(filePath: string, tabSize: number, insertSpaces: boolean): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(456518804, filePath, tabSize, insertSpaces);
 }
 
@@ -204,14 +207,14 @@ export function PresentColor(filePath: string, colorRange: jomini$0.Range, color
  * References returns every site defining or referring to the key at 1-based line and column,
  * excluding other-language localization entries.
  */
-export function References(filePath: string, line: number, column: number): $CancellablePromise<$models.Site[] | null> {
+export function References(filePath: string, line: number, column: number): $CancellablePromise<workspace$0.Site[] | null> {
     return $Call.ByID(2615431001, filePath, line, column);
 }
 
 /**
  * Rename returns the edits renaming the key at 1-based line and column across writable mod files.
  */
-export function Rename(filePath: string, line: number, column: number, newName: string): $CancellablePromise<{ [_ in string]?: $models.Edit[] | null } | null> {
+export function Rename(filePath: string, line: number, column: number, newName: string): $CancellablePromise<{ [_ in string]?: workspace$0.Edit[] | null } | null> {
     return $Call.ByID(1582266273, filePath, line, column, newName);
 }
 

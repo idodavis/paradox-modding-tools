@@ -3,7 +3,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as files$0 from "../../internal/files/models.js";
+import * as game$0 from "../../internal/engine/game/models.js";
 
 /**
  * ChangeNote is one drafted Workshop change note built from git commits or a mod's changelog file.
@@ -93,6 +93,7 @@ export interface Listing {
     "title": string;
     "version": string;
     "supportedVersion": string;
+    "release": string;
     "description": string;
     "changelog": string;
     "thumbnail": string;
@@ -139,7 +140,7 @@ export interface Tags {
  * Upload lists the files included in and excluded from a listing's next upload.
  */
 export interface Upload {
-    "files": files$0.File[] | null;
+    "files": game$0.File[] | null;
     "bytes": number;
     "excluded": { [_ in string]?: string } | null;
 }

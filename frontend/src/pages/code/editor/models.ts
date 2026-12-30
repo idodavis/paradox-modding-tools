@@ -6,10 +6,9 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import { shallowReactive } from "vue";
 
 import type { Encoding, Text } from "@internal/files/models";
-import type { Diagnostic } from "@internal/jomini/models";
-import type { Edit } from "@services/editor/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import * as editorApi from "@services/editor/service";
-import type { Place } from "@services/workspace/models";
+import type { Edit, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 import { confirm } from "../../../lib/feedback";
 import { list, plural } from "../../../lib/format";

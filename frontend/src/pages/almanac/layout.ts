@@ -2,7 +2,7 @@ import type { ElkExtendedEdge } from "elkjs/lib/elk-api";
 import ELK from "elkjs/lib/elk.bundled.js";
 
 import { describeCount, plural } from "@/lib/format";
-import type { Canvas, Node, Wire } from "@services/almanac/models";
+import { NodeRole, type Canvas, type Node, type Wire } from "@services/almanac/models";
 
 /** A Size is a node's measured width and height. */
 export type Size = { width: number; height: number };
@@ -20,9 +20,6 @@ type Placed = { points: Map<string, Point>; routes: (Point[] | undefined)[] };
  * order.
  */
 type Layering = { gap: number; isDown?: boolean; hub?: string; partitions?: ReadonlyMap<string, number> };
-
-/** BLOCK starts the id of a block of the advances that no requirement ties to a tree. */
-export const BLOCK = "block:";
 
 /** LAYERED is the layered layout's settings: 14 between the nodes of a layer and 10 between wires. */
 const LAYERED = {
@@ -216,8 +213,8 @@ export function drawRoute(points: readonly Point[]): string {
  */
 export async function placeTree(canvas: Canvas, card: Size, isDown: boolean): Promise<Placed & { regions: Region[] }> {
   const all = canvas.nodes ?? [];
-  const nodes = all.filter((node) => !node.id.startsWith(BLOCK));
-  const blocks = all.filter((node) => node.id.startsWith(BLOCK));
+  const nodes = all.filter((node) => node.role !== NodeRole.RoleBlock);
+  const blocks = all.filter((node) => node.role === NodeRole.RoleBlock);
   const wires = canvas.wires ?? [];
   const placed =
     blocks.length || nodes.some((node) => node.root)

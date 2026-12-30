@@ -8,48 +8,48 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A programGroup is a job object, which holds a program and all it starts.
-type programGroup struct {
+// A Group is a job object, which holds a program and all it starts.
+type Group struct {
 	job windows.Handle
 }
 
 // startGroup starts a command with no console window, in a job object of its own.
-func startGroup(command *exec.Cmd) (programGroup, error) {
+func startGroup(command *exec.Cmd) (Group, error) {
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	if err := command.Start(); err != nil {
-		return programGroup{}, err
+		return Group{}, err
 	}
 
-	var made programGroup
-	err := command.Process.WithHandle(func(handle uintptr) { made = makeProgramGroup(windows.Handle(handle)) })
+	var made Group
+	err := command.Process.WithHandle(func(handle uintptr) { made = MakeGroup(windows.Handle(handle)) })
 
 	return made, err
 }
 
-// makeProgramGroup returns a job object that holds a program that has just been started. What the
+// MakeGroup returns a job object that holds a program that has just been started. What the
 // program started before it joined is not held, and few are that quick. Windows ends the job's
 // programs where PMT ends without having let go of the job, as when it is killed.
-func makeProgramGroup(process windows.Handle) programGroup {
+func MakeGroup(process windows.Handle) Group {
 	// Windows refuses a job only where it has no memory left, and a program one only where it has
 	// ended already. Such a program is ended alone.
 	job, _ := windows.CreateJobObject(nil, nil)
 	limitJob(job, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
 	_ = windows.AssignProcessToJobObject(job, process)
 
-	return programGroup{job: job}
+	return Group{job: job}
 }
 
 // ask does nothing: Windows has no way to ask a program with no window to end.
-func (g programGroup) ask() bool { return false }
+func (g Group) ask() bool { return false }
 
-// end ends every program of the job.
-func (g programGroup) end() {
+// End ends every program of the job.
+func (g Group) End() {
 	_ = windows.TerminateJobObject(g.job, 1)
 	_ = windows.CloseHandle(g.job)
 }
 
-// leave lets go of the job, whose programs run on.
-func (g programGroup) leave() {
+// Leave lets go of the job, whose programs run on.
+func (g Group) Leave() {
 	limitJob(g.job, 0)
 	_ = windows.CloseHandle(g.job)
 }

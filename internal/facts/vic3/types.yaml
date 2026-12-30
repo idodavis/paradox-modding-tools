@@ -1,0 +1,60 @@
+# The blocks and lists of words that have a name in Victoria 3.
+
+blocks:
+  formula block:                    # what shared says of it holds as well
+    fields:
+      progress_condition: progress_condition
+
+  progress_condition:               # progress_condition = { limit = { } add = 10 else = { } }
+    accepts: formula block
+    fields:
+      limit: trigger block
+      else: progress_condition_else
+    source: docs
+
+  progress_condition_else:
+    accepts: formula block
+    fields:
+      limit: trigger block
+    source: docs
+
+  event_option:                     # option = { name = my_event.1.a }
+    fields:
+      name: key from localization
+    source: wiki
+
+  pop_need_entry:                   # entry = { goods = fabric weight = 1 }
+    fields:
+      goods: key from goods
+    source: observed
+
+  flag_definition:                  # flag_definition = { coa = GBR subject_canton = GBR }
+    fields:
+      coa: key from coat_of_arms
+      coa_with_overlord_canton: key from coat_of_arms
+      subject_canton: key from coat_of_arms
+    source: observed
+
+  wargoal_scores:                   # wargoal_weights = { regime_change = 3.0 }
+    accepts: block
+    fields:
+      key from war_goal_types:
+    source: observed
+
+  animation_variants:
+    accepts: block
+    fields:
+      default:
+      "*":
+    source: observed
+
+enums:
+  character_template_role:
+    - ruler
+    - heir
+    - agitator
+    - politician
+    - executive
+    - general
+    - admiral
+    - other

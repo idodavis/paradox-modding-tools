@@ -3,7 +3,6 @@ package workspace
 import (
 	"cmp"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,83 +11,29 @@ import (
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/app"
 )
-
-// Descriptor is a mod's own description, read from its game's descriptor file.
-type Descriptor struct {
-	Path             string       `json:"path"`
-	ID               string       `json:"id"`
-	Name             string       `json:"name"`
-	Version          string       `json:"version"`
-	SupportedVersion string       `json:"supportedVersion"`
-	Tags             []string     `json:"tags"`
-	ReplacePaths     []string     `json:"replacePaths"`
-	Thumbnail        string       `json:"thumbnail"`
-	WorkshopID       string       `json:"workshopId"`
-	Dependencies     []Dependency `json:"dependencies"`
-}
-
-// Dependency is one mod a descriptor says its mod needs.
-type Dependency struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-}
 
 // Mod is one mod of a workspace, paired with its descriptor and status.
 type Mod struct {
 	app.Mod
-	Descriptor Descriptor `json:"descriptor"`
-	Broken     bool       `json:"broken"`
-	Thumbnail  string     `json:"thumbnail"`
-	Workshop   bool       `json:"workshop"`
-	Start      string     `json:"start"`
-	Judged     bool       `json:"judged"`
+	Descriptor game.Descriptor `json:"descriptor"`
+	Broken     bool            `json:"broken"`
+	Thumbnail  string          `json:"thumbnail"`
+	Workshop   bool            `json:"workshop"`
+	Start      string          `json:"start"`
+	Judged     bool            `json:"judged"`
 }
 
 // ModFolder is the folder a new mod would be created in, or the error preventing it.
 type ModFolder struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
-}
-
-var scriptKeys = []string{
-	"name", "version", "supported_version", "picture", "remote_file_id", "replace_path", "tags",
-}
-
-// ReadDescriptor reads the descriptor of the mod in dir.
-func ReadDescriptor(row *game.Game, dir string) (Descriptor, error) {
-	file := resolveDescriptor(row, dir)
-	text, err := files.ReadText(file)
-	if err != nil {
-		return Descriptor{}, err
-	}
-
-	descriptor, err := ParseDescriptor(file, text.Text)
-	if err != nil {
-		return Descriptor{}, err
-	}
-
-	descriptor.Path = file
-	if descriptor.Thumbnail != "" {
-		descriptor.Thumbnail = files.Join(dir, path.Join(row.ThumbnailFolder, descriptor.Thumbnail))
-	}
-
-	return descriptor, nil
-}
-
-// ParseDescriptor parses a descriptor's text, as JSON for a .json file name and script otherwise.
-func ParseDescriptor(file, text string) (Descriptor, error) {
-	if isMetadata(file) {
-		return decodeDescriptorMetadata(text)
-	}
-
-	return parseDescriptorScript(text), nil
 }
 
 func findThumbnail(row *game.Game, dir, picture string) string {
@@ -115,49 +60,14 @@ func findThumbnail(row *game.Game, dir, picture string) string {
 	return ""
 }
 
-// WriteDescriptor writes a mod's descriptor in its game's format, preserving unmodeled fields.
-func WriteDescriptor(row *game.Game, dir string, descriptor Descriptor) error {
-	file := resolveDescriptor(row, dir)
-	existing, err := files.ReadOptionalText(file)
+// WriteDescriptor writes modID's descriptor and publishes an updated Workspace snapshot.
+func (w *Workspace) WriteDescriptor(modID string, descriptor game.Descriptor) error {
+	mod, err := findMod(w.Order, modID)
 	if err != nil {
 		return err
 	}
 
-	existing.Encoding = cmp.Or(existing.Encoding, files.EncodingUTF8)
-	if descriptor.Thumbnail != "" {
-		rel, ok := files.ToRelativePath(dir, descriptor.Thumbnail)
-		if !ok {
-			return fmt.Errorf("the thumbnail %s is outside the mod's folder", descriptor.Thumbnail)
-		}
-
-		descriptor.Thumbnail = strings.TrimPrefix(rel, path.Join(row.ThumbnailFolder, "")+"/")
-	}
-
-	if existing.Text, err = EncodeDescriptor(file, existing.Text, descriptor); err != nil {
-		return err
-	}
-
-	return files.WriteText(file, existing)
-}
-
-// EncodeDescriptor encodes descriptor into its game's format, keeping unmodeled fields from
-// existing.
-func EncodeDescriptor(file, existing string, descriptor Descriptor) (string, error) {
-	if isMetadata(file) {
-		return encodeDescriptorMetadata(existing, descriptor)
-	}
-
-	return encodeDescriptorScript(existing, descriptor), nil
-}
-
-// WriteDescriptor writes modID's descriptor and publishes an updated Workspace snapshot.
-func (w *Workspace) WriteDescriptor(modID string, descriptor Descriptor) error {
-	mod, ok := findMod(w.Order, modID)
-	if !ok {
-		return fmt.Errorf("the mod %s is not in the open workspace", modID)
-	}
-
-	if err := WriteDescriptor(w.Game, mod.Folder, descriptor); err != nil {
+	if err := game.WriteDescriptor(w.Game, mod.Folder, descriptor); err != nil {
 		return err
 	}
 
@@ -170,7 +80,7 @@ func (w *Workspace) WriteDescriptor(modID string, descriptor Descriptor) error {
 }
 
 // FindMod returns the mod matching dependency by descriptor id or name.
-func FindMod(mods []Mod, dependency Dependency) (Mod, bool) {
+func FindMod(mods []Mod, dependency game.Dependency) (Mod, bool) {
 	for _, mod := range mods {
 		if mod.Descriptor.ID == dependency.ID || mod.Descriptor.Name == dependency.ID {
 			return mod, true
@@ -180,14 +90,14 @@ func FindMod(mods []Mod, dependency Dependency) (Mod, bool) {
 	return Mod{}, false
 }
 
-func findMod(mods []Mod, modID string) (Mod, bool) {
+func findMod(mods []Mod, modID string) (Mod, error) {
 	for _, mod := range mods {
 		if mod.ID == modID {
-			return mod, true
+			return mod, nil
 		}
 	}
 
-	return Mod{}, false
+	return Mod{}, fmt.Errorf("the mod %s is not in the open workspace", modID)
 }
 
 // ListDependencies returns the transitive workspace mod ids that modID depends on.
@@ -208,14 +118,24 @@ func (w *Workspace) ListDependencies(modID string) []string {
 	return dependencies
 }
 
+// ModIndex returns the index modID sees, which holds the game, the mod and its dependencies, or the
+// whole index for a file of no mod.
+func (w *Workspace) ModIndex(modID string) *index.Index {
+	if modID == "" || modID == game.OriginVanilla {
+		return w.Index
+	}
+
+	return w.Index.Narrow(append([]string{modID}, w.ListDependencies(modID)...))
+}
+
 // DescribeMod returns a mod's display name (or the game's name for OriginVanilla).
 func (w *Workspace) DescribeMod(modID string) string {
-	mod, ok := findMod(w.Order, modID)
+	mod, err := findMod(w.Order, modID)
 	switch {
-	case ok:
+	case err == nil:
 		return cmp.Or(mod.Descriptor.Name, filepath.Base(mod.Folder))
 
-	case modID == files.OriginVanilla:
+	case modID == game.OriginVanilla:
 		return w.Game.Name
 	}
 
@@ -291,21 +211,20 @@ func (s *Service) ListMods() []Mod {
 	return mods
 }
 
-const slotCount = 16
+// colorSlots are the theme's colors for mods, in the order mods take them.
+var colorSlots = []string{
+	"o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8",
+	"o9", "o10", "o11", "o12", "o13", "o14", "o15", "o16",
+}
 
 func resolveSlot(mods []app.Mod) string {
-	for position := range slotCount {
-		slot := makeSlot(position)
+	for _, slot := range colorSlots {
 		if !slices.ContainsFunc(mods, func(mod app.Mod) bool { return mod.Color == slot }) {
 			return slot
 		}
 	}
 
-	return makeSlot(len(mods))
-}
-
-func makeSlot(position int) string {
-	return fmt.Sprintf("o%d", position%slotCount+1)
+	return colorSlots[len(mods)%len(colorSlots)]
 }
 
 // CreateMod creates a new mod skeleton with an initial localization file and adds it to
@@ -408,7 +327,7 @@ func (s *Service) ResetColors(workspaceID string) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		workspace.GameColor = ""
 		for position := range workspace.Mods {
-			workspace.Mods[position].Color = makeSlot(position)
+			workspace.Mods[position].Color = colorSlots[position%len(colorSlots)]
 		}
 
 		return nil
@@ -495,12 +414,12 @@ func createModFolder(row *game.Game, dir, launcherDir, name, version string) (st
 		}
 	}
 
-	descriptor := Descriptor{
+	descriptor := game.Descriptor{
 		Name:             name,
 		Version:          "1.0",
 		SupportedVersion: ToSupportedVersion(version),
 	}
-	if err := WriteDescriptor(row, folder, descriptor); err != nil {
+	if err := game.WriteDescriptor(row, folder, descriptor); err != nil {
 		return "", err
 	}
 
@@ -508,7 +427,12 @@ func createModFolder(row *game.Game, dir, launcherDir, name, version string) (st
 		return folder, nil
 	}
 
-	launcher := encodeDescriptorScript("", descriptor) + `path="` + filepath.ToSlash(folder) + "\"\n"
+	encoded, err := game.EncodeDescriptor("descriptor.mod", "", descriptor)
+	if err != nil {
+		return "", err
+	}
+
+	launcher := encoded + `path="` + filepath.ToSlash(folder) + "\"\n"
 	launcherPath := filepath.Join(launcherDir, files.ToSlug(name)+".mod")
 
 	return folder, files.WriteText(launcherPath, files.Text{
@@ -600,199 +524,4 @@ func verifyModFolder(row *game.Game, install app.Install, dir string) error {
 	}
 
 	return nil
-}
-
-func resolveDescriptor(row *game.Game, dir string) string {
-	return files.Join(dir, row.Descriptor)
-}
-
-func isMetadata(file string) bool {
-	return path.Ext(file) == ".json"
-}
-
-// FindDescriptorKey locates a descriptor key around offset and returns its description from
-// facts.
-func FindDescriptorKey(row *game.Game, text string, offset int) (jomini.Span, string, bool) {
-	if row == nil || len(row.DescriptorKeys) == 0 {
-		return jomini.Span{}, "", false
-	}
-
-	isKeyByte := func(char byte) bool { return char == '_' || (char >= 'a' && char <= 'z') }
-	clamped := min(max(offset, 0), len(text))
-	span := jomini.Span{Start: clamped, End: clamped}
-	for span.Start > 0 && isKeyByte(text[span.Start-1]) {
-		span.Start--
-	}
-
-	for span.End < len(text) && isKeyByte(text[span.End]) {
-		span.End++
-	}
-
-	description, ok := row.DescriptorKeys[text[span.Start:span.End]]
-
-	return span, description, ok
-}
-
-func parseDescriptorScript(text string) Descriptor {
-	tree := jomini.Parse(text)
-	var descriptor Descriptor
-	for statement := range tree.Children(0) {
-		current := tree.Statements[statement]
-		value := tree.Unquoted(current.Value)
-		switch tree.Text(current.Key) {
-		case "name":
-			descriptor.Name = value
-
-		case "version":
-			descriptor.Version = value
-
-		case "supported_version":
-			descriptor.SupportedVersion = value
-
-		case "picture":
-			descriptor.Thumbnail = value
-
-		case "remote_file_id":
-			descriptor.WorkshopID = value
-
-		case "replace_path":
-			descriptor.ReplacePaths = append(descriptor.ReplacePaths, value)
-
-		case "tags":
-			descriptor.Tags = append(descriptor.Tags, listBlockValues(tree, statement)...)
-
-		case "dependencies":
-			for _, dependency := range listBlockValues(tree, statement) {
-				descriptor.Dependencies = append(descriptor.Dependencies, Dependency{ID: dependency})
-			}
-		}
-	}
-
-	return descriptor
-}
-
-func listBlockValues(tree *jomini.Tree, statement int32) []string {
-	var values []string
-	for child := range tree.Children(statement) {
-		values = append(values, tree.Unquoted(tree.Statements[child].Value))
-	}
-
-	return values
-}
-
-func decodeDescriptorMetadata(text string) (Descriptor, error) {
-	var metadata struct {
-		ID               string   `json:"id"`
-		Name             string   `json:"name"`
-		Version          string   `json:"version"`
-		SupportedVersion string   `json:"supported_game_version"`
-		Tags             []string `json:"tags"`
-		Picture          string   `json:"picture"`
-		Relationships    []struct {
-			Kind     string `json:"rel_type"`
-			ID       string `json:"id"`
-			Resource string `json:"resource_type"`
-			Title    string `json:"display_name"`
-		} `json:"relationships"`
-		GameCustomData struct {
-			ReplacePaths []string `json:"replace_paths"`
-		} `json:"game_custom_data"`
-	}
-	if err := json.Unmarshal([]byte(text), &metadata); err != nil {
-		return Descriptor{}, err
-	}
-
-	descriptor := Descriptor{
-		ID:               metadata.ID,
-		Name:             metadata.Name,
-		Version:          metadata.Version,
-		SupportedVersion: metadata.SupportedVersion,
-		Tags:             metadata.Tags,
-		ReplacePaths:     metadata.GameCustomData.ReplacePaths,
-		Thumbnail:        metadata.Picture,
-	}
-	for _, relationship := range metadata.Relationships {
-		if relationship.Kind == "dependency" && relationship.Resource == "mod" {
-			descriptor.Dependencies = append(descriptor.Dependencies, Dependency{
-				ID:    relationship.ID,
-				Title: relationship.Title,
-			})
-		}
-	}
-
-	return descriptor, nil
-}
-
-func encodeDescriptorScript(existing string, descriptor Descriptor) string {
-	var text strings.Builder
-	write := func(key, value string) {
-		if value != "" {
-			fmt.Fprintf(&text, "%s=\"%s\"\n", key, value)
-		}
-	}
-
-	write("name", descriptor.Name)
-	write("version", descriptor.Version)
-	write("supported_version", descriptor.SupportedVersion)
-	write("picture", descriptor.Thumbnail)
-	write("remote_file_id", descriptor.WorkshopID)
-	for _, replaced := range descriptor.ReplacePaths {
-		write("replace_path", replaced)
-	}
-
-	if len(descriptor.Tags) > 0 {
-		text.WriteString("tags={\n")
-		for _, tag := range descriptor.Tags {
-			fmt.Fprintf(&text, "\t\"%s\"\n", tag)
-		}
-
-		text.WriteString("}\n")
-	}
-
-	tree := jomini.Parse(existing)
-	for statement := range tree.Children(0) {
-		current := tree.Statements[statement]
-		if !slices.Contains(scriptKeys, tree.Text(current.Key)) {
-			fmt.Fprintln(&text, tree.Text(current.Span))
-		}
-	}
-
-	return text.String()
-}
-
-func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, error) {
-	fields := map[string]any{}
-	if strings.TrimSpace(existing) != "" {
-		decoder := json.NewDecoder(strings.NewReader(existing))
-		decoder.UseNumber()
-		if err := decoder.Decode(&fields); err != nil {
-			return "", err
-		}
-	}
-
-	custom, _ := fields["game_custom_data"].(map[string]any)
-	if custom == nil {
-		custom = map[string]any{}
-	}
-
-	custom["replace_paths"] = append([]string{}, descriptor.ReplacePaths...)
-	fields["game_custom_data"] = custom
-	fields["name"] = descriptor.Name
-	fields["version"] = descriptor.Version
-	fields["supported_game_version"] = descriptor.SupportedVersion
-	fields["tags"] = append([]string{}, descriptor.Tags...)
-
-	if descriptor.Thumbnail != "" {
-		fields["picture"] = descriptor.Thumbnail
-	} else {
-		delete(fields, "picture")
-	}
-
-	var text strings.Builder
-	encoder := json.NewEncoder(&text)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "\t")
-	err := encoder.Encode(fields)
-
-	return text.String(), err
 }

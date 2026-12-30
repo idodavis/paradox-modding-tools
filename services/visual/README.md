@@ -1,7 +1,7 @@
 # Checking coats of arms on real installs
 
 Run the real-install coat sweep over Crusader Kings III, Victoria 3 and Europa Universalis V when
-changing `coats` rows in `internal/facts/*.yaml`, `internal/coat`, or `services/visual`.
+changing coat rules or `services/visual`.
 
 ## Running the install gate
 

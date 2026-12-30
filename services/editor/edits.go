@@ -10,25 +10,25 @@ import (
 	"strconv"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
 
 // Fix is one quick fix offered for a diagnostic, with its edits grouped by file path.
 type Fix struct {
-	Title   string            `json:"title"`
-	Code    string            `json:"code"`
-	IsGuess bool              `json:"isGuess,omitempty"`
-	Edits   map[string][]Edit `json:"edits"`
-	Creates string            `json:"creates,omitempty"`
-	Reveal  *Site             `json:"reveal,omitempty"`
-	Summary string            `json:"summary,omitempty"`
+	Title   string                      `json:"title"`
+	Code    string                      `json:"code"`
+	IsGuess bool                        `json:"isGuess,omitempty"`
+	Edits   map[string][]workspace.Edit `json:"edits"`
+	Creates string                      `json:"creates,omitempty"`
+	Reveal  *workspace.Site             `json:"reveal,omitempty"`
+	Summary string                      `json:"summary,omitempty"`
 }
 
 // NewFileDraft is the starter file name and text created in a mod folder.
@@ -39,7 +39,7 @@ type NewFileDraft struct {
 
 // Format returns the edits formatting a script file while keeping its indentation, or an empty
 // list for read-only, non-script or unparseable files.
-func (s *Service) Format(filePath string, tabSize int, insertSpaces bool) ([]Edit, error) {
+func (s *Service) Format(filePath string, tabSize int, insertSpaces bool) ([]workspace.Edit, error) {
 	ws, tree, err := s.loadTree(filePath)
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func (s *Service) Format(filePath string, tabSize int, insertSpaces bool) ([]Edi
 
 	place := ws.Locate(filePath)
 	if place.ReadOnly || !place.Format.IsScript() || len(tree.Diagnostics) > 0 {
-		return []Edit{}, nil
+		return []workspace.Edit{}, nil
 	}
 
 	unit := tree.Indentation()
@@ -58,7 +58,7 @@ func (s *Service) Format(filePath string, tabSize int, insertSpaces bool) ([]Edi
 		}
 	}
 
-	return ToEdits(tree.Src, tree.Lines, tree.Format(unit)), nil
+	return workspace.ToEdits(tree.Src, tree.Lines, tree.Format(unit)), nil
 }
 
 // DescribeIndentation returns what filePath indents with ("Tabs" or "4 spaces"), or "" when flat.
@@ -104,7 +104,7 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 	for _, diagnostic := range diagnostics {
 		var (
 			title   string
-			edits   []Edit
+			edits   []workspace.Edit
 			isGuess bool
 		)
 		switch diagnostic.Code {
@@ -116,7 +116,7 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 			title, edits = buildMissingFix(ws.Schema, walkCursor(diagnostic), diagnostic)
 
 		case lang.CheckMisplacedEntryMode:
-			title, edits = "Delete the mode", []Edit{{Range: diagnostic.Range}}
+			title, edits = "Delete the mode", []workspace.Edit{{Range: diagnostic.Range}}
 
 		case CheckSupportedVersion:
 			title, edits = buildVersionFix(ws.Schema.Version, diagnostic)
@@ -127,7 +127,7 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 				Title:   title,
 				Code:    diagnostic.Code,
 				IsGuess: isGuess,
-				Edits:   map[string][]Edit{filePath: edits},
+				Edits:   map[string][]workspace.Edit{filePath: edits},
 			})
 		}
 	}
@@ -144,13 +144,13 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 	return fixes, nil
 }
 
-func buildVersionFix(version string, diagnostic jomini.Diagnostic) (string, []Edit) {
+func buildVersionFix(version string, diagnostic jomini.Diagnostic) (string, []workspace.Edit) {
 	supported := workspace.ToSupportedVersion(version)
 	if supported == "" {
 		return "", nil
 	}
 
-	return "Set to " + supported, []Edit{{Range: diagnostic.Range, Text: supported}}
+	return "Set to " + supported, []workspace.Edit{{Range: diagnostic.Range, Text: supported}}
 }
 
 func (s *Service) buildKeysFix(
@@ -158,8 +158,8 @@ func (s *Service) buildKeysFix(
 	place workspace.Place,
 	code string,
 ) (Fix, bool) {
-	mod, ok := s.Workspace.LookupMod(place.Origin)
-	if !ok || place.ReadOnly || mod.Descriptor.Name == "" {
+	mod, err := s.Workspace.LookupMod(place.Origin)
+	if err != nil || place.ReadOnly || mod.Descriptor.Name == "" {
 		return Fix{}, false
 	}
 
@@ -189,7 +189,7 @@ func (s *Service) buildKeysFix(
 	text, _ := ws.LoadSource(target)
 	subject := keys[0]
 	if len(keys) > 1 {
-		subject = fmt.Sprintf("%d missing keys", len(keys))
+		subject = lang.DescribeCount(len(keys)) + " missing keys"
 	}
 
 	title, creates := fmt.Sprintf("Add %s to %s", subject, filepath.Base(target)), ""
@@ -222,10 +222,10 @@ func buildAppendFix(
 	reveal := jomini.ToRange(whole, jomini.NewLines(whole), point)
 
 	return Fix{
-		Edits: map[string][]Edit{
+		Edits: map[string][]workspace.Edit{
 			target: {{Range: jomini.ToRange(source, jomini.NewLines(source), end), Text: addition}},
 		},
-		Reveal: &Site{Place: ws.Locate(target), Line: reveal.StartLine, Range: reveal},
+		Reveal: &workspace.Site{Place: ws.Locate(target), Line: reveal.StartLine, Range: reveal},
 	}
 }
 
@@ -234,7 +234,7 @@ func buildReferenceFix(
 	modIndex *index.Index,
 	cursor cursor,
 	diagnostic jomini.Diagnostic,
-) (string, []Edit) {
+) (string, []workspace.Edit) {
 	for _, reference := range cursor.record.References {
 		if reference.Span.Start != cursor.offset {
 			continue
@@ -247,7 +247,7 @@ func buildReferenceFix(
 
 		database := schema.Databases[reference.Database]
 		if callableDumpDatabase(database) != "" && cursor.record.Parent != nil {
-			for _, dump := range symbolDatabases {
+			for _, dump := range lang.EffectTriggerDatabases {
 				if cursor.record.Parent.TakesDatabase(dump) {
 					keys = slices.Concat(keys, schema.ListKeys(dump))
 				}
@@ -255,7 +255,7 @@ func buildReferenceFix(
 		}
 
 		if guess, ok := match.FindGuess(reference.Name, slices.Values(keys)); ok {
-			return "Change to " + guess, []Edit{{Range: diagnostic.Range, Text: guess}}
+			return "Change to " + guess, []workspace.Edit{{Range: diagnostic.Range, Text: guess}}
 		}
 	}
 
@@ -266,7 +266,7 @@ func buildMissingFix(
 	schema *lang.Schema,
 	cursor cursor,
 	diagnostic jomini.Diagnostic,
-) (string, []Edit) {
+) (string, []workspace.Edit) {
 	tree, definition, key := cursor.tree, cursor.record.Definition, diagnostic.Facts["key"]
 	if definition == nil || !tree.Statements[definition.Statement].IsBlock() {
 		return "", nil
@@ -285,11 +285,11 @@ func buildMissingFix(
 	statement := key + " = " + child.Default
 	insertion := tree.BuildInsertion(definition.Statement, []string{statement})
 
-	return "Add " + statement, ToEdits(tree.Src, tree.Lines, []jomini.Edit{insertion})
+	return "Add " + statement, workspace.ToEdits(tree.Src, tree.Lines, []jomini.Edit{insertion})
 }
 
 func hasFolder(database *lang.Database) bool {
-	return DatabaseFolder(database) != ""
+	return lang.DatabaseFolder(database) != ""
 }
 
 // DraftFile returns the starter file name and text for creating a new file inside folder.
@@ -300,9 +300,9 @@ func (s *Service) DraftFile(folder string) (NewFileDraft, error) {
 	}
 
 	place := ws.Locate(folder)
-	mod, ok := s.Workspace.LookupMod(place.Origin)
-	if !ok {
-		return NewFileDraft{}, fmt.Errorf("the mod %s is not in the workspace", place.Origin)
+	mod, err := s.Workspace.LookupMod(place.Origin)
+	if err != nil {
+		return NewFileDraft{}, err
 	}
 
 	dbName := place.Database
@@ -332,7 +332,7 @@ func (s *Service) DraftFile(folder string) (NewFileDraft, error) {
 }
 
 func makeNewFileDraft(folderRel, name, text string) NewFileDraft {
-	encoding := files.Classify(path.Join(folderRel, name)).DefaultEncoding()
+	encoding := game.Classify(path.Join(folderRel, name)).DefaultEncoding()
 
 	return NewFileDraft{Name: name, Text: files.Text{Text: text, Encoding: encoding}}
 }
@@ -366,7 +366,7 @@ func findScriptExtension(ws *workspace.Workspace, folder string) string {
 	var extensions []string
 	for _, file := range ws.Install.Files {
 		extension := strings.ToLower(path.Ext(file.RelativePath))
-		isScript := files.Classify("a/x" + extension).IsScript()
+		isScript := game.Classify("a/x" + extension).IsScript()
 		if isScript &&
 			strings.EqualFold(path.Dir(file.RelativePath), parent) &&
 			!slices.Contains(extensions, extension) {
@@ -390,7 +390,7 @@ func resolveModStem(mod workspace.Mod) string {
 }
 
 func buildNamespace(database *lang.Database, key, source string) string {
-	if database == nil || database.Rule.Kind != lang.KindEvent {
+	if database == nil || database.Facts.Kind != lang.KindEvent {
 		return ""
 	}
 
@@ -438,7 +438,7 @@ func (s *Service) BuildOverride(
 		return nil, err
 	}
 
-	sites := ws.Index.Resolve(lang.Reference{Database: definition.Database, Name: definition.Name})
+	sites := ws.Index.Resolve(ws.Schema, definition.ToReference())
 	alreadyDefined := slices.ContainsFunc(sites, func(site index.Site) bool {
 		return ws.Index.File(site).Origin == mod.ID
 	})
@@ -446,7 +446,7 @@ func (s *Service) BuildOverride(
 		return nil, fmt.Errorf(
 			"%s defines the %s %s already",
 			ws.DescribeMod(mod.ID),
-			lang.DescribeDefinition(definition.Database, false),
+			ws.Schema.DescribeDefinition(definition.Database, false),
 			definition.Name,
 		)
 	}
@@ -463,7 +463,7 @@ func buildOverrideFix(
 	definition *lang.Copy,
 	sites []index.Site,
 ) (*Fix, error) {
-	entry, side, err := writeOverride(tree, ws.Index, definition, database, sites)
+	entry, side, err := writeOverride(ws, tree, definition, database, sites)
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +484,7 @@ func buildOverrideFix(
 	source, _ := ws.LoadSource(target)
 	override := buildEntryFix(ws, target, source, buildNamespace(database, definition.Name, source)+entry)
 	override.Title = "Override " + definition.Name + " in " + ws.DescribeMod(mod.ID)
-	override.Summary = database.WinnerRule.Describe()
+	override.Summary = database.DescribeWinner()
 
 	return &override, nil
 }
@@ -505,8 +505,8 @@ func findEntry(ws *workspace.Workspace, document lang.Document, offset int) *lan
 }
 
 func (s *Service) findOverrideMod(place workspace.Place, modID string) (workspace.Mod, error) {
-	mods := s.Workspace.ListMods()
 	if modID == "" {
+		mods := s.Workspace.ListMods()
 		position := slices.IndexFunc(mods, func(mod workspace.Mod) bool {
 			return !mod.Broken && !mod.External && mod.ID != place.Origin
 		})
@@ -517,20 +517,19 @@ func (s *Service) findOverrideMod(place workspace.Place, modID string) (workspac
 		return mods[position], nil
 	}
 
-	position := slices.IndexFunc(mods, func(mod workspace.Mod) bool { return mod.ID == modID })
-	if position < 0 || mods[position].Broken {
-		return workspace.Mod{}, fmt.Errorf("the workspace has no mod %s with a folder", modID)
+	mod, err := s.Workspace.LookupModFolder(modID)
+	if err != nil {
+		return workspace.Mod{}, err
 	}
 
-	mod := mods[position]
-	_, err := s.Workspace.FindWritable(mod.Folder)
+	_, err = s.Workspace.FindWritable(mod.Folder)
 
 	return mod, err
 }
 
 func writeOverride(
+	ws *workspace.Workspace,
 	tree *jomini.Tree,
-	modIndex *index.Index,
 	definition *lang.Copy,
 	database *lang.Database,
 	sites []index.Site,
@@ -545,17 +544,20 @@ func writeOverride(
 		return entry, -1, nil
 
 	case winnerRule.KeepsEvery():
-		return "", 0, errors.New("the game joins every copy of a definition of this kind, so a mod adds to it instead of overriding it")
+		return "", 0, fmt.Errorf(
+			"the game joins every copy of %s, so a mod adds to it instead of overriding it",
+			lang.WithArticle(ws.Schema.DescribeDefinition(database.Name, false)),
+		)
 
 	case winnerRule.Keep == lang.PolicyPriority:
 		highest := 0
 		for position, site := range sites {
-			if priority := int(modIndex.Occurrence(site).Priority); position == 0 || priority > highest {
+			if priority := int(ws.Index.Occurrence(site).Priority); position == 0 || priority > highest {
 				highest = priority
 			}
 		}
 
-		return buildPriorityCopy(tree, definition, winnerRule, highest+1), 0, nil
+		return buildPriorityCopy(tree, definition, database.Facts.Keep.Priority, highest+1), 0, nil
 	}
 
 	return entry, 1, nil
@@ -595,7 +597,7 @@ func resolveOverrideFolder(
 		return path.Dir(modIndex.File(last).RelativePath)
 	}
 
-	return path.Join(place.Stage, DatabaseFolder(database))
+	return path.Join(place.Stage, lang.DatabaseFolder(database))
 }
 
 func findPrefix(
@@ -628,9 +630,9 @@ func findPrefix(
 			prefix = strings.Repeat(fill, count) + "_"
 		}
 
-		_, trial := files.SplitStage(resolveEntryRelativePath(mod, folder, prefix), row.Stages)
+		_, trial := game.SplitStage(resolveEntryRelativePath(mod, folder, prefix), row.Stages)
 		loses := slices.ContainsFunc(others, func(other string) bool {
-			return files.CompareLoadOrder(trial, other)*side <= 0
+			return game.CompareLoadOrder(trial, other)*side <= 0
 		})
 		if !loses {
 			return prefix, true
@@ -662,10 +664,7 @@ func buildModeCopy(
 ) string {
 	statement := tree.Statements[definition.Statement]
 	entry := "REPLACE:" + tree.Src[definition.Span.Start:statement.Span.End]
-	isWrapped := slices.ContainsFunc(database.Rule.Sources, func(src lang.DatabaseSource) bool {
-		return src.Inside != "" && src.Inside != "**"
-	})
-	if !isWrapped || statement.Parent == 0 {
+	if !database.IsWrapped() || statement.Parent == 0 {
 		return entry
 	}
 
@@ -677,19 +676,20 @@ func buildModeCopy(
 func buildPriorityCopy(
 	tree *jomini.Tree,
 	definition *lang.Copy,
-	winnerRule lang.WinnerRule,
+	priorityKey string,
 	priority int,
 ) string {
 	statement := tree.Statements[definition.Statement]
 	edit := tree.BuildInsertion(
 		definition.Statement,
-		[]string{winnerRule.PriorityKey + " = " + strconv.Itoa(priority)},
+		[]string{priorityKey + " = " + strconv.Itoa(priority)},
 	)
-	if child, ok := tree.FindChild(definition.Statement, winnerRule.PriorityKey); ok {
+	if child, ok := tree.FindChild(definition.Statement, priorityKey); ok {
 		edit = jomini.Edit{Span: tree.Statements[child].Value, Text: strconv.Itoa(priority)}
 	}
 
-	text := jomini.ApplyEdits(tree.Src, []jomini.Edit{edit})
+	before := tree.Src[statement.Span.Start:edit.Span.Start]
+	after := tree.Src[edit.Span.End:statement.Span.End]
 
-	return text[statement.Span.Start : statement.Span.End+len(edit.Text)-(edit.Span.End-edit.Span.Start)]
+	return before + edit.Text + after
 }

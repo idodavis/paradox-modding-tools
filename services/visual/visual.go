@@ -8,8 +8,8 @@
 // The Visual view edits a coat file through the editor's open model rather than writing to disk
 // itself: [Service.AddLayer], [Service.MoveLayer], [Service.AddInstance], [Service.RemoveBlock],
 // [Service.EditProperties] and [Service.PasteCoat] return text edits for the editor to apply.
-// [Service.ReadCoatScript] formats a coat with any file constants it references, while
-// [Service.CreateCoatFile] and [Service.CopyCoat] create new coat files in a mod.
+// [Service.ReadCoatScript] returns the script inside a coat's braces, without the file's constants,
+// while [Service.CreateCoatFile] and [Service.CopyCoat] create new coat files in a mod.
 //
 // For image files and folders, [Service.FindPictureFiles] matches source images with existing DDS
 // headers, [Service.WriteDDS] encodes them in a chosen DXGI format, and [Service.ExportPNG] writes
@@ -23,14 +23,11 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/coat"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/services/workspace"
 )
-
-const coatDefineGroup = "NCoatOfArms"
 
 // A Service resolves and edits coats of arms and encodes mod images as DDS files.
 type Service struct {
@@ -75,18 +72,16 @@ func (s *Service) ListCoats(filePath string) ([]ListedCoat, error) {
 
 	tree := document.Tree
 	coats := []ListedCoat{}
-	for _, record := range document.Records {
-		def := record.Definition
-		if !record.Defines || def.Local || !def.IsOwn() || def.Database != lang.CoatDatabase {
+	for i := range document.Records {
+		def := document.Records[i].Definition
+		if !definesOwn(&document.Records[i], lang.CoatDatabase) {
 			continue
 		}
 
-		stmtSpan := tree.Statements[def.Statement].Span
-		ref := lang.Reference{Database: def.Database, Name: def.Name}
 		coats = append(coats, ListedCoat{
 			Key:   def.Name,
-			Title: ws.LookupStatementTitle(tree, def.Statement, ref),
-			Range: jomini.ToRange(tree.Src, tree.Lines, stmtSpan),
+			Title: ws.LookupStatementTitle(tree, def.Statement, def.ToReference()),
+			Range: jomini.ToRange(tree.Src, tree.Lines, tree.Statements[def.Statement].Span),
 		})
 	}
 
@@ -121,36 +116,40 @@ func (s *Service) ListColors() []NamedColor {
 	return colors
 }
 
+func (s *Service) openCoatRules() (*workspace.Workspace, coatRules, error) {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return nil, coatRules{}, err
+	}
+
+	rules, err := lookupCoatRules(ws.Game.ID)
+	if err != nil {
+		return nil, coatRules{}, err
+	}
+
+	return ws, rules, nil
+}
+
 // ListTextures returns the loaded texture files available for a coat layer role, sorted by file
 // name without duplicates.
 func (s *Service) ListTextures(role string) []ListedImage {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, _, err := s.openCoatRules()
 	if err != nil {
 		return []ListedImage{}
 	}
 
-	rules, ok := coat.LookupRules(ws.Game.ID)
-	if !ok {
+	folder := lang.CoatTextureFolders[role]
+	if folder == "" {
 		return []ListedImage{}
 	}
 
-	layerRules := rules.Layers[coat.LayerRole(role)]
-	if layerRules == nil || layerRules.TextureFolder == "" {
-		return []ListedImage{}
-	}
-
-	return listFolderImages(ws, layerRules.TextureFolder)
+	return listFolderImages(ws, folder)
 }
 
 // ListFrames returns the preview frame masks configured for the open workspace's game.
 func (s *Service) ListFrames() []ListedImage {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, rules, err := s.openCoatRules()
 	if err != nil {
-		return []ListedImage{}
-	}
-
-	rules, ok := coat.LookupRules(ws.Game.ID)
-	if !ok {
 		return []ListedImage{}
 	}
 
@@ -158,7 +157,7 @@ func (s *Service) ListFrames() []ListedImage {
 	for _, frameRule := range rules.Frames {
 		mask := frameRule.Mask
 		if frameRule.Define != "" {
-			defineValue := ws.Index.LookupDefine(ws.Schema, coatDefineGroup, frameRule.Define)
+			defineValue := ws.Index.LookupDefine(ws.Schema, "", frameRule.Define)
 			if defineValue == "" {
 				continue
 			}
@@ -179,7 +178,7 @@ func (s *Service) ListFrames() []ListedImage {
 
 func listFolderImages(ws *workspace.Workspace, folder string) []ListedImage {
 	images := []ListedImage{}
-	for _, file := range ws.Index.ListLoaded(folder+"/", files.FormatImage) {
+	for _, file := range ws.Index.ListLoaded(folder+"/", game.FormatImage) {
 		rel := file.StageRelativePath()
 		if strings.EqualFold(path.Dir(rel), folder) {
 			images = append(images, ListedImage{

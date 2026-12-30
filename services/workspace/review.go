@@ -11,8 +11,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/jomini"
 )
 
 // Hunk is one run of lines an edit changed in a file.
@@ -116,8 +116,8 @@ func (s *Service) ListReviews() []Review {
 		text, _ := files.ReadText(review.path)
 		reviews[position] = Review{Place: ws.Locate(review.path)}
 		reviews[position].Added, reviews[position].Removed = files.CountLines(
-			unifyEndings(review.baseline),
-			unifyEndings(text.Text),
+			review.baseline,
+			text.Text,
 		)
 	}
 

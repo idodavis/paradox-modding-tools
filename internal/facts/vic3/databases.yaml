@@ -1,0 +1,417 @@
+# What PMT knows of the databases of Victoria 3.
+
+databases:
+  events:                           # my_event.1 = { type = country_event }
+    fields:
+      title: key from localization
+      desc: key from localization
+      flavor: key from localization
+      option: event_option
+    source: wiki
+    keep: first
+    entry_modes: none
+    title_key: "*.t"
+    description_key: "*.d"
+    start_scope: type
+    start_scopes:
+      country_event: country
+      state_event: state
+      character_event: character
+
+  journal_entries:
+    subgroup: group
+    fires:
+      - on_weekly_pulse/random_events/any number
+      - on_weekly_pulse/events
+      - on_monthly_pulse/random_events/any number
+      - on_monthly_pulse/events
+      - on_yearly_pulse/random_events/any number
+      - on_yearly_pulse/events
+
+  objective_subgoals:
+    subgroup: category
+
+  laws:
+    picture: "{icon}"
+    subgroup: group
+    relations:
+      unlocking_technologies: unlocked by
+
+  law_groups:
+    subgroup: law_group_category
+
+  political_movements:
+    subgroup: category
+
+  buildings:
+    picture: "{icon}"
+    painting: "{background}"
+    subgroup: building_group
+    kind: building
+    relations:
+      building_group: part of
+      production_method_groups: has part
+      unlocking_technologies: unlocked by
+
+  building_groups:
+    kind: building_group
+    relations:
+      parent_group: part of
+    parent: parent_group
+
+  production_method_groups:
+    picture: "{texture}"
+    kind: production_method_group
+    relations:
+      production_methods: has part
+
+  production_methods:
+    fields:
+      required_input_goods: key from goods
+    source: docs
+    picture: "{texture}"
+    kind: production_method
+    relations:
+      unlocking_technologies: unlocked by
+      unlocking_laws: unlocked by
+      unlocking_principles: unlocked by
+      unlocking_production_methods: unlocked by
+      unlocking_identity: unlocked by
+      unlocking_religions: unlocked by
+      unlocking_geographic_regions: unlocked by
+      required_input_goods: needs access to
+      "**/goods_input_*_add": consumes goods  # goods_input_coal_add = 20
+      "**/goods_output_*_add": produces goods
+      "**/building_employment_*_add": employs pop_types
+
+  ship_name_definitions:
+    parent: clone_properties
+
+  goods:
+    picture: "{texture}"
+    subgroup: category
+    kind: good
+
+  pop_needs:
+    fields:
+      default: key from goods
+      entry: pop_need_entry
+    source: observed
+    kind: demand
+    relations:
+      entry/goods: consumes
+
+  eras:
+    label: technology era
+    kind: era
+
+  messages:
+    title_key: notification_*_name
+    description_key: notification_*_desc
+    kind: message
+
+  modifier_type_definitions:
+    label: modifier
+    kind: modifier
+
+  combat_unit_types:
+    subgroup: group
+    relations:
+      unlocking_technologies: unlocked by
+
+  mobilization_options:
+    subgroup: group
+    relations:
+      unlocking_technologies: unlocked by
+
+  ship_types:
+    subgroup: ship_group
+    relations:
+      unlocking_technologies: unlocked by
+
+  ship_modifications:
+    subgroup: type
+    relations:
+      unlocking_technologies: unlocked by
+
+  country_definitions:
+    label: country
+    plural: countries
+    subgroup: country_type
+
+  country_creation:
+    label: releasable country
+    plural: releasable countries
+
+  power_bloc_coa_pieces:
+    label: power bloc coat of arms piece
+
+  technologies:
+    picture: "{texture}"
+    painting: gfx/interface/illustrations/tech_tree/illustration_tech_{category}
+    subgroup: category
+    kind: technology
+    relations:
+      era: era
+      unlocking_technologies: requires
+
+  discrimination_traits:
+    subgroup: type
+
+  character_traits:
+    subgroup: type
+
+  map_data:
+    any_case: true
+
+  army_dioramas:
+    entry_modes: all
+
+  city_building_vfx:
+    entry_modes: all
+    label: city building effect
+
+  city_vfx:
+    label: city effect
+
+  season_vfx:
+    label: season effect
+
+  building_config:
+    label: building on the map
+    plural: buildings on the map
+
+  labels:
+    label: terrain label
+
+  provinces:
+    label: terrain manipulator province
+
+  strait_definitions:
+    label: strait
+
+  heroes:
+    label: power bloc statue figure
+
+  pedestals:
+    label: power bloc statue pedestal
+
+  power_block_statues_accessories:
+    label: power bloc statue accessory
+    plural: power bloc statue accessories
+
+  mapeditor:
+    label: map editor
+
+  city_types:
+    entry_modes: all
+
+  fleet_dioramas:
+    entry_modes: all
+
+  fleet_entities:
+    entry_modes: all
+
+  front_entities:
+    entry_modes: all
+
+  post_effects:                     # posteffect_volumes = { posteffect_volume = { name = x } }
+    files: gfx/map/post_effects
+    inside: ["", posteffect_volumes]
+    key: field name
+
+  map_object_data:
+    files: gfx/map/map_object_data/**
+    key: none
+
+  gui_types:
+    keep: first
+
+  gui_templates:
+    keep: first
+
+  scripted_guis:
+    start_scope: scope
+
+  data_binding:
+    files: data_binding
+    key: field definition
+    label: data binding macro
+
+  loadingscreens:
+    label: loading screen
+
+  music_player_categories:
+    files: music/music_player_categories
+    key: field id
+
+  tutorial_lessons:
+    subgroup: chain
+
+  glossary:
+    second_keys_of: game_concepts
+
+  themes:
+    label: interface theme
+    subgroup: category
+
+  coat_of_arms:
+    keep: last
+
+  genes:
+    entry_modes: all
+
+  dna_data:
+    keep: joined
+    entry_modes: all
+    label: character DNA
+    plural: character DNA
+
+  portraits_accessories:
+    entry_modes: all
+    label: portrait accessory
+    plural: portrait accessories
+
+  portrait_modifiers:
+    entry_modes: all
+
+  music:
+    entry_modes: all
+
+  main_themes:
+    label: main theme music
+    plural: main theme music
+
+  notifications:
+    entry_modes: all
+
+  scripted_effects:
+    entry_modes: replace
+
+  scripted_triggers:
+    entry_modes: replace
+
+  script_values:
+    entry_modes: replace only
+
+  scripted_rules:
+    accepts: trigger block
+    source: observed
+    entry_modes: replace only       # a wiki says so
+
+  on_actions:
+    single_fields: [trigger, effect]
+
+  scripted_tests:
+    files: tools/scripted_tests
+    inside: tests
+
+  history:                          # GLOBAL = { create_country = { } }
+    accepts: open block
+    fields:
+      "*": effect block
+    source: observed
+    files: common/history/**
+    key: none
+    keep: all
+
+  short_key:                        # geographic_region_europe = { short_key = "europe" }
+    files: common/geographic_regions
+    key: field short_key
+    keep: all
+    label: region short name
+
+  static_modifiers:
+    accepts: modifier block
+    source: observed
+
+  flag_definitions:
+    fields:
+      flag_definition: flag_definition
+    source: observed
+
+  ai_strategies:
+    fields:
+      treaty_category_scores: block
+      wargoal_scores: wargoal_scores
+      wargoal_weights: wargoal_scores
+    source: observed
+    label: AI strategy
+    plural: AI strategies
+
+  ai_regional_objectives:
+    label: AI regional objective
+
+  ai_ship_categories:
+    label: AI ship category
+    plural: AI ship categories
+
+  ai_strategic_region_stance_types:
+    label: AI strategic region stance type
+
+  dlc_metadata:
+    label: DLC
+
+  portrait_animations:
+    fields:
+      "*": animation_variants
+    source: observed
+
+  character_templates:              # first_name = "Dost" interest_group = ig_landowners
+    fields:
+      first_name: key from localization or "culture" or string
+      last_name: key from localization or "culture" or string
+      dna: key from dna_data or "random" or string
+      interest_group: key from interest_groups or "random" or string
+      home_region: key from state_regions or "random" or string
+      role: key from character_roles or character_template_role
+    source: observed
+
+  alert_groups:
+    title_key: ag_*_name
+    description_key: ag_*_desc
+
+  alert_types:
+    title_key: alert_*_name
+    description_key: alert_*_desc
+
+  proposal_types:
+    title_key: "*_name"
+    description_key: "*_desc"
+
+  war_goal_types:
+    title_key: war_goal_*
+    description_key: war_goal_*_desc
+
+  decrees:
+    relations:
+      unlocking_technologies: unlocked by
+
+  parties:
+    relations:
+      unlocking_technologies: unlocked by
+
+  diplomatic_actions:
+    relations:
+      unlocking_technologies: unlocked by
+
+  state_regions:                    # capped_resources = { building_iron_mine = 60 }
+    relations:
+      arable_resources:
+        relation: has resource
+        amount: count
+
+      capped_resources/*:
+        relation: has resource
+        amount: count
+
+      resource/type:
+        relation: has resource
+        amount: count
+
+  pop_types:
+    picture: "{texture}"
+
+  company_types:
+    picture: "{icon}"
+    painting: "{background}"

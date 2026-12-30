@@ -53,7 +53,7 @@ func (s *Service) ListAgentFiles() []File {
 
 	var listed []File
 	for _, row := range listChatAgents() {
-		place := s.Workspace.Locate(app.AgentFiles[row.ID].ResolveHome())
+		place := s.Workspace.Locate(row.Loads.ResolveHome())
 		listed = append(listed, File{
 			Place:  place,
 			States: map[string]FileState{row.ID: StateLoaded},
@@ -96,7 +96,7 @@ func (s *Service) describeAgentFile(agentFolder, path string) File {
 
 	rel := file.Place.RelativePath
 	for _, row := range listChatAgents() {
-		groups, _ := pickLoads(app.AgentFiles[row.ID], file.Place)
+		groups, _ := pickLoads(row.Loads, file.Place)
 		switch first := findFirstPresent(file.Place.Root, groups, rel); first {
 		case rel:
 			file.States[row.ID] = StateLoaded
@@ -150,7 +150,7 @@ func (s *Service) describeSkillFolder(path string) File {
 
 	missed := false
 	for _, row := range listChatAgents() {
-		_, folders := pickLoads(app.AgentFiles[row.ID], file.Place)
+		_, folders := pickLoads(row.Loads, file.Place)
 		if slices.Contains(folders, file.Place.RelativePath) {
 			file.States[row.ID] = StateLoaded
 		} else {
@@ -202,7 +202,7 @@ func pickLoads(loads app.Loads, place workspace.Place) ([][]string, []string) {
 }
 
 func listChatAgents() []app.Agent {
-	return slices.DeleteFunc(slices.Clone(offeredAgents), func(row app.Agent) bool {
+	return slices.DeleteFunc(slices.Clone(app.Agents), func(row app.Agent) bool {
 		return row.Completion
 	})
 }

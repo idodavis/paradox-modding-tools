@@ -271,7 +271,7 @@ const {
 });
 const { mutate: makeExternal } = useMutation({ mutation: () => workspaceApi.SetExternal(id, modId.value, true) });
 const { mutate: writeZip } = useZip(modId);
-const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(current.value?.folder ?? "") });
+const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(current.value?.dir ?? "") });
 const { mutate: link, isLoading: linkingItem } = useMutation({
   mutation: (text: string) => publish.LinkItem(modId.value, listingKey.value, text),
   onSuccess: () => {

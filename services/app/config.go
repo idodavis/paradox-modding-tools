@@ -53,8 +53,10 @@ type Calendar struct {
 
 // Mod is one mod that a workspace records.
 type Mod struct {
-	ID     string `json:"id"`
-	Folder string `json:"folder"`
+	ID string `json:"id"`
+
+	// Folder is saved as dir. Under another name, every recorded mod would lose its folder.
+	Folder string `json:"dir"`
 
 	// Color is an origin color slot o1 to o16, or a CSS color.
 	Color string `json:"color"`
@@ -100,107 +102,6 @@ type Workspace struct {
 
 	// IgnoredPairs are sorted pairs of mods whose conflicts are ignored.
 	IgnoredPairs [][2]string `json:"ignoredPairs"`
-}
-
-// Skeleton is the initial text of one kind of instruction file PMT makes for an agent in the
-// agent folder: a skill, a command or a subagent.
-type Skeleton struct {
-	Label string `json:"label"`
-
-	// Path is the file's path under the agent folder, and Text is what the new file holds. Each
-	// has %s where the name the user gives goes.
-	Path string `json:"path"`
-	Text string `json:"text"`
-
-	// InMods reports whether a mod's folder may hold the file too.
-	InMods bool `json:"inMods,omitempty"`
-}
-
-// Agent is one coding agent PMT can start for a chat or tab completion.
-type Agent struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-
-	Program string   `json:"program,omitempty"`
-	Args    []string `json:"args,omitempty"`
-
-	// Register is the command that registers PMT's tools with the agent outside PMT.
-	Register string `json:"register,omitempty"`
-
-	Skeletons  []Skeleton `json:"skeletons,omitempty"`
-	Guards     bool       `json:"guards,omitempty"`
-	ShellRules bool       `json:"shellRules,omitempty"`
-
-	// FolderArg is the argument before each additional allowed folder, and DenyArg is the argument
-	// refusing edits in a folder (%s for the folder).
-	FolderArg string `json:"-"`
-	DenyArg   string `json:"-"`
-
-	Steers          bool     `json:"steers,omitempty"`
-	StartMode       string   `json:"startMode,omitempty"`
-	Bypasses        []string `json:"bypasses,omitempty"`
-	HomePlanFolder  string   `json:"homePlanFolder,omitempty"`
-	MissingFeatures []string `json:"missingFeatures,omitempty"`
-	Chat            string   `json:"chat,omitempty"`
-	Completion      bool     `json:"completion,omitempty"`
-	Package         string   `json:"-"`
-	Script          string   `json:"-"`
-	Env             []string `json:"-"`
-}
-
-// Loads lists the instruction files and skill folders one coding agent loads by itself.
-type Loads struct {
-	StartFiles, ModFiles   [][]string
-	StartSkills, ModSkills []string
-
-	// Home is its own instruction file under the user's home folder.
-	Home string
-}
-
-// ResolveHome returns the path of the agent's own instruction file in the user's home folder.
-func (l Loads) ResolveHome() string {
-	home, _ := os.UserHomeDir()
-
-	return files.Join(home, l.Home)
-}
-
-// AgentFiles holds what each offered chat agent loads, by its id in the registry.
-var AgentFiles = map[string]Loads{
-	"claude-acp": {
-		StartFiles:  [][]string{{"CLAUDE.md", "AGENTS.md"}, {"CLAUDE.local.md"}},
-		ModFiles:    [][]string{{"CLAUDE.md"}},
-		StartSkills: []string{".claude/skills", ".agents/skills"},
-		ModSkills:   []string{".claude/skills", ".agents/skills"},
-		Home:        ".claude/CLAUDE.md",
-	},
-	"github-copilot-cli": {
-		StartFiles:  [][]string{{"AGENTS.md"}, {"CLAUDE.md"}, {"GEMINI.md"}, {".github/copilot-instructions.md"}},
-		StartSkills: []string{".github/skills", ".agents/skills", ".claude/skills"},
-		ModSkills:   []string{".agents/skills"},
-		Home:        ".copilot/copilot-instructions.md",
-	},
-	"codex-acp": {
-		StartFiles:  [][]string{{"AGENTS.override.md", "AGENTS.md"}},
-		StartSkills: []string{".agents/skills"},
-		ModSkills:   []string{".agents/skills"},
-		Home:        ".codex/AGENTS.md",
-	},
-}
-
-// ListAgentFiles returns the instruction files and skill folders the offered agents load, sorted.
-func ListAgentFiles() []string {
-	var paths []string
-	for _, loads := range AgentFiles {
-		for _, group := range slices.Concat(loads.StartFiles, loads.ModFiles) {
-			paths = append(paths, group...)
-		}
-
-		paths = append(paths, slices.Concat(loads.StartSkills, loads.ModSkills)...)
-	}
-
-	slices.Sort(paths)
-
-	return slices.Compact(paths)
 }
 
 // WindowSize records how the main app window was left.
@@ -257,7 +158,7 @@ type ConfigFile struct {
 var Catalog = []Setting{
 	{Key: "appearance.simple", Label: "Simple interface",
 		Section: "appearance", Type: "switch", Default: "false",
-		Help: "Hides Source control, Entries, Git output, Terminal, the minimap, predicted text and signature help, and " +
+		Help: "Hides Source control, Definitions, Git output, Terminal, the minimap, predicted text and signature help, and " +
 			"keeps hover cards short. Off shows everything.",
 		Words: "beginner novice minimal clutter hide advanced everything"},
 	{Key: "appearance.theme", Label: "Theme",
@@ -396,7 +297,7 @@ var Catalog = []Setting{
 		Words: "inline ghost suggestion"},
 	{Key: "code.signature", Label: "Signature help",
 		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows what an effect or scripted macro takes while you fill in its arguments.",
+		Help:  "Shows what an effect, scripted effect or scripted trigger takes while you fill in its arguments.",
 		Words: "parameters arguments"},
 	{Key: "code.textHints", Label: "Text after localization keys",
 		Section: "language", Type: "switch", Default: "true",

@@ -8,7 +8,6 @@ import {
   day,
   describeAge,
   describeCount,
-  describeRelease,
   MARKS,
   parseTime,
   plural,
@@ -59,10 +58,9 @@ const bumps = computed(() => {
   return [`${major}.${minor + 1}.0`, `${major}.${minor}.${hotfix + 1}`];
 });
 // The game's major and minor version when Steam lists no tag for it, else "".
-const untaggedVersion = computed(() => {
-  if (listing.value.versionTag || !tags.value?.versions?.length || !listing.value.supportedVersion) return "";
-  return describeRelease(listing.value.supportedVersion);
-});
+const untaggedVersion = computed(() =>
+  listing.value.versionTag || !tags.value?.versions?.length ? "" : listing.value.release,
+);
 // The draft the change note was filled from, if it is unedited.
 const filledNote = computed(() =>
   listing.value.changelog ? notes.value?.find((note) => note.text === listing.value.changelog) : undefined,

@@ -12,10 +12,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as jomini$0 from "../../internal/jomini/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
+import * as jomini$0 from "../../internal/engine/jomini/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
@@ -28,7 +25,7 @@ import * as $models from "./models.js";
  * AddInstance returns the edits that append a new placement instance to the layer block at
  * layerRange.
  */
-export function AddInstance(filePath: string, layerRange: jomini$0.Range): $CancellablePromise<editor$0.Edit[] | null> {
+export function AddInstance(filePath: string, layerRange: jomini$0.Range): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(3284002644, filePath, layerRange);
 }
 
@@ -36,7 +33,7 @@ export function AddInstance(filePath: string, layerRange: jomini$0.Range): $Canc
  * AddLayer returns the edits that insert a new layer of role into the coat named key in filePath
  * at position among its resolved layers (0 being first).
  */
-export function AddLayer(filePath: string, key: string, role: string, position: number): $CancellablePromise<editor$0.Edit[] | null> {
+export function AddLayer(filePath: string, key: string, role: string, position: number): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(921322472, filePath, key, role, position);
 }
 
@@ -59,7 +56,7 @@ export function CreateCoatFile(modID: string, label: string, script: string): $C
 /**
  * EditProperties returns the edits that set or delete each property on its block in filePath.
  */
-export function EditProperties(filePath: string, properties: $models.CoatProperty[] | null): $CancellablePromise<editor$0.Edit[] | null> {
+export function EditProperties(filePath: string, properties: $models.CoatProperty[] | null): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(2331494541, filePath, properties);
 }
 
@@ -112,7 +109,7 @@ export function ListTextures(role: string): $CancellablePromise<$models.ListedIm
 /**
  * MoveLayer returns the edits that move the layer at source to target among the coat's layers.
  */
-export function MoveLayer(filePath: string, key: string, source: number, target: number): $CancellablePromise<editor$0.Edit[] | null> {
+export function MoveLayer(filePath: string, key: string, source: number, target: number): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(1040438546, filePath, key, source, target);
 }
 
@@ -120,7 +117,7 @@ export function MoveLayer(filePath: string, key: string, source: number, target:
  * PasteCoat returns the edits that replace the coat named key in filePath with validated coat
  * script while preserving its key.
  */
-export function PasteCoat(filePath: string, key: string, script: string): $CancellablePromise<editor$0.Edit[] | null> {
+export function PasteCoat(filePath: string, key: string, script: string): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(1468322060, filePath, key, script);
 }
 
@@ -136,7 +133,7 @@ export function ReadCoatScript(filePath: string, key: string): $CancellablePromi
  * RemoveBlock returns the edits that delete the coat, layer or instance statement starting at
  * blockRange.
  */
-export function RemoveBlock(filePath: string, blockRange: jomini$0.Range): $CancellablePromise<editor$0.Edit[] | null> {
+export function RemoveBlock(filePath: string, blockRange: jomini$0.Range): $CancellablePromise<workspace$0.Edit[] | null> {
     return $Call.ByID(3669399749, filePath, blockRange);
 }
 

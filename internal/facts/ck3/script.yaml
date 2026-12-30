@@ -1,0 +1,228 @@
+# What effects, triggers and the rest of the language accept in Crusader Kings III.
+
+control_flow:
+  random:                           # random = { chance = 10 opinion_modifier = { } }
+    fields:
+      opinion_modifier: opinion_modifier
+      compare_modifier: compare_modifier
+      ai_value_modifier: ai_value_modifier
+
+  hidden_effect_new_object:
+    accepts: effect block
+    source: dump
+
+iterators:                          # what shared says of these four holds as well
+  every_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+      even_if_dead: boolean
+
+  random_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+      even_if_dead: boolean
+
+  ordered_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+      even_if_dead: boolean
+
+  any_*:
+    fields:
+      even_if_dead: boolean
+
+effects:
+  add_activity_log_entry:           # key = hunt shows the text hunt_title
+    accepts: effect block
+    fields:
+      key: key from localization as *_title
+    source: observed
+
+  create_character:
+    accepts: block
+    fields:
+      random_traits_list: random_traits_list
+    source: observed
+
+  stress_impact:                    # stress_impact = { brave = 20 shy = -10 }
+    accepts: open block
+    fields:
+      key from traits: number
+    source: dump
+
+  stress_and_fulfillment_impact:
+    accepts: open block
+    fields:
+      key from traits: number
+    source: dump
+
+  custom_label:
+    accepts: key from localization or open block
+    fields:
+      text: key from localization
+    source: dump
+
+  send_interface_message:
+    accepts: effect block
+    fields:
+      message_filter_type: key from message_filter_types
+    source: docs
+
+  send_interface_toast:
+    accepts: effect block
+    fields:
+      message_filter_type: key from message_filter_types
+    source: docs
+
+  send_interface_popup:
+    accepts: effect block
+    fields:
+      message_filter_type: key from message_filter_types
+    source: docs
+
+  save_opinion_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      target: scope
+    source: dump
+
+  save_temporary_opinion_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      target: scope
+    source: dump
+
+  set_dead_character_variable:
+    accepts: open block
+    fields:
+      name: new key in variables
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_character_flag:               # add_character_flag = wounded, or { flag = wounded days = 30 }
+    accepts: new key in flags or open block
+    fields:
+      flag: new key in flags
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_dead_character_flag:
+    accepts: open block
+    fields:
+      flag: new key in flags
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_relation_flag:
+    accepts: open block
+    fields:
+      flag: new key in flags
+      target: scope
+      relation: key from scripted_relations
+    source: dump
+
+  remove_character_flag:
+    accepts: key from flags
+    source: dump
+
+triggers:
+  has_trait:
+    accepts: key from traits
+    source: dump
+
+  custom_label:
+    accepts: key from localization or open block
+    fields:
+      text: key from localization
+    source: dump
+
+  save_temporary_opinion_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      target: scope
+    source: dump
+
+  has_variable:
+    accepts: key from variables or open block
+    fields:
+      name: key from variables
+    source: observed
+
+  has_all_variables:
+    accepts: open block
+    fields:
+      name: key from variables
+    source: dump
+
+  has_none_of_variables:
+    accepts: open block
+    fields:
+      name: key from variables
+    source: dump
+
+  has_dead_character_variable:
+    accepts: key from variables
+    source: dump
+
+  has_dead_character_flag:
+    accepts: key from flags
+    source: dump
+
+  has_character_flag:
+    accepts: key from flags
+    source: dump
+
+event_targets:
+  dead_var:
+    accepts: key from variables
+    source: dump
+
+  dynasty:
+    accepts: key from dynasties
+    source: observed
+
+data_functions:
+  SetMapMode:
+    accepts: key from map_modes
+    source: observed
+
+  GetTerrain:                       # [GetTerrain('hills').GetName]
+    accepts: key from terrain_types
+    source: observed
+
+  GetReligionFamily:
+    accepts: key from religion_family_types
+    source: observed
+
+widget_properties:
+  tooltipwidget:
+    accepts: key from gui_templates
+    source: observed
+
+  tooltip_when_disabled:
+    accepts: key from localization
+    source: observed
+
+  coat_of_arms_mask:
+    accepts: file path
+    source: observed
+
+  intersectionmask_texture:
+    accepts: file path
+    source: observed

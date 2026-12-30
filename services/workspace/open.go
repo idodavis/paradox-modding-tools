@@ -2,25 +2,22 @@ package workspace
 
 import (
 	"cmp"
-	"container/list"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
+	"paradox-modding-tools/internal/engine/patch"
+	"paradox-modding-tools/internal/engine/schema"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
-	"paradox-modding-tools/internal/patch"
-	"paradox-modding-tools/internal/schema"
 	"paradox-modding-tools/services/app"
 )
 
@@ -63,108 +60,10 @@ type workspaceState struct {
 }
 
 const (
-	schemaFile       = "schema.gob"
-	indexFile        = "index.gob"
-	languageFile     = "index-%s.gob"
-	maxDocumentBytes = 24 << 20
+	schemaFile   = "schema.gob"
+	indexFile    = "index.gob"
+	languageFile = "index-%s.gob"
 )
-
-type cachedDocument struct {
-	key      string
-	document lang.Document
-	bytes    int
-}
-
-// documentCache is an LRU cache of parsed Documents bounded by total estimated byte footprint.
-type documentCache struct {
-	mu       sync.Mutex
-	maxBytes int
-	used     int
-	order    *list.List
-	entries  map[string]*list.Element
-}
-
-func newDocumentCache(maxBytes int) *documentCache {
-	return &documentCache{
-		maxBytes: maxBytes,
-		order:    list.New(),
-		entries:  make(map[string]*list.Element),
-	}
-}
-
-func estimateDocumentBytes(doc lang.Document) int {
-	total := 64
-	if doc.Tree != nil {
-		total += len(doc.Tree.Src) + len(doc.Tree.Statements)*28
-	}
-
-	if doc.Entries != nil {
-		total += len(doc.Entries.Entries) * 64
-	}
-
-	total += (len(doc.Records) + len(doc.EntryRecords)) * 48
-
-	return max(total, 1)
-}
-
-func (c *documentCache) get(key string) (lang.Document, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	elem, ok := c.entries[key]
-	if !ok {
-		return lang.Document{}, false
-	}
-
-	c.order.MoveToBack(elem)
-
-	return elem.Value.(*cachedDocument).document, true
-}
-
-func (c *documentCache) put(key string, doc lang.Document) {
-	size := estimateDocumentBytes(doc)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if existing, ok := c.entries[key]; ok {
-		c.removeElement(existing)
-	}
-
-	if size > c.maxBytes {
-		return
-	}
-
-	elem := c.order.PushBack(&cachedDocument{key: key, document: doc, bytes: size})
-	c.entries[key] = elem
-	c.used += size
-	for c.used > c.maxBytes && c.order.Front() != nil {
-		c.removeElement(c.order.Front())
-	}
-}
-
-func (c *documentCache) remove(key string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if elem, ok := c.entries[key]; ok {
-		c.removeElement(elem)
-	}
-}
-
-func (c *documentCache) clear() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.order.Init()
-	clear(c.entries)
-	c.used = 0
-}
-
-func (c *documentCache) removeElement(elem *list.Element) {
-	entry := c.order.Remove(elem).(*cachedDocument)
-	delete(c.entries, entry.key)
-	c.used -= entry.bytes
-}
 
 func (s *Service) openWorkspace(
 	workspaceID string,
@@ -238,10 +137,10 @@ func (s *Service) openWorkspace(
 
 func buildModOrder(
 	row *game.Game, records []app.Mod, patches patch.Patches, installVersion string,
-) ([]Mod, []files.Root, []string) {
+) ([]Mod, []game.Root, []string) {
 	order := make([]Mod, len(records))
 	workshop := row.ListWorkshopRoots()
-	var roots []files.Root
+	var roots []game.Root
 	var dirs []string
 
 	for position := range records {
@@ -252,7 +151,7 @@ func buildModOrder(
 		mod.Start, mod.Judged = start, judged
 		order[position] = mod
 		if !mod.Broken {
-			root := files.Root{
+			root := game.Root{
 				Folder:       mod.Folder,
 				Origin:       mod.ID,
 				Stages:       row.Stages,
@@ -390,7 +289,7 @@ func (w *Workspace) loadInstall(
 		return err
 	}
 
-	mounts, err := files.Mount(roots)
+	mounts, err := game.Mount(roots)
 	if err != nil {
 		return err
 	}
@@ -424,7 +323,7 @@ func (w *Workspace) loadInstall(
 }
 
 func (w *Workspace) buildSchema(
-	installPath, version string, listing []files.File,
+	installPath, version string, listing []game.File,
 ) (*lang.Schema, *schema.Dumps, error) {
 	dumpFolders := w.Game.FindDumpFolders(installPath)
 	digest, _ := files.ReadGob[*schema.Dumps](patch.ResolveDumpsFile(w.patchFolder, version))
@@ -483,19 +382,14 @@ func (w *Workspace) FindGameChange(place Place) (patch.GameFile, string, bool) {
 	return w.ListModPatches(place.Origin).FindFile(rel)
 }
 
-func (w *Workspace) findReplaced(file files.File) (files.File, bool) {
-	loaded, hidden, ok := w.Index.FindLoaded(file.RelativePath)
-	if ok {
-		hidden = append(hidden, loaded)
-	}
-
-	for _, other := range slices.Backward(hidden) {
-		if other.Origin == files.OriginVanilla {
+func (w *Workspace) findReplaced(file game.File) (game.File, bool) {
+	for _, other := range slices.Backward(w.Index.ListCopies(file.RelativePath)) {
+		if other.Origin == game.OriginVanilla {
 			return other, true
 		}
 	}
 
-	return files.File{}, false
+	return game.File{}, false
 }
 
 func (w *Workspace) loadLanguage(progress func(stage string, percent int)) error {
@@ -532,7 +426,7 @@ func removeChildren(dir, keepName string) error {
 func readMod(row *game.Game, roots []string, record app.Mod) Mod {
 	mod := Mod{Workshop: game.IsWorkshopFolder(roots, record.Folder)}.withRecord(record)
 	if files.IsFolder(record.Folder) {
-		mod.Descriptor, _ = ReadDescriptor(row, record.Folder)
+		mod.Descriptor, _ = game.ReadDescriptor(row, record.Folder)
 		mod.Thumbnail = findThumbnail(row, record.Folder, mod.Descriptor.Thumbnail)
 	} else {
 		mod.Broken = true
@@ -563,7 +457,7 @@ func (w *Workspace) refreshChanged(records []app.Mod) {
 	defer w.state.mu.Unlock()
 
 	for _, record := range records {
-		if mod, ok := findMod(w.Current().Order, record.ID); ok && !reflect.DeepEqual(mod.Mod, record) {
+		if mod, err := findMod(w.Current().Order, record.ID); err == nil && !reflect.DeepEqual(mod.Mod, record) {
 			w.refreshModLocked(record)
 		}
 	}
@@ -600,137 +494,6 @@ func (w *Workspace) Close() {
 	w.state.reviewsMu.Unlock()
 }
 
-// WalkText parses and walks text at place.
-func (w *Workspace) WalkText(place Place, text string) lang.Document {
-	return w.walk(parseDocument(place, text))
-}
-
-func (w *Workspace) walk(document lang.Document) lang.Document {
-	switch {
-	case document.Entries != nil:
-		document.EntryRecords = w.Schema.WalkEntries(document.Entries)
-
-	case document.File.Format.IsScript():
-		document.Records, document.Diagnostics = w.Schema.Walk(document.Tree, document.File, nil)
-	}
-
-	return document
-}
-
-func parseDocument(place Place, text string) lang.Document {
-	if place.Format == files.FormatLocalization {
-		return lang.Document{
-			File:    place.File,
-			Tree:    jomini.NewTree(text),
-			Entries: loc.Parse(text, place.Path),
-		}
-	}
-
-	return lang.Document{File: place.File, Tree: jomini.Parse(text)}
-}
-
-// WalkDocument returns path's parsed and walked Document, walking and caching it on demand.
-func (w *Workspace) WalkDocument(path string) (lang.Document, error) {
-	w.state.mu.RLock()
-	defer w.state.mu.RUnlock()
-
-	document, err := w.findDocument(path)
-	if err != nil || document.Records != nil || document.EntryRecords != nil {
-		return document, err
-	}
-
-	document = w.walk(document)
-	w.state.documents.put(files.FoldPath(path), document)
-
-	return document, nil
-}
-
-// LoadDocument returns path's Document from open buffers, the document cache or disk.
-func (w *Workspace) LoadDocument(path string) (lang.Document, error) {
-	w.state.mu.RLock()
-	defer w.state.mu.RUnlock()
-
-	return w.findDocument(path)
-}
-
-func (w *Workspace) findDocument(path string) (lang.Document, error) {
-	key := files.FoldPath(path)
-	if document, open := w.state.buffers[key]; open {
-		return document, nil
-	}
-
-	if document, ok := w.state.documents.get(key); ok {
-		return document, nil
-	}
-
-	text, err := files.ReadText(path)
-	if err != nil {
-		return lang.Document{}, err
-	}
-
-	document := parseDocument(w.Locate(path), text.Text)
-	w.state.documents.put(key, document)
-
-	return document, nil
-}
-
-// LoadTree returns path's parsed Tree.
-func (w *Workspace) LoadTree(path string) (*jomini.Tree, error) {
-	document, err := w.LoadDocument(path)
-
-	return document.Tree, err
-}
-
-// SetText updates the open editor buffer for path, walking only that single file.
-func (w *Workspace) SetText(path, text string) {
-	document := w.WalkText(w.Locate(path), text)
-
-	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	w.state.buffers[files.FoldPath(path)] = document
-	w.state.edits.Add(1)
-}
-
-// CloseBuffer removes path's open editor buffer and cached Document so disk reads take over.
-func (w *Workspace) CloseBuffer(path string) {
-	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	key := files.FoldPath(path)
-	delete(w.state.buffers, key)
-	w.state.documents.remove(key)
-	w.state.edits.Add(1)
-}
-
-// LookupBuffer returns the open editor buffer text for path, or false if path is not open.
-func (w *Workspace) LookupBuffer(path string) (string, bool) {
-	w.state.mu.RLock()
-	defer w.state.mu.RUnlock()
-
-	document, open := w.state.buffers[files.FoldPath(path)]
-	if !open {
-		return "", false
-	}
-
-	return document.Tree.Src, true
-}
-
-// LoadSource returns path's text from open buffers, cached documents or disk without parsing.
-func (w *Workspace) LoadSource(path string) (string, error) {
-	if source, open := w.LookupBuffer(path); open {
-		return source, nil
-	}
-
-	if document, cached := w.state.documents.get(files.FoldPath(path)); cached {
-		return document.Tree.Src, nil
-	}
-
-	text, err := files.ReadOptionalText(path)
-
-	return text.Text, err
-}
-
 // Languages returns the workspace's localization lookup order: its chosen language, then English.
 func (w *Workspace) Languages() []string {
 	if w.Language == "" || w.Language == loc.BaseLanguage {
@@ -738,169 +501,4 @@ func (w *Workspace) Languages() []string {
 	}
 
 	return []string{w.Language, loc.BaseLanguage}
-}
-
-// LookupLocalization returns the winning localization text and Winner for key in w.Languages().
-func (w *Workspace) LookupLocalization(key string) (string, index.Winner, bool) {
-	winner, ok := w.Index.FindLocalization(w.Schema, key, w.Languages())
-	if !ok {
-		return "", index.Winner{}, false
-	}
-
-	return w.Index.Text(winner.Site), winner, true
-}
-
-// FindBuiltKey returns the first pattern-built localization key for reference and role (TitleKey
-// or DescriptionKey) that has a text.
-func (w *Workspace) FindBuiltKey(reference lang.Reference, role string) (string, bool) {
-	for _, textKey := range w.Schema.ListTextKeys(reference, role) {
-		if text, _, _ := w.LookupLocalization(textKey); text != "" {
-			return textKey, true
-		}
-	}
-
-	return "", false
-}
-
-// ExpandSegments expands nested $key$ references in text up to maxTextDepth.
-func (w *Workspace) ExpandSegments(text string) []loc.Segment {
-	return w.expandSegments(text, 0)
-}
-
-func (w *Workspace) expandSegments(text string, depth int) []loc.Segment {
-	var expanded []loc.Segment
-	for _, segment := range loc.Segments(text, 0) {
-		switch {
-		case segment.Markup == loc.MarkupCall && segment.Text == spaceCall:
-			segment.Markup, segment.Text, segment.DataCall = loc.MarkupText, "\u00a0", nil
-
-		case segment.Markup == loc.MarkupKey && depth < maxTextDepth:
-			if nested, _, ok := w.LookupLocalization(segment.Text); ok {
-				expanded = append(expanded, w.expandSegments(nested, depth+1)...)
-
-				continue
-			}
-		}
-
-		expanded = append(expanded, segment)
-	}
-
-	return expanded
-}
-
-// FindStatement returns site's parsed Tree and defining statement index.
-func (w *Workspace) FindStatement(site index.Site) (*jomini.Tree, int32, error) {
-	path := w.Index.File(site).Path
-	tree, err := w.LoadTree(path)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	occurrence := w.Index.Occurrence(site)
-	statement := occurrence.Statement
-	if int(statement) < len(tree.Statements) &&
-		tree.Statements[statement].Span.Contains(occurrence.Span.Start) {
-		return tree, statement, nil
-	}
-
-	return nil, 0, fmt.Errorf("%s has no statement where the index read one", path)
-}
-
-// Rescan updates the mod overlay index for a batch of disk file changes and publishes a new
-// Workspace snapshot.
-func (w *Workspace) Rescan(changes []FileChange) error {
-	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	current := w.Current()
-	var changed []files.File
-	var failure error
-	for position, change := range changes {
-		place := current.Locate(change.Path)
-		changes[position].Root = place.Origin == OriginAgentFolder && place.RelativePath == ""
-		if place.Root == "" || place.Origin == OriginAgentFolder {
-			continue
-		}
-
-		descriptor := resolveDescriptor(current.Game, place.Root)
-		if files.FoldPath(descriptor) == place.FoldedPath {
-			mod, _ := findMod(current.Order, place.Origin)
-			w.refreshModLocked(mod.Mod)
-			current = w.Current()
-			changes[position].Descriptor = true
-		}
-
-		isHidden := slices.ContainsFunc(strings.Split(place.RelativePath, "/"), func(folder string) bool {
-			return slices.Contains(watchedFolders, folder)
-		})
-		if place.Origin == files.OriginVanilla || isHidden {
-			continue
-		}
-
-		listed, err := current.listChanged(place, change.Deleted)
-		changed = append(changed, listed...)
-		failure = errors.Join(failure, err)
-	}
-
-	unique := uniqueFiles(changed)
-	if len(unique) == 0 {
-		return failure
-	}
-
-	nextIndex := current.Index.Clone()
-	if err := nextIndex.ScanFiles(current.Schema, unique); err != nil {
-		return errors.Join(failure, err)
-	}
-
-	next := *current
-	next.Index = nextIndex
-	w.state.current.Store(&next)
-
-	w.state.documents.clear()
-	for key, document := range w.state.buffers {
-		if document.Records != nil {
-			w.state.buffers[key] = next.walk(document)
-		}
-	}
-
-	return failure
-}
-
-func uniqueFiles(changed []files.File) []files.File {
-	seen := make(map[string]bool, len(changed))
-	var unique []files.File
-	for _, file := range changed {
-		if !seen[file.FoldedPath] {
-			seen[file.FoldedPath] = true
-			unique = append(unique, file)
-		}
-	}
-
-	return unique
-}
-
-func (w *Workspace) listChanged(place Place, deleted bool) ([]files.File, error) {
-	switch {
-	case deleted:
-		var listed []files.File
-		for _, position := range w.Index.ListOwnFiles() {
-			file := w.Index.Files[position]
-			if files.IsWithin(place.Path, file.Path) {
-				listed = append(listed, file)
-			}
-		}
-
-		return listed, nil
-
-	case files.IsFolder(place.Path):
-		listing, err := files.Walk(files.Root{Folder: place.Path})
-		listed := make([]files.File, len(listing))
-		for position, file := range listing {
-			listed[position] = w.Locate(file.Path).File
-		}
-
-		return listed, err
-	}
-
-	return []files.File{place.File}, nil
 }

@@ -10,9 +10,10 @@ import (
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/texture"
-	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -71,7 +72,7 @@ func (s *Service) FindPictureFiles(filePath string) (PictureFiles, error) {
 		if !ok {
 			copies := s.Workspace.ListCopies(target)
 			vanillaIdx := slices.IndexFunc(copies, func(copyPlace workspace.Place) bool {
-				return copyPlace.Origin == files.OriginVanilla
+				return copyPlace.Origin == game.OriginVanilla
 			})
 			if vanillaIdx < 0 {
 				continue
@@ -103,7 +104,7 @@ func (s *Service) WriteDDS(paths []string, dxgi uint32, mipmaps bool) ([]string,
 		if err != nil {
 			failure := fmt.Errorf("%s was not saved: %w", filepath.Base(srcPath), err)
 			if len(ddsPaths) > 0 {
-				saved := editor.Plural(len(ddsPaths), "picture", "pictures")
+				saved := lang.Plural(len(ddsPaths), "picture", "pictures")
 				failure = fmt.Errorf("%w (%s saved before it)", failure, saved)
 			}
 

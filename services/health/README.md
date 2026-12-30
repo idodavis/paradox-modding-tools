@@ -1,8 +1,8 @@
 # Checking Health reports on real installs
 
 Run the real-install Health report check over Crusader Kings III, Victoria 3 and Europa Universalis
-V when changing `checks`, `severities`, `topics` or `winner_reasons` in `internal/facts/pmt.yaml`,
-or when changing `services/health`.
+V when changing `checks` or `labels` in `internal/facts/pmt.yaml`, or when changing
+`services/health`.
 
 ## Running the install gate
 

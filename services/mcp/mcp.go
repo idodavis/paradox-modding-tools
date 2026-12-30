@@ -32,13 +32,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/program"
 	"paradox-modding-tools/services/almanac"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/health"
 	"paradox-modding-tools/services/patchcenter"
 	"paradox-modding-tools/services/publish"
 	"paradox-modding-tools/services/search"
+	"paradox-modding-tools/services/terminal"
 	"paradox-modding-tools/services/visual"
 	"paradox-modding-tools/services/wiki"
 	"paradox-modding-tools/services/workspace"
@@ -157,7 +157,7 @@ var ToolPrompts = []ToolPrompt{
 		Title: "Explain this file",
 		Chip:  "file",
 		Text: "Explain the file I have open in PMT: the attached file, or the one describe_view names. Go through " +
-			"it entry by entry and say what each one does, in the game's own words. Use hover and definition for " +
+			"it definition by definition and say what each one does, in the game's own words. Use hover and definition for " +
 			"each key you explain.",
 	},
 	{
@@ -306,8 +306,8 @@ func (s *Service) ListTools() ([]Tool, error) {
 // token.
 //
 //wails:ignore
-func (s *Service) ShellVariables() []program.ShellVariable {
-	return []program.ShellVariable{
+func (s *Service) ShellVariables() []terminal.ShellVariable {
+	return []terminal.ShellVariable{
 		{
 			Name:  variableURL,
 			Value: s.readURL(),

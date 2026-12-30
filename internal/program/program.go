@@ -1,6 +1,6 @@
-// Package program starts every other program PMT runs: git, npm, an agent, the game, PMT's own
-// second copy and the shells of the terminal. Run runs one to its end, Start keeps one running to
-// write to, and StartShell runs one under a pseudo-terminal. None shows a console window.
+// Package program starts every other program PMT runs: git, npm, an agent, the game and PMT's own
+// second copy. Run runs one to its end and Start keeps one running to write to. None shows a
+// console window.
 //
 // A program that cannot be started is an error of Go's os/exec, one that fails is an ExitError, and
 // one that was stopped is ErrStopped.
@@ -112,23 +112,23 @@ func Start(ctx context.Context, program Program) (*Process, error) {
 // A Process is a program that Start started. Several goroutines may use it at once.
 type Process struct {
 	command      *exec.Cmd
-	programGroup programGroup
+	programGroup Group
 	input        io.WriteCloser // nil for a program of Run's
 	cancel       context.CancelFunc
 	endsChildren bool
 
 	outputLines lineWriter
 	errorLines  lineWriter
-	errorTail   outputTail
+	errorTail   OutputTail
 
 	// ended is closed once the program has ended and all it wrote is read. err is set before.
 	ended chan struct{}
 	err   error
 }
 
-// stopDelay is how long a program that was asked to end may take, and how long the output of one
+// StopDelay is how long a program that was asked to end may take, and how long the output of one
 // that has ended is read on while another program it started holds it open.
-const stopDelay = 2 * time.Second
+const StopDelay = 2 * time.Second
 
 func startProcess(
 	ctx context.Context, program Program, command *exec.Cmd, input io.WriteCloser,
@@ -140,12 +140,12 @@ func startProcess(
 		endsChildren: program.EndsChildren,
 		outputLines:  lineWriter{give: program.OnOutput},
 		errorLines:   lineWriter{give: program.OnError},
-		errorTail:    outputTail{limit: errorLimit},
+		errorTail:    OutputTail{Limit: errorLimit},
 	}
 
 	command.Dir = program.Folder
 	command.Env = append(os.Environ(), program.Variables...)
-	command.WaitDelay = stopDelay
+	command.WaitDelay = StopDelay
 	if program.OnOutput != nil {
 		command.Stdout = &process.outputLines
 	}
@@ -200,9 +200,9 @@ func (p *Process) await(ctx context.Context) {
 	select {
 	case <-waited:
 		if p.endsChildren {
-			p.programGroup.end()
+			p.programGroup.End()
 		} else {
-			p.programGroup.leave()
+			p.programGroup.Leave()
 		}
 
 		p.err = p.toError(waitErr)
@@ -226,12 +226,12 @@ func (p *Process) stop(waited <-chan struct{}) {
 	if isAsked {
 		select {
 		case <-waited:
-		case <-time.After(stopDelay):
+		case <-time.After(StopDelay):
 		}
 	}
 
 	// The group holds no detached program. Ending one that has ended is an error that says so.
-	p.programGroup.end()
+	p.programGroup.End()
 	_ = p.command.Process.Kill()
 	<-waited
 }
@@ -242,7 +242,7 @@ func (p *Process) toError(waitErr error) error {
 	}
 
 	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-		text := strings.TrimSpace(string(p.errorTail.content))
+		text := strings.TrimSpace(string(p.errorTail.Content))
 
 		return &ExitError{Path: p.command.Path, ExitCode: exitErr.ExitCode(), Text: text}
 	}
@@ -285,29 +285,31 @@ func (w *lineWriter) close() {
 	}
 }
 
-// An outputTail holds the newest of what a program has written: a limit of bytes at least, and
-// twice that at most, so that what it drops is dropped a limit at a time.
-type outputTail struct {
-	limit   int
-	content []byte
-	end     int64 // how many bytes were written in all
+// An OutputTail holds the newest of what a program has written: Limit bytes at least, and twice
+// that at most, so that what it drops is dropped a limit at a time.
+type OutputTail struct {
+	Limit   int
+	Content []byte
+	End     int64 // how many bytes were written in all
 }
 
-func (t *outputTail) Write(content []byte) (int, error) {
-	t.content = append(t.content, content...)
-	t.end += int64(len(content))
-	if len(t.content) > 2*t.limit {
-		newest := t.content[len(t.content)-t.limit:]
+// Write appends content to t and drops the oldest chunk once the buffer exceeds twice Limit.
+func (t *OutputTail) Write(content []byte) (int, error) {
+	t.Content = append(t.Content, content...)
+	t.End += int64(len(content))
+	if len(t.Content) > 2*t.Limit {
+		newest := t.Content[len(t.Content)-t.Limit:]
 
 		// What is left begins with a line, so that it begins in no character or color's code.
 		if _, lines, ok := bytes.Cut(newest, []byte("\n")); ok {
 			newest = lines
 		}
-		t.content = bytes.Clone(newest)
+
+		t.Content = bytes.Clone(newest)
 	}
 
 	return len(content), nil
 }
 
-// start returns how many bytes were written before the oldest it holds.
-func (t *outputTail) start() int64 { return t.end - int64(len(t.content)) }
+// Start returns how many bytes were written before the oldest bytes t holds.
+func (t *OutputTail) Start() int64 { return t.End - int64(len(t.Content)) }

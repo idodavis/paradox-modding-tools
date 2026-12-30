@@ -104,7 +104,7 @@ const { mutate: saveAs } = useMutation({
   mutation: async (format: Export) => {
     const target = await Dialogs.SaveFile({
       Title: `Save the description as ${format.label}`,
-      Directory: workspace.listMods().find((mod) => mod.id === modId)?.folder ?? "",
+      Directory: workspace.listMods().find((mod) => mod.id === modId)?.dir ?? "",
       Filename: format.file,
       ButtonText: "Save",
     });

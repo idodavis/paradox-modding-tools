@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { removeMod } from "../commands";
 import { describePicture, joinSegments } from "@/lib/format";
 import { headerQuery, listingQuery, reportQuery } from "../../queries";
-import { SLOT_SWATCHES, useWorkspaceStore } from "../../stores/workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import FileSelector from "../../ui/FileSelector.vue";
 import ColorPicker from "../../ui/ColorPicker.vue";
 import ModAvatar from "../../ui/ModAvatar.vue";
@@ -15,6 +15,7 @@ import * as app from "@services/app/service";
 import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";
 import type { Era, Mod as ModRecord } from "@services/app/models";
+import { CheckKind } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
 
 const { workspaceId, mod } = defineProps<{ workspaceId: string; mod: Mod }>();
@@ -37,7 +38,7 @@ const eras = computed(() => mod.calendar.eras ?? []);
 const months = computed(() => Array.from({ length: 12 }, (_, index) => mod.calendar.months?.[index] ?? ""));
 const dependencies = computed(() =>
   (report.value?.conflicts.diagnostics ?? []).filter(
-    (diagnostic) => diagnostic.code === "missing-dependency" && diagnostic.origin === mod.id,
+    (diagnostic) => diagnostic.kind === CheckKind.KindMissingDependency && diagnostic.origin === mod.id,
   ),
 );
 
@@ -55,7 +56,7 @@ const { mutate: setExternal } = useMutation({
   mutation: (external: boolean) => workspace.SetExternal(workspaceId, mod.id, external),
 });
 const { mutate: remove } = useMutation({ mutation: () => removeMod(workspaceId, mod.id, mod.descriptor.name) });
-const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(mod.folder) });
+const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(mod.dir) });
 
 /** updateEras saves the mod's calendar with a new list of eras. */
 function updateEras(next: Era[]): void {
@@ -86,7 +87,7 @@ function updateMonth(index: number, text: string): void {
       <ModAvatar :mod="mod" size="xl" />
       <div class="flex min-w-48 grow basis-0 flex-col gap-0.5">
         <span class="truncate text-16">{{ mod.descriptor.name }}</span>
-        <span class="truncate font-mono text-12 text-dimmed">{{ mod.folder }}</span>
+        <span class="truncate font-mono text-12 text-dimmed">{{ mod.dir }}</span>
         <span v-if="mod.broken" class="text-12 text-error">Its folder was not found. Pick where it is now.</span>
         <span v-if="mod.external" class="text-12 text-dimmed">
           External mod · {{ mod.workshop ? "Steam's copy, read only" : "read only" }}
@@ -121,13 +122,13 @@ function updateMonth(index: number, text: string): void {
             />
           </UFormField>
           <UFormField label="Folder">
-            <FileSelector :path="mod.folder" :filter="[]" folder @update:path="update({ folder: $event })" />
+            <FileSelector :path="mod.dir" :filter="[]" folder @update:path="update({ dir: $event })" />
           </UFormField>
         </section>
 
         <ColorPicker
           :model-value="mod.color"
-          :items="SLOT_SWATCHES"
+          :items="store.listSwatches()"
           note="The mod's color in the explorer, tabs and Health."
           class="border-b border-default px-5 py-4"
           @update:model-value="update({ color: $event })"

@@ -61,7 +61,7 @@ tasks:
     summary: gofmt, the four vets, staticcheck, golangci-lint and the short tests.
     vars:
       # the engine's packages that build without Wails, whose files for other systems need no cgo
-      ENGINE: ./internal/facts/... ./internal/files/... ./internal/game/... ./internal/jomini/... ./internal/loc/... ./internal/coat/... ./internal/lang/... ./internal/schema/... ./internal/texture/... ./internal/index/... ./internal/patch/... ./internal/program/... ./internal/match/... ./internal/fetch/... ./internal/markup/...
+      ENGINE: ./internal/engine/... ./internal/facts/... ./internal/files/... ./internal/texture/... ./internal/program/... ./internal/match/... ./internal/fetch/... ./internal/markup/...
     cmds:
       - task: check:dist
       - test -z "$(gofmt -l main.go internal services)"
@@ -107,7 +107,7 @@ tasks:
       unset, so these variables are what turn the tier on. Set
       PMT_TEST_INSTALL_{CK3,VIC3,EU5} to the three game roots; the console
       dumps are read from each game's Documents folder. PKGS limits the run
-      to some packages (PKGS="./internal/schema/... ./services/editor"), and
+      to some packages (PKGS="./internal/engine/schema/... ./services/editor"), and
       PMT_TEST_ENCODE turns on texture's encoding of every picture. A .env
       beside this file, kept out of git, can set the variables.
     dotenv: ["{{.TASKFILE_DIR}}/.env"]
@@ -140,6 +140,6 @@ tasks:
       still to make in the game.
       A .env beside this file, kept out of git, can set the variables.
     dotenv: ["{{.TASKFILE_DIR}}/.env"]
-    dir: internal/schema
+    dir: internal/engine/schema
     cmds:
       - go run ./gen ck3 vic3 eu5

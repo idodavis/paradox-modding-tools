@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -28,16 +28,25 @@ const (
 )
 
 var legend = []lang.Category{
-	lang.CategoryKeyword,
-	lang.CategorySymbol,
+	lang.CategoryConditional,
+	lang.CategoryLogic,
+	lang.CategoryControlFlow,
+	lang.CategoryFormulaStep,
+	lang.CategoryIterator,
+	lang.CategoryEffect,
+	lang.CategoryTrigger,
 	lang.CategoryEventTarget,
 	lang.CategoryField,
+	lang.CategoryArgument,
+	lang.CategoryModifier,
+	lang.CategoryValue,
 	lang.CategoryDefinition,
 	lang.CategoryReference,
 	lang.CategoryParameter,
 	lang.CategoryConstant,
+	lang.CategoryExpression,
+	lang.CategoryScripted,
 	lang.CategoryDataCall,
-	lang.CategoryEnum,
 	tokenNumber,
 	tokenFormat,
 	tokenIcon,
@@ -70,7 +79,7 @@ func (s *Service) Tokens(filePath string, bounds jomini.Range) ([]uint32, error)
 // context when filePath still holds text at 1-based line.
 func (s *Service) ColorText(
 	filePath string,
-	format files.Format,
+	format game.Format,
 	text string,
 	line int,
 ) ([]uint32, error) {
@@ -83,7 +92,7 @@ func (s *Service) ColorText(
 		return colors, nil
 	}
 
-	place := workspace.Place{File: files.File{Format: format}}
+	place := workspace.Place{File: game.File{Format: format}}
 	if filePath != "" {
 		place = ws.Locate(filePath)
 	}
@@ -203,9 +212,9 @@ func classifyKey(record *lang.Record) lang.Category {
 		(record.Parent != nil && record.Parent.Shape == lang.ShapeWidgets)
 	switch {
 	case record.Iterates:
-		return lang.CategoryKeyword
+		return lang.CategoryIterator
 
-	case record.Category == lang.CategoryDataCall && isWidget:
+	case (record.Category == lang.CategoryScripted || record.Category == lang.CategoryDataCall) && isWidget:
 		return lang.CategoryField
 	}
 

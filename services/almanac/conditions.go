@@ -4,28 +4,39 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/services/editor"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/services/workspace"
 )
 
 // Condition represents one trigger statement or compound condition block rendered in plain words.
 type Condition struct {
-	Subject    string      `json:"subject,omitempty"`
-	Text       string      `json:"text,omitempty"`
-	Value      string      `json:"value,omitempty"`
-	Scope      bool        `json:"scope,omitempty"`
-	Title      string      `json:"title,omitempty"`
-	Nodes      []Node      `json:"nodes,omitempty"`
-	Negated    bool        `json:"negated,omitempty"`
-	Class      string      `json:"class,omitempty"`
-	Line       int         `json:"line"`
-	Conditions []Condition `json:"conditions,omitempty"`
+	Subject    string         `json:"subject,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	Value      string         `json:"value,omitempty"`
+	Scope      bool           `json:"scope,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	Nodes      []Node         `json:"nodes,omitempty"`
+	Negated    bool           `json:"negated,omitempty"`
+	Class      ConditionClass `json:"class,omitempty"`
+	Line       int            `json:"line"`
+	Conditions []Condition    `json:"conditions,omitempty"`
 }
+
+// ConditionClass names what a condition's block does with the conditions under it: one of the
+// constants below, else the symbol kind of its construct. It is "" for a condition with no block.
+type ConditionClass string
+
+// ConditionClass constants.
+const (
+	ClassLogical     ConditionClass = "logical"
+	ClassConditional ConditionClass = "conditional"
+	ClassList        ConditionClass = "list"
+)
 
 // FiringBlock describes one enclosing control, weight, list, scope or option block around a firing.
 type FiringBlock struct {
@@ -37,10 +48,6 @@ type FiringBlock struct {
 }
 
 const (
-	classLogical     = "logical"
-	classConditional = "conditional"
-	classList        = "list"
-
 	blockBranch = "branch"
 	blockWeight = "weight"
 	blockList   = "list"
@@ -110,8 +117,8 @@ func describeTrigger(ws *workspace.Workspace, definition index.Site) []Condition
 	}
 
 	groups := []Condition{
-		{Text: "must be true", Class: classLogical, Conditions: required},
-		{Text: "must be false", Class: classLogical, Negated: true, Conditions: refused},
+		{Text: "must be true", Class: ClassLogical, Conditions: required},
+		{Text: "must be false", Class: ClassLogical, Negated: true, Conditions: refused},
 	}
 
 	return slices.DeleteFunc(groups, func(group Condition) bool {
@@ -226,16 +233,23 @@ func describeArguments(tree *jomini.Tree, callStmt int32) string {
 	return strings.Join(arguments, ", ")
 }
 
-func findConditionClass(record *lang.Record, statement jomini.Statement) string {
+func findConditionClass(record *lang.Record, statement jomini.Statement) ConditionClass {
 	switch {
 	case !statement.IsBlock():
 		return ""
 
 	case record.Construct != nil:
-		return record.Construct.ConstructClass()
+		switch record.Construct.Kind {
+		case lang.SymbolLogic:
+			return ClassLogical
+		case lang.SymbolConditional:
+			return ClassConditional
+		}
+
+		return ConditionClass(record.Construct.Kind)
 
 	case record.Iterates:
-		return classList
+		return ClassList
 	}
 
 	return ""
@@ -326,7 +340,7 @@ func toWords(key string) string {
 }
 
 func makeWire(ws *workspace.Workspace, from, to string, refSite index.Site) Wire {
-	wire := Wire{From: from, To: to, Site: editor.ToSite(ws, ws.Index, refSite)}
+	wire := Wire{From: from, To: to, Site: workspace.ToSite(ws, ws.Index, refSite)}
 	document, statement, ok := walkStatement(ws, refSite)
 	if !ok {
 		return wire
@@ -403,16 +417,17 @@ func describeFiringBlock(
 		if len(limit) > 0 {
 			enclosing.Conditions = append(enclosing.Conditions, Condition{
 				Text:       "when",
-				Class:      classConditional,
+				Class:      ClassConditional,
 				Conditions: limit,
 			})
 		}
 
-	case record.Construct != nil && record.Construct.ConstructClass() == classConditional:
+	case record.Construct != nil && (record.Construct.Kind == lang.SymbolConditional ||
+		record.Construct.Field.Child(limitKey) != nil):
 		enclosing.Kind = blockBranch
 		enclosing.Conditions = []Condition{{
 			Text:       toWords(key),
-			Class:      classConditional,
+			Class:      ClassConditional,
 			Conditions: limit,
 		}}
 
@@ -422,7 +437,7 @@ func describeFiringBlock(
 		if len(limit) > 0 {
 			enclosing.Conditions = append(enclosing.Conditions, Condition{
 				Text:       "where",
-				Class:      classConditional,
+				Class:      ClassConditional,
 				Conditions: limit,
 			})
 		}
@@ -467,11 +482,16 @@ func describeDelay(tree *jomini.Tree, block int32) string {
 			}
 
 			text := strings.Join(bounds, "–")
-			if text != "1" {
-				unit += "s"
+			number, err := strconv.ParseFloat(text, 64)
+			switch {
+			case err != nil:
+				return text + " " + unit + "s"
+
+			case unit == "day":
+				return lang.DescribeDays(number)
 			}
 
-			return text + " " + unit
+			return lang.DescribeAmount(number, unit)
 		}
 	}
 

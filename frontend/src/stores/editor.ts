@@ -6,7 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { ref, shallowReactive, shallowRef, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";

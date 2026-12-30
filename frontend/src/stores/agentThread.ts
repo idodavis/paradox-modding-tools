@@ -6,7 +6,7 @@ import type * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import type * as unstable from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { reactive } from "vue";
 
-import type { Diagnostic } from "@internal/jomini/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { Place } from "@services/workspace/models";
 import type { FormProperty } from "./agentRequests";
 import { fileLabel, toEdits, type DiffContent, type FileEdit } from "./edits";

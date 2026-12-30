@@ -6,9 +6,5 @@ export {
 } from "./models.js";
 
 export type {
-    Check,
-    CheckFix,
-    SentenceSegment,
-    SeverityRow,
-    Topic
+    SentenceSegment
 } from "./models.js";

@@ -7,6 +7,8 @@ import { ISemanticTokensStylingService } from "monaco-editor/editor/common/servi
 import type { editor, languages } from "monaco-editor/editor/editor.api";
 import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices";
 
+import { Category } from "@internal/engine/lang/models";
+
 /**
  * SYNTAX holds, by the token type Go or an editor grammar gives, the name of
  * the `--syn-<name>` theme variable that colors it.
@@ -15,21 +17,28 @@ export const SYNTAX: Readonly<Record<string, string>> = {
   comment: "comment",
   string: "string",
   number: "number",
-  choice: "number",
   icon: "number",
   operator: "operator",
   format: "comment",
-  block: "field",
-  field: "field",
-  entry: "name",
-  keyword: "keyword",
-  command: "command",
-  call: "call",
-  definition: "name",
-  reference: "reference",
-  link: "link",
-  parameter: "macro",
-  constant: "macro",
+  [Category.CategoryConditional]: "keyword",
+  [Category.CategoryLogic]: "keyword",
+  [Category.CategoryControlFlow]: "keyword",
+  [Category.CategoryFormulaStep]: "keyword",
+  [Category.CategoryIterator]: "keyword",
+  [Category.CategoryEffect]: "command",
+  [Category.CategoryTrigger]: "command",
+  [Category.CategoryEventTarget]: "link",
+  [Category.CategoryField]: "field",
+  [Category.CategoryArgument]: "field",
+  [Category.CategoryModifier]: "field",
+  [Category.CategoryValue]: "number",
+  [Category.CategoryDefinition]: "name",
+  [Category.CategoryReference]: "reference",
+  [Category.CategoryParameter]: "macro",
+  [Category.CategoryConstant]: "macro",
+  [Category.CategoryExpression]: "macro",
+  [Category.CategoryScripted]: "call",
+  [Category.CategoryDataCall]: "call",
   // Monaco's own names for the parts of a JSON file. A value takes the
   // reference color, as a .mod descriptor's does.
   "string.key.json": "field",

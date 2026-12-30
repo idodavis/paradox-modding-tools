@@ -10,7 +10,9 @@ import { Browser } from "@wailsio/runtime";
 import { groupBy, keyBy } from "es-toolkit";
 import { useRoute, useRouter } from "vue-router";
 
-import type { Article } from "@internal/patch/models";
+import { SymbolKind } from "@internal/engine/lang/models";
+import type { Article } from "@internal/engine/patch/models";
+import { CheckKind } from "@services/health/models";
 import { day, describeCount, MARKS, plural } from "../../lib/format";
 import {
   lexiconDatabasesQuery,
@@ -48,7 +50,7 @@ const GROUPS: { title: string; has: (article: Article) => boolean }[] = [
   { title: "", has: (article) => !article.breaking && !article.new },
 ];
 /** The lexicon database of the data functions. Script changes lists the others. */
-const DATA_FUNCTIONS = "data_function";
+const DATA_FUNCTIONS = SymbolKind.SymbolDataFunction;
 const MODS_SHOWN = 3;
 
 const router = useRouter();
@@ -80,7 +82,7 @@ const ties = computed(() =>
 const replacing = computed(() =>
   groupBy(
     (report.value?.patch.diagnostics ?? []).filter(
-      ({ code, facts }) => code === "game-file-changed-under-the-copy" && facts?.version === version,
+      ({ kind, facts }) => kind === CheckKind.KindChangedFile && facts?.version === version,
     ),
     (diagnostic) => diagnostic.key,
   ),
@@ -98,8 +100,8 @@ const opened = shallowRef("");
 
 const scriptDatabases = computed(() => (databases.value ?? []).filter((own) => own.id !== DATA_FUNCTIONS));
 const dataDatabases = computed(() => (databases.value ?? []).filter((own) => own.id === DATA_FUNCTIONS));
-const scriptDatabase = shallowRef("effect");
-const dataDatabase = shallowRef(DATA_FUNCTIONS);
+const scriptDatabase = shallowRef<string>(SymbolKind.SymbolEffect);
+const dataDatabase = shallowRef<string>(DATA_FUNCTIONS);
 /** How many of the version's changed keys are data functions, and how many not. */
 const changed = computed(() => {
   const functions = dataDatabases.value[0]?.database;

@@ -3,7 +3,7 @@
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 
-import type { DetectedInstall, Game } from "@internal/game/models";
+import type { DetectedInstall, Game } from "@internal/engine/game/models";
 import type { Install } from "@services/app/models";
 import * as workspace from "@services/workspace/service";
 import { toSentence } from "../../lib/format";

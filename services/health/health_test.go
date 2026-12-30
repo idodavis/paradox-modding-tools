@@ -14,11 +14,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
@@ -91,7 +92,7 @@ func TestService_BuildReport(t *testing.T) {
 	}
 
 	diagnostics := listReportDiagnostics(report)
-	conflict := findDiagnostic(t, diagnostics, checkConflict, "shared", "trait")
+	conflict := findDiagnostic(t, diagnostics, checkConflict, "shared", "traits")
 	if conflict.Question != editor.QuestionConflicts || len(conflict.Sites) != 2 ||
 		!conflict.Sites[0].Kept || conflict.Sites[1].Kept ||
 		conflict.Sites[0].Reason != lang.ReasonLast || conflict.Sites[0].Place.Origin != modB {
@@ -99,7 +100,7 @@ func TestService_BuildReport(t *testing.T) {
 	}
 
 	shipped := findDiagnostic(
-		t, diagnostics, checkFileConflict, "common/traits/m_traits.txt", "file",
+		t, diagnostics, checkFileConflict, "common/traits/m_traits.txt", lang.FilesDatabase,
 	)
 	if len(shipped.Sites) != 2 || !shipped.Sites[0].Kept || shipped.Sites[1].Kept ||
 		shipped.Sites[0].Place.Origin != modB || shipped.Sites[0].Range.StartLine != 1 {
@@ -114,14 +115,14 @@ func TestService_BuildReport(t *testing.T) {
 	}
 
 	// Vanilla v_traits.txt sorts after the mods' m_traits.txt, so mod-b's copy is never used.
-	unused := findDiagnostic(t, diagnostics, checkCopyNeverUsed, "brave", "trait")
+	unused := findDiagnostic(t, diagnostics, checkCopyNeverUsed, "brave", "traits")
 	if unused.Facts["beaten"] != titleB || unused.Facts["winner"] == "" || len(unused.Sites) != 2 ||
 		unused.Sites[0].Reason != lang.ReasonLast || !unused.Sites[0].Place.ReadOnly ||
 		!unused.Sites[0].Kept || unused.Sites[1].Kept {
 		t.Errorf("copy-never-used of brave: %+v", unused)
 	}
 
-	replaced := findDiagnostic(t, diagnostics, checkOverride, "events/v_events.txt", "file")
+	replaced := findDiagnostic(t, diagnostics, checkOverride, "events/v_events.txt", lang.FilesDatabase)
 	hasEventOverride := slices.ContainsFunc(diagnostics, func(diag Diagnostic) bool {
 		return diag.Code == checkOverride && diag.Key == "v.1"
 	})
@@ -160,7 +161,7 @@ func TestService_BuildReport(t *testing.T) {
 
 	checkGroups(t, previewed, []string{modB, modA}, nil)
 	kept := findDiagnostic(
-		t, listReportDiagnostics(previewed), checkFileConflict, "common/traits/m_traits.txt", "file",
+		t, listReportDiagnostics(previewed), checkFileConflict, "common/traits/m_traits.txt", lang.FilesDatabase,
 	).Sites
 	if len(kept) != 2 || !kept[0].Kept || kept[0].Place.Origin != modA {
 		t.Errorf("file conflict with modA loaded last: %+v", kept)
@@ -401,7 +402,7 @@ func openService(t *testing.T, gameID, installPath string, mods ...app.Mod) *Ser
 	}
 
 	wsp := &workspace.Service{Config: config, Build: "test"}
-	t.Cleanup(wsp.Close)
+	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	wsp.Open("w1")
 	if _, err := wsp.OpenWorkspace(); err != nil {
 		t.Fatalf("open workspace: %v", err)
@@ -461,7 +462,7 @@ func checkGroups(
 		t.Fatalf("mod groups = %v, want %v", ids, order)
 	}
 
-	severitiesCount := len(facts.ListSeverities())
+	severitiesCount := len(severityRows)
 	var own []Diagnostic
 	allGroups := slices.Concat([]ReportGroup{report.Conflicts, report.Patch}, report.Mods)
 	for _, group := range allGroups {
@@ -483,7 +484,7 @@ func checkGroups(
 
 		var ranks []int
 		for _, diag := range group.Diagnostics {
-			ranks = append(ranks, rankSeverity(diag.Severity))
+			ranks = append(ranks, -diag.Severity.Rank())
 		}
 
 		if !slices.IsSorted(ranks) {
@@ -572,7 +573,7 @@ func compareEditorDiagnostics(t *testing.T, service *Service, report Report) {
 
 	var paths []string
 	for _, position := range ws.Index.ListOwnFiles() {
-		if ws.Index.Files[position].Format != files.FormatDescriptor {
+		if ws.Index.Files[position].Format != game.FormatDescriptor {
 			paths = append(paths, ws.Index.Files[position].Path)
 		}
 	}
@@ -597,8 +598,13 @@ func compareEditorDiagnostics(t *testing.T, service *Service, report Report) {
 
 	got := make(map[string]int)
 	for _, diag := range listReportDiagnostics(report) {
-		check, _ := facts.LookupCheck(diag.Code)
-		if !check.HealthOnly {
+		isHealthOnly := checkRows[diag.Code].Question == editor.QuestionConflicts ||
+			diag.Code == checkRemovedKeys ||
+			diag.Code == checkCoverage ||
+			diag.Code == checkUnmountedFolder ||
+			diag.Code == checkStaleDumps ||
+			diag.Code == checkErrorLog
+		if !isHealthOnly {
 			got[diag.Code] += len(diag.Sites) + len(diag.Repeats)
 		}
 	}

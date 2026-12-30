@@ -2,320 +2,10 @@ package facts
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/google/go-cmp/cmp"
 )
-
-type testDatabase struct {
-	Name        string
-	Placeholder string
-	Also        []string
-	Win         struct {
-		Keep string
-		Once []string
-	}
-	Source Source `yaml:"-"`
-}
-
-func (d *testDatabase) SetSource(src Source) {
-	d.Source.SetSource(src)
-}
-
-type testDefaults struct {
-	Keep        string
-	ModesFolder string `yaml:"modes_folder"`
-	Source      Source `yaml:"-"`
-}
-
-func (d *testDefaults) SetSource(src Source) {
-	d.Source.SetSource(src)
-}
-
-type testLabel struct {
-	Name  string
-	Label string
-	Icon  string
-	Color int
-}
-
-type testCheckRow struct {
-	Code               string            `yaml:"code"`
-	Title              string            `yaml:"title"`
-	Description        string            `yaml:"description"`
-	Severity           Severity          `yaml:"severity"`
-	DependencySeverity Severity          `yaml:"dependency_severity"`
-	Topic              string            `yaml:"topic"`
-	Question           string            `yaml:"question"`
-	HealthOnly         bool              `yaml:"health_only"`
-	Sentence           string            `yaml:"sentence"`
-	ElsewhereSentence  string            `yaml:"elsewhere_sentence"`
-	MergedSentence     string            `yaml:"merged_sentence"`
-	Doubt              string            `yaml:"doubt"`
-	Advice             string            `yaml:"advice"`
-	ParseErrors        map[string]string `yaml:"parse_errors"`
-	Fix                struct {
-		Label   string `yaml:"label"`
-		IsGuess bool   `yaml:"is_guess"`
-	} `yaml:"fix"`
-}
-
-type testSeverityRow struct {
-	Key      Severity `yaml:"key"`
-	Label    string   `yaml:"label"`
-	Icon     string   `yaml:"icon"`
-	Color    string   `yaml:"color"`
-	Noun     string   `yaml:"noun"`
-	Nouns    string   `yaml:"nouns"`
-	Counts   bool     `yaml:"counts"`
-	Fix      bool     `yaml:"fix"`
-	Sentence string   `yaml:"sentence"`
-}
-
-type testTopicRow struct {
-	Key   string `yaml:"key"`
-	Label string `yaml:"label"`
-}
-
-const (
-	testCK3File = "ck3.yaml"
-	testTraits  = "traits"
-)
-
-func newTestFS(shared, game string) *store {
-	files := fstest.MapFS{
-		testCK3File: &fstest.MapFile{Data: []byte(game)},
-	}
-	if shared != "" {
-		files[sharedFile] = &fstest.MapFile{Data: []byte(shared)}
-	}
-
-	return newStore(files)
-}
-
-func TestGames(t *testing.T) {
-	want := []string{"ck3", "eu5", "vic3"}
-	if got := Games(); !slices.Equal(got, want) {
-		t.Errorf("Games() = %q, want %q", got, want)
-	}
-}
-
-func TestGames_OfFiles(t *testing.T) {
-	folder := fstest.MapFS{"vic3.yaml": {}, sharedFile: {}, appFile: {}, testCK3File: {}}
-
-	want := []string{"ck3", "vic3"}
-	if got := newStore(folder).games(); !slices.Equal(got, want) {
-		t.Errorf("games() = %q, want %q", got, want)
-	}
-}
-
-func TestRows_List(t *testing.T) {
-	text := `databases:
-  - name: traits
-    by: doc
-
-  - name: events
-    by: seen
-`
-
-	got, err := rows[testDatabase](newTestFS("", text), "ck3", "databases")
-	if err != nil {
-		t.Fatalf("rows() returned error: %v", err)
-	}
-
-	want := []testDatabase{
-		{
-			Name:   testTraits,
-			Source: Source{Kind: SourceFacts, Certainty: CertaintyCertain},
-		},
-		{
-			Name: "events",
-			Source: Source{
-				Kind:      SourceFacts,
-				Certainty: CertaintyPossible,
-				Doubt:     "counted in vanilla",
-			},
-		},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rows() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestRows_MergeSharedAndGame(t *testing.T) {
-	shared := `databases:
-  - name: events
-    placeholder: EVENT
-    win:
-      keep: last
-      once: [trigger]
-    by: wiki
-`
-	game := `databases:
-  - name: events
-    win:
-      keep: priority
-    by: doc
-`
-
-	got, err := rows[testDatabase](newTestFS(shared, game), "ck3", "databases")
-	if err != nil {
-		t.Fatalf("rows() merge error: %v", err)
-	}
-
-	want := []testDatabase{
-		{
-			Name:        "events",
-			Placeholder: "EVENT",
-			Win: struct {
-				Keep string
-				Once []string
-			}{Keep: "priority", Once: []string{"trigger"}},
-			Source: Source{Kind: SourceFacts, Certainty: CertaintyCertain},
-		},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rows() merge mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestRows_OneMapping(t *testing.T) {
-	const (
-		shared = "overlay:\n  keep: last\n  by: wiki\n"
-		game   = "overlay:\n  modes_folder: in_game/common\n  by: doc\n"
-	)
-
-	got, err := rows[testDefaults](newTestFS(shared, game), "ck3", "overlay")
-	if err != nil {
-		t.Fatalf("rows() mapping error: %v", err)
-	}
-
-	want := []testDefaults{{
-		Keep:        "last",
-		ModesFolder: "in_game/common",
-		Source:      Source{Kind: SourceFacts, Certainty: CertaintyCertain},
-	}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rows() mapping mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestRows_CompactSectionAndNames(t *testing.T) {
-	text := "databases:\r\n  by: doc\r\n  rows:\r\n    - {names: [traits, skills], placeholder: SKILL}\r\n    - {name: events, by: seen}\r\n"
-
-	got, err := rows[testDatabase](newTestFS("", text), "ck3", "databases")
-	if err != nil {
-		t.Fatalf("rows() compact error: %v", err)
-	}
-
-	want := []testDatabase{
-		{
-			Name:        testTraits,
-			Placeholder: "SKILL",
-			Source:      Source{Kind: SourceFacts, Certainty: CertaintyCertain},
-		},
-		{
-			Name:        "skills",
-			Placeholder: "SKILL",
-			Source:      Source{Kind: SourceFacts, Certainty: CertaintyCertain},
-		},
-		{
-			Name: "events",
-			Source: Source{
-				Kind:      SourceFacts,
-				Certainty: CertaintyPossible,
-				Doubt:     "counted in vanilla",
-			},
-		},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("rows() compact mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestRows_ValidationErrors(t *testing.T) {
-	tests := []struct {
-		name string
-		yaml string
-	}{
-		{name: "missing_by", yaml: "databases:\n  - name: traits\n"},
-		{name: "empty_row_by", yaml: "databases:\n  by: doc\n  rows:\n    - {name: traits, by: \"\"}\n"},
-		{name: "empty_section_by", yaml: "databases:\n  by: \"\"\n  rows:\n    - {name: traits}\n"},
-		{name: "unknown_by", yaml: "databases:\n  - name: traits\n    by: rumor\n"},
-		{name: "unknown_field", yaml: "databases:\n  - name: traits\n    bogus: 1\n    by: doc\n"},
-		{name: "duplicate_section", yaml: "databases:\n  - name: traits\n    by: doc\ndatabases:\n  - name: x\n    by: doc\n"},
-		{name: "null_names", yaml: "databases:\n  by: doc\n  rows:\n    - {names: null}\n"},
-		{name: "empty_names", yaml: "databases:\n  by: doc\n  rows:\n    - {names: []}\n"},
-		{name: "both_name_and_names", yaml: "databases:\n  by: doc\n  rows:\n    - {name: a, names: [b]}\n"},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := rows[testDatabase](newTestFS("", test.yaml), "ck3", "databases"); err == nil {
-				t.Errorf("rows(%s) = nil error, want error", test.name)
-			}
-		})
-	}
-}
-
-func TestApp(t *testing.T) {
-	fsys := fstest.MapFS{
-		appFile:     &fstest.MapFile{Data: []byte("labels:\n  - name: traits\n    label: Traits\n    icon: star\n")},
-		testCK3File: &fstest.MapFile{Data: []byte("labels:\n  - name: traits\n    color: 3\n")},
-	}
-
-	got, err := app[testLabel](newStore(fsys), "ck3", "labels")
-	if err != nil {
-		t.Fatalf("app() error: %v", err)
-	}
-
-	want := []testLabel{{Name: testTraits, Label: "Traits", Icon: "star", Color: 3}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("app() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestApp_EmbeddedTables(t *testing.T) {
-	checks, err := App[testCheckRow]("", "checks")
-	if err != nil {
-		t.Fatalf("App(checks) error: %v", err)
-	}
-
-	if len(checks) == 0 {
-		t.Fatal("App(checks) returned 0 rows")
-	}
-
-	severities, err := App[testSeverityRow]("", "severities")
-	if err != nil {
-		t.Fatalf("App(severities) error: %v", err)
-	}
-
-	if len(severities) != 4 {
-		t.Errorf("len(severities) = %d, want 4", len(severities))
-	}
-
-	topics, err := App[testTopicRow]("", "topics")
-	if err != nil {
-		t.Fatalf("App(topics) error: %v", err)
-	}
-
-	if len(topics) != 7 {
-		t.Errorf("len(topics) = %d, want 7", len(topics))
-	}
-}
-
-func TestHash(t *testing.T) {
-	for _, game := range Games() {
-		if got := Hash(game); got == 0 {
-			t.Errorf("Hash(%q) = 0, want non-zero", game)
-		}
-	}
-
-	if got := Hash("unknown"); got != 0 {
-		t.Errorf("Hash(unknown) = %d, want 0", got)
-	}
-}
 
 func TestCapSeverity(t *testing.T) {
 	tests := []struct {
@@ -323,15 +13,364 @@ func TestCapSeverity(t *testing.T) {
 		src           Source
 		want          Severity
 	}{
-		{checkSeverity: SeverityCritical, src: Source{Kind: SourceDumps, Certainty: CertaintyCertain}, want: SeverityCritical},
-		{checkSeverity: SeverityError, src: Source{Kind: SourceDocs, Certainty: CertaintyCertain}, want: SeverityWarning},
-		{checkSeverity: SeverityError, src: Source{Kind: SourceFacts, Certainty: CertaintyPossible}, want: SeverityInfo},
-		{checkSeverity: SeverityWarning, src: Source{Kind: SourceDemoted}, want: SeverityInfo},
+		{SeverityCritical, Source{Kind: SourceFacts, Certainty: CertaintyCertain}, SeverityCritical},
+		{SeverityError, Source{Kind: SourceFacts, Certainty: CertaintyLikely}, SeverityWarning},
+		{SeverityError, Source{Kind: SourceFacts, Certainty: CertaintyPossible}, SeverityInfo},
+		{SeverityCritical, Source{Kind: SourceDumps, Certainty: CertaintyCertain}, SeverityCritical},
+		{SeverityError, Source{Kind: SourceDocs, Certainty: CertaintyLikely}, SeverityWarning},
+		{SeverityWarning, Source{Kind: SourceCounted, Certainty: CertaintyPossible}, SeverityInfo},
+		{SeverityWarning, Source{Kind: SourceDemoted, Certainty: CertaintyPossible}, SeverityInfo},
+		{SeverityWarning, Source{}, SeverityWarning},
 	}
 
 	for _, test := range tests {
 		if got := CapSeverity(test.checkSeverity, test.src); got != test.want {
 			t.Errorf("CapSeverity(%q, %+v) = %q, want %q", test.checkSeverity, test.src, got, test.want)
 		}
+	}
+}
+
+func TestLoadEmbeddedFacts(t *testing.T) {
+	games := Games()
+	if !slices.Equal(games, []string{"ck3", "eu5", "vic3"}) {
+		t.Fatalf("Games() = %v, want [ck3 eu5 vic3]", games)
+	}
+
+	for _, id := range games {
+		loaded, err := LoadGame(id)
+		if err != nil {
+			t.Fatalf("LoadGame(%q): %v", id, err)
+		}
+
+		if len(loaded.Databases) == 0 {
+			t.Errorf("%s: no databases loaded", id)
+		}
+
+		if len(loaded.Script.Conditionals) == 0 || len(loaded.Script.Effects) == 0 {
+			t.Errorf("%s: script sections empty", id)
+		}
+
+		if len(loaded.Types.Blocks) == 0 {
+			t.Errorf("%s: types blocks empty", id)
+		}
+	}
+
+	if _, err := LoadGame("unknown"); err == nil {
+		t.Error("LoadGame(unknown) = nil, want error")
+	}
+
+	pmt, err := LoadPMT()
+	if err != nil {
+		t.Fatalf("LoadPMT: %v", err)
+	}
+
+	if len(pmt.Checks) == 0 || len(pmt.Labels) == 0 {
+		t.Fatalf("LoadPMT returned %d checks, %d labels", len(pmt.Checks), len(pmt.Labels))
+	}
+
+	if check, ok := LookupCheck("unclosed-block"); !ok || check.Label == "" || check.Message == "" {
+		t.Errorf("LookupCheck(unclosed-block) = %+v, %v", check, ok)
+	}
+
+	if len(ListLabels("language.")) == 0 {
+		t.Error("ListLabels(language.) is empty")
+	}
+}
+
+func TestFormatSegments(t *testing.T) {
+	template := "No {} is named {code} in {mod}."
+	if got := CountPlaceholders(template); got != 3 {
+		t.Errorf("CountPlaceholders(%q) = %d, want 3", template, got)
+	}
+
+	got := FormatSegments(template, "trait", "brave", "My Mod")
+	want := []SentenceSegment{
+		{Text: "No "},
+		{Text: "trait"},
+		{Text: " is named "},
+		{Text: "brave", Style: "code"},
+		{Text: " in "},
+		{Text: "My Mod", Style: "mod"},
+		{Text: "."},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("FormatSegments(%q) = %+v, want %+v", template, got, want)
+	}
+
+	sentence := "No trait is named brave in My Mod."
+	if got := FormatSentence(template, "trait", "brave", "My Mod"); got != sentence {
+		t.Errorf("FormatSentence(%q) = %q, want %q", template, got, sentence)
+	}
+}
+
+func TestLoadGameMergesLayers(t *testing.T) {
+	fsys := fstest.MapFS{
+		"shared/script.yaml": {Data: []byte(
+			"iterators:\r\n  every_*:\r\n    accepts: effect block\r\n    fields:\r\n      limit: trigger block\r\n    source: observed\r\n",
+		)},
+		"shared/types.yaml": {Data: []byte(
+			"blocks:\r\n  weight block:\r\n    fields:\r\n      base: number\r\n    source: docs\r\n",
+		)},
+		"shared/databases.yaml": {Data: []byte(
+			"databases:\r\n  events:\r\n    files: events/**\r\n    keep: last\r\n",
+		)},
+		"shared/load_order.yaml": {Data: []byte(
+			"load_order:\r\n  keep: last\r\n  source: wiki\r\n",
+		)},
+		"ck3/script.yaml": {Data: []byte(
+			"iterators:\r\n  every_*:\r\n    fields:\r\n      even_if_dead: boolean\r\n",
+		)},
+		"ck3/databases.yaml": {Data: []byte(
+			"databases:\r\n  events:\r\n    keep: first\r\n",
+		)},
+		"ck3/load_order.yaml": {Data: []byte(
+			"load_order:\r\n  entry_modes_in: common\r\n  source: dump\r\n" +
+				"entry_modes:\r\n  INJECT:\r\n    does: add\r\n    when_missing: error\r\n    source: wiki\r\n" +
+				"  REPLACE:\r\n    does: replace\r\n    when_missing: error\r\n    source: wiki\r\n" +
+				"localization:\r\n  keep: last mod\r\n  replace_folders: [localization/*/replace]\r\n  source: dump\r\n",
+		)},
+	}
+
+	loaded, err := newStore(fsys).loadGame("ck3")
+	if err != nil {
+		t.Fatalf("loadGame: %v", err)
+	}
+
+	ev, ok := loaded.Script.Iterators.Lookup("every_*")
+	if !ok || len(ev.Fields) != 2 || ev.Fields[0].Name != "limit" || ev.Fields[1].Name != "even_if_dead" {
+		t.Errorf("every_* merged fields = %+v", ev.Fields)
+	}
+
+	db, ok := loaded.Databases.Lookup("events")
+	if !ok || db.Keep.Policy != "first" || !slices.Equal([]string(db.Files), []string{"events/**"}) {
+		t.Errorf("events database = %+v", db)
+	}
+
+	lo := loaded.LoadOrder
+	if lo.LoadOrder.Keep != "last" || lo.LoadOrder.EntryModesIn != "common" ||
+		lo.LoadOrder.Source.Certainty != CertaintyCertain {
+		t.Errorf("load_order = %+v", lo.LoadOrder)
+	}
+
+	if len(lo.EntryModes) != 2 || lo.EntryModes[0].Item.Word != "INJECT" || lo.EntryModes[0].Item.Order != 1 ||
+		lo.EntryModes[1].Item.Word != "REPLACE" || lo.EntryModes[1].Item.Order != 2 {
+		t.Errorf("entry_modes order = %+v", lo.EntryModes)
+	}
+
+	if lo.Localization.Keep != "last mod" || lo.Localization.Source.Certainty != CertaintyCertain {
+		t.Errorf("localization = %+v", lo.Localization)
+	}
+}
+
+func TestLoadGameRejectsInvalidFacts(t *testing.T) {
+	base := map[string]string{
+		"shared/script.yaml":     "effects:\n  add_gold:\n    accepts: number\n    source: dump\n",
+		"shared/types.yaml":      "blocks:\n  shared_blk:\n    fields:\n      a: number\n    source: docs\nenums:\n  coat_color: [color1]\n",
+		"shared/databases.yaml":  "databases:\n  events:\n    files: events/**\n",
+		"shared/load_order.yaml": "load_order:\n  keep: last\n  source: wiki\n",
+		"ck3/script.yaml":        "{}\n",
+	}
+
+	tests := []struct {
+		name  string
+		file  string
+		body  string
+		extra map[string]string
+		want  string
+		line  string
+	}{
+		{
+			name: "unknown_section",
+			file: "ck3/script.yaml",
+			body: "bogus:\n  x: {}\n",
+			line: "line 1:",
+			want: "bogus",
+		},
+		{
+			name: "duplicate_key",
+			file: "ck3/script.yaml",
+			body: "effects:\n  foo:\n    accepts: number\n    source: dump\n  foo:\n    accepts: number\n    source: dump\n",
+			line: "line 5:",
+			want: "duplicate",
+		},
+		{
+			name: "missing_source",
+			file: "ck3/script.yaml",
+			body: "effects:\n  foo:\n    accepts: number\n",
+			line: ":2:",
+			want: "missing \"source\"",
+		},
+		{
+			name: "description_outside_script",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    description: not allowed\n",
+			line: "line 3:",
+			want: "description",
+		},
+		{
+			name: "unknown_block_in_game",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  events:\n    fields:\n      portrait: no_such_block\n    source: docs\n",
+			line: ":4:",
+			want: "no_such_block",
+		},
+		{
+			name:  "unknown_block_in_shared",
+			file:  "shared/databases.yaml",
+			body:  "databases:\n  events:\n    fields:\n      bad: missing_block\n    source: docs\n",
+			extra: map[string]string{"ck3/databases.yaml": "databases:\n  events:\n    title_key: '*.t'\n"},
+			line:  ":4:",
+			want:  "missing_block",
+		},
+		{
+			name: "relation_field_with_spaces",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  buildings:\n    relations:\n      bad field: part of\n",
+			line: ":4:",
+			want: "spaces",
+		},
+		{
+			name: "unknown_relation",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  buildings:\n    relations:\n      next_building: invents\n",
+			line: "line 4:",
+			want: "unknown relation",
+		},
+		{
+			name: "unknown_relation_in_mapping",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  buildings:\n    relations:\n      cost:\n        amount: count\n        relation: bogus\n",
+			line: "line 6:",
+			want: "unknown relation",
+		},
+		{
+			name: "unclosed_picture",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    picture: gfx/{icon\n",
+			line: "line 3:",
+			want: "unclosed",
+		},
+		{
+			name: "unclosed_picture_in_list",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    picture:\n      - gfx/ok.dds\n      - gfx/{bad\n",
+			line: "line 5:",
+			want: "unclosed",
+		},
+		{
+			name: "or_in_key_rule",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    key: file name or value\n",
+			line: "line 3:",
+			want: "key or value",
+		},
+		{
+			name: "wildcard_beside_letters",
+			file: "ck3/script.yaml",
+			body: "effects:\n  x:\n    accepts: block\n    fields:\n      foo_*: number\n    source: dump\n",
+			line: "line 5:",
+			want: "wildcard",
+		},
+		{
+			name: "second_list_of_keys",
+			file: "ck3/script.yaml",
+			body: "effects:\n  x:\n    accepts: list of keys from a or list of keys from b\n    source: dump\n",
+			line: "line 3:",
+			want: "list of keys from",
+		},
+		{
+			name: "second_document",
+			file: "ck3/script.yaml",
+			body: "effects:\n  x:\n    accepts: number\n    source: dump\n---\neffects: {}\n",
+			line: "line 5:",
+			want: "document",
+		},
+		{
+			name: "unexpected_file",
+			file: "ck3/extra.yaml",
+			body: "x: 1\n",
+			want: "unexpected file",
+		},
+		{
+			name: "block_named_as_builtin",
+			file: "ck3/types.yaml",
+			body: "blocks:\n  trigger block:\n    fields:\n      a: number\n    source: docs\n",
+			line: ":2:",
+			want: "built-in",
+		},
+		{
+			name: "block_named_as_enum",
+			file: "ck3/types.yaml",
+			body: "blocks:\n  coat_color:\n    fields:\n      a: number\n    source: docs\n",
+			line: ":2:",
+			want: "enum",
+		},
+		{
+			name: "enum_named_as_block",
+			file: "ck3/types.yaml",
+			body: "enums:\n  shared_blk: [a]\n",
+			line: ":2:",
+			want: "block",
+		},
+		{
+			name: "localization_without_source",
+			file: "ck3/load_order.yaml",
+			body: "localization:\n  requires_replace_folder: true\n",
+			line: ":1:",
+			want: "missing \"source\"",
+		},
+		{
+			name: "unknown_kind",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    kind: spaceship\n",
+			line: "line 3:",
+			want: "spaceship",
+		},
+		{
+			name: "source_without_type",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    source: docs\n",
+			line: ":2:",
+			want: "without",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fsys := fstest.MapFS{}
+			for _, layer := range []map[string]string{base, test.extra, {test.file: test.body}} {
+				for file, body := range layer {
+					fsys[file] = &fstest.MapFile{Data: []byte(body)}
+				}
+			}
+
+			_, err := newStore(fsys).loadGame("ck3")
+			if err == nil {
+				t.Fatalf("loadGame(ck3) = nil error, want %q", test.want)
+			}
+
+			got := err.Error()
+			for _, part := range []string{test.file, test.line, test.want} {
+				if !strings.Contains(got, part) {
+					t.Errorf("loadGame(ck3) error = %q, want %q in it", got, part)
+				}
+			}
+
+			if strings.Count(got, "line ") > 1 {
+				t.Errorf("loadGame(ck3) error = %q, want one line named", got)
+			}
+		})
+	}
+}
+
+func TestLoadPMTRejectsUnknownTopic(t *testing.T) {
+	fsys := fstest.MapFS{
+		"pmt.yaml": {Data: []byte(
+			"checks:\n  bad-check:\n    label: Bad\n    description: Desc\n    message: Msg\n    advice: Adv\n    severity: error\n    topic: missing\nlabels:\n  topic.syntax:\n    label: Syntax\n",
+		)},
+	}
+	_, err := newStore(fsys).loadPMT()
+	if err == nil || !strings.Contains(err.Error(), "pmt.yaml:2:") || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("loadPMT() error = %v, want pmt.yaml:2 unknown topic", err)
 	}
 }

@@ -6,7 +6,7 @@ import { SYNTAX } from "@/lib/syntax";
 import { checksQuery, fileUrl, PICTURE_SIDES, useSeverities } from "@/queries";
 import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { Diagnostic } from "@internal/jomini/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { HoverCard } from "@services/editor/models";
 
 import DiagnosticRow from "./DiagnosticRow.vue";
@@ -90,13 +90,7 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
             alt=""
             class="size-6 shrink-0 object-contain"
           />
-          <UBadge
-            :label="hoverCard.constructKind ? `${hoverCard.kind} · ${hoverCard.constructKind}` : hoverCard.kind"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-            :style="tint"
-          />
+          <UBadge :label="hoverCard.kind" color="neutral" variant="subtle" size="sm" :style="tint" />
           <span class="min-w-0 font-mono text-13 font-semibold break-all text-highlighted">{{ hoverCard.title }}</span>
           <span class="grow" />
           <UTooltip

@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { watchDebounced } from "@vueuse/core";
 
 import * as searchApi from "@services/search/service";
-import type { Site } from "@services/editor/models";
+import type { Site } from "@services/workspace/models";
 import type { TextSearch } from "@services/search/models";
 
 import { confirm } from "../../lib/feedback";

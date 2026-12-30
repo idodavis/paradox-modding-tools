@@ -7,25 +7,45 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/patch"
-	"paradox-modding-tools/internal/schema"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/patch"
+	"paradox-modding-tools/internal/engine/schema"
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/services/workspace"
 )
 
+// LexiconDatabase is one database tab of the script lexicon.
+type LexiconDatabase struct {
+	ID        lang.SymbolKind `json:"id"`
+	Label     string          `json:"label"`
+	Database  string          `json:"database"`
+	OnActions bool            `json:"-"`
+}
+
+var lexiconDatabases = []LexiconDatabase{
+	{ID: lang.SymbolEffect, Database: lang.EffectsDatabase},
+	{ID: lang.SymbolTrigger, Database: lang.TriggersDatabase},
+	{ID: lang.SymbolEventTarget, Database: lang.EventTargetsDatabase},
+	{ID: lang.SymbolScopeType, Database: lang.ScopeTypesDatabase},
+	{ID: lang.SymbolModifier, Database: lang.ModifiersDatabase},
+	{ID: lang.SymbolOnAction, OnActions: true},
+	{ID: lang.SymbolDataFunction, Database: lang.DataFunctionsDatabase},
+}
+
 // LexiconRow is one dump-declared or scripted symbol row in the script lexicon.
 type LexiconRow struct {
-	Database    string        `json:"database"`
-	Key         string        `json:"key"`
-	Description string        `json:"description"`
-	Example     string        `json:"example"`
-	Scopes      []string      `json:"scopes,omitempty"`
-	Target      string        `json:"target,omitempty"`
-	Status      schema.Status `json:"status"`
-	Version     string        `json:"version"`
-	Defined     *Site         `json:"defined,omitempty"`
+	Database    string          `json:"database"`
+	Kind        lang.SymbolKind `json:"kind"`
+	Key         string          `json:"key"`
+	Description string          `json:"description"`
+	Example     string          `json:"example"`
+	Scopes      []string        `json:"scopes,omitempty"`
+	Target      string          `json:"target,omitempty"`
+	Status      schema.Status   `json:"status"`
+	Version     string          `json:"version"`
+	Defined     *workspace.Site `json:"defined,omitempty"`
 }
 
 const beforeAllVersions = "0"
@@ -33,10 +53,18 @@ const beforeAllVersions = "0"
 // ListLexiconDatabases returns the lexicon's database tabs resolved for the open workspace's game.
 func (s *Service) ListLexiconDatabases() []LexiconDatabase {
 	tabs := slices.Clone(lexiconDatabases)
+	var language *lang.Schema
 	if ws, err := s.Workspace.OpenWorkspace(); err == nil {
-		for position, tab := range tabs {
-			tabs[position] = tab.resolve(ws.Schema)
+		language = ws.Schema
+	}
+
+	for position, tab := range tabs {
+		if language != nil {
+			tab = tab.resolve(language)
 		}
+
+		tab.Label = lang.TitleWord(lang.TermPlural(string(tab.ID)))
+		tabs[position] = tab
 	}
 
 	return tabs
@@ -80,9 +108,9 @@ func (s *Service) DescribeLexiconKey(id, key string) (HoverCard, error) {
 			describeFunctionFacts(&hoverCard, fn)
 		}
 	} else if sym := ws.Schema.LookupSymbol(lexDB.Database, key); sym != nil {
-		describeSymbolFacts(&hoverCard, lexDB, sym)
+		describeSymbolFacts(&hoverCard, ws.Schema, lexDB, sym)
 		if slices.Contains(lang.SymbolDatabases, lexDB.Database) && sym.Target != "" {
-			hoverCard.add(rowTarget, lang.WithArticle(lang.ToPhrase(sym.Target)))
+			hoverCard.add(factTarget, lang.WithArticle(lang.ToPhrase(sym.Target)))
 		}
 	}
 
@@ -103,28 +131,25 @@ func (s *Service) DescribeLexiconKey(id, key string) (HoverCard, error) {
 		return HoverCard{}, fmt.Errorf("%q is not a key of the %s lexicon", key, lexDB.ID)
 
 	case hoverCard.Kind == "":
-		hoverCard.Kind = lang.ToPhrase(lexDB.ID)
+		hoverCard.Kind = lang.TermLabel(string(lexDB.ID))
 		hoverCard.Description = lastDescription
 	}
 
 	if lexDB.Database != "" {
 		refs := listOwnReferences(ws, lexDB.Database, key)
-		hoverCard.Sites = ResolveSites(ws, ws.Index, refs, nil)
+		hoverCard.Sites = workspace.ResolveSites(ws, ws.Index, refs, nil)
 	}
 
 	return hoverCard, nil
 }
 
 func describePatchChange(change schema.KeyChange) string {
-	switch change.Status {
-	case schema.StatusAdded:
-		return "Added."
-
-	case schema.StatusRemoved:
-		return "Removed."
+	row, _ := facts.LookupLabel("difference." + string(change.Status))
+	if change.Status != schema.StatusChanged {
+		return row.Label
 	}
 
-	return "Changed: " + strings.Join(change.Differences, ", ") + "."
+	return row.Label + ": " + strings.Join(change.Differences, ", ") + "."
 }
 
 func (s *Service) loadLexiconDatabase(id string) (*workspace.Workspace, LexiconDatabase, error) {
@@ -134,13 +159,18 @@ func (s *Service) loadLexiconDatabase(id string) (*workspace.Workspace, LexiconD
 	}
 
 	position := slices.IndexFunc(lexiconDatabases, func(tab LexiconDatabase) bool {
-		return tab.ID == id || tab.Database == id
+		resolved := tab.resolve(ws.Schema)
+
+		return string(resolved.ID) == id || resolved.Database == id
 	})
 	if position < 0 {
 		return nil, LexiconDatabase{}, fmt.Errorf("%q is not a lexicon database", id)
 	}
 
-	return ws, lexiconDatabases[position].resolve(ws.Schema), nil
+	resolved := lexiconDatabases[position].resolve(ws.Schema)
+	resolved.Label = lang.TitleWord(lang.TermPlural(string(resolved.ID)))
+
+	return ws, resolved, nil
 }
 
 func (d LexiconDatabase) resolve(language *lang.Schema) LexiconDatabase {
@@ -157,7 +187,8 @@ func listLexiconRows(ws *workspace.Workspace, lexDB LexiconDatabase) []LexiconRo
 		for _, dataType := range ws.Schema.DataTypes {
 			for _, fn := range dataType.Functions {
 				rows = append(rows, LexiconRow{
-					Database:    lexDB.ID,
+					Database:    lexDB.Database,
+					Kind:        lexDB.ID,
 					Key:         dataType.Name + "." + fn.Name,
 					Description: fn.Description,
 					Target:      lang.ReturnType(fn),
@@ -175,7 +206,8 @@ func listLexiconRows(ws *workspace.Workspace, lexDB LexiconDatabase) []LexiconRo
 		}
 
 		rows = append(rows, LexiconRow{
-			Database:    lexDB.ID,
+			Database:    lexDB.Database,
+			Kind:        lexDB.ID,
 			Key:         key,
 			Description: sym.Description,
 			Example:     sym.Example,
@@ -202,7 +234,7 @@ func listScriptedLexiconRows(ws *workspace.Workspace, lexDB LexiconDatabase) []L
 		for _, winner := range ws.Index.ListKept(ws.Schema, called) {
 			rows = append(
 				rows,
-				makeScriptedLexiconRow(ws, lexDB.ID, ws.Index.ToReference(winner.Site), winner.Site),
+				makeScriptedLexiconRow(ws, lexDB, ws.Index.ToReference(winner.Site), winner.Site),
 			)
 		}
 	}
@@ -212,7 +244,7 @@ func listScriptedLexiconRows(ws *workspace.Workspace, lexDB LexiconDatabase) []L
 
 func makeScriptedLexiconRow(
 	ws *workspace.Workspace,
-	lexID string,
+	lexDB LexiconDatabase,
 	reference lang.Reference,
 	kept index.Site,
 ) LexiconRow {
@@ -228,10 +260,11 @@ func makeScriptedLexiconRow(
 		}
 	}
 
-	defined := ToSite(ws, ws.Index, kept)
+	defined := workspace.ToSite(ws, ws.Index, kept)
 
 	return LexiconRow{
-		Database: lexID,
+		Database: lexDB.Database,
+		Kind:     lexDB.ID,
 		Key:      reference.Name,
 		Example:  example,
 		Defined:  &defined,
@@ -246,7 +279,8 @@ func listChangedLexiconRows(
 	latest := map[string]LexiconRow{}
 	for version, change := range patches.Changes(lexDB.Database) {
 		latest[change.Key] = LexiconRow{
-			Database:    lexDB.ID,
+			Database:    lexDB.Database,
+			Kind:        lexDB.ID,
 			Key:         change.Key,
 			Description: change.Description,
 			Status:      change.Status,
@@ -270,6 +304,6 @@ func listOwnReferences(ws *workspace.Workspace, database, key string) []index.Si
 	refs := slices.Clone(ws.Index.ListReferencesTo(ws.Schema, database, key))
 
 	return slices.DeleteFunc(refs, func(site index.Site) bool {
-		return ws.Index.File(site).Origin == files.OriginVanilla
+		return ws.Index.File(site).Origin == game.OriginVanilla
 	})
 }

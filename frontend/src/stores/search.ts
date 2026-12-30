@@ -7,7 +7,7 @@ import { groupBy } from "es-toolkit";
 import { shallowRef, triggerRef } from "vue";
 
 import * as searchApi from "@services/search/service";
-import type { Site } from "@services/editor/models";
+import type { Site } from "@services/workspace/models";
 import type { Hits, TextSearch } from "@services/search/models";
 import { THIS_WINDOW } from "./windows";
 

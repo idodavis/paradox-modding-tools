@@ -19,8 +19,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/fetch"
-	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -138,12 +138,7 @@ func (s *Service) resolveClient(ws *workspace.Workspace) *Client {
 	client, ok := s.clients[ws.Game.ID]
 	if !ok {
 		cacheFolder := s.Workspace.Config.Folders.Cache
-		fetchClient := s.Fetch
-		if fetchClient == nil {
-			fetchClient = fetch.New(cacheFolder)
-		}
-
-		client = newClient(cacheFolder, ws.Game, fetchClient)
+		client = newClient(cacheFolder, ws.Game, s.Fetch)
 		s.clients[ws.Game.ID] = client
 	}
 

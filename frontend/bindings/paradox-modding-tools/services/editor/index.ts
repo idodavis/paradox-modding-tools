@@ -11,7 +11,6 @@ export type {
     Completion,
     CompletionList,
     DocumentSymbol,
-    Edit,
     Fix,
     Fold,
     Hint,
@@ -22,6 +21,5 @@ export type {
     LexiconRow,
     NewFileDraft,
     Signature,
-    Site,
     WorkspaceSymbol
 } from "./models.js";

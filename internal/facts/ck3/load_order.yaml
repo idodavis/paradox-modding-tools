@@ -1,0 +1,10 @@
+# Which copy the game uses where two files define the same key, in Crusader Kings III.
+
+localization:
+  # No run of the game has confirmed the order outside the replace folders.
+  keep: last
+  replace_folders:                  # * is the language, the first folder is the strongest
+    - localization/replace/*
+    - localization/*/replace
+  requires_replace_folder: true     # the game logs an error for its own key written anywhere else
+  source: wiki

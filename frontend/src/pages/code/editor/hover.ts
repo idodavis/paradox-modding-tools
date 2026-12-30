@@ -3,7 +3,7 @@ import { useDebounceFn } from "@vueuse/core";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { shallowRef, type ShallowRef } from "vue";
 
-import type { Diagnostic } from "@internal/jomini/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { HoverCard } from "@services/editor/models";
 import * as editorApi from "@services/editor/service";
 import type { editor } from "monaco-editor";

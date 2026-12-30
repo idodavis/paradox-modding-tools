@@ -7,8 +7,7 @@ export {
 };
 
 export type {
-    Dependency,
-    Descriptor,
+    Edit,
     FileChange,
     FileText,
     Hunk,
@@ -18,5 +17,6 @@ export type {
     Place,
     Review,
     ScanProgress,
+    Site,
     State
 } from "./models.js";

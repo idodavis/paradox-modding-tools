@@ -1,6 +1,6 @@
 <script lang="ts">
 import { useEditorStore } from "@/stores/editor";
-import type { Site } from "@services/editor/models";
+import type { Site } from "@services/workspace/models";
 
 /** openSite opens a site in the editor at its line, at the start of its range where it has one. */
 export function openSite(site: Site): void {

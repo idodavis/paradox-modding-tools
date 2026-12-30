@@ -6,7 +6,12 @@ export {
     Service
 };
 
+export {
+    CheckKind
+} from "./models.js";
+
 export type {
+    Check,
     CheckCount,
     Compared,
     Diagnostic,
@@ -15,7 +20,9 @@ export type {
     RemovedReference,
     Report,
     ReportGroup,
+    SeverityRow,
     Snippet,
     Tally,
+    Topic,
     WinnerChange
 } from "./models.js";

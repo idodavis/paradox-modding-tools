@@ -11,6 +11,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
@@ -184,7 +186,7 @@ func TestService_CompareFiles(t *testing.T) {
 	}
 
 	writeFiles(t, dir, map[string]string{sameRel: "1", changedRel: "2\n", extraRel: "3"})
-	upload := Upload{Files: []files.File{
+	upload := Upload{Files: []game.File{
 		{Path: filepath.Join(dir, sameRel), RelativePath: sameRel},
 		{Path: filepath.Join(dir, changedRel), RelativePath: changedRel},
 		{Path: filepath.Join(dir, extraRel), RelativePath: extraRel},
@@ -329,10 +331,10 @@ func openService(t *testing.T, install string, mods ...app.Mod) *Service {
 
 	wsp := &workspace.Service{Config: config, Build: "test"}
 	wsp.Open("w1")
-	t.Cleanup(wsp.Close)
+	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	if _, err := wsp.OpenWorkspace(); err != nil {
 		t.Fatalf("OpenWorkspace(): %v", err)
 	}
 
-	return &Service{Workspace: wsp}
+	return &Service{Workspace: wsp, Fetch: fetch.New(config.Folders.Cache)}
 }

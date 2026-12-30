@@ -21,8 +21,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -50,6 +50,7 @@ type Listing struct {
 	Title            string       `json:"title"`
 	Version          string       `json:"version"`
 	SupportedVersion string       `json:"supportedVersion"`
+	Release          string       `json:"release"`
 	Description      string       `json:"description"`
 	Changelog        string       `json:"changelog"`
 	Thumbnail        string       `json:"thumbnail"`
@@ -63,7 +64,7 @@ type Listing struct {
 
 // Upload lists the files included in and excluded from a listing's next upload.
 type Upload struct {
-	Files    []files.File      `json:"files"`
+	Files    []game.File       `json:"files"`
 	Bytes    int64             `json:"bytes"`
 	Excluded map[string]string `json:"excluded"`
 }
@@ -126,6 +127,7 @@ func (s *Service) findListing(
 
 	versions := s.listVersionTags(ws.Game.SteamAppID)
 	listing.Tags = toCategoryTags(versions, listing.Tags)
+	listing.Release = game.ResolveRelease(listing.SupportedVersion)
 	listing.VersionTag = resolveVersionTag(versions, listing.SupportedVersion)
 
 	mods := s.Workspace.ListMods()
@@ -522,7 +524,7 @@ func (s *Service) ImportListing(modID, item, zipPath string) (Listing, error) {
 		return Listing{}, err
 	}
 
-	descriptor, err := workspace.ReadDescriptor(ws.Game, snapshot.Folder)
+	descriptor, err := game.ReadDescriptor(ws.Game, snapshot.Folder)
 	if err != nil {
 		return Listing{}, fmt.Errorf("the item holds no descriptor of a mod: %w", err)
 	}
@@ -534,7 +536,7 @@ func (s *Service) ImportListing(modID, item, zipPath string) (Listing, error) {
 		)
 	}
 
-	walked, err := files.Walk(files.Root{Folder: snapshot.Folder})
+	walked, err := game.Walk(game.Root{Folder: snapshot.Folder})
 	if err == nil {
 		err = writeZipArchive(zipPath, walked)
 	}
@@ -637,7 +639,7 @@ func (s *Service) buildUpload(
 		return Upload{}, nil, err
 	}
 
-	upload := Upload{Files: []files.File{}, Excluded: make(map[string]string)}
+	upload := Upload{Files: []game.File{}, Excluded: make(map[string]string)}
 	for _, file := range walked {
 		if reason, ignored := findIgnoredRule(ignoredRules, file.RelativePath); ignored {
 			upload.Excluded[file.RelativePath] = reason
@@ -725,7 +727,7 @@ func (s *Service) openArchive(
 	descriptor.SupportedVersion = listing.SupportedVersion
 	descriptor.WorkshopID = listing.WorkshopID
 	text := files.DecodeText(src.text)
-	text.Text, err = workspace.EncodeDescriptor(src.descriptor, text.Text, descriptor)
+	text.Text, err = game.EncodeDescriptor(src.descriptor, text.Text, descriptor)
 	if err != nil {
 		return uploadArchive{}, errors.Join(err, src.close())
 	}
@@ -737,10 +739,10 @@ func (s *Service) openArchive(
 
 func openZipArchive(
 	row *game.Game, zipPath string,
-) (uploadArchive, workspace.Descriptor, error) {
+) (uploadArchive, game.Descriptor, error) {
 	archive, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return uploadArchive{}, workspace.Descriptor{}, err
+		return uploadArchive{}, game.Descriptor{}, err
 	}
 
 	folder, err := fs.Sub(&archive.Reader, cmp.Or(files.FindZipFolder(&archive.Reader), "."))
@@ -754,13 +756,13 @@ func openZipArchive(
 		src.text, err = fs.ReadFile(folder, row.Descriptor)
 	}
 
-	var descriptor workspace.Descriptor
+	var descriptor game.Descriptor
 	if err == nil {
-		descriptor, err = workspace.ParseDescriptor(row.Descriptor, files.DecodeText(src.text).Text)
+		descriptor, err = game.ParseDescriptor(row.Descriptor, files.DecodeText(src.text).Text)
 	}
 
 	if err != nil {
-		return uploadArchive{}, workspace.Descriptor{}, errors.Join(
+		return uploadArchive{}, game.Descriptor{}, errors.Join(
 			fmt.Errorf("the zip holds no descriptor of a mod: %w", err), archive.Close(),
 		)
 	}
@@ -768,41 +770,41 @@ func openZipArchive(
 	return src, descriptor, nil
 }
 
-func (a uploadArchive) list(origin string) ([]files.File, error) {
+func (a uploadArchive) list(origin string) ([]game.File, error) {
 	if a.archive == nil {
-		return files.Walk(files.Root{Folder: a.root, Origin: origin})
+		return game.Walk(game.Root{Folder: a.root, Origin: origin})
 	}
 
-	var list []files.File
+	var list []game.File
 	err := fs.WalkDir(a.files, ".", func(rel string, child fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
 
-		case child.IsDir() && rel != "." && files.IsHiddenDir(child.Name()):
+		case child.IsDir() && rel != "." && game.IsHiddenDir(child.Name()):
 			return fs.SkipDir
 
 		case !child.IsDir():
 			filePath := files.Join(a.root, rel)
-			list = append(list, files.File{
+			list = append(list, game.File{
 				Path:         filePath,
 				FoldedPath:   files.FoldPath(filePath),
 				RelativePath: rel,
 				Origin:       origin,
-				Format:       files.Classify(rel),
+				Format:       game.Classify(rel),
 			})
 		}
 
 		return nil
 	})
-	slices.SortFunc(list, func(first, second files.File) int {
+	slices.SortFunc(list, func(first, second game.File) int {
 		return strings.Compare(first.RelativePath, second.RelativePath)
 	})
 
 	return list, err
 }
 
-func (a uploadArchive) hashCacheKey(file files.File) string {
+func (a uploadArchive) hashCacheKey(file game.File) string {
 	stat, err := fs.Stat(a.files, file.RelativePath)
 	if err != nil || file.RelativePath == a.descriptor {
 		return ""
@@ -862,7 +864,7 @@ func (s *Service) WriteZip(modID, target string) error {
 	return writeZipArchive(target, upload.Files)
 }
 
-func writeZipArchive(target string, list []files.File) error {
+func writeZipArchive(target string, list []game.File) error {
 	zipFile, err := os.Create(target)
 	if err != nil {
 		return err
@@ -882,7 +884,7 @@ func writeZipArchive(target string, list []files.File) error {
 	return nil
 }
 
-func writeZipFile(archive *zip.Writer, file files.File) error {
+func writeZipFile(archive *zip.Writer, file game.File) error {
 	stat, err := os.Stat(file.Path)
 	if err != nil {
 		return err

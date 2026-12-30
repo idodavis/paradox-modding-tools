@@ -4,6 +4,7 @@ package files
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -31,6 +32,17 @@ func ToRelativePath(root, path string) (string, bool) {
 	segments := strings.Count(foldedRoot, "/") + 1
 
 	return strings.SplitN(toSlash(path), "/", segments+1)[segments], true
+}
+
+// CleanRelative returns a relative path with forward slashes and none at its ends, or "" for the
+// root itself.
+func CleanRelative(rel string) string {
+	clean := path.Clean(strings.Trim(strings.ReplaceAll(rel, `\`, "/"), " /"))
+	if clean == "." {
+		return ""
+	}
+
+	return clean
 }
 
 // Join joins a root and a relative path for this platform.

@@ -7,9 +7,9 @@ import { countBy } from "es-toolkit";
 import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
-import type { SeverityRow } from "@internal/facts/models";
+import type { SeverityRow } from "@services/health/models";
 import { Encoding } from "@internal/files/models";
-import type { Diagnostic } from "@internal/jomini/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { Chip } from "@services/mcp/models";
 import type { Place } from "@services/workspace/models";
 
@@ -70,7 +70,7 @@ const SIDEBAR: { value: string; icon: string; label: string; visual?: string }[]
   { value: "explorer", icon: "i-lucide-files", label: "Explorer", visual: "Explorer" },
   { value: "search", icon: "i-lucide-search", label: "Search" },
   { value: "git", icon: "i-lucide-git-compare", label: "Source control" },
-  { value: "entries", icon: "i-lucide-shapes", label: "Entries", visual: "Structure" },
+  { value: "entries", icon: "i-lucide-shapes", label: "Definitions", visual: "Structure" },
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },

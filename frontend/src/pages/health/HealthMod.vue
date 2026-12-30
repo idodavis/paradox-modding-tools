@@ -18,7 +18,7 @@ import { keys, languagesQuery, stateQuery, topicsQuery } from "@/queries";
 import { useWorkspaceStore } from "@/stores/workspace";
 import ModAvatar from "@/ui/ModAvatar.vue";
 import type { SentenceSegment } from "@internal/facts/models";
-import type { Diagnostic, Overview } from "@services/health/models";
+import { CheckKind, type Diagnostic, type Overview } from "@services/health/models";
 import { WriteScaffold } from "@services/health/service";
 import type { Mod } from "@services/workspace/models";
 
@@ -84,12 +84,14 @@ const subtitle = computed(() => {
 });
 /** The diagnostic that the mod is made for another game version, or undefined if it is made for this one. */
 const outdated = computed(() =>
-  patches.find(({ code, origin }) => code === "made-for-another-game-version" && origin === mod.id),
+  patches.find(({ kind, origin }) => kind === CheckKind.KindOtherVersion && origin === mod.id),
 );
 /** The mod's counts by database, the largest first. */
 const databases = computed(() =>
   sortBy(
-    Object.entries(overview?.counts ?? {}).flatMap(([label, count]) => (count ? [{ count, label }] : [])),
+    Object.entries(overview?.counts ?? {}).flatMap(([database, count]) =>
+      count ? [{ count, label: overview?.labels?.[database] || database }] : [],
+    ),
     [(database) => -database.count],
   ),
 );
@@ -139,7 +141,9 @@ const hitLines = computed(() => countDiagnostics(hits.value));
 const related = computed(() => {
   const path = opened?.defined?.[0]?.place.path;
   return path
-    ? conflicts.find(({ code, sites }) => code === "removed-keys" && sites?.some((site) => site.place.path === path))
+    ? conflicts.find(
+        ({ kind, sites }) => kind === CheckKind.KindRemovedKeys && sites?.some((site) => site.place.path === path),
+      )
     : undefined;
 });
 const relatedSentence = computed((): SentenceSegment[] =>

@@ -14,9 +14,24 @@ Nuxt UI's props, Steam's Workshop item). Each package's README lists the terms o
 | **definition** | A named thing in a database, and the block that defines it. |
 | **database** | One kind of named thing: traits, events, effects, links, types, localization. |
 | **declaration** | How a database's definitions are written, named, used and combined. |
-| **field** | What one key takes where it is written. |
+| **field** | A key that a definition writes in its block: `category` in a trait. |
 | **shape** | What a block holds, which decides how its keys are read. |
-| **keyword** | A fixed word of the script language, such as `if`, `limit` or `add`. It is recognized by the block it is written in. |
+| **effect** | Script that changes the game: `add_gold = 50`. |
+| **trigger** | Script that checks something and is true or false: `is_adult = yes`. |
+| **conditional** | A word that chooses what runs: `if`, `else`, `switch`, `limit`. |
+| **logical operator** | A word that joins triggers: `AND`, `OR`, `NOT`. |
+| **control flow** | A word that says how a block runs: `while`, `random_list`, `hidden_effect`. |
+| **formula step** | One step of a formula: `add`, `multiply`, `min`. |
+| **iterator** | An effect or a trigger over each scope of a list: `every_vassal`, `any_vassal`. |
+| **event target** | A word that leads to another scope: `root`, `liege`. |
+| **modifier** | A bonus or a penalty: `martial = 2` in a trait. |
+| **argument** | A key an effect, a trigger or a scripted definition takes in its block: `target` in `add_opinion`. |
+| **value** | One of the words a field takes: `personality` in `category = personality`. |
+| **parameter** | `$AMOUNT$` in a scripted definition, filled in by each call. |
+| **constant** | A value a file names for itself: `@cost`. |
+| **expression** | Math written in script: `@[cost * 2]`. |
+| **scripted effect**, **scripted trigger** | An effect or a trigger written in script, which other script calls by its key. |
+| **data function**, **data call** | A function that texts and GUI files read from, and one use of it: `[ROOT.GetName]`. |
 | **type** | A scope type or a data type, with the members that may follow it. |
 | **member** | A link or a data function that may follow a type in a chain or a call. |
 | **chain** | Links written with dots, each in the scope the one before it leads to: `root.father.culture`. |
@@ -49,7 +64,7 @@ Nuxt UI's props, Steam's Workshop item). Each package's README lists the terms o
 | **hiding** | Why the game does not read a file: another file shadows it, the game drops it, or its folder is not mounted. |
 | **folded** | A path compared in lower case with forward slashes. |
 | **bytes** | A file's raw content. |
-| **window**, **widget** | A GUI definition composed into widgets, and one of them. |
+| **window**, **widget** | A window written in a GUI file, and one of the parts it is built from. |
 | **coat**, **layer** | A coat of arms composed, and one of its layers. |
 | **title** | A text shown to people as a heading. |
 | **id** | An identifier PMT gives its own records: an install, a mod, a listing. |

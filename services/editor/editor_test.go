@@ -16,10 +16,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sync/errgroup"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -103,7 +103,7 @@ func TestService_SetText(t *testing.T) {
 	}
 
 	hoverCard, err := service.Hover(target, 3, 3)
-	if err != nil || hoverCard == nil || hoverCard.Title != "diplomacy" || hoverCard.Kind != "key" {
+	if err != nil || hoverCard == nil || hoverCard.Title != "diplomacy" || hoverCard.Kind != "modifier" {
 		t.Errorf("Hover() = %+v, %v", hoverCard, err)
 	}
 
@@ -203,20 +203,20 @@ func TestService_Hover(t *testing.T) {
 	}
 
 	if hc := hover(11, 19); hc == nil || hc.Kind != "event" || hc.Title != "v.2" || len(hc.Sites) != 1 ||
-		hc.Sites[0].Place.Origin != files.OriginVanilla || !hc.Sites[0].Place.ReadOnly {
+		hc.Sites[0].Place.Origin != game.OriginVanilla || !hc.Sites[0].Place.ReadOnly {
 		t.Errorf("Hover(reference) = %+v", hc)
 	}
 
-	if hc := hover(14, 5); hc == nil || hc.Kind != "effect" || findRow(hc, rowScopes) != "The game does not say" {
+	if hc := hover(14, 5); hc == nil || hc.Kind != "effect" || findRow(hc, hoverFactLabel(factScopes)) != "The game does not say" {
 		t.Errorf("Hover(effect) = %+v", hc)
 	}
 
-	if hc := hover(7, 3); hc == nil || hc.Kind != "keyword" || hc.ConstructKind != "logical" || hc.Description == "" {
-		t.Errorf("Hover(keyword) = %+v", hc)
+	if hc := hover(7, 3); hc == nil || hc.Kind != "logical operator" || hc.Category != lang.CategoryLogic || hc.Description == "" {
+		t.Errorf("Hover(logical operator) = %+v", hc)
 	}
 
-	if hc := hover(4, 3); hc == nil || hc.Kind != "key" || findRow(hc, rowTakes) == "" || !hc.Inferred {
-		t.Errorf("Hover(key) = %+v", hc)
+	if hc := hover(4, 3); hc == nil || hc.Kind != "field" || findRow(hc, hoverFactLabel(factTakes)) == "" || !hc.Inferred {
+		t.Errorf("Hover(field) = %+v", hc)
 	}
 
 	if hc := hover(15, 10); hc == nil || hc.Kind != "saved scope" || hc.Title != "made" || len(hc.Sites) != 0 {
@@ -228,7 +228,7 @@ func TestService_Hover(t *testing.T) {
 	}
 
 	guiFile := filepath.Join(resolveFixture(t, ck3), "game", "gui", "v_window.gui")
-	if hc, err := service.Hover(guiFile, 20, 16); err != nil || hc == nil || !strings.Contains(findRow(hc, rowImage), " dds") {
+	if hc, err := service.Hover(guiFile, 20, 16); err != nil || hc == nil || !strings.Contains(findRow(hc, hoverFactLabel(factImage)), " dds") {
 		t.Errorf("Hover(image path) = %+v, %v", hc, err)
 	}
 }
@@ -252,11 +252,11 @@ func TestService_HoverDatesAndColors(t *testing.T) {
 	}
 
 	hoverCard, err := service.Hover(target, 2, 12)
-	if want := "15 I 1066 New"; err != nil || findRow(hoverCard, rowDate) != want {
+	if want := "15 I 1066 New"; err != nil || findRow(hoverCard, hoverFactLabel(factDate)) != want {
 		t.Errorf("Hover(date) = %+v, %v, want %q", hoverCard, err, want)
 	}
 
-	if hoverCard, err = service.Hover(target, 4, 10); err != nil || findRow(hoverCard, rowDate) != "" {
+	if hoverCard, err = service.Hover(target, 4, 10); err != nil || findRow(hoverCard, hoverFactLabel(factDate)) != "" {
 		t.Errorf("Hover(float) = %+v, %v", hoverCard, err)
 	}
 
@@ -281,13 +281,18 @@ func TestEncodeTokensWritesDeltas(t *testing.T) {
 	text := "ab cd\nef\n  gh😀i\n\"x\ny\" z\n"
 	tokens := []semanticToken{
 		{jomini.Span{Start: 11, End: 18}, lang.CategoryReference},
-		{jomini.Span{Start: 3, End: 5}, lang.CategorySymbol},
-		{jomini.Span{Start: 0, End: 2}, lang.CategoryKeyword},
+		{jomini.Span{Start: 3, End: 5}, lang.CategoryEffect},
+		{jomini.Span{Start: 0, End: 2}, lang.CategoryConditional},
 		{jomini.Span{Start: 6, End: 8}, lang.CategoryField},
 		{jomini.Span{Start: 19, End: 24}, lang.CategoryField},
 		{jomini.Span{Start: 9, End: 10}, lang.CategoryNone},
 	}
-	want := []uint32{0, 0, 2, 0, 0, 0, 3, 2, 1, 0, 1, 0, 2, 3, 0, 1, 2, 5, 5, 0}
+	want := []uint32{
+		0, 0, 2, 0, 0,
+		0, 3, 2, 5, 0,
+		1, 0, 2, 8, 0,
+		1, 2, 5, 13, 0,
+	}
 	if got := encodeTokens(text, jomini.NewLines(text), tokens); !slices.Equal(got, want) {
 		t.Errorf("encodeTokens() = %v, want %v", got, want)
 	}
@@ -325,7 +330,12 @@ func TestService_Format(t *testing.T) {
 		ws, _ := service.Workspace.OpenWorkspace()
 		tree, _ := ws.LoadTree(target)
 
-		return jomini.ApplyEdits(tree.Src, toByteEdits(tree, edits))
+		formatted, err := jomini.Apply(tree.Src, toByteEdits(tree, edits))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return formatted
 	}
 
 	text := "a = {b = 1   c=2}\n# note\nd = { # trailing\n  e = 1  f = 2\n}\n\n\ng = {}\ntypes Z {\nh = { i = 1 }\n}\n"
@@ -388,9 +398,9 @@ func TestService_Complete(t *testing.T) {
 	list, err := service.Complete(events, 4, 3)
 	keys := list.Completions
 	hasAddGold := slices.ContainsFunc(keys, func(completion Completion) bool {
-		return completion.Label == "add_gold" && completion.Category == lang.CategorySymbol
+		return completion.Label == "add_gold" && completion.Category == lang.CategoryEffect
 	})
-	if err != nil || len(keys) == 0 || keys[0].Category != lang.CategoryKeyword || !hasAddGold {
+	if err != nil || len(keys) == 0 || !keys[0].Category.IsConstruct() || !hasAddGold {
 		t.Errorf("Complete(keys) = %d items, %v", len(keys), err)
 	}
 }
@@ -478,7 +488,8 @@ func TestService_BuildLexicon(t *testing.T) {
 		}
 
 		sym := ws.Schema.LookupSymbol(lang.EffectsDatabase, row.Key)
-		if row.Database != "effect" || row.Example != sym.Example || row.Description != sym.Description {
+		if row.Database != lang.EffectsDatabase || row.Kind != lang.SymbolEffect ||
+			row.Example != sym.Example || row.Description != sym.Description {
 			t.Errorf("row %+v != sym %+v", row, sym)
 		}
 	}
@@ -565,10 +576,10 @@ func TestSweepMods(t *testing.T) {
 			own := slices.Clone(ws.Index.Files[len(ws.Install.Files):])
 			for _, mod := range ws.Order {
 				if mod.Descriptor.Path != "" {
-					own = append(own, files.File{
+					own = append(own, game.File{
 						Path:         mod.Descriptor.Path,
 						RelativePath: filepath.Base(mod.Descriptor.Path),
-						Format:       files.FormatDescriptor,
+						Format:       game.FormatDescriptor,
 					})
 				}
 			}
@@ -652,7 +663,7 @@ func openService(t *testing.T, gameID, installPath string, mods ...app.Mod) *Ser
 
 	wsp := &workspace.Service{Config: config, Build: "test"}
 	wsp.Open("w1")
-	t.Cleanup(wsp.Close)
+	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	waitForWorkspace(t, wsp)
 
 	return &Service{Workspace: wsp}
@@ -738,7 +749,7 @@ func findRow(hoverCard *HoverCard, label string) string {
 	return ""
 }
 
-func toByteEdits(tree *jomini.Tree, edits []Edit) []jomini.Edit {
+func toByteEdits(tree *jomini.Tree, edits []workspace.Edit) []jomini.Edit {
 	converted := make([]jomini.Edit, len(edits))
 	for position, edit := range edits {
 		converted[position] = jomini.Edit{
@@ -779,7 +790,8 @@ func verifyLexiconFunctions(t *testing.T, service *Service, ws *workspace.Worksp
 		typeName, functionName, ok := strings.Cut(row.Key, ".")
 		fn := ws.Schema.DataTypes[typeName].Functions[functionName]
 		if !ok ||
-			row.Database != "data_function" ||
+			row.Database != lang.DataFunctionsDatabase ||
+			row.Kind != lang.SymbolDataFunction ||
 			row.Target != lang.ReturnType(fn) ||
 			row.Description != fn.Description {
 			t.Fatalf("row %+v != fn %+v of %s", row, fn, typeName)
@@ -815,7 +827,7 @@ func judgeAsMod(ws *workspace.Workspace) func(filePath string) ([]jomini.Diagnos
 
 func judgeAll(
 	judge func(filePath string) ([]jomini.Diagnostic, error),
-	listing []files.File,
+	listing []game.File,
 ) ([]fileDiagnostic, int, []error) {
 	var (
 		mu       sync.Mutex
@@ -827,8 +839,8 @@ func judgeAll(
 	group.SetLimit(max(runtime.NumCPU()-2, 1))
 	for _, file := range listing {
 		switch file.Format {
-		case files.FormatScript, files.FormatGUI, files.FormatAsset, files.FormatFont,
-			files.FormatGFX, files.FormatLocalization, files.FormatDescriptor:
+		case game.FormatScript, game.FormatGUI, game.FormatAsset, game.FormatFont,
+			game.FormatGFX, game.FormatLocalization, game.FormatDescriptor:
 			checked++
 			group.Go(func() error {
 				diagnostics, err := judgeSafely(judge, file.Path)

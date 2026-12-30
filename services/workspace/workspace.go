@@ -4,8 +4,8 @@
 //
 // Opening a workspace loads the install's schema and index from a cache folder (or builds and
 // writes them), scans the mods on top, and watches their folders. Every service calls
-// [Service.OpenWorkspace] for a consistent [Workspace] snapshot carrying its current mod [index.Index],
-// load order and patches.
+// [Service.OpenWorkspace] for a consistent [Workspace] snapshot carrying its current mod
+// [index.Index], load order and patches.
 //
 // The game's own files and external mods (including Steam Workshop copies) are read-only. Errors
 // encountered during background file watching or post-open install-record updates are passed over
@@ -27,12 +27,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
+	"paradox-modding-tools/internal/engine/schema"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/internal/program"
-	"paradox-modding-tools/internal/schema"
 	"paradox-modding-tools/services/app"
 )
 
@@ -59,8 +59,11 @@ type Service struct {
 	state *workspaceState
 }
 
-// State summarizes the open workspace, empty while none is open.
+// State summarizes the open workspace, empty but for ColorSlots while none is open.
 type State struct {
+	// ColorSlots lists the theme's color slots a mod picks from.
+	ColorSlots []string `json:"colorSlots"`
+
 	Open         bool             `json:"open"`
 	ID           string           `json:"id"`
 	Game         *game.Game       `json:"game"`
@@ -121,7 +124,10 @@ func init() {
 
 // ServiceShutdown closes the open workspace.
 func (s *Service) ServiceShutdown() error {
-	s.Close()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.closeOpen()
 
 	return nil
 }
@@ -359,7 +365,7 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 		roots := row.ListWorkshopRoots()
 		for modPosition, recorded := range record.Mods {
 			mod := readMod(row, roots, recorded)
-			if loaded, ok := findMod(order, mod.ID); ok && record.ID == openID {
+			if loaded, err := findMod(order, mod.ID); err == nil && record.ID == openID {
 				mod.Start, mod.Judged = loaded.Start, loaded.Judged
 			}
 
@@ -724,21 +730,13 @@ func (s *Service) OpenWorkspace() (*Workspace, error) {
 	return s.state.current.Load(), nil
 }
 
-// Close closes the open workspace, if any.
-func (s *Service) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.closeOpen()
-}
-
-// State returns the state summary of the open workspace, empty if none is open.
+// State returns the state summary of the open workspace.
 func (s *Service) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.state == nil {
-		return State{}
+		return State{ColorSlots: colorSlots}
 	}
 
 	ws := s.state.current.Load()
@@ -746,6 +744,7 @@ func (s *Service) State() State {
 	count := func(database string) int { return len(ws.Schema.ListKeys(database)) }
 
 	return State{
+		ColorSlots:   colorSlots,
 		Open:         true,
 		ID:           ws.ID,
 		Game:         ws.Game,
@@ -762,8 +761,20 @@ func (s *Service) State() State {
 // LookupMod returns a mod of the open workspace by id.
 //
 //wails:ignore
-func (s *Service) LookupMod(modID string) (Mod, bool) {
+func (s *Service) LookupMod(modID string) (Mod, error) {
 	return findMod(s.ListMods(), modID)
+}
+
+// LookupModFolder is LookupMod with an error for a mod whose folder is missing.
+//
+//wails:ignore
+func (s *Service) LookupModFolder(modID string) (Mod, error) {
+	mod, err := s.LookupMod(modID)
+	if err == nil && mod.Broken {
+		err = fmt.Errorf("the folder of the mod %s is missing", modID)
+	}
+
+	return mod, err
 }
 
 // ResolveFolder returns the folder a shell or completion agent starts in, paired with its mod id.
@@ -772,7 +783,7 @@ func (s *Service) LookupMod(modID string) (Mod, bool) {
 func (s *Service) ResolveFolder(path string) (string, string) {
 	mods := s.ListMods()
 	if path != "" {
-		if mod, ok := findMod(mods, s.Locate(path).Origin); ok && !mod.Broken {
+		if mod, err := findMod(mods, s.Locate(path).Origin); err == nil && !mod.Broken {
 			return mod.Folder, mod.ID
 		}
 	}

@@ -7,7 +7,7 @@ import type { RouteLocationRaw } from "vue-router";
 
 import type { Mod } from "@services/workspace/models";
 import { findCommand, findKbds } from "../../app/commands";
-import { describeDumps, findOwner, list, plural } from "../../lib/format";
+import { findOwner, list, plural } from "@/lib/format";
 import { reportQuery, repositoryWorkQuery, stateQuery, useSeverities } from "@/queries";
 import { useEditorStore } from "../../stores/editor";
 import { useGitStore } from "../../stores/git";
@@ -38,7 +38,7 @@ const KNOWN: { note: string; keys?: string[]; command?: string }[] = [
   { keys: ["F2"], note: "rename it everywhere" },
   { command: "editor.back", note: "back to where you were" },
   { command: "editor.toggleWiki", note: "the Wiki for this file" },
-  { command: "editor.openAlmanac", note: "the name in Almanac" },
+  { command: "editor.openAlmanac", note: "the definition in Almanac" },
 ];
 
 const editor = useEditorStore();
@@ -116,12 +116,12 @@ function describePatchNotes(): Line | undefined {
 
 /** describeKnowledge returns the line for the game's documentation not being its own and current, or none. */
 function describeKnowledge(): Line | undefined {
-  const dumps = state.value?.open ? describeDumps(state.value.dumps) : undefined;
+  const dumps = state.value?.open ? state.value.dumps : undefined;
   if (!dumps || dumps.current) return undefined;
   return {
     id: "knowledge",
     color: "var(--ui-warning)",
-    title: dumps.label,
+    title: dumps.label ?? "",
     note: `It may be older than ${state.value?.install.version || "the game"}.`,
     action: { label: "Show me how", onSelect: () => GUIDE?.onSelect?.() },
   };

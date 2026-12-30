@@ -11,7 +11,7 @@ Each page also has its own Help: press F1, or open the gear menu in the top bar.
 - [The game's script docs](#the-games-script-docs)
 - [Library](#library)
 - [New workspace](#new-workspace)
-- [IDE](#ide)
+- [Code](#code)
   - [Finding your way](#finding-your-way)
   - [Reading script](#reading-script)
   - [Writing script](#writing-script)
@@ -52,7 +52,7 @@ Each page also has its own Help: press F1, or open the gear menu in the top bar.
 | Word | What it means |
 |---|---|
 | **Vanilla** | The game's own files, without any mod. PMT calls them the game's files and never changes them. |
-| **Workspace** | One game install and the mods you want to work on or view together. PMT indexes them together for editind and compatibility features. |
+| **Workspace** | One game install and the mods you want to work on or view together. PMT indexes them together for its editing and compatibility features. |
 | **Load order** | The order the game reads your mods in, after its own files. The launcher calls the list a playset. |
 | **Descriptor** | The file that names a mod and the game version it is for: `descriptor.mod` in CK3, `.metadata/metadata.json` in Victoria 3 and EU5. |
 | **Script** | The `.txt` files that say what is in the game and what it does. |
@@ -61,15 +61,15 @@ Each page also has its own Help: press F1, or open the gear menu in the top bar.
 | **Entry mode** | In Victoria 3 and EU5, the word before a key that changes a vanilla definition: `REPLACE:` takes its place, `INJECT:` adds to it. |
 | **Effect** | Script that changes the game, as `add_gold = 100`. |
 | **Trigger** | Script that checks something and is true or false, as `is_adult = yes`. |
-| **Scope** | What a line of script acts on, such as a character or a country. Each effect and trigger works only in some scopes, and a link such as `root` moves to another. |
-| **on_action** | A moment in the game that runs script, such as a birth or a new year. |
+| **Scope** | What a line of script acts on, such as a character or a country. Each effect and trigger works only in some scopes, and an event target such as `root` moves to another. |
+| **On action** | A moment in the game that runs script, such as a birth or a new year. Script writes it `on_action`. |
 | **Modifier** | A bonus or a penalty, as `monthly_prestige = 1`. |
 | **Localization key** | The name of a text in a `.yml` file. Script names the key, and the game shows the text in the player's language. Modders say loc key. |
 | **`error.log`** | Where the game writes what it could not read or run, yours and its own. |
 
 ## The game's script docs
 
-The game can write a list of every effect, trigger, scope, modifier, on_action and data function it has. Wikis call
+The game can write a list of every effect, trigger, scope, modifier, on action and data function it has. Wikis call
 these lists the script docs and the data type dumps. PMT reads them to know what fits where you type, what a hover card
 says and what to mark as wrong.
 
@@ -89,7 +89,7 @@ Go to definition, rename, Health, localization coverage and Almanac work without
 ![Library](images/library.png)
 
 Your workspaces, grouped by game, with the active one at the top. Click another's card to make it active, and **Open
-IDE** to start working. The PMT logo in the top bar comes back here.
+Code** to start working. The PMT logo in the top bar comes back here.
 
 - **New workspace** sets one up for a game and its mods. **New mod** makes a new mod, or adds one to the open
   workspace.
@@ -115,16 +115,16 @@ mods that are not yours, to check yours against: see [External mods](#external-m
 Settings.
 
 **Make a new mod** is the short way in. Pick the game, name the mod and choose the language of its text. PMT shows the
-folder it will make, then makes the descriptor, the game's mod folders and a localization file, and opens the IDE. The
+folder it will make, then makes the descriptor, the game's mod folders and a localization file, and opens Code. The
 mod goes in the game's mod folder. CK3 can read a mod from any other folder too; Victoria 3 and EU5 read local mods
 only from there.
 
 **How a mod works** explains, with your game's own files as the example, how the game reads a mod beside vanilla and
 whose copy it keeps.
 
-## IDE
+## Code
 
-![IDE](images/ide.png)
+![Code](images/ide.png)
 
 Where you write your mod: script, localization and GUI files, with vanilla beside them.
 
@@ -135,18 +135,19 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 - **Find a file** by path with Ctrl P. **Search the text** of every file, and replace it, with Ctrl Shift F.
 - **Tabs:** a single click previews a file, and the next click replaces it. A double click or an edit keeps it. Drag a
   tab beside another, or out to a window of its own. Your tabs come back when you open the workspace again.
-- **Entries**, in the sidebar, lists what the file defines: its events, traits or decisions, with their titles and keys.
+- **Definitions**, in the sidebar, lists what the file defines: its events, traits or decisions, with their titles and
+  keys.
 - **The command palette** (Ctrl K) runs any command. Type `>` for the commands and settings.
 
 ### Reading script
 
-- **Hover** any key or value to see what it is, what it takes, which scopes it works in and where it is defined. For a
-  definition it shows the name and description players see, and the comment written above it. When several mods define
-  it, the copy the game uses is first.
-- **Colors** tell apart effects, triggers, scopes, definitions and the rest, in every file and compare.
+- **Hover** any word of a script, localization or GUI file to see what it is, what it takes, which scopes it works in
+  and where it is defined. For a definition it shows the name and description players see, and the comment written above
+  it. When several mods define it, the copy the game uses is first. For the path of a texture it shows the picture.
+- **Colors** tell apart effects, triggers, event targets, definitions and the rest, in every file and compare.
 - **Go to definition** with Ctrl click. **Find references** lists every use of a key. Alt Left and Alt Right step back
   and forward through where you were.
-- **What fires this?** Right-click an event, on_action, decision or scripted effect to list what fires it.
+- **What fires this?** Right-click an event, on action, decision or scripted effect to list what fires it.
 - **Compare** a file of your mod with vanilla's copy, with another file or with its last commit.
 
 ### Writing script
@@ -166,22 +167,16 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 
 ### Visual view
 
-| GUI window | Coat of arms |
-|---|---|
-| ![The GUI Visual view](images/visual-view-gui.png) | ![The Coats Visual view](images/visual-view-coat.png) |
+![A coat of arms in the Visual view](images/visual-view-coat.png)
 
-Open a `.gui` file or a coat of arms file as a picture instead of code, without starting the game. Switch with the Code
-and Visual buttons at the end of the tab, or Ctrl Shift V.
+Open a coat of arms file as a picture instead of code, without starting the game. Switch with the Code and Visual
+buttons at the end of the tab, or Ctrl Shift V.
 
-- **A GUI window** is drawn with the game's own textures, fonts and colors, and the texts players see. What only the
-  running game can fill in, such as a portrait or a number, is a stand-in.
-- **States:** pick the states that show or hide parts of the window, and see it change. It opens as the game opens it.
-- **A coat of arms** is drawn from its pattern, emblems and colors. The panel lists its layers, and you can add, move
-  and remove them.
-- **Click anything** in the picture to see where it is written and the properties it has. **Structure**, in the sidebar,
-  lists everything the file draws.
-- **Tools:** save the picture, set the resolution or the coat's frame, show bounds and a grid, or put the code beside
-  the picture.
+- **The coat** is drawn from its pattern, emblems and colors. The panel lists its layers, and you can add, move and
+  remove them.
+- **Click a layer** in the picture to see where it is written and to change it. **Structure**, in the sidebar, lists the
+  file's coats.
+- **Tools:** save the picture, pick the coat's frame, show a grid, or put the code beside the picture.
 
 Your changes are written to the file in the editor, so undo works as always. A Markdown file has the same switch, to
 read and edit it as it looks.
@@ -219,15 +214,15 @@ PMT uses the git on your computer, so install git first. It never runs git in an
 The game's modding wiki beside your file. The Wiki button at the end of the tabs (Ctrl Shift W) opens the pages about
 the file you are in, and can follow you from file to file.
 
-**The Lexicon**, in the same pane, lists your game version's effects, triggers, scopes, modifiers, on_actions and data
-functions, each with where vanilla uses it. Look one up from the editor's right-click menu. **Changed since** lists only
-what changed after a game version.
+**The Lexicon**, in the same pane, lists your game version's effects, triggers, event targets, scope types, modifiers,
+on actions and data functions, each with where vanilla uses it. Look one up from the editor's right-click menu.
+**Changed since** lists only what changed after a game version.
 
 ### Terminal
 
 ![Terminal](images/terminal.png)
 
-A shell at the bottom of the IDE, or in a window of its own, started in the folder of the mod you are editing. A file
+A shell at the bottom of Code, or in a window of its own, started in the folder of the mod you are editing. A file
 name with a line number in its output is a link to that line. Windows offers PowerShell, Git Bash and WSL where they are
 installed, and Linux your `$SHELL` and the shells in `/etc/shells`.
 
@@ -251,7 +246,7 @@ saved yet:
 - **In the game:** `error.log`, the installed DLC, the wiki, the effects, triggers and scopes of your version, and what
   each game patch changed. That last is what it needs to patch a mod.
 - **In PMT:** what Health finds and what Almanac draws.
-- **In pictures:** textures, and GUI windows and coats of arms as the game draws them.
+- **In pictures:** textures, and a coat of arms layer by layer.
 - **On Steam:** your mod's Workshop page, to write its change note.
 
 It can also open a page or a file in PMT to show you something, and start the game. PMT's tools that change a file,
@@ -390,7 +385,7 @@ stands in the middle: what leads to it is on the left, and what it leads to is o
 
 | Pick | You see |
 |---|---|
-| An event, on_action, decision, message or scripted effect | What fires it and what it fires, step by step |
+| An event, on action, decision, message or scripted effect | What fires it and what it fires, step by step |
 | A good (in CK3 also a category of goods) | The buildings that produce it and what they use up, and the buildings and needs that consume it |
 | A building or a production method | Its levels side by side and its production methods, with the goods it takes and makes |
 | A Victoria 3 technology or an EU5 advance | The whole tree as the game lays it out, with the path to the one you picked lit |
@@ -461,9 +456,9 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 
 - **Compatibility:** where your mods conflict with each other and with vanilla, and whose copy the game uses.
 - **Mods:** what is wrong inside each mod.
-- **Game log:** what the game wrote to `error.log` the last time it ran.
+- **Error log:** what the game wrote to `error.log` the last time it ran.
 
-| Level | What it costs you |
+| Severity | What it costs you |
 |---|---|
 | **Critical** | The game loses a whole file, definition or mod. Often, another mod's copy is used in place of yours. |
 | **Error** | The game skips one line or value and goes on. |
@@ -479,7 +474,7 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
   conflict, **Try this order** shows it.
 - **A mod's own view** counts what the mod holds and shows how much of its text each language has. **Write the missing
   keys** adds the missing localization keys to a language, with your base language's text to translate.
-- **The game log** keeps the lines from your mods apart from vanilla's own. It can follow the log while you play.
+- **The error log** keeps the lines from your mods apart from vanilla's own. It can follow the log while you play.
 - **EU5 starts:** each bookmark's start is checked on its own, a mod's new start and the files it includes among them.
   A character or a country written in two starts is two, never a clash.
 
@@ -507,8 +502,8 @@ What a game patch changed, and what that breaks in your mods.
 
 ![A version's script changes](images/patch-center-changes.png)
 
-- **Script changes** and **Data types** list every effect, trigger, scope, modifier, on_action and data function the
-  version added, changed or removed. Open one to see what it takes and what changed in each version.
+- **Script changes** and **Data types** list every effect, trigger, event target, scope type, modifier, on action and
+  data function the version added, changed or removed. Open one to see what it takes and what changed in each version.
 - **Game files** lists every file the version added, changed or removed, and marks the ones your mods replace.
 
 Victoria 3's and EU5's digests are written by their Modding Co-ops. CK3 has none, so PMT ships its own comparison:
@@ -545,9 +540,9 @@ Open it from the gear menu in the top bar, or with Ctrl ,. The gear menu also sw
 shortcuts and opens Help.
 
 - **App**, for every workspace: the theme (PMT, VS Code Modern, Catppuccin, One, Pierre, JetBrains, or one for each
-  game), light or dark, the size of everything, the pages shown, a simple interface that hides the IDE's advanced parts,
+  game), light or dark, the size of everything, the pages shown, a simple interface that hides Code's advanced parts,
   guidance for new modders, keyboard shortcuts, the Terminal's shell, and [Agents and tools](#settings-for-agents).
-- **IDE**, for every workspace: the editor, the explorer, the language features, the Visual view and the wiki. The
+- **Code**, for every workspace: the editor, the explorer, the language features, the Visual view and the wiki. The
   checks that mark problems are kept for each workspace.
 - **Workspace:** its name, localization language and first page, its game install, and its mods in load order. Each
   mod's card has its color, calendar, Workshop link, what an upload leaves out, and its
@@ -558,7 +553,7 @@ shortcuts and opens Help.
 ![A pop-out window](images/pop-out.png)
 
 Put parts of PMT on a second screen. Drag an editor tab out of the window, or use the window button in the top bar for
-any page but the IDE. The Terminal, the Wiki pane and the agent pane pop out too. Vanilla's files, external mods and a
+any page but Code. The Terminal, the Wiki pane and the agent pane pop out too. Vanilla's files, external mods and a
 mod's folder can each open in a window with editors of its own. A window can hand its tabs back.
 
 ## External mods
@@ -568,7 +563,7 @@ mod's folder can each open in a window with editors of its own. A window can han
 Mods that are not yours: ones you subscribe to on the Workshop, or copies of someone else's work. Add them to a
 workspace to check your mod against them, or to read how they do something.
 
-- **Adding one:** use the add menu in Settings or the IDE. **From the Workshop** lists the mods Steam has downloaded for
+- **Adding one:** use the add menu in Settings or Code. **From the Workshop** lists the mods Steam has downloaded for
   your game.
 - **Read only:** PMT never changes, publishes or runs git in an external mod. To change one, make a mod of your own for
   the changes.

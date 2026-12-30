@@ -7,10 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
@@ -30,9 +27,9 @@ type PatchNotes struct {
 }
 
 type wikiTopic struct {
-	Title  string       `yaml:"title"`
-	Format files.Format `yaml:"format"`
-	Folder string       `yaml:"folder"`
+	Title  string      `yaml:"title"`
+	Format game.Format `yaml:"format"`
+	Folder string      `yaml:"folder"`
 }
 
 // ResolvePatchNotes returns the wiki patch-notes version identifier covering version (such as
@@ -65,8 +62,8 @@ func (s *Service) FindPages(filePath string) ([]string, error) {
 	}
 
 	place := ws.Locate(filePath)
-	singular := strings.ToLower(lang.DescribeDefinition(place.Database, false))
-	plural := strings.ToLower(lang.DescribeDefinition(place.Database, true))
+	singular := strings.ToLower(ws.Schema.DescribeDefinition(place.Database, false))
+	plural := strings.ToLower(ws.Schema.DescribeDefinition(place.Database, true))
 	format := strings.ToLower(string(place.Format))
 	topics := matchingTopics(place)
 
@@ -160,15 +157,21 @@ func (s *Service) SearchPages(searchText string) ([]string, error) {
 	return pages, nil
 }
 
-func matchingTopics(place workspace.Place) []string {
-	rows, err := facts.App[wikiTopic]("", "wiki_topics")
-	if err != nil {
-		return nil
-	}
+var wikiTopics = []wikiTopic{
+	{Title: "interface", Format: game.FormatGUI},
+	{Title: "gui script", Format: game.FormatGUI},
+	{Title: "scripted gui", Format: game.FormatGUI},
+	{Title: "interface", Folder: "gfx/interface"},
+	{Title: "model", Format: game.FormatAsset},
+	{Title: "model", Folder: "gfx/models"},
+	{Title: "graphical asset", Format: game.FormatImage},
+	{Title: "map modding", Folder: "gfx/map"},
+}
 
+func matchingTopics(place workspace.Place) []string {
 	lowerRel := strings.ToLower(place.RelativePath)
 	var topics []string
-	for _, row := range rows {
+	for _, row := range wikiTopics {
 		inFolder := row.Folder == "" || strings.HasPrefix(lowerRel, strings.ToLower(row.Folder)+"/")
 		if (row.Format == "" || row.Format == place.Format) && inFolder && row.Title != "" {
 			topics = append(topics, strings.ToLower(row.Title))

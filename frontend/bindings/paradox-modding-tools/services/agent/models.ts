@@ -18,9 +18,11 @@ export interface Agent {
     "args"?: string[] | null;
 
     /**
-     * Register is the command that registers PMT's tools with the agent outside PMT.
+     * Register is the command that registers PMT's tools with the agent outside PMT, and
+     * RegisterNote is an optional comment line shown above it.
      */
     "register"?: string;
+    "registerNote"?: string;
     "skeletons"?: app$0.Skeleton[] | null;
     "guards"?: boolean;
     "shellRules"?: boolean;

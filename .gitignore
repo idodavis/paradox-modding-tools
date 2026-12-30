@@ -26,4 +26,4 @@ frontend/.bindings-tmp-*/
 
 # what schema/gen kept of the installs it last read, which only that machine's
 # next run compares with
-internal/schema/gen/state/
+internal/engine/schema/gen/state/

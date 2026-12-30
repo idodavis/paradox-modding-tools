@@ -1,0 +1,146 @@
+# What PMT knows of the databases that all three games have.
+
+databases:
+  "*":                              # every database: the keys where it has none, the pictures last
+    title_key: "*"
+    description_key: "*_desc"
+    picture: ["{icon}", "{texture}"]
+
+  events:
+    files: events/**
+    kind: event
+
+  decisions:
+    kind: decision
+
+  achievement_groups:
+    files: common/achievement_groups.txt
+    key: field name
+
+  scripted_widgets:
+    files: gui/scripted_widgets
+
+  textformatting:                   # textformatting = { format = { name = "bold" } }
+    files: gui/**/*.gui
+    inside: textformatting
+    key: field name
+    any_case: true
+    label: text formatting
+    plural: text formatting
+
+  texticon:                         # texticon = { icon = catholic_icon }
+    files: gui/**/*.gui
+    label: text icon
+
+  gui_types:
+    label: GUI type
+
+  gui_templates:
+    label: GUI template
+
+  gui_editor:
+    label: GUI editor
+
+  scripted_guis:
+    label: scripted GUI
+
+  game_concepts:
+    kind: concept
+
+  setting:                          # difficulty = { categories = { } hard_difficulty = { } }
+    files: common/game_rules
+    inside: "*"
+    skip: [categories]
+
+  coat_of_arms:                     # my_coat = { }  and  template = { my_coat = { } }
+    fields:
+      colored_emblem: colored_emblem
+      sub: coat_of_arms_sub
+    source: observed
+    files: common/coat_of_arms/coat_of_arms
+    inside: ["", template]
+    skip: [template]
+    label: coat of arms
+    plural: coats of arms
+
+  named_colors:                     # colors = { english = { 0.8 0.2 0.2 } }
+    inside: colors
+
+  template_lists:                   # pattern_texture_lists = { my_list = { } }
+    files: common/coat_of_arms/template_lists
+    inside:
+      - coat_of_arms_template_lists
+      - colored_emblem_texture_lists
+      - pattern_texture_lists
+      - textured_emblem_texture_lists
+    label: coat of arms template list
+
+  color_lists:
+    files: common/coat_of_arms/template_lists
+    inside: color_lists
+    label: coat of arms color list
+    second_keys_of: named_colors
+
+  genes:                            # special_genes = { accessory_genes = { my_gene = { } } }
+    inside: ["*", special_genes/accessory_genes, special_genes/morph_genes]
+    skip: [accessory_genes, morph_genes]
+
+  gene_templates:                   # morph_genes = { my_gene = { my_template = { } } }
+    files: common/genes
+    inside:
+      - morph_genes/*
+      - accessory_genes/*
+      - special_genes/morph_genes/*
+      - special_genes/accessory_genes/*
+    keep: joined
+
+  accessory_variations:             # variation = { name = my_variation }
+    files: gfx/portraits/accessory_variations
+    key: field name
+
+  options:
+    files: common/coat_of_arms/options
+    key: none
+
+  portraits:
+    files: gfx/portraits
+    key: none
+
+  environments:
+    label: portrait lighting
+    plural: portrait lighting
+
+  environment:
+    label: map lighting
+    plural: map lighting
+
+  generators:
+    label: map object generator
+
+  scripted_lists:
+    kind: list
+    parent: base
+
+  defines:
+    files: common/defines/**
+    entry_modes: none
+
+  customizable_localization:
+    fields:
+      text: custom_text
+    source: docs
+    parent: parent
+
+  on_actions:
+    keep: joined
+    label: on action
+    kind: on_action
+
+  ethnicities:
+    parent: template
+
+  entities:                         # entity = { name = my_entity }
+    files: "**/*.asset"
+
+  meshes:                           # pdxmesh = { name = my_mesh }
+    files: "**/*.asset"

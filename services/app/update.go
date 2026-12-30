@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -129,7 +128,7 @@ func (s *Service) startUpdater() error {
 		return err
 	}
 
-	s.source = &releaseSource{Provider: provider, client: s.fetchClient()}
+	s.source = &releaseSource{Provider: provider, client: s.Client}
 	pmt := application.Get()
 	err = pmt.Updater.Init(updater.Config{
 		CurrentVersion: s.Build,
@@ -142,19 +141,6 @@ func (s *Service) startUpdater() error {
 	pmt.Updater.SkipVersion(s.Config.Config().Skipped)
 
 	return nil
-}
-
-func (s *Service) fetchClient() *fetch.Client {
-	if s.Client != nil {
-		return s.Client
-	}
-
-	cacheFolder := ""
-	if s.Config != nil {
-		cacheFolder = filepath.Join(s.Config.Folders.Cache, "fetch")
-	}
-
-	return fetch.New(cacheFolder)
 }
 
 // CheckUpdate asks GitHub for a newer release and returns its version, or "" when none is offered.
@@ -263,13 +249,12 @@ func (s *Service) ListReleases() ([]Release, error) {
 	)
 
 	running := s.running()
-	client := s.fetchClient()
 	ctx := context.Background()
 
 	var releases []Release
 	for page := 1; ; page++ {
 		address := fmt.Sprintf("%s?per_page=%d&page=%d", releasesURL, pageSize, page)
-		batch, err := fetchJSON[[]publishedRelease](ctx, client, address)
+		batch, err := fetchJSON[[]publishedRelease](ctx, s.Client, address)
 		if err != nil {
 			return nil, err
 		}

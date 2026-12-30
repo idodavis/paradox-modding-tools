@@ -13,12 +13,12 @@ import { makeChip, useChip } from "@/stores/toolView";
 import { useWorkspaceStore } from "@/stores/workspace";
 import OriginChip from "@/ui/OriginChip.vue";
 import StatusFacts from "@/ui/StatusFacts.vue";
-import type { Fact, Filter } from "@services/almanac/models";
+import { NodeRole, type Fact, type Filter, type Node } from "@services/almanac/models";
 
 import AlmanacBrowser from "./AlmanacBrowser.vue";
 import AlmanacCanvas from "./AlmanacCanvas.vue";
 import AlmanacDetail from "./AlmanacDetail.vue";
-import { GOODS, isGroup, RELATIONS, type CanvasKind } from "./AlmanacNode.vue";
+import { GOODS, RELATIONS, type CanvasKind } from "./AlmanacNode.vue";
 import AlmanacStart, { type Recent } from "./AlmanacStart.vue";
 import { OPENING } from "./DefinitionPill.vue";
 import InnovationGrid from "./InnovationGrid.vue";
@@ -56,8 +56,6 @@ const REACH_LIMIT = { min: 10, max: 400, step: 10 };
 /** The value of the era menu's first choice, every era. A choice of a select cannot have "" as its value. */
 const ANY_ERA = "any";
 const RIGHT = "right";
-/** A group written as a plain value, and what is in no group, have no definition and so no detail of their own. */
-const WRITTEN = "group:";
 const CHECKBOX_UI = { item: "items-center py-1", label: "flex items-center gap-2 text-12 font-normal" };
 const BAR =
   "flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b border-default bg-muted px-3 whitespace-nowrap";
@@ -138,13 +136,12 @@ const selection = computed(() => {
   return levels.length > 1 ? (levels[0]?.building.id ?? "") : "";
 });
 /** The group selected on the canvas, and the id whose detail the pane shows: the selection's, else the subject's. */
-const group = computed(() =>
-  isGroup(selection.value) ? nodes.value.find((drawnNode) => drawnNode.id === selection.value) : undefined,
-);
+const group = computed(() => findGroup(selection.value));
 const detailId = computed(() => {
   if (!group.value) return selection.value || root.value?.id || "";
-  const own = selection.value.slice(selection.value.indexOf(":") + 1);
-  return own.startsWith(WRITTEN) || own.endsWith(":") ? "" : own;
+  // A group written as a plain value, and what is in no group, have no definition and so no detail of their own.
+  const { database, key, site } = group.value;
+  return site.place.path ? `${database}:${key}` : "";
 });
 /** What the canvas says the selection does to the subject: its card's facts, else the words of its wires. */
 const tied = computed<Fact[]>(() => {
@@ -310,12 +307,17 @@ function update(change: Partial<Filter>, query: Record<string, string> = {}): vo
   });
 }
 
+/** findGroup returns the canvas's group of an id, or undefined for another node's. */
+function findGroup(id: string): Node | undefined {
+  return nodes.value.find((drawnNode) => drawnNode.id === id && drawnNode.role === NodeRole.RoleGroup);
+}
+
 /** toggle opens a fold, a group or a node the depth stopped at, or closes it. A group is selected too. */
 function toggle(opening: string): void {
   const expand = opened.value.includes(opening)
     ? opened.value.filter((other) => other !== opening)
     : [...opened.value, opening];
-  update({ expand }, isGroup(opening) ? { node: opening } : {});
+  update({ expand }, findGroup(opening) ? { node: opening } : {});
 }
 
 /** pick runs a production method in its group, a step of history. */

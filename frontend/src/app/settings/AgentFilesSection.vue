@@ -12,7 +12,7 @@ import { compare } from "../commands";
 import { agentFilesQuery, agentsQuery } from "../../queries";
 import { createAgentFile, FILE_STATES } from "../../stores/agent";
 import { useEditorStore } from "../../stores/editor";
-import { ORIGIN_AGENT_FOLDER, SLOT_SWATCHES, useWorkspaceStore } from "../../stores/workspace";
+import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 import ColorPicker from "../../ui/ColorPicker.vue";
 import FileSelector from "../../ui/FileSelector.vue";
 
@@ -135,7 +135,7 @@ function describeFile(file: File): string {
         </div>
         <ColorPicker
           :model-value="active.record.agentFolderColor"
-          :items="SLOT_SWATCHES"
+          :items="workspace.listSwatches()"
           note="The folder's color in the explorer."
           @update:model-value="workspace.update({ ...active.record, agentFolderColor: $event })"
         />

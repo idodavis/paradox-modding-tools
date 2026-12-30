@@ -26,7 +26,7 @@ import SeverityCounts from "@/ui/SeverityCounts.vue";
 import SeverityMeter from "@/ui/SeverityMeter.vue";
 import VerdictHead from "@/ui/VerdictHead.vue";
 import { Severity, type SentenceSegment } from "@internal/facts/models";
-import type { Diagnostic, ErrorLog, Report, Tally } from "@services/health/models";
+import { CheckKind, type Diagnostic, type ErrorLog, type Report, type Tally } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
 
 const {
@@ -54,19 +54,15 @@ const ROWS_SHOWN = 4;
 /** How many of a mod's worst diagnostics its row lists. */
 const MOD_ROWS_SHOWN = 3;
 /** The plain words for the conflicts' info. */
-const INFO_WORDS: readonly { checks: readonly string[]; one: string; many: string }[] = [
-  { checks: ["override-of-the-game"], one: "override of the game", many: "overrides of the game" },
+const INFO_WORDS: readonly { kind: CheckKind; one: string; many: string }[] = [
+  { kind: CheckKind.KindOverride, one: "override of the game", many: "overrides of the game" },
+  { kind: CheckKind.KindConflict, one: "allowed conflict", many: "allowed conflicts" },
   {
-    checks: ["conflict", "file-conflict", "undecided-conflict"],
-    one: "allowed conflict",
-    many: "allowed conflicts",
-  },
-  {
-    checks: ["localization-key-in-several-mods"],
+    kind: CheckKind.KindSharedLocalization,
     one: "allowed shared localization key",
     many: "allowed shared localization keys",
   },
-  { checks: ["ignored-pair"], one: "pair of mods ignored", many: "pairs of mods ignored" },
+  { kind: CheckKind.KindIgnoredPair, one: "pair of mods ignored", many: "pairs of mods ignored" },
 ];
 
 const workspace = useWorkspaceStore();
@@ -132,7 +128,7 @@ const infoChecks = computed(() =>
   INFO_WORDS.flatMap((row) => {
     const count = sumBy(
       (report.conflicts.checks ?? []).filter(
-        ({ severity, code }) => severity === Severity.SeverityInfo && row.checks.includes(code),
+        ({ severity, kind }) => severity === Severity.SeverityInfo && kind === row.kind,
       ),
       ({ count }) => count,
     );

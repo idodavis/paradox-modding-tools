@@ -3,9 +3,6 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
 
 /**
@@ -13,7 +10,7 @@ import * as workspace$0 from "../workspace/models.js";
  */
 export interface Hits {
     "place": workspace$0.Place;
-    "hits": editor$0.Site[] | null;
+    "hits": workspace$0.Site[] | null;
 }
 
 /**

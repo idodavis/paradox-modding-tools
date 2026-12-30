@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
@@ -28,14 +28,15 @@ type DocumentSymbol struct {
 
 // WorkspaceSymbol is one definition or localization entry matched across the workspace.
 type WorkspaceSymbol struct {
-	Name     string `json:"name"`
-	Database string `json:"database"`
-	Site     Site   `json:"site"`
+	Name     string         `json:"name"`
+	Database string         `json:"database"`
+	Label    string         `json:"label,omitempty"`
+	Site     workspace.Site `json:"site"`
 }
 
 // Definition returns the definition sites of the key at 1-based line and column, kept copies
 // first, or the image file named there.
-func (s *Service) Definition(filePath string, line, column int) ([]Site, error) {
+func (s *Service) Definition(filePath string, line, column int) ([]workspace.Site, error) {
 	ws, document, err := s.loadDocument(filePath)
 	if err != nil {
 		return nil, err
@@ -48,19 +49,19 @@ func (s *Service) Definition(filePath string, line, column int) ([]Site, error) 
 		recDB := findCursor(document, offset).record.Database
 		target, ok := ws.Index.FindIcon(ws.Schema, recDB, reference.Name)
 		if !ok {
-			return []Site{}, nil
+			return []workspace.Site{}, nil
 		}
 
-		return []Site{{Place: ws.Locate(target), Line: 1, Range: jomini.ToLineRange(1)}}, nil
+		return []workspace.Site{{Place: ws.Locate(target), Line: 1, Range: jomini.ToLineRange(1)}}, nil
 	}
 
 	if reference.Name == "" {
-		return []Site{}, nil
+		return []workspace.Site{}, nil
 	}
 
 	declared := ws.Schema.LookupSymbol(reference.Database, reference.Name)
 	if declared != nil && declared.Path != "" {
-		return []Site{{
+		return []workspace.Site{{
 			Place: ws.Locate(declared.Path),
 			Line:  declared.Line,
 			Range: jomini.ToLineRange(declared.Line),
@@ -78,7 +79,7 @@ func findReference(
 	place workspace.Place,
 	offset int,
 ) (jomini.Span, lang.Reference) {
-	if place.Format == files.FormatLocalization {
+	if place.Format == game.FormatLocalization {
 		_, reference := describeLocalization(ws, document, offset)
 
 		return reference.Span, reference
@@ -122,12 +123,12 @@ func locateSites(
 	reference lang.Reference,
 	sites []index.Site,
 	includeReferences bool,
-) []Site {
-	located, read := []Site{}, map[string]bool{}
+) []workspace.Site {
+	located, read := []workspace.Site{}, map[string]bool{}
 	for _, site := range sites {
 		targetPath := ws.Index.File(site).Path
 		if _, open := ws.LookupBuffer(targetPath); !open {
-			located = append(located, LocateSite(ws, ws.Index, site))
+			located = append(located, locateSite(ws, ws.Index, site))
 		} else if !read[targetPath] {
 			read[targetPath] = true
 			located = append(located, listBufferSites(ws, targetPath, reference, includeReferences)...)
@@ -142,7 +143,7 @@ func listBufferSites(
 	filePath string,
 	reference lang.Reference,
 	includeReferences bool,
-) []Site {
+) []workspace.Site {
 	document, err := ws.WalkDocument(filePath)
 	if err != nil {
 		return nil
@@ -161,9 +162,8 @@ func listBufferSites(
 	for _, records := range [][]lang.Record{document.Records, document.EntryRecords} {
 		for position := range records {
 			record := &records[position]
-			def := record.Definition
-			if record.Defines && matches(lang.Reference{Database: def.Database, Name: def.Name}) {
-				spans = append(spans, def.Span)
+			if record.Defines && matches(record.Definition.ToReference()) {
+				spans = append(spans, record.Definition.Span)
 			}
 
 			for _, other := range record.References {
@@ -175,9 +175,9 @@ func listBufferSites(
 	}
 
 	place, tree := ws.Locate(filePath), document.Tree
-	located := make([]Site, len(spans))
+	located := make([]workspace.Site, len(spans))
 	for position, span := range spans {
-		located[position] = LocateSpan(place, tree.Src, tree.Lines, span)
+		located[position] = workspace.LocateSpan(place, tree.Src, tree.Lines, span)
 	}
 
 	return located
@@ -185,7 +185,7 @@ func listBufferSites(
 
 // References returns every site defining or referring to the key at 1-based line and column,
 // excluding other-language localization entries.
-func (s *Service) References(filePath string, line, column int) ([]Site, error) {
+func (s *Service) References(filePath string, line, column int) ([]workspace.Site, error) {
 	ws, document, err := s.loadDocument(filePath)
 	if err != nil {
 		return nil, err
@@ -195,7 +195,7 @@ func (s *Service) References(filePath string, line, column int) ([]Site, error) 
 	offset := jomini.ToOffset(document.Tree.Src, document.Tree.Lines, line, column)
 	_, reference := findReference(ws, document, place, offset)
 	if reference.Name == "" {
-		return []Site{}, nil
+		return []workspace.Site{}, nil
 	}
 
 	occurrences := dropOtherLanguages(ws, place, listOccurrences(ws, place, reference))
@@ -249,9 +249,9 @@ func (s *Service) Rename(
 	filePath string,
 	line, column int,
 	newName string,
-) (map[string][]Edit, error) {
+) (map[string][]workspace.Edit, error) {
 	if newName == "" {
-		return nil, errors.New("a name cannot be empty")
+		return nil, errors.New("a key cannot be empty")
 	}
 
 	ws, document, err := s.loadDocument(filePath)
@@ -274,12 +274,12 @@ func (s *Service) Rename(
 		}
 	}
 
-	edits := map[string][]Edit{}
+	edits := map[string][]workspace.Edit{}
 	for _, site := range locateSites(ws, reference, listOccurrences(ws, place, reference), true) {
 		if !site.Place.ReadOnly && site.Range != (jomini.Range{}) {
 			edits[site.Place.Path] = append(
 				edits[site.Place.Path],
-				Edit{Range: site.Range, Text: newName},
+				workspace.Edit{Range: site.Range, Text: newName},
 			)
 		}
 	}
@@ -305,7 +305,7 @@ func ListFileDocumentSymbols(ws *workspace.Workspace, filePath string) ([]Docume
 	}
 
 	place := ws.Locate(filePath)
-	if place.Format == files.FormatLocalization {
+	if place.Format == game.FormatLocalization {
 		symbols := make([]DocumentSymbol, len(document.Entries.Entries))
 		for position, entry := range document.Entries.Entries {
 			text, _, _ := ws.LookupLocalization(entry.Key)
@@ -314,7 +314,7 @@ func ListFileDocumentSymbols(ws *workspace.Workspace, filePath string) ([]Docume
 				Name:     entry.Key,
 				Span:     entry.KeySpan,
 			}
-			symbols[position] = makeDocumentSymbol(document.Tree, reference, entry.Span, text)
+			symbols[position] = makeDocumentSymbol(ws, document.Tree, reference, entry.Span, text)
 		}
 
 		return symbols, nil
@@ -338,11 +338,7 @@ func listWalkedSymbols(ws *workspace.Workspace, document lang.Document) []Docume
 			continue
 		}
 
-		reference := lang.Reference{
-			Database: record.Definition.Database,
-			Name:     record.Definition.Name,
-			Span:     record.Definition.Span,
-		}
+		reference := record.Definition.ToReference()
 		title := ws.LookupStatementTitle(tree, statement, reference)
 
 		siblings := &symbols
@@ -352,7 +348,7 @@ func listWalkedSymbols(ws *workspace.Workspace, document lang.Document) []Docume
 
 		*siblings = append(
 			*siblings,
-			makeDocumentSymbol(tree, reference, tree.Statements[statement].Span, title),
+			makeDocumentSymbol(ws, tree, reference, tree.Statements[statement].Span, title),
 		)
 		indices = append(indices, len(*siblings)-1)
 		ends = append(ends, tree.Statements[statement].Last)
@@ -362,6 +358,7 @@ func listWalkedSymbols(ws *workspace.Workspace, document lang.Document) []Docume
 }
 
 func makeDocumentSymbol(
+	ws *workspace.Workspace,
 	tree *jomini.Tree,
 	reference lang.Reference,
 	span jomini.Span,
@@ -371,7 +368,7 @@ func makeDocumentSymbol(
 		Name:      reference.Name,
 		Title:     title,
 		Database:  reference.Database,
-		Kind:      lang.DescribeDefinition(reference.Database, false),
+		Kind:      ws.Schema.DescribeDefinition(reference.Database, false),
 		Range:     jomini.ToRange(tree.Src, tree.Lines, span),
 		NameRange: jomini.ToRange(tree.Src, tree.Lines, reference.Span),
 	}
@@ -445,7 +442,8 @@ func (s *Service) FindSymbols(
 		symbols[position] = WorkspaceSymbol{
 			Name:     reference.Name,
 			Database: reference.Database,
-			Site:     LocateSite(ws, ws.Index, hit.Choice),
+			Label:    ws.Schema.DescribeDefinition(reference.Database, false),
+			Site:     locateSite(ws, ws.Index, hit.Choice),
 		}
 	}
 

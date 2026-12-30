@@ -1,0 +1,163 @@
+# What effects, triggers and the rest of the language accept in Europa Universalis V.
+
+control_flow:
+  hidden_trigger:
+    accepts: trigger block
+    source: dump
+
+  conditional_effect:
+    accepts: effect block
+    fields:
+      limit: trigger block
+    source: dump
+
+effects:
+  create_international_organization:
+    accepts: effect block
+    source: observed
+
+  create_character:
+    accepts: open block
+    fields:
+      script: new key in character_db
+    source: dump
+
+  create_dynasty_from_location:
+    accepts: new key in dynasty_manager
+    source: dump
+
+  create_named_dynasty:
+    accepts: new key in dynasty_manager
+    source: dump
+
+  found_dynasty:
+    accepts: new key in dynasty_manager
+    source: dump
+
+triggers:
+  tag:                              # tag = FRA
+    accepts: key from countries
+    source: observed
+
+  has_or_had_tag:
+    accepts: key from countries
+    source: observed
+
+event_targets:
+  c:                                # c:FRA
+    accepts: key from countries
+    source: observed
+
+  character:
+    accepts: key from character_db
+    source: observed
+
+  dynasty:
+    accepts: key from dynasty_manager
+    source: observed
+
+  estate_satisfaction:
+    accepts: key from estates
+    source: observed
+
+  estate_tax_base:
+    accepts: key from estates
+    source: observed
+
+  num_estate_privileges:
+    accepts: key from estates
+    source: observed
+
+  num_possible_estate_privileges:
+    accepts: key from estates
+    source: observed
+
+  total_sub_unit_category_in_unit:
+    accepts: key from unit_categories
+    source: observed
+
+data_functions:
+  GetCountry:
+    accepts: key from countries
+    source: observed
+
+  GetEstateNameWithNoTooltip:
+    accepts: key from estates
+    source: observed
+
+  ShowEstateTypeName:
+    accepts: key from estates
+    source: observed
+
+  ShowLocationName:
+    accepts: key from locations
+    source: observed
+
+  ShowHegemonyName:
+    accepts: key from hegemons
+    source: observed
+
+  ShowModifierTypeName:
+    accepts: key from modifier_type_definitions
+    source: observed
+
+  ShowMovementDefinitionName:
+    accepts: key from movements
+    source: observed
+
+  ShowPaymentName:
+    accepts: key from international_organization_payments
+    source: observed
+
+  ShowProvinceDefinitionName:
+    accepts: key from province_definition
+    source: observed
+
+  ShowRelationTypeName:
+    accepts: key from scripted_relations
+    source: observed
+
+  ShowSpecialStatusName:
+    accepts: key from international_organization_special_statuses
+    source: observed
+
+  ShowTownRightsName:
+    accepts: key from town_rights
+    source: observed
+
+  ShowUnitDefinitionName:
+    accepts: key from unit_types
+    source: observed
+
+  ShowWorkOfArtTypeName:
+    accepts: key from artist_work
+    source: observed
+
+widget_properties:
+  title:
+    accepts: key from localization
+    source: observed
+
+  description:
+    accepts: key from localization
+    source: observed
+
+  textcontext:
+    accepts: key from localization
+    source: observed
+
+  lowpriotextcontext:
+    accepts: key from localization
+    source: observed
+
+  click_modifier_description:
+    accepts: key from localization
+    source: observed
+
+  ignore_layout:
+    description: Leaves the widget out when the widget around it lays out what it holds.
+    source: observed
+
+  frame_grid:
+    description: Sets how many frames a texture holds across and down.
+    source: dump

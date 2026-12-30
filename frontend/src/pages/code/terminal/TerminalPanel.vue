@@ -99,7 +99,7 @@ function listFolders(program: string): DropdownMenuItem[][] {
       { type: "label", label: "Open in" },
       ...folders.value.map((mod) => ({
         label: mod.descriptor.name,
-        onSelect: () => terminal.start({ program, folder: mod.folder }),
+        onSelect: () => terminal.start({ program, folder: mod.dir }),
       })),
     ],
   ];
@@ -112,7 +112,7 @@ function newShell(): void {
 
 /** describeShell returns where a shell started: the name of the mod in its folder, else the folder. */
 function describeShell(shell: Shell): string {
-  return workspace.listMods().find((mod) => mod.folder === shell.folder)?.descriptor.name ?? shell.folder;
+  return workspace.listMods().find((mod) => mod.dir === shell.folder)?.descriptor.name ?? shell.folder;
 }
 
 /** showHit scrolls the active shell to the given row and selects the find term in it. */

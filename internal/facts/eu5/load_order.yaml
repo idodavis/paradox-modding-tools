@@ -1,0 +1,43 @@
+# Which copy the game uses where two files define the same key, in Europa Universalis V.
+
+load_order:
+  entry_modes_in: common
+  source: wiki
+
+# In the order the game applies them, after every copy that has none.
+entry_modes:
+  INJECT_OR_CREATE:                 # INJECT_OR_CREATE:brave = { martial = 1 }
+    does: add
+    when_missing: create
+    source: wiki
+
+  REPLACE_OR_CREATE:
+    does: replace
+    when_missing: create
+    source: wiki
+
+  TRY_INJECT:
+    does: add
+    when_missing: nothing
+    source: wiki
+
+  TRY_REPLACE:
+    does: replace
+    when_missing: nothing
+    source: wiki
+
+  INJECT:
+    does: add
+    when_missing: error
+    source: wiki
+
+  REPLACE:
+    does: replace
+    when_missing: error
+    source: wiki
+
+localization:
+  keep: last mod
+  replace_folders:                  # * is the language
+    - localization/*/replace
+  source: dump

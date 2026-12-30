@@ -113,9 +113,9 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     return [{ id: "files", label: "Files", ignoreFilter: true, items }];
   }
   if (mode.value === "symbols") {
-    const items = (symbols.value ?? []).map(({ name, database, site }) => ({
+    const items = (symbols.value ?? []).map(({ name, database, label, site }) => ({
       label: name,
-      suffix: database,
+      suffix: `${label} · ${database}`,
       icon: "i-lucide-hash",
       onSelect: () =>
         editor.show(site.place, { lineNumber: site.range.startLineNumber, column: site.range.startColumn }),
@@ -171,10 +171,10 @@ function listSwitches(): CommandPaletteItem[] {
   );
   // The setting lists the checks turned off.
   const off = settings.value("code.checks").split(",");
-  const checkRows = (isOpen ? (checks.value ?? []) : []).map(({ code, title }) =>
+  const checkRows = (isOpen ? (checks.value ?? []) : []).map(({ code, label }) =>
     makeToggle(
       `setting.code.checks.${code}`,
-      { label: `Check: ${title}`, words: [code, findSetting("code.checks")?.words].join(" "), scope: "Code" },
+      { label: `Check: ${label}`, words: [code, findSetting("code.checks")?.words].join(" "), scope: "Code" },
       !off.includes(code),
       (on) => settings.writeItem("code.checks", code, !on),
     ),

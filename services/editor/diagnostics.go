@@ -3,22 +3,22 @@ package editor
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sync/errgroup"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
+	"paradox-modding-tools/internal/engine/patch"
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
-	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/services/workspace"
 )
 
-// Health question ids matching pmt.yaml.
+// Health question ids shared with services/health.
 const (
 	QuestionConflicts = "conflicts"
 	QuestionHealth    = "health"
@@ -40,8 +40,7 @@ const (
 )
 
 var (
-	certainDiagSource = facts.Source{Kind: facts.SourceFacts, Certainty: facts.CertaintyCertain}
-	patchableChecks   = []string{
+	patchableChecks = []string{
 		lang.CheckUnknownKey,
 		index.CheckUnresolved,
 		index.CheckUnknownLocKey,
@@ -189,17 +188,17 @@ func (s *Service) JudgeFile(ws *workspace.Workspace, filePath string) ([]jomini.
 }
 
 func isJudged(place workspace.Place) bool {
-	if place.Format == files.FormatGUI && place.Database == "" {
+	if place.Format == game.FormatGUI && place.Database == "" {
 		return false
 	}
 
 	rel := strings.ToLower(place.RelativePath)
 
-	return place.Format == files.FormatLocalization ||
+	return place.Format == game.FormatLocalization ||
 		place.Format.IsScript() ||
-		place.Format == files.FormatDescriptor ||
-		(place.Format == files.FormatText &&
-			place.Origin != files.OriginVanilla &&
+		place.Format == game.FormatDescriptor ||
+		(place.Format == game.FormatText &&
+			place.Origin != game.OriginVanilla &&
 			strings.HasSuffix(rel, ".yml"))
 }
 
@@ -212,10 +211,10 @@ func judgeDocument(
 
 	var diagnostics []jomini.Diagnostic
 	switch {
-	case place.Format == files.FormatDescriptor:
+	case place.Format == game.FormatDescriptor:
 		return finalizeDiagnostics(ws, place, tree, judgeDescriptor(ws, place, tree))
 
-	case place.Format == files.FormatLocalization:
+	case place.Format == game.FormatLocalization:
 		diagnostics = slices.Clone(document.Entries.Diagnostics)
 
 	case !place.Format.IsScript():
@@ -225,7 +224,7 @@ func judgeDocument(
 		diagnostics = slices.Clone(tree.Diagnostics)
 	}
 
-	if place.Origin == files.OriginVanilla {
+	if place.Origin == game.OriginVanilla {
 		return finalizeDiagnostics(ws, place, tree, diagnostics)
 	}
 
@@ -244,12 +243,8 @@ func judgeDocument(
 		diagnostics = append(diagnostics, judgeDefinitions(ws, patches, document)...)
 	}
 
-	narrowed := ws.Index
-	if place.Origin != "" {
-		narrowed = ws.Index.Narrow(append([]string{place.Origin}, ws.ListDependencies(place.Origin)...))
-	}
-
-	for _, diag := range narrowed.Judge(ws.Schema, ws.Index, document, ws.Languages(), ws.LoadTree) {
+	modIndex := ws.ModIndex(place.Origin)
+	for _, diag := range modIndex.Judge(ws.Schema, ws.Index, document, ws.Languages(), ws.LoadTree) {
 		if len(diag.Related) == 0 {
 			diag = applyPatches(patches, diag)
 		}
@@ -265,7 +260,7 @@ func judgeDescriptor(
 	place workspace.Place,
 	tree *jomini.Tree,
 ) []jomini.Diagnostic {
-	descriptor, err := workspace.ParseDescriptor(place.Path, tree.Src)
+	descriptor, err := game.ParseDescriptor(place.Path, tree.Src)
 	version := ws.Schema.Version
 	matches, known := patch.MatchVersion(descriptor.SupportedVersion, version)
 	if err != nil || matches || !known {
@@ -286,14 +281,14 @@ func judgeDescriptor(
 	diag := jomini.MakeDiagnostic(
 		CheckSupportedVersion,
 		span,
-		certainDiagSource,
+		facts.Certain,
 		modName,
 		descriptor.SupportedVersion,
 		version,
 	)
 	diag.Facts = map[string]string{
 		factName:    modName,
-		"database":  lang.DescribeDefinition("", false),
+		"database":  "",
 		"mod":       modName,
 		"supported": descriptor.SupportedVersion,
 		"version":   version,
@@ -312,7 +307,7 @@ func applyPatches(patches patch.Patches, diag jomini.Diagnostic) jomini.Diagnost
 		next := jomini.MakeDiagnostic(
 			CheckPatchRenamed,
 			diag.Span,
-			certainDiagSource,
+			facts.Certain,
 			name,
 			replacement,
 			version,
@@ -328,7 +323,7 @@ func applyPatches(patches patch.Patches, diag jomini.Diagnostic) jomini.Diagnost
 		next := jomini.MakeDiagnostic(
 			CheckPatchRemoved,
 			diag.Span,
-			certainDiagSource,
+			facts.Certain,
 			name,
 			version,
 		)
@@ -350,13 +345,13 @@ func judgeCopy(ws *workspace.Workspace, place workspace.Place) []jomini.Diagnost
 	diag := jomini.MakeDiagnostic(
 		CheckGameFileChanged,
 		jomini.Span{},
-		certainDiagSource,
+		facts.Certain,
 		string(change.Status),
 		version,
 	)
 	diag.Facts = map[string]string{
 		factName:   change.RelativePath,
-		"database": lang.DescribeDefinition(lang.FilesDatabase, false),
+		"database": lang.FilesDatabase,
 		"status":   string(change.Status),
 		"version":  version,
 	}
@@ -390,15 +385,12 @@ func judgeDefinitions(
 		diag := jomini.MakeDiagnostic(
 			CheckGameDefChanged,
 			definition.Span,
-			certainDiagSource,
+			facts.Certain,
 			definition.Name,
 			"changed",
 			version,
 		)
-		diag.Facts = lang.DescribeReference(lang.Reference{
-			Database: definition.Database,
-			Name:     definition.Name,
-		})
+		diag.Facts = lang.DescribeReference(definition.ToReference())
 		diag.Facts["status"] = "changed"
 		diag.Facts["version"] = version
 		diagnostics = append(diagnostics, diag)
@@ -416,7 +408,7 @@ func judgeHeader(file *loc.File, place workspace.Place) []jomini.Diagnostic {
 	diag := jomini.MakeDiagnostic(
 		CheckHeaderMismatch,
 		jomini.Span{},
-		certainDiagSource,
+		facts.Certain,
 		loc.DescribeLanguage(suffix),
 		loc.DescribeLanguage(file.Language),
 	)
@@ -433,7 +425,7 @@ func judgeFolders(place workspace.Place) []jomini.Diagnostic {
 			diag := jomini.MakeDiagnostic(
 				CheckWrongLocFolder,
 				jomini.Span{},
-				certainDiagSource,
+				facts.Certain,
 				right,
 				folder,
 			)
@@ -453,25 +445,17 @@ func finalizeDiagnostics(
 ) []jomini.Diagnostic {
 	for position := range diagnostics {
 		diag := &diagnostics[position]
-		check, _ := facts.LookupCheck(diag.Code)
-		diag.Label = check.Title
-		diag.Topic = check.Topic
-		diag.Severity = cmp.Or(diag.Severity, facts.CapSeverity(check.Severity, diag.Source))
 		diag.Range = jomini.ToRange(tree.Src, tree.Lines, diag.Span)
 		if diag.Facts == nil {
 			diag.Facts = map[string]string{}
 		}
 
-		if diag.Source.Kind == 0 {
-			if len(diag.Args) > 0 {
-				diag.Facts["why"] = diag.Args[0]
-			}
-
-			diag.Sentence = facts.FormatSentence(check.Sentence, diag.Args...)
+		if diag.Source.Kind == 0 && len(diag.Args) > 0 {
+			diag.Facts["why"] = diag.Args[0]
 		}
 
 		if len(diag.Related) > 0 {
-			attachRelatedRange(ws, place, check, diag)
+			attachRelatedRange(ws, place, diag)
 		}
 	}
 
@@ -481,7 +465,6 @@ func finalizeDiagnostics(
 func attachRelatedRange(
 	ws *workspace.Workspace,
 	place workspace.Place,
-	check facts.Check,
 	diag *jomini.Diagnostic,
 ) {
 	related := &diag.Related[0]
@@ -494,9 +477,9 @@ func attachRelatedRange(
 	diag.Facts["mod"] = ws.DescribeMod(place.Origin)
 	diag.Facts["other"] = otherMod
 	diag.Facts["file"] = related.RelativePath
-	if check.ElsewhereSentence != "" {
+	if check, _ := facts.LookupCheck(diag.Code); check.WhenElsewhere != "" {
 		diag.Args = []string{otherMod, keyOrName}
-		diag.Sentence = facts.FormatSentence(check.ElsewhereSentence, diag.Args...)
+		diag.Sentence = facts.FormatSentence(check.WhenElsewhere, diag.Args...)
 	}
 }
 
@@ -516,9 +499,9 @@ func DiagnosticSegments(diag jomini.Diagnostic) []facts.SentenceSegment {
 		return []facts.SentenceSegment{{Text: diag.Sentence}}
 	}
 
-	template := check.Sentence
-	if len(diag.Related) > 0 && check.ElsewhereSentence != "" {
-		template = check.ElsewhereSentence
+	template := check.Message
+	if len(diag.Related) > 0 && check.WhenElsewhere != "" {
+		template = check.WhenElsewhere
 	}
 
 	if len(diag.Args) == 0 && facts.CountPlaceholders(template) > 0 {
@@ -526,33 +509,4 @@ func DiagnosticSegments(diag jomini.Diagnostic) []facts.SentenceSegment {
 	}
 
 	return facts.FormatSegments(template, diag.Args...)
-}
-
-// JoinSegments concatenates styled sentence segments into one plain string.
-func JoinSegments(segments []facts.SentenceSegment) string {
-	var text strings.Builder
-	for _, segment := range segments {
-		text.WriteString(segment.Text)
-	}
-
-	return text.String()
-}
-
-// DescribeCount formats an integer with thousands commas, such as 1,350.
-func DescribeCount(count int) string {
-	text := strconv.Itoa(count)
-	for start := len(text) - 3; start > 0 && text[start-1] != '-'; start -= 3 {
-		text = text[:start] + "," + text[start:]
-	}
-
-	return text
-}
-
-// Plural formats count with its singular or plural noun, such as 1 file or 1,350 files.
-func Plural(count int, noun, nouns string) string {
-	if count == 1 {
-		return DescribeCount(count) + " " + noun
-	}
-
-	return DescribeCount(count) + " " + nouns
 }

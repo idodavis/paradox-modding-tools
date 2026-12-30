@@ -3,7 +3,7 @@
 import { computed, shallowRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 
 import { canSaveAsDds } from "../../app/commands";

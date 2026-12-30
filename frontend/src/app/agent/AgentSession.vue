@@ -121,7 +121,7 @@ const followed = computed(() =>
 );
 // The user's own mods that joined the workspace after the session's agent started, whose files it misses.
 const joined = computed(() =>
-  session.id ? workspace.listOwnMods().filter((mod) => !session.folders.includes(mod.folder)) : [],
+  session.id ? workspace.listOwnMods().filter((mod) => !session.folders.includes(mod.dir)) : [],
 );
 // The line over what the session's agent follows shows once the agent runs, unless the user turned it off.
 const isFollowingShown = computed(
@@ -202,9 +202,9 @@ const fileGroups = computed(() => [
   {
     id: "definitions",
     label: "Definitions",
-    items: (definitions.value ?? []).map(({ name, database, site }) => ({
+    items: (definitions.value ?? []).map(({ name, database, label, site }) => ({
       label: name,
-      suffix: `${database} · ${site.place.relativePath}:${site.line}`,
+      suffix: `${label || database} · ${site.place.relativePath}:${site.line}`,
       onSelect: () => pick(toChip(site.place, name, site.line, site.range.endLineNumber || site.line)),
     })),
   },

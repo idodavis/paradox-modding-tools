@@ -7,7 +7,9 @@ export {
 };
 
 export type {
+    InstalledShell,
     OutputSite,
     Screen,
-    Shell
+    Shell,
+    ShellVariable
 } from "./models.js";

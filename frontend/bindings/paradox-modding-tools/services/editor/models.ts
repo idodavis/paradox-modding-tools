@@ -3,16 +3,16 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as jomini$0 from "../../internal/engine/jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as lang$0 from "../../internal/engine/lang/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as schema$0 from "../../internal/engine/schema/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../internal/files/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as jomini$0 from "../../internal/jomini/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as lang$0 from "../../internal/lang/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as schema$0 from "../../internal/schema/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
@@ -65,23 +65,15 @@ export interface DocumentSymbol {
 }
 
 /**
- * Edit is one change to a file's text in Monaco's range form.
- */
-export interface Edit {
-    "range": jomini$0.Range;
-    "text": string;
-}
-
-/**
  * Fix is one quick fix offered for a diagnostic, with its edits grouped by file path.
  */
 export interface Fix {
     "title": string;
     "code": string;
     "isGuess"?: boolean;
-    "edits": { [_ in string]?: Edit[] | null } | null;
+    "edits": { [_ in string]?: workspace$0.Edit[] | null } | null;
     "creates"?: string;
-    "reveal"?: Site | null;
+    "reveal"?: workspace$0.Site | null;
     "summary"?: string;
 }
 
@@ -109,22 +101,21 @@ export interface Hint {
 export interface HoverCard {
     "title": string;
     "kind": string;
-    "constructKind"?: string;
     "description"?: string;
     "quote"?: string;
     "comment"?: string;
     "rows"?: HoverCardRow[] | null;
-    "lexicon"?: string;
+    "lexicon"?: lang$0.SymbolKind;
     "stale"?: boolean;
     "inferred": boolean;
     "color"?: string;
     "picture"?: string;
     "silhouette"?: boolean;
     "node"?: string;
-    "sites"?: Site[] | null;
+    "sites"?: workspace$0.Site[] | null;
     "history"?: HoverCardRow[] | null;
     "range": jomini$0.Range;
-    "category"?: string;
+    "category"?: lang$0.Category;
 }
 
 /**
@@ -147,7 +138,7 @@ export interface Legend {
  * LexiconDatabase is one database tab of the script lexicon.
  */
 export interface LexiconDatabase {
-    "id": string;
+    "id": lang$0.SymbolKind;
     "label": string;
     "database": string;
 }
@@ -157,6 +148,7 @@ export interface LexiconDatabase {
  */
 export interface LexiconRow {
     "database": string;
+    "kind": lang$0.SymbolKind;
     "key": string;
     "description": string;
     "example": string;
@@ -164,7 +156,7 @@ export interface LexiconRow {
     "target"?: string;
     "status": schema$0.Status;
     "version": string;
-    "defined"?: Site | null;
+    "defined"?: workspace$0.Site | null;
 }
 
 /**
@@ -185,41 +177,11 @@ export interface Signature {
 }
 
 /**
- * Site is one spot in a file that an answer points at.
- */
-export interface Site {
-    "place": workspace$0.Place;
-
-    /**
-     * Line counts from 1. Range and Text stay empty when the answer did not read the file.
-     */
-    "line": number;
-    "range": jomini$0.Range;
-    "text"?: string;
-
-    /**
-     * Kept reports whether the game keeps the definition, and Reason why.
-     */
-    "kept": boolean;
-    "reason"?: lang$0.WinnerReasonKey;
-
-    /**
-     * Label is the winner reason in words, or why the file is hidden.
-     */
-    "label"?: string;
-    "defines"?: string[] | null;
-
-    /**
-     * Holder is the enclosing definition key for a nested copy in a database that keeps every copy.
-     */
-    "holder"?: string;
-}
-
-/**
  * WorkspaceSymbol is one definition or localization entry matched across the workspace.
  */
 export interface WorkspaceSymbol {
     "name": string;
     "database": string;
-    "site": Site;
+    "label"?: string;
+    "site": workspace$0.Site;
 }

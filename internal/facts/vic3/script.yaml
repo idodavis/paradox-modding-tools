@@ -1,0 +1,149 @@
+# What effects, triggers and the rest of the language accept in Victoria 3.
+
+control_flow:
+  hidden_trigger:
+    accepts: trigger block
+    source: dump
+
+  custom_tooltip_no_bullet:
+    accepts: key from localization or effect block
+    fields:
+      text: key from localization
+    source: dump
+
+iterators:
+  # What shared says of these four holds as well.
+  every_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+
+  random_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+
+  ordered_*:
+    fields:
+      alternative_limit: trigger block
+      custom: key from localization
+
+  any_*:
+    fields:
+      filter: trigger block
+
+  # The dumps of the game leave these four out.
+  any_province:
+    accepts: trigger block or formula block
+    source: observed
+    scopes: [state]
+    leads_to: province
+
+  every_province:
+    accepts: effect block or formula block
+    source: observed
+    scopes: [state]
+    leads_to: province
+
+  ordered_province:
+    accepts: effect block or formula block
+    source: observed
+    scopes: [state]
+    leads_to: province
+
+  random_province:
+    accepts: effect block or formula block
+    source: observed
+    scopes: [state]
+    leads_to: province
+
+  # Here * is the short_key of a definition in common/geographic_regions.
+  every_country_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  random_country_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  ordered_country_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  any_country_in_*:
+    accepts: trigger block or formula block
+    source: docs
+
+  every_province_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  random_province_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  ordered_province_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  any_province_in_*:
+    accepts: trigger block or formula block
+    source: docs
+
+  every_state_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  random_state_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  ordered_state_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  any_state_in_*:
+    accepts: trigger block or formula block
+    source: docs
+
+  every_state_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  random_state_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  ordered_state_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  any_state_region_in_*:
+    accepts: trigger block or formula block
+    source: docs
+
+  every_strategic_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  random_strategic_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  ordered_strategic_region_in_*:
+    accepts: effect block or formula block
+    source: docs
+
+  any_strategic_region_in_*:
+    accepts: trigger block or formula block
+    source: docs
+
+event_targets:
+  p:
+    accepts: key from map_data
+    source: observed
+
+data_functions:
+  GetArticleType:                   # [GetArticleType('law_commitment').GetName]
+    accepts: key from treaty_articles
+    source: observed

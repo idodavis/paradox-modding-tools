@@ -1,5 +1,5 @@
 /** How a tab shows each file format, and each file's icon. */
-import type { Format } from "@internal/files/models";
+import type { Format } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 import animIcon from "../fileicons/paradox-anim.svg?url";
 import assetIcon from "../fileicons/paradox-asset.svg?url";

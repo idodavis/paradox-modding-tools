@@ -1,0 +1,607 @@
+# What PMT knows of the databases of Crusader Kings III.
+
+databases:
+  events:
+    fields:
+      left_portrait: event_portrait
+      right_portrait: event_portrait
+      widget: event_widget
+      widgets: event_widgets
+    source: observed
+    keep: highest id_override_priority      # events/_events.info
+    title_key: "*.t"
+    description_key: "*.desc"
+    start_scope: scope                      # events/_events.info
+    start_scopes:
+      "": character                         # the scope where an event does not write the field
+
+  ai_goaltypes:
+    label: AI goal type
+
+  ai_war_stances:
+    label: AI war stance
+
+  decisions:
+    fields:
+      widget: decision_widget
+    source: docs
+    files: common/decisions/**
+    subgroup: decision_group_type
+
+  task_contracts:
+    title_key: "*_contract"
+    description_key: "*_desc"
+    subgroup: group
+
+  landed_titles:                    # e_france = { k_france = { } }
+    fields:
+      ai_primary_priority: number
+      personal_relation_entry: block
+      province: key from province
+    source: observed
+    inside: "**"
+    key: "[hekdcb]_*"
+
+  laws:
+    subgroup: law_group_type
+
+  contracts:
+    label: subject contract
+
+  subject_contracts_groups:
+    label: subject contract group
+
+  tax_slots_types:
+    label: tax slot type
+
+  obligations:
+    label: tax slot obligation
+
+  men_at_arms_types:
+    subgroup: type
+
+  casus_belli_types:
+    subgroup: group
+
+  raids_intents:
+    label: raid intent
+
+  court_positions_types:
+    label: court position
+
+  tasks:
+    label: court position task
+
+  council_tasks:
+    subgroup: position
+    fires: [monthly_on_action]
+    parent: clone
+
+  scheme_types:
+    subgroup: category
+    fires: [on_monthly/**]
+
+  schemes_pulse_actions:
+    label: scheme pulse action
+
+  agent_types:
+    label: scheme agent type
+
+  activity_types_options:
+    files: common/activities/activity_types
+    inside: "*/options"
+    label: activity option
+
+  phases:
+    files: common/activities/activity_types
+    inside: "*/phases"
+    label: activity phase
+
+  activities_intents:
+    label: activity intent
+
+  activities_pulse_actions:
+    label: activity pulse action
+
+  situation_situations:
+    label: situation
+    title_key: situation_*
+    description_key: situation_*_desc
+    subgroup: situation_group_type
+    dump_word: SITUATION_TYPE
+
+  struggle_struggles:
+    label: struggle
+
+  phase_list:
+    files: common/struggle/struggles
+    inside: "*/phase_list"
+    label: struggle phase
+
+  legend_seeds:
+    subgroup: type
+
+  artifacts_types:
+    label: artifact type
+    title_key: ["*", artifact_*]
+    subgroup: slot
+
+  features:
+    label: artifact feature
+    subgroup: group
+
+  feature_groups:
+    label: artifact feature group
+
+  slots:
+    label: artifact slot
+
+  templates:
+    label: artifact template
+
+  visuals:
+    label: artifact visual
+
+  blueprints:
+    label: artifact blueprint
+
+  doctrine_group_types:
+    subgroup: category
+
+  culture_cultures:
+    label: culture
+    subgroup: heritage
+    dump_word: CULTURE
+
+  traditions:
+    fields:
+      category: required
+    source: docs
+    picture: gfx/interface/icons/culture_tradition/4-items/{layers/4}
+    subgroup: category
+
+  innovations:
+    picture: "{icon}"
+    subgroup: culture_era
+    kind: technology
+    relations:
+      unlock_*: unlocks
+      culture_era: era
+
+  eras:
+    label: culture era
+    painting: gfx/interface/window_culture/culture_era_illustrations/*
+    kind: era
+
+  pillars:
+    label: culture pillar
+    subgroup: type
+
+  name_equivalency:
+    label: name equivalent
+
+  buildings:
+    fields:
+      ai_economic_terrain_modifier: terrain_modifier
+      market_terrain_modifier: terrain_modifier
+      province_terrain_modifier: terrain_modifier
+      character_potential_trade_good_modifier: potential_trade_good_modifier
+      county_potential_trade_good_modifier: potential_trade_good_modifier
+      province_potential_trade_good_modifier: potential_trade_good_modifier
+      trade_good_need: trade_good_need
+    source: docs
+    files: common/buildings/**
+    title_key: ["*", building_type_*]
+    description_key: ["*_desc", building_type_*_desc]
+    silhouette: gfx/interface/icons/building_types/{type_icon}
+    kind: building
+    relations:
+      next_building: next level
+
+      trade_good_need/trade_good:             # trade_good_need = { trade_good = iron amount = 2 }
+        relation: consumes
+        amount: amount
+
+      trade_good_need/trade_good_category:
+        relation: consumes
+        amount: amount
+
+      # What a need gives comes before what the building makes: the first line that fits is taken.
+      trade_good_need/modifiers/**/*_production_add: gives trade_good_types
+      trade_good_need/modifiers/**/*_production_mult:
+        gives trade_good_types or trade_good_categories
+      trade_good_need/modifiers/**/*_production_flat: gives trade_good_types
+      "**/*_production_add": produces trade_good_types
+      "**/*_production_mult": boosts trade_good_types or trade_good_categories
+      can_construct*/**: unlocked by innovations
+
+  domiciles_buildings:
+    label: domicile building
+    title_key: "*_domicile_building"
+    description_key: "*_domicile_building_desc"
+    silhouette: "{asset/icon}"
+    kind: building
+    relations:
+      previous_building: previous level
+      allowed_domicile_types: part of
+
+  domiciles_types:
+    label: domicile type
+    title_key: "*_domicile_type"
+    silhouette: "{icon}"
+    painting: "{illustration}"
+    kind: building_group
+
+  great_projects_types:
+    label: great project type
+
+  messages:
+    fields:
+      message_filter_type: key from message_filter_types
+    source: observed
+    kind: message
+
+  lifestyle_perks:
+    subgroup: lifestyle
+
+  focuses:
+    subgroup: lifestyle
+
+  dynasty_perks:
+    subgroup: legacy
+
+  deathreasons:
+    label: death reason
+
+  characters:                       # 140 = { father = 139 1066.1.1 = { trait = brave } }
+    accepts: block or effect block
+    fields:
+      any date: block or effect block
+      father: key from characters or string
+      mother: key from characters or string
+    source: docs
+    files: history/characters/**
+    keep: highest history_override_priority # history/_characters.info
+    joined_fields: [any date]
+
+  traits:                           # brave = { category = personality martial = 2 }
+    accepts: modifier block
+    source: docs
+    picture:
+      - gfx/interface/icons/traits/{icon}
+      - gfx/interface/icons/traits/{icon/**/desc}
+      - gfx/interface/icons/traits/*
+    subgroup: category
+    second_keys_of: tracks
+
+  tracks:                           # lifestyle_hunter = { tracks = { hunter = { } } }
+    files: common/traits
+    inside: "*/tracks"
+    label: trait track
+
+  dna_data:
+    label: character DNA
+    plural: character DNA
+
+  accessories:
+    label: portrait accessory
+    plural: portrait accessories
+
+  character_interactions:
+    fields:
+      send_option: send_option
+    source: docs
+    subgroup: category
+
+  opinion_modifiers:
+    files: common/opinion_modifiers/**
+
+  province:                         # 2333;126;9;129;PARIS;x;
+    files: map_data/definition.csv
+    key: first column
+    label: province
+
+  environment:
+    files: gfx/map/environment
+    key: file name
+
+  borders:
+    label: map border
+
+  table_styles:
+    label: map table style
+
+  textures:
+    label: map effect texture
+
+  mapeditor:
+    label: map editor
+
+  patterns:
+    label: coat of arms pattern
+
+  map_object_data:
+    files: gfx/map/map_object_data/**
+    key: none
+
+  gui_types:
+    keep: first
+
+  gui_templates:
+    keep: first
+
+  scripted_guis:
+    start_scope: scope
+
+  hud_skins:
+    label: HUD skin
+
+  event_window_widgets:
+    files: gui/event_window_widgets
+    key: file name
+
+  data_binding:                     # macro = { definition = "CalculateScriptValue(Target,Name)" }
+    files: data_binding
+    key: field definition
+
+  music_player_categories:
+    files: music/music_player_categories
+    key: field id
+
+  in_game:
+    label: in-game music
+    plural: in-game music
+
+  main_themes:
+    label: main theme music
+    plural: main theme music
+
+  ambience:
+    label: map sound
+
+  message_filter_types:
+    subgroup: group
+
+  tutorial_lessons:
+    subgroup: chain
+
+  bookmarks:
+    subgroup: group
+
+  bookmarks_groups:
+    label: bookmark group
+
+  alias:                            # vassal = { alias = { vassals vassalize } }
+    files: common/game_concepts
+    inside: "*/alias"
+    key: value
+    second_keys_of: game_concepts
+
+  character_groups:
+    label: court scene group
+
+  character_roles:
+    label: court scene role
+
+  scene_settings:
+    files: gfx/court_scene/scene_settings/**
+    key: file name
+    label: court scene setting
+
+  scene_cultures:
+    label: court scene culture
+
+  scene_environment:
+    files: gfx/court_scene/scene_environment
+    key: file name
+    label: court scene lighting
+    plural: court scene lighting
+
+  colored_emblems:
+    subgroup: category
+
+  on_actions:
+    files: common/on_action/**
+    single_fields: [trigger, effect]
+
+  titles:                           # k_france = { 1066.10.14 = { holder = 140 } }
+    fields:
+      any date: title_history
+    source: observed
+    files: history/titles/**
+    key: key from landed_titles
+    label: title history
+    plural: title history
+
+  faiths:
+    files: history/faiths
+    key: key from faith_types
+
+  provinces:
+    files: history/provinces
+    key: key from province
+    label: province history
+    plural: province history
+
+  province_terrain:                 # 1=mountains
+    key: key from province
+
+  province_mapping:                 # 3266 = 3276
+    accepts: key from province
+    source: docs
+    files: history/province_mapping
+    key: key from province
+
+  history_cultures:                 # history/cultures/acehnese.txt adds to acehnese
+    files: history/cultures
+    key: file name from culture_cultures or pillars
+    label: culture history
+    plural: culture history
+    title_key: "*"
+
+  history_situations:
+    accepts: open block
+    fields:
+      any date: dated_effect
+    source: observed
+    files: history/situations
+    key: none
+    keep: all
+    label: situation history
+    plural: situation history
+
+  history_struggles:
+    accepts: open block
+    fields:
+      any date: dated_effect
+    source: observed
+    files: history/struggles
+    key: none
+    keep: all
+    label: struggle history
+    plural: struggle history
+
+  wars:
+    files: history/wars
+    key: none
+    keep: all
+
+  trait_groups:                     # education_intrigue_1 = { group = education_intrigue }
+    files: common/traits
+    key: field group
+    keep: all
+    title_key: ["*", trait_*]
+    picture: gfx/interface/icons/traits/*
+    second_keys_of: traits
+
+  trait_group_equivalences:
+    files: common/traits
+    key: field group_equivalence
+    keep: all
+    second_keys_of: traits
+
+  men_at_arms_base_types:           # housecarls = { type = heavy_infantry }
+    files: common/men_at_arms_types
+    key: field type
+    keep: all
+
+  dynamic_definitions:
+    files: common/coat_of_arms/dynamic_definitions
+    key: key from landed_titles
+    label: dynamic coat of arms
+    plural: dynamic coats of arms
+
+  parameters:                       # parameters = { my_parameter = yes other_parameter }
+    files: common/**
+    inside: ["**/parameters", "**/*_parameters"]
+    key: key or value
+    keep: all
+
+  common_modifiers:
+    accepts: modifier block
+    source: observed
+    files: common/modifiers
+
+  districts:
+    title_key: "*"
+    description_key: "*_desc"
+    painting: "{background/reference}"
+    kind: building_group
+    relations:
+      primary_building: has part
+      buildings: has part
+
+  faith_types:
+    dump_word: FAITH
+
+  holdings:
+    kind: building_group
+    relations:
+      primary_district: has part
+      districts: has part
+
+  lifestyles:
+    title_key: "*_name"
+    description_key: "*_desc"
+
+  trade_good_categories:
+    title_key: ["*", game_concept_trade_goods]
+    picture: gfx/interface/icons/trade/trade_good_categories/*
+    kind: good_category
+    relations:
+      trade_goods: has part trade_good_types
+
+  trade_good_types:
+    picture: gfx/interface/icons/trade/trade_goods/*
+    kind: good
+
+  county_potential_trade_goods:
+    relations:
+      same key: has resource trade_good_types
+
+  portrait_animations:
+    fields:
+      default: default_animation
+      male: animation_variants
+    source: observed
+
+  genes:
+    fields:
+      ugliness_feature_categories: block
+    source: observed
+
+  game_concepts:
+    title_key: game_concept_*
+    description_key: game_concept_*_desc
+
+  confederation_types:
+    title_key: confederation_type_*_name
+
+  creation_names:
+    label: new culture name
+    title_key: "*_name"
+
+  diarchy_mandates:
+    title_key: "*_mandate"
+    description_key: "*_mandate_desc"
+
+  diarchy_types:
+    title_key: "*_diarchy_type"
+
+  epidemics:
+    title_key: epidemic_*
+
+  house_aspirations:
+    title_key: "*_house_aspiration"
+
+  message_group_types:
+    title_key: message_group_type_*
+
+  modifier_definition_formats:
+    label: modifier
+    title_key: [MOD_*, MOD_*_ADD, MOD_MONTHLY_*, "*"]
+
+  succession_election:
+    title_key: "*_succession_law"
+
+  tenet_types:
+    title_key: "*_name"
+
+  doctrine_types:
+    silhouette: gfx/interface/icons/faith_doctrines/{icon}
+
+  defines:
+    fires:
+      - DEFAULT_HOLDER_INFECTION_EVENT
+      - DEFAULT_LIEGE_INFECTION_EVENT
+      - DEFAULT_REALM_INFECTION_EVENT
+
+  puppets_types:
+    label: puppet type
+
+  actions:
+    label: puppet action
+    fires: [decision]
+
+  dlc_metadata:
+    label: DLC

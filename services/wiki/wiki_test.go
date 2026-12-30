@@ -15,8 +15,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/fetch"
-	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -79,7 +79,7 @@ func TestService_FindPages(t *testing.T) {
 		"Scripted effect",
 		"GUI",
 	}
-	listing := Listing{Pages: titles, RefreshedAt: time.Now()}
+	listing := PageList{Pages: titles, RefreshedAt: time.Now()}
 	client := service.resolveClient(ws)
 	if err := app.WriteJSON(client.resolveListingPath(), listing); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestService_ListPatchNotes(t *testing.T) {
 	service, ws := openService(t)
 	client := service.resolveClient(ws)
 	const minor = "1.30"
-	listing := Listing{
+	listing := PageList{
 		Versions:    []string{"1.9", minor, "1.30.X", "1.10"},
 		RefreshedAt: time.Now(),
 	}
@@ -120,7 +120,8 @@ func TestService_ListPatchNotes(t *testing.T) {
 	}
 
 	keepPage(t, client, `<h2><span id="Modding">Modding</span></h2><p>text</p>`, "Patch 1.9")
-	keepPage(t, client, `<h2>Balance</h2><p>some modding is mentioned, released on 2026-09-30</p>`, "Patch 1.30")
+	keepPage(t, client, `<h2>Balance</h2><p>some modding is mentioned in a <b>paragraph</b>, released on 2026-09-30</p>`,
+		"Patch 1.30")
 	keepPage(t, client, `<h3>Modding changes</h3>`, "Patch 1.30.X")
 
 	notes, err := service.ListPatchNotes()
@@ -309,7 +310,7 @@ func openService(t *testing.T) (*Service, *workspace.Workspace) {
 
 	wsp := &workspace.Service{Config: config, Build: "1"}
 	wsp.Open("w1")
-	t.Cleanup(wsp.Close)
+	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	ws, err := wsp.OpenWorkspace()
 	if err != nil {
 		t.Fatal(err)

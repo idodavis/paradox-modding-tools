@@ -225,7 +225,7 @@ function setStep(index: string | number | undefined): void {
             :taken="listed"
             @add="
               addFolders(
-                $event.map((mod) => ({ dir: mod.folder, title: mod.descriptor.name })),
+                $event.map((mod) => ({ dir: mod.dir, title: mod.descriptor.name })),
                 true,
               )
             "

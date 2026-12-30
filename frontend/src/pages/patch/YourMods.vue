@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
 import { groupBy, sortBy, sumBy, uniq } from "es-toolkit";
 
-import type { Diagnostic } from "@services/health/models";
+import { CheckKind, type Diagnostic } from "@services/health/models";
 import { compareWithGame } from "../../app/commands";
 import { describeCount, list, plural } from "../../lib/format";
 import { keys, patchesQuery, reportQuery, stateQuery, tiesQuery, useSeverities } from "@/queries";
@@ -49,11 +49,11 @@ const cards = computed(() => {
   const diagnostics = groupBy(report.value?.patch.diagnostics ?? [], (diagnostic) => diagnostic.origin);
   const tied = groupBy(ties.value ?? [], (tie) => tie.modId);
   return workspace.listMods().map((mod) => {
-    const byCode = groupBy(diagnostics[mod.id] ?? [], (diagnostic) => diagnostic.code);
-    const renamed = byCode["renamed-by-a-game-patch"] ?? [];
-    const removed = byCode["removed-by-a-game-patch"] ?? [];
-    const files = byCode["game-file-changed-under-the-copy"] ?? [];
-    const definitions = byCode["game-definition-changed-under-the-copy"] ?? [];
+    const byKind = groupBy(diagnostics[mod.id] ?? [], (diagnostic) => diagnostic.kind ?? "");
+    const renamed = byKind[CheckKind.KindPatchRenamed] ?? [];
+    const removed = byKind[CheckKind.KindPatchRemoved] ?? [];
+    const files = byKind[CheckKind.KindChangedFile] ?? [];
+    const definitions = byKind[CheckKind.KindChangedDefinition] ?? [];
     const breaking = (tied[mod.id] ?? []).filter((tie) => tie.breaking);
     const added = (tied[mod.id] ?? []).filter((tie) => tie.new);
     const counts = [
@@ -69,7 +69,7 @@ const cards = computed(() => {
       { word: "new", count: added.length, color: "success" },
     ].filter((row) => row.count);
     // Where the mod's descriptor names another game version than the game's.
-    const version = byCode["made-for-another-game-version"]?.[0]?.sites?.[0];
+    const version = byKind[CheckKind.KindOtherVersion]?.[0]?.sites?.[0];
     // Made for the game's version, as Go judged it, and nothing changed in it.
     const quiet = !!mod.start && mod.judged && !counts.length && !version;
     return { mod, renamed, removed, files, definitions, breaking, added, counts, quiet, version };

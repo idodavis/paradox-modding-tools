@@ -20,7 +20,7 @@ export const DIFF_OPTIONS: editor.IDiffEditorConstructionOptions = {
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import * as editorApi from "@services/editor/service";
 import { plural } from "../lib/format";
 import { paintModel } from "../lib/syntax";

@@ -9,7 +9,7 @@ import type { SelectItem, TabsItem } from "@nuxt/ui";
 
 import { findCommand } from "../commands";
 import { TOOL_CHOICES } from "../pages";
-import { describeDumps, matchQuery } from "../../lib/format";
+import { matchQuery } from "@/lib/format";
 import {
   checksQuery,
   installedShellsQuery,
@@ -127,7 +127,7 @@ const GUIDED = [
   },
 ];
 const ALWAYS_THERE = [
-  "Override one entry",
+  "Override one definition",
   "Launch and the error log",
   "The start page",
   "Where you left off",
@@ -239,7 +239,7 @@ const order = computed({
     reorder(next.map((mod) => mod.id));
   },
 });
-const dumps = computed(() => state.value && describeDumps(state.value.dumps));
+const dumps = computed(() => state.value?.dumps);
 const custom = computed(() => !!record.value?.gameColor || mods.value.some((mod) => store.isCustom(mod.color)));
 const theme = computed(() => settings.theme());
 const pickedFamily = computed(() => settings.value("appearance.theme"));
@@ -253,7 +253,7 @@ const sections = computed(() => {
       search.value,
       item.label,
       ...(catalog.value ?? []).filter((row) => row.section === item.value).map((row) => `${row.label} ${row.words}`),
-      ...(item.value === "checks" ? (checks.value ?? []).map(({ title, code }) => `${title} ${code}`) : []),
+      ...(item.value === "checks" ? (checks.value ?? []).map(({ label, code }) => `${label} ${code}`) : []),
     );
   return shownGroups.value
     .map((group) => ({ ...group, sections: group.sections.filter(matches) }))
@@ -297,7 +297,7 @@ const { mutate: reorder } = useMutation({
   onError: () => (preview.value = undefined),
 });
 const { mutate: updateMod } = useMutation({
-  mutation: ({ modId, folder }: { modId: string; folder: string }) => store.updateMod(id.value, modId, { folder }),
+  mutation: ({ modId, dir }: { modId: string; dir: string }) => store.updateMod(id.value, modId, { dir }),
 });
 const { mutate: resetColors } = useMutation({ mutation: () => workspace.ResetColors(id.value) });
 const { mutate: rescan } = useRescan();
@@ -677,10 +677,10 @@ async function remove(): Promise<void> {
                         </span>
                         <FileSelector
                           v-if="mod.broken"
-                          :path="mod.folder"
+                          :path="mod.dir"
                           folder
                           :filter="[]"
-                          @update:path="updateMod({ modId: mod.id, folder: $event })"
+                          @update:path="updateMod({ modId: mod.id, dir: $event })"
                         >
                           <template #default="{ browse }">
                             <UButton label="Locate" @click.stop="browse" />

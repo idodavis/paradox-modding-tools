@@ -1,6 +1,6 @@
 <script lang="ts">
-import { RelationKind } from "@internal/index/models";
-import type { Condition, Fact, Node } from "@services/almanac/models";
+import { RelationKind } from "@internal/engine/index/models";
+import { ConditionClass, NodeRole, type Condition, type Fact, type Node } from "@services/almanac/models";
 
 import { HIDDEN, labelOf, LOOKS, QUIET } from "./NodePicture.vue";
 
@@ -23,34 +23,24 @@ export type Shape =
   | "good"
   | "technology";
 
-/** The starts of the ids Go makes for the nodes that stand for several: a fold, a loop's fold, a marker, a group. */
-export const FOLD = "more";
-export const LOOP = "loop:";
-export const MARKER = "back:";
-const GROUPS = ["in:", "out:"];
 /** GOODS are the kinds of a good and of a category of goods. */
 export const GOODS: (string | undefined)[] = ["good", "good_category"];
 
-/** isGroup reports whether an id is a group's on a good's canvas. */
-export function isGroup(id: string): boolean {
-  return GROUPS.some((start) => id.startsWith(start));
-}
-
 /**
- * shapeOf returns how a node of a canvas is drawn. It reads the payload alone: the start of the node's id, its
- * display, its kind, and whether it is the subject or a group's member.
+ * shapeOf returns how a node of a canvas is drawn. It reads the payload alone: the node's role, its display, its
+ * kind, and whether it is the subject.
  */
 export function shapeOf(node: Node, kind: CanvasKind, root: string): Shape {
-  if (node.id.startsWith(LOOP)) return "loop";
-  if (node.id.startsWith(MARKER)) return "marker";
-  if (node.id.startsWith(FOLD)) return kind === "event" ? "fold" : "rest";
-  if (isGroup(node.id)) return "group";
+  if (node.role === NodeRole.RoleLoop) return "loop";
+  if (node.role === NodeRole.RoleMarker) return "marker";
+  if (node.role === NodeRole.RoleFold) return kind === "event" ? "fold" : "rest";
+  if (node.role === NodeRole.RoleGroup) return "group";
   if (kind === "tree") return "technology";
   if (kind === "event") return (LOOKS[node.display ?? ""] ?? QUIET).shape;
   if (node.id === root) return node.building ? "building" : "subject";
   if (GOODS.includes(node.kind)) return "good";
   if (node.kind === "technology") return "technology";
-  return isGroup(node.parent) ? "member" : "card";
+  return node.role === NodeRole.RoleMember ? "member" : "card";
 }
 
 /** RELATIONS holds what a wire of each relation says before its amount, and the color of what it makes. */
@@ -128,7 +118,9 @@ const state = computed(() => {
 });
 /** What a good's pill shows: one need's own conditions, since the words over the good are its heading. */
 const gates = computed(() =>
-  conditions.length === 1 && conditions[0]?.class === "conditional" ? (conditions[0].conditions ?? []) : conditions,
+  conditions.length === 1 && conditions[0]?.class === ConditionClass.ClassConditional
+    ? (conditions[0].conditions ?? [])
+    : conditions,
 );
 const HATCHED = "bg-[repeating-linear-gradient(135deg,var(--bg-2)_0_6px,var(--bg-1)_6px_12px)]";
 const DASHED =

@@ -1,0 +1,5 @@
+# Which copy the game uses where two files define the same key, the same in all three games.
+
+load_order:
+  keep: last
+  source: wiki

@@ -170,7 +170,7 @@ function describeShared(members: Diagnostic[]): SentenceSegment[] {
  * has one too. It is "" for a conflict, and for a diagnostic about a whole file, which names it already.
  */
 function describePlace(diagnostic: Diagnostic): string {
-  if (diagnostic.question === "conflicts" || diagnostic.database === "file") return "";
+  if (diagnostic.question === "conflicts" || diagnostic.isFile) return "";
 
   const owner = findOwner(diagnostic);
   const site = diagnostic.sites?.find((other) => other.place.origin === owner) ?? diagnostic.sites?.[0];

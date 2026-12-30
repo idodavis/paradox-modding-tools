@@ -6,22 +6,12 @@ import "@vue-flow/core/dist/style.css";
 import "@vue-flow/minimap/dist/style.css";
 
 import { useSettingsStore } from "@/stores/settings";
-import { RelationKind } from "@internal/index/models";
-import type { Canvas, Condition, Node, Wire } from "@services/almanac/models";
+import { RelationKind } from "@internal/engine/index/models";
+import { NodeRole, type Canvas, type Condition, type Node, type Wire } from "@services/almanac/models";
 
 import AlmanacNode, { GOODS, shapeOf, type CanvasKind, type Shape } from "./AlmanacNode.vue";
 import { describeConditions } from "./ConditionPhrase.vue";
-import {
-  BLOCK,
-  drawRoute,
-  placeLayers,
-  placeOver,
-  placeTree,
-  scaleLayout,
-  type Point,
-  type Region,
-  type Tie,
-} from "./layout";
+import { drawRoute, placeLayers, placeOver, placeTree, scaleLayout, type Point, type Region, type Tie } from "./layout";
 
 const {
   canvas,
@@ -124,7 +114,7 @@ const LEGENDS: Record<CanvasKind, { label: string; sample: string; mark?: string
     SELECTED,
     { label: "Selected path", sample: "h-0.5 w-3.5 bg-(--link)" },
     { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)", mark: "delayed" },
-    { label: "Through a macro", sample: "w-5 border-t-2 border-dotted border-(--fg-3)", mark: "via" },
+    { label: "Through a scripted effect", sample: "w-5 border-t-2 border-dotted border-(--fg-3)", mark: "via" },
   ],
   good: GOOD_LEGEND,
   building: [
@@ -150,7 +140,7 @@ const isTree = computed(() => kind === "tree");
 const isDown = computed(() => isTree.value && direction !== "right");
 
 /** The nodes drawn: every node of the answer but a tree's blocks, which are regions. */
-const nodes = computed(() => (canvas.nodes ?? []).filter((node) => !node.id.startsWith(BLOCK)));
+const nodes = computed(() => (canvas.nodes ?? []).filter((node) => node.role !== NodeRole.RoleBlock));
 const byId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
 const wires = computed(() =>
   (canvas.wires ?? []).filter((wire) => byId.value.has(wire.from) && byId.value.has(wire.to)),
@@ -391,7 +381,7 @@ async function arrange(): Promise<void> {
     ]),
   );
   const card = sizes.get(nodes.value[0]?.id ?? "");
-  const blocks = (canvas.nodes ?? []).filter((node) => node.id.startsWith(BLOCK));
+  const blocks = (canvas.nodes ?? []).filter((node) => node.role === NodeRole.RoleBlock);
   const layered = new Map([...sizes].filter(([id]) => !unlocks.value.includes(id)));
   const next =
     isTree.value && card

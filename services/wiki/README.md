@@ -1,6 +1,6 @@
 # Checking wiki refreshes against real Paradox Wikis
 
-Run the live Paradox Wiki refresh check when changing `wiki_topics` in `internal/facts/pmt.yaml`,
+Run the live Paradox Wiki refresh check when changing `wikiTopics` in `services/wiki/pages.go`,
 HTML sanitization in `internal/markup`, or MediaWiki API queries in `services/wiki`.
 
 ## Running the wiki gate

@@ -10,8 +10,8 @@ import { useWorkspaceStore } from "../stores/workspace";
 
 const RULES = [
   "Mods load after the game, in the workspace's load order, top to bottom.",
-  "A mod file at the same path as one of the game's replaces that whole file. Every entry in it is then the mod's to keep up to date when the game is patched.",
-  "When two files define the same name, its kind decides which copy stays. For most kinds the game keeps the last copy it reads, so a mod's copy wins when its file name sorts after the others. Health's compatibility lists the rule for every kind.",
+  "A mod file at the same path as one of the game's replaces that whole file. Every definition in it is then the mod's to keep up to date when the game is patched.",
+  "When two files define the same key, what it is, a trait or an event, decides which copy stays. For most, the game keeps the last copy it reads, so a mod's copy wins when its file name sorts after the others. Health's compatibility lists every rule.",
 ];
 
 const open = defineModel<boolean>("open", { required: true });
@@ -82,7 +82,7 @@ function openCompatibility(): void {
           <UIcon name="i-lucide-arrow-right" class="size-5 shrink-0 self-center text-dimmed" />
           <div class="flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-accented bg-elevated px-3.5 py-3">
             <span class="text-13 font-semibold">What the game uses</span>
-            <span class="text-12 text-dimmed">One copy of each entry</span>
+            <span class="text-12 text-dimmed">One copy of each definition</span>
             <div class="flex flex-col gap-1">
               <span v-for="use in uses" :key="use.entry" class="flex min-w-0 items-center gap-2">
                 <span class="w-32 shrink-0 truncate font-mono text-12">{{ use.entry }}</span>
@@ -105,7 +105,8 @@ function openCompatibility(): void {
     </template>
     <template #footer="{ close }">
       <span class="grow text-12 text-dimmed">
-        How the game picks a copy, for every kind, is at the top of Health's compatibility.
+        What a key is, a trait or an event, decides which copy the game keeps. The rules are at the top of Health's
+        compatibility.
       </span>
       <UButton v-if="workspace.isOpen()" label="Open Health's compatibility" @click="openCompatibility" />
       <UButton label="Got it" color="primary" variant="solid" @click="close" />

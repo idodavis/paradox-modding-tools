@@ -13,13 +13,12 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -88,7 +87,7 @@ func (s *Service) ListErrorLog() (ErrorLog, error) {
 	errorLog.Diagnostics = foldDiagnostics(
 		parseLogRows(ws, text.Text),
 		func(row Diagnostic) [3]string {
-			var site editor.Site
+			var site workspace.Site
 			if len(row.Sites) > 0 {
 				site = row.Sites[0]
 			}
@@ -167,7 +166,7 @@ func sortRunMods(
 
 func readCopyTitle(ws *workspace.Workspace, folder string) string {
 	for _, dir := range []string{folder, filepath.Dir(folder)} {
-		if descriptor, err := workspace.ReadDescriptor(ws.Game, dir); err == nil {
+		if descriptor, err := game.ReadDescriptor(ws.Game, dir); err == nil {
 			return descriptor.Name
 		}
 	}
@@ -195,7 +194,7 @@ func parseLogRows(ws *workspace.Workspace, text string) []Diagnostic {
 		last := len(diagnostics) - 1
 		if last >= 0 && len(diagnostics[last].Sites) == 0 {
 			if site, ok := findLogSite(ws, errorLocations[ws.Game.ID], line); ok {
-				diagnostics[last].Sites = []editor.Site{site}
+				diagnostics[last].Sites = []workspace.Site{site}
 			}
 		}
 	}
@@ -205,13 +204,13 @@ func parseLogRows(ws *workspace.Workspace, text string) []Diagnostic {
 
 func findLogSite(
 	ws *workspace.Workspace, locations []*regexp.Regexp, line string,
-) (editor.Site, bool) {
+) (workspace.Site, bool) {
 	for _, location := range locations {
 		for _, match := range location.FindAllStringSubmatch(line, -1) {
 			file, _, ok := ws.Index.FindLoaded(match[location.SubexpIndex("path")])
 			number, err := strconv.Atoi(match[location.SubexpIndex("line")])
-			if ok && err == nil && file.Origin != files.OriginVanilla {
-				return editor.Site{
+			if ok && err == nil && file.Origin != game.OriginVanilla {
+				return workspace.Site{
 					Place: ws.Locate(file.Path),
 					Line:  number,
 					Range: jomini.ToLineRange(number),
@@ -220,7 +219,7 @@ func findLogSite(
 		}
 	}
 
-	return editor.Site{}, false
+	return workspace.Site{}, false
 }
 
 func resolveLogOrigin(
@@ -265,7 +264,7 @@ func findLogOwner(
 				-1,
 			)
 			origins := listOrigins(modIndex, listLoaded(modIndex, defs))
-			if len(origins) == 1 && origins[0] != files.OriginVanilla {
+			if len(origins) == 1 && origins[0] != game.OriginVanilla {
 				return word, origins[0], true
 			}
 		}
@@ -275,7 +274,7 @@ func findLogOwner(
 }
 
 func describeLogRow(ws *workspace.Workspace, row *Diagnostic) {
-	describeDiagnostic(row)
+	describeDiagnostic(ws, row)
 
 	var lines []string
 	for line := range strings.SplitSeq(row.Facts["text"], "\n") {

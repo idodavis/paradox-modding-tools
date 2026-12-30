@@ -30,14 +30,14 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 ## Conventions
 
 - Parser and semantics logic is game-agnostic and shared. A game fact is data, never code: what the game itself
-  declares, in its dumps, its doc files and its own files, is read from there, and what PMT has to know by hand is
-  a row of a YAML file in `internal/facts`. No Go table holds a game fact, and no game file
-  is shipped. A game's text may be kept on the user's own computer, in memory and in the engine's caches.
+  declares is read from its dumps, doc files and own files, and what PMT has to know by hand is a row of a YAML file
+  in `internal/facts`. Two things stand in Go instead: what is the same in every game's files, and a table that one
+  function alone reads. No code outside a table asks which game it is. No game file is shipped. A game's text may be
+  kept on the user's own computer, in memory and in the engine's caches.
 - Display fields (relative paths, origin) are on Go payloads (`workspace.Place`). Pages render a payload's fields as
   they are: no path helper, no view-model re-derived from what Go computed. Where client-side path math is
   unavoidable, use the standard library (`filepath.Rel`, Node `node:path`).
-- What PMT stores is JSON (`config.json`) and gob caches; no SQLite for PMT's own data (SQLite is used only to
-  read or update Paradox Launcher's `launcher-v2.sqlite` playsets).
+- What PMT stores is JSON (`config.json`) and gob caches; no SQLite for PMT's own data.
 - Every field the frontend sees has a camelCase JSON tag.
 - **The frontend** is appearance and interaction only. `styles/themes.css` is the only palette: a block of tokens per
   `data-theme`, a dark and a light one per family, and the `@theme` / `--ui-*` bridge; the code's colors are the twelve
@@ -65,7 +65,7 @@ helpers, 100-column comment width, and idiomatic Go names).
 - **Loops** are a `for`, or a `slices` or `maps` call that names the operation. No `samber/lo`. (review)
 - **Names.** One domain term per Paradox or PMT concept across Go, JSON and TypeScript (`.claude/skills/pmt-standard/dictionary.md`).
   Other identifiers use idiomatic Go and Vue/TypeScript conventions: zero-argument Go accessors are plain nouns
-  (`w.Mods()`, `db.Keys()`), Go package names qualify package-owned types without stutter (`files.File`, `coat.Layer`,
+  (`w.Mods()`, `db.Keys()`), Go package names qualify package-owned types without stutter (`game.File`, `visual.Layer`,
   `index.Options`), and standard Go short locals (`err`, `ok`, `ctx`, `dir`, `rel`, `ext`, `buf`, `src`, `dst`, `pos`,
   `idx`, `fn`, a loop counter, a receiver, and in the engine `f` for a parsed file and `s` for a statement) are fine.
   An exported field says what it holds (`Count`, `Target`), not which way it points. A receiver is one or two letters

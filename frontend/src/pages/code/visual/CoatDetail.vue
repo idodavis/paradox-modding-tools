@@ -8,7 +8,7 @@ import { applyEdits, type Model } from "@/pages/code/editor/models";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
 import OriginChip from "@/ui/OriginChip.vue";
-import type { Edit } from "@services/editor/models";
+import type { Edit } from "@services/workspace/models";
 import type { Coat } from "@services/visual/models";
 import * as visual from "@services/visual/service";
 

@@ -133,15 +133,24 @@ func TestParseHTML_Headings(t *testing.T) {
 	tests := []struct {
 		topHeadingLevel int
 		want            []Heading
+		wantHTML        string
 	}{
-		{topHeadingLevel: 0, want: []Heading{
-			{ID: "n-one", Title: "One a", HeadingLevel: 2}, {ID: "n-two", Title: "Two", HeadingLevel: 4},
-			{ID: "n-section-3", Title: "Three", HeadingLevel: 3},
-		}},
-		{topHeadingLevel: 5, want: []Heading{
-			{ID: "n-one", Title: "One a", HeadingLevel: 5}, {ID: "n-two", Title: "Two", HeadingLevel: 6},
-			{ID: "n-section-3", Title: "Three", HeadingLevel: 6},
-		}},
+		{
+			topHeadingLevel: 0,
+			want: []Heading{
+				{ID: "n-one", Title: "One a"}, {ID: "n-two", Title: "Two"},
+				{ID: "n-section-3", Title: "Three"},
+			},
+			wantHTML: `<h2 id="n-one">One  <code>a</code></h2><h4 id="n-two">Two</h4><h3 id="n-section-3">Three</h3>`,
+		},
+		{
+			topHeadingLevel: 5,
+			want: []Heading{
+				{ID: "n-one", Title: "One a"}, {ID: "n-two", Title: "Two"},
+				{ID: "n-section-3", Title: "Three"},
+			},
+			wantHTML: `<h5 id="n-one">One  <code>a</code></h5><h6 id="n-two">Two</h6><h6 id="n-section-3">Three</h6>`,
+		},
 	}
 	for _, test := range tests {
 		article, err := ParseHTML(text, ArticleOptions{TopHeadingLevel: test.topHeadingLevel, IDPrefix: "n-"})
@@ -150,6 +159,9 @@ func TestParseHTML_Headings(t *testing.T) {
 		}
 		if !slices.Equal(article.Headings, test.want) {
 			t.Errorf("at the level %d the headings are %+v, want %+v", test.topHeadingLevel, article.Headings, test.want)
+		}
+		if article.HTML != test.wantHTML {
+			t.Errorf("at the level %d the HTML is %q, want %q", test.topHeadingLevel, article.HTML, test.wantHTML)
 		}
 	}
 }

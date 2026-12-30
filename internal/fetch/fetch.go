@@ -94,9 +94,6 @@ type ServerAnswer struct {
 	// FetchedAt is when the server last said that this is its answer.
 	FetchedAt time.Time
 
-	// Revision is the revision it was asked for as, and "" where the caller named none.
-	Revision string
-
 	// ETag is the server's own mark for the answer, by which it can say that nothing has changed.
 	ETag string
 }
@@ -170,29 +167,6 @@ func (c *Client) FetchKept(ctx context.Context, address string, maxAge time.Dura
 		return kept, nil
 	}
 
-	return c.refresh(ctx, address, kept, "")
-}
-
-// FetchRevision is FetchKept for an answer whose newest revision the caller knows from elsewhere,
-// as that of a wiki's page: the answer PMT keeps holds for as long as it is of that revision.
-func (c *Client) FetchRevision(ctx context.Context, address, revision string) (ServerAnswer, error) {
-	kept, isKept := c.ReadKept(address)
-	if isKept && kept.Revision == revision {
-		return kept, nil
-	}
-
-	return c.refresh(ctx, address, kept, revision)
-}
-
-// ReadKept returns the answer PMT keeps for an address, however old, and whether it keeps one. It
-// asks no server.
-func (c *Client) ReadKept(address string) (ServerAnswer, bool) {
-	return files.ReadGob[ServerAnswer](c.resolvePath(address))
-}
-
-// refresh asks for the answer at an address again, and keeps it. Where that fails it returns the
-// one that was kept.
-func (c *Client) refresh(ctx context.Context, address string, kept ServerAnswer, revision string) (ServerAnswer, error) {
 	answer, err := c.ask(ctx, address, kept.ETag, nil)
 	if err != nil {
 		return kept, err
@@ -201,12 +175,17 @@ func (c *Client) refresh(ctx context.Context, address string, kept ServerAnswer,
 	if answer.Content == nil {
 		answer.Content, answer.ETag = kept.Content, kept.ETag
 	}
-	answer.Revision = revision
 
 	// One that cannot be kept is as good, and is asked for again the next time.
 	_ = files.WriteGob(c.resolvePath(address), answer)
 
 	return answer, nil
+}
+
+// ReadKept returns the answer PMT keeps for an address, however old, and whether it keeps one. It
+// asks no server.
+func (c *Client) ReadKept(address string) (ServerAnswer, bool) {
+	return files.ReadGob[ServerAnswer](c.resolvePath(address))
 }
 
 func (c *Client) resolvePath(address string) string {

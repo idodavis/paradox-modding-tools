@@ -3,10 +3,10 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import type { languages } from "monaco-editor";
 import { watch } from "vue";
 
-import type { Diagnostic } from "@internal/jomini/models";
-import type { Completion, DocumentSymbol, Edit, Fix, Site } from "@services/editor/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
+import type { Completion, DocumentSymbol, Fix } from "@services/editor/models";
 import * as editorApi from "@services/editor/service";
-import type { Place } from "@services/workspace/models";
+import type { Edit, Place, Site } from "@services/workspace/models";
 import { fileUrl, loadQuery, placeQuery } from "../../../queries";
 import { toFixPrompt, useAgentStore } from "../../../stores/agent";
 import { useEditorStore } from "../../../stores/editor";

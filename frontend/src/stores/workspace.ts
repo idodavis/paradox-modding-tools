@@ -6,7 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { shallowRef } from "vue";
 import { useRouter, type LocationQueryRaw } from "vue-router";
 
-import { Hiding } from "@internal/files/models";
+import { Hiding } from "@internal/engine/game/models";
 import * as workspace from "@services/workspace/service";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import type { Mod, Place } from "@services/workspace/models";
@@ -28,14 +28,6 @@ export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): 
  * disk, which the explorer adds beside the tree's own.
  */
 export const FILE_DRAG = "application/x-pmt-file";
-/** SLOTS lists the theme's color slots a mod picks from. */
-export const SLOTS = Array.from({ length: 16 }, (_, index) => `o${index + 1}`);
-/** SLOT_SWATCHES holds the swatches of an origin's color, one for each slot of the theme. */
-export const SLOT_SWATCHES = SLOTS.map((slot) => ({
-  value: slot,
-  background: `var(--${slot})`,
-  label: `Color ${slot}`,
-}));
 
 /** LAYOUT_KEY begins the key under which a workspace's editor rows keep their sizes. The workspace's id follows. */
 export const LAYOUT_KEY = "pmt.code.layout.";
@@ -112,7 +104,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
           ? record?.agentFolderColor
           : findMod(origin)?.color);
     if (!color) return origin === ORIGIN_AGENT_FOLDER ? "var(--fg-2)" : "var(--game)";
-    return SLOTS.includes(color) ? `var(--${color})` : color;
+    return isCustom(color) ? color : `var(--${color})`;
   };
 
   /** originTextColor returns an origin's color for its name in text, lifted toward the text so a dark one reads. */
@@ -125,7 +117,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const isExternal = (modId: string): boolean => !!findMod(modId)?.external;
 
   /** isCustom reports whether a mod's color is a CSS color rather than one of the theme's slots. */
-  const isCustom = (color: string | undefined): boolean => !!color && !SLOTS.includes(color);
+  const isCustom = (color: string | undefined): boolean => !!color && CSS.supports("color", color);
+
+  /** listSwatches returns the swatches of an origin's color, one for each slot of the theme. */
+  const listSwatches = () =>
+    (state.value?.colorSlots ?? []).map((slot) => ({
+      value: slot,
+      background: `var(--${slot})`,
+      label: `Color ${slot}`,
+    }));
 
   /** listMods returns the active workspace's mods in load order. */
   const listMods = (): Mod[] => active()?.mods ?? [];
@@ -207,6 +207,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     isLeftOut,
     isExternal,
     isCustom,
+    listSwatches,
     listMods,
     listOwnMods,
     listModIds,

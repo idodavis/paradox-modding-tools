@@ -57,8 +57,6 @@ import AgentFilesSection from "./AgentFilesSection.vue";
 
 /** DOTS replaces the access token in the register text shown. */
 const DOTS = "••••••••";
-/** NOTES holds the line shown above an agent's register text, by agent id. */
-const NOTES: Record<string, string> = { "codex-acp": "# add to ~/.codex/config.toml" };
 
 const { highlight = "" } = defineProps<{ highlight?: string }>();
 const tab = defineModel<string>("tab", { default: "agents" });
@@ -567,9 +565,9 @@ function mask(text: string): string {
           <span class="text-12 font-medium">{{ row.name }}</span>
           <div class="flex items-start gap-2 rounded-md border border-default bg-muted px-3 py-2">
             <pre class="min-w-0 grow font-mono text-11 leading-4.5 whitespace-pre-wrap text-toned"><span
-                  v-if="NOTES[row.id]"
+                  v-if="row.registerNote"
                   class="text-dimmed"
-                >{{ NOTES[row.id] }}
+                >{{ row.registerNote }}
 </span>{{ mask(row.register ?? "") }}</pre>
             <UButton
               icon="i-lucide-copy"

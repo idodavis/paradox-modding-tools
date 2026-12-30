@@ -9,7 +9,7 @@ import { comparedFileQuery, fileUrl, useComparison } from "@/queries";
 import { useWorkspaceStore } from "@/stores/workspace";
 import CompareView from "@/ui/CompareView.vue";
 import StatusFacts from "@/ui/StatusFacts.vue";
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import type { Comparison, Listing } from "@services/publish/models";
 
 import DifferenceList from "./DifferenceList.vue";

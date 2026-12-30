@@ -109,13 +109,13 @@ Each Go package keeps its tests in one file, `<package>_test.go`.
 | `task test` | The fast Go tests alone (`go test -short -timeout 60s ./...`) |
 | `task test:race` | The same tests under the race detector, as CI runs them before a release |
 | `task test:gate` | The tests that read your real installs of CK3, Victoria 3 and EU5 |
-| `task test:full` | `test:gate`, then the frontend's type check: run it before a change to the engine (`internal/`) |
+| `task test:full` | `test:gate`, then the frontend's type check: run it before a change to the engine (`internal/engine/`) |
 
 `task test:gate` finds each game by a variable that holds its install's folder, the one with `game/` in it:
 `PMT_TEST_INSTALL_CK3`, `PMT_TEST_INSTALL_VIC3` and `PMT_TEST_INSTALL_EU5`. A game whose variable is unset is skipped.
 It reads that game's [script docs](FEATURES.md#the-games-script-docs) from its folder under Documents.
 
-`task test:gate PKGS="./internal/schema/..."` runs only the packages you name: those your change reaches, which
+`task test:gate PKGS="./internal/engine/schema/..."` runs only the packages you name: those your change reaches, which
 `go list -deps` shows. Writing every picture of the installs as DDS takes most of half an hour, so it runs only with
 `PMT_TEST_ENCODE` set. Set it when you change `internal/texture`.
 

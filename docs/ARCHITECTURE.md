@@ -18,7 +18,7 @@ flowchart LR
     data --> bindings["Bindings<br/>frontend/bindings"]
   end
   subgraph process["The Go process"]
-    services["Services<br/>services/"] --> engine["Engine<br/>internal/"]
+    services["Services<br/>services/"] --> engine["Engine<br/>internal/engine/"]
   end
   bindings -->|method calls| services
   services -.->|events| data
@@ -50,42 +50,45 @@ There are four layers, and each calls only the ones below it.
 | Frontend | `frontend/src/` | Shows what Go returns and handles interaction. [Its README](../frontend/src/README.md) covers its folders. |
 | Bindings | `frontend/bindings/` | TypeScript that Wails generates from the services' methods and types: `task common:generate:bindings`. |
 | Services | `services/` | One Wails service per feature. Their methods are what the pages call. |
-| Engine | `internal/` | Reads and models the games' files and runs external programs, HTTP fetches, fuzzy matching and markup parsing. It knows nothing of Wails, so it builds and tests alone. |
+| Engine | `internal/engine/`, `internal/` | Reads and models the games' files (`internal/engine/`) and runs shared utilities (`internal/`): external programs, HTTP fetches, search matching and markup parsing. It knows nothing of Wails, so it builds and tests alone. |
 
 A few rules hold the layers together:
 
 - **The engine is game-agnostic.** Parser and semantics logic is shared across every game. Game facts live in YAML
-  files under `internal/facts` (`shared.yaml`, `ck3.yaml`, `vic3.yaml`, `eu5.yaml`, `pmt.yaml`), never in hardcoded Go
-  tables.
+  files under `internal/facts` (`shared/`, `ck3/`, `vic3/`, `eu5/` and `pmt.yaml`), with engine grammar and single-package
+  lookup tables kept beside the code that reads them.
 - **One open workspace.** `services/workspace` holds the one open `*workspace.Workspace` snapshot. Other services ask
   `Service.OpenWorkspace()` at every call, so none keeps a copy that could go stale.
 - **Go computes, the page shows.** A payload carries what a page displays, such as a file's relative path and its
   origin, and the page renders those fields as they are.
-- **No database for PMT's own data.** PMT stores JSON (`config.json`) and gob caches; SQLite is used only in read-only
-  or playset-sync mode for Paradox Launcher's `launcher-v2.sqlite`.
+- **No database for PMT's own data.** PMT stores JSON (`config.json`) and gob caches; no SQLite.
 
-### The engine (`internal/`)
+### The engine (`internal/engine/`)
+
+| Package | What it does |
+|---|---|
+| [game](../internal/engine/game/game.go) | The table of supported games, Steam install detection, user-data folders, mod and DLC descriptors, file classification, walking and mounted-file hiding. |
+| [jomini](../internal/engine/jomini/tree.go) | Parses Paradox script, GUI and asset files into a flat tree, diagnostics, spans and colors. |
+| [loc](../internal/engine/loc/loc.go) | Reads and writes localization files: entries, languages and markup segments. |
+| [lang](../internal/engine/lang/model.go) | Models one game version's schema, winner rules, flattened field specs and single-pass document walk. |
+| [schema](../internal/engine/schema/schema.go) | Builds a `lang.Schema` from console dumps, `.info`/`.md` doc files, vanilla files and `facts` ([procedure](../internal/engine/schema/README.md)). |
+| [index](../internal/engine/index/index.go) | Scans definitions, references and localizations across installs and mod overlays and resolves winners ([procedure](../internal/engine/index/README.md)). |
+| [patch](../internal/engine/patch/patch.go) | Merges Modding Co-op digests, shipped patch history and local snapshots across version ranges. |
+
+[`schema/gen`](../internal/engine/schema/gen/) writes the shipped backup schemas and each game's shipped history of patches,
+the only game data the app embeds.
+
+### Shared packages (`internal/`)
 
 | Package | What it does |
 |---|---|
 | [facts](../internal/facts/facts.go) | Loads and validates the YAML game facts and PMT check/UI tables ([procedure](../internal/facts/README.md)). |
-| [jomini](../internal/jomini/tree.go) | Parses Paradox script, GUI and asset files into a flat tree, diagnostics, spans and colors. |
-| [loc](../internal/loc/loc.go) | Reads and writes localization files: entries, languages and markup segments. |
-| [files](../internal/files/files.go) | Walks install, mod and dump roots, classifies formats, and resolves mounted files and hiding. |
-| [game](../internal/game/game.go) | Supported games loaded from `facts`, Steam install detection, user-data folders and launcher playsets. |
+| [files](../internal/files/files.go) | Paths, atomic reads and writes, gob caches, ignore rules and text encoding helpers. |
 | [texture](../internal/texture/texture.go) | Decodes DDS, TGA and PNG images and headers, shrinks images, and encodes DDS in DXGI formats. |
-| [coat](../internal/coat/coat.go) | Resolves coats of arms into layers, colors, masks and placements from YAML coat rules, and builds script edits. |
-| [lang](../internal/lang/model.go) | Models one game version's schema, winner rules, flattened field specs and single-pass document walk. |
-| [schema](../internal/schema/schema.go) | Builds a `lang.Schema` from console dumps, `.info`/`.md` doc files, vanilla files and `facts` ([procedure](../internal/schema/README.md)). |
-| [index](../internal/index/index.go) | Scans definitions, references and localizations across installs and mod overlays and resolves winners ([procedure](../internal/index/README.md)). |
-| [patch](../internal/patch/patch.go) | Merges Modding Co-op digests, shipped patch history and local snapshots across version ranges. |
-| [program](../internal/program/program.go) | Runs and streams child processes (`git`, `node`, `npm`, agents, the game, pseudo-terminal shells) in OS process groups / job objects. |
-| [match](../internal/match/match.go) | Ranks definitions, symbols, files and subjects by unified fuzzy search queries. |
+| [program](../internal/program/program.go) | Runs and streams child processes (`git`, `node`, `npm`, agents, the game) in OS process groups / job objects. |
+| [match](../internal/match/match.go) | Finds and ranks what fits a typed search, and guesses the key a misspelled one was meant to be. |
 | [fetch](../internal/fetch/fetch.go) | Fetches HTTP URLs with on-disk ETag / `If-Modified-Since` caching, `Retry-After` handling and concurrency caps. |
 | [markup](../internal/markup/markup.go) | Parses Markdown and MediaWiki text into sanitized HTML articles with heading outlines and `data-opens` links. |
-
-[`schema/gen`](../internal/schema/gen/) writes the shipped backup schemas and each game's shipped history of patches,
-the only game data the app embeds.
 
 ### The services (`services/`)
 
@@ -97,7 +100,7 @@ the only game data the app embeds.
 | [visual](../services/visual/visual.go) | Coat-of-arms resolution and AST edits for the Visual view, Save as DDS and PNG export ([procedure](../services/visual/README.md)). |
 | [almanac](../services/almanac/almanac.go) | Event/decision firing flows, good/building tables, technology trees and subject details ([procedure](../services/almanac/README.md)). |
 | [health](../services/health/health.go) | Mod load-order diagnostics, conflicts, patch impact, localization coverage and the game's error log ([procedure](../services/health/README.md)). |
-| [search](../services/search/search.go) | Streaming text search, multi-file replace and fuzzy file-path search. |
+| [search](../services/search/search.go) | Streaming text search, multi-file replace and file search by path. |
 | [git](../services/git/git.go) | Source control through the system's `git` binary ([procedure](../services/git/README.md)). |
 | [wiki](../services/wiki/wiki.go) | Cached Paradox Wiki modding pages, patch notes and context pages ([procedure](../services/wiki/README.md)). |
 | [patchcenter](../services/patchcenter/patchcenter.go) | Modding Co-op digest refreshes, version patch lists and mod article ties for Patch Center. |
@@ -112,9 +115,9 @@ the only game data the app embeds.
 |---|---|---|---|
 | Library, New workspace, New mod | `pages/library`, `pages/wizard`, `pages/newmod` | workspace, app | facts, game, files |
 | Code editor | `pages/code`, `pages/code/editor` | editor, workspace | facts, jomini, loc, lang, schema, index |
-| Explorer | `pages/code/ExplorerTree.vue` | workspace | files, index |
+| Explorer | `pages/code/ExplorerTree.vue` | workspace | game, index |
 | Search, command palette | `pages/code/SearchView.vue`, `app/CommandPalette.vue` | search, editor | index, match |
-| Visual view (coats), images, Save as DDS | `pages/code/visual`, `ImageView.vue`, `SaveDdsModal.vue` | visual, workspace | facts, coat, texture, jomini, lang, index |
+| Visual view (coats), images, Save as DDS | `pages/code/visual`, `ImageView.vue`, `SaveDdsModal.vue` | visual, workspace | texture, jomini, lang, index |
 | Source control | `pages/code/SourceControlView.vue`, `stores/git.ts` | git | program |
 | Wiki pane | `pages/code/WikiPane.vue` | wiki, editor | fetch, markup, match |
 | Terminal | `pages/code/terminal`, `stores/terminal.ts` | terminal | program |

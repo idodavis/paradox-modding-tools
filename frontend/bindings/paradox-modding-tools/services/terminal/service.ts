@@ -12,10 +12,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as program$0 from "../../internal/program/models.js";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -34,9 +30,10 @@ export function FindOutputSites(id: string, text: string): $CancellablePromise<$
 }
 
 /**
- * ListInstalledShells returns the shells installed on this system, with PMT's default first.
+ * ListInstalledShells returns PowerShell 7, Windows PowerShell, Git Bash, and WSL where it has a
+ * distribution to start, each where it is installed.
  */
-export function ListInstalledShells(): $CancellablePromise<program$0.InstalledShell[] | null> {
+export function ListInstalledShells(): $CancellablePromise<$models.InstalledShell[] | null> {
     return $Call.ByID(3586302057);
 }
 
@@ -44,7 +41,7 @@ export function ListInstalledShells(): $CancellablePromise<program$0.InstalledSh
  * ListShellVariables returns the environment variables every shell receives over PMT's own. Those
  * of ExtraVariables have no value, since one is an access token.
  */
-export function ListShellVariables(): $CancellablePromise<program$0.ShellVariable[] | null> {
+export function ListShellVariables(): $CancellablePromise<$models.ShellVariable[] | null> {
     return $Call.ByID(3649484659);
 }
 

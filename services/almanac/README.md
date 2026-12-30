@@ -1,8 +1,8 @@
 # Checking Almanac canvases on real installs
 
 Run the real-install Almanac sweep over Crusader Kings III, Victoria 3 and Europa Universalis V
-when changing `relations`, `pictures`, `firing_fields` or `almanac_kinds` rows in
-`internal/facts/*.yaml`, or when changing `services/almanac`.
+when changing `relations`, `picture`, `fires` or `kind` in `internal/facts/*/databases.yaml`, or
+when changing `services/almanac`.
 
 ## Running the install gate
 

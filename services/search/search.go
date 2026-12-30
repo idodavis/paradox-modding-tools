@@ -23,11 +23,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sync/errgroup"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/match"
-	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -61,8 +61,8 @@ type TextSearch struct {
 
 // Hits holds the search matches found in one workspace file.
 type Hits struct {
-	Place workspace.Place `json:"place"`
-	Hits  []editor.Site   `json:"hits"`
+	Place workspace.Place  `json:"place"`
+	Hits  []workspace.Site `json:"hits"`
 }
 
 type hitTally struct {
@@ -173,7 +173,7 @@ func (s *Service) ReplaceText(search TextSearch, replacement string) (int, error
 	count, openFiles := 0, 0
 	var failure error
 	for _, file := range listSearchedFiles(ws.Index, search) {
-		if file.Origin == files.OriginVanilla {
+		if file.Origin == game.OriginVanilla {
 			continue
 		}
 
@@ -222,8 +222,8 @@ func (s *Service) SearchFiles(searchText string, limit int) []workspace.Place {
 			return []string{ws.Index.Files[pos].RelativePath}
 		},
 		func(first, second int32) int {
-			firstMod := ws.Index.Files[first].Origin != files.OriginVanilla
-			secondMod := ws.Index.Files[second].Origin != files.OriginVanilla
+			firstMod := ws.Index.Files[first].Origin != game.OriginVanilla
+			secondMod := ws.Index.Files[second].Origin != game.OriginVanilla
 			if firstMod != secondMod {
 				if firstMod {
 					return -1
@@ -344,15 +344,15 @@ func containsFoldASCII(text, piece string) bool {
 	return false
 }
 
-func listSearchedFiles(modIndex *index.Index, search TextSearch) []files.File {
+func listSearchedFiles(modIndex *index.Index, search TextSearch) []game.File {
 	isSearched := makeFileFilter(search)
-	var own, vanilla []files.File
+	var own, vanilla []game.File
 	for pos, file := range modIndex.Files {
 		if !modIndex.IsListed(int32(pos)) || !isSearched(file) {
 			continue
 		}
 
-		if file.Origin == files.OriginVanilla {
+		if file.Origin == game.OriginVanilla {
 			vanilla = append(vanilla, file)
 		} else {
 			own = append(own, file)
@@ -362,11 +362,11 @@ func listSearchedFiles(modIndex *index.Index, search TextSearch) []files.File {
 	return slices.Concat(own, vanilla)
 }
 
-func makeFileFilter(search TextSearch) func(file files.File) bool {
+func makeFileFilter(search TextSearch) func(file game.File) bool {
 	include, exclude := parseGlobs(search.Include), parseGlobs(search.Exclude)
 
-	return func(file files.File) bool {
-		searched := file.Origin != files.OriginVanilla
+	return func(file game.File) bool {
+		searched := file.Origin != game.OriginVanilla
 		if len(search.Origins) > 0 {
 			searched = slices.Contains(search.Origins, file.Origin)
 		}
@@ -399,13 +399,13 @@ func parseGlobs(text string) files.Ignore {
 	return files.ParseIgnore(rules.String())
 }
 
-func findSites(source string, compiled *regexp.Regexp, wholeWord bool) []editor.Site {
+func findSites(source string, compiled *regexp.Regexp, wholeWord bool) []workspace.Site {
 	lines := jomini.NewLines(source)
 	matches := findMatches(source, lines, compiled, wholeWord)
-	sites := make([]editor.Site, 0, len(matches))
+	sites := make([]workspace.Site, 0, len(matches))
 	for _, found := range matches {
 		span := jomini.Span{Start: found[0], End: found[1]}
-		sites = append(sites, editor.LocateSpan(workspace.Place{}, source, lines, span))
+		sites = append(sites, workspace.LocateSpan(workspace.Place{}, source, lines, span))
 	}
 
 	return sites

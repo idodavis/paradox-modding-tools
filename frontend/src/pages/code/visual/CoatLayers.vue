@@ -15,7 +15,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import ChoiceGallery from "@/ui/ChoiceGallery.vue";
 import type { GalleryChoice } from "@/ui/ChoiceGallery.vue";
 import ValueField from "@/ui/ValueField.vue";
-import type { Edit } from "@services/editor/models";
+import type { Edit } from "@services/workspace/models";
 import * as editor from "@services/editor/service";
 import type { Coat, Instance, Layer } from "@services/visual/models";
 import * as visual from "@services/visual/service";

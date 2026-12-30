@@ -7,12 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
-	"paradox-modding-tools/services/editor"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -52,13 +51,13 @@ type TextChoice struct {
 
 // TextVariant is one localized text variant a key can show, with any trigger conditions gating it.
 type TextVariant struct {
-	Key          string        `json:"key"`
-	Text         string        `json:"text"`
-	Segments     []loc.Segment `json:"segments"`
-	Missing      bool          `json:"missing,omitempty"`
-	Conditions   []Condition   `json:"conditions,omitempty"`
-	Line         int           `json:"line"`
-	Localization editor.Site   `json:"localization"`
+	Key          string         `json:"key"`
+	Text         string         `json:"text"`
+	Segments     []loc.Segment  `json:"segments"`
+	Missing      bool           `json:"missing,omitempty"`
+	Conditions   []Condition    `json:"conditions,omitempty"`
+	Line         int            `json:"line"`
+	Localization workspace.Site `json:"localization"`
 }
 
 // ModifierGroup groups modifiers applying directly to a node or through one of its parent groups.
@@ -274,7 +273,7 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 			Key:      detail.Node.Key,
 			Title:    detail.Node.Title,
 			Origin:   ws.Index.File(hidden).Origin,
-			Site:     editor.ToSite(ws, ws.Index, hidden),
+			Site:     workspace.ToSite(ws, ws.Index, hidden),
 		}
 	}
 
@@ -282,7 +281,7 @@ func (s *Service) BuildDetail(id string) (Detail, error) {
 }
 
 func describeHead(ws *workspace.Workspace, definition index.Site) string {
-	head := describeDatabaseKind(ws, ws.Index.ToReference(definition).Database, false)
+	head := ws.Schema.DescribeDefinition(ws.Index.ToReference(definition).Database, false)
 	head = strings.ToUpper(head[:1]) + head[1:]
 	groups := listGroups(ws, definition)
 	if len(groups) > 0 {
@@ -380,7 +379,7 @@ func (d *Detail) addRelations(ws *workspace.Workspace, definition index.Site) {
 				To:       id,
 				Relation: member.relation,
 				Via:      strings.Fields(member.via),
-				Site:     editor.ToSite(ws, ws.Index, member.reference),
+				Site:     workspace.ToSite(ws, ws.Index, member.reference),
 			}
 			if len(node.Facts) > 0 {
 				wire.Amount = node.Facts[0].Text
@@ -402,14 +401,14 @@ func (d *Detail) addRelations(ws *workspace.Workspace, definition index.Site) {
 			To:       ws.Index.ToReference(rel.Target).ToID(),
 			Relation: rel.Kind,
 			Share:    rel.Share,
-			Site:     editor.ToSite(ws, ws.Index, rel.Reference),
+			Site:     workspace.ToSite(ws, ws.Index, rel.Reference),
 		}
 		if number, ok := readAmount(ws, rel); ok {
 			wire.Amount = describeRange([]float64{number}, rel.Share)
 		}
 
 		if rel.Count > 0 {
-			wire.Amount = describeNumber(float64(rel.Count))
+			wire.Amount = lang.DescribeCount(rel.Count)
 		}
 
 		other := rel.Target
@@ -447,8 +446,7 @@ func (d *Detail) addMentions(
 
 	for _, rel := range d.Relations {
 		for _, end := range []string{rel.From, rel.To} {
-			database, _, _ := strings.Cut(end, ":")
-			said[database] = true
+			said[lang.ParseID(end).Database] = true
 		}
 	}
 
@@ -465,7 +463,7 @@ func (d *Detail) addMentions(
 				From:     named.ToID(),
 				To:       d.Node.ID,
 				Relation: relationChecks,
-				Site:     editor.ToSite(ws, ws.Index, refSite),
+				Site:     workspace.ToSite(ws, ws.Index, refSite),
 			}, holder)
 		}
 	}
@@ -482,7 +480,7 @@ func (d *Detail) addMentions(
 				From:     d.Node.ID,
 				To:       named.ToID(),
 				Relation: relationNames,
-				Site:     editor.ToSite(ws, ws.Index, refSite),
+				Site:     workspace.ToSite(ws, ws.Index, refSite),
 			}, winner.Site)
 		}
 	}
@@ -607,7 +605,7 @@ func (d *Detail) describeModifier(
 			From:     ws.Index.ToReference(holder).ToID(),
 			To:       d.Node.ID,
 			Relation: relationModifies,
-			Site:     editor.ToSite(ws, ws.Index, refSite),
+			Site:     workspace.ToSite(ws, ws.Index, refSite),
 		}
 		number := 0.0
 		if tree, statement, err := ws.FindStatement(refSite); err == nil {
@@ -679,7 +677,7 @@ func listAbout(ws *workspace.Workspace, definition index.Site) []Fact {
 	if levels := listBuildingLevels(ws, definition); len(levels) > 1 {
 		about = append(about, Fact{
 			Label: "building levels",
-			Text:  describeNumber(float64(len(levels))),
+			Text:  lang.DescribeCount(len(levels)),
 		})
 	}
 
@@ -717,9 +715,9 @@ func listCosts(ws *workspace.Workspace, definition index.Site) []Fact {
 			continue
 		}
 
-		cost := Fact{Label: costLabels[key], Text: describeNumber(number)}
+		cost := Fact{Label: costLabels[key], Text: lang.DescribeNumber(number)}
 		if slices.Contains(buildTimes, key) {
-			cost.Text = describeDays(number)
+			cost.Text = lang.DescribeDays(number)
 		}
 
 		costs = append(costs, cost)
@@ -768,7 +766,7 @@ func describeMaxLevels(ws *workspace.Workspace, definition index.Site) string {
 		return "1 building level"
 	}
 
-	return "up to " + countOf(int(number), "building level")
+	return "up to " + lang.Plural(int(number), "building level", "building levels")
 }
 
 func listPlainFacts(ws *workspace.Workspace, definition index.Site) []Fact {
@@ -791,7 +789,7 @@ func listPlainFacts(ws *workspace.Workspace, definition index.Site) []Fact {
 		locText, _, hasText := ws.LookupLocalization(value)
 		switch {
 		case isNumber:
-			fact.Text = describeNumber(number)
+			fact.Text = lang.DescribeNumber(number)
 
 		case slices.Contains(lang.Bools, value):
 			fact.Label, fact.Text = key+" = "+value, ""
@@ -836,7 +834,7 @@ func describeFound(ws *workspace.Workspace, definition index.Site) string {
 		return ""
 	}
 
-	found := "Found in " + describeNumber(float64(count)) + " " + places.Places
+	found := "Found in " + lang.DescribeCount(count) + " " + places.Places
 	row := gatherings[ws.Game.ID]
 	if tree, statement, err := ws.FindStatement(definition); err == nil && row.Key != "" {
 		method, _ := tree.FindChildValue(statement, row.Key)
@@ -1002,7 +1000,7 @@ func lookupTextVariant(ws *workspace.Workspace, key string) (TextVariant, bool) 
 		variant.Segments[position].Meaning = ws.ExplainDataCall(segment.DataCall)
 	}
 
-	variant.Localization = editor.ToSite(ws, ws.Index, winner.Site)
+	variant.Localization = workspace.ToSite(ws, ws.Index, winner.Site)
 	variant.Missing = ws.Index.Language(winner.Site) != ws.Languages()[0]
 
 	return variant, true

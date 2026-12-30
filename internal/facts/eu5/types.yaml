@@ -1,0 +1,52 @@
+# The blocks that have a name in Europa Universalis V.
+
+blocks:
+  event_option:                     # option = { name = my_event.1.a }
+    fields:
+      name: key from localization
+    source: docs
+
+  first_name:                       # first_name = { name = name_birger }
+    fields:
+      name: key from localization or "random" or string
+    source: observed
+
+  setup_government:                 # government = { type = monarchy ruler = swe_magnus_eriksson }
+    fields:
+      ruler: key from character_db or "random" or string
+      laws: setup_laws
+    source: observed
+
+  setup_laws:                       # laws = { marriage_law = monogamous_marriage }
+    accepts: block
+    fields:
+      key from laws:
+    source: observed
+
+  define_pop:                       # define_pop = { type = nobles size = 0.031 }
+    fields:
+      type: key from pop_types
+    source: observed
+
+  estate_preferences:
+    accepts: block
+    fields:
+      key from estates:
+    source: observed
+
+  weighted_illustration_tags:       # tags = { 10 = Johan }
+    fields:
+      any number: key from illustration_tags
+    source: observed
+
+  flag_definition:                  # flag_definition = { coa = SWE subject_canton = SWE }
+    fields:
+      coa: key from coat_of_arms
+      coa_with_overlord_canton: key from coat_of_arms
+      subject_canton: key from coat_of_arms
+    source: observed
+
+  select_trigger:                   # select_trigger = { target_flag = target }
+    fields:
+      target_flag: new key in saved_scopes
+    source: observed

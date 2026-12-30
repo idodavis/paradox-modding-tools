@@ -4,10 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"image"
-	"image/png"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/texture"
 	"paradox-modding-tools/services/app"
 )
@@ -26,7 +22,7 @@ import (
 // Place describes where one file sits in the workspace, its owning root and database, and whether
 // it is read-only, drawable or hidden.
 type Place struct {
-	files.File
+	game.File
 	Name string `json:"name"`
 
 	// Folder is "" for a file directly at its root.
@@ -53,8 +49,8 @@ type Place struct {
 
 	// Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
 	// id, or "".
-	Hiding files.Hiding `json:"hiding"`
-	Hider  string       `json:"hider"`
+	Hiding game.Hiding `json:"hiding"`
+	Hider  string      `json:"hider"`
 }
 
 // FileText pairs a file's Place with its decoded text and any unsaved editor buffer text.
@@ -72,15 +68,15 @@ const (
 	typescriptLanguage = "typescript"
 )
 
-var editorLanguages = map[files.Format]string{
-	files.FormatScript:       scriptLanguage,
-	files.FormatAsset:        scriptLanguage,
-	files.FormatFont:         scriptLanguage,
-	files.FormatGFX:          scriptLanguage,
-	files.FormatGUI:          "paradox-gui",
-	files.FormatLocalization: "paradox-localization",
-	files.FormatReadme:       "paradox-readme",
-	files.FormatMarkdown:     "markdown",
+var editorLanguages = map[game.Format]string{
+	game.FormatScript:       scriptLanguage,
+	game.FormatAsset:        scriptLanguage,
+	game.FormatFont:         scriptLanguage,
+	game.FormatGFX:          scriptLanguage,
+	game.FormatGUI:          "paradox-gui",
+	game.FormatLocalization: "paradox-localization",
+	game.FormatReadme:       "paradox-readme",
+	game.FormatMarkdown:     "markdown",
 }
 
 var descriptorLanguages = map[string]string{
@@ -102,7 +98,7 @@ var extensionLanguages = map[string]string{
 func (w *Workspace) Locate(path string) Place {
 	extLanguage := extensionLanguages[strings.ToLower(filepath.Ext(path))]
 	place := Place{
-		File:     files.File{Path: path, FoldedPath: files.FoldPath(path)},
+		File:     game.File{Path: path, FoldedPath: files.FoldPath(path)},
 		Name:     filepath.Base(path),
 		Position: -1,
 		Language: cmp.Or(extLanguage, plainLanguage),
@@ -112,9 +108,9 @@ func (w *Workspace) Locate(path string) Place {
 		return w.locateAgentFile(place)
 	}
 
-	place.File, _ = files.NewFile(root, path)
+	place.File, _ = game.NewFile(root, path)
 	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
-	if place.Format == files.FormatDescriptor {
+	if place.Format == game.FormatDescriptor {
 		place.Language = descriptorLanguages[filepath.Ext(path)]
 	}
 
@@ -123,7 +119,7 @@ func (w *Workspace) Locate(path string) Place {
 	}
 
 	place.Root = root.Folder
-	place.ReadOnly = root.Origin == files.OriginVanilla ||
+	place.ReadOnly = root.Origin == game.OriginVanilla ||
 		slices.ContainsFunc(w.Order, func(mod Mod) bool {
 			return mod.ID == root.Origin && mod.External
 		})
@@ -154,14 +150,14 @@ func (w *Workspace) locateAgentFile(place Place) Place {
 	}
 
 	place.RelativePath, place.Origin, place.Root = rel, OriginAgentFolder, w.AgentFolder
-	place.Format = files.Classify(rel)
+	place.Format = game.Classify(rel)
 	_, hasDatabase := w.Schema.FindDatabase(place.File)
-	if hasDatabase || place.Format == files.FormatLocalization || place.Format == files.FormatGUI {
-		place.Hiding = files.HidingUnmounted
+	if hasDatabase || place.Format == game.FormatLocalization || place.Format == game.FormatGUI {
+		place.Hiding = game.HidingUnmounted
 	}
 
-	if place.Format.IsText() && place.Format != files.FormatMarkdown {
-		place.Format = files.FormatText
+	if place.Format.IsText() && place.Format != game.FormatMarkdown {
+		place.Format = game.FormatText
 	}
 
 	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
@@ -195,11 +191,7 @@ func (s *Service) ListCopies(path string) []Place {
 		return nil
 	}
 
-	loaded, copies, ok := ws.Index.FindLoaded(ws.Locate(path).RelativePath)
-	if ok {
-		copies = append(slices.Clip(copies), loaded)
-	}
-
+	copies := ws.Index.ListCopies(ws.Locate(path).RelativePath)
 	places := make([]Place, len(copies))
 	for position, file := range copies {
 		places[position] = ws.Locate(file.Path)
@@ -273,7 +265,7 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 }
 
 func isListed(name string, hideDots bool) bool {
-	return name != ".git" && (!hideDots || !files.IsHiddenDir(name))
+	return name != ".git" && (!hideDots || !game.IsHiddenDir(name))
 }
 
 // Read returns path's decoded text, its Place and any unsaved buffer text, marking binary files.
@@ -340,8 +332,8 @@ func (s *Service) FindWritable(paths ...string) (*Workspace, error) {
 }
 
 func isAgentHome(place Place) bool {
-	for _, loads := range app.AgentFiles {
-		if files.FoldPath(loads.ResolveHome()) == place.FoldedPath {
+	for _, agent := range app.Agents {
+		if agent.Loads.Home != "" && files.FoldPath(agent.Loads.ResolveHome()) == place.FoldedPath {
 			return true
 		}
 	}
@@ -353,16 +345,16 @@ func isAgentHome(place Place) bool {
 // workspace.
 //
 //wails:ignore
-func (s *Service) ListReadOnlyFolders() []files.Root {
+func (s *Service) ListReadOnlyFolders() []game.Root {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	roots := []files.Root{{Folder: ws.InstallPath, Origin: files.OriginVanilla}}
+	roots := []game.Root{{Folder: ws.InstallPath, Origin: game.OriginVanilla}}
 	for _, mod := range ws.Order {
 		if mod.External && !mod.Broken {
-			roots = append(roots, files.Root{Folder: mod.Folder, Origin: mod.ID})
+			roots = append(roots, game.Root{Folder: mod.Folder, Origin: mod.ID})
 		}
 	}
 
@@ -387,7 +379,7 @@ func (s *Service) FindReadOnlyOrigin(text string) string {
 
 func (w *Workspace) verifyWritable(place Place) error {
 	switch {
-	case place.Origin == files.OriginVanilla:
+	case place.Origin == game.OriginVanilla:
 		return errors.New("the game's own files are not changed")
 
 	case place.ReadOnly:
@@ -420,9 +412,9 @@ func (s *Service) CreateCopy(path, modID string) (string, error) {
 		return "", err
 	}
 
-	mod, ok := s.LookupMod(modID)
-	if !ok || mod.Broken {
-		return "", fmt.Errorf("the mod %s is not in the workspace or has no folder", modID)
+	mod, err := s.LookupModFolder(modID)
+	if err != nil {
+		return "", err
 	}
 
 	place := ws.Locate(path)
@@ -466,9 +458,13 @@ func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 	}
 
 	if origin != OriginAgentFolder {
-		mod, ok := s.LookupMod(origin)
-		if !ok || mod.Broken || mod.External {
-			return Place{}, fmt.Errorf("the mod %s is not one of your own with a folder", origin)
+		mod, err := s.LookupModFolder(origin)
+		if err != nil {
+			return Place{}, err
+		}
+
+		if mod.External {
+			return Place{}, fmt.Errorf("the mod %s is an external mod, which PMT only reads", origin)
 		}
 
 		folder = mod.Folder
@@ -603,124 +599,4 @@ func move(source, target string) error {
 	}
 
 	return os.RemoveAll(source)
-}
-
-// ServeHTTP serves recorded install, mod and Workshop files at /files, decoding DDS/TGA textures
-// and sprite-sheet frames to PNG.
-func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	query := request.URL.Query()
-	records := s.Config.Config()
-	path := filepath.Clean(query.Get("path"))
-
-	var dirs []string
-	for _, install := range records.Installs {
-		dirs = append(dirs, install.Path)
-	}
-
-	for _, record := range records.Workspaces {
-		for _, mod := range record.Mods {
-			dirs = append(dirs, mod.Folder)
-		}
-	}
-
-	isServed := slices.ContainsFunc(dirs, func(dir string) bool {
-		_, ok := files.ToRelativePath(dir, path)
-
-		return ok
-	}) || slices.ContainsFunc(records.Installs, func(install app.Install) bool {
-		row := game.LookupGame(install.Game)
-
-		return row != nil && game.IsWorkshopFolder(row.ListWorkshopRoots(), path)
-	})
-	if !isServed {
-		http.Error(writer, "the path is outside every recorded install and mod", http.StatusForbidden)
-
-		return
-	}
-
-	isCut := query.Has("framesize") || query.Has("framegrid") || query.Has("level")
-	if ext := strings.ToLower(filepath.Ext(path)); ext != ".dds" && ext != ".tga" && !isCut {
-		http.ServeFile(writer, request, path)
-
-		return
-	}
-
-	servePicture(writer, request, path)
-}
-
-func servePicture(writer http.ResponseWriter, request *http.Request, path string) {
-	info, err := os.Stat(path)
-	if err != nil {
-		http.Error(writer, err.Error(), http.StatusNotFound)
-
-		return
-	}
-
-	writer.Header().Set("Cache-Control", "no-cache")
-	writer.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
-	since, err := http.ParseTime(request.Header.Get("If-Modified-Since"))
-	if err == nil && !info.ModTime().Truncate(time.Second).After(since) {
-		writer.WriteHeader(http.StatusNotModified)
-
-		return
-	}
-
-	content, err := os.ReadFile(path)
-	if err != nil {
-		http.Error(writer, err.Error(), http.StatusNotFound)
-
-		return
-	}
-
-	query := request.URL.Query()
-	picture, err := decodePicture(content, query)
-	if err != nil {
-		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
-
-		return
-	}
-
-	writer.Header().Set("Content-Type", "image/png")
-	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
-	_ = encoder.Encode(writer, cutFrame(picture, query))
-}
-
-func decodePicture(content []byte, query url.Values) (image.Image, error) {
-	if size, _ := strconv.Atoi(query.Get("size")); size > 0 {
-		return texture.DecodeFitting(content, size)
-	}
-
-	mipLevel, _ := strconv.Atoi(query.Get("level"))
-
-	return texture.Decode(content, mipLevel)
-}
-
-func cutFrame(picture image.Image, query url.Values) image.Image {
-	bounds := picture.Bounds()
-	var width, height, columns, rows float64
-	if _, err := fmt.Sscan(query.Get("framesize"), &width, &height); err == nil {
-		density, err := strconv.ParseFloat(query.Get("density"), 64)
-		if err != nil || density <= 0 {
-			density = 1
-		}
-
-		width, height = width*density, height*density
-	} else if _, err := fmt.Sscan(query.Get("framegrid"), &columns, &rows); err == nil && columns >= 1 && rows >= 1 {
-		width, height = float64(bounds.Dx())/columns, float64(bounds.Dy())/rows
-	}
-
-	size := image.Pt(int(width), int(height))
-	sheet, ok := picture.(interface {
-		SubImage(image.Rectangle) image.Image
-	})
-	if !ok || size.X < 1 || size.Y < 1 || size.X > bounds.Dx() || size.Y > bounds.Dy() {
-		return picture
-	}
-
-	frame, _ := strconv.Atoi(query.Get("frame"))
-	rowFrames := bounds.Dx() / size.X
-	position := min(max(frame, 1), rowFrames*(bounds.Dy()/size.Y)) - 1
-	corner := bounds.Min.Add(image.Pt(position%rowFrames*size.X, position/rowFrames*size.Y))
-
-	return sheet.SubImage(image.Rectangle{Min: corner, Max: corner.Add(size)})
 }

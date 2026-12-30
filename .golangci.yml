@@ -40,39 +40,35 @@ linters:
       - path: (internal|services)/.+_test\.go
         linters: [goconst, funlen]
       # the registry's rows repeat a word as data: two rows naming one database are two facts
-      - path: internal/(lang/(declarations|keywords|keep|gui|model)|schema/(dumps|docs|commands)|index/(fires|links))\.go
+      - path: internal/engine/(lang/(winner|model)|schema/(dumps|docs)|index/fires)\.go
         linters: [goconst]
+      # the games' .info files write colour
+      - path: internal/engine/schema/docs\.go
+        linters: [misspell]
       # Almanac's rows of facts, groups, audiences, units and families repeat a database, a key or a word as data
-      - path: services/almanac/(amounts|almanac|catalogs|conditions|detail|tree)\.go
+      - path: services/almanac/(modifiers|almanac|conditions|detail|technology)\.go
         linters: [goconst]
-      # the coat's rows and the placeholders repeat a game's key or a placeholder's term as data
-      - path: services/draw/(coat|textures)\.go
-        linters: [goconst]
-        text: 'string `(pattern|colored_emblem|scale|texture|color|pair|portrait texture|flag)`'
       # each problem the engine reports names its own facts
-      - path: internal/(index/problems|lang/walk)\.go
+      - path: internal/engine/lang/walk\.go
         linters: [goconst]
       # the databases' role and precedence words are plain words the rows and their readers share
       - linters: [goconst]
         text: 'string `(history|on_actions|events|lists|functions|concepts|first|last|key|field|file|column|nothing)`'
       # the format table's rows repeat a word as data
-      - path: internal/files/files\.go
+      - path: internal/engine/game/files\.go
         linters: [goconst]
       # the registry's rows and the OS words repeat as data
-      - path: internal/game/(game|install)\.go
+      - path: internal/engine/game/(game|install|install_windows)\.go
         linters: [goconst]
-      # the settings catalog's rows repeat their section, type and choice words as data
-      - path: services/app/config\.go
-        linters: [goconst]
-      # the code table spells each code, and each report names its own
-      - path: services/lsp/diagnostics\.go
+      # the settings and agent catalogs repeat their section, file and folder words as data
+      - path: services/app/(config|agents)\.go
         linters: [goconst]
       # the descriptor's key table repeats the keys its reader and its writer spell
-      - path: services/workspace/mod\.go
+      - path: internal/engine/game/descriptor\.go
         linters: [goconst]
         text: 'string `(name|version|supported_version|tags|picture|remote_file_id|replace_path)`'
       # show's query table and the starter tasks repeat a page's id, a key and a chip's kind as data
-      - path: services/mcp/(checks|mcp)\.go
+      - path: services/mcp/(verify|mcp)\.go
         linters: [goconst]
 
 formatters:

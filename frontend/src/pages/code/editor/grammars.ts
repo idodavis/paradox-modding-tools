@@ -48,8 +48,8 @@ export const LOCALIZATION: languages.IMonarchLanguage = {
   tokenizer: {
     root: [
       [/#.*$/, "comment"],
-      [/^\s*l_\w+:/, "block"],
-      [/^(\s*)([^\s:#"]+)(:\d*)/, ["", "entry", "number"]],
+      [/^\s*l_\w+:/, "field"],
+      [/^(\s*)([^\s:#"]+)(:\d*)/, ["", "definition", "number"]],
       [/"/, "string", "@text"],
     ],
     // the last quote on a line closes the text, so a text may quote

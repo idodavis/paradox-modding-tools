@@ -13,8 +13,8 @@ import { editor, KeyCode, KeyMod, Range } from "monaco-editor/editor/editor.api"
 import type { ContextMenuItem, PopoverProps } from "@nuxt/ui";
 
 import * as editorApi from "@services/editor/service";
-import type { HoverCard as HoverCardData, Site } from "@services/editor/models";
-import type { Place } from "@services/workspace/models";
+import type { HoverCard as HoverCardData } from "@services/editor/models";
+import type { Place, Site } from "@services/workspace/models";
 
 import {
   canCopyToMod,
@@ -328,7 +328,7 @@ function listReferences(heading: string, sites: Site[]): void {
 /** describeReadOnly returns what the editor says when typing is tried in a read only file. */
 function describeReadOnly(place: Place): string {
   if (place.origin === VANILLA)
-    return "Game files are read only. Right-click to override an entry in a mod, or to copy the file into one.";
+    return "Game files are read only. Right-click to override a definition in a mod, or to copy the file into one.";
   const isWorkshop = workspace.listMods().some((mod) => mod.id === place.origin && mod.workshop);
   const advice = isWorkshop ? "" : " If it is your own mod, switch off External mod on its card in Settings.";
   return `${workspace.originName(place.origin)} is an external mod, so PMT keeps it read only. Make a mod for your changes.${advice}`;
@@ -367,7 +367,7 @@ const groups = computed<ContextMenuItem[][]>(() => [
     ...(caretFacts.value?.override
       ? [
           {
-            label: `Override ${entry.value || "this entry"} in a mod`,
+            label: `Override ${entry.value || "this definition"} in a mod`,
             icon: "i-lucide-copy-plus",
             onSelect: () => {
               const caret = view.value?.getPosition() ?? { lineNumber: 1, column: 1 };

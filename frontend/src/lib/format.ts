@@ -4,12 +4,10 @@ import { formatTimeAgo, type UseTimeAgoMessages } from "@vueuse/core";
 import { groupBy, mapValues, sumBy } from "es-toolkit";
 
 import type { SentenceSegment } from "@internal/facts/models";
-import type { SourceState } from "@internal/lang/models";
 import type { Header } from "@internal/texture/models";
-import type { Site } from "@services/editor/models";
 import type { Diagnostic } from "@services/health/models";
 import type { Difference } from "@services/publish/models";
-import type { Mod, State } from "@services/workspace/models";
+import type { Mod, Site, State } from "@services/workspace/models";
 
 const PLURALS = new Intl.PluralRules("en");
 const NUMBERS = new Intl.NumberFormat("en");
@@ -106,11 +104,6 @@ export function toRoman(number: number): string {
   return numeral;
 }
 
-/** describeRelease returns a version's release, such as 1.15 for 1.15.1. */
-export function describeRelease(version: string): string {
-  return version.split(".").slice(0, 2).join(".");
-}
-
 /** listLeftOut returns the names of the given mods that the workspace leaves out of its checks. */
 export function listLeftOut(mods: readonly Mod[]): string[] {
   return mods.filter((mod) => mod.leftOut).map((mod) => mod.descriptor.name);
@@ -190,7 +183,7 @@ export function joinSegments(segments: readonly SentenceSegment[] | null | undef
 
 /** splitSubject returns what a diagnostic is about as one segment. */
 export function splitSubject(diagnostic: Diagnostic): SentenceSegment[] {
-  return [{ text: diagnostic.key, style: diagnostic.database === "file" ? "path" : "" }];
+  return [{ text: diagnostic.key, style: diagnostic.isFile ? "path" : "" }];
 }
 
 /** findOwner returns the id of the mod a diagnostic is about: the first mod it names, else its origin. */
@@ -241,17 +234,6 @@ export function installLine(game: string, version: string, scannedAt: string): s
   const age = describeAge(scannedAt, "short");
   const scanned = age ? `scanned ${age}` : "not scanned";
   return [[game, version].filter(Boolean).join(" "), scanned].filter(Boolean).join(", ");
-}
-
-/** describeDumps describes the game's documentation a workspace reads, and whether it is current. */
-export function describeDumps(dumps: SourceState): { current: boolean; label: string } {
-  if (dumps.origin === "install" && !dumps.stale) return { current: true, label: "The game's own documentation" };
-  if (dumps.origin === "install") return { current: false, label: "The game's documentation, older than the game" };
-  if (dumps.origin === "digest") {
-    return { current: dumps.current, label: "The Modding Co-op's copy of the game's documentation" };
-  }
-  if (dumps.origin === "shipped") return { current: dumps.current, label: "PMT's copy of the game's documentation" };
-  return { current: false, label: "No documentation of the game" };
 }
 
 /** describeLexicon returns what a workspace's schema declares, such as "612 effects, 981 triggers, 44 scope types". */

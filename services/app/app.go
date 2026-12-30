@@ -69,10 +69,6 @@ func init() {
 
 // ServiceStartup starts the updater, empties the trash and writes the running mark.
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
-	if s.Client == nil && s.Config != nil {
-		s.Client = fetch.New(filepath.Join(s.Config.Folders.Cache, "fetch"))
-	}
-
 	if err := s.startUpdater(); err != nil {
 		return err
 	}

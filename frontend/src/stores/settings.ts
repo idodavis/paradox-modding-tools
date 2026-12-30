@@ -37,7 +37,7 @@ export const SIMPLE_HIDES: readonly { id: string; label: string }[] = [
   { id: "code.predict", label: "Predicted text" },
   { id: "code.signature", label: "Signature help" },
   { id: "git", label: "Source control" },
-  { id: "entries", label: "Entries" },
+  { id: "entries", label: "Definitions" },
   { id: "output", label: "Git output" },
   { id: "terminal", label: "Terminal" },
   { id: "hover.details", label: "Hover card details" },

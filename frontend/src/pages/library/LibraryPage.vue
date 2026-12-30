@@ -8,7 +8,7 @@ import type { DropdownMenuItem } from "@nuxt/ui";
 
 import { findCommand } from "../../app/commands";
 import { homeRoute, useShown } from "../../app/pages";
-import { describeDumps, describeLexicon, installLine, plural } from "../../lib/format";
+import { describeLexicon, installLine, plural } from "@/lib/format";
 import { gamesQuery, reportQuery, stateQuery, workspacesQuery } from "../../queries";
 import { gameIcon } from "../../stores/settings";
 import { COMMAND_BUS } from "../../stores/windows";
@@ -55,7 +55,7 @@ const groups = computed(() =>
 const summary = computed(
   () => `${plural(rows.value.length, "workspace")} across ${plural(groups.value.length, "game")}.`,
 );
-const dumps = computed(() => (store.isOpen() && state.value ? describeDumps(state.value.dumps) : undefined));
+const dumps = computed(() => (store.isOpen() ? state.value?.dumps : undefined));
 // The dump folders are left out when there are none, as when PMT reads its own copy.
 const lexicon = computed(() => {
   if (!state.value) return "";

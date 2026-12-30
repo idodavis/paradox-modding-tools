@@ -10,9 +10,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/services/app"
-	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -161,7 +160,7 @@ func TestService_SearchFiles(t *testing.T) {
 	}
 
 	vanilla := slices.IndexFunc(places, func(place workspace.Place) bool {
-		return place.Origin == files.OriginVanilla
+		return place.Origin == game.OriginVanilla
 	})
 	hasModAfterVanilla := vanilla >= 0 && slices.ContainsFunc(places[vanilla:], func(place workspace.Place) bool {
 		return place.Origin == fixtureModID
@@ -221,7 +220,7 @@ func TestService_SearchLeavesOutDeletedFile(t *testing.T) {
 	}
 
 	search := TextSearch{Text: "needle"}
-	if listed := listSearchedFiles(ws.Index, search); slices.ContainsFunc(listed, func(file files.File) bool {
+	if listed := listSearchedFiles(ws.Index, search); slices.ContainsFunc(listed, func(file game.File) bool {
 		return file.Path == targetPath
 	}) {
 		t.Error("deleted file is still listed for text search")
@@ -293,7 +292,7 @@ func openService(t *testing.T, prepare func(folder string)) (*Service, *workspac
 
 	wsp := &workspace.Service{Config: config, Build: "test"}
 	wsp.Open("w1")
-	t.Cleanup(wsp.Close)
+	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	if _, err := wsp.OpenWorkspace(); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +300,7 @@ func openService(t *testing.T, prepare func(folder string)) (*Service, *workspac
 	return &Service{Workspace: wsp}, wsp, folder
 }
 
-func listHits(t *testing.T, ws *workspace.Workspace, search TextSearch, fileCount int) []editor.Site {
+func listHits(t *testing.T, ws *workspace.Workspace, search TextSearch, fileCount int) []workspace.Site {
 	t.Helper()
 
 	collected, _, err := CollectText(ws, search, maxHits, make(chan struct{}))
@@ -313,7 +312,7 @@ func listHits(t *testing.T, ws *workspace.Workspace, search TextSearch, fileCoun
 		t.Fatalf("CollectText(%+v) matched %d files, want %d", search, len(collected), fileCount)
 	}
 
-	var hits []editor.Site
+	var hits []workspace.Site
 	for _, file := range collected {
 		hits = append(hits, file.Hits...)
 	}

@@ -120,7 +120,7 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
       </UTooltip>
     </div>
     <template v-if="count">
-      <UInput v-model="search" icon="i-lucide-search" size="sm" placeholder="Find an entry" class="mx-2 mb-1.5" />
+      <UInput v-model="search" icon="i-lucide-search" size="sm" placeholder="Find a definition" class="mx-2 mb-1.5" />
       <div class="relative flex min-h-0 flex-1 flex-col">
         <div v-if="pinned" class="absolute inset-x-0 top-0 z-10">
           <ReuseHeading :row="pinned" />
@@ -177,8 +177,8 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
     <UEmpty
       v-else
       icon="i-lucide-shapes"
-      title="No entries"
-      description="Open a script, GUI or localization file to list its entries."
+      title="No definitions"
+      description="Open a script, GUI or localization file to list its definitions."
       variant="naked"
       size="sm"
       class="flex-1"

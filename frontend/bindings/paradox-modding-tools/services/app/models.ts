@@ -38,7 +38,11 @@ export interface Install {
  */
 export interface Mod {
     "id": string;
-    "folder": string;
+
+    /**
+     * Folder is saved as dir. Under another name, every recorded mod would lose its folder.
+     */
+    "dir": string;
 
     /**
      * Color is an origin color slot o1 to o16, or a CSS color.

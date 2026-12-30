@@ -9,6 +9,7 @@ import { computed, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { useRouter } from "vue-router";
 
+import { CheckKind } from "@services/health/models";
 import type { ListedPatch } from "@services/patchcenter/models";
 import { findCommand } from "../../app/commands";
 import { useShown } from "../../app/pages";
@@ -90,8 +91,10 @@ const sources = computed(() => {
   ];
 });
 /** Health's diagnostic that the game's documentation is stale, and its advice. */
-const staleDumps = computed(() => report.value?.patch.diagnostics?.find(({ code }) => code === "stale-dumps"));
-const advice = computed(() => checks.value?.find(({ code }) => code === "stale-dumps")?.advice);
+const staleDumps = computed(() =>
+  report.value?.patch.diagnostics?.find(({ kind }) => kind === CheckKind.KindStaleDumps),
+);
+const advice = computed(() => checks.value?.find(({ code }) => code === staleDumps.value?.code)?.advice);
 
 // The top bar's dot for a new version goes out once the page is shown.
 const { newest, shown: seen } = useSeenPatch();
@@ -210,7 +213,7 @@ function show(version: string): void {
             <p class="min-w-0 text-toned"><FactText :segments="staleDumps.sentence" /> {{ advice }}</p>
             <span class="grow" />
             <UButton
-              label="Start the game to record its commands"
+              label="Start the game to write its documentation"
               icon="i-lucide-play"
               size="sm"
               @click="LAUNCH?.onSelect?.($event)"

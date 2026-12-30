@@ -1,0 +1,652 @@
+# What PMT knows of the databases of Europa Universalis V.
+
+databases:
+  events:                           # my_event.1 = { type = country_event }
+    fields:
+      title: key from localization
+      desc: key from localization
+      historical_info: key from localization
+      option: event_option
+    source: docs
+    keep: first                     # a wiki says so, and that events take no entry mode
+    entry_modes: none
+    title_key: "*.title"
+    description_key: "*.desc"
+    start_scope: type
+    start_scopes:
+      country_event: country
+      location_event: location
+      exploration_event: exploration
+      unit_event: unit
+
+  decisions:                        # tags = { ARA }
+    fields:
+      tags: list of keys from countries
+    source: observed
+    title_key: "*.title"
+    description_key: "*.desc"
+    subgroup: decision_category
+
+  generic_actions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+    subgroup: type
+
+  laws:
+    fields:
+      custom_tags: block
+      select_trigger: select_trigger
+    source: observed
+    picture: gfx/interface/icons/laws/*
+    subgroup: law_category
+
+  policy:                           # feudal_de_jure_law = { by_tradition = { years = 2 } }
+    fields:
+      estate_preferences: estate_preferences
+    source: observed
+    files: common/laws
+    inside: "*"
+    label: policy
+    plural: policies
+    skip: [potential, allow, locked, law_religion_group]
+
+  estate_privileges:
+    subgroup: estate
+
+  parliament_issues:
+    subgroup: estate
+
+  parliament_agendas:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+    subgroup: estate
+
+  goods:
+    picture: gfx/interface/icons/trade_goods/icon_goods_*
+    subgroup: category
+    kind: good
+
+  goods_demand_category:
+    label: goods demand category
+    plural: goods demand categories
+
+  goods_demand:
+    accepts: block
+    fields:
+      key from goods: number
+    source: observed
+    subgroup: category
+    kind: demand
+    relations:
+      "*": consumes goods
+    parent: copy_from               # a wiki says so
+
+  town_setups:
+    parent: copy_from
+
+  building_types:
+    fields:
+      obsolete: earlier key from building_types
+      possible_production_methods: list of keys from production_methods
+    source: observed
+    picture: gfx/interface/icons/buildings/*
+    subgroup: category
+    kind: building
+    relations:
+      obsolete: previous level
+      category: part of
+      possible_production_methods: has part
+
+      pop_type:
+        relation: employs
+        amount: employment_size
+
+  building_categories:
+    picture: gfx/interface/icons/building_categories/*
+    kind: building_group
+
+  production_methods:               # { clay = 0.2 produced = masonry output = 1 }
+    accepts: block
+    fields:
+      key from goods: number
+    source: docs
+    kind: production_method
+    relations:
+      produced:
+        relation: produces goods
+        amount: output
+
+      "*": consumes goods
+
+  modifier_type_definitions:
+    label: modifier
+    kind: modifier
+
+  unique_production_methods:        # { unique_production_methods = { stockade = { clay = 0.2 } } }
+    accepts: block
+    fields:
+      key from goods: number
+    source: docs
+    files: common/building_types
+    inside: "*/unique_production_methods"
+    subgroup: category
+    kind: production_method
+    relations:
+      written inside: part of building_types
+
+      unique_production_methods/*/produced:
+        relation: produces goods
+        amount: output
+
+      unique_production_methods/*/*: consumes goods
+    second_keys_of: production_methods
+
+  languages:
+    subgroup: family
+    second_keys_of: dialects
+
+  dialects:
+    files: common/languages
+    inside: "*/dialects"
+
+  religions:
+    subgroup: group
+
+  omens:
+    files: common/gods
+    inside: "*/omens"
+    subgroup: god
+
+  avatars:
+    subgroup: god
+
+  holy_sites:
+    subgroup: type
+
+  bookmarks:
+    fields:
+      setup_folder: file path
+    source: observed
+    keep: first                     # the game's log says so
+    entry_modes: all
+    title_key: "*_name"
+    description_key: "*_desc"
+
+  dynasty_manager:
+    files: setup/**
+    inside: dynasty_manager
+    keep: first
+    label: dynasty
+    plural: dynasties
+    dump_word: DYNASTY
+
+  country_interactions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+    subgroup: category
+
+  unit_types:
+    fields:
+      copy_from: earlier key from unit_types
+    source: wiki
+    parent: copy_from
+
+  wargoals:
+    label: war goal
+    subgroup: type
+
+  death_reason:
+    label: death reason
+
+  designated_heir_reason:
+    label: designated heir reason
+
+  recruitment_method:
+    label: recruitment method
+
+  unit_formation_preference:
+    label: unit formation preference
+
+  international_organization_land_ownership_rules:
+    label: land ownership rule
+
+  artist_work:
+    label: work of art
+    plural: works of art
+
+  ai_diplochance:
+    label: AI diplomacy chance
+
+  ai_personalities:
+    label: AI personality
+    plural: AI personalities
+
+  ai_scripted_expansion_score:
+    label: AI expansion score
+
+  ai_scripted_expansion_target:
+    label: AI expansion target
+
+  generic_action_ai_lists:
+    label: AI generic action list
+
+  advances:
+    accepts: modifier block
+    fields:
+      requires: earlier key from advances
+    source: docs
+    picture:
+      - gfx/interface/advance/{icon}
+      - gfx/interface/advance/*
+      - gfx/interface/advance/_default
+    subgroup: age
+    kind: technology
+    relations:
+      unlock_*: unlocks
+      age: era
+      requires: requires
+
+  age:
+    label: age
+    painting: gfx/interface/illustrations/advances/*
+    kind: era
+
+  institution:
+    label: institution
+    subgroup: age
+
+  character_db:                     # { first_name = { name = name_birger } spouse = random }
+    fields:
+      dynasty: earlier key from dynasty_manager
+      father: earlier key from character_db
+      first_name: first_name
+      spouse: key from character_db or "random" or string
+    source: observed
+    files: setup/**
+    inside: character_db
+    keep: first                     # the game's log says so
+    label: character
+    dump_word: CHARACTER
+
+  traits:
+    subgroup: category
+
+  continent:                        # europe = { western_europe = { scandinavian_region = { } } }
+    files: map_data/definitions.txt
+    label: continent
+
+  sub_continent:
+    files: map_data/definitions.txt
+    inside: "*"
+    label: subcontinent
+
+  region:
+    files: map_data/definitions.txt
+    inside: "*/*"
+    label: region
+
+  area:
+    files: map_data/definitions.txt
+    inside: "*/*/*"
+    label: area
+
+  province_definition:
+    files: map_data/definitions.txt
+    inside: "*/*/*/*"
+    label: province
+
+  locations:                        # uppland_province = { stockholm norrtalje enkoping }
+    files: map_data/definitions.txt
+    inside: "*/*/*/*/*"
+    key: value
+    label: location at the start
+    plural: locations at the start
+
+  named_locations:                  # stockholm = dda910
+    files: map_data/named_locations
+    key: key from locations
+    label: location
+
+  map_modes:
+    subgroup: category
+
+  city_data:
+    files: gfx/map/city_data
+    key: field name
+
+  generated_locators_port:
+    files: map_data/generated_locators_port.txt
+    key: none
+
+  map_objects:
+    files: gfx/map/map_objects/**
+    key: none
+
+  gui_types:
+    keep: last mod
+    any_case: true
+
+  gui_templates:
+    keep: last mod
+
+  messagetypes:
+    label: message type
+    title_key: ["*", "*_TITLE"]
+    subgroup: message_category
+
+  game_concepts:
+    any_case: true
+    title_key: game_concept_*
+    description_key: game_concept_*_desc
+
+  alias:
+    files: common/game_concepts
+    inside: "*/alias"
+    key: value
+    any_case: true
+    second_keys_of: game_concepts
+
+  coat_of_arms:
+    keep: last
+
+  genes:
+    entry_modes: all
+
+  portrait_modifiers:
+    entry_modes: all
+
+  on_actions:
+    files: common/on_action
+    entry_modes: none
+
+  defines:
+    files: [common/defines/**, gfx/defines]
+    entry_modes: none
+
+  templates:
+    fields:
+      include: key from templates
+    source: observed
+    files: setup/templates
+    key: file name
+    label: country setup template
+    parent: include
+
+  scripted_triggers:
+    entry_modes: replace
+
+  scripted_effects:
+    entry_modes: replace
+
+  setup:                            # include = "setup/1337/02_core"
+    fields:
+      include: file path
+    source: observed
+    files: setup/**
+    key: none
+    keep: all
+
+  setup_countries:                  # countries = { countries = { SWE = { government = { } } } }
+    fields:
+      include: key from templates
+      government: setup_government
+    source: observed
+    files: setup/**
+    inside: countries/countries
+    key: key from countries
+    label: country at the start
+    plural: countries at the start
+    parent: include                 # a wiki says so
+
+  location_setup:                   # locations = { stockholm = { define_pop = { } } }
+    fields:
+      define_pop: define_pop
+    source: observed
+    files: setup/**
+    inside: locations
+    key: key from locations
+
+  institutions:
+    files: setup/**
+    inside: institution_manager/institutions
+    key: key from institution
+    label: institution at the start
+    plural: institutions at the start
+
+  situation_manager:
+    files: setup/**
+    inside: situation_manager
+    key: key from situations
+    label: situation at the start
+    plural: situations at the start
+
+  colony_manager:
+    files: setup/**
+    inside: colony_manager
+    key: key from province_definition
+    label: colony at the start
+    plural: colonies at the start
+
+  building_manager:
+    files: setup/**
+    inside: building_manager
+    key: key from building_types
+
+  road_network:                     # road_network = { stockholm = uppsala }
+    files: setup/**
+    inside: road_network
+    key: key from locations
+
+  townrights_manager:
+    files: setup/**
+    inside: townrights_manager
+    key: key from locations
+
+  work_of_art_manager:
+    files: setup/**
+    inside: work_of_art_manager
+    key: key from artist_work
+
+  formable_country_tags:
+    files: common/formable_countries
+    key: field tag
+    second_keys_of: countries
+
+  illustrations_database:
+    fields:
+      tags: weighted_illustration_tags
+    source: observed
+    files: gfx/illustrations/database
+    label: illustration database
+
+  location_templates:               # stockholm = { raw_material = clay }
+    files: map_data/location_templates.txt
+    key: key from locations
+    label: location terrain and goods
+    plural: location terrain and goods
+    relations:
+      raw_material:
+        relation: has resource goods
+        amount: count
+
+  modifier_icons:
+    key: key from modifier_type_definitions
+
+  countries:
+    files: setup/countries
+
+  static_modifiers:
+    accepts: modifier block
+    source: observed
+
+  auto_modifiers:
+    accepts: modifier block
+    source: docs
+
+  subject_types:
+    fields:
+      ai_biases: block
+    source: docs
+
+  images:
+    fields:
+      tag: key from image_tags
+    source: observed
+
+  flag_definitions:
+    fields:
+      flag_definition: flag_definition
+    source: observed
+
+  attribute_columns:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+    label: list column
+
+  sort_keys:
+    label: list sort key
+
+  filters:
+    label: list filter
+
+  cabinet_actions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  character_interactions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  expedition_types:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  missions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  peace_treaties:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  resolutions:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+
+  scripted_relations:
+    fields:
+      select_trigger: select_trigger
+    source: observed
+    title_key: "*_relation"
+    description_key: "*_relation_desc"
+
+  pop_types:
+    picture: gfx/interface/icons/pops/*
+
+  government_reforms:
+    picture:
+      - gfx/interface/icons/government_reforms/illustrations/{icon}
+      - gfx/interface/icons/government_reforms/illustrations/*
+      - gfx/interface/icons/government_reforms/illustrations/_default
+
+  audio_culture_types:
+    label: audio culture
+
+  graphical_culture_types:
+    label: graphical culture
+
+  persistent_dna:
+    label: character DNA
+    plural: character DNA
+
+  accessories:
+    label: portrait accessory
+    plural: portrait accessories
+
+  persistent_objects:
+    label: persistent sound
+
+  flatmap:
+    label: flat map
+
+  papermap_entities:
+    label: paper map entity
+    plural: paper map entities
+
+  terrain2:
+    label: terrain texture
+
+  locators_override:
+    label: map locator override
+
+  canal_gfx:
+    label: canal graphics
+    plural: canal graphics
+
+  units:
+    label: unit graphics
+    plural: unit graphics
+
+  heads:
+    label: unit head
+
+  torsos:
+    label: unit torso
+
+  legs:
+    label: unit leg
+
+  hairstyles:
+    label: unit hairstyle
+
+  beards:
+    label: unit beard
+
+  headgear:
+    label: unit headgear
+    plural: unit headgear
+
+  backpacks:
+    label: unit backpack
+
+  shields:
+    label: unit shield
+
+  weapons:
+    label: unit weapon
+
+  offhand:
+    label: unit offhand item
+
+  artillery:
+    label: unit artillery
+    plural: unit artillery
+
+  cavalry:
+    label: unit cavalry
+    plural: unit cavalry
+
+  materials:
+    label: unit material
+
+  colors:
+    label: unit color
+
+  texture_variations:
+    label: unit texture variation
+
+  vehicles:
+    label: trade vehicle
+
+  dlc:
+    label: DLC

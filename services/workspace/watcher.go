@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/files"
 )
 
@@ -58,7 +60,7 @@ func addFolders(notifier *fsnotify.Watcher, dir string) error {
 }
 
 func isWatched(folder string) bool {
-	return !files.IsHiddenDir(folder) || slices.Contains(watchedFolders, folder)
+	return !game.IsHiddenDir(folder) || slices.Contains(watchedFolders, folder)
 }
 
 func (w *Watcher) run(change func(changes []FileChange)) {
@@ -130,4 +132,103 @@ func (w *Watcher) Move(source, target string) error {
 	}
 
 	return err
+}
+
+// Rescan updates the mod overlay index for a batch of disk file changes and publishes a new
+// Workspace snapshot.
+func (w *Workspace) Rescan(changes []FileChange) error {
+	w.state.mu.Lock()
+	defer w.state.mu.Unlock()
+
+	current := w.Current()
+	var changed []game.File
+	var failure error
+	for position, change := range changes {
+		place := current.Locate(change.Path)
+		changes[position].Root = place.Origin == OriginAgentFolder && place.RelativePath == ""
+		if place.Root == "" || place.Origin == OriginAgentFolder {
+			continue
+		}
+
+		descriptor := files.Join(place.Root, current.Game.Descriptor)
+		if files.FoldPath(descriptor) == place.FoldedPath {
+			mod, _ := findMod(current.Order, place.Origin)
+			w.refreshModLocked(mod.Mod)
+			current = w.Current()
+			changes[position].Descriptor = true
+		}
+
+		isHidden := slices.ContainsFunc(strings.Split(place.RelativePath, "/"), func(folder string) bool {
+			return slices.Contains(watchedFolders, folder)
+		})
+		if place.Origin == game.OriginVanilla || isHidden {
+			continue
+		}
+
+		listed, err := current.listChanged(place, change.Deleted)
+		changed = append(changed, listed...)
+		failure = errors.Join(failure, err)
+	}
+
+	unique := uniqueFiles(changed)
+	if len(unique) == 0 {
+		return failure
+	}
+
+	nextIndex := current.Index.Clone()
+	if err := nextIndex.ScanFiles(current.Schema, unique); err != nil {
+		return errors.Join(failure, err)
+	}
+
+	next := *current
+	next.Index = nextIndex
+	w.state.current.Store(&next)
+
+	w.state.documents.clear()
+	for key, document := range w.state.buffers {
+		if document.Records != nil {
+			w.state.buffers[key] = next.walk(document)
+		}
+	}
+
+	return failure
+}
+
+func uniqueFiles(changed []game.File) []game.File {
+	seen := make(map[string]bool, len(changed))
+	var unique []game.File
+	for _, file := range changed {
+		if !seen[file.FoldedPath] {
+			seen[file.FoldedPath] = true
+			unique = append(unique, file)
+		}
+	}
+
+	return unique
+}
+
+func (w *Workspace) listChanged(place Place, deleted bool) ([]game.File, error) {
+	switch {
+	case deleted:
+		var listed []game.File
+		for _, position := range w.Index.ListOwnFiles() {
+			file := w.Index.Files[position]
+			if files.IsWithin(place.Path, file.Path) {
+				listed = append(listed, file)
+			}
+		}
+
+		return listed, nil
+
+	case files.IsFolder(place.Path):
+		listing, err := game.Walk(game.Root{Folder: place.Path})
+		listed := make([]game.File, len(listing))
+		for position, file := range listing {
+			listed[position] = w.Locate(file.Path).File
+		}
+
+		return listed, err
+	}
+
+	return []game.File{place.File}, nil
 }

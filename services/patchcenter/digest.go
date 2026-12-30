@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/patch"
+	"paradox-modding-tools/internal/engine/schema"
 	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/patch"
-	"paradox-modding-tools/internal/schema"
 )
 
 const (

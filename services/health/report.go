@@ -10,12 +10,12 @@ import (
 	"time"
 	"weak"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
@@ -26,8 +26,6 @@ const (
 	checkMissingDependency = "missing-dependency"
 	checkStaleDumps        = "stale-dumps"
 	checkUnmountedFolder   = "folder-the-game-never-reads"
-	argsSep                = "\x00"
-	factArgs               = "\x00args"
 )
 
 type reportBuild struct {
@@ -182,7 +180,7 @@ func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, e
 	pairs := record.IgnoredPairs
 	resolveDiagnostics(judgedWS, diagnostics, ids, declared, pairs)
 	pairDiagnostics := listPairDiagnostics(judgedWS, compatible, diagnostics, pairs)
-	report := groupReport(slices.Concat(diagnostics, pairDiagnostics), ids, s.listExternal())
+	report := groupReport(ws, slices.Concat(diagnostics, pairDiagnostics), ids, s.listExternal())
 	if isPreview {
 		previous := ws.Index.Narrow(checked)
 		report.Changes = append(
@@ -254,7 +252,7 @@ func listDescriptors(ws *workspace.Workspace) []Diagnostic {
 			continue
 		}
 
-		sites := []editor.Site{{
+		sites := []workspace.Site{{
 			Place: ws.Locate(descriptor.Path),
 			Line:  1,
 			Range: jomini.ToLineRange(1),
@@ -312,15 +310,15 @@ func listUnmountedFolders(ws *workspace.Workspace) []Diagnostic {
 	for position, folder := range folders {
 		first := ws.Index.Files[folder[0]]
 		folderName, _, _ := strings.Cut(first.RelativePath, "/")
-		countText := strconv.Itoa(len(folder))
+		countText := lang.DescribeCount(len(folder))
 		diagFacts := map[string]string{"name": folderName, "count": countText}
-		site := editor.Site{
+		site := workspace.Site{
 			Place: ws.Locate(first.Path),
 			Line:  1,
 			Range: jomini.ToLineRange(1),
 		}
 		diagnostics[position] = makeDiagnostic(
-			ws.Index, checkUnmountedFolder, diagFacts, []editor.Site{site}, folderName, countText,
+			ws.Index, checkUnmountedFolder, diagFacts, []workspace.Site{site}, folderName, countText,
 		)
 	}
 
@@ -336,7 +334,7 @@ func (s *Service) listEditorDiagnostics(
 
 	var paths []string
 	for _, position := range judgedWS.Index.ListOwnFiles() {
-		if judgedWS.Index.Files[position].Format != files.FormatDescriptor {
+		if judgedWS.Index.Files[position].Format != game.FormatDescriptor {
 			paths = append(paths, judgedWS.Index.Files[position].Path)
 		}
 	}
@@ -352,13 +350,13 @@ func (s *Service) listEditorDiagnostics(
 	for position, target := range paths {
 		place := judgedWS.Locate(target)
 		for _, diag := range judged[position] {
-			site := editor.Site{
+			site := workspace.Site{
 				Place: place,
 				Line:  diag.Range.StartLine,
 				Range: diag.Range,
 			}
 			row := makeDiagnostic(
-				judgedWS.Index, diag.Code, maps.Clone(diag.Facts), []editor.Site{site},
+				judgedWS.Index, diag.Code, maps.Clone(diag.Facts), []workspace.Site{site},
 			)
 			row.Severity = diag.Severity
 			row.Sentence = editor.DiagnosticSegments(diag)
@@ -374,10 +372,10 @@ func (s *Service) listEditorDiagnostics(
 	return diagnostics
 }
 
-func makeRelatedSites(ws *workspace.Workspace, related []jomini.DiagnosticSite) []editor.Site {
-	sites := make([]editor.Site, len(related))
+func makeRelatedSites(ws *workspace.Workspace, related []jomini.DiagnosticSite) []workspace.Site {
+	sites := make([]workspace.Site, len(related))
 	for position, item := range related {
-		sites[position] = editor.Site{
+		sites[position] = workspace.Site{
 			Place: ws.Locate(item.Path),
 			Line:  max(item.Range.StartLine, 1),
 			Range: item.Range,
@@ -405,17 +403,16 @@ func listCoverage(ws *workspace.Workspace, localizations []index.Site) []Diagnos
 			}
 
 			modTitle := ws.DescribeMod(mod.ID)
-			haveText := strconv.Itoa(keys - len(listUntranslated(ws.Index, byLanguage, language)))
-			ofText := strconv.Itoa(keys)
+			have := keys - len(listUntranslated(ws.Index, byLanguage, language))
 			diagFacts := lang.DescribeReference(lang.Reference{
 				Database: lang.LocalizationDatabase,
 				Name:     language,
 			})
 			diagFacts["mod"] = modTitle
-			diagFacts["have"] = haveText
-			diagFacts["of"] = ofText
+			diagFacts["have"] = strconv.Itoa(have)
+			diagFacts["of"] = strconv.Itoa(keys)
 
-			var sites []editor.Site
+			var sites []workspace.Site
 			filePositions := listUnique(byLanguage[language], func(site index.Site) int32 {
 				return site.File
 			})
@@ -429,8 +426,8 @@ func listCoverage(ws *workspace.Workspace, localizations []index.Site) []Diagnos
 				diagFacts,
 				sites,
 				modTitle,
-				haveText,
-				ofText,
+				lang.DescribeCount(have),
+				lang.DescribeCount(keys),
 				loc.DescribeLanguage(language),
 			))
 		}
@@ -492,10 +489,10 @@ func (s *Service) listExternal() map[string]bool {
 }
 
 func groupReport(
-	diagnostics []Diagnostic, order []string, external map[string]bool,
+	ws *workspace.Workspace, diagnostics []Diagnostic, order []string, external map[string]bool,
 ) Report {
 	for position := range diagnostics {
-		describeDiagnostic(&diagnostics[position])
+		describeDiagnostic(ws, &diagnostics[position])
 	}
 
 	folded := foldDiagnostics(
@@ -505,7 +502,7 @@ func groupReport(
 				diag.Code,
 				findOwner(diag),
 				diag.Key,
-				editor.JoinSegments(diag.Sentence),
+				facts.JoinSegments(diag.Sentence),
 			}
 		},
 		func(first *Diagnostic, repeat Diagnostic) {
@@ -558,19 +555,19 @@ func groupReport(
 	}
 }
 
-func describeDiagnostic(diag *Diagnostic) {
+func describeDiagnostic(ws *workspace.Workspace, diag *Diagnostic) {
 	check, _ := facts.LookupCheck(diag.Code)
-	diag.Label, diag.Topic = check.Title, check.Topic
-	if len(diag.Sentence) == 0 {
-		var args []string
-		if raw, ok := diag.Facts[factArgs]; ok && raw != "" {
-			args = strings.Split(raw, argsSep)
-		}
-
-		diag.Sentence = facts.FormatSegments(check.Sentence, args...)
+	diag.Label, diag.Topic = check.Label, check.Topic
+	if diag.Database != "" {
+		diag.DatabaseLabel = cmp.Or(
+			diag.Facts["noun"], ws.Schema.DescribeDefinition(diag.Database, false),
+		)
 	}
 
-	delete(diag.Facts, factArgs)
+	if len(diag.Sentence) == 0 {
+		diag.Sentence = facts.FormatSegments(check.Message, diag.args...)
+	}
+
 	diag.Brief, diag.Why = splitBrief(*diag), splitWhy(*diag)
 
 	switch {
@@ -592,26 +589,16 @@ func splitBrief(diag Diagnostic) []facts.SentenceSegment {
 		segments = append(segments, piece...)
 	}
 
-	if diag.Database != "" && diag.Database != "file" {
-		add(facts.SentenceSegment{Text: diag.Database})
+	if diag.Database != "" && !diag.IsFile {
+		add(facts.SentenceSegment{Text: diag.DatabaseLabel})
 	}
 
 	hasReferences := len(diag.References) > 0
 	if hasReferences {
-		defs := "Leaves out {count} definitions"
-		places := " still used in {count} places"
-		if diag.Facts["count"] == "1" {
-			defs = "Leaves out {count} definition"
-		}
-
-		if diag.Facts["references"] == "1" {
-			places = " still used in {count} place"
-		}
-
 		add(facts.FormatSegments(
-			defs+places,
-			diag.Facts["count"],
-			diag.Facts["references"],
+			"Leaves out {count} still used in {count}",
+			lang.Plural(len(diag.References), "definition", "definitions"),
+			lang.Plural(countReferences(diag.References), "place", "places"),
 		)...)
 	}
 
@@ -665,9 +652,10 @@ func makeGroup(mod string, diagnostics, languages []Diagnostic) ReportGroup {
 		return [2]string{string(diag.Severity), diag.Code}
 	})
 	slices.SortStableFunc(checks, func(first, second []Diagnostic) int {
-		severities := cmp.Compare(rankSeverity(first[0].Severity), rankSeverity(second[0].Severity))
-
-		return cmp.Or(severities, cmp.Compare(countDiagnostics(second), countDiagnostics(first)))
+		return cmp.Or(
+			cmp.Compare(second[0].Severity.Rank(), first[0].Severity.Rank()),
+			cmp.Compare(countDiagnostics(second), countDiagnostics(first)),
+		)
 	})
 
 	group := ReportGroup{
@@ -684,6 +672,7 @@ func makeGroup(mod string, diagnostics, languages []Diagnostic) ReportGroup {
 		group.Diagnostics = append(group.Diagnostics, check...)
 		group.Checks[position] = CheckCount{
 			Code:     check[0].Code,
+			Kind:     check[0].Kind,
 			Label:    check[0].Label,
 			Severity: check[0].Severity,
 			Count:    countDiagnostics(check),
@@ -710,12 +699,6 @@ func partition[Item any, Key comparable](items []Item, key func(Item) Key) [][]I
 	return groups
 }
 
-func rankSeverity(severity facts.Severity) int {
-	return slices.IndexFunc(facts.ListSeverities(), func(row facts.SeverityRow) bool {
-		return row.Key == severity
-	})
-}
-
 func countDiagnostics(diagnostics []Diagnostic) int {
 	count := 0
 	for _, diag := range diagnostics {
@@ -726,7 +709,7 @@ func countDiagnostics(diagnostics []Diagnostic) int {
 }
 
 func makeTally(diagnostics []Diagnostic) Tally {
-	severities := facts.ListSeverities()
+	severities := listSeverities()
 	tally := Tally{
 		Counts:  make(map[facts.Severity]int, len(severities)),
 		Phrases: make(map[facts.Severity]string),
@@ -741,7 +724,7 @@ func makeTally(diagnostics []Diagnostic) Tally {
 
 	for _, row := range severities {
 		if count := tally.Counts[row.Key]; count > 0 {
-			tally.Phrases[row.Key] = editor.Plural(count, row.Noun, row.Nouns)
+			tally.Phrases[row.Key] = lang.Plural(count, row.Noun, row.Nouns)
 			tally.Worst = cmp.Or(tally.Worst, row.Key)
 		}
 	}
@@ -766,15 +749,11 @@ func makeDiagnostic(
 	modIndex *index.Index,
 	code string,
 	diagFacts map[string]string,
-	sites []editor.Site,
+	sites []workspace.Site,
 	args ...string,
 ) Diagnostic {
 	if diagFacts == nil {
 		diagFacts = make(map[string]string)
-	}
-
-	if len(args) > 0 {
-		diagFacts[factArgs] = strings.Join(args, argsSep)
 	}
 
 	kept, replaced := splitSites(sites, isKeptSite)
@@ -792,29 +771,24 @@ func makeDiagnostic(
 
 	return Diagnostic{
 		Code:     code,
-		Question: check.Question,
+		Kind:     checkRows[code].Kind,
+		Question: checkQuestion(code),
 		Severity: check.Severity,
 		Key:      diagFacts["name"],
 		Database: diagFacts["database"],
+		IsFile:   diagFacts["database"] == lang.FilesDatabase,
 		Origin:   origin,
 		Mods:     listMods(modIndex, listParties(sites)),
 		Facts:    diagFacts,
 		Sites:    sites,
 		Count:    1,
+		args:     args,
 	}
-}
-
-func setDiagnosticArgs(diag *Diagnostic, args ...string) {
-	if diag.Facts == nil {
-		diag.Facts = make(map[string]string)
-	}
-
-	diag.Facts[factArgs] = strings.Join(args, argsSep)
 }
 
 func splitSites(
-	sites []editor.Site, test func(editor.Site) bool,
-) (passed, rest []editor.Site) {
+	sites []workspace.Site, test func(workspace.Site) bool,
+) (passed, rest []workspace.Site) {
 	for _, site := range sites {
 		if test(site) {
 			passed = append(passed, site)
@@ -826,18 +800,18 @@ func splitSites(
 	return passed, rest
 }
 
-func isKeptSite(site editor.Site) bool {
+func isKeptSite(site workspace.Site) bool {
 	return site.Kept
 }
 
-func listParties(sites []editor.Site) []string {
-	return listUnique(sites, func(site editor.Site) string { return site.Place.Origin })
+func listParties(sites []workspace.Site) []string {
+	return listUnique(sites, func(site workspace.Site) string { return site.Place.Origin })
 }
 
 func listMods(modIndex *index.Index, origins []string) []string {
 	var ids []string
 	for _, root := range modIndex.Roots {
-		if root.Origin != files.OriginVanilla && slices.Contains(origins, root.Origin) {
+		if root.Origin != game.OriginVanilla && slices.Contains(origins, root.Origin) {
 			ids = append(ids, root.Origin)
 		}
 	}
@@ -863,7 +837,7 @@ func listUnique[Item any, Key comparable](items []Item, key func(Item) Key) []Ke
 }
 
 func isMod(modIndex *index.Index, site index.Site) bool {
-	return modIndex.File(site).Origin != files.OriginVanilla
+	return modIndex.File(site).Origin != game.OriginVanilla
 }
 
 func listLoaded(modIndex *index.Index, sites []index.Site) []index.Site {
@@ -874,7 +848,7 @@ func listLoaded(modIndex *index.Index, sites []index.Site) []index.Site {
 
 func makeFileSite(
 	ws *workspace.Workspace, modIndex *index.Index, position int32,
-) editor.Site {
+) workspace.Site {
 	var defines []string
 	for _, occurrence := range modIndex.Occurrences[position] {
 		if occurrence.Own {
@@ -882,7 +856,7 @@ func makeFileSite(
 		}
 	}
 
-	return editor.Site{
+	return workspace.Site{
 		Place:   ws.Locate(modIndex.Files[position].Path),
 		Line:    1,
 		Range:   jomini.ToLineRange(1),

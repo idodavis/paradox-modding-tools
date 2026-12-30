@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Condition, Node } from "@services/almanac/models";
+import { ConditionClass, type Condition, type Node } from "@services/almanac/models";
 
 import DefinitionPill from "./DefinitionPill.vue";
 import { labelOf } from "./NodePicture.vue";
@@ -50,7 +50,7 @@ export function phrase(condition: Condition, refused: boolean): Piece[] {
     const kinds = [...new Set(nodes.map((node) => node.what))].join(", ");
     return [...joinNodes(nodes), word(`(${kinds})`, "aside")];
   }
-  const block = condition.class === "list" ? "list" : condition.negated ? "refused" : "logic";
+  const block = condition.class === ConditionClass.ClassList ? "list" : condition.negated ? "refused" : "logic";
   const value = !nodes.length && (condition.title || condition.value);
   return [
     ...(condition.negated && !condition.class ? [word("not", "refused")] : []),

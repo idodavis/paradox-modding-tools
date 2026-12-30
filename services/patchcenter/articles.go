@@ -10,11 +10,10 @@ import (
 	"strconv"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/patch"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/markup"
-	"paradox-modding-tools/internal/patch"
-	"paradox-modding-tools/services/editor"
 )
 
 type articleFile struct {
@@ -236,7 +235,7 @@ func findDatabaseFolder(docName string, schema *lang.Schema) string {
 
 	var folders []string
 	for _, database := range schema.Databases {
-		folder := editor.DatabaseFolder(database)
+		folder := lang.DatabaseFolder(database)
 		if (folder == docName || strings.HasSuffix(folder, "/"+docName)) &&
 			!slices.Contains(folders, folder) {
 			folders = append(folders, folder)

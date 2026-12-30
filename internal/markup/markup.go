@@ -7,6 +7,7 @@
 package markup
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"net/url"
@@ -14,6 +15,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -29,9 +34,8 @@ type Article struct {
 
 // A Heading is a heading of an article, and the place a link to it leads to.
 type Heading struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	HeadingLevel int    `json:"headingLevel"` // 1 for an h1
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // ArticleOptions are what an article is made with.
@@ -155,15 +159,15 @@ func isLeftOut(node *html.Node) bool {
 		"mw-editsection", "toc",
 	}
 
-	id := lookupAttribute(node, "id")
+	id := LookupAttribute(node, "id")
 	isCitation := strings.HasPrefix(id, "cite_note") || strings.HasPrefix(id, "cite_ref")
-	isWayUp := node.DataAtom == atom.A && strings.HasSuffix(lookupAttribute(node, "href"), "#top") ||
+	isWayUp := node.DataAtom == atom.A && strings.HasSuffix(LookupAttribute(node, "href"), "#top") ||
 		node.DataAtom == atom.Div && strings.TrimSpace(textOf(node)) == "[top]"
 	if elementRules[node.DataAtom] == removeElement || isCitation || isWayUp || id == "toc" {
 		return true
 	}
 
-	return slices.ContainsFunc(strings.Fields(lookupAttribute(node, "class")), func(name string) bool {
+	return slices.ContainsFunc(strings.Fields(LookupAttribute(node, "class")), func(name string) bool {
 		return slices.Contains(classes, name)
 	})
 }
@@ -171,7 +175,7 @@ func isLeftOut(node *html.Node) bool {
 // takeAnchor gives a heading that has no ID that of the last anchor inside it, which is the one the
 // wikis' links lead to. It does nothing for another element.
 func takeAnchor(heading *html.Node) {
-	if levelOf(heading) == 0 || lookupAttribute(heading, "id") != "" {
+	if levelOf(heading) == 0 || LookupAttribute(heading, "id") != "" {
 		return
 	}
 
@@ -201,7 +205,7 @@ func removeBlank(node *html.Node) {
 // unwrap puts what is inside an element in its place, after an anchor with the element's ID.
 func unwrap(node *html.Node) {
 	parent := node.Parent
-	if id := cmp.Or(lookupAttribute(node, "id"), lookupAttribute(node, "name")); id != "" {
+	if id := cmp.Or(LookupAttribute(node, "id"), LookupAttribute(node, "name")); id != "" {
 		anchor := &html.Node{Type: html.ElementNode, Data: "span", DataAtom: atom.Span}
 		anchor.Attr = []html.Attribute{{Key: "id", Val: id}}
 		parent.InsertBefore(anchor, node)
@@ -255,7 +259,7 @@ func arrangeSections(root *html.Node) {
 func resolveLinks(root *html.Node, address *url.URL, options ArticleOptions) map[string]bool {
 	ids, targets := map[string]bool{}, map[string]bool{}
 	for node := range root.Descendants() {
-		if id := lookupAttribute(node, "id"); id != "" {
+		if id := LookupAttribute(node, "id"); id != "" {
 			ids[id] = true
 		}
 	}
@@ -266,7 +270,7 @@ func resolveLinks(root *html.Node, address *url.URL, options ArticleOptions) map
 		}
 
 		var attributes []html.Attribute
-		target := lookupAttribute(node, "href")
+		target := LookupAttribute(node, "href")
 		if place, isInside := strings.CutPrefix(target, "#"); !isInside {
 			attributes = resolveOutsideLink(node, target, address, options)
 		} else if decoded, err := url.PathUnescape(place); err == nil && ids[decoded] {
@@ -281,7 +285,7 @@ func resolveLinks(root *html.Node, address *url.URL, options ArticleOptions) map
 		}
 
 		// finish takes the ID away again where nothing leads to it.
-		attributes = append(attributes, html.Attribute{Key: "id", Val: lookupAttribute(node, "id")})
+		attributes = append(attributes, html.Attribute{Key: "id", Val: LookupAttribute(node, "id")})
 		node.Attr = attributes
 	}
 
@@ -296,7 +300,7 @@ func resolveOutsideLink(link *html.Node, target string, from *url.URL, options A
 		return nil
 	}
 
-	isUnwritten := slices.Contains(strings.Fields(lookupAttribute(link, "class")), "new")
+	isUnwritten := slices.Contains(strings.Fields(LookupAttribute(link, "class")), "new")
 	if isUnwritten || address.Query().Has("redlink") {
 		return nil
 	}
@@ -333,9 +337,9 @@ func fillHeadings(root *html.Node, options ArticleOptions) []Heading {
 		node.Data = "h" + strconv.Itoa(headingLevel)
 		node.DataAtom = atom.Lookup([]byte(node.Data))
 
-		id := cmp.Or(lookupAttribute(node, "id"), "section-"+strconv.Itoa(position+1))
+		id := cmp.Or(LookupAttribute(node, "id"), "section-"+strconv.Itoa(position+1))
 		node.Attr = []html.Attribute{{Key: "id", Val: id}}
-		headings[position] = Heading{ID: options.IDPrefix + id, Title: describe(node), HeadingLevel: headingLevel}
+		headings[position] = Heading{ID: options.IDPrefix + id, Title: describe(node)}
 	}
 
 	return headings
@@ -351,7 +355,7 @@ func finish(root *html.Node, targets map[string]bool, idPrefix string) {
 			continue
 		}
 
-		id := lookupAttribute(node, "id")
+		id := LookupAttribute(node, "id")
 		hasID := levelOf(node) > 0 || targets[id]
 		if node.DataAtom == atom.Span && !hasID {
 			node.Parent.RemoveChild(node)
@@ -435,7 +439,8 @@ func levelOf(node *html.Node) int {
 	return int(node.Data[1] - '0')
 }
 
-func lookupAttribute(node *html.Node, key string) string {
+// LookupAttribute returns the value of a node's attribute, or "".
+func LookupAttribute(node *html.Node, key string) string {
 	for _, attribute := range node.Attr {
 		if attribute.Key == key {
 			return attribute.Val
@@ -458,4 +463,22 @@ func textOf(node *html.Node) string {
 	}
 
 	return text.String()
+}
+
+// markdown reads Markdown as GitHub does, with the HTML written in it, which ParseHTML then cuts
+// down. Each heading gets an ID from its words, so that a link inside the text finds it.
+var markdown = goldmark.New(
+	goldmark.WithExtensions(extension.GFM),
+	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
+	goldmark.WithRendererOptions(goldmarkhtml.WithUnsafe()),
+)
+
+// ParseMarkdown returns the article of a Markdown text.
+func ParseMarkdown(text string, options ArticleOptions) (Article, error) {
+	var written bytes.Buffer
+	if err := markdown.Convert([]byte(text), &written); err != nil {
+		return Article{}, err
+	}
+
+	return ParseHTML(written.String(), options)
 }

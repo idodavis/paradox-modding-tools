@@ -7,7 +7,7 @@ import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
 import { editor } from "monaco-editor/editor/editor.api";
 
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import { SYNTAX } from "../lib/syntax";
 import { legendQuery, textColorsQuery } from "../queries";
 import { useSettingsStore } from "../stores/settings";

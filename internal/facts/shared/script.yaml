@@ -1,0 +1,1197 @@
+# What effects, triggers and the rest of the language accept, the same in all three games.
+
+conditionals:
+  if:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+    source: docs
+
+  else_if:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+    source: dump
+
+  else:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+    source: dump
+
+  trigger_if:
+    accepts: trigger block
+    fields:
+      limit: trigger block
+    source: docs
+
+  trigger_else_if:
+    accepts: trigger block
+    fields:
+      limit: trigger block
+    source: dump
+
+  trigger_else:
+    accepts: trigger block
+    fields:
+      limit: trigger block
+    source: dump
+
+  switch:                           # switch = { trigger = has_trait brave = { } fallback = { } }
+    accepts: effect block or trigger block or formula block
+    fields:
+      trigger: anything
+      fallback: effect block or trigger block or formula block
+      "*": effect block or trigger block or formula block
+    source: docs
+
+  limit:
+    accepts: trigger block
+    source: docs
+
+# AND, OR, NOT, NOR and NAND stand in a formula too: see `formula block` in types.yaml.
+logical_operators:
+  AND:
+    accepts: trigger block
+    source: dump
+
+  OR:
+    accepts: trigger block
+    source: dump
+
+  NOT:
+    accepts: trigger block
+    source: dump
+
+  NOR:
+    accepts: trigger block
+    source: dump
+
+  NAND:
+    accepts: trigger block
+    source: dump
+
+  all_false:
+    accepts: trigger block
+    source: dump
+
+  any_false:
+    accepts: trigger block
+    source: dump
+
+  calc_true_if:
+    accepts: trigger block
+    fields:
+      amount: number
+    source: dump
+
+control_flow:
+  while:
+    accepts: effect block
+    fields:
+      limit: trigger block
+      count: number
+    source: docs
+
+  random:
+    accepts: effect block
+    fields:
+      chance: number
+      modifier: weight_modifier
+    source: docs
+
+  random_list:                      # random_list = { 10 = { } 20 = { } }
+    accepts: effect block
+    fields:
+      pick: number
+      unique: boolean
+      desc: key from localization
+      any number: random_list_case
+    source: docs
+
+  weighted_calc_true_if:            # weighted_calc_true_if = { amount = 10 5 = { } 7 = { } }
+    accepts: trigger block
+    fields:
+      amount: number
+      any number: trigger block
+    source: dump
+
+  hidden_effect:
+    accepts: effect block
+    source: dump
+
+  show_as_tooltip:
+    accepts: effect block
+    source: dump
+
+  custom_tooltip:
+    accepts: key from localization or effect block or trigger block
+    fields:
+      text: key from localization
+      subject: scope
+      object: scope
+      value: number
+    source: docs
+
+  custom_description:
+    accepts: effect block or trigger block
+    fields:
+      text: key from effect_localization or key from trigger_localization
+      subject: scope
+      object: scope
+      value: number
+    source: docs
+
+  custom_description_no_bullet:
+    accepts: effect block or trigger block
+    fields:
+      text: key from effect_localization or key from trigger_localization
+      subject: scope
+      object: scope
+      value: number
+    source: docs
+
+iterators:
+  every_*:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+    source: observed
+
+  random_*:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+      weight: number or weight block or formula block
+    source: observed
+
+  ordered_*:
+    accepts: effect block or formula block
+    fields:
+      limit: trigger block
+      order_by: number or formula block
+      position: number
+      min: number
+      max: number
+      check_range_bounds: boolean
+    source: observed
+
+  any_*:
+    accepts: trigger block or formula block
+    fields:
+      count: number or "all"
+      percent: number
+    source: observed
+
+  every_in_list:
+    accepts: effect block or formula block
+    fields:
+      list: key from lists
+      variable: key from variable_lists
+      limit: trigger block
+    source: dump
+
+  random_in_list:
+    accepts: effect block or formula block
+    fields:
+      list: key from lists
+      variable: key from variable_lists
+      limit: trigger block
+      weight: number or weight block or formula block
+    source: dump
+
+  ordered_in_list:
+    accepts: effect block or formula block
+    fields:
+      list: key from lists
+      variable: key from variable_lists
+      limit: trigger block
+      order_by: number or formula block
+      position: number
+      min: number
+      max: number
+      check_range_bounds: boolean
+    source: dump
+
+  any_in_list:
+    accepts: trigger block or formula block
+    fields:
+      list: key from lists
+      variable: key from variable_lists
+      count: number or "all"
+      percent: number
+    source: dump
+
+  every_in_global_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_lists
+      limit: trigger block
+    source: dump
+
+  random_in_global_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_lists
+      limit: trigger block
+      weight: number or weight block or formula block
+    source: dump
+
+  ordered_in_global_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_lists
+      limit: trigger block
+      order_by: number or formula block
+      position: number
+      min: number
+      max: number
+      check_range_bounds: boolean
+    source: dump
+
+  any_in_global_list:
+    accepts: trigger block or formula block
+    fields:
+      variable: key from global_variable_lists
+      count: number or "all"
+      percent: number
+    source: dump
+
+  every_in_local_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_lists
+      limit: trigger block
+    source: dump
+
+  random_in_local_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_lists
+      limit: trigger block
+      weight: number or weight block or formula block
+    source: dump
+
+  ordered_in_local_list:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_lists
+      limit: trigger block
+      order_by: number or formula block
+      position: number
+      min: number
+      max: number
+      check_range_bounds: boolean
+    source: dump
+
+  any_in_local_list:
+    accepts: trigger block or formula block
+    fields:
+      variable: key from local_variable_lists
+      count: number or "all"
+      percent: number
+    source: dump
+
+  every_key_in_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from variable_maps
+    source: dump
+
+  random_key_in_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from variable_maps
+    source: dump
+
+  ordered_key_in_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from variable_maps
+    source: dump
+
+  any_key_in_variable_map:
+    accepts: trigger block or formula block
+    fields:
+      variable: key from variable_maps
+    source: dump
+
+  every_key_in_local_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_maps
+    source: dump
+
+  random_key_in_local_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_maps
+    source: dump
+
+  ordered_key_in_local_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from local_variable_maps
+    source: dump
+
+  any_key_in_local_variable_map:
+    accepts: trigger block or formula block
+    fields:
+      variable: key from local_variable_maps
+    source: dump
+
+  every_key_in_global_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_maps
+    source: dump
+
+  random_key_in_global_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_maps
+    source: dump
+
+  ordered_key_in_global_variable_map:
+    accepts: effect block or formula block
+    fields:
+      variable: key from global_variable_maps
+    source: dump
+
+  any_key_in_global_variable_map:
+    accepts: trigger block or formula block
+    fields:
+      variable: key from global_variable_maps
+    source: dump
+
+effects:
+  assert_if:                        # assert_if = { limit = { is_adult = no } text = "a child" }
+    accepts: block
+    fields:
+      limit: trigger block
+      text: string
+    source: dump
+
+  save_scope_as:
+    accepts: new key in saved_scopes
+    source: dump
+
+  save_temporary_scope_as:
+    accepts: new key in saved_scopes
+    source: dump
+
+  save_scope_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      value: number or boolean
+    source: dump
+
+  save_temporary_scope_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      value: number or boolean
+    source: dump
+
+  clear_saved_scope:
+    accepts: key from saved_scopes
+    source: dump
+
+  set_variable:                     # set_variable = rivals, or { name = rivals value = 3 }
+    accepts: new key in variables or open block
+    fields:
+      name: new key in variables
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  set_local_variable:
+    accepts: new key in local_variables or open block
+    fields:
+      name: new key in local_variables
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  set_global_variable:
+    accepts: new key in global_variables or open block
+    fields:
+      name: new key in global_variables
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  change_variable:
+    accepts: open block
+    fields:
+      name: key from variables
+      add: number
+      subtract: number
+      multiply: number
+      divide: number
+      modulo: number
+      min: number
+      max: number
+    source: dump
+
+  change_local_variable:
+    accepts: open block
+    fields:
+      name: key from local_variables
+      add: number
+      subtract: number
+      multiply: number
+      divide: number
+      modulo: number
+      min: number
+      max: number
+    source: dump
+
+  change_global_variable:
+    accepts: open block
+    fields:
+      name: key from global_variables
+      add: number
+      subtract: number
+      multiply: number
+      divide: number
+      modulo: number
+      min: number
+      max: number
+    source: dump
+
+  clamp_variable:
+    accepts: open block
+    fields:
+      name: key from variables
+      min: number
+      max: number
+    source: dump
+
+  clamp_local_variable:
+    accepts: open block
+    fields:
+      name: key from local_variables
+      min: number
+      max: number
+    source: dump
+
+  clamp_global_variable:
+    accepts: open block
+    fields:
+      name: key from global_variables
+      min: number
+      max: number
+    source: dump
+
+  round_variable:
+    accepts: open block
+    fields:
+      name: key from variables
+      nearest: number
+    source: dump
+
+  round_local_variable:
+    accepts: open block
+    fields:
+      name: key from local_variables
+      nearest: number
+    source: dump
+
+  round_global_variable:
+    accepts: open block
+    fields:
+      name: key from global_variables
+      nearest: number
+    source: dump
+
+  remove_variable:
+    accepts: key from variables
+    source: dump
+
+  remove_local_variable:
+    accepts: key from local_variables
+    source: dump
+
+  remove_global_variable:
+    accepts: key from global_variables
+    source: dump
+
+  add_to_list:
+    accepts: new key in lists or open block
+    fields:
+      name: new key in lists
+      value: scope
+    source: dump
+
+  add_to_temporary_list:
+    accepts: new key in lists
+    source: dump
+
+  remove_from_list:
+    accepts: key from lists
+    source: dump
+
+  add_to_variable_list:
+    accepts: open block
+    fields:
+      name: new key in variable_lists
+      target: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_to_local_variable_list:
+    accepts: open block
+    fields:
+      name: new key in local_variable_lists
+      target: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_to_global_variable_list:
+    accepts: open block
+    fields:
+      name: new key in global_variable_lists
+      target: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  remove_list_variable:
+    accepts: open block
+    fields:
+      name: key from variable_lists
+      target: anything
+    source: dump
+
+  remove_list_local_variable:
+    accepts: open block
+    fields:
+      name: key from local_variable_lists
+      target: anything
+    source: dump
+
+  remove_list_global_variable:
+    accepts: open block
+    fields:
+      name: key from global_variable_lists
+      target: anything
+    source: dump
+
+  clear_variable_list:
+    accepts: key from variable_lists
+    source: dump
+
+  clear_local_variable_list:
+    accepts: key from local_variable_lists
+    source: dump
+
+  clear_global_variable_list:
+    accepts: key from global_variable_lists
+    source: dump
+
+  add_to_variable_map:
+    accepts: open block
+    fields:
+      name: new key in variable_maps
+      key: anything
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_to_local_variable_map:
+    accepts: open block
+    fields:
+      name: new key in local_variable_maps
+      key: anything
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  add_to_global_variable_map:
+    accepts: open block
+    fields:
+      name: new key in global_variable_maps
+      key: anything
+      value: anything
+      days: number
+      weeks: number
+      months: number
+      years: number
+    source: dump
+
+  remove_from_variable_map:
+    accepts: open block
+    fields:
+      name: key from variable_maps
+      target: anything
+    source: dump
+
+  remove_from_local_variable_map:
+    accepts: open block
+    fields:
+      name: key from local_variable_maps
+      target: anything
+    source: dump
+
+  remove_from_global_variable_map:
+    accepts: open block
+    fields:
+      name: key from global_variable_maps
+      target: anything
+    source: dump
+
+  clear_variable_map:
+    accepts: key from variable_maps
+    source: dump
+
+  clear_local_variable_map:
+    accepts: key from local_variable_maps
+    source: dump
+
+  clear_global_variable_map:
+    accepts: key from global_variable_maps
+    source: dump
+
+triggers:
+  assert_if:
+    accepts: block
+    fields:
+      limit: trigger block
+      text: string
+    source: dump
+
+  save_temporary_scope_as:
+    accepts: new key in saved_scopes
+    source: dump
+
+  save_temporary_scope_value_as:
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      value: number or boolean
+    source: dump
+
+  has_variable:
+    accepts: key from variables
+    source: dump
+
+  has_local_variable:
+    accepts: key from local_variables
+    source: dump
+
+  has_global_variable:
+    accepts: key from global_variables
+    source: dump
+
+  add_to_temporary_list:
+    accepts: new key in lists
+    source: dump
+
+  is_in_list:
+    accepts: key from lists
+    source: dump
+
+  has_variable_list:
+    accepts: key from variable_lists
+    source: dump
+
+  has_local_variable_list:
+    accepts: key from local_variable_lists
+    source: dump
+
+  has_global_variable_list:
+    accepts: key from global_variable_lists
+    source: dump
+
+  is_target_in_variable_list:
+    accepts: open block
+    fields:
+      name: key from variable_lists
+      target: anything
+    source: dump
+
+  is_target_in_local_variable_list:
+    accepts: open block
+    fields:
+      name: key from local_variable_lists
+      target: anything
+    source: dump
+
+  is_target_in_global_variable_list:
+    accepts: open block
+    fields:
+      name: key from global_variable_lists
+      target: anything
+    source: dump
+
+  variable_list_size:
+    accepts: open block
+    fields:
+      name: key from variable_lists
+      value: number
+    source: dump
+
+  local_variable_list_size:
+    accepts: open block
+    fields:
+      name: key from local_variable_lists
+      value: number
+    source: dump
+
+  global_variable_list_size:
+    accepts: open block
+    fields:
+      name: key from global_variable_lists
+      value: number
+    source: dump
+
+  has_variable_map:
+    accepts: key from variable_maps
+    source: dump
+
+  has_local_variable_map:
+    accepts: key from local_variable_maps
+    source: dump
+
+  has_global_variable_map:
+    accepts: key from global_variable_maps
+    source: dump
+
+  is_key_in_variable_map:
+    accepts: open block
+    fields:
+      name: key from variable_maps
+      target: anything
+    source: dump
+
+  is_key_in_local_variable_map:
+    accepts: open block
+    fields:
+      name: key from local_variable_maps
+      target: anything
+    source: dump
+
+  is_key_in_global_variable_map:
+    accepts: open block
+    fields:
+      name: key from global_variable_maps
+      target: anything
+    source: dump
+
+  is_value_in_variable_map:
+    accepts: open block
+    fields:
+      name: key from variable_maps
+      target: anything
+    source: dump
+
+  is_value_in_local_variable_map:
+    accepts: open block
+    fields:
+      name: key from local_variable_maps
+      target: anything
+    source: dump
+
+  is_value_in_global_variable_map:
+    accepts: open block
+    fields:
+      name: key from global_variable_maps
+      target: anything
+    source: dump
+
+  variable_map_size:
+    accepts: open block
+    fields:
+      name: key from variable_maps
+      value: number
+    source: dump
+
+  local_variable_map_size:
+    accepts: open block
+    fields:
+      name: key from local_variable_maps
+      value: number
+    source: dump
+
+  global_variable_map_size:
+    accepts: open block
+    fields:
+      name: key from global_variable_maps
+      value: number
+    source: dump
+
+event_targets:
+  root:
+    description: The scope the script started in.
+    source: dump
+
+  prev:
+    description: The scope before the last change of scope.
+    source: dump
+
+  this:
+    description: The scope the script is currently in.
+    source: dump
+
+  scope:                            # scope:target
+    accepts: key from saved_scopes
+    description: A scope saved under a key, as scope:target.
+    source: dump
+
+  var:
+    accepts: key from variables
+    source: dump
+
+  local_var:
+    accepts: key from local_variables
+    source: dump
+
+  global_var:
+    accepts: key from global_variables
+    source: dump
+
+  define:
+    accepts: key from defines
+    source: dump
+
+data_functions:
+  Concept:                          # [Concept('concept_article', 'articles')]
+    accepts: [key from game_concepts, key from localization or string]
+    source: wiki
+
+  GetDefine:
+    accepts: [key from defines, key from defines]
+    source: dump
+
+  Localize:
+    accepts: key from localization
+    source: dump
+
+  AddLocalizationIf:
+    accepts:
+      -                             # not known
+      - key from localization
+    source: dump
+
+  Custom:
+    accepts: key from customizable_localization
+    source: docs
+
+  GetCustom:
+    accepts: key from customizable_localization
+    source: docs
+
+  Custom2:
+    accepts: key from customizable_localization
+    source: docs
+
+widget_properties:
+  type:
+    accepts: key from gui_types
+    source: observed
+
+  using:
+    accepts: key from gui_templates
+    source: observed
+
+  text:
+    accepts: key from localization
+    source: observed
+
+  tooltip:
+    accepts: key from localization
+    source: observed
+
+  texture:
+    accepts: file path
+    source: observed
+
+  background_texture:
+    accepts: file path
+    source: observed
+
+  progresstexture:
+    accepts: file path
+    source: observed
+
+  noprogresstexture:
+    accepts: file path
+    source: observed
+
+  mask:
+    accepts: file path
+    source: observed
+
+  size:
+    description: Sets the widget's width and height.
+    source: wiki
+
+  minimumsize:
+    description: Sets the least width and height the widget may have.
+    source: wiki
+
+  maximumsize:
+    description: Sets the greatest width and height the widget may have.
+    source: wiki
+
+  min_width:
+    description: Sets the least width the widget may have.
+    source: wiki
+
+  min_height:
+    description: Sets the least height the widget may have.
+    source: observed
+
+  max_width:
+    description: Sets the greatest width the widget may have.
+    source: wiki
+
+  max_height:
+    description: Sets the greatest height the widget may have.
+    source: observed
+
+  margin:
+    description: Sets the space kept free along the widget's four sides.
+    source: wiki
+
+  margin_left:
+    description: Sets the space kept free along the widget's left side.
+    source: observed
+
+  margin_right:
+    description: Sets the space kept free along the widget's right side.
+    source: observed
+
+  margin_top:
+    description: Sets the space kept free along the widget's top.
+    source: wiki
+
+  margin_bottom:
+    description: Sets the space kept free along the widget's bottom.
+    source: observed
+
+  spacing:
+    description: Sets the space between each widget inside this one and the next.
+    source: wiki
+
+  alpha:
+    description: Sets how opaque the widget is.
+    source: wiki
+
+  parentanchor:
+    description: Sets the point of the widget around it that this widget's position is counted from.
+    source: wiki
+
+  widgetanchor:
+    description: Sets which point of the widget itself is placed at the point parentanchor gives.
+    source: observed
+
+  position:
+    description: Moves the widget across and down from the place its anchor gives it.
+    source: wiki
+
+  position_x:
+    description: Moves the widget left or right.
+    source: observed
+
+  position_y:
+    description: Moves the widget up or down.
+    source: observed
+
+  layoutpolicy_horizontal:
+    description: Sets whether the hbox or vbox around the widget may make it wider or narrower.
+    source: wiki
+
+  layoutpolicy_vertical:
+    description: Sets whether the hbox or vbox around the widget may make it taller or shorter.
+    source: wiki
+
+  layoutstretchfactor_horizontal:
+    description: >-
+      Sets how large a share of an hbox's free width the widget takes, against the others in it.
+    source: dump
+
+  layoutstretchfactor_vertical:
+    description: >-
+      Sets how large a share of a vbox's free height the widget takes, against the others in it.
+    source: dump
+
+  set_parent_size_to_minimum:
+    description: Makes the widget around this one only as large as its contents need.
+    source: observed
+
+  resizeparent:
+    description: Makes the widget around this one grow to hold it.
+    source: dump
+
+  righttoleft:
+    description: Lays out the widgets inside this one from right to left.
+    source: dump
+
+  bottomtotop:
+    description: Lays out the widgets inside this one from the bottom up.
+    source: dump
+
+  direction:
+    description: Sets whether the widgets inside this one stand side by side or one below the other.
+    source: wiki
+
+  addcolumn:
+    description: Sets the width of each cell of a grid.
+    source: observed
+
+  addrow:
+    description: Sets the height of each cell of a grid.
+    source: observed
+
+  datamodel_wrap:
+    description: >-
+      Sets how many items a grid lays out before it starts again beside or below them.
+    source: observed
+
+  maxhorizontalslots:
+    description: Sets the most items a grid may show side by side.
+    source: observed
+
+  maxverticalslots:
+    description: Sets the most items a grid may show one below the other.
+    source: observed
+
+  flipdirection:
+    description: Makes a grid lay out its items across instead of down.
+    source: wiki
+
+  setitemsizefromcell:
+    description: Gives each item of a grid the size of its cell.
+    source: observed
+
+  autoresizescrollarea:
+    description: Makes a scroll area only as large as what it holds.
+    source: observed
+
+  align:
+    description: Sets where the text stands inside the widget.
+    source: observed
+
+  autoresize:
+    description: Makes the widget as large as its text.
+    source: wiki
+
+  multiline:
+    description: Lets the text run over several lines.
+    source: wiki
+
+  elide:
+    description: Cuts off a text that is too long for the widget.
+    source: wiki
+
+  font:
+    description: Sets the font the text is written in.
+    source: observed
+
+  fontsize:
+    description: Sets how large the text is.
+    source: observed
+
+  fontsize_min:
+    description: Sets how small the text may be made so that it fits the widget.
+    source: observed
+
+  fontcolor:
+    description: Sets the color of the text.
+    source: observed
+
+  gfxtype:
+    description: Sets the way the widget is drawn, such as a button with a frame for each state.
+    source: dump
+
+  fittype:
+    description: Sets how a texture is fitted to a widget of another shape.
+    source: observed
+
+  blend_mode:
+    description: Sets how a texture laid over the widget's own is mixed with it.
+    source: observed
+
+  mirror:
+    description: Flips the widget's texture from side to side or upside down.
+    source: wiki
+
+  spriteType:
+    description: Sets whether the texture is stretched or repeated to fill the widget.
+    source: observed
+
+  color:
+    description: Sets the color the widget is drawn in.
+    source: observed
+
+  tintcolor:
+    description: Tints the widget's texture with a color.
+    source: observed
+
+  texture_density:
+    description: Sets how many pixels of the texture are drawn to one pixel of the widget.
+    source: observed
+
+  framesize:
+    description: Sets the width and height of one frame of a texture that holds several.
+    source: dump
+
+  upframe:
+    description: >-
+      Sets which frame of its texture a button shows while it is neither pointed at nor pressed.
+    source: observed
+
+  frame:
+    description: Sets which frame of its texture the widget shows.
+    source: observed
+
+  spriteborder:
+    description: >-
+      Sets how much of the texture along its four sides keeps its size when the rest is stretched.
+    source: observed
+
+  spriteborder_left:
+    description: >-
+      Sets how much of the texture along its left side keeps its size when the rest is stretched.
+    source: observed
+
+  spriteborder_right:
+    description: >-
+      Sets how much of the texture along its right side keeps its size when the rest is stretched.
+    source: observed
+
+  spriteborder_top:
+    description: >-
+      Sets how much of the texture along its top keeps its size when the rest is stretched.
+    source: observed
+
+  spriteborder_bottom:
+    description: >-
+      Sets how much of the texture along its bottom keeps its size when the rest is stretched.
+    source: observed

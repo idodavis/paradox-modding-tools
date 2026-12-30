@@ -12,7 +12,7 @@ import { groupBy, isEqual, partition } from "es-toolkit";
 import { defineStore } from "pinia";
 import { computed, markRaw, reactive, shallowRef, watch } from "vue";
 
-import type { Diagnostic } from "@internal/jomini/models";
+import type { Diagnostic } from "@internal/engine/jomini/models";
 import { FileState, type Agent } from "@services/agent/models";
 import type { Skeleton } from "@services/app/models";
 import { FlashWindow } from "@services/app/service";

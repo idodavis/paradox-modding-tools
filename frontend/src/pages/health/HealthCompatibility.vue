@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
-import { groupBy } from "es-toolkit";
+import { groupBy, partition } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
 import { list, listLeftOut, plural } from "@/lib/format";
@@ -9,7 +9,7 @@ import { stateQuery } from "@/queries";
 import { useWorkspaceStore } from "@/stores/workspace";
 import LoadOrder from "@/ui/LoadOrder.vue";
 import OriginChip from "@/ui/OriginChip.vue";
-import type { Diagnostic, WinnerChange } from "@services/health/models";
+import { CheckKind, type Diagnostic, type WinnerChange } from "@services/health/models";
 import { AddIgnoredPair, RemoveIgnoredPair } from "@services/health/service";
 import type { Mod } from "@services/workspace/models";
 
@@ -40,8 +40,8 @@ const order = defineModel<string[]>("order", { required: true });
 const filter = defineModel<string>("filter", { default: "" });
 const checks = defineModel<string[]>("checks", { default: () => [] });
 
-/** The checks whose rows have a menu to compare, open or ignore their copies. */
-const MENU_CHECKS = ["conflict", "file-conflict", "undecided-conflict", "localization-key-in-several-mods"];
+/** The kinds of check whose rows have a menu to compare, open or ignore their copies. */
+const MENU_KINDS: (CheckKind | undefined)[] = [CheckKind.KindConflict, CheckKind.KindSharedLocalization];
 
 const workspace = useWorkspaceStore();
 const { data: state } = useQuery(stateQuery);
@@ -49,6 +49,15 @@ const guide = computed(() => state.value?.game?.guide);
 const comparing = shallowRef(false);
 /** What each mod would win from the others in the tried order. */
 const gains = computed(() => Object.entries(groupBy(changes, (change) => change.after)));
+
+/** describeGain returns what a mod would win, as "3 definitions and 1 file". */
+function describeGain(moved: WinnerChange[]): string {
+  const [files, definitions] = partition(moved, (change) => change.isFile);
+  return list([
+    ...(definitions.length ? [plural(definitions.length, "definition")] : []),
+    ...(files.length ? [plural(files.length, "file")] : []),
+  ]);
+}
 
 const { mutate: ignorePair } = useMutation({
   mutation: (pair: [string, string]) => AddIgnoredPair(pair[0], pair[1]),
@@ -171,7 +180,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
     >
       <div v-for="[mod, moved] in gains" :key="mod" class="flex flex-col gap-0.5">
         <span class="text-12 font-medium text-highlighted">
-          {{ workspace.originName(mod) }} would then win {{ plural(moved.length, "thing") }}
+          {{ workspace.originName(mod) }} would then win {{ describeGain(moved) }}
         </span>
         <span class="max-h-14 overflow-auto text-11 text-dimmed">
           <span v-for="change in moved" :key="`${change.database}:${change.key}`" class="me-3 inline-block">
@@ -195,7 +204,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
           <OriginChip v-for="mod in diagnostic.mods" :key="mod" :origin="mod" dot />
         </span>
         <UButton
-          v-if="diagnostic.code === 'ignored-pair'"
+          v-if="diagnostic.kind === CheckKind.KindIgnoredPair"
           label="Stop ignoring"
           variant="ghost"
           color="neutral"
@@ -203,7 +212,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
           class="shrink-0"
           @click.stop="stopIgnoring([diagnostic.mods?.[0] ?? '', diagnostic.mods?.[1] ?? ''])"
         />
-        <UDropdownMenu v-else-if="MENU_CHECKS.includes(diagnostic.code)" :items="buildMenu(diagnostic)">
+        <UDropdownMenu v-else-if="MENU_KINDS.includes(diagnostic.kind)" :items="buildMenu(diagnostic)">
           <UTooltip text="Compare, open or ignore">
             <UButton
               icon="i-lucide-ellipsis"

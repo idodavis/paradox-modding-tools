@@ -7,6 +7,8 @@ export {
 };
 
 export {
+    ConditionClass,
+    NodeRole,
     Tone
 } from "./models.js";
 

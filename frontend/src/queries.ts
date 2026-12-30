@@ -15,9 +15,9 @@ import * as terminal from "@services/terminal/service";
 import * as visual from "@services/visual/service";
 import * as wiki from "@services/wiki/service";
 import * as workspace from "@services/workspace/service";
-import type { Format } from "@internal/files/models";
+import type { Format } from "@internal/engine/game/models";
 import type { BrowserSection, Canvas, Filter } from "@services/almanac/models";
-import type { Site } from "@services/editor/models";
+import type { Site } from "@services/workspace/models";
 import type { Coat } from "@services/visual/models";
 
 /**

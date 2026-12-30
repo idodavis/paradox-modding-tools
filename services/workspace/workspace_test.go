@@ -7,9 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -18,10 +16,11 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/services/app"
 )
 
@@ -240,12 +239,12 @@ func TestLocateSaysWhereFileSits(t *testing.T) {
 	events := ws.Locate(filepath.Join(dir, "events", "m_events.txt"))
 	if events.RelativePath != "events/m_events.txt" || events.Origin != fixtureModID ||
 		events.Root != dir || events.ReadOnly || events.Database != "events" ||
-		events.Format != files.FormatScript {
+		events.Format != game.FormatScript {
 		t.Errorf("a mod's file = %+v", events.File)
 	}
 
 	vanilla := ws.Locate(filepath.Join(resolveFixture(t, ck3), "game", "events", "v_events.txt"))
-	if vanilla.RelativePath != "events/v_events.txt" || vanilla.Origin != files.OriginVanilla ||
+	if vanilla.RelativePath != "events/v_events.txt" || vanilla.Origin != game.OriginVanilla ||
 		!vanilla.ReadOnly {
 		t.Errorf("a game's file = %+v", vanilla)
 	}
@@ -262,11 +261,11 @@ func TestLocateSaysWhereFileSits(t *testing.T) {
 
 func TestListRootsPutsModsBeforeGame(t *testing.T) {
 	ws, dir := openFixture(t)
-	want := []files.Root{
+	want := []game.Root{
 		{Folder: dir, Origin: fixtureModID},
-		{Folder: filepath.Join(resolveFixture(t, ck3), "game"), Origin: files.OriginVanilla},
+		{Folder: filepath.Join(resolveFixture(t, ck3), "game"), Origin: game.OriginVanilla},
 	}
-	isRoot := func(place Place, root files.Root) bool {
+	isRoot := func(place Place, root game.Root) bool {
 		return place.Path == root.Folder && place.Origin == root.Origin
 	}
 	if roots := (&Service{state: ws.state}).ListRoots(); !slices.EqualFunc(roots, want, isRoot) {
@@ -282,7 +281,7 @@ func TestLookupLocalizationPrefersReplaceFolder(t *testing.T) {
 	}
 
 	text, winner, ok = ws.LookupLocalization("v.1.t")
-	if !ok || text != "Hello" || ws.Index.File(winner.Site).Origin != files.OriginVanilla {
+	if !ok || text != "Hello" || ws.Index.File(winner.Site).Origin != game.OriginVanilla {
 		t.Errorf("v.1.t = %q %v %v", text, winner, ok)
 	}
 
@@ -484,30 +483,6 @@ func TestRescanDropsDeletedFiles(t *testing.T) {
 	}
 }
 
-func TestReadDescriptorReadsEachGamesFixture(t *testing.T) {
-	want := map[string]Descriptor{
-		ck3:  {Version: "1.0", SupportedVersion: "1.*", ReplacePaths: []string{"common/opinion_modifiers"}},
-		vic3: {Version: "1.0.0", ReplacePaths: []string{"common/genes"}},
-		eu5:  {Version: "1.0.0", ReplacePaths: []string{"in_game/common/town_rights"}},
-	}
-	for gameID, descriptor := range want {
-		dir := resolveFixture(t, "mods", gameID)
-		row := game.LookupGame(gameID)
-		descriptor.Name = "Fixture Mod"
-		descriptor.Path = files.Join(dir, row.Descriptor)
-		got, err := ReadDescriptor(row, dir)
-		if err != nil || got.Path != descriptor.Path || got.Name != descriptor.Name ||
-			got.Version != descriptor.Version || got.SupportedVersion != descriptor.SupportedVersion ||
-			!slices.Equal(got.ReplacePaths, descriptor.ReplacePaths) || got.WorkshopID != "" {
-			t.Errorf("%s: got %+v, %v, want %+v", gameID, got, err, descriptor)
-		}
-	}
-
-	if _, err := ReadDescriptor(game.LookupGame(ck3), t.TempDir()); err == nil {
-		t.Error("a folder with no descriptor was read")
-	}
-}
-
 func watchReports(t *testing.T, dir string) func() map[string][]bool {
 	t.Helper()
 	var mu sync.Mutex
@@ -608,59 +583,6 @@ func TestStartWatcherSkipsHiddenFolders(t *testing.T) {
 	}
 }
 
-func TestWriteDescriptorKeepsOtherFields(t *testing.T) {
-	changed := Descriptor{
-		Name:             "Changed",
-		Version:          "2.0",
-		SupportedVersion: "1.*",
-		Tags:             []string{"Gameplay", "Quoted tag"},
-		ReplacePaths:     []string{"common/traits", "events"},
-		WorkshopID:       "123",
-	}
-	keptByGame := map[string]string{
-		ck3:  "replace_path",
-		vic3: `"multiplayer_synchronized": true`,
-		eu5:  `"id": "fixture.mod"`,
-	}
-	for gameID, kept := range keptByGame {
-		row := game.LookupGame(gameID)
-		dir := copyMod(t, gameID)
-		changed.Thumbnail = files.Join(dir, path.Join(row.ThumbnailFolder, "thumb.png"))
-		want := changed
-		want.Path = files.Join(dir, row.Descriptor)
-		if gameID != ck3 {
-			want.WorkshopID, want.ID = "", "fixture.mod"
-		}
-
-		if gameID == ck3 {
-			raw, err := os.ReadFile(want.Path)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			withExtra := slices.Concat(raw, []byte("\nunmodeled=\"kept\"\n"))
-			if err := os.WriteFile(want.Path, withExtra, 0o644); err != nil {
-				t.Fatal(err)
-			}
-
-			kept = `unmodeled="kept"`
-		}
-
-		if err := WriteDescriptor(row, dir, changed); err != nil {
-			t.Fatal(err)
-		}
-
-		got, err := ReadDescriptor(row, dir)
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: read back %+v, %v, want %+v", gameID, got, err, want)
-		}
-
-		if text, _ := os.ReadFile(want.Path); !strings.Contains(string(text), kept) {
-			t.Errorf("%s: the descriptor lost %s:\n%s", gameID, kept, text)
-		}
-	}
-}
-
 func TestCreateModFolderMakesSkeleton(t *testing.T) {
 	versions := map[string]string{ck3: "1.20.1.2", eu5: "build 12345"}
 	supported := map[string]string{ck3: "1.20.*", eu5: ""}
@@ -680,7 +602,7 @@ func TestCreateModFolderMakesSkeleton(t *testing.T) {
 			}
 		}
 
-		read, err := ReadDescriptor(row, folder)
+		read, err := game.ReadDescriptor(row, folder)
 		if err != nil || read.Name != "My New Mod" || read.Version != "1.0" ||
 			read.SupportedVersion != supported[gameID] ||
 			read.Path != files.Join(folder, row.Descriptor) {
@@ -914,43 +836,172 @@ func TestRowsReadInstalls(t *testing.T) {
 
 			ws, _, _ := listOpenStages(t, openConfig(t, gameID, install))
 			databases := slices.Sorted(maps.Keys(ws.Schema.Databases))
-			for position, row := range ws.Schema.Pictures {
-				shows := func(site index.Site) bool {
-					return slices.ContainsFunc(ws.listRowPaths(site, row), func(rowPath string) bool {
-						_, ok := ws.Index.FindIcon(ws.Schema, ws.Index.ToReference(site).Database, rowPath)
+			checkPictures := func(dbName string, rows []facts.Picture, kind lang.PictureKind) {
+				for _, pic := range rows {
+					shows := func(site index.Site) bool {
+						return slices.ContainsFunc(ws.listPicturePaths(site, pic, kind), func(rowPath string) bool {
+							_, ok := ws.Index.FindIcon(ws.Schema, ws.Index.ToReference(site).Database, rowPath)
 
-						return ok
-					})
-				}
-				reads := func(database string) bool {
-					return row.Holds(database) && slices.ContainsFunc(ws.Index.ListDefinitions(database), shows)
-				}
-				if !slices.ContainsFunc(databases, reads) {
-					t.Errorf("picture row %d, of %s (%s), reads nothing", position, row.Database, row.Key)
+							return ok
+						})
+					}
+					reads := func(database string) bool {
+						return (dbName == "" || dbName == database) &&
+							slices.ContainsFunc(ws.Index.ListDefinitions(database), shows)
+					}
+					if !slices.ContainsFunc(databases, reads) {
+						t.Errorf("picture %+v of %s reads nothing", pic, dbName)
+					}
 				}
 			}
 
-			for database, kp := range ws.Schema.KeyPatterns {
-				if database == "*" || kp.Source.Kind == facts.SourceCounted {
-					continue
-				}
+			for _, dbName := range databases {
+				db := ws.Schema.Databases[dbName]
+				checkPictures(dbName, db.Facts.Picture, lang.PictureIcon)
+				checkPictures(dbName, db.Facts.Silhouette, lang.PictureIcon)
+				checkPictures(dbName, db.Facts.Painting, lang.PicturePainting)
+			}
 
-				for _, tmpl := range slices.Concat(kp.Title, kp.Description) {
+			checkPictures("", ws.Schema.DefaultPictures, lang.PictureIcon)
+
+			loaded, err := facts.LoadGame(gameID)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The schema also holds patterns counted in vanilla, many of them of another language.
+			for _, db := range loaded.Databases {
+				for _, tmpl := range slices.Concat(db.Item.TitleKey, db.Item.DescriptionKey) {
 					written := func(site index.Site) bool {
 						key := ws.Index.ToReference(site).Name
 						for _, spelled := range []string{key, strings.ToUpper(key)} {
-							if _, _, ok := ws.LookupLocalization(strings.ReplaceAll(tmpl, "%s", spelled)); ok {
+							if _, _, ok := ws.LookupLocalization(strings.ReplaceAll(tmpl, "*", spelled)); ok {
 								return true
 							}
 						}
 
 						return false
 					}
-					if !slices.ContainsFunc(ws.Index.ListDefinitions(database), written) {
-						t.Errorf("key pattern %s of %s reads nothing", tmpl, database)
+					reads := func(database string) bool {
+						return (db.Name == "*" || db.Name == database) &&
+							slices.ContainsFunc(ws.Index.ListDefinitions(database), written)
+					}
+					if !slices.ContainsFunc(databases, reads) {
+						t.Errorf("key pattern %s of %s reads nothing", tmpl, db.Name)
 					}
 				}
 			}
+
+			verifyFactsDatabasesExist(t, gameID, ws.Game, ws.Schema)
 		})
+	}
+}
+
+func verifyFactsDatabasesExist(
+	t *testing.T, gameID string, info *game.Game, built *lang.Schema,
+) {
+	t.Helper()
+	loaded, err := facts.LoadGame(gameID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := make(map[string]bool)
+	for _, chain := range info.EventPainting.Chains {
+		for _, step := range chain.Steps {
+			if step.Names != "" {
+				seen[step.Names] = true
+			}
+		}
+	}
+
+	isBacked := func(name string) bool {
+		owner := built.Databases[name]
+		if owner == nil {
+			return false
+		}
+
+		if len(owner.Files) > 0 || owner.IsDynamic() || slices.Contains(lang.DumpDatabases, name) {
+			return true
+		}
+
+		switch name {
+		case lang.DefinesDatabase, lang.GUITypesDatabase, lang.GUITemplatesDatabase,
+			lang.EventNamespacesDatabase, lang.ConstantsDatabase,
+			"character_db", "dynasty_manager":
+			return true
+		}
+
+		return false
+	}
+	check := func(db, where string) {
+		if db == "" || db == lang.LocalizationDatabase || db == lang.FilesDatabase || seen[db] {
+			return
+		}
+
+		seen[db] = true
+		if !isBacked(db) {
+			t.Errorf("%s: facts name unknown database %q (in %s)", gameID, db, where)
+		}
+	}
+	checkType := func(tp facts.Type, where string) {
+		for _, term := range tp.Terms {
+			check(term.Database, where)
+		}
+	}
+	checkFields := func(fields facts.FieldMap, where string) {
+		for _, f := range fields {
+			if db, ok := strings.CutPrefix(f.Name, "key from "); ok {
+				check(db, where)
+			}
+
+			checkType(f.Item, where+"."+f.Name)
+		}
+	}
+
+	for _, section := range []facts.Ordered[facts.Entry]{
+		loaded.Script.Conditionals, loaded.Script.LogicalOperators, loaded.Script.ControlFlow,
+		loaded.Script.Effects, loaded.Script.Triggers, loaded.Script.EventTargets,
+		loaded.Script.WidgetProperties,
+	} {
+		for _, item := range section {
+			checkType(item.Item.Accepts, item.Name)
+			checkFields(item.Item.Fields, item.Name)
+		}
+	}
+
+	for _, item := range loaded.Script.Iterators {
+		checkType(item.Item.Accepts, item.Name)
+		checkFields(item.Item.Fields, item.Name)
+	}
+
+	for _, item := range loaded.Script.DataFunctions {
+		for _, arg := range item.Item.Accepts {
+			checkType(arg, item.Name)
+		}
+	}
+
+	for _, blk := range loaded.Types.Blocks {
+		checkType(blk.Item.Accepts, blk.Name)
+		checkFields(blk.Item.Fields, blk.Name)
+	}
+
+	for _, db := range loaded.Databases {
+		if db.Name == "*" {
+			continue
+		}
+
+		checkType(db.Item.Accepts, db.Name)
+		checkFields(db.Item.Fields, db.Name)
+		for _, target := range db.Item.Key.Databases {
+			check(target, db.Name+".key")
+		}
+
+		check(db.Item.SecondKeysOf, db.Name+".second_keys_of")
+		for _, rel := range db.Item.Relations {
+			for _, target := range rel.Item.Targets {
+				check(target, db.Name+".relations."+rel.Name)
+			}
+		}
 	}
 }

@@ -16,15 +16,18 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/patch"
 	"paradox-modding-tools/internal/fetch"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/patch"
 	"paradox-modding-tools/services/wiki"
 	"paradox-modding-tools/services/workspace"
 )
@@ -149,8 +152,7 @@ func (s *Service) fetchPatches(ctx context.Context, ws *workspace.Workspace) (bo
 		return false, nil
 	}
 
-	client := s.fetchClient()
-	head, err := fetchHead(ctx, client, ws.Game.Digests)
+	head, err := fetchHead(ctx, s.Fetch, ws.Game.Digests)
 	if err != nil {
 		return false, err
 	}
@@ -159,7 +161,7 @@ func (s *Service) fetchPatches(ctx context.Context, ws *workspace.Workspace) (bo
 		return false, patch.SetAsked(folder)
 	}
 
-	source, err := fetchArchive(ctx, client, ws.Game.Digests)
+	source, err := fetchArchive(ctx, s.Fetch, ws.Game.Digests)
 	if err != nil {
 		return false, err
 	}
@@ -178,10 +180,190 @@ func (s *Service) fetchPatches(ctx context.Context, ws *workspace.Workspace) (bo
 	return true, skipped
 }
 
-func (s *Service) fetchClient() *fetch.Client {
-	if s.Fetch != nil {
-		return s.Fetch
+// ListedPatch pairs one game version in Patch Center with its wiki patch notes, release series,
+// install status and matching own mods.
+type ListedPatch struct {
+	wiki.PatchNotes
+
+	Release   string   `json:"release"`
+	Known     bool     `json:"known"`
+	Beta      bool     `json:"beta"`
+	Installed bool     `json:"installed"`
+	Mods      []string `json:"mods"`
+}
+
+// ListPatches returns every game version covered by the workspace's patches or the wiki's patch
+// notes, newest first.
+func (s *Service) ListPatches() ([]ListedPatch, error) {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return nil, err
 	}
 
-	return fetch.New("")
+	var patchNotes []wiki.PatchNotes
+	if s.Wiki != nil {
+		patchNotes, err = s.Wiki.ListPatchNotes()
+		if err != nil && !errors.Is(err, wiki.ErrNoListing) {
+			return nil, err
+		}
+	}
+
+	patches := ws.Patches
+	paired := make(map[string]bool)
+	var listed []ListedPatch
+	for _, gamePatch := range patches {
+		notesVersion := wiki.ResolvePatchNotes(gamePatch.Version)
+		paired[notesVersion] = true
+
+		item := ListedPatch{Known: true}
+		position := slices.IndexFunc(patchNotes, func(entry wiki.PatchNotes) bool {
+			return entry.Version == notesVersion
+		})
+		if position >= 0 {
+			item.PatchNotes = patchNotes[position]
+		}
+
+		item.Version = gamePatch.Version
+		listed = append(listed, item)
+	}
+
+	for _, entry := range patchNotes {
+		if !paired[entry.Version] {
+			listed = append(listed, ListedPatch{PatchNotes: entry})
+		}
+	}
+
+	for position := range listed {
+		item := &listed[position]
+		item.Release = game.ResolveRelease(item.Version)
+		item.Beta = patches.IsBeta(item.Version)
+		item.Mods = []string{}
+		item.Installed = game.IsInstalled(item.Version, ws.Schema.Version)
+		for _, mod := range ws.Order {
+			matches, _ := patch.MatchVersion(mod.Descriptor.SupportedVersion, item.Version)
+			if matches && !mod.External {
+				item.Mods = append(item.Mods, mod.ID)
+			}
+		}
+	}
+
+	slices.SortFunc(listed, func(first, second ListedPatch) int {
+		return game.CompareVersions(second.Version, first.Version)
+	})
+
+	return listed, nil
+}
+
+// FindPatch returns the Patch for version in the open workspace, or a zero Patch when version's
+// changes are unknown.
+func (s *Service) FindPatch(version string) (patch.Patch, error) {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return patch.Patch{}, err
+	}
+
+	position := slices.IndexFunc(ws.Patches, func(gamePatch patch.Patch) bool {
+		return gamePatch.Version == version
+	})
+	if position < 0 {
+		return patch.Patch{}, nil
+	}
+
+	return ws.Patches[position], nil
+}
+
+// Tie connects a patch article to a workspace mod whose files or keys the article touches.
+type Tie struct {
+	ModID    string `json:"modId"`
+	Version  string `json:"version"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Breaking bool   `json:"breaking"`
+	New      bool   `json:"new"`
+	Count    int    `json:"count"`
+}
+
+// ListTies returns the patch articles touching each mod of the open workspace across the mod's
+// applicable patch range.
+func (s *Service) ListTies() ([]Tie, error) {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return nil, err
+	}
+
+	modIndex := ws.Index
+	relsByMod := make(map[string][]string)
+	for _, position := range modIndex.ListOwnFiles() {
+		file := modIndex.Files[position]
+		relsByMod[file.Origin] = append(
+			relsByMod[file.Origin], strings.ToLower(file.StageRelativePath()),
+		)
+	}
+
+	keyCounts := make(map[string]map[string]int)
+	ties := []Tie{}
+	for _, mod := range ws.Order {
+		for _, gamePatch := range ws.ListModPatches(mod.ID) {
+			for _, article := range gamePatch.Articles {
+				count := countMatchingFiles(relsByMod[mod.ID], article.Folders)
+				for _, key := range article.Keys {
+					count += countKeyOccurrences(ws.Schema, modIndex, keyCounts, key)[mod.ID]
+				}
+
+				if count > 0 {
+					ties = append(ties, Tie{
+						ModID:    mod.ID,
+						Version:  gamePatch.Version,
+						ID:       article.ID,
+						Title:    article.Title,
+						Breaking: article.Breaking,
+						New:      article.New,
+						Count:    count,
+					})
+				}
+			}
+		}
+	}
+
+	return ties, nil
+}
+
+func countKeyOccurrences(
+	schema *lang.Schema,
+	modIndex *index.Index,
+	cached map[string]map[string]int,
+	key string,
+) map[string]int {
+	if counts, ok := cached[key]; ok {
+		return counts
+	}
+
+	counts := make(map[string]int)
+	for _, database := range slices.Concat(modIndex.ListDatabases(key), lang.EffectTriggerDatabases) {
+		defs := modIndex.ResolveLocal(
+			schema, lang.Reference{Database: database, Name: key}, -1,
+		)
+		refs := modIndex.ListReferencesTo(schema, database, key)
+		for _, site := range slices.Concat(defs, refs) {
+			counts[modIndex.Files[site.File].Origin]++
+		}
+	}
+
+	cached[key] = counts
+
+	return counts
+}
+
+func countMatchingFiles(rels, folders []string) int {
+	count := 0
+	for _, rel := range rels {
+		matches := slices.ContainsFunc(folders, func(folder string) bool {
+			return strings.HasPrefix(rel, folder+"/")
+		})
+		if matches {
+			count++
+		}
+	}
+
+	return count
 }

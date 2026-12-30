@@ -18,29 +18,25 @@
 package publish
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sync/singleflight"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/services/git"
 	"paradox-modding-tools/services/workspace"
 )
@@ -55,16 +51,6 @@ const (
 	snapshotPrefix = "snapshot-"
 	copyPrefix     = "copy-"
 	picturesPrefix = "pictures-"
-)
-
-var (
-	previewKinds      = []string{previewImage, previewVideo}
-	contentExtensions = map[string]string{
-		"image/png":  ".png",
-		"image/jpeg": ".jpg",
-		"image/gif":  ".gif",
-		"image/webp": ".webp",
-	}
 )
 
 func init() {
@@ -115,26 +101,15 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	return nil
 }
 
-func (s *Service) fetchClient() *fetch.Client {
-	if s.Fetch != nil {
-		return s.Fetch
-	}
-
-	return fetch.New("")
-}
-
 func (s *Service) findMod(modID string) (*workspace.Workspace, workspace.Mod, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, workspace.Mod{}, err
 	}
 
-	mod, ok := s.Workspace.LookupMod(modID)
-	if !ok {
-		return nil, workspace.Mod{}, fmt.Errorf("the mod %s is not in the open workspace", modID)
-	}
+	mod, err := s.Workspace.LookupMod(modID)
 
-	return ws, mod, nil
+	return ws, mod, err
 }
 
 func verifyChoice(text string, choices []string, kind string) error {
@@ -163,176 +138,6 @@ func (s *Service) changeListing(modID, listingKey string, change func(dir string
 	application.Get().Event.Emit(EventListingChanged, modID)
 
 	return nil
-}
-
-// AddPreview adds an image or video preview to a listing's gallery.
-func (s *Service) AddPreview(modID, listingKey string, preview Preview) error {
-	if err := verifyChoice(preview.Kind, previewKinds, "kind of preview"); err != nil {
-		return err
-	}
-
-	return s.changeListing(modID, listingKey, func(dir string) error {
-		if preview.Kind == previewImage {
-			content, err := os.ReadFile(preview.Path)
-			if err != nil {
-				return err
-			}
-
-			rel := path.Join(previewsFolder, filepath.Base(preview.Path))
-
-			return s.writePicture(dir, rel, content)
-		}
-
-		return s.addVideo(dir, preview.URL)
-	})
-}
-
-func (s *Service) writePicture(dir, rel string, content []byte) error {
-	target := files.Join(dir, rel)
-	if _, err := os.Stat(target); err == nil {
-		return fmt.Errorf("the listing has %s already", rel)
-	}
-
-	return s.Workspace.WriteBytes(target, content)
-}
-
-func (s *Service) addVideo(dir, videoURL string) error {
-	urls, err := listVideos(dir)
-	if err != nil {
-		return err
-	}
-
-	if slices.Contains(urls, videoURL) {
-		return fmt.Errorf("the listing has the video %s already", videoURL)
-	}
-
-	return s.writeVideos(dir, append(urls, videoURL))
-}
-
-// RemovePreview removes an image or video preview from a listing's gallery.
-func (s *Service) RemovePreview(modID, listingKey string, preview Preview) error {
-	if err := verifyChoice(preview.Kind, previewKinds, "kind of preview"); err != nil {
-		return err
-	}
-
-	return s.changeListing(modID, listingKey, func(dir string) error {
-		if preview.Kind == previewImage {
-			return s.deletePicture(dir, preview.Path)
-		}
-
-		urls, err := listVideos(dir)
-		if err != nil {
-			return err
-		}
-
-		if !slices.Contains(urls, preview.URL) {
-			return fmt.Errorf("the listing has no video %s", preview.URL)
-		}
-
-		filtered := slices.DeleteFunc(urls, func(listed string) bool {
-			return listed == preview.URL
-		})
-
-		return s.writeVideos(dir, filtered)
-	})
-}
-
-func (s *Service) deletePicture(dir, picture string) error {
-	if !files.IsUnder(files.Join(dir, previewsFolder), picture) {
-		return fmt.Errorf("%s is not in the listing's previews folder", picture)
-	}
-
-	if _, err := os.Stat(picture); err != nil {
-		return err
-	}
-
-	_, err := s.Workspace.Delete(picture)
-
-	return err
-}
-
-func (s *Service) writeVideos(dir string, urls []string) error {
-	return s.writeFile(files.Join(dir, videosFile), strings.Join(urls, "\n")+"\n")
-}
-
-// FetchPreviews imports any gallery previews present on the listing's Steam Workshop item that are
-// missing locally.
-func (s *Service) FetchPreviews(modID, listingKey string) error {
-	ws, _, listing, err := s.findListing(modID, listingKey)
-	if err != nil {
-		return err
-	}
-
-	if listing.WorkshopID == "" {
-		return fmt.Errorf("the listing of the mod %s has no Workshop item", modID)
-	}
-
-	s.removeAnswer(listing.WorkshopID)
-	answer := s.resolveAnswer(ws, listing.WorkshopID)
-	if answer.Steam == nil {
-		return errors.New(answer.Reason)
-	}
-
-	return s.changeListing(modID, listingKey, func(dir string) error {
-		return s.addPreviews(dir, answer.Steam.Previews)
-	})
-}
-
-func (s *Service) addPreviews(dir string, steamPreviews []Preview) error {
-	current, err := listPreviews(dir)
-	if err != nil {
-		return err
-	}
-
-	labels := make(map[string]bool, len(current))
-	for _, preview := range current {
-		labels[toPreviewLabel(preview)] = true
-	}
-
-	for _, preview := range steamPreviews {
-		if labels[toPreviewLabel(preview)] {
-			continue
-		}
-
-		if preview.Kind == previewVideo {
-			err = s.addVideo(dir, preview.URL)
-		} else {
-			err = s.fetchPicture(dir, preview)
-		}
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func toPreviewLabel(preview Preview) string {
-	if preview.Kind == previewVideo {
-		return watchLink + toVideoID(preview.URL)
-	}
-
-	name := filepath.Base(preview.Path)
-
-	return strings.TrimSuffix(name, filepath.Ext(name))
-}
-
-func (s *Service) fetchPicture(dir string, preview Preview) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-
-	content, err := s.fetchClient().Fetch(ctx, preview.URL, nil)
-	if err != nil {
-		return err
-	}
-
-	name := filepath.Base(preview.Path)
-	if !slices.Contains(game.PictureExtensions, strings.ToLower(filepath.Ext(name))) {
-		name += cmp.Or(contentExtensions[http.DetectContentType(content)], ".png")
-	}
-
-	return s.writePicture(dir, path.Join(previewsFolder, name), content)
 }
 
 // DescribeSteam returns "" when Steam is running and online for the open workspace's game, or a
@@ -439,19 +244,19 @@ func (s *Service) listModTitles() map[string]string {
 }
 
 func (s *Service) buildCopyRequest(ws *workspace.Workspace) (CopyRequest, error) {
-	sharedLib, ok := lookupSteamSharedLibrary(ws.Game)
-	if !ok {
+	libraryPath := ws.Game.SteamSharedLibraryPath(ws.InstallPath)
+	if libraryPath == "" {
 		return CopyRequest{}, fmt.Errorf("%s has no Steam shared library for this system", ws.Game.Name)
 	}
 
 	return CopyRequest{
 		AppID:       ws.Game.SteamAppID,
-		LibraryPath: files.Join(ws.InstallPath, sharedLib),
+		LibraryPath: libraryPath,
 	}, nil
 }
 
 func copyUploadFiles(
-	cacheFolder string, src uploadArchive, list []files.File,
+	cacheFolder string, src uploadArchive, list []game.File,
 ) (string, error) {
 	dir, err := os.MkdirTemp(cacheFolder, copyPrefix)
 	if err != nil {

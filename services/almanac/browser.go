@@ -7,12 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/match"
-	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -76,7 +74,6 @@ const (
 	aloneCategoryHeading = "In a category of their own"
 	noCategoryHeading    = "In no category"
 	buildingsTabLabel    = "Buildings"
-	categoryFieldKey     = "category"
 
 	dbBuildings           = "buildings"
 	dbGoods               = "goods"
@@ -189,7 +186,6 @@ var writtenGroups = []writtenGroup{
 	{
 		Game:     game.Vic3,
 		Database: dbGoods,
-		Key:      categoryFieldKey,
 		Titles: map[string]string{
 			"staple":     "STAPLE_FILTER_NAME",
 			"industrial": "INDUSTRIAL_FILTER_NAME",
@@ -197,7 +193,6 @@ var writtenGroups = []writtenGroup{
 			"military":   "MILITARY_FILTER_NAME",
 		},
 	},
-	{Game: game.EU5, Database: dbGoods, Key: categoryFieldKey},
 	{
 		Game:     game.CK3,
 		Database: dbDistricts,
@@ -228,7 +223,6 @@ var writtenGroups = []writtenGroup{
 		MarkValue: "global_regular",
 		Unmarked:  "culture_group_regional",
 	},
-	{Game: game.Vic3, Database: dbTechnologies, Key: categoryFieldKey},
 }
 
 func listGroups(ws *workspace.Workspace, definition index.Site) []Node {
@@ -307,21 +301,36 @@ func isListed(ws *workspace.Workspace, definition index.Site) bool {
 	return (value == cmp.Or(browserMarks[position].Value, lang.Yes)) == browserMarks[position].Lists
 }
 
+// lookupWrittenGroup returns how a definition of database writes its group, or false when its group
+// is a definition of its own.
+func lookupWrittenGroup(ws *workspace.Workspace, database string) (writtenGroup, bool) {
+	subgroup := ""
+	if slices.Contains(browserKinds, ws.Schema.LookupKind(database)) {
+		db := ws.Schema.Databases[database]
+		if _, isRelation := db.Facts.Relations.Lookup(db.Facts.Subgroup); !isRelation {
+			subgroup = db.Facts.Subgroup
+		}
+	}
+
+	for _, row := range writtenGroups {
+		if row.Game == ws.Game.ID && row.Database == database {
+			row.Key = cmp.Or(row.Key, subgroup)
+
+			return row, true
+		}
+	}
+
+	return writtenGroup{Key: subgroup}, subgroup != ""
+}
+
 func findWrittenGroup(ws *workspace.Workspace, definition index.Site) (Node, bool) {
 	reference := ws.Index.ToReference(definition)
-	position := slices.IndexFunc(writtenGroups, func(row writtenGroup) bool {
-		return row.Game == ws.Game.ID && row.Database == reference.Database
-	})
-	if position < 0 {
-		return Node{}, false
-	}
-
+	row, ok := lookupWrittenGroup(ws, reference.Database)
 	tree, statement, err := ws.FindStatement(definition)
-	if err != nil {
+	if !ok || err != nil {
 		return Node{}, false
 	}
 
-	row := writtenGroups[position]
 	value, _ := tree.FindChildValue(statement, row.Key)
 	value = cmp.Or(value, row.Default)
 	isMarked := row.MarkKey == ""
@@ -562,7 +571,7 @@ func readEra(ws *workspace.Workspace, definition index.Site) []Node {
 func readFolder(ws *workspace.Workspace, definition index.Site) []Node {
 	folder := path.Dir(ws.Index.File(definition).StageRelativePath())
 	db := ws.Schema.Databases[ws.Index.ToReference(definition).Database]
-	declared := editor.DatabaseFolder(db)
+	declared := lang.DatabaseFolder(db)
 	_, below, _ := strings.Cut(folder+"/", declared+"/")
 	if below == "" || declared == "" {
 		return []Node{makeHeading("folder", folder, path.Base(folder))}
@@ -759,7 +768,7 @@ func (s *Service) ListOwnSubjects() []Node {
 	for _, site := range listBrowserSites(ws, browserKinds) {
 		winner, _ := ws.Index.FindKept(ws.Schema, ws.Index.ToReference(site))
 		origins := listNodeOrigins(ws.Index, winner, site)
-		if len(origins) > 1 || origins[0] != files.OriginVanilla {
+		if len(origins) > 1 || origins[0] != game.OriginVanilla {
 			subjects = append(subjects, makeNode(ws, site))
 		}
 	}

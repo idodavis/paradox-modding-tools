@@ -1,5 +1,5 @@
-// contents.go reads and writes text, gob caches, table rows and zips, and
-// counts the lines a change of text adds and removes.
+// contents.go reads and writes text, gob caches and zips, and counts the lines
+// a change of text adds and removes.
 
 package files
 
@@ -43,15 +43,6 @@ const bom = "\xEF\xBB\xBF"
 type Text struct {
 	Text     string   `json:"text"`
 	Encoding Encoding `json:"encoding"`
-}
-
-// Row is one row of a table file.
-type Row struct {
-	// Name is the row's first column.
-	Name string
-
-	// Start is the row's offset in the text, and Line its line from 0.
-	Start, Line int
 }
 
 // ErrBinary is the error for a binary file or one over TextLimit.
@@ -255,35 +246,12 @@ func hashShape(root reflect.Type) uint64 {
 	return hash.Sum64()
 }
 
-// The marks of a table's columns and comment rows, as in CK3's
-// map_data/definition.csv.
-const (
-	tableSeparator = ";"
-	tableComment   = "#"
-)
-
-// ListRows returns the rows of a table's text. It skips a row with an empty
-// first column or a comment mark.
-func ListRows(text string) []Row {
-	var rows []Row
-	start, number := 0, 0
-
-	for line := range strings.Lines(text) {
-		column, _, _ := strings.Cut(strings.TrimRight(line, "\r\n"), tableSeparator)
-		if column != "" && !strings.HasPrefix(column, tableComment) {
-			rows = append(rows, Row{Name: column, Start: start, Line: number})
-		}
-
-		start += len(line)
-		number++
-	}
-
-	return rows
-}
-
 // CountLines returns how many lines a change from one text to another adds and
 // removes.
 func CountLines(before, after string) (added, removed int) {
+	before = strings.ReplaceAll(before, "\r\n", "\n")
+	after = strings.ReplaceAll(after, "\r\n", "\n")
+
 	// go-diff's line mode turns each line into one rune.
 	diff := diffmatchpatch.New()
 	first, second, _ := diff.DiffLinesToRunes(before, after)

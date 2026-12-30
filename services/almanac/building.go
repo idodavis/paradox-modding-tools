@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -225,11 +225,11 @@ func buildBuilding(ws *workspace.Workspace, subject index.Site, filter Filter) C
 
 	if len(unlocks) > 0 {
 		db := ws.Index.ToReference(unlocks[0].Source).Database
-		words := describeDatabaseKind(ws, db, len(unlocks) > 1)
+		words := ws.Schema.DescribeDefinition(db, len(unlocks) > 1)
 		walk.canvas.Columns = append(walk.canvas.Columns, Column{
 			Distance: -2,
 			Title:    "Unlocked by",
-			Summary:  describeNumber(float64(len(unlocks))) + " " + words,
+			Summary:  lang.DescribeCount(len(unlocks)) + " " + words,
 		})
 	}
 
@@ -262,14 +262,10 @@ func findPickedLevel(ws *workspace.Workspace, subject index.Site, filter Filter)
 func countGoods(flows []GoodAmount) string {
 	isGood := func(flow GoodAmount) bool { return flow.Good.Kind != lang.KindGoodCategory }
 	if len(flows) == 0 || slices.ContainsFunc(flows, isGood) {
-		return countOf(len(flows), "good")
+		return lang.Plural(len(flows), "good", "goods")
 	}
 
-	if len(flows) == 1 {
-		return "1 category of goods"
-	}
-
-	return describeNumber(float64(len(flows))) + " categories of goods"
+	return lang.Plural(len(flows), "category of goods", "categories of goods")
 }
 
 func (f *canvasFlow) drawFlows(
@@ -369,11 +365,11 @@ func readBuildingFlows(
 			}
 			if len(need.conditions) > 0 {
 				head := describeNeedHead(
-					ws, need.good.Title, describeNumber(need.amount), addition.isRepeating,
+					ws, need.good.Title, lang.DescribeNumber(need.amount), addition.isRepeating,
 				)
 				addition.conditions = []Condition{{
 					Text:       head,
-					Class:      classConditional,
+					Class:      ClassConditional,
 					Conditions: need.conditions,
 				}}
 			}
@@ -432,7 +428,7 @@ func listTotalFlows(totals *MethodTotals) (consumes, produces []GoodAmount) {
 func describeNeed(head string, given []Fact) string {
 	summary := strings.TrimSpace(head + ": " + given[0].Label + " " + given[0].Text)
 	if len(given) > 1 {
-		summary += " and " + describeNumber(float64(len(given)-1)) + " more"
+		summary += " and " + lang.DescribeCount(len(given)-1) + " more"
 	}
 
 	return summary
@@ -448,7 +444,7 @@ func describeBuildingSummary(
 	}
 
 	if len(levels) > 1 {
-		parts = append(parts, countOf(len(levels), "building level"))
+		parts = append(parts, lang.Plural(len(levels), "building level", "building levels"))
 	}
 
 	methods := 0
@@ -457,7 +453,7 @@ func describeBuildingSummary(
 	}
 
 	if methods > 0 {
-		parts = append(parts, countOf(methods, "production method"))
+		parts = append(parts, lang.Plural(methods, "production method", "production methods"))
 	}
 
 	if tiers := listSettlementTiers(ws, levels[0]); len(tiers) > 0 {
@@ -661,7 +657,7 @@ func listNeedRows(ws *workspace.Workspace, levels []index.Site) []BuildingRow {
 			}
 
 			isTimed := !isAgreed && need.times != ""
-			cell := describeNeedAmount(ws, describeNumber(need.amount), need.isImported)
+			cell := describeNeedAmount(ws, lang.DescribeNumber(need.amount), need.isImported)
 			if isTimed {
 				cell += ", " + need.times + " times"
 			}
@@ -745,7 +741,7 @@ func describeGiver(ws *workspace.Workspace, needs []index.Relation) []Condition 
 		isRepeating,
 	)
 
-	return []Condition{{Text: head, Class: classConditional}}
+	return []Condition{{Text: head, Class: ClassConditional}}
 }
 
 func describeNeedTerms(ws *workspace.Workspace, rel index.Relation) (string, bool) {
@@ -759,7 +755,7 @@ func describeNeedTerms(ws *workspace.Workspace, rel index.Relation) (string, boo
 	child, hasTimes := tree.FindChild(need, timesKey)
 	if hasTimes {
 		if number, isNumber := resolveNumber(ws, tree, tree.Statements[child].Value); isNumber {
-			return describeNumber(number), imports == lang.Yes
+			return lang.DescribeNumber(number), imports == lang.Yes
 		}
 	}
 
@@ -836,7 +832,7 @@ func makeMethod(
 			Unscaled: isUnscaled(ws, rel),
 		}
 		if isNumber {
-			flow.Text = describeNumber(number)
+			flow.Text = lang.DescribeNumber(number)
 		}
 
 		switch {
@@ -898,20 +894,20 @@ func sumMethods(groups []MethodGroup) *MethodTotals {
 
 	for _, side := range [][]MethodTotal{totals.Consumes, totals.Produces, totals.Employs} {
 		for position, total := range side {
-			side[position].Text = describeNumber(total.picked)
+			side[position].Text = lang.DescribeNumber(total.picked)
 			switch {
 			case !total.isFirst:
 				side[position].New = true
 
 			case total.first != total.picked:
-				side[position].Before = describeNumber(total.first)
+				side[position].Before = lang.DescribeNumber(total.first)
 			}
 		}
 	}
 
-	totals.Employed = "employs " + describeNumber(picked) + " in all"
+	totals.Employed = "employs " + lang.DescribeNumber(picked) + " in all"
 	if first != picked {
-		totals.Employed += ", against " + describeNumber(first) + " with the first methods"
+		totals.Employed += ", against " + lang.DescribeNumber(first) + " with the first methods"
 	}
 
 	return totals

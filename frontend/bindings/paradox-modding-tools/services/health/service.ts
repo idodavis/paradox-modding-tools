@@ -13,10 +13,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as facts$0 from "../../internal/facts/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
+import * as workspace$0 from "../workspace/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -40,14 +37,14 @@ export function BuildReport(order: string[] | null): $CancellablePromise<$models
 /**
  * CompareStatements returns the texts of the statements starting on left's and right's lines.
  */
-export function CompareStatements(left: editor$0.Site, right: editor$0.Site): $CancellablePromise<$models.Compared> {
+export function CompareStatements(left: workspace$0.Site, right: workspace$0.Site): $CancellablePromise<$models.Compared> {
     return $Call.ByID(17702159, left, right);
 }
 
 /**
- * ListChecks returns every check row from pmt.yaml.
+ * ListChecks returns every check row from pmt.yaml with its Health question.
  */
-export function ListChecks(): $CancellablePromise<facts$0.Check[] | null> {
+export function ListChecks(): $CancellablePromise<$models.Check[] | null> {
     return $Call.ByID(3538526075);
 }
 
@@ -70,28 +67,28 @@ export function ListOverview(): $CancellablePromise<$models.Overview[] | null> {
 /**
  * ListReaders returns every reference in script, GUI and localization to the localization key.
  */
-export function ListReaders(key: string): $CancellablePromise<editor$0.Site[] | null> {
+export function ListReaders(key: string): $CancellablePromise<workspace$0.Site[] | null> {
     return $Call.ByID(3956762482, key);
 }
 
 /**
- * ListSeverities returns the diagnostic severities from pmt.yaml, worst first.
+ * ListSeverities returns the diagnostic severities, worst first.
  */
-export function ListSeverities(): $CancellablePromise<facts$0.SeverityRow[] | null> {
+export function ListSeverities(): $CancellablePromise<$models.SeverityRow[] | null> {
     return $Call.ByID(3266906489);
 }
 
 /**
  * ListSnippets returns the source snippet around each site.
  */
-export function ListSnippets(sites: editor$0.Site[] | null): $CancellablePromise<$models.Snippet[] | null> {
+export function ListSnippets(sites: workspace$0.Site[] | null): $CancellablePromise<$models.Snippet[] | null> {
     return $Call.ByID(354852256, sites);
 }
 
 /**
  * ListTopics returns the check topics from pmt.yaml in display order.
  */
-export function ListTopics(): $CancellablePromise<facts$0.Topic[] | null> {
+export function ListTopics(): $CancellablePromise<$models.Topic[] | null> {
     return $Call.ByID(2228109626);
 }
 

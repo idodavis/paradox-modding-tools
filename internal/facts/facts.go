@@ -1,38 +1,36 @@
-// Package facts reads PMT's hand-written game facts and app tables from embedded YAML files into
-// caller-supplied Go types.
+// Package facts reads PMT's hand-written game facts and app text tables from embedded YAML files.
 //
-// Each facts row carries its source confidence in "by" (doc, dump, log, wiki, or seen) and an
-// optional "doubt" phrase, attached as a Source on any row implementing SetSource(Source).
+// Each game folder (ck3, vic3, eu5) overlays shared/ across four files: script.yaml, types.yaml,
+// databases.yaml and load_order.yaml. Decoding the game file onto the shared struct merges entries
+// and fields by name while preserving file order. pmt.yaml holds check definitions and UI labels.
 //
 // # Robustness
 //
-// Unknown game identifiers return an error on Rows and App, and 0 on Hash. Missing sections return
-// nil with no error. Malformed YAML, unknown fields, duplicate keys, empty "names" lists, or
-// empty or invalid "by" values return errors naming the file and line number.
+// LoadGame returns an error for an unknown game id. Malformed YAML, a second YAML document,
+// unlisted files, unknown or duplicate keys, missing required fields, unknown vocabulary words,
+// unparseable type/key/keep/relation/picture expressions and unresolved block or enum references
+// return errors naming the file and line.
 package facts
 
 import (
-	"cmp"
-	"crypto/sha256"
 	"embed"
-	"encoding/binary"
-	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
 	"sync"
-
-	"go.yaml.in/yaml/v4"
 )
 
 const (
-	sharedFile = "shared.yaml"
-	appFile    = "pmt.yaml"
-	yamlExt    = ".yaml"
+	sharedDir     = "shared"
+	scriptFile    = "script.yaml"
+	typesFile     = "types.yaml"
+	databasesFile = "databases.yaml"
+	loadOrderFile = "load_order.yaml"
+	pmtFile       = "pmt.yaml"
 )
 
-//go:embed *.yaml
+//go:embed shared/*.yaml ck3/*.yaml vic3/*.yaml eu5/*.yaml pmt.yaml
 var embedded embed.FS
 
 var embeddedStore = newStore(embedded)
@@ -76,13 +74,10 @@ func (s Severity) Rank() int {
 	switch s {
 	case SeverityCritical:
 		return 4
-
 	case SeverityError:
 		return 3
-
 	case SeverityWarning:
 		return 2
-
 	case SeverityInfo:
 		return 1
 	}
@@ -90,12 +85,17 @@ func (s Severity) Rank() int {
 	return 0
 }
 
-// Source records where a language fact came from, how sure it is, and any doubt note.
+// Source records where a language fact came from and how sure it is.
 type Source struct {
 	Kind      SourceKind
 	Certainty Certainty
-	Doubt     string
 }
+
+// Certain is the source for a fact known with certainty from PMT's own rules or facts files.
+var Certain = Source{Kind: SourceFacts, Certainty: CertaintyCertain}
+
+// Observed is the source for a fact observed from script with no authoritative claim.
+var Observed = Source{Kind: SourceFacts, Certainty: CertaintyPossible}
 
 // SetSource sets s to other when s is unset or other outranks s.
 func (s *Source) SetSource(other Source) {
@@ -167,515 +167,210 @@ func CapSeverity(checkSeverity Severity, src Source) Severity {
 	return checkSeverity
 }
 
-// Sourced is implemented by decoded row structs that record their YAML Source.
-type Sourced interface {
-	SetSource(Source)
+// Named pairs a YAML mapping key with its decoded item and line number in file order.
+type Named[T any] struct {
+	Name string
+	Item T
+	Line int
 }
 
-var sourceBy = map[string]Source{
-	"doc":  {Kind: SourceFacts, Certainty: CertaintyCertain},
-	"dump": {Kind: SourceFacts, Certainty: CertaintyCertain},
-	"log":  {Kind: SourceFacts, Certainty: CertaintyCertain},
-	"seen": {Kind: SourceFacts, Certainty: CertaintyPossible, Doubt: "counted in vanilla"},
-	"wiki": {Kind: SourceFacts, Certainty: CertaintyLikely, Doubt: "a wiki says it"},
-}
+// Ordered is a YAML mapping decoded into a slice in file order. Decoding a second YAML mapping
+// onto the same Ordered merges entries in place by key.
+type Ordered[T any] []Named[T]
 
-type rowKind uint8
-
-const (
-	rowFacts rowKind = iota + 1
-	rowApp
-)
-
-type parsedFile struct {
-	sections map[string]*yaml.Node
-	err      error
-}
-
-type sectionBlock struct {
-	By    *string     `yaml:"by"`
-	Doubt string      `yaml:"doubt"`
-	Rows  []yaml.Node `yaml:"rows"`
-}
-
-type rowHeader struct {
-	Name      string   `yaml:"name"`
-	Names     []string `yaml:"names"`
-	Kind      string   `yaml:"kind"`
-	Colon     string   `yaml:"colon"`
-	OwnerType string   `yaml:"owner_type"`
-}
-
-type rowKey struct {
-	key, kind, ownerType string
-	hasColon             bool
-}
-
-type sourcedRow[T any] struct {
-	Row   T        `yaml:",inline"`
-	By    *string  `yaml:"by"`
-	Doubt string   `yaml:"doubt"`
-	Names []string `yaml:"names"`
-}
-
-type sectionReader struct {
-	file     string
-	section  string
-	defBy    string
-	defDoubt string
-	kind     rowKind
-}
-
-func (r sectionReader) expandKeys(node *yaml.Node, header *rowHeader) ([]string, bool, error) {
-	if !hasMappingKey(node, "names") {
-		return []string{header.Name}, false, nil
-	}
-
-	if header.Name != "" {
-		return nil, false, fmt.Errorf("%s:%d: row cannot set both \"name\" and \"names\"", r.file, node.Line)
-	}
-
-	if len(header.Names) == 0 || slices.Contains(header.Names, "") {
-		return nil, false, fmt.Errorf("%s:%d: \"names\" must be a non-empty list of keys", r.file, node.Line)
-	}
-
-	return header.Names, true, nil
-}
-
-func (r sectionReader) source(line int, rawBy *string, doubt string) (Source, error) {
-	doubt = strings.TrimSpace(doubt)
-	by := r.defBy
-	if rawBy != nil {
-		by = strings.TrimSpace(*rawBy)
-		if by == "" {
-			return Source{}, fmt.Errorf("%s:%d: empty \"by\"", r.file, line)
-		}
-	} else if doubt == "" {
-		doubt = r.defDoubt
-	}
-
-	if by == "" {
-		return Source{}, fmt.Errorf("%s:%d: missing \"by\"", r.file, line)
-	}
-
-	src, ok := sourceBy[by]
-	if !ok {
-		return Source{}, fmt.Errorf("%s:%d: unknown \"by\" %q", r.file, line, by)
-	}
-
-	if doubt != "" {
-		src.Doubt = doubt
-	}
-
-	return src, nil
-}
-
-// store caches parsed YAML section trees for one fs.FS so each file is parsed once.
-type store struct {
-	fsys  fs.FS
-	mu    sync.Mutex
-	files map[string]*parsedFile
-}
-
-func newStore(fsys fs.FS) *store {
-	return &store{fsys: fsys, files: make(map[string]*parsedFile)}
-}
-
-// Games returns the identifiers of all games with an embedded facts file, sorted.
-func Games() []string {
-	return embeddedStore.games()
-}
-
-// Rows returns the rows of section for game, merging shared.yaml with the game's file. It returns
-// nil with no error when neither file holds section.
-func Rows[T any](game, section string) ([]T, error) {
-	return rows[T](embeddedStore, game, section)
-}
-
-// App returns PMT's own rows of section, which carry no source confidence. When game is empty it
-// reads pmt.yaml alone; otherwise it merges pmt.yaml, shared.yaml, and the game's file.
-func App[T any](game, section string) ([]T, error) {
-	return app[T](embeddedStore, game, section)
-}
-
-// Hash returns a stable content hash of shared.yaml and the game's file, excluding pmt.yaml. It
-// returns 0 when game has no file.
-func Hash(game string) uint64 {
-	return embeddedStore.hash(game)
-}
-
-func (s *store) games() []string {
-	entries, err := fs.ReadDir(s.fsys, ".")
-	if err != nil {
-		return nil
-	}
-
-	var list []string
-	for _, entry := range entries {
-		file := entry.Name()
-		if !entry.IsDir() && strings.HasSuffix(file, yamlExt) && file != sharedFile && file != appFile {
-			list = append(list, strings.TrimSuffix(file, yamlExt))
+// Lookup returns the item named key in o, or false when absent.
+func (o Ordered[T]) Lookup(key string) (T, bool) {
+	for _, entry := range o {
+		if entry.Name == key {
+			return entry.Item, true
 		}
 	}
 
-	slices.Sort(list)
-
-	return list
-}
-
-func (s *store) hasGame(game string) bool {
-	if game == "" || game == "shared" || game == "pmt" || strings.ContainsAny(game, "/\\") {
-		return false
-	}
-
-	_, err := fs.Stat(s.fsys, game+yamlExt)
-
-	return err == nil
-}
-
-func (s *store) hash(game string) uint64 {
-	if !s.hasGame(game) {
-		return 0
-	}
-
-	gameRaw, err := fs.ReadFile(s.fsys, game+yamlExt)
-	if err != nil {
-		return 0
-	}
-
-	// shared.yaml may be absent in tests; missing bytes hash as empty.
-	sharedRaw, _ := fs.ReadFile(s.fsys, sharedFile)
-	sum := sha256.New()
-	sum.Write(normalizeNewlines(sharedRaw))
-	sum.Write([]byte{0})
-	sum.Write(normalizeNewlines(gameRaw))
-
-	return binary.BigEndian.Uint64(sum.Sum(nil)[:8])
-}
-
-func (s *store) section(file, section string) ([]*yaml.Node, bool, string, string, error) {
-	s.mu.Lock()
-	parsed := s.files[file]
-	if parsed == nil {
-		parsed = parseFile(s.fsys, file)
-		s.files[file] = parsed
-	}
-	s.mu.Unlock()
-
-	if parsed.err != nil {
-		if errors.Is(parsed.err, fs.ErrNotExist) && file == sharedFile {
-			return nil, false, "", "", nil
-		}
-
-		return nil, false, "", "", parsed.err
-	}
-
-	val := parsed.sections[section]
-	if val == nil || val.ShortTag() == "!!null" {
-		return nil, false, "", "", nil
-	}
-
-	switch val.Kind {
-	case yaml.SequenceNode:
-		return val.Content, false, "", "", nil
-
-	case yaml.MappingNode:
-		return decodeMappingSection(file, val)
-
-	default:
-		return nil, false, "", "", fmt.Errorf("%s:%d: section %q must be a list or mapping", file, val.Line, section)
-	}
-}
-
-func decodeMappingSection(file string, val *yaml.Node) ([]*yaml.Node, bool, string, string, error) {
-	if !hasMappingKey(val, "rows") {
-		return []*yaml.Node{val}, true, "", "", nil
-	}
-
-	var sec sectionBlock
-	if err := val.Load(&sec, yaml.WithKnownFields(), yaml.WithUniqueKeys()); err != nil {
-		return nil, false, "", "", fmt.Errorf("%s:%d: %w", file, val.Line, err)
-	}
-
-	defBy := ""
-	if sec.By != nil {
-		defBy = strings.TrimSpace(*sec.By)
-		if defBy == "" {
-			return nil, false, "", "", fmt.Errorf("%s:%d: empty \"by\"", file, val.Line)
-		}
-	}
-
-	nodes := make([]*yaml.Node, len(sec.Rows))
-	for i := range sec.Rows {
-		nodes[i] = &sec.Rows[i]
-	}
-
-	return nodes, false, defBy, strings.TrimSpace(sec.Doubt), nil
-}
-
-func rows[T any](s *store, game, section string) ([]T, error) {
-	if !s.hasGame(game) {
-		return nil, fmt.Errorf("unknown game %q", game)
-	}
-
-	return decodeRows[T](s, []string{sharedFile, game + yamlExt}, section, rowFacts)
-}
-
-func app[T any](s *store, game, section string) ([]T, error) {
-	files := []string{appFile}
-	if game != "" {
-		if !s.hasGame(game) {
-			return nil, fmt.Errorf("unknown game %q", game)
-		}
-
-		files = append(files, sharedFile, game+yamlExt)
-	}
-
-	return decodeRows[T](s, files, section, rowApp)
-}
-
-type rowList[T any] struct {
-	out       []T
-	sources   []Source
-	byKey     map[rowKey]int
-	singleRow bool
-}
-
-func (l *rowList[T]) slot(rk rowKey, single bool) int {
-	if single && l.singleRow && len(l.out) == 1 {
-		return 0
-	}
-
-	if rk.key != "" {
-		if existing, exists := l.byKey[rk]; exists {
-			l.singleRow = single && l.singleRow
-
-			return existing
-		}
-
-		l.byKey[rk] = len(l.out)
-	}
-
-	pos := len(l.out)
 	var zero T
-	l.out = append(l.out, zero)
-	l.sources = append(l.sources, Source{})
-	l.singleRow = single && len(l.out) == 1
 
-	return pos
+	return zero, false
 }
 
-func decodeRows[T any](s *store, files []string, section string, kind rowKind) ([]T, error) {
-	rows := rowList[T]{byKey: make(map[rowKey]int)}
-	for _, file := range files {
-		nodes, single, defBy, defDoubt, err := s.section(file, section)
-		if err != nil {
-			return nil, err
-		}
-
-		reader := sectionReader{
-			file:     file,
-			section:  section,
-			defBy:    defBy,
-			defDoubt: defDoubt,
-			kind:     kind,
-		}
-		if err := decodeFileNodes(&rows, reader, nodes, single); err != nil {
-			return nil, err
-		}
-	}
-
-	for i := range rows.out {
-		if rows.sources[i].Kind != 0 {
-			if target, ok := any(&rows.out[i]).(Sourced); ok {
-				target.SetSource(rows.sources[i])
-			}
-		}
-	}
-
-	return rows.out, nil
+// ShapeSpec holds the accepts, fields and source rows shared by blocks, script entries and
+// databases.
+type ShapeSpec struct {
+	Accepts Type     `yaml:"accepts"`
+	Fields  FieldMap `yaml:"fields"`
+	Source  Source   `yaml:"source"`
 }
 
-func decodeFileNodes[T any](
-	rows *rowList[T], reader sectionReader, nodes []*yaml.Node, single bool,
-) error {
-	for _, rawNode := range nodes {
-		if rawNode.Kind != yaml.MappingNode {
-			return fmt.Errorf("%s:%d: row must be a mapping", reader.file, rawNode.Line)
-		}
-
-		var header rowHeader
-		if err := rawNode.Load(&header); err != nil {
-			return fmt.Errorf("%s:%d: %w", reader.file, rawNode.Line, err)
-		}
-
-		expanded, hasNames, err := reader.expandKeys(rawNode, &header)
-		if err != nil {
-			return err
-		}
-
-		for _, key := range expanded {
-			rowKindKey := header.Kind
-			if reader.section == "databases" {
-				rowKindKey = ""
-			}
-
-			rk := rowKey{key: key, kind: rowKindKey, ownerType: header.OwnerType, hasColon: header.Colon != ""}
-			pos := rows.slot(rk, single)
-			overrideKey := ""
-			if hasNames {
-				overrideKey = key
-			}
-
-			src, err := decodeInto(reader, &rows.out[pos], rawNode, overrideKey)
-			if err != nil {
-				return err
-			}
-
-			rows.sources[pos] = src
-		}
-	}
-
-	return nil
+func (s ShapeSpec) statesType() bool {
+	return s.Accepts.Set || len(s.Fields) > 0
 }
 
-func decodeInto[T any](
-	r sectionReader, dst *T, node *yaml.Node, overrideKey string,
-) (Source, error) {
-	var src Source
-	if r.kind == rowFacts {
-		wrapped := sourcedRow[T]{Row: *dst}
-		if err := node.Load(&wrapped, yaml.WithKnownFields(), yaml.WithUniqueKeys()); err != nil {
-			return Source{}, fmt.Errorf("%s:%d: %w", r.file, node.Line, err)
-		}
-
-		var err error
-		src, err = r.source(node.Line, wrapped.By, wrapped.Doubt)
-		if err != nil {
-			return Source{}, err
-		}
-
-		*dst = wrapped.Row
-	} else if err := node.Load(dst, yaml.WithKnownFields(), yaml.WithUniqueKeys()); err != nil {
-		return Source{}, fmt.Errorf("%s:%d: %w", r.file, node.Line, err)
-	}
-
-	if overrideKey != "" {
-		keyMap := &yaml.Node{
-			Kind: yaml.MappingNode,
-			Line: node.Line,
-			Content: []*yaml.Node{
-				{Kind: yaml.ScalarNode, Value: "name", Line: node.Line},
-				{Kind: yaml.ScalarNode, Value: overrideKey, Line: node.Line},
-			},
-		}
-		if err := keyMap.Load(dst, yaml.WithKnownFields()); err != nil {
-			return Source{}, fmt.Errorf("%s:%d: %w", r.file, node.Line, err)
-		}
-	}
-
-	return src, nil
+// Block holds what a named block in types.yaml accepts, its fields and its source confidence.
+type Block struct {
+	ShapeSpec `yaml:",inline"`
 }
 
-func hasMappingKey(node *yaml.Node, key string) bool {
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
-			return true
-		}
-	}
-
-	return false
+// Entry holds one entry in script.yaml's conditionals, logical_operators, control_flow, effects,
+// triggers, event_targets or widget_properties sections.
+type Entry struct {
+	ShapeSpec   `yaml:",inline"`
+	Description string `yaml:"description"`
 }
 
-func normalizeNewlines(raw []byte) []byte {
-	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-
-	return []byte(text)
+// Iterator holds one entry in script.yaml's iterators section.
+type Iterator struct {
+	Entry   `yaml:",inline"`
+	Scopes  []string `yaml:"scopes"`
+	LeadsTo string   `yaml:"leads_to"`
 }
 
-func parseFile(fsys fs.FS, file string) *parsedFile {
-	raw, err := fs.ReadFile(fsys, file)
-	if err != nil {
-		return &parsedFile{err: err}
-	}
-
-	var doc yaml.Node
-	if err := yaml.Unmarshal(normalizeNewlines(raw), &doc); err != nil {
-		return &parsedFile{err: fmt.Errorf("%s: %w", file, err)}
-	}
-
-	if len(doc.Content) == 0 || doc.Content[0].ShortTag() == "!!null" {
-		return &parsedFile{}
-	}
-
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return &parsedFile{err: fmt.Errorf("%s:%d: top level must be a mapping", file, root.Line)}
-	}
-
-	sections := make(map[string]*yaml.Node, len(root.Content)/2)
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		keyNode := root.Content[i]
-		if _, dup := sections[keyNode.Value]; dup {
-			return &parsedFile{err: fmt.Errorf("%s:%d: duplicate key %q", file, keyNode.Line, keyNode.Value)}
-		}
-
-		sections[keyNode.Value] = root.Content[i+1]
-	}
-
-	return &parsedFile{sections: sections}
+// DataFunction holds one entry in script.yaml's data_functions section.
+type DataFunction struct {
+	Accepts     Accepts `yaml:"accepts"`
+	Description string  `yaml:"description"`
+	Source      Source  `yaml:"source"`
 }
 
-// CheckFix describes the quick fix offered for a Check.
-type CheckFix struct {
-	Label   string `json:"label,omitempty" yaml:"label"`
-	IsGuess bool   `json:"isGuess,omitempty" yaml:"is_guess"`
+// ScriptFile holds the merged sections of script.yaml in file order.
+type ScriptFile struct {
+	Conditionals     Ordered[Entry]        `yaml:"conditionals"`
+	LogicalOperators Ordered[Entry]        `yaml:"logical_operators"`
+	ControlFlow      Ordered[Entry]        `yaml:"control_flow"`
+	Iterators        Ordered[Iterator]     `yaml:"iterators"`
+	Effects          Ordered[Entry]        `yaml:"effects"`
+	Triggers         Ordered[Entry]        `yaml:"triggers"`
+	EventTargets     Ordered[Entry]        `yaml:"event_targets"`
+	DataFunctions    Ordered[DataFunction] `yaml:"data_functions"`
+	WidgetProperties Ordered[Entry]        `yaml:"widget_properties"`
 }
 
-// Check is one row of the table of checks in pmt.yaml.
+func (s ScriptFile) entrySections() []Ordered[Entry] {
+	return []Ordered[Entry]{
+		s.Conditionals, s.LogicalOperators, s.ControlFlow,
+		s.Effects, s.Triggers, s.EventTargets, s.WidgetProperties,
+	}
+}
+
+// TypesFile holds the merged named blocks and enums of types.yaml in file order.
+type TypesFile struct {
+	Blocks Ordered[Block]    `yaml:"blocks"`
+	Enums  Ordered[[]string] `yaml:"enums"`
+}
+
+// Database holds one merged database entry from databases.yaml.
+type Database struct {
+	ShapeSpec      `yaml:",inline"`
+	Files          StringList        `yaml:"files"`
+	Inside         StringList        `yaml:"inside"`
+	Key            KeyRule           `yaml:"key"`
+	Keep           KeepRule          `yaml:"keep"`
+	EntryModes     EntryModesWord    `yaml:"entry_modes"`
+	AnyCase        bool              `yaml:"any_case"`
+	Label          string            `yaml:"label"`
+	Plural         string            `yaml:"plural"`
+	TitleKey       StringList        `yaml:"title_key"`
+	DescriptionKey StringList        `yaml:"description_key"`
+	Picture        Pictures          `yaml:"picture"`
+	Silhouette     Pictures          `yaml:"silhouette"`
+	Painting       Pictures          `yaml:"painting"`
+	Subgroup       string            `yaml:"subgroup"`
+	Kind           DatabaseKind      `yaml:"kind"`
+	Relations      Ordered[Relation] `yaml:"relations"`
+	Fires          []string          `yaml:"fires"`
+	StartScope     string            `yaml:"start_scope"`
+	StartScopes    Ordered[string]   `yaml:"start_scopes"`
+	SecondKeysOf   string            `yaml:"second_keys_of"`
+	DumpWord       string            `yaml:"dump_word"`
+	JoinedFields   []string          `yaml:"joined_fields"`
+	SingleFields   []string          `yaml:"single_fields"`
+	Skip           []string          `yaml:"skip"`
+	Parent         string            `yaml:"parent"`
+}
+
+// DatabasesFile holds the top-level databases mapping of databases.yaml.
+type DatabasesFile struct {
+	Databases Ordered[Database] `yaml:"databases"`
+}
+
+// LoadOrder holds the default copy-selection rule from load_order.yaml.
+type LoadOrder struct {
+	Line         int      `yaml:"-"`
+	Keep         KeepWord `yaml:"keep"`
+	EntryModesIn string   `yaml:"entry_modes_in"`
+	Source       Source   `yaml:"source"`
+}
+
+// EntryMode holds one entry-mode prefix rule from load_order.yaml.
+type EntryMode struct {
+	Word        string      `yaml:"-"`
+	Order       int         `yaml:"-"`
+	Does        DoesWord    `yaml:"does"`
+	WhenMissing MissingWord `yaml:"when_missing"`
+	Source      Source      `yaml:"source"`
+}
+
+// Replaces reports whether m replaces an existing definition rather than adding to it.
+func (m EntryMode) Replaces() bool {
+	return m.Does != "add"
+}
+
+// Creates reports whether m creates a definition when none is loaded yet.
+func (m EntryMode) Creates() bool {
+	return m.WhenMissing == "create"
+}
+
+// Optional reports whether m quietly does nothing when no definition is loaded yet.
+func (m EntryMode) Optional() bool {
+	return m.WhenMissing == "nothing"
+}
+
+// Localization holds the localization overlay rules from load_order.yaml.
+type Localization struct {
+	Line                  int      `yaml:"-"`
+	Keep                  KeepWord `yaml:"keep"`
+	ReplaceFolders        []string `yaml:"replace_folders"`
+	RequiresReplaceFolder bool     `yaml:"requires_replace_folder"`
+	Source                Source   `yaml:"source"`
+}
+
+// LoadOrderFile holds the merged sections of load_order.yaml.
+type LoadOrderFile struct {
+	LoadOrder    LoadOrder          `yaml:"load_order"`
+	EntryModes   Ordered[EntryMode] `yaml:"entry_modes"`
+	Localization Localization       `yaml:"localization"`
+}
+
+// GameFacts holds the merged and validated facts of one game across all four YAML files.
+type GameFacts struct {
+	Game      string
+	Script    ScriptFile
+	Types     TypesFile
+	Databases Ordered[Database]
+	LoadOrder LoadOrderFile
+}
+
+// Check is one check entry from pmt.yaml.
 type Check struct {
-	Code               string            `json:"code" yaml:"code"`
-	Title              string            `json:"title" yaml:"title"`
-	Description        string            `json:"description" yaml:"description"`
-	Severity           Severity          `json:"severity" yaml:"severity"`
-	DependencySeverity Severity          `json:"dependencySeverity,omitempty" yaml:"dependency_severity"`
-	Topic              string            `json:"topic" yaml:"topic"`
-	Question           string            `json:"question" yaml:"question"`
-	HealthOnly         bool              `json:"healthOnly" yaml:"health_only"`
-	Sentence           string            `json:"sentence" yaml:"sentence"`
-	ElsewhereSentence  string            `json:"elsewhereSentence,omitempty" yaml:"elsewhere_sentence"`
-	MergedSentence     string            `json:"mergedSentence,omitempty" yaml:"merged_sentence"`
-	Doubt              string            `json:"doubt,omitempty" yaml:"doubt"`
-	Advice             string            `json:"advice" yaml:"advice"`
-	ParseErrors        map[string]string `json:"-" yaml:"parse_errors"`
-	Fix                CheckFix          `json:"fix,omitempty" yaml:"fix"`
+	Code          string   `yaml:"-" json:"code"`
+	Label         string   `yaml:"label" json:"label"`
+	Description   string   `yaml:"description" json:"description"`
+	Message       string   `yaml:"message" json:"message"`
+	WhenElsewhere string   `yaml:"when_elsewhere" json:"whenElsewhere,omitempty"`
+	WhenSettled   string   `yaml:"when_settled" json:"-"`
+	Advice        string   `yaml:"advice" json:"advice"`
+	Severity      Severity `yaml:"severity" json:"severity"`
+	Topic         string   `yaml:"topic" json:"topic"`
 }
 
-// SeverityRow describes how one diagnostic severity is presented on screen.
-type SeverityRow struct {
-	Key      Severity `json:"key" yaml:"key"`
-	Label    string   `json:"label" yaml:"label"`
-	Icon     string   `json:"icon" yaml:"icon"`
-	Color    string   `json:"color" yaml:"color"`
-	Noun     string   `json:"noun" yaml:"noun"`
-	Nouns    string   `json:"nouns" yaml:"nouns"`
-	Counts   bool     `json:"counts" yaml:"counts"`
-	Fix      bool     `json:"fix" yaml:"fix"`
-	Sentence string   `json:"sentence" yaml:"sentence"`
+// Label is one label entry from pmt.yaml.
+type Label struct {
+	Label       string `yaml:"label"`
+	Plural      string `yaml:"plural"`
+	Description string `yaml:"description"`
 }
 
-// Topic is one topic grouping of checks in pmt.yaml.
-type Topic struct {
-	Key   string `json:"key" yaml:"key"`
-	Label string `json:"label" yaml:"label"`
-}
-
-// WinnerReason describes why the game keeps one copy of a key over another.
-type WinnerReason struct {
-	Key      string `json:"key" yaml:"key"`
-	Label    string `json:"label" yaml:"label"`
-	Sentence string `json:"sentence" yaml:"sentence"`
+// PMT holds the decoded contents of pmt.yaml.
+type PMT struct {
+	Checks []Check
+	Labels Ordered[Label]
 }
 
 // SentenceSegment is one piece of a formatted sentence: plain text, or a value styled by its tag.
@@ -684,78 +379,167 @@ type SentenceSegment struct {
 	Style string `json:"style,omitempty"`
 }
 
-// The tables a diagnostic is made from are decoded once, since a scan makes millions.
-var (
-	checks = sync.OnceValue(func() []Check {
-		rows := readTable[Check]("checks")
-		for i := range rows {
-			rows[i].Question = cmp.Or(rows[i].Question, "health")
-		}
+type store struct {
+	fsys fs.FS
 
-		return rows
-	})
-	severities    = sync.OnceValue(func() []SeverityRow { return readTable[SeverityRow]("severities") })
-	winnerReasons = sync.OnceValue(func() []WinnerReason { return readTable[WinnerReason]("winner_reasons") })
-)
-
-func readTable[T any](section string) []T {
-	// TestApp_EmbeddedTables fails on a table that does not decode.
-	rows, _ := App[T]("", section)
-
-	return rows
+	mu    sync.Mutex
+	games map[string]*GameFacts
+	pmt   *PMT
 }
 
-// ListChecks returns every check row from pmt.yaml in table order, for reading only.
+func newStore(fsys fs.FS) *store {
+	return &store{fsys: fsys, games: make(map[string]*GameFacts)}
+}
+
+// Games returns the identifiers of all games with an embedded facts folder, sorted.
+func Games() []string {
+	return embeddedStore.listGames()
+}
+
+// LoadGame returns the merged and validated facts for gameID.
+func LoadGame(gameID string) (*GameFacts, error) {
+	return embeddedStore.loadGame(gameID)
+}
+
+// LoadPMT returns the decoded checks and labels from pmt.yaml.
+func LoadPMT() (*PMT, error) {
+	return embeddedStore.loadPMT()
+}
+
+func (s *store) listGames() []string {
+	entries, err := fs.ReadDir(s.fsys, ".")
+	if err != nil {
+		return nil
+	}
+
+	var list []string
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != sharedDir {
+			list = append(list, entry.Name())
+		}
+	}
+
+	slices.Sort(list)
+
+	return list
+}
+
+func (s *store) hasGame(gameID string) bool {
+	if gameID == "" || gameID == sharedDir || strings.ContainsAny(gameID, "/\\.") {
+		return false
+	}
+
+	info, err := fs.Stat(s.fsys, gameID)
+
+	return err == nil && info.IsDir()
+}
+
+func (s *store) loadGame(gameID string) (*GameFacts, error) {
+	if !s.hasGame(gameID) {
+		return nil, fmt.Errorf("unknown game %q", gameID)
+	}
+
+	s.mu.Lock()
+	cached := s.games[gameID]
+	s.mu.Unlock()
+
+	if cached != nil {
+		return cached, nil
+	}
+
+	loaded, err := decodeGame(s.fsys, gameID)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	s.games[gameID] = loaded
+	s.mu.Unlock()
+
+	return loaded, nil
+}
+
+func (s *store) loadPMT() (*PMT, error) {
+	s.mu.Lock()
+	cached := s.pmt
+	s.mu.Unlock()
+
+	if cached != nil {
+		return cached, nil
+	}
+
+	loaded, err := decodePMT(s.fsys, pmtFile)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	s.pmt = loaded
+	s.mu.Unlock()
+
+	return loaded, nil
+}
+
+var (
+	pmtData = sync.OnceValue(func() *PMT {
+		loaded, _ := LoadPMT()
+		if loaded == nil {
+			return &PMT{}
+		}
+
+		return loaded
+	})
+	checksByCode = sync.OnceValue(func() map[string]Check {
+		rows := pmtData().Checks
+		byCode := make(map[string]Check, len(rows))
+		for _, row := range rows {
+			byCode[row.Code] = row
+		}
+
+		return byCode
+	})
+	labelsByKey = sync.OnceValue(func() map[string]Label {
+		rows := pmtData().Labels
+		byKey := make(map[string]Label, len(rows))
+		for _, row := range rows {
+			byKey[row.Name] = row.Item
+		}
+
+		return byKey
+	})
+)
+
+// ListChecks returns every check from pmt.yaml in file order, for reading only.
 func ListChecks() []Check {
-	return checks()
+	return pmtData().Checks
 }
 
 // LookupCheck returns the check with the given code, or false if none exists.
 func LookupCheck(code string) (Check, bool) {
-	for _, row := range checks() {
-		if row.Code == code {
-			return row, true
+	row, ok := checksByCode()[code]
+
+	return row, ok
+}
+
+// ListLabels returns every label in pmt.yaml whose key begins with prefix, in file order, with
+// prefix stripped from each item's Name.
+func ListLabels(prefix string) []Named[Label] {
+	var matched []Named[Label]
+	for _, row := range pmtData().Labels {
+		if rest, ok := strings.CutPrefix(row.Name, prefix); ok {
+			row.Name = rest
+			matched = append(matched, row)
 		}
 	}
 
-	return Check{}, false
+	return matched
 }
 
-// ListSeverities returns the diagnostic severities from pmt.yaml, worst first, for reading only.
-func ListSeverities() []SeverityRow {
-	return severities()
-}
+// LookupLabel returns the label for key (such as "winner_reason.last"), or false if none exists.
+func LookupLabel(key string) (Label, bool) {
+	row, ok := labelsByKey()[key]
 
-// LookupSeverity returns the SeverityRow for key, or false if unknown.
-func LookupSeverity(key Severity) (SeverityRow, bool) {
-	for _, row := range severities() {
-		if row.Key == key {
-			return row, true
-		}
-	}
-
-	return SeverityRow{}, false
-}
-
-// ListTopics returns the check topic rows from pmt.yaml.
-func ListTopics() []Topic {
-	return readTable[Topic]("topics")
-}
-
-// ListWinnerReasons returns the winner reason rows from pmt.yaml, for reading only.
-func ListWinnerReasons() []WinnerReason {
-	return winnerReasons()
-}
-
-// LookupWinnerReason returns the winner reason for key, or false if none exists.
-func LookupWinnerReason(key string) (WinnerReason, bool) {
-	for _, row := range winnerReasons() {
-		if row.Key == key {
-			return row, true
-		}
-	}
-
-	return WinnerReason{}, false
+	return row, ok
 }
 
 // CountPlaceholders counts the {...} placeholders in a sentence template.
@@ -779,7 +563,8 @@ func CountPlaceholders(template string) int {
 	return count
 }
 
-// FormatSegments splits a sentence template with positional {...} placeholders into styled segments.
+// FormatSegments splits a sentence template with positional {...} placeholders into styled
+// segments.
 func FormatSegments(template string, args ...string) []SentenceSegment {
 	var segments []SentenceSegment
 	argIdx := 0
@@ -810,20 +595,22 @@ func FormatSegments(template string, args ...string) []SentenceSegment {
 			argIdx++
 		}
 
-		if val != "" {
-			segments = append(segments, SentenceSegment{Text: val, Style: style})
-		}
-
+		segments = append(segments, SentenceSegment{Text: val, Style: style})
 		rest = rest[open+1+closeRel+1:]
 	}
 
 	return segments
 }
 
-// FormatSentence fills a sentence template's positional {...} placeholders as plain text.
+// FormatSentence renders a sentence template with positional {...} placeholders into plain text.
 func FormatSentence(template string, args ...string) string {
+	return JoinSegments(FormatSegments(template, args...))
+}
+
+// JoinSegments returns the plain text of a formatted sentence.
+func JoinSegments(segments []SentenceSegment) string {
 	var buf strings.Builder
-	for _, seg := range FormatSegments(template, args...) {
+	for _, seg := range segments {
 		buf.WriteString(seg.Text)
 	}
 

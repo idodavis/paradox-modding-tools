@@ -6,11 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/facts"
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -33,8 +32,6 @@ type CompletionList struct {
 	// Cut reports whether a limit truncated localization keys so typing must ask again.
 	Cut bool `json:"cut"`
 }
-
-var symbolDatabases = []string{lang.EffectsDatabase, lang.TriggersDatabase}
 
 // Complete returns the completions fitting at 1-based line and UTF-16 column in filePath.
 func (s *Service) Complete(filePath string, line, column int) (CompletionList, error) {
@@ -72,7 +69,7 @@ func (s *Service) Complete(filePath string, line, column int) (CompletionList, e
 	}
 
 	if (!ok || listed) && holder > 0 && document.Records[holder].Shape != "" {
-		keys := listKeys(ws.Index, place.Position, ws.Schema, &document.Records[holder])
+		keys := listKeys(ws, place.Position, &document.Records[holder])
 		list.Completions = slices.Concat(keys, list.Completions)
 	}
 
@@ -121,19 +118,29 @@ func listValues(
 			insert = `"` + value + `"`
 		}
 
-		return Completion{Label: value, Insert: insert, Category: lang.CategoryConstant}
+		return Completion{
+			Label:    value,
+			Insert:   insert,
+			Category: lang.CategoryValue,
+			Detail:   lang.TermLabel(string(lang.CategoryValue)),
+		}
 	}
 
 	var words []string
 	switch {
-	case record.Callee != nil && record.Callee.Field != nil && len(record.Callee.Field.Enum) > 0:
-		words = record.Callee.Field.Enum
+	case record.Callee != nil && record.Callee.Field != nil && len(record.Callee.Field.AllEnumWords()) > 0:
+		words = record.Callee.Field.AllEnumWords()
 
-	case field != nil && field.ValueKind == lang.ValueBool:
-		words = lang.Bools
+	case field != nil:
+		if field.AcceptsValue(lang.ValueBool) {
+			words = append(words, lang.Bools...)
+		}
 
-	case field != nil && len(field.Enum) > 0:
-		words = field.Enum
+		for _, word := range field.AllEnumWords() {
+			if !slices.Contains(words, word) {
+				words = append(words, word)
+			}
+		}
 	}
 
 	values := make([]Completion, 0, len(words))
@@ -153,23 +160,25 @@ func listValues(
 		}
 	}
 
-	if field != nil && field.ValueKind == lang.ValueScope && len(field.Scopes) > 0 {
-		fitsScope := func(scope string) bool { return slices.Contains(field.Scopes, scope) }
-		values = append(values, listPrefixes(ws.Schema, fitsScope)...)
-		values = append(values, listScopeTargets(record, fitsScope, func(string) int { return 0 })...)
+	if field != nil && field.AcceptsValue(lang.ValueScope) {
+		if scopes := field.AllScopes(); len(scopes) > 0 {
+			fitsScope := func(scope string) bool { return slices.Contains(scopes, scope) }
+			values = append(values, listPrefixes(ws.Schema, fitsScope)...)
+			values = append(values, listScopeTargets(record, fitsScope, func(string) int { return 0 })...)
+		}
 	}
 
 	return values, cut
 }
 
-func findValueField(record *lang.Record) *lang.Field {
+func findValueField(record *lang.Record) *lang.Spec {
 	if record.Category == lang.CategoryEventTarget {
 		var scopes []string
 		if record.Scope != "" {
 			scopes = []string{record.Scope}
 		}
 
-		return &lang.Field{ValueKind: lang.ValueScope, Scopes: scopes}
+		return &lang.Spec{ValueKind: lang.ValueScope, Scopes: scopes}
 	}
 
 	return record.Field
@@ -211,7 +220,7 @@ func listEventTargets(
 				Label:       head + key,
 				Insert:      head + key,
 				Category:    lang.CategoryEventTarget,
-				Detail:      findLexiconDatabase(lang.EventTargetsDatabase).ID,
+				Detail:      lang.TermLabel(string(lang.SymbolEventTarget)),
 				Description: sym.Description,
 				Rank:        rank(key),
 			})
@@ -221,20 +230,19 @@ func listEventTargets(
 	return targets
 }
 
-func listTyped(record *lang.Record, field *lang.Field, start, offset int) []lang.Reference {
+func listTyped(record *lang.Record, field *lang.Spec, start, offset int) []lang.Reference {
 	references := slices.DeleteFunc(slices.Clone(record.References), func(reference lang.Reference) bool {
 		return reference.Span.Start < start || reference.Span.Start > offset ||
 			reference.Database == lang.SavedScopesDatabase ||
 			slices.Contains(lang.DumpDatabases, reference.Database)
 	})
-	namesDB := field != nil &&
-		(field.ValueKind == lang.ValueReference || field.ValueKind == lang.ValueScope) &&
-		field.Database != ""
-	if start == offset && len(references) == 0 && namesDB {
-		references = []lang.Reference{{
-			Database: field.Database,
-			Span:     jomini.Span{Start: offset, End: offset},
-		}}
+	if databases := field.AllDatabases(); start == offset && len(references) == 0 && len(databases) > 0 {
+		for _, db := range databases {
+			references = append(references, lang.Reference{
+				Database: db,
+				Span:     jomini.Span{Start: offset, End: offset},
+			})
+		}
 	}
 
 	return references
@@ -253,6 +261,8 @@ func listNames(
 		prefix, suffix = reference.Name[:position], reference.Name[position+len(text):]
 	}
 
+	noun := ws.Schema.DescribeDefinition(reference.Database, false)
+
 	var names []Completion
 	offer := func(name, image string) {
 		hasAffix := len(name) >= len(prefix)+len(suffix) &&
@@ -262,7 +272,7 @@ func listNames(
 			names = append(names, Completion{
 				Label:    name[len(prefix) : len(name)-len(suffix)],
 				Category: lang.CategoryReference,
-				Detail:   lang.DescribeDefinition(reference.Database, false),
+				Detail:   noun,
 				Image:    image,
 			})
 		}
@@ -272,7 +282,7 @@ func listNames(
 	switch reference.Database {
 	case lang.FilesDatabase:
 		folder := reference.Name[:strings.LastIndex(reference.Name, "/")+1]
-		for _, image := range ws.Index.ListLoaded(folder, files.FormatImage) {
+		for _, image := range ws.Index.ListLoaded(folder, game.FormatImage) {
 			offer(image.StageRelativePath(), image.Path)
 		}
 
@@ -284,7 +294,7 @@ func listNames(
 		}
 
 	default:
-		for _, definition := range listDefinitions(ws.Index, file, reference.Database) {
+		for _, definition := range listDefinitions(ws, file, reference.Database) {
 			offer(definition.Label, "")
 		}
 	}
@@ -292,16 +302,22 @@ func listNames(
 	return names, cut
 }
 
-func listDefinitions(modIndex *index.Index, file int32, database string) []Completion {
+func listDefinitions(
+	ws *workspace.Workspace,
+	file int32,
+	database string,
+) []Completion {
+	noun := ws.Schema.DescribeDefinition(database, false)
+
 	var completions []Completion
-	for _, site := range modIndex.ListDefinitions(database) {
-		sees := site.File == file || !modIndex.Occurrence(site).Local
-		if key := modIndex.ToReference(site).Name; modIndex.IsLoaded(site.File) && sees {
+	for _, site := range ws.Index.ListDefinitions(database) {
+		sees := site.File == file || !ws.Index.Occurrence(site).Local
+		if key := ws.Index.ToReference(site).Name; ws.Index.IsLoaded(site.File) && sees {
 			completions = append(completions, Completion{
 				Label:    key,
 				Insert:   key,
 				Category: lang.CategoryReference,
-				Detail:   lang.DescribeDefinition(database, false),
+				Detail:   noun,
 			})
 		}
 	}
@@ -318,6 +334,7 @@ func listPrefixes(schema *lang.Schema, fits func(scope string) bool) []Completio
 				Label:       key,
 				Insert:      key,
 				Category:    lang.CategoryEventTarget,
+				Detail:      lang.TermLabel(string(lang.SymbolEventTarget)),
 				Description: sym.Description,
 			})
 		}
@@ -337,32 +354,35 @@ func listScopeTargets(
 	}
 
 	var targets []Completion
-	offer := func(target, scope, description string) {
+	offer := func(target, scope, detail, description string) {
 		if scope != "" && fits(scope) {
 			targets = append(targets, Completion{
 				Label:       target,
 				Insert:      target,
 				Category:    lang.CategoryEventTarget,
+				Detail:      detail,
 				Description: description,
 				Rank:        rank(target),
 			})
 		}
 	}
 
-	offer(lang.EventTargetThis, holder.Scope, "the scope this line runs in")
-	offer(lang.EventTargetRoot, holder.Root, "the scope the definition starts in")
+	eventTarget := lang.TermLabel(string(lang.SymbolEventTarget))
+	offer(lang.EventTargetThis, holder.Scope, eventTarget, "the scope this line runs in")
+	offer(lang.EventTargetRoot, holder.Root, eventTarget, "the scope the definition starts in")
 	previous := ""
 	if len(holder.Previous) > 0 {
 		previous = holder.Previous[0]
 	}
 
-	offer(lang.EventTargetPrevious, previous, "the scope before this one")
+	offer(lang.EventTargetPrevious, previous, eventTarget, "the scope before this one")
 
+	savedDetail := lang.DescribeDefinition(lang.SavedScopesDatabase, false)
 	offered := map[string]bool{}
 	for _, savedScope := range slices.Backward(record.SavedScopes) {
 		if !offered[savedScope.Key] {
 			offered[savedScope.Key] = true
-			offer("scope:"+savedScope.Key, savedScope.Scope, "saved earlier in the definition")
+			offer("scope:"+savedScope.Key, savedScope.Scope, savedDetail, "saved earlier in the definition")
 		}
 	}
 
@@ -383,15 +403,14 @@ func dropRepeats(completions []Completion) []Completion {
 }
 
 func listKeys(
-	modIndex *index.Index,
+	ws *workspace.Workspace,
 	file int32,
-	schema *lang.Schema,
 	holder *lang.Record,
 ) []Completion {
-	fields := listFields(modIndex, file, holder)
+	fields := listFields(ws, file, holder)
 	floor := findTopRank(fields) + 1
 	rank := func(database, key string) int {
-		count := modIndex.CountReferencesTo(database, key)
+		count := ws.Index.CountReferencesTo(database, key)
 		if child := holder.Field.Child(key); child != nil {
 			count = max(count, child.SeenCount)
 		}
@@ -400,21 +419,30 @@ func listKeys(
 	}
 
 	symbols := slices.Concat(
-		listDumpSymbols(schema, holder, rank),
-		listScriptedCalls(modIndex, file, schema, holder, rank),
+		listDumpSymbols(ws.Schema, holder, rank),
+		listScriptedCalls(ws, file, holder, rank),
 	)
 	if holder.TakesEventTargets() {
-		symbols = append(symbols, listKeyEventTargets(schema, holder, rank)...)
+		symbols = append(symbols, listKeyEventTargets(ws.Schema, holder, rank)...)
 	}
 
-	keywords := listKeywords(schema, holder, findTopRank(symbols)+1)
+	constructs := listConstructs(ws.Schema, holder, findTopRank(symbols)+1)
 
-	return slices.Concat(keywords, symbols, fields)
+	return slices.Concat(constructs, symbols, fields)
 }
 
-func listFields(modIndex *index.Index, file int32, holder *lang.Record) []Completion {
+func listFields(
+	ws *workspace.Workspace,
+	file int32,
+	holder *lang.Record,
+) []Completion {
 	if holder.Field == nil {
 		return nil
+	}
+
+	category := lang.CategoryField
+	if holder.HoldsArguments() {
+		category = lang.CategoryArgument
 	}
 
 	var fields []Completion
@@ -422,8 +450,8 @@ func listFields(modIndex *index.Index, file int32, holder *lang.Record) []Comple
 		field := holder.Field.Fields[key]
 		fields = append(fields, makeKey(Completion{
 			Label:       key,
-			Category:    lang.CategoryField,
-			Detail:      string(field.ValueKind),
+			Category:    category,
+			Detail:      cmp.Or(ws.Schema.DescribeExpected(field), lang.TermLabel(string(category))),
 			Description: field.Description,
 			Rank:        field.SeenCount,
 		}, isBlockField(field)))
@@ -431,7 +459,7 @@ func listFields(modIndex *index.Index, file int32, holder *lang.Record) []Comple
 
 	if database := holder.Field.KeysDatabase; database != "" {
 		block := isBlockField(holder.Field.Child(lang.AnyKey))
-		for _, name := range listDefinitions(modIndex, file, database) {
+		for _, name := range listDefinitions(ws, file, database) {
 			fields = append(fields, makeKey(name, block))
 		}
 	}
@@ -439,7 +467,7 @@ func listFields(modIndex *index.Index, file int32, holder *lang.Record) []Comple
 	return fields
 }
 
-func listDeclared(field *lang.Field) []string {
+func listDeclared(field *lang.Spec) []string {
 	if field == nil {
 		return nil
 	}
@@ -464,7 +492,7 @@ func listDumpSymbols(
 	rank func(database, key string) int,
 ) []Completion {
 	var completions []Completion
-	for _, database := range symbolDatabases {
+	for _, database := range lang.EffectTriggerDatabases {
 		if !holder.TakesDatabase(database) {
 			continue
 		}
@@ -475,10 +503,18 @@ func listDumpSymbols(
 				continue
 			}
 
+			category := lang.CategoryEffect
+			switch {
+			case schema.IsIterator(sym):
+				category = lang.CategoryIterator
+			case sym.Kind == lang.SymbolTrigger:
+				category = lang.CategoryTrigger
+			}
+
 			completions = append(completions, makeKey(Completion{
 				Label:       key,
-				Category:    lang.CategorySymbol,
-				Detail:      findLexiconDatabase(database).ID,
+				Category:    category,
+				Detail:      describeTerm(schema, findLexiconDatabase(database), sym),
 				Description: sym.Description,
 				Rank:        rank(database, key),
 			}, isBlockSymbol(sym)))
@@ -489,12 +525,12 @@ func listDumpSymbols(
 }
 
 func listScriptedCalls(
-	modIndex *index.Index,
+	ws *workspace.Workspace,
 	file int32,
-	schema *lang.Schema,
 	holder *lang.Record,
 	rank func(database, key string) int,
 ) []Completion {
+	schema := ws.Schema
 	caller := holder.FindCaller()
 	databases := schema.Callees[caller]
 	if caller == lang.AnyCall {
@@ -508,8 +544,8 @@ func listScriptedCalls(
 
 	var completions []Completion
 	for _, database := range databases {
-		for _, scripted := range listDefinitions(modIndex, file, database) {
-			scripted.Category = lang.CategoryDataCall
+		for _, scripted := range listDefinitions(ws, file, database) {
+			scripted.Category = lang.CategoryScripted
 			scripted.Rank = rank(database, scripted.Label)
 			completions = append(completions, makeKey(scripted, false))
 		}
@@ -551,43 +587,42 @@ func listKeyEventTargets(
 	return targets
 }
 
-func listKeywords(schema *lang.Schema, holder *lang.Record, floor int) []Completion {
+func listConstructs(schema *lang.Schema, holder *lang.Record, floor int) []Completion {
 	shape := cmp.Or(holder.Shape, lang.ShapeUnknown)
 	fitting := slices.DeleteFunc(schema.ListConstructs(shape), func(sym *lang.Symbol) bool {
 		return schema.FindSymbol(sym.Key) != nil && findTaken(schema, holder, sym.Key) == nil
 	})
 
-	var groups []string
+	var groups []lang.SymbolKind
 	for _, sym := range fitting {
-		group := sym.ConstructClass()
-		if !slices.Contains(groups, group) {
-			groups = append(groups, group)
+		if !slices.Contains(groups, sym.Kind) {
+			groups = append(groups, sym.Kind)
 		}
 	}
 
 	slices.SortStableFunc(fitting, func(first, second *lang.Symbol) int {
-		return cmp.Compare(slices.Index(groups, first.ConstructClass()), slices.Index(groups, second.ConstructClass()))
+		return cmp.Compare(slices.Index(groups, first.Kind), slices.Index(groups, second.Kind))
 	})
 
-	keywords := make([]Completion, len(fitting))
+	constructs := make([]Completion, len(fitting))
 	for position, sym := range fitting {
 		taken := findTaken(schema, holder, sym.Key)
 		child := holder.Field.Child(sym.Key)
 		block := isConstructBlock(sym) || isBlockField(child) || (taken != nil && isBlockSymbol(taken))
-		keywords[position] = makeKey(Completion{
+		constructs[position] = makeKey(Completion{
 			Label:       sym.Key,
-			Category:    lang.CategoryKeyword,
-			Detail:      sym.ConstructClass(),
+			Category:    lang.Category(sym.Kind),
+			Detail:      lang.TermLabel(string(sym.Kind)),
 			Description: sym.Description,
 			Rank:        floor + len(fitting) - 1 - position,
 		}, block)
 	}
 
-	return keywords
+	return constructs
 }
 
 func isConstructBlock(sym *lang.Symbol) bool {
-	if sym == nil || sym.Kind == lang.SymbolStep {
+	if sym == nil || sym.Kind == lang.SymbolFormulaStep {
 		return false
 	}
 
@@ -595,7 +630,7 @@ func isConstructBlock(sym *lang.Symbol) bool {
 }
 
 func findTaken(schema *lang.Schema, holder *lang.Record, key string) *lang.Symbol {
-	for _, database := range symbolDatabases {
+	for _, database := range lang.EffectTriggerDatabases {
 		if sym := schema.LookupSymbol(database, key); sym != nil && holder.TakesDatabase(database) {
 			return sym
 		}
@@ -605,10 +640,10 @@ func findTaken(schema *lang.Schema, holder *lang.Record, key string) *lang.Symbo
 }
 
 func isBlockShape(shape lang.Shape) bool {
-	return shape != "" && shape != lang.ShapeSteps && shape != lang.ShapeUnknown
+	return shape != "" && shape != lang.ShapeFormula && shape != lang.ShapeUnknown
 }
 
-func isBlockField(field *lang.Field) bool {
+func isBlockField(field *lang.Spec) bool {
 	if field == nil {
 		return false
 	}

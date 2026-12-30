@@ -6,7 +6,7 @@ import { useEventBus } from "@vueuse/core";
 import { keyBy } from "es-toolkit";
 import type { RouteLocationRaw } from "vue-router";
 
-import { describeDumps, list } from "../lib/format";
+import { list } from "@/lib/format";
 import { overviewQuery, ownListingsQuery, reportQuery, severitiesQuery, stateQuery } from "@/queries";
 import { useSettingsStore } from "../stores/settings";
 import { COMMAND_BUS } from "../stores/windows";
@@ -44,7 +44,7 @@ const { data: listings, refresh: refreshListings } = useQuery(() => ({
 }));
 
 const rows = computed(() => {
-  const dumps = state.value && describeDumps(state.value.dumps);
+  const dumps = state.value?.dumps;
   const listed = listings.value;
   if (!wanted.value || !severities.value || !report.value || !overview.value || !listed || !dumps) return [];
   const groups = keyBy(report.value.mods ?? [], (group) => group.mod);
@@ -55,7 +55,9 @@ const rows = computed(() => {
   });
   const defined = overview.value.flatMap((entry) =>
     mods.value.some((mod) => mod.id === entry.mod)
-      ? Object.entries(entry.counts ?? {}).flatMap(([database, count]) => (count && count > 0 ? database : []))
+      ? Object.entries(entry.counts ?? {}).flatMap(([database, count]) =>
+          count && count > 0 ? entry.labels?.[database] || database : [],
+        )
       : [],
   );
   const unlisted = mods.value.filter((_, index) => {
@@ -66,7 +68,7 @@ const rows = computed(() => {
     (typeof STEPS)[number]["id"],
     { done: boolean; note: string; to?: RouteLocationRaw; onSelect?: () => void }
   > = {
-    make: { done: true, note: mods.value[0]?.folder ?? "" },
+    make: { done: true, note: mods.value[0]?.dir ?? "" },
     file: defined.length
       ? { done: true, note: `Your mod defines ${list([...new Set(defined)])}.` }
       : { done: false, note: "A trait, an event or a decision, in a file of your mod." },

@@ -7,7 +7,7 @@
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 
-import { Status } from "@internal/schema/models";
+import { Status } from "@internal/engine/schema/models";
 import type { LexiconDatabase } from "@services/editor/models";
 
 import { describeCount, MARKS, matchQuery } from "@/lib/format";
@@ -43,7 +43,7 @@ const { data: rows, isPending } = useQuery(() => ({
   enabled: workspace.isOpen(),
 }));
 const visible = computed(() => (rows.value ?? []).filter((row) => matchQuery(filter.value, row.key, row.description)));
-const label = computed(() => databases.find((own) => own.id === database.value)?.label.toLowerCase() ?? "");
+const label = computed(() => databases.find((own) => String(own.id) === database.value)?.label.toLowerCase() ?? "");
 const opened = computed(() => visible.value.find((row) => row.key === open.value));
 // A scripted effect or trigger is no key of the dumps, so it has no hover card.
 const { data: hoverCard } = useQuery(() => ({
@@ -110,7 +110,7 @@ function estimateSize(index: number): number {
     <div class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
       <UInput
         v-model="filter"
-        placeholder="Filter the lexicon"
+        :placeholder="`Filter ${label}`"
         size="xs"
         icon="i-lucide-filter"
         class="min-w-0 flex-1"
@@ -183,7 +183,7 @@ function estimateSize(index: number): number {
         </button>
       </nav>
     </div>
-    <p v-else-if="isPending" class="flex-1 px-3.5 py-3 text-12 text-dimmed">Reading the game's dumps…</p>
+    <p v-else-if="isPending" class="flex-1 px-3.5 py-3 text-12 text-dimmed">Reading the game's documentation…</p>
     <UEmpty
       v-else
       icon="i-lucide-book-a"

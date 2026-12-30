@@ -3,7 +3,16 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
+import * as workspace$0 from "../workspace/models.js";
+
+/**
+ * An InstalledShell is a shell this computer has, with the arguments it is started with.
+ */
+export interface InstalledShell {
+    "name": string;
+    "path": string;
+    "args": string[] | null;
+}
 
 /**
  * An OutputSite is a file path and line number detected in one line of a shell's output.
@@ -11,7 +20,7 @@ import * as editor$0 from "../editor/models.js";
 export interface OutputSite {
     "start": number;
     "end": number;
-    "site": editor$0.Site;
+    "site": workspace$0.Site;
 }
 
 /**
@@ -43,4 +52,13 @@ export interface Shell {
     "folder": string;
     "origin": string;
     "build": number;
+}
+
+/**
+ * A ShellVariable is an environment variable every shell is given over PMT's own.
+ */
+export interface ShellVariable {
+    "name": string;
+    "value": string;
+    "help": string;
 }

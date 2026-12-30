@@ -9,6 +9,7 @@ import { refDebounced, useEventBus, useResizeObserver } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import type { DropdownMenuItem } from "@nuxt/ui";
 
+import { SymbolKind } from "@internal/engine/lang/models";
 import type { Place } from "@services/workspace/models";
 
 import { describeError } from "../../lib/format";
@@ -43,7 +44,7 @@ const { data: state } = useQuery(stateQuery);
 const ownWindow = THIS_WINDOW === "wiki";
 const view = shallowRef("pages");
 const title = shallowRef("");
-const lexiconDatabase = shallowRef("effect");
+const lexiconDatabase = shallowRef<string>(SymbolKind.SymbolEffect);
 const filter = shallowRef("");
 
 const file = shallowRef<Place | null>(null);

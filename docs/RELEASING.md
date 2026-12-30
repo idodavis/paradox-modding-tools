@@ -41,7 +41,7 @@ To check a download, run `gh attestation verify <zip> --repo idodavis/paradox-mo
 
 ### The shipped schemas
 
-The app carries a backup of each game's dumps (`internal/schema/shipped/<game>.gob`) for an install that lacks a
+The app carries a backup of each game's dumps (`internal/engine/schema/shipped/<game>.gob`) for an install that lacks a
 dump file. Bring it up to date, then commit the files it rewrites:
 
 ```bash

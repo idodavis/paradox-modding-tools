@@ -1,0 +1,115 @@
+# The blocks and lists of words that have a name, the same in all three games.
+
+blocks:
+  formula block:                    # { value = 10 multiply = 2 }
+    fields:
+      value: number or formula block
+      add: number or formula block
+      subtract: number or formula block
+      multiply: number or formula block
+      divide: number or formula block
+      modulo: number or formula block
+      min: number or formula block
+      max: number or formula block
+      round: boolean
+      ceiling: boolean
+      floor: boolean
+      abs: boolean
+      round_to: number
+      pow: number
+      fixed_range: value_range
+      integer_range: value_range
+      lerp:
+      desc: key from localization
+      format: key from localization
+      save_temporary_value_as: new key in saved_scopes or temporary_value
+      save_temporary_scope_as: new key in saved_scopes
+      AND: trigger block            # these five are the logical operators of script.yaml
+      OR: trigger block
+      NOT: trigger block
+      NOR: trigger block
+      NAND: trigger block
+    source: docs
+
+  value_range:                      # integer_range = { min = 1 max = 10 }
+    accepts: open block
+    fields:
+      min: number
+      max: number
+    source: docs
+
+  temporary_value:                  # save_temporary_value_as = { name = cost value = 10 }
+    accepts: open block
+    fields:
+      name: new key in saved_scopes
+      value: number
+    source: docs
+
+  weight block:                     # { base = 10 modifier = { factor = 2 is_adult = yes } }
+    fields:
+      min: number or formula block
+      max: number or formula block
+      base: number or formula block
+      modifier: weight_modifier
+      factor: number or formula block
+    source: docs
+
+  weight_modifier:                  # modifier = { add = 5 is_adult = yes }
+    accepts: trigger block
+    fields:
+      add: number
+      factor: number
+      desc: key from localization
+      trigger: trigger block
+    source: docs
+
+  random_list_case:                 # 10 = { trigger = { } add_gold = 50 }
+    accepts: effect block
+    fields:
+      trigger: trigger block
+      modifier: weight_modifier
+      min: number
+      max: number
+      desc: key from localization
+      show_chance: boolean
+    source: docs
+
+  text block:                       # { first_valid = { triggered_desc = { } desc = greeting } }
+    fields:
+      trigger: trigger block
+      first_valid: text block
+      random_valid: text block
+      triggered_desc: triggered_desc
+      desc: key from localization or text block
+    source: docs
+
+  triggered_desc:                   # triggered_desc = { trigger = { } desc = greeting }
+    accepts: open block
+    fields:
+      trigger: trigger block
+      desc: key from localization or text block
+    source: docs
+
+  custom_text:                      # text = { trigger = { } localization_key = greeting }
+    fields:
+      localization_key: key from localization
+    source: docs
+
+  colored_emblem:                   # colored_emblem ={ texture = "ce_fleur.dds" color1 = "red" }
+    fields:
+      color1: key from named_colors or coat_color
+      color2: key from named_colors or coat_color
+      color3: key from named_colors or coat_color
+    source: observed
+
+  coat_of_arms_sub:                 # sub = { parent = k_france color1 = "blue" }
+    fields:
+      parent: key from coat_of_arms
+      color1: key from named_colors
+      color2: key from named_colors
+      color3: key from named_colors
+      colored_emblem: colored_emblem
+    source: observed
+
+enums:
+  coat_color: [color1, color2, color3, color4, color5]

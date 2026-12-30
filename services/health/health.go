@@ -16,6 +16,7 @@
 package health
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -26,12 +27,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/engine/lang"
+	"paradox-modding-tools/internal/engine/loc"
 	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/index"
-	"paradox-modding-tools/internal/jomini"
-	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
@@ -57,14 +58,15 @@ type Service struct {
 
 // RemovedReference is one key left out by a replaced file that loaded files still refer to.
 type RemovedReference struct {
-	Key   string      `json:"key"`
-	Count int         `json:"count"`
-	First editor.Site `json:"first"`
+	Key   string         `json:"key"`
+	Count int            `json:"count"`
+	First workspace.Site `json:"first"`
 }
 
 // Diagnostic is one health diagnostic or error log row in a report.
 type Diagnostic struct {
 	Code     string         `json:"code"`
+	Kind     CheckKind      `json:"kind,omitempty"`
 	Label    string         `json:"label"`
 	Topic    string         `json:"topic"`
 	Question string         `json:"question"`
@@ -81,8 +83,12 @@ type Diagnostic struct {
 
 	Key string `json:"key"`
 
-	// Database is the singular phrase for the definition's database.
-	Database string `json:"database"`
+	// Database is the database key, and DatabaseLabel is its singular noun for display.
+	Database      string `json:"database"`
+	DatabaseLabel string `json:"databaseLabel,omitempty"`
+
+	// IsFile is true for a diagnostic about a whole file, whose Key is the file's path.
+	IsFile bool `json:"isFile"`
 
 	// Origin is the mod the diagnostic belongs to, or "" for the game's own error log rows.
 	Origin string `json:"origin"`
@@ -91,7 +97,7 @@ type Diagnostic struct {
 	Mods []string `json:"mods"`
 
 	Facts map[string]string `json:"facts"`
-	Sites []editor.Site     `json:"sites"`
+	Sites []workspace.Site  `json:"sites"`
 
 	// Removed lists keys that replaced sites define and the kept file leaves out.
 	Removed []string `json:"removed,omitempty"`
@@ -100,7 +106,7 @@ type Diagnostic struct {
 	References []RemovedReference `json:"references,omitempty"`
 
 	// Defined lists where non-dependency mods in the workspace define an unresolved key.
-	Defined []editor.Site `json:"defined,omitempty"`
+	Defined []workspace.Site `json:"defined,omitempty"`
 
 	// Judged is true for diagnostics produced by the editor service.
 	Judged bool `json:"judged"`
@@ -115,19 +121,23 @@ type Diagnostic struct {
 	Count int `json:"count"`
 
 	// Repeats holds the sites of repeated diagnostics folded into this row.
-	Repeats []editor.Site `json:"repeats,omitempty"`
+	Repeats []workspace.Site `json:"repeats,omitempty"`
 
 	// Pairs lists each pair of workspace mods set against each other, in load order.
 	Pairs [][2]string `json:"pairs"`
+
+	args []string // what the check's message is filled with
 }
 
 // WinnerChange is one key or file whose winning copy moves to another origin in a previewed load
 // order.
 type WinnerChange struct {
-	Database string `json:"database"`
-	Key      string `json:"key"`
-	Before   string `json:"before"`
-	After    string `json:"after"`
+	Database      string `json:"database"`
+	DatabaseLabel string `json:"databaseLabel,omitempty"`
+	IsFile        bool   `json:"isFile"`
+	Key           string `json:"key"`
+	Before        string `json:"before"`
+	After         string `json:"after"`
 }
 
 // Tally counts diagnostics of each severity.
@@ -142,6 +152,7 @@ type Tally struct {
 // CheckCount pairs one check code at one severity with its total diagnostic count in a group.
 type CheckCount struct {
 	Code     string         `json:"code"`
+	Kind     CheckKind      `json:"kind,omitempty"`
 	Label    string         `json:"label"`
 	Severity facts.Severity `json:"severity"`
 	Count    int            `json:"count"`
@@ -191,11 +202,12 @@ type ErrorLog struct {
 
 // Overview summarizes what one mod defines and which dependencies its own files are judged with.
 type Overview struct {
-	Mod           string         `json:"mod"`
-	Counts        map[string]int `json:"counts"`
-	Files         int            `json:"files"`
-	Localizations int            `json:"localizations"`
-	Judged        []string       `json:"judged"`
+	Mod           string            `json:"mod"`
+	Counts        map[string]int    `json:"counts"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	Files         int               `json:"files"`
+	Localizations int               `json:"localizations"`
+	Judged        []string          `json:"judged"`
 }
 
 // Compared holds the texts of two statements for side-by-side comparison.
@@ -255,19 +267,141 @@ func (s *Service) setStop(stop func()) {
 	}
 }
 
-// ListChecks returns every check row from pmt.yaml.
-func (s *Service) ListChecks() []facts.Check {
-	return facts.ListChecks()
+// CheckKind is what a check finds, by which pages tell diagnostics apart. The zero CheckKind is one
+// no page asks for.
+type CheckKind string
+
+// CheckKind values.
+const (
+	KindConflict           CheckKind = "conflict"
+	KindSharedLocalization CheckKind = "shared-localization"
+	KindOverride           CheckKind = "override"
+	KindIgnoredPair        CheckKind = "ignored-pair"
+	KindRemovedKeys        CheckKind = "removed-keys"
+	KindMissingKey         CheckKind = "missing-key"
+	KindLocalization       CheckKind = "localization"
+	KindOtherVersion       CheckKind = "other-version"
+	KindPatchRenamed       CheckKind = "patch-renamed"
+	KindPatchRemoved       CheckKind = "patch-removed"
+	KindChangedFile        CheckKind = "changed-file"
+	KindChangedDefinition  CheckKind = "changed-definition"
+	KindStaleDumps         CheckKind = "stale-dumps"
+	KindMissingDependency  CheckKind = "missing-dependency"
+)
+
+// Check pairs a facts.Check with its Health question grouping.
+type Check struct {
+	facts.Check
+	Question string `json:"question"`
 }
 
-// ListSeverities returns the diagnostic severities from pmt.yaml, worst first.
-func (s *Service) ListSeverities() []facts.SeverityRow {
-	return facts.ListSeverities()
+// SeverityRow describes how one diagnostic severity is presented on screen.
+type SeverityRow struct {
+	Key      facts.Severity `json:"key"`
+	Label    string         `json:"label"`
+	Icon     string         `json:"icon"`
+	Color    string         `json:"color"`
+	Noun     string         `json:"noun"`
+	Nouns    string         `json:"nouns"`
+	Counts   bool           `json:"counts"`
+	Fix      bool           `json:"fix"`
+	Sentence string         `json:"sentence"`
+}
+
+// Topic is one topic grouping of checks shown in Health and Settings.
+type Topic struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+type checkRow struct {
+	Question string // empty for Health's own
+	Kind     CheckKind
+}
+
+// checkRows holds the question each check answers and what it finds, by its code.
+var checkRows = map[string]checkRow{
+	checkConflict:                {Question: editor.QuestionConflicts, Kind: KindConflict},
+	checkFileConflict:            {Question: editor.QuestionConflicts, Kind: KindConflict},
+	checkUndecidedConflict:       {Question: editor.QuestionConflicts, Kind: KindConflict},
+	checkSharedLoc:               {Question: editor.QuestionConflicts, Kind: KindSharedLocalization},
+	checkOverride:                {Question: editor.QuestionConflicts, Kind: KindOverride},
+	checkIgnoredPair:             {Question: editor.QuestionConflicts, Kind: KindIgnoredPair},
+	checkCopyNeverUsed:           {Question: editor.QuestionConflicts},
+	checkMissingDependency:       {Question: editor.QuestionConflicts, Kind: KindMissingDependency},
+	checkRemovedKeys:             {Kind: KindRemovedKeys},
+	editor.CheckSupportedVersion: {Question: editor.QuestionPatch, Kind: KindOtherVersion},
+	editor.CheckPatchRenamed:     {Question: editor.QuestionPatch, Kind: KindPatchRenamed},
+	editor.CheckPatchRemoved:     {Question: editor.QuestionPatch, Kind: KindPatchRemoved},
+	editor.CheckGameFileChanged:  {Question: editor.QuestionPatch, Kind: KindChangedFile},
+	editor.CheckGameDefChanged:   {Question: editor.QuestionPatch, Kind: KindChangedDefinition},
+	checkStaleDumps:              {Question: editor.QuestionPatch, Kind: KindStaleDumps},
+	checkErrorLog:                {Question: editor.QuestionLog},
+	index.CheckUnresolved:        {Kind: KindMissingKey},
+	index.CheckUnknownLocKey:     {Kind: KindMissingKey},
+	index.CheckLiteralText:       {Kind: KindMissingKey},
+	index.CheckMissingTitleLoc:   {Kind: KindLocalization},
+	index.CheckDuplicateLocKey:   {Kind: KindLocalization},
+}
+
+var severityRows = []SeverityRow{
+	{Key: facts.SeverityCritical, Icon: "i-lucide-octagon-x", Color: "error", Counts: true, Fix: true},
+	{Key: facts.SeverityError, Icon: "i-lucide-circle-x", Color: "warning", Counts: true, Fix: true},
+	{Key: facts.SeverityWarning, Icon: "i-lucide-triangle-alert", Color: "yellow", Counts: true},
+	{Key: facts.SeverityInfo, Icon: "i-lucide-info", Color: "info"},
+}
+
+func checkQuestion(code string) string {
+	return cmp.Or(checkRows[code].Question, editor.QuestionHealth)
+}
+
+func listSeverities() []SeverityRow {
+	rows := make([]SeverityRow, len(severityRows))
+	for i, row := range severityRows {
+		if heading, ok := facts.LookupLabel("severity_heading." + string(row.Key)); ok {
+			row.Label = heading.Label
+		}
+
+		if text, ok := facts.LookupLabel("severity." + string(row.Key)); ok {
+			row.Noun = text.Label
+			row.Nouns = text.Plural
+			row.Sentence = text.Description
+		}
+
+		rows[i] = row
+	}
+
+	return rows
+}
+
+// ListChecks returns every check row from pmt.yaml with its Health question.
+func (s *Service) ListChecks() []Check {
+	raw := facts.ListChecks()
+	checks := make([]Check, len(raw))
+	for i, row := range raw {
+		checks[i] = Check{
+			Check:    row,
+			Question: checkQuestion(row.Code),
+		}
+	}
+
+	return checks
+}
+
+// ListSeverities returns the diagnostic severities, worst first.
+func (s *Service) ListSeverities() []SeverityRow {
+	return listSeverities()
 }
 
 // ListTopics returns the check topics from pmt.yaml in display order.
-func (s *Service) ListTopics() []facts.Topic {
-	return facts.ListTopics()
+func (s *Service) ListTopics() []Topic {
+	raw := facts.ListLabels("topic.")
+	topics := make([]Topic, len(raw))
+	for i, row := range raw {
+		topics[i] = Topic{Key: row.Name, Label: row.Item.Label}
+	}
+
+	return topics
 }
 
 // ListOverview counts each mod's definitions, files and unique localization keys, along with the
@@ -285,6 +419,7 @@ func (s *Service) ListOverview() ([]Overview, error) {
 		overviews[position] = Overview{
 			Mod:    mod.ID,
 			Counts: make(map[string]int),
+			Labels: make(map[string]string),
 			Judged: slices.Clone(ws.ListDependencies(mod.ID)),
 		}
 		positions[mod.ID] = position
@@ -298,7 +433,10 @@ func (s *Service) ListOverview() ([]Overview, error) {
 
 		overviews[position].Files++
 		for database, count := range modIndex.CountDefinitions(file) {
-			overviews[position].Counts[lang.DescribeDefinition(database, true)] += count
+			overviews[position].Counts[database] += count
+			if _, has := overviews[position].Labels[database]; !has {
+				overviews[position].Labels[database] = ws.Schema.DescribeDefinition(database, true)
+			}
 		}
 	}
 
@@ -317,7 +455,7 @@ func (s *Service) ListOverview() ([]Overview, error) {
 }
 
 // CompareStatements returns the texts of the statements starting on left's and right's lines.
-func (s *Service) CompareStatements(left, right editor.Site) (Compared, error) {
+func (s *Service) CompareStatements(left, right workspace.Site) (Compared, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return Compared{}, err
@@ -336,7 +474,7 @@ func (s *Service) CompareStatements(left, right editor.Site) (Compared, error) {
 	return Compared{Left: first, Right: second}, nil
 }
 
-func findStatementText(ws *workspace.Workspace, site editor.Site) (string, error) {
+func findStatementText(ws *workspace.Workspace, site workspace.Site) (string, error) {
 	tree, err := ws.LoadTree(site.Place.Path)
 	if err != nil {
 		return "", err
@@ -358,7 +496,7 @@ func findLineStatement(tree *jomini.Tree, line int) (int32, bool) {
 }
 
 // ListSnippets returns the source snippet around each site.
-func (s *Service) ListSnippets(sites []editor.Site) ([]Snippet, error) {
+func (s *Service) ListSnippets(sites []workspace.Site) ([]Snippet, error) {
 	const (
 		maxLines    = 10
 		marginLines = 2
@@ -401,16 +539,16 @@ func (s *Service) ListSnippets(sites []editor.Site) ([]Snippet, error) {
 }
 
 // ListReaders returns every reference in script, GUI and localization to the localization key.
-func (s *Service) ListReaders(key string) ([]editor.Site, error) {
+func (s *Service) ListReaders(key string) ([]workspace.Site, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
 
 	references := ws.Index.ListReferencesTo(ws.Schema, lang.LocalizationDatabase, key)
-	sites := make([]editor.Site, len(references))
+	sites := make([]workspace.Site, len(references))
 	for position, refSite := range references {
-		sites[position] = editor.ToSite(ws, ws.Index, refSite)
+		sites[position] = workspace.ToSite(ws, ws.Index, refSite)
 	}
 
 	return sites, nil
@@ -424,9 +562,9 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 		return nil, err
 	}
 
-	mod, ok := s.Workspace.LookupMod(modID)
-	if !ok || mod.Broken {
-		return nil, fmt.Errorf("the mod %s is not in the workspace or has no folder", modID)
+	mod, err := s.Workspace.LookupModFolder(modID)
+	if err != nil {
+		return nil, err
 	}
 
 	if language == "" || language != files.ToSlug(language) {

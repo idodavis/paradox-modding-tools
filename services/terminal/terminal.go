@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/engine/jomini"
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/program"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
@@ -46,7 +49,7 @@ func init() {
 type Service struct {
 	Workspace      *workspace.Service
 	Config         *app.ConfigFile
-	ExtraVariables func() []program.ShellVariable
+	ExtraVariables func() []ShellVariable
 
 	mu     sync.Mutex
 	shells []*runningShell
@@ -77,7 +80,7 @@ type Screen struct {
 
 type runningShell struct {
 	info    Shell
-	process *program.Shell
+	process *ptyShell
 
 	mu     sync.Mutex
 	screen Screen
@@ -121,22 +124,17 @@ func (s *Service) ListShells() []Shell {
 	return shells
 }
 
-// ListInstalledShells returns the shells installed on this system, with PMT's default first.
-func (s *Service) ListInstalledShells() []program.InstalledShell {
-	return program.ListInstalledShells()
-}
-
 // ListShellVariables returns the environment variables every shell receives over PMT's own. Those
 // of ExtraVariables have no value, since one is an access token.
-func (s *Service) ListShellVariables() []program.ShellVariable {
-	var extra []program.ShellVariable
+func (s *Service) ListShellVariables() []ShellVariable {
+	var extra []ShellVariable
 	if s.ExtraVariables != nil {
 		for _, variable := range s.ExtraVariables() {
-			extra = append(extra, program.ShellVariable{Name: variable.Name, Help: variable.Help})
+			extra = append(extra, ShellVariable{Name: variable.Name, Help: variable.Help})
 		}
 	}
 
-	return append(extra, program.ListShellVariables()...)
+	return append(extra, listShellVariables()...)
 }
 
 // Start launches a shell running programPath in filePath's workspace folder, using the configured
@@ -165,7 +163,7 @@ func (s *Service) Run(filePath string, command []string, columns, rows int) (She
 	}
 
 	cols, rowCount := max(columns, 1), max(rows, 1)
-	process, err := program.StartShell(program.Program{
+	process, err := startShell(program.Program{
 		Path:      command[0],
 		Args:      command[1:],
 		Folder:    folder,
@@ -185,7 +183,7 @@ func (s *Service) Run(filePath string, command []string, columns, rows int) (She
 			Args:    slices.Clone(command[1:]),
 			Folder:  folder,
 			Origin:  origin,
-			Build:   program.ConsoleBuild(),
+			Build:   consoleBuild(),
 		},
 		process: process,
 		screen:  Screen{Columns: cols, Rows: rowCount},
@@ -248,7 +246,7 @@ func (s *Service) resolveShellProgram(programPath string) (string, []string, err
 		programPath, _ = s.Config.LookupSetting("", settingShell)
 	}
 
-	installed := program.ListInstalledShells()
+	installed := s.ListInstalledShells()
 	for _, row := range installed {
 		if row.Path == programPath {
 			return row.Path, row.Args, nil
@@ -303,7 +301,7 @@ func (s *Service) serve(conn *application.StreamConn) {
 	screen := running.screen
 	running.mu.Unlock()
 
-	reader, drawn := running.process.NewReaderAt(screen.Offset)
+	reader, drawn := running.process.newReaderAt(screen.Offset)
 	defer func() { _ = reader.Close() }()
 
 	if drawn != screen.Offset {
@@ -350,7 +348,7 @@ func (s *Service) serve(conn *application.StreamConn) {
 	}
 }
 
-func sendOutput(conn *application.StreamConn, reader *program.Reader) {
+func sendOutput(conn *application.StreamConn, reader *shellReader) {
 	defer func() { _ = conn.Close() }()
 
 	chunk := make([]byte, 32<<10)
@@ -364,4 +362,106 @@ func sendOutput(conn *application.StreamConn, reader *program.Reader) {
 			return
 		}
 	}
+}
+
+var outputSiteRegexp = regexp.MustCompile(
+	`([A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n]+[\\/])*[^\\/:*?"<>|\s]+\.\w+|[\\/]?(?:[^\s"'<>|:*?()\[\],]+[\\/])*` +
+		`[^\s\\/"'<>|:*?()\[\],]+\.\w+)` +
+		`(?::(\d+)(?:[:.](\d+))?|#(\d+)(?::(\d+))?|\((\d+)(?:,\s?(\d+))?\)|\[(\d+)(?:,\s?(\d+))?\]|` +
+		`"?,? line (\d+)(?:,? col(?:umn)? (\d+))?)`,
+)
+
+// An OutputSite is a file path and line number detected in one line of a shell's output.
+type OutputSite struct {
+	Start int            `json:"start"`
+	End   int            `json:"end"`
+	Site  workspace.Site `json:"site"`
+}
+
+// FindOutputSites returns up to ten workspace file sites detected in one line of output from shell
+// id, or nil for an unknown shell or a line over 2,000 bytes.
+func (s *Service) FindOutputSites(id, text string) []OutputSite {
+	const (
+		maxLineBytes = 2000
+		maxSites     = 10
+	)
+
+	running, err := s.findRunning(id)
+	if err != nil || len(text) > maxLineBytes {
+		return nil
+	}
+
+	var sites []OutputSite
+	for _, match := range outputSiteRegexp.FindAllStringSubmatchIndex(text, maxSites) {
+		place, ok := s.resolveOutputPlace(running.info.Folder, text[match[2]:match[3]])
+		if !ok {
+			continue
+		}
+
+		site := OutputSite{
+			Start: jomini.CountUnits(text[:match[0]]),
+			End:   jomini.CountUnits(text[:match[1]]),
+			Site:  workspace.Site{Place: place},
+		}
+
+		for group := 4; group < len(match); group += 4 {
+			if match[group] >= 0 {
+				site.Site.Line, _ = strconv.Atoi(text[match[group]:match[group+1]])
+				if match[group+2] >= 0 {
+					column, _ := strconv.Atoi(text[match[group+2]:match[group+3]])
+					site.Site.Range = jomini.Range{
+						StartLine:   site.Site.Line,
+						StartColumn: column,
+						EndLine:     site.Site.Line,
+						EndColumn:   column,
+					}
+				}
+
+				break
+			}
+		}
+
+		sites = append(sites, site)
+	}
+
+	return sites
+}
+
+// ResolveReference formats filePath as an "@path " token relative to shell id's working folder.
+func (s *Service) ResolveReference(id, filePath string) (string, error) {
+	running, err := s.findRunning(id)
+	if err != nil {
+		return "", err
+	}
+
+	if rel, err := filepath.Rel(running.info.Folder, filePath); err == nil && filepath.IsLocal(rel) {
+		return "@" + filepath.ToSlash(rel) + " ", nil
+	}
+
+	return "@" + filePath + " ", nil
+}
+
+func (s *Service) resolveOutputPlace(shellFolder, rawPath string) (workspace.Place, bool) {
+	fullPath := rawPath
+	if !filepath.IsAbs(fullPath) {
+		fullPath = filepath.Join(shellFolder, rawPath)
+	}
+
+	if files.IsFile(fullPath) {
+		place := s.Workspace.Locate(fullPath)
+
+		return place, place.Root != ""
+	}
+
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return workspace.Place{}, false
+	}
+
+	loaded, _, ok := ws.Index.FindLoaded(filepath.ToSlash(filepath.Clean(rawPath)))
+	if !ok {
+		return workspace.Place{}, false
+	}
+
+	return ws.Locate(loaded.Path), true
 }

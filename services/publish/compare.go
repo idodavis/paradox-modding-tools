@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
@@ -390,7 +391,7 @@ func (s *Service) compareFiles(
 	})
 
 	differences := []Difference{}
-	descriptor, _ := workspace.ReadDescriptor(ws.Game, snapshot.Folder)
+	descriptor, _ := game.ReadDescriptor(ws.Game, snapshot.Folder)
 	if descriptor.Version != listing.Version {
 		differences = append(differences, Difference{
 			Field:  "version",
@@ -426,7 +427,7 @@ func (s *Service) compareFiles(
 			continue
 		}
 
-		if files.Classify(rel).IsText() {
+		if game.Classify(rel).IsText() {
 			counts := s.countLineChange(files.Join(snapshot.Folder, rel), last, src, rel, hash)
 			difference.Gained, difference.Lost = counts.Gained, counts.Lost
 		}
@@ -437,14 +438,14 @@ func (s *Service) compareFiles(
 	return differences, nil
 }
 
-func (s *Service) buildUploadHashes(src uploadArchive, list []files.File) map[string]string {
+func (s *Service) buildUploadHashes(src uploadArchive, list []game.File) map[string]string {
 	cacheKeys := make([]string, len(list))
 	for position, file := range list {
 		cacheKeys[position] = src.hashCacheKey(file)
 	}
 
 	hashes := make(map[string]string, len(list))
-	var changed []files.File
+	var changed []game.File
 	s.mu.Lock()
 	for position, file := range list {
 		if hash, ok := s.hashes[cacheKeys[position]]; ok && cacheKeys[position] != "" {
@@ -559,7 +560,7 @@ func resolveSnapshotPath(cacheFolder, workshopID string) string {
 	return filepath.Join(cacheFolder, snapshotPrefix+workshopID+".json")
 }
 
-func buildHashes(src uploadArchive, list []files.File) map[string]string {
+func buildHashes(src uploadArchive, list []game.File) map[string]string {
 	hashes := make([]string, len(list))
 	var group errgroup.Group
 	group.SetLimit(files.Workers)

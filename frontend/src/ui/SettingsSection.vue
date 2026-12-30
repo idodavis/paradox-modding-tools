@@ -46,12 +46,14 @@ const rows = computed(() =>
   ),
 );
 const off = computed(() => settings.value("code.checks").split(",").filter(Boolean));
-/** The checks that the search finds by title or code, grouped by topic. */
+/** The checks that the search finds by label or code, grouped by topic. */
 const groups = computed(() =>
   (topics.value ?? [])
-    .map(({ key, label }) => ({
-      label,
-      checks: (checks.value ?? []).filter(({ topic, title, code }) => topic === key && matchQuery(search, title, code)),
+    .map((topic) => ({
+      label: topic.label,
+      checks: (checks.value ?? []).filter(
+        (check) => check.topic === topic.key && matchQuery(search, check.label, check.code),
+      ),
     }))
     .filter((group) => group.checks.length),
 );
@@ -117,7 +119,7 @@ function describeScales(row: Setting) {
               :key="check.code"
               kind="switch"
               :value="String(!off.includes(check.code))"
-              :label="check.title"
+              :label="check.label"
               :help="check.description"
               @update:value="settings.writeItem('code.checks', check.code, $event !== 'true')"
             />

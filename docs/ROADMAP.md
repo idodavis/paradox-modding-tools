@@ -28,12 +28,6 @@ feature request.
 - **Patching a replaced file:** when a game patch changes a vanilla file your mod replaces, open your copy and carry
   your changes over to the new one.
 
-### The Visual view
-
-- **Click through a GUI window** as in the game, so its tabs, buttons and panels work.
-- **Preview values:** a data function such as `[Character.GetName]` shows text or a number you give it, or one read from
-  a save game.
-
 ### Almanac
 
 - **An event's own window**, drawn as the game draws it.
@@ -57,7 +51,6 @@ feature request.
 ## Long term
 
 - **Forms:** change a trait, a culture, a decision or anything else without writing script.
-- **A visual editor** for GUI windows and coats of arms: add, move and resize parts on the picture.
 - **A viewer** for the games' 3D models.
 - **A map editor**, starting with CK3's provinces and titles.
 - **A title editor** for CK3's landed titles, as the tree they form.

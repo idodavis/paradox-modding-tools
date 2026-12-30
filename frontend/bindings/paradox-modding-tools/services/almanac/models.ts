@@ -3,13 +3,13 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as index$0 from "../../internal/index/models.js";
+import * as index$0 from "../../internal/engine/index/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as loc$0 from "../../internal/loc/models.js";
+import * as loc$0 from "../../internal/engine/loc/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as editor$0 from "../editor/models.js";
+import * as workspace$0 from "../workspace/models.js";
 
 /**
  * Audience is one selectable audience filter row for EU5 age advances.
@@ -123,10 +123,28 @@ export interface Condition {
     "title"?: string;
     "nodes"?: Node[] | null;
     "negated"?: boolean;
-    "class"?: string;
+    "class"?: ConditionClass;
     "line": number;
     "conditions"?: Condition[] | null;
 }
+
+/**
+ * ConditionClass names what a condition's block does with the conditions under it: one of the
+ * constants below, else the symbol kind of its construct. It is "" for a condition with no block.
+ */
+export enum ConditionClass {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ConditionClass constants.
+     */
+    ClassLogical = "logical",
+    ClassConditional = "conditional",
+    ClassList = "list",
+};
 
 /**
  * Detail holds everything the Almanac detail pane shows about one definition node.
@@ -286,6 +304,7 @@ export interface ModifierGroup {
  */
 export interface Node {
     "id": string;
+    "role"?: NodeRole;
     "database": string;
     "key": string;
     "kind"?: string;
@@ -311,7 +330,7 @@ export interface Node {
     "hardcoded"?: boolean;
     "origin": string;
     "copyOrigin"?: string;
-    "site": editor$0.Site;
+    "site": workspace$0.Site;
     "distance": number;
     "parent": string;
     "count": number;
@@ -325,6 +344,48 @@ export interface Node {
     "limit"?: string;
     "building"?: BuildingTable | null;
 }
+
+/**
+ * NodeRole is what a canvas node stands for. The zero NodeRole is a definition on its own.
+ */
+export enum NodeRole {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * NodeRole values.
+     *
+     * definitions left out until it is opened
+     */
+    RoleFold = "fold",
+
+    /**
+     * the fold of what leads back to its parent
+     */
+    RoleLoop = "loop",
+
+    /**
+     * a definition drawn already
+     */
+    RoleMarker = "marker",
+
+    /**
+     * the definitions of one group
+     */
+    RoleGroup = "group",
+
+    /**
+     * a definition of an opened group
+     */
+    RoleMember = "member",
+
+    /**
+     * technologies in no tree
+     */
+    RoleBlock = "block",
+};
 
 /**
  * SubjectTree summarizes one technology, innovation or advance tree for the open game.
@@ -367,7 +428,7 @@ export interface TextVariant {
     "missing"?: boolean;
     "conditions"?: Condition[] | null;
     "line": number;
-    "localization": editor$0.Site;
+    "localization": workspace$0.Site;
 }
 
 /**
@@ -402,5 +463,5 @@ export interface Wire {
     "share"?: boolean;
     "tone"?: Tone;
     "conditions"?: Condition[] | null;
-    "site": editor$0.Site;
+    "site": workspace$0.Site;
 }

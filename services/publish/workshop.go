@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,9 +15,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
@@ -43,13 +39,9 @@ type Tags struct {
 }
 
 const (
-	dlcScript  = ".dlc"
-	dlcJSON    = ".dlc.json"
 	browsePage = "https://steamcommunity.com/workshop/browse/?appid=%d&l=english"
 	pageScript = "valve-ssr-data"
 )
-
-var releaseNumberRegexp = regexp.MustCompile(`^\d+\.\d+`)
 
 // ListIgnoreRules returns the built-in ignore rules for files every upload leaves out.
 func (s *Service) ListIgnoreRules() []IgnoreRule {
@@ -158,7 +150,7 @@ func (s *Service) fetchTags(cacheFolder string, appID int) (Tags, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	body, err := s.fetchClient().Fetch(ctx, fmt.Sprintf(browsePage, appID), nil)
+	body, err := s.Fetch.Fetch(ctx, fmt.Sprintf(browsePage, appID), nil)
 	if err != nil {
 		return Tags{}, err
 	}
@@ -180,7 +172,7 @@ func (s *Service) fetchTags(cacheFolder string, appID int) (Tags, error) {
 
 	tags := Tags{Categories: []string{}, Versions: []string{}}
 	for _, names := range decodeTagGroups(script) {
-		if slices.ContainsFunc(names, releaseNumberRegexp.MatchString) {
+		if slices.ContainsFunc(names, func(name string) bool { return game.ResolveRelease(name) != "" }) {
 			tags.Versions = append(tags.Versions, names...)
 		} else {
 			tags.Categories = append(tags.Categories, names...)
@@ -197,61 +189,17 @@ func (s *Service) fetchTags(cacheFolder string, appID int) (Tags, error) {
 }
 
 func loadDLC(ws *workspace.Workspace, dir string) (DLC, error) {
-	children, err := os.ReadDir(dir)
-	if err != nil {
+	desc, ok, err := game.ReadDLCDescriptor(dir)
+	if err != nil || !ok {
 		return DLC{}, err
 	}
 
-	// A DLC folder with both descriptors is read from its script file first.
-	for _, ending := range []string{dlcScript, dlcJSON} {
-		pos := slices.IndexFunc(children, func(child os.DirEntry) bool {
-			return strings.HasSuffix(child.Name(), ending)
-		})
-		if pos < 0 {
-			continue
-		}
-
-		text, err := files.ReadText(filepath.Join(dir, children[pos].Name()))
-		if err != nil {
-			return DLC{}, err
-		}
-
-		var steamID, name string
-		if ending == dlcScript {
-			tree := jomini.Parse(text.Text)
-			steamID, _ = tree.FindChildValue(0, "steam_id")
-			name, _ = tree.FindChildValue(0, "name")
-		} else if steamID, name, err = decodeDLCJSON(ws, text.Text); err != nil {
-			return DLC{}, err
-		}
-
-		id, err := strconv.ParseUint(steamID, 10, 64)
-		if err != nil || id == 0 {
-			return DLC{}, nil
-		}
-
-		return DLC{ID: strconv.FormatUint(id, 10), Name: cmp.Or(name, filepath.Base(dir))}, nil
-	}
-
-	return DLC{}, nil
-}
-
-func decodeDLCJSON(ws *workspace.Workspace, text string) (steamID, name string, err error) {
-	var descriptor struct {
-		Name            string      `json:"name"`
-		LocalizableName string      `json:"localizable_name"`
-		SteamID         json.Number `json:"steam_id"`
-	}
-	if err := json.Unmarshal([]byte(text), &descriptor); err != nil {
-		return "", "", err
-	}
-
-	name = descriptor.Name
-	if localized, _, ok := ws.LookupLocalization(descriptor.LocalizableName); ok {
+	name := desc.Name
+	if localized, _, found := ws.LookupLocalization(desc.LocalizableName); found {
 		name = localized
 	}
 
-	return descriptor.SteamID.String(), name, nil
+	return DLC{ID: desc.SteamID, Name: cmp.Or(name, filepath.Base(dir))}, nil
 }
 
 func decodeTagGroups(script string) [][]string {
@@ -297,7 +245,7 @@ func hasTags(tags Tags) bool {
 func toCategoryTags(versions, tags []string) []string {
 	categories := []string{}
 	for _, tag := range tags {
-		if !slices.Contains(versions, tag) && !releaseNumberRegexp.MatchString(tag) {
+		if !slices.Contains(versions, tag) && game.ResolveRelease(tag) == "" {
 			categories = append(categories, tag)
 		}
 	}
@@ -316,13 +264,13 @@ func resolveTagsPath(cacheFolder string, appID int) string {
 }
 
 func resolveVersionTag(versions []string, supported string) string {
-	release := releaseNumberRegexp.FindString(supported)
+	release := game.ResolveRelease(supported)
 	if release == "" {
 		return ""
 	}
 
 	for _, tag := range versions {
-		if releaseNumberRegexp.FindString(tag) == release {
+		if game.ResolveRelease(tag) == release {
 			return tag
 		}
 	}

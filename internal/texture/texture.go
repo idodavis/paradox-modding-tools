@@ -37,7 +37,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -74,14 +73,30 @@ type Header struct {
 
 // DDSFormat is one pixel format a picture can be written in as a DDS.
 type DDSFormat struct {
-	DXGI        uint32 `json:"dxgi" yaml:"dxgi"`
-	Label       string `json:"label" yaml:"label"`
-	Description string `json:"description" yaml:"description"`
+	DXGI        uint32 `json:"dxgi"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+var ddsFormats = []DDSFormat{
+	{DXGI: 87, Label: "B8G8R8A8"},
+	{DXGI: 71, Label: "BC1"},
+	{DXGI: 77, Label: "BC3"},
+	{DXGI: 98, Label: "BC7"},
 }
 
 // DDSFormats returns the DDS formats offered when saving an image as DDS.
 func DDSFormats() ([]DDSFormat, error) {
-	return facts.App[DDSFormat]("", "dds_formats")
+	list := make([]DDSFormat, len(ddsFormats))
+	for i, row := range ddsFormats {
+		if label, ok := facts.LookupLabel("dds_format." + row.Label); ok {
+			row.Description = label.Description
+		}
+
+		list[i] = row
+	}
+
+	return list, nil
 }
 
 // tgaHeaderSize is the size of a TGA header, which is also enough of any
@@ -234,29 +249,6 @@ func Decode(data []byte, mipLevel int) (image.Image, error) {
 	}
 
 	return nil, errUnknown
-}
-
-// DecodeFrame decodes one 1-based frame of a sprite sheet whose cells have the
-// given pixel size. An image smaller than one cell is returned whole.
-func DecodeFrame(data []byte, size image.Point, frame int) (image.Image, error) {
-	sheet, err := Decode(data, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	whole := sheet.Bounds()
-	if size.X < 1 || size.Y < 1 || size.X > whole.Dx() || size.Y > whole.Dy() {
-		return sheet, nil
-	}
-
-	columns := whole.Dx() / size.X
-	rows := whole.Dy() / size.Y
-	position := min(max(frame, 1), columns*rows) - 1
-	start := whole.Min.Add(image.Pt((position%columns)*size.X, (position/columns)*size.Y))
-	picture := image.NewNRGBA(image.Rectangle{Max: size})
-	draw.Draw(picture, picture.Bounds(), sheet, start, draw.Src)
-
-	return picture, nil
 }
 
 // DecodeFitting decodes an image no larger than a picture whose longer side

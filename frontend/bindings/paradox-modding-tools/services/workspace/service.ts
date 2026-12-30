@@ -12,13 +12,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as game$0 from "../../internal/engine/game/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as loc$0 from "../../internal/engine/loc/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../internal/files/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as game$0 from "../../internal/game/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as loc$0 from "../../internal/loc/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as texture$0 from "../../internal/texture/models.js";
@@ -49,13 +49,6 @@ export function AddMod(workspaceID: string, dir: string, external: boolean): $Ca
  */
 export function Baseline(path: string): $CancellablePromise<string> {
     return $Call.ByID(4017754542, path);
-}
-
-/**
- * Close closes the open workspace, if any.
- */
-export function Close(): $CancellablePromise<void> {
-    return $Call.ByID(806461583);
 }
 
 /**
@@ -331,7 +324,7 @@ export function SetExternal(workspaceID: string, modID: string, external: boolea
 }
 
 /**
- * State returns the state summary of the open workspace, empty if none is open.
+ * State returns the state summary of the open workspace.
  */
 export function State(): $CancellablePromise<$models.State> {
     return $Call.ByID(450725618);

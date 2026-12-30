@@ -6,7 +6,7 @@ import { Dialogs } from "@wailsio/runtime";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { computed } from "vue";
 
-import { Format } from "@internal/files/models";
+import { Format } from "@internal/engine/game/models";
 import * as appApi from "@services/app/service";
 import * as editorApi from "@services/editor/service";
 import * as git from "@services/git/service";
@@ -209,7 +209,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.openAlmanac",
-    label: "Open the name under the cursor",
+    label: "Open the definition under the cursor",
     prefix: "Almanac:",
     icon: "i-lucide-git-branch",
     kbds: ["meta", "shift", "G"],
@@ -782,7 +782,7 @@ export function overrideEntry(place: Place, line: number, column: number, text: 
             const model = findModel(copy.foldedPath);
             if (model) await save(model);
             toast?.add({
-              title: `${text || "The entry"} copied into ${copy.relativePath}`,
+              title: `${text || "The definition"} copied into ${copy.relativePath}`,
               description: fix.summary,
               color: "success",
             });

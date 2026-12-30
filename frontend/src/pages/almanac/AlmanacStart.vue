@@ -81,8 +81,8 @@ function listSubjects(section: BrowserSection): Node[] {
           <p class="text-13 text-muted">Start from the {{ tabs }} on the left, or from one of these.</p>
         </div>
         <span class="ms-auto flex items-center gap-1.5 text-12 text-dimmed">
-          In the editor <UKbd value="Ctrl" /> <UKbd value="Shift" /> <UKbd value="G" /> opens the name under the cursor
-          here
+          In the editor <UKbd value="Ctrl" /> <UKbd value="Shift" /> <UKbd value="G" /> opens the definition under the
+          cursor here
         </span>
       </header>
       <div class="grid items-start gap-8 @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

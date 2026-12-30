@@ -3,39 +3,26 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as game$0 from "../../internal/engine/game/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as jomini$0 from "../../internal/engine/jomini/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as lang$0 from "../../internal/engine/lang/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../internal/files/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as game$0 from "../../internal/game/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as lang$0 from "../../internal/lang/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as app$0 from "../app/models.js";
 
 /**
- * Dependency is one mod a descriptor says its mod needs.
+ * Edit is one change to a file's text in Monaco's range form.
  */
-export interface Dependency {
-    "id": string;
-    "title": string;
-}
-
-/**
- * Descriptor is a mod's own description, read from its game's descriptor file.
- */
-export interface Descriptor {
-    "path": string;
-    "id": string;
-    "name": string;
-    "version": string;
-    "supportedVersion": string;
-    "tags": string[] | null;
-    "replacePaths": string[] | null;
-    "thumbnail": string;
-    "workshopId": string;
-    "dependencies": Dependency[] | null;
+export interface Edit {
+    "range": jomini$0.Range;
+    "text": string;
 }
 
 /**
@@ -91,7 +78,11 @@ export interface ListedWorkspace {
  */
 export interface Mod {
     "id": string;
-    "folder": string;
+
+    /**
+     * Folder is saved as dir. Under another name, every recorded mod would lose its folder.
+     */
+    "dir": string;
 
     /**
      * Color is an origin color slot o1 to o16, or a CSS color.
@@ -119,7 +110,7 @@ export interface Mod {
      * no readable supported version, or "" for none.
      */
     "base": string;
-    "descriptor": Descriptor;
+    "descriptor": game$0.Descriptor;
     "broken": boolean;
     "thumbnail": string;
     "workshop": boolean;
@@ -158,7 +149,7 @@ export interface Place {
      * Stage is the stage folder RelativePath opens with, or "" for none.
      */
     "stage": string;
-    "format": files$0.Format;
+    "format": game$0.Format;
     "name": string;
 
     /**
@@ -194,7 +185,7 @@ export interface Place {
      * Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
      * id, or "".
      */
-    "hiding": files$0.Hiding;
+    "hiding": game$0.Hiding;
     "hider": string;
 }
 
@@ -220,7 +211,7 @@ export interface Review {
      * Stage is the stage folder RelativePath opens with, or "" for none.
      */
     "stage": string;
-    "format": files$0.Format;
+    "format": game$0.Format;
     "name": string;
 
     /**
@@ -256,7 +247,7 @@ export interface Review {
      * Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
      * id, or "".
      */
-    "hiding": files$0.Hiding;
+    "hiding": game$0.Hiding;
     "hider": string;
     "added": number;
     "removed": number;
@@ -275,9 +266,44 @@ export interface ScanProgress {
 }
 
 /**
- * State summarizes the open workspace, empty while none is open.
+ * Site is one spot in a file that an answer points at.
+ */
+export interface Site {
+    "place": Place;
+
+    /**
+     * Line counts from 1. Range and Text stay empty when the answer did not read the file.
+     */
+    "line": number;
+    "range": jomini$0.Range;
+    "text"?: string;
+
+    /**
+     * Kept reports whether the game keeps the definition, and Reason why.
+     */
+    "kept": boolean;
+    "reason"?: lang$0.WinnerReasonKey;
+
+    /**
+     * Label is the winner reason in words, or why the file is hidden.
+     */
+    "label"?: string;
+    "defines"?: string[] | null;
+
+    /**
+     * Holder is the enclosing definition key for a nested copy in a database that keeps every copy.
+     */
+    "holder"?: string;
+}
+
+/**
+ * State summarizes the open workspace, empty but for ColorSlots while none is open.
  */
 export interface State {
+    /**
+     * ColorSlots lists the theme's color slots a mod picks from.
+     */
+    "colorSlots": string[] | null;
     "open": boolean;
     "id": string;
     "game": game$0.Game | null;

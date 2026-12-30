@@ -1,50 +1,12 @@
 package files
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
-
-// TestClassifyFormat checks the format of one path per rule, the extension in either case.
-func TestClassifyFormat(t *testing.T) {
-	formats := map[string]Format{
-		"localization/english/v_l_english.yml": FormatLocalization,
-		"localisation/replace/x_l_french.YML":  FormatText,
-		"launcher/settings.yml":                FormatText,
-		"common/traits/v_traits.txt":           FormatScript,
-		"sound/GUIDs.TXT":                      FormatScript,
-		"gui/v_window.gui":                     FormatGUI,
-		"gfx/models/v_shared.asset":            FormatAsset,
-		"fonts/v.font":                         FormatFont,
-		"gfx/interface/v.gfx":                  FormatGFX,
-		"gfx/interface/v_bg.dds":               FormatImage,
-		"gfx/interface/v.png":                  FormatImage,
-		"gfx/interface/v.tga":                  FormatImage,
-		"map_data/definition.csv":              FormatTable,
-		"descriptor.mod":                       FormatDescriptor,
-		".metadata/metadata.json":              FormatDescriptor,
-		"sub/descriptor.mod":                   FormatText,
-		"sub/metadata.json":                    FormatText,
-		"gfx/shaders/v.fxh":                    FormatShader,
-		"gfx/shaders/v.shader":                 FormatShader,
-		"binaries/ck3.exe":                     FormatBinary,
-		"fonts/Go-Regular.ttf":                 FormatBinary,
-		"gfx/models/v_shared.mesh":             FormatBinary,
-		"common/traits/_traits.info":           FormatReadme,
-		"common/advances/readme.txt":           FormatReadme,
-		"README.md":                            FormatMarkdown,
-		"fonts/LICENSE":                        FormatText,
-	}
-	for rel, format := range formats {
-		if Classify(rel) != format {
-			t.Errorf("Classify(%q) = %q, want %q", rel, Classify(rel), format)
-		}
-	}
-}
 
 // TestDecodeText checks that each encoding is told apart and round-trips byte for byte, and that a rune Windows-1252
 // lacks is written as a question mark.
@@ -174,82 +136,6 @@ func TestMatchIgnore(t *testing.T) {
 	var none Ignore
 	if none.Match("gfx/a.dds", false) {
 		t.Error("a nil Ignore matched")
-	}
-}
-
-func TestWalkRoot(t *testing.T) {
-	dir, err := filepath.Abs(filepath.Join("..", "testdata", "ck3", "game"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := Root{Folder: dir, Origin: "vanilla"}
-	list, err := Walk(root)
-	if err != nil || len(list) != 61 {
-		t.Fatalf("Walk listed %d files, %v, want 61", len(list), err)
-	}
-	if !slices.IsSortedFunc(list, func(file, other File) int {
-		return strings.Compare(file.RelativePath, other.RelativePath)
-	}) {
-		t.Error("the walk is not in order")
-	}
-	rel := "common/coat_of_arms/coat_of_arms/v_coats.txt"
-	first := File{
-		Path:         Join(dir, rel),
-		FoldedPath:   FoldPath(Join(dir, rel)),
-		RelativePath: rel,
-		Origin:       "vanilla",
-		Format:       FormatScript,
-	}
-	if list[0] != first {
-		t.Errorf("first file = %+v, want %+v", list[0], first)
-	}
-	mod, descriptor := t.TempDir(), ".metadata/metadata.json"
-	for _, rel := range []string{".git/HEAD", descriptor, "common/m.txt"} {
-		if err := os.MkdirAll(filepath.Dir(Join(mod, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(Join(mod, rel), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	list, err = Walk(Root{Folder: mod, Origin: "mod"})
-	if err != nil || len(list) != 2 || list[0].RelativePath != descriptor || list[0].Format != FormatDescriptor {
-		t.Errorf("Walk over a mod listed %+v, %v, want %s and common/m.txt", list, err, descriptor)
-	}
-}
-
-func TestWalkInstalls(t *testing.T) {
-	for _, env := range []string{"PMT_TEST_INSTALL_CK3", "PMT_TEST_INSTALL_VIC3", "PMT_TEST_INSTALL_EU5"} {
-		t.Run(env, func(t *testing.T) {
-			dir := os.Getenv(env)
-			if dir == "" {
-				t.Skipf("%s is not set", env)
-			}
-			list, err := Walk(Root{Folder: dir})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var rels []string
-			err = filepath.WalkDir(dir, func(path string, child fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				if child.IsDir() && path != dir && strings.HasPrefix(child.Name(), ".") && child.Name() != ".metadata" {
-					return fs.SkipDir
-				}
-				if rel, ok := ToRelativePath(dir, path); ok && !child.IsDir() {
-					rels = append(rels, rel)
-				}
-				return nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			slices.Sort(rels)
-			if !slices.EqualFunc(list, rels, func(file File, rel string) bool { return file.RelativePath == rel }) {
-				t.Errorf("Walk listed %d files, filepath.WalkDir %d", len(list), len(rels))
-			}
-		})
 	}
 }
 

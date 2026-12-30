@@ -13,8 +13,8 @@ import FactText from "@/ui/FactText.vue";
 import ModTitle from "@/ui/ModTitle.vue";
 import SourceLink from "@/ui/SourceLink.vue";
 import type { SentenceSegment } from "@internal/facts/models";
-import type { Site } from "@services/editor/models";
-import type { Diagnostic } from "@services/health/models";
+import type { Site } from "@services/workspace/models";
+import { CheckKind, type Diagnostic } from "@services/health/models";
 
 import HealthFrame from "./HealthFrame.vue";
 import HealthSection from "./HealthSection.vue";
@@ -29,14 +29,8 @@ const emit = defineEmits<{ preview: [order: string[]] }>();
 /** Whether the comparison of the two copies is open. */
 const comparing = defineModel<boolean>("comparing", { default: false });
 
-/** The checks about a localization key. */
-const LOCALIZATION_CHECKS = [
-  "missing-title-localization",
-  "duplicate-localization-key",
-  "localization-key-in-several-mods",
-];
-/** The checks about the use of a key that nothing defines. */
-const MISSING_KEY_CHECKS = ["unresolved-reference", "unknown-localization-key", "literal-text"];
+/** The kinds of check about a localization key. */
+const LOCALIZATION_KINDS: (CheckKind | undefined)[] = [CheckKind.KindLocalization, CheckKind.KindSharedLocalization];
 /** How many of the keys still used show before the rest fold behind a button. */
 const REFERENCES_SHOWN = 6;
 
@@ -46,17 +40,18 @@ const { data: checks } = useQuery(checksQuery);
 const { findSeverity } = useSeverities();
 const mark = computed(() => findSeverity(diagnostic.severity));
 const check = computed(() => checks.value?.find((row) => row.code === diagnostic.code));
-const isMissing = computed(() => MISSING_KEY_CHECKS.includes(diagnostic.code));
+/** Whether the diagnostic is the use of a key that nothing defines. */
+const isMissing = computed(() => diagnostic.kind === CheckKind.KindMissingKey);
 /** The line under the title: the key's database, and how often it is used or found. */
 const subtitle = computed(() => {
-  const { count, database } = diagnostic;
+  const { count, database, databaseLabel } = diagnostic;
   const frequency = isMissing.value ? `used ${describeCount(count)} times` : plural(count, "place");
-  return [database, count > 1 ? frequency : ""].filter(Boolean).join(" · ");
+  return [databaseLabel || database, count > 1 ? frequency : ""].filter(Boolean).join(" · ");
 });
 /** The places drawn as code. The places of the diagnostics folded into it are listed as lines. */
 const sites = computed(() => diagnostic.sites ?? []);
 /** The file the diagnostic is about, or undefined for a diagnostic of a key. */
-const file = computed(() => (diagnostic.database === "file" ? sites.value[0]?.place : undefined));
+const file = computed(() => (diagnostic.isFile ? sites.value[0]?.place : undefined));
 const copies = computed(() => sites.value.filter((site) => site.defines?.length));
 const places = computed(() => sites.value.filter((site) => !site.defines?.length));
 const kept = computed(() => places.value.filter((site) => site.kept));
@@ -72,7 +67,7 @@ const others = computed(() =>
 );
 /** For a removed-keys diagnostic, the mod's kept file that replaces the game's. */
 const replacing = computed(() =>
-  diagnostic.code === "removed-keys" ? sites.value.find((site) => site.kept) : undefined,
+  diagnostic.kind === CheckKind.KindRemovedKeys ? sites.value.find((site) => site.kept) : undefined,
 );
 /** Whether the diagnostic suggests a load order other than the current one. */
 const reorders = computed(() => !!diagnostic.order?.length && !isEqual(order, diagnostic.order));
@@ -111,7 +106,7 @@ const { data: definitions } = useQuery(() => ({
 }));
 const { data: readers } = useQuery(() => ({
   ...readersQuery(diagnostic.facts?.key ?? diagnostic.key),
-  enabled: workspace.isOpen() && LOCALIZATION_CHECKS.includes(diagnostic.code),
+  enabled: workspace.isOpen() && LOCALIZATION_KINDS.includes(diagnostic.kind),
 }));
 
 const pair = computed(() => ({ left: sites.value[0], right: sites.value[1] }));
@@ -304,7 +299,7 @@ function describeSite(site: Site): string {
           <UIcon name="i-lucide-chevron-down" class="size-3.5" />
           Show {{ describeCount(hiddenReferences.length) }} more, used {{ plural(hiddenReferenceCount, "time") }}
         </button>
-        <p v-if="!references.length" class="text-12 text-dimmed">No key matches.</p>
+        <p v-if="!references.length" class="text-12 text-dimmed">No definition matches.</p>
       </div>
     </HealthSection>
     <HealthSection

@@ -265,32 +265,6 @@ func TestClient_FetchKept(t *testing.T) {
 	})
 }
 
-func TestClient_FetchRevision(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		count := 0
-		client := newTestClient(t, func(*http.Request) *http.Response {
-			count++
-
-			return makeResponse(http.StatusOK, "{}")
-		})
-
-		for _, revision := range []string{"100", "100", "101"} {
-			answer, err := client.FetchRevision(t.Context(), wikiAddress, revision)
-			if err != nil {
-				t.Fatalf("FetchRevision(%q) returned an error: %v", revision, err)
-			}
-			if answer.Revision != revision {
-				t.Errorf("FetchRevision(%q) returned revision %q", revision, answer.Revision)
-			}
-
-			time.Sleep(30 * 24 * time.Hour)
-		}
-		if want := 2; count != want {
-			t.Errorf("the server was asked %d times for two revisions, want %d", count, want)
-		}
-	})
-}
-
 // A roundTripper answers requests in place of the network.
 type roundTripper func(request *http.Request) (*http.Response, error)
 

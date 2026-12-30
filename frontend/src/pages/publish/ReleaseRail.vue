@@ -1,8 +1,7 @@
-<!-- The rail that edits a listing's next update, shows what it changes on Steam and uploads it. -->
 <script setup lang="ts">
-import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
 import { countBy } from "es-toolkit";
+import { computed } from "vue";
 
 import {
   bytes,
@@ -15,13 +14,14 @@ import {
   plural,
   toDifferenceId,
   toSentence,
-} from "../../lib/format";
-import { changeNotesQuery, comparisonQuery, stateQuery, tagsQuery, useComparison } from "../../queries";
-import { useUploadStore } from "../../stores/uploads";
-import { useWorkspaceStore } from "../../stores/workspace";
+} from "@/lib/format";
+import { changeNotesQuery, comparisonQuery, stateQuery, tagsQuery, useComparison } from "@/queries";
+import { useUploadStore } from "@/stores/uploads";
+import { useWorkspaceStore } from "@/stores/workspace";
+import type { Listing } from "@services/publish/models";
+
 import DifferenceList from "./DifferenceList.vue";
 import UploadAction from "./UploadAction.vue";
-import type { Listing } from "@services/steam/models";
 
 /** RELEASE matches the major, minor and hotfix numbers a version starts with. The last two are optional. */
 const RELEASE = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/;
@@ -70,14 +70,14 @@ const filledNote = computed(() =>
 const hint = computed(() => {
   const note = filledNote.value;
   if (!note) return "";
-  if (note.source !== "git") return `Taken from ${note.source}. Edit it before you upload.`;
+  if (note.origin !== "git") return `Taken from ${note.origin}. Edit it before you upload.`;
   const since = parseTime(note.since) ? `since your last upload, ${day(note.since)}` : "since the start";
   if (!note.count) return `No commits ${since}. Write what changed before you upload.`;
   return `Drafted from the ${plural(note.count, "commit")} ${since}. Edit it before you upload.`;
 });
 
 const groups = computed(() => {
-  const page = comparison.value?.page ?? [];
+  const page = comparison.value?.listing ?? [];
   const version = (comparison.value?.files ?? []).filter((difference) => difference.field === "version");
   return [...(page.length ? [{ label: "Page", differences: page }] : []), { label: "Files", differences: version }];
 });
@@ -165,8 +165,8 @@ function change(changes: Partial<Listing>): void {
         <template #hint>
           <UButton
             v-for="note in notes ?? []"
-            :key="note.source"
-            :label="`Fill from ${note.source}`"
+            :key="note.origin"
+            :label="`Fill from ${note.origin}`"
             variant="link"
             size="xs"
             class="p-0 text-11"

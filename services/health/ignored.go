@@ -1,7 +1,3 @@
-// ignored.go adds and removes the pairs of mods whose conflicts the open
-// workspace ignores, and lists a finding for each pair. It also lists the
-// mods the compatibility checks judge.
-
 package health
 
 import (
@@ -15,9 +11,9 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// AddIgnoredPair makes the open workspace ignore the conflicts between two
-// of its mods. It returns an error if they are not two mods of the
-// workspace, or the config cannot be saved.
+const checkIgnoredPair = "ignored-pair"
+
+// AddIgnoredPair records that conflicts between first and second are ignored in the open workspace.
 func (s *Service) AddIgnoredPair(first, second string) error {
 	return s.updatePairs(first, second, func(pairs [][2]string, pair [2]string) ([][2]string, error) {
 		if slices.Contains(pairs, pair) {
@@ -28,24 +24,24 @@ func (s *Service) AddIgnoredPair(first, second string) error {
 	})
 }
 
-// RemoveIgnoredPair makes the open workspace show the conflicts between two
-// of its mods again. It returns an error if they are not two mods of the
-// workspace, the pair is not ignored, or the config cannot be saved.
+// RemoveIgnoredPair stops ignoring conflicts between first and second in the open workspace.
 func (s *Service) RemoveIgnoredPair(first, second string) error {
 	return s.updatePairs(first, second, func(pairs [][2]string, pair [2]string) ([][2]string, error) {
 		if !slices.Contains(pairs, pair) {
 			return nil, fmt.Errorf("the conflicts between %s and %s are not ignored", first, second)
 		}
 
-		return slices.DeleteFunc(pairs, func(other [2]string) bool { return other == pair }), nil
+		return slices.DeleteFunc(pairs, func(other [2]string) bool {
+			return other == pair
+		}), nil
 	})
 }
 
-// updatePairs applies a change to the open workspace's ignored pairs, the
-// pair sorted. It returns an error if the mods are not two of the
-// workspace's, or the change or the save fails.
-func (s *Service) updatePairs(first, second string, change func(pairs [][2]string, pair [2]string) ([][2]string, error)) error {
-	ws, err := s.Workspace.Session()
+func (s *Service) updatePairs(
+	first, second string,
+	change func(pairs [][2]string, pair [2]string) ([][2]string, error),
+) error {
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return err
 	}
@@ -66,11 +62,9 @@ func (s *Service) updatePairs(first, second string, change func(pairs [][2]strin
 	})
 }
 
-// findPair returns two mods in load order. It returns false if either is
-// not in the workspace or they are one mod.
-func findPair(ws *workspace.Session, first, second string) ([]string, bool) {
+func findPair(ws *workspace.Workspace, first, second string) ([]string, bool) {
 	var ids []string
-	for _, mod := range *ws.Order.Load() {
+	for _, mod := range ws.Order {
 		if mod.ID == first || mod.ID == second {
 			ids = append(ids, mod.ID)
 		}
@@ -79,41 +73,56 @@ func findPair(ws *workspace.Session, first, second string) ([]string, bool) {
 	return ids, len(ids) == 2
 }
 
-// listChecked returns the mods of a load order that the compatibility
-// checks judge: all but those the workspace leaves out.
-func listChecked(order []string, record app.Workspace) []string {
+func listCheckedMods(order []string, record app.Workspace) []string {
 	return slices.DeleteFunc(slices.Clone(order), func(id string) bool {
-		return slices.ContainsFunc(record.Mods, func(mod app.Mod) bool { return mod.ID == id && mod.LeftOut })
+		return slices.ContainsFunc(record.Mods, func(mod app.Mod) bool {
+			return mod.ID == id && mod.LeftOut
+		})
 	})
 }
 
-// listPairFindings lists a finding for each ignored pair whose mods are both
-// in the workspace, counting the contests and shared keys between the two.
-func listPairFindings(ws *workspace.Session, mods *index.Index, findings []Finding, pairs [][2]string) []Finding {
-	var pairFindings []Finding
+func listPairDiagnostics(
+	ws *workspace.Workspace,
+	modIndex *index.Index,
+	diagnostics []Diagnostic,
+	pairs [][2]string,
+) []Diagnostic {
+	var pairDiagnostics []Diagnostic
 	for _, pair := range pairs {
 		ids, ok := findPair(ws, pair[0], pair[1])
 		if !ok {
 			continue
 		}
 
-		if ordered := listMods(mods, ids); len(ordered) == 2 {
+		if ordered := listMods(modIndex, ids); len(ordered) == 2 {
 			ids = ordered
 		}
 
 		count := 0
-		for _, finding := range findings {
-			if slices.Contains(finding.Pairs, [2]string(ids)) {
+		for _, diag := range diagnostics {
+			if slices.Contains(diag.Pairs, [2]string(ids)) {
 				count++
 			}
 		}
 
-		facts := lang.DescribeReference(lang.Reference{Name: ws.DescribeMod(ids[0])})
-		facts["other"], facts["count"] = ws.DescribeMod(ids[1]), strconv.Itoa(count)
-		finding := makeFinding(mods, "ignored-pair", facts, nil)
-		finding.Origin, finding.Mods = ids[0], ids
-		pairFindings = append(pairFindings, finding)
+		firstTitle := ws.DescribeMod(ids[0])
+		secondTitle := ws.DescribeMod(ids[1])
+		countText := strconv.Itoa(count)
+		diagFacts := lang.DescribeReference(lang.Reference{Name: firstTitle})
+		diagFacts["other"] = secondTitle
+		diagFacts["count"] = countText
+		diag := makeDiagnostic(
+			modIndex,
+			checkIgnoredPair,
+			diagFacts,
+			nil,
+			firstTitle,
+			secondTitle,
+			countText,
+		)
+		diag.Origin, diag.Mods = ids[0], ids
+		pairDiagnostics = append(pairDiagnostics, diag)
 	}
 
-	return pairFindings
+	return pairDiagnostics
 }

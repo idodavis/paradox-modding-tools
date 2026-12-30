@@ -25,7 +25,7 @@ const { mutate: addFolder } = useMutation({
 });
 const { mutate: addWorkshop } = useMutation({
   mutation: async (mods: Mod[]) => {
-    for (const mod of mods) await workspace.AddMod(store.activeId(), mod.dir, true);
+    for (const mod of mods) await workspace.AddMod(store.activeId(), mod.folder, true);
   },
 });
 
@@ -66,7 +66,7 @@ const items: DropdownMenuItem[][] = [
   <WorkshopPicker
     v-model:open="picking"
     :install-id="store.active()?.record.install ?? ''"
-    :taken="store.listMods().map((mod) => mod.dir)"
+    :taken="store.listMods().map((mod) => mod.folder)"
     @add="addWorkshop"
   />
 </template>

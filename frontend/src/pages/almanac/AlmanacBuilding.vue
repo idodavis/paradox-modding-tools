@@ -1,11 +1,11 @@
-<!-- A building opened on the canvas: its head, its table of levels and its production methods. -->
 <script setup lang="ts">
-import { computed } from "vue";
 import { createReusableTemplate } from "@vueuse/core";
+import { computed } from "vue";
 
-import { Tone, type Amount, type Line, type Node, type Total } from "@services/almanac/models";
-import { toRoman } from "../../lib/format";
-import OriginChip from "../../ui/OriginChip.vue";
+import { toRoman } from "@/lib/format";
+import OriginChip from "@/ui/OriginChip.vue";
+import { Tone, type BuildingTable, type GoodAmount, type MethodTotal, type Node } from "@services/almanac/models";
+
 import { describeGate } from "./ConditionPhrase.vue";
 import ConditionPill from "./ConditionPill.vue";
 import NodePicture, { labelOf } from "./NodePicture.vue";
@@ -13,11 +13,11 @@ import PaintingBand from "./PaintingBand.vue";
 
 const {
   node,
-  line,
+  table,
   selected = "",
 } = defineProps<{
   node: Node;
-  line: Line;
+  table: BuildingTable;
   /** The id of the canvas's selection, which marks its level's column. */
   selected?: string;
 }>();
@@ -36,10 +36,13 @@ const BAND =
 const METHOD =
   "grid grid-flow-col grid-cols-[13rem_minmax(0,1.1fr)_minmax(0,0.7fr)] auto-cols-[minmax(0,1.2fr)] items-center gap-3 px-3";
 
-const [DefineAmounts, Amounts] = createReusableTemplate<{ amounts: (Amount | Total)[] | null; produced?: boolean }>();
+const [DefineAmounts, Amounts] = createReusableTemplate<{
+  amounts: (GoodAmount | MethodTotal)[] | null;
+  produced?: boolean;
+}>();
 
-const levels = computed(() => line.levels ?? []);
-const groups = computed(() => line.groups ?? []);
+const levels = computed(() => table.levels ?? []);
+const groups = computed(() => table.groups ?? []);
 /** A building of one level has no levels row, and one that runs production methods says its costs in its head. */
 const hasLevels = computed(() => levels.value.length > 1);
 
@@ -88,50 +91,50 @@ function describeUnlock(unlocks: Node[] | null): string {
     <OriginChip :origin="node.origin" dot class="absolute end-2 top-2" />
   </PaintingBand>
 
-  <table v-if="line.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
+  <table v-if="table.bands?.length" class="w-full border-collapse text-12 leading-4 tabular-nums">
     <thead v-if="hasLevels">
       <tr>
         <th class="h-9.5 px-3 text-start font-semibold text-(--fg-2)">Level</th>
         <th
-          v-for="level in levels"
-          :key="level.level.id"
+          v-for="{ building, number, unlock } in levels"
+          :key="building.id"
           class="h-9.5 cursor-pointer px-3 py-1.5 text-end align-middle font-semibold even:bg-(--fg-1)/3.5 hover:text-(--fg-1)"
-          :class="level.level.id === selected ? 'text-primary shadow-[inset_0_-2px_0_var(--accent)]' : 'text-(--fg-2)'"
-          :title="`Select ${labelOf(level.level)}`"
-          @click.stop="emit('select', level.level.id)"
+          :class="building.id === selected ? 'text-primary shadow-[inset_0_-2px_0_var(--accent)]' : 'text-(--fg-2)'"
+          :title="`Select ${labelOf(building)}`"
+          @click.stop="emit('select', building.id)"
         >
-          {{ toRoman(level.number) }}
+          {{ toRoman(number) }}
           <small
-            v-if="!labelOf(level.level).startsWith(labelOf(node))"
+            v-if="!labelOf(building).startsWith(labelOf(node))"
             class="ms-auto block max-w-26 truncate text-tiny leading-3.25 font-normal text-(--fg-3)"
-            :title="labelOf(level.level)"
+            :title="labelOf(building)"
           >
-            {{ labelOf(level.level) }}
+            {{ labelOf(building) }}
           </small>
           <small
-            v-if="level.unlock"
+            v-if="unlock"
             class="ms-auto block max-w-26 truncate text-tiny leading-3.25 font-normal text-(--fg-3)"
-            :title="`Unlocked by ${labelOf(level.unlock)}`"
+            :title="`Unlocked by ${labelOf(unlock)}`"
           >
-            {{ labelOf(level.unlock) }}
+            {{ labelOf(unlock) }}
           </small>
         </th>
       </tr>
     </thead>
     <tbody>
-      <template v-for="band in line.bands" :key="band.title">
+      <template v-for="band in table.bands" :key="band.heading">
         <tr>
           <td
             :colspan="levels.length + 1"
             class="h-6 border-t border-(--line-1) bg-(--bg-1) px-3 text-11 text-(--fg-3)"
           >
-            {{ band.title }}
+            {{ band.heading }}
           </td>
         </tr>
         <tr v-for="(row, position) in band.rows" :key="`${row.subject?.id}|${row.label}|${position}`">
-          <td :class="[CELL, row.when?.length && 'py-1']" class="max-w-60 text-start font-medium text-(--fg-1)">
+          <td :class="[CELL, row.conditions?.length && 'py-1']" class="max-w-60 text-start font-medium text-(--fg-1)">
             <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span class="min-w-0" :class="!row.when?.length && 'truncate'">
+              <span class="min-w-0" :class="!row.conditions?.length && 'truncate'">
                 <template v-if="row.subject">
                   <NodePicture :node="row.subject" class="me-1.75 inline-block size-4.5 align-[-0.25rem]" />{{
                     labelOf(row.subject)
@@ -141,10 +144,10 @@ function describeUnlock(unlocks: Node[] | null): string {
                 <template v-else>{{ row.label }}</template>
               </span>
               <ConditionPill
-                v-if="row.when?.length"
-                :word="describeGate(row.when)"
-                :negated="row.when[0]?.negated"
-                :conditions="row.when"
+                v-if="row.conditions?.length"
+                :word="describeGate(row.conditions)"
+                :negated="row.conditions[0]?.negated"
+                :conditions="row.conditions"
               />
             </span>
           </td>
@@ -182,7 +185,7 @@ function describeUnlock(unlocks: Node[] | null): string {
           one runs at a time
         </small>
       </span>
-      <span>Consumes</span><span>Produces</span><span v-if="line.employing">Employs</span>
+      <span>Consumes</span><span>Produces</span><span v-if="table.employing">Employs</span>
     </div>
     <template v-for="group in groups" :key="group.group.id">
       <div v-if="group.group.id" :class="BAND">
@@ -217,17 +220,17 @@ function describeUnlock(unlocks: Node[] | null): string {
         </span>
         <Amounts :amounts="method.consumes" />
         <Amounts :amounts="method.produces" produced />
-        <Amounts v-if="line.employing" :amounts="method.employs" />
+        <Amounts v-if="table.employing" :amounts="method.employs" />
       </button>
     </template>
-    <div v-if="line.totals" :class="METHOD" class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12">
+    <div v-if="table.totals" :class="METHOD" class="min-h-9 border-t-2 border-(--line-2) py-1.5 text-12">
       <span class="min-w-0">
         <b class="block font-semibold text-(--fg-1)">With these methods</b>
-        <small class="block text-tiny leading-3.25 text-(--fg-3)">{{ line.totals.employed }}</small>
+        <small class="block text-tiny leading-3.25 text-(--fg-3)">{{ table.totals.employed }}</small>
       </span>
-      <Amounts :amounts="line.totals.consumes" />
-      <Amounts :amounts="line.totals.produces" produced />
-      <Amounts v-if="line.employing" :amounts="line.totals.employs" />
+      <Amounts :amounts="table.totals.consumes" />
+      <Amounts :amounts="table.totals.produces" produced />
+      <Amounts v-if="table.employing" :amounts="table.totals.employs" />
     </div>
   </template>
 </template>

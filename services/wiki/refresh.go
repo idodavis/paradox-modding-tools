@@ -1,5 +1,3 @@
-// refresh.go fetches the wiki's listing and the pages it names.
-
 package wiki
 
 import (
@@ -14,20 +12,26 @@ import (
 	"paradox-modding-tools/services/app"
 )
 
-// Listing is the modding pages and patch versions the wiki has for one game.
-// Pages holds the titles of the pages.
+const (
+	moddingCategory = "Modding"
+	patchCategory   = "Patches"
+	listingFile     = "listing.json"
+	patchPrefix     = "Patch "
+	titlesPerQuery  = 50
+	recheckInterval = 6 * time.Hour
+)
+
+var patchTitleRegexp = regexp.MustCompile(`^` + patchPrefix + `(\d+(?:\.\d+)*(?:\.X)?)$`)
+
+// A Listing holds the cached modding page titles and patch versions of one game's Paradox Wiki.
 type Listing struct {
 	Pages       []string  `json:"pages"`
 	Versions    []string  `json:"versions"`
 	RefreshedAt time.Time `json:"refreshedAt"`
-
-	// FinishedAt is when a refresh last fetched every page that had changed.
-	// It is zero while none has, so the next refresh asks the wiki again.
-	FinishedAt time.Time `json:"finishedAt"`
+	FinishedAt  time.Time `json:"finishedAt"`
 }
 
-// answer is one reply of the wiki's API to a category query.
-type answer struct {
+type categoryAnswer struct {
 	Continue map[string]string `json:"continue"`
 	Query    struct {
 		CategoryMembers []struct {
@@ -36,36 +40,13 @@ type answer struct {
 	} `json:"query"`
 }
 
-const (
-	moddingCategory = "Modding"
-	patchCategory   = "Patches"
-	listingFile     = "listing.json"
-	patchPrefix     = "Patch "
-
-	// titlesPerQuery is how many titles one revision query may name, which is
-	// the wiki's limit.
-	titlesPerQuery = 50
-)
-
-// patchTitle matches a patch page's title, such as "Patch 1.20.X", and holds
-// the version.
-var patchTitle = regexp.MustCompile(`^` + patchPrefix + `(\d+(?:\.\d+)*(?:\.X)?)$`)
-
-// recheck is the shortest time between two refreshes that ask the wiki, once
-// one has finished.
-const recheck = 6 * time.Hour
-
-// Refresh fetches the listing and each page that is not cached or has a newer
-// revision on the wiki, calling progress after each page. It waits for a
-// refresh that is running, and asks the wiki nothing if one finished less
-// than recheck ago. It returns an error if the listing or a revision query
-// fails. A page that fails does not stop the others, but leaves the refresh
-// unfinished, so the next one asks again.
+// Refresh updates the wiki category listing and fetches each uncached or changed page, reporting
+// progress after every fetched page.
 func (c *Client) Refresh(progress func(done, total int)) error {
 	c.refreshing.Lock()
 	defer c.refreshing.Unlock()
 
-	if cached, ok := c.LoadListing(); ok && time.Since(cached.FinishedAt) < recheck {
+	if cached, ok := c.LoadListing(); ok && time.Since(cached.FinishedAt) < recheckInterval {
 		return nil
 	}
 
@@ -74,7 +55,7 @@ func (c *Client) Refresh(progress func(done, total int)) error {
 		return err
 	}
 
-	if err := app.SaveJSON(c.resolveListing(), listing); err != nil {
+	if err := app.WriteJSON(c.resolveListingPath(), listing); err != nil {
 		return err
 	}
 
@@ -84,10 +65,10 @@ func (c *Client) Refresh(progress func(done, total int)) error {
 	}
 
 	var errs []error
-	for position, title := range changed {
+	for i, title := range changed {
 		_, err := c.FetchPage(title)
 		errs = append(errs, err)
-		progress(position+1, len(changed))
+		progress(i+1, len(changed))
 	}
 
 	if err := errors.Join(errs...); err != nil {
@@ -96,12 +77,12 @@ func (c *Client) Refresh(progress func(done, total int)) error {
 
 	listing.FinishedAt = time.Now()
 
-	return app.SaveJSON(c.resolveListing(), listing)
+	return app.WriteJSON(c.resolveListingPath(), listing)
 }
 
-// LoadListing returns the cached listing, or false if there is none.
+// LoadListing returns the cached wiki category listing, or false when uncached.
 func (c *Client) LoadListing() (Listing, bool) {
-	listing, err := app.LoadJSON[Listing](c.resolveListing())
+	listing, err := app.ReadJSON[Listing](c.resolveListingPath())
 
 	return listing, err == nil && !listing.RefreshedAt.IsZero()
 }
@@ -121,8 +102,8 @@ func (c *Client) fetchListing() (Listing, error) {
 	}
 
 	for _, title := range titles {
-		if match := patchTitle.FindStringSubmatch(title); match != nil {
-			listing.Versions = append(listing.Versions, match[1])
+		if found := patchTitleRegexp.FindStringSubmatch(title); found != nil {
+			listing.Versions = append(listing.Versions, found[1])
 		}
 	}
 
@@ -139,8 +120,8 @@ func (c *Client) listCategory(category string) ([]string, error) {
 	}
 	var titles []string
 	for {
-		var reply answer
-		if err := c.fetch(params, &reply); err != nil {
+		var reply categoryAnswer
+		if err := c.fetchJSON(params, &reply); err != nil {
 			return nil, err
 		}
 
@@ -152,31 +133,27 @@ func (c *Client) listCategory(category string) ([]string, error) {
 			return titles, nil
 		}
 
-		// A long category comes in parts, and continue asks for the next.
 		for key, value := range reply.Continue {
 			params.Set(key, value)
 		}
 	}
 }
 
-// listChanged returns the titles of listed pages that are not cached or whose
-// cached revision is not the wiki's latest. A title the wiki gives no revision
-// for, such as a moved page, is left out.
 func (c *Client) listChanged(listing Listing) ([]string, error) {
 	titles := make([]string, 0, len(listing.Pages)+len(listing.Versions))
 	titles = append(titles, listing.Pages...)
 	for _, version := range listing.Versions {
-		titles = append(titles, resolvePatch(version))
+		titles = append(titles, resolvePatchTitle(version))
 	}
 
 	var changed []string
-	for group := range slices.Chunk(titles, titlesPerQuery) {
-		revisions, err := c.fetchRevisions(group)
+	for batch := range slices.Chunk(titles, titlesPerQuery) {
+		revisions, err := c.fetchRevisions(batch)
 		if err != nil {
 			return nil, err
 		}
 
-		for _, title := range group {
+		for _, title := range batch {
 			revision, ok := revisions[title]
 			if !ok {
 				continue
@@ -191,10 +168,12 @@ func (c *Client) listChanged(listing Listing) ([]string, error) {
 	return changed, nil
 }
 
-// fetchRevisions asks the wiki for the latest revision of each given page and
-// returns them by title. A page the wiki has no revision for is left out.
 func (c *Client) fetchRevisions(titles []string) (map[string]int64, error) {
-	params := url.Values{actionParam: {"query"}, "prop": {"info"}, "titles": {strings.Join(titles, "|")}}
+	params := url.Values{
+		actionParam: {"query"},
+		"prop":      {"info"},
+		"titles":    {strings.Join(titles, "|")},
+	}
 	var reply struct {
 		Query struct {
 			Pages []struct {
@@ -203,7 +182,7 @@ func (c *Client) fetchRevisions(titles []string) (map[string]int64, error) {
 			} `json:"pages"`
 		} `json:"query"`
 	}
-	if err := c.fetch(params, &reply); err != nil {
+	if err := c.fetchJSON(params, &reply); err != nil {
 		return nil, err
 	}
 
@@ -217,10 +196,10 @@ func (c *Client) fetchRevisions(titles []string) (map[string]int64, error) {
 	return revisions, nil
 }
 
-func (c *Client) resolveListing() string {
-	return filepath.Join(c.dir, listingFile)
+func (c *Client) resolveListingPath() string {
+	return filepath.Join(c.folder, listingFile)
 }
 
-func resolvePatch(version string) string {
+func resolvePatchTitle(version string) string {
 	return patchPrefix + version
 }

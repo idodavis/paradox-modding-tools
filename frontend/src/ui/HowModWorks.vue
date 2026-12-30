@@ -33,7 +33,7 @@ const uses = computed(() => [
 /** openCompatibility shows Health's compatibility for the open workspace and closes the dialog. */
 function openCompatibility(): void {
   open.value = false;
-  void router.push({ name: "health", params: { id: workspace.activeId() }, query: { view: "compatibility" } });
+  void router.push({ name: "health", params: { id: workspace.activeId() }, query: { view: "conflicts" } });
 }
 </script>
 

@@ -65,7 +65,7 @@ export function listChanges(parts: Part[]): FileEdit[] {
  */
 export async function confirmUndo(places: Place[], isTurn = false): Promise<boolean> {
   const [first] = places;
-  const subject = first && places.length === 1 ? first.rel || first.path : plural(places.length, "file");
+  const subject = first && places.length === 1 ? first.relativePath || first.path : plural(places.length, "file");
   const effect = isTurn
     ? `${subject} ${places.length === 1 ? "goes" : "go"} back to the text from before this turn. ` +
       "What a later turn changed in the same file goes back too. "

@@ -8,9 +8,10 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 
 - A desktop app for Paradox modders, built with [Wails](https://v3.wails.io/) at the versions `go.mod` names: a Go
   backend, and a Vue 3, Nuxt UI, Pinia and Pinia Colada frontend. It is licensed under Apache-2.0.
-- It is built around a workspace, one game install and its mods. Its pages are Library, IDE, Almanac (questions about
-  events, goods, buildings and techs), Health, Patch Center (what the game's patches changed under each mod, and each
-  version's notes), Publish (the Steam and Paradox Mods copy, and a compare with Steam) and Settings. It supports CK3, Vic3 and EU5.
+- It is built around a workspace, one game install and its mods. Its pages are Library, Home, Code, Almanac (questions
+  about events, goods, buildings, techs and every other database), Health, Patch Center (what the game's patches
+  changed under each mod, and each version's notes), Load order, Publish (the Steam and Paradox Mods copy, collections,
+  and a compare with Steam) and Settings. It supports CK3, Vic3 and EU5.
 - It runs on Windows and Linux (traditional desktop distros, with GTK 4 and WebKitGTK 6). **macOS is not supported**:
   add no Mac downloads, Mac user docs, macOS issue-template option or macOS build files.
 
@@ -28,14 +29,15 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 
 ## Conventions
 
-- Parser and semantics logic is game-agnostic and shared. A game fact is a row of a table, never code. The table
-  lives in the lowest package whose topic it is: a rule of the script language in
-  [internal/lang](internal/lang/README.md), a game's identity and installs in
-  [internal/game](internal/game/README.md), and a fact one feature reads beside the function that reads it.
+- Parser and semantics logic is game-agnostic and shared. A game fact is data, never code: what the game itself
+  declares, in its dumps, its doc files and its own files, is read from there, and what PMT has to know by hand is
+  a row of a YAML file in `internal/facts`. No Go table holds a game fact, and no game file
+  is shipped. A game's text may be kept on the user's own computer, in memory and in the engine's caches.
 - Display fields (relative paths, origin) are on Go payloads (`workspace.Place`). Pages render a payload's fields as
   they are: no path helper, no view-model re-derived from what Go computed. Where client-side path math is
   unavoidable, use the standard library (`filepath.Rel`, Node `node:path`).
-- What PMT stores is JSON (`config.json`) and gob caches; no SQLite.
+- What PMT stores is JSON (`config.json`) and gob caches; no SQLite for PMT's own data (SQLite is used only to
+  read or update Paradox Launcher's `launcher-v2.sqlite` playsets).
 - Every field the frontend sees has a camelCase JSON tag.
 - **The frontend** is appearance and interaction only. `styles/themes.css` is the only palette: a block of tokens per
   `data-theme`, a dark and a light one per family, and the `@theme` / `--ui-*` bridge; the code's colors are the twelve
@@ -46,28 +48,35 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 ## Code rules
 
 Each rule says what checks it; "review" means nothing does, so the author and the reviewer do.
+Before reporting a wave or task done, audit the full diff against every `(review)` rule below (blank lines,
+no line-golfing or crammed multi-assignments, doc comments on exported and non-trivial unexported types and
+helpers, 100-column comment width, and idiomatic Go names).
 
-- **Functions** are at most 80 lines, blank lines included, 40 statements and four nesting levels; a literal table or a
-  switch over an enum may be longer. A function that does two jobs is two functions; a loop body moved out to shed a
-  level is not a helper. (golangci-lint `funlen` at 80 lines and 40 statements, and `nestif`; the rest review)
+- **Functions.** No rule limits a function's length: one that is too long has its boundaries in the wrong place, and
+  the linter stops one over 100 lines, as a net and not a goal. Four nesting levels at most. A function that does two
+  jobs is two functions; a loop body moved out to shed a level is not a helper, and no function is cut to pass the
+  linter. Write normal, idiomatic Go with one statement or entry per line; never pack unrelated multi-assignments or
+  cram literals onto one line to reduce line count. (golangci-lint `funlen` at 100 lines, and `nestif`; the rest review)
 - **Blank lines.** A blank line ends each thought inside a function: after a block that ends in `return`, `continue` or
   `break` when more code follows it, before the final `return` of a function of more than one statement, and between
   the cases of a switch once any case holds more than one statement. A declaration stays with the line that checks or
   adjusts it, and a comment never stands in for the blank line. Constants and fields that carry a comment have a blank
   line before and after them. (review)
 - **Loops** are a `for`, or a `slices` or `maps` call that names the operation. No `samber/lo`. (review)
-- **Names.** One identifier per thing everywhere (each package's README). A parameter, a field or a local is named for
-  its type or for what it holds, never for how a call reads as a sentence: no preposition (`in`, `at`, `from`), no
-  sentence word (`found`, `written`, `said`, `made`, `left`, `taken`), no letter outside a loop counter. An exported
-  field says what it holds (`Count`, `Target`), not which way it points. A receiver is one letter, the first of its
-  type's name (`f *File`, `r *Reader`, `s *Service`); a local holding an `*index.Index` is `index`. No
-  new identifier is built on `read`, `name`, `form` or `word`. American spelling (`color`).
-  (golangci-lint `revive` for receivers and exported names, `misspell` for spelling; the rest review)
+- **Names.** One domain term per Paradox or PMT concept across Go, JSON and TypeScript (`.claude/skills/pmt-standard/dictionary.md`).
+  Other identifiers use idiomatic Go and Vue/TypeScript conventions: zero-argument Go accessors are plain nouns
+  (`w.Mods()`, `db.Keys()`), Go package names qualify package-owned types without stutter (`files.File`, `coat.Layer`,
+  `index.Options`), and standard Go short locals (`err`, `ok`, `ctx`, `dir`, `rel`, `ext`, `buf`, `src`, `dst`, `pos`,
+  `idx`, `fn`, a loop counter, a receiver, and in the engine `f` for a parsed file and `s` for a statement) are fine.
+  An exported field says what it holds (`Count`, `Target`), not which way it points. A receiver is one or two letters
+  of its type's name (`f *File`, `r *Reader`, `s *Service`); a local holding an `*index.Index` is `index`. American
+  spelling (`color`). (golangci-lint `revive` for receivers and exported names, `misspell` for spelling; the rest review)
 - **Comments.** A comment is short and written only about what a reading engineer might miss or not understand: how
   or why the thing exists, and context its own lines do not show. It never retells the code's logic or says what the
   code plainly shows, and no comment goes inside a function, struct or other body unless it is really warranted.
-  Every exported name has a doc comment, since the linter requires one; any other comment exists only where the rule
-  above calls for it. A doc is written the way Go's own are, in plain English: short sentences, one fact each,
+  Every exported name has a doc comment, since the linter requires one; non-trivial unexported types and helper
+  functions should also carry a short doc comment stating what they hold or why they exist. Any other comment exists
+  only where the rule above calls for it. A doc is written the way Go's own are, in plain English: short sentences, one fact each,
   ordinary words, as you would say it to a colleague. It begins with the name (`Winner is`, not `A Winner is`) and
   says what a reader needs that the name and signature do not tell, such as why it exists or a special case that
   would surprise. Where the reason is the game's or a limit's, it says why, and it says what is not known and what
@@ -77,8 +86,8 @@ Each rule says what checks it; "review" means nothing does, so the author and th
   file at path"). A type's comment says what an instance is, not its fields. A package's says what the package reads
   and does, lists the game's rules it applies, and says under a `# Robustness` heading what input it refuses and what
   it reads past. A Vue or TS header is one or two plain sentences on what the file shows or does. Never who calls it,
-  never a library inventory, and no history, plan, stage, ruling, date or person. A comment line fits in 80 columns,
-  a tab counting 2. A struct field takes a comment only where its name and type do not say what it holds; it sits
+  never a library inventory, and no history, plan, stage, ruling, date or person. A comment line fits in 100 columns.
+  A struct field takes a comment only where its name and type do not say what it holds; it sits
   above the field, begins with the field's name and says what its special value means, and fields read together
   share one. A comment that restates the next line is deleted. The samples are the `report`, `folders` and `database` packages of
   [pdx-parser-go](https://github.com/kaiser-chris/pdx-parser-go). Before and after: "ResolveWindow resolves a window

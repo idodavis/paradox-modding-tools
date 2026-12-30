@@ -1,7 +1,3 @@
-// game.go defines the tools that reach past the editor: the game itself, its
-// pictures and drawn files, the copies of a file, PMT's own fixes, and a mod's
-// Steam page.
-
 package mcp
 
 import (
@@ -14,167 +10,225 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"paradox-modding-tools/internal/facts"
+	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/texture"
-	"paradox-modding-tools/services/draw"
+	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/health"
-	"paradox-modding-tools/services/lsp"
-	"paradox-modding-tools/services/steam"
+	"paradox-modding-tools/services/publish"
+	"paradox-modding-tools/services/visual"
 	"paradox-modding-tools/services/workspace"
 )
 
-// drawable is something a file draws: a window of a GUI file, or a coat of
-// arms.
-type drawable struct {
+type coatRequest struct {
 	Path  string            `json:"path" jsonschema:"the file's absolute path"`
-	Name  string            `json:"name" jsonschema:"the window's or the coat's name, as list_symbols gives it"`
+	Key   string            `json:"key" jsonschema:"the coat's key, as list_symbols gives it"`
 	Picks map[string]string `json:"picks,omitempty" jsonschema:"for a coat, the option each of its random lists is drawn at"`
 }
 
-// copying is a game definition or a whole game file to copy into a mod.
-type copying struct {
-	Path   string `json:"path" jsonschema:"the absolute path of the game's file, or another mod's"`
-	Line   int    `json:"line,omitempty" jsonschema:"the line of the definition to copy; leave it out to copy the whole file"`
-	Column int    `json:"column,omitempty" jsonschema:"the column of the definition's name; 1 if left out"`
-	Mod    string `json:"mod" jsonschema:"the id of the mod the copy goes in"`
-	Token  string `json:"token,omitempty" jsonschema:"the preview's token, which makes the change"`
+type copyRequest struct {
+	Path        string `json:"path" jsonschema:"the absolute path of the game's file, or another mod's"`
+	Line        int    `json:"line,omitempty" jsonschema:"the line of the definition to copy; leave it out to copy the whole file"`
+	Column      int    `json:"column,omitempty" jsonschema:"the column of the definition's key; 1 if left out"`
+	Mod         string `json:"mod" jsonschema:"the id of the mod the copy goes in"`
+	AccessToken string `json:"accessToken,omitempty" jsonschema:"the preview's accessToken, which makes the change"`
 }
 
-// fixing is a file whose problems PMT fixes, all listed or one made.
-type fixing struct {
-	Path  string `json:"path" jsonschema:"the file's absolute path"`
-	Line  int    `json:"line,omitempty" jsonschema:"the line of the problem to fix; leave it out to list every fix the file has"`
-	Token string `json:"token,omitempty" jsonschema:"the preview's token, which makes the change"`
+type fixRequest struct {
+	Path        string `json:"path" jsonschema:"the file's absolute path"`
+	Line        int    `json:"line,omitempty" jsonschema:"the line of the diagnostic to fix; leave it out to list every fix the file has"`
+	AccessToken string `json:"accessToken,omitempty" jsonschema:"the preview's accessToken, which makes the change"`
 }
 
-// formatting is a file to format.
-type formatting struct {
-	Path  string `json:"path" jsonschema:"the file's absolute path"`
-	Token string `json:"token,omitempty" jsonschema:"the preview's token, which makes the change"`
+type formatRequest struct {
+	Path        string `json:"path" jsonschema:"the file's absolute path"`
+	AccessToken string `json:"accessToken,omitempty" jsonschema:"the preview's accessToken, which makes the change"`
 }
 
-// listingKey names one of a mod's Steam pages.
-type listingKey struct {
+type listingRequest struct {
 	Mod string `json:"mod" jsonschema:"the mod's id"`
-	Key string `json:"key,omitempty" jsonschema:"the game version of an older page; leave it out for the mod's own"`
+	Key string `json:"key,omitempty" jsonschema:"the game version of an older listing; leave it out for the mod's own"`
 }
 
-// listingTexts is the texts to write to one of a mod's Steam pages.
-type listingTexts struct {
-	listingKey
+type listingWriteRequest struct {
+	listingRequest
 	Title       string `json:"title,omitempty" jsonschema:"the new title; leave it out to keep the title"`
 	Description string `json:"description,omitempty" jsonschema:"the new description, in BBCode; leave it out to keep it"`
 	Changelog   string `json:"changelog,omitempty" jsonschema:"the next change note, in BBCode; leave it out to keep it"`
-	Token       string `json:"token,omitempty" jsonschema:"the preview's token, which makes the change"`
+	AccessToken string `json:"accessToken,omitempty" jsonschema:"the preview's accessToken, which makes the change"`
 }
 
-// listingNotes is one of a mod's Steam pages with the drafts of its next
-// change note.
-type listingNotes struct {
-	steam.Listing
-	ChangeNotes []steam.ChangeNote `json:"changeNotes"`
+type listingAnswer struct {
+	publish.Listing
+	ChangeNotes []publish.ChangeNote `json:"changeNotes"`
 }
 
-// fixRow is one quick fix a file has, with the line of its problem.
 type fixRow struct {
 	Line  int    `json:"line"`
 	Title string `json:"title"`
 	Code  string `json:"code"`
 }
 
-// imageSide is the longest side of a picture an agent is sent, in pixels.
-// Claude scales a longer one down itself, so more would be sent for nothing.
+// imageSide caps pictures sent to agents at 1568 px, matching Claude's maximum unscaled side.
 const imageSide = 1568
 
 func (s *Service) addGameTools(server *sdk.Server) {
-	sdk.AddTool(server, &sdk.Tool{Name: "read_error_log", Title: "Read the game's error log", Annotations: readsOnly,
-		Description: "Reads the game's error log from its last run, as Health lists it: each line as a finding, with " +
-			"the file and line it names, when the game wrote the log, and the mods that run did not load. The log " +
-			"is long, so give a query, such as a file's or an event's name, to read the lines that hold it."},
-		answer(s.readErrorLog))
-	sdk.AddTool(server, &sdk.Tool{Name: "launch_game", Title: "Start the game",
-		Description: "Starts the game with its debug flag, as Steam starts it, and answers once it has started. " +
-			"The game takes a while to load; read_error_log reads what it wrote after."},
-		answer(func(struct{}) (string, error) {
-			return "The game is starting. Its error log is written as it loads.", s.Workspace.Launch()
-		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "view_image", Title: "Look at a picture", Annotations: readsOnly,
-		Description: "Shows a DDS, PNG or TGA file of the workspace or the game as a picture."}, s.viewImage)
-	sdk.AddTool(server, &sdk.Tool{Name: "resolve_window", Title: "Read a GUI window as it is drawn",
-		Annotations: readsOnly, Description: "Gives one window of a .gui file as PMT's Visual view draws it: its types " +
-			"and templates applied, its texts looked up and its textures found."},
-		answer(func(request drawable) (draw.Window, error) { return s.Draw.ResolveWindow(request.Path, request.Name) }))
-	sdk.AddTool(server, &sdk.Tool{Name: "resolve_coat", Title: "Read a coat of arms as it is drawn",
-		Annotations: readsOnly, Description: "Gives one coat of arms of a file as PMT's Visual view draws it: its " +
-			"pattern, colors and emblems, layer by layer."},
-		answer(func(request drawable) (draw.Coat, error) {
-			return s.Draw.ResolveCoat(request.Path, request.Name, request.Picks)
-		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "list_copies", Title: "List a file's copies", Annotations: readsOnly,
-		Description: "Lists every copy of a file in load order, the game's first: the game's file and each mod's at " +
-			"the same path. The last one listed is the one the game keeps."},
-		answer(func(request document) ([]workspace.Place, error) { return s.Workspace.ListCopies(request.Path), nil }))
-	sdk.AddTool(server, &sdk.Tool{Name: "list_folder", Title: "List a folder", Annotations: readsOnly,
-		Description: "Lists what a folder of the workspace or the game holds, folders first."},
-		answer(func(request document) ([]workspace.Place, error) { return s.Workspace.ListFolder(request.Path) }))
-	sdk.AddTool(server, &sdk.Tool{Name: "find_files", Title: "Find files by name", Annotations: readsOnly,
-		Description: "Finds the files of the workspace and the game whose path holds the query's characters in " +
-			"order, the best match first."},
-		answer(func(request textQuery) ([]workspace.Place, error) {
-			return s.Search.SearchFiles(request.Query, resolveLimit(request.Limit, defaultLimit)), nil
-		}))
-	sdk.AddTool(server, &sdk.Tool{Name: "list_dlc", Title: "List the game's DLC", Annotations: readsOnly,
-		Description: "Lists the DLCs of the workspace's game install, each with the name has_dlc takes."},
-		answer(func(struct{}) ([]steam.DLC, error) { return s.Steam.ListDLC() }))
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "read_error_log",
+		Title:       "Read the game's error log",
+		Annotations: readsOnly,
+		Description: "Reads the game's error log from its last run, as Health lists it: each line " +
+			"as a diagnostic, with the file and line it names, when the game wrote the log, and " +
+			"the mods that run did not load. The log is long, so give a search text, such as a " +
+			"file's or an event's key, to read the lines that hold it.",
+	}, answer(s.readErrorLog))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:  "launch_game",
+		Title: "Start the game",
+		Description: "Starts the game with its debug flag, as Steam starts it, and answers once " +
+			"it has started. The game takes a while to load; read_error_log reads what it wrote " +
+			"after.",
+	}, answer(func(struct{}) (string, error) {
+		return "The game is starting. Its error log is written as it loads.", s.Workspace.Launch()
+	}))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "view_image",
+		Title:       "Look at a picture",
+		Annotations: readsOnly,
+		Description: "Shows a DDS, PNG or TGA file of the workspace or the game as a picture.",
+	}, s.viewImage)
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "resolve_coat",
+		Title:       "Read a coat of arms as it is drawn",
+		Annotations: readsOnly,
+		Description: "Gives one coat of arms of a file as PMT's Visual view draws it: its " +
+			"pattern, colors and emblems, layer by layer.",
+	}, answer(func(request coatRequest) (visual.Coat, error) {
+		return s.Visual.ResolveCoat(request.Path, request.Key, request.Picks)
+	}))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "list_copies",
+		Title:       "List a file's copies",
+		Annotations: readsOnly,
+		Description: "Lists every copy of a file in load order, the game's first: the game's " +
+			"file and each mod's at the same path. The last one listed is the one the game keeps.",
+	}, answer(func(request fileRequest) ([]workspace.Place, error) {
+		return s.Workspace.ListCopies(request.Path), nil
+	}))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "list_folder",
+		Title:       "List a folder",
+		Annotations: readsOnly,
+		Description: "Lists what a folder of the workspace or the game holds, folders first.",
+	}, answer(func(request fileRequest) ([]workspace.Place, error) {
+		return s.Workspace.ListFolder(request.Path)
+	}))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "find_files",
+		Title:       "Find files by name",
+		Annotations: readsOnly,
+		Description: "Finds the files of the workspace and the game whose path holds the search " +
+			"characters in order, the best match first.",
+	}, answer(func(request searchRequest) ([]workspace.Place, error) {
+		return s.Search.SearchFiles(request.Search, resolveLimit(request.Limit, defaultLimit)), nil
+	}))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "list_dlc",
+		Title:       "List the game's DLC",
+		Annotations: readsOnly,
+		Description: "Lists the DLCs of the workspace's game install, each with its Steam id and " +
+			"name.",
+	}, answer(func(struct{}) ([]publish.DLC, error) {
+		return s.Publish.ListDLC()
+	}))
 }
 
 func (s *Service) addChangeTools(server *sdk.Server) {
-	sdk.AddTool(server, &sdk.Tool{Name: "override", Title: "Copy the game's definition into a mod",
-		Description: "Copies a definition of the game, or a whole game file, into a mod so that the game keeps the " +
-			"mod's copy. Without a token it answers with the change and a token; called again with the token, it " +
-			"makes it."}, answer(s.override))
-	sdk.AddTool(server, &sdk.Tool{Name: "fix", Title: "Apply PMT's quick fix",
-		Description: "Lists the quick fixes PMT has for a file's problems, or with a line makes the fix of the " +
-			"problem there. With a line and no token it answers with the edits and a token; called again with the " +
-			"token, it makes them."}, answer(s.fix))
-	sdk.AddTool(server, &sdk.Tool{Name: "format", Title: "Format a script file",
-		Description: "Formats a script file as PMT's editor does, keeping its indentation. Without a token it " +
-			"answers with the edits and a token; called again with the token, it makes them."}, answer(s.format))
-	sdk.AddTool(server, &sdk.Tool{Name: "read_listing", Title: "Read a mod's Steam page", Annotations: readsOnly,
-		Description: "Reads a mod's Steam Workshop page as PMT keeps it: its title, description and tags, and the " +
-			"drafts of its next change note, from git and from the mod's changelog file."}, answer(s.readListing))
-	sdk.AddTool(server, &sdk.Tool{Name: "write_listing", Title: "Write a mod's Steam page",
-		Description: "Writes the title, the description or the next change note of a mod's Steam Workshop page, as " +
-			"PMT keeps them in the mod's folder. Nothing is published: the user does that in PMT. Without a token " +
-			"it answers with the texts and a token; called again with the token, it writes them."},
-		answer(s.writeListing))
+	sdk.AddTool(server, &sdk.Tool{
+		Name:  "override",
+		Title: "Copy the game's definition into a mod",
+		Description: "Copies a definition of the game, or a whole game file, into a mod so that " +
+			"the game keeps the mod's copy. Without an accessToken it answers with the change and " +
+			"an accessToken; called again with the accessToken, it makes it.",
+	}, answer(s.override))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:  "fix",
+		Title: "Apply PMT's quick fix",
+		Description: "Lists the quick fixes PMT has for a file's diagnostics, or with a line " +
+			"makes the fix of the diagnostic there. With a line and no accessToken it answers " +
+			"with the edits and an accessToken; called again with the accessToken, it makes them.",
+	}, answer(s.fix))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:  "format",
+		Title: "Format a script file",
+		Description: "Formats a script file as PMT's editor does, keeping its indentation. " +
+			"Without an accessToken it answers with the edits and an accessToken; called again " +
+			"with the accessToken, it makes them.",
+	}, answer(s.format))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "read_listing",
+		Title:       "Read a mod's Workshop listing",
+		Annotations: readsOnly,
+		Description: "Reads a mod's Workshop listing as PMT keeps it: its title, description and " +
+			"tags, and the drafts of its next change note, from git and from the mod's changelog " +
+			"file.",
+	}, answer(s.readListing))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:  "write_listing",
+		Title: "Write a mod's Workshop listing",
+		Description: "Writes the title, the description or the next change note of a mod's " +
+			"Workshop listing, as PMT keeps them in the mod's folder. Nothing is published: the " +
+			"user does that in PMT. Without an accessToken it answers with the texts and an " +
+			"accessToken; called again with the accessToken, it writes them.",
+	}, answer(s.writeListing))
 }
 
-// readErrorLog returns the lines of the game's error log whose message holds
-// the query, up to the limit. With no query it gives the log's first lines.
-func (s *Service) readErrorLog(request textQuery) (health.GameLog, error) {
-	gameLog, err := s.Health.ListErrorLog()
-	gameLog.Findings = pickRows(gameLog.Findings, request.Query, request.Limit, func(finding health.Finding) string {
-		return lsp.JoinParts(finding.Message)
-	})
+func (s *Service) readErrorLog(request searchRequest) (health.ErrorLog, error) {
+	errorLog, err := s.Health.ListErrorLog()
+	errorLog.Diagnostics = pickRows(
+		errorLog.Diagnostics,
+		request.Search,
+		request.Limit,
+		func(diag health.Diagnostic) string {
+			return joinSentence(diag.Sentence)
+		},
+	)
 
-	return gameLog, err
+	return errorLog, err
 }
 
-// viewImage returns the file as a PNG whose longest side fits an agent's
-// picture. A DDS file gives the largest of its own mip levels that fits. A
-// picture with no level small enough, as a PNG or a TGA has none, is shrunk.
-// It returns an error if the file is in neither the workspace nor the game, or
-// is no picture PMT decodes.
-func (s *Service) viewImage(_ context.Context, _ *sdk.CallToolRequest, request document) (
-	*sdk.CallToolResult, any, error) {
+func joinSentence(segments []facts.SentenceSegment) string {
+	var buf strings.Builder
+	for _, seg := range segments {
+		buf.WriteString(seg.Text)
+	}
+
+	return buf.String()
+}
+
+func (s *Service) viewImage(
+	_ context.Context, _ *sdk.CallToolRequest, request fileRequest,
+) (*sdk.CallToolResult, any, error) {
 	if _, err := s.locateFile(request.Path); err != nil {
 		return nil, nil, err
 	}
 
-	file, err := os.ReadFile(request.Path)
+	content, err := os.ReadFile(request.Path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -184,14 +238,13 @@ func (s *Service) viewImage(_ context.Context, _ *sdk.CallToolRequest, request d
 		return nil, nil, err
 	}
 
-	// A DDS file's own smaller copies are taken first: the file's author
-	// made them, and nothing is decoded only to be thrown away.
-	level := 0
-	for level+1 < header.Mipmaps && max(header.Width, header.Height)>>level > imageSide {
-		level++
+	// Prefer the DDS file's own authored mip levels before software shrinking.
+	mipLevel := 0
+	for mipLevel+1 < header.Mipmaps && max(header.Width, header.Height)>>mipLevel > imageSide {
+		mipLevel++
 	}
 
-	picture, err := texture.Decode(file, level)
+	picture, err := texture.Decode(content, mipLevel)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -200,97 +253,96 @@ func (s *Service) viewImage(_ context.Context, _ *sdk.CallToolRequest, request d
 		picture = texture.Shrink(picture, float64(imageSide)/float64(longest))
 	}
 
-	var buffer bytes.Buffer
-	if err := png.Encode(&buffer, picture); err != nil {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, picture); err != nil {
 		return nil, nil, err
 	}
 
-	content := &sdk.ImageContent{Data: buffer.Bytes(), MIMEType: "image/png"}
+	imagePart := &sdk.ImageContent{Data: buf.Bytes(), MIMEType: "image/png"}
 
-	return &sdk.CallToolResult{Content: []sdk.Content{content}}, nil, nil
+	return &sdk.CallToolResult{Content: []sdk.Content{imagePart}}, nil, nil
 }
 
-// override previews copying a game definition, or a whole file where the
-// request has no line, into a mod, or makes the change a token names. It
-// returns an error if the mod is not the user's, no definition is at the
-// position, or the mod has the copy already.
-func (s *Service) override(request copying) (any, error) {
-	if request.Token != "" {
-		return s.confirm(request.Token)
+func (s *Service) override(request copyRequest) (any, error) {
+	if request.AccessToken != "" {
+		return s.confirm(request.AccessToken)
 	}
 
-	if err := s.checkMod(request.Mod); err != nil {
+	if err := s.verifyMod(request.Mod); err != nil {
 		return nil, err
 	}
 
 	if request.Line == 0 {
-		return s.preview(nil, request, func() (any, error) { return s.Workspace.CreateCopy(request.Path, request.Mod) })
+		return s.preview(nil, request, func() (any, error) {
+			return s.Workspace.CreateCopy(request.Path, request.Mod)
+		})
 	}
 
-	fix, err := s.LSP.BuildOverride(request.Path, request.Line, max(request.Column, 1), request.Mod)
+	fix, err := s.Editor.BuildOverride(request.Path, request.Line, max(request.Column, 1), request.Mod)
 	if err != nil || fix == nil {
-		return nil, errors.Join(err, errors.New("no definition the game keeps one copy of is at this position"))
+		return nil, errors.Join(
+			err, errors.New("no definition the game keeps one copy of is at this position"),
+		)
 	}
 
 	return s.previewFix(*fix)
 }
 
-// fix lists the quick fixes of a file's problems, or with a line previews the
-// fix of the first problem there that has one, or makes the change a token
-// names. It returns an error if no problem on the line has a fix.
-func (s *Service) fix(request fixing) (any, error) {
-	if request.Token != "" {
-		return s.confirm(request.Token)
+func (s *Service) fix(request fixRequest) (any, error) {
+	if request.AccessToken != "" {
+		return s.confirm(request.AccessToken)
 	}
 
-	diagnostics, err := s.LSP.Diagnose(request.Path)
+	diagnostics, err := s.Editor.Judge(request.Path)
 	if err != nil {
 		return nil, err
 	}
 
 	if request.Line > 0 {
-		diagnostics = slices.DeleteFunc(diagnostics, func(diagnostic lsp.Diagnostic) bool {
-			return diagnostic.Range.StartLine != request.Line
+		diagnostics = slices.DeleteFunc(diagnostics, func(diag jomini.Diagnostic) bool {
+			return diag.Range.StartLine != request.Line
 		})
 	}
 
-	fixes, err := s.LSP.ListFixes(request.Path, diagnostics)
+	fixes, err := s.Editor.ListFixes(request.Path, diagnostics)
 	if err != nil {
 		return nil, err
 	}
 
 	if request.Line == 0 {
 		rows := make([]fixRow, len(fixes))
-		for position, fix := range fixes {
-			rows[position] = fixRow{Title: fix.Title, Code: fix.Code, Line: findLine(diagnostics, fix.Code)}
+		for pos, fix := range fixes {
+			rows[pos] = fixRow{
+				Title: fix.Title,
+				Code:  fix.Code,
+				Line:  findDiagnosticLine(diagnostics, fix.Code),
+			}
 		}
 
 		return rows, nil
 	}
 
 	if len(fixes) == 0 {
-		return nil, fmt.Errorf("PMT has no quick fix for a problem on line %d; diagnose lists the problems", request.Line)
+		return nil, fmt.Errorf(
+			"PMT has no quick fix for a diagnostic on line %d; diagnose lists the diagnostics",
+			request.Line,
+		)
 	}
 
 	return s.previewFix(fixes[0])
 }
 
-// findLine returns the line of the first diagnostic with the given code, 0 if
-// none has it.
-func findLine(diagnostics []lsp.Diagnostic, code string) int {
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Code == code {
-			return diagnostic.Range.StartLine
+func findDiagnosticLine(diagnostics []jomini.Diagnostic, code string) int {
+	for _, diag := range diagnostics {
+		if diag.Code == code {
+			return diag.Range.StartLine
 		}
 	}
 
 	return 0
 }
 
-// previewFix keeps a quick fix under a token and returns it with the token.
-// Made, the fix first creates the file it names, if any, then writes its
-// edits.
-func (s *Service) previewFix(fix lsp.Fix) (any, error) {
+func (s *Service) previewFix(fix editor.Fix) (any, error) {
 	return s.preview(slices.Collect(maps.Keys(fix.Edits)), fix, func() (any, error) {
 		if fix.Creates != "" && !isFile(fix.Creates) {
 			if err := s.Workspace.CreateFile(fix.Creates); err != nil {
@@ -302,26 +354,22 @@ func (s *Service) previewFix(fix lsp.Fix) (any, error) {
 	})
 }
 
-// isFile reports whether a path is a file on disk.
 func isFile(path string) bool {
 	stat, err := os.Stat(path)
 
 	return err == nil && !stat.IsDir()
 }
 
-// format previews formatting a script file with the editor's indent settings,
-// or makes the change a token names. It returns an error if the file needs no
-// change, is no script, or does not parse.
-func (s *Service) format(request formatting) (any, error) {
-	if request.Token != "" {
-		return s.confirm(request.Token)
+func (s *Service) format(request formatRequest) (any, error) {
+	if request.AccessToken != "" {
+		return s.confirm(request.AccessToken)
 	}
 
-	size, _ := s.Workspace.Config.LookupSetting("", "ide.indentation")
-	unit, _ := s.Workspace.Config.LookupSetting("", "ide.indentWith")
+	size, _ := s.Workspace.Config.LookupSetting("", "code.indentation")
+	unit, _ := s.Workspace.Config.LookupSetting("", "code.indentWith")
 	tabSize, _ := strconv.Atoi(size)
 
-	edits, err := s.LSP.Format(request.Path, tabSize, unit == "spaces")
+	edits, err := s.Editor.Format(request.Path, tabSize, unit == "spaces")
 	if err != nil {
 		return nil, err
 	}
@@ -330,34 +378,30 @@ func (s *Service) format(request formatting) (any, error) {
 		return nil, errors.New("the file needs no formatting, or is no script file PMT can parse")
 	}
 
-	change := map[string][]lsp.Edit{request.Path: edits}
+	change := map[string][]editor.Edit{request.Path: edits}
 
-	return s.preview([]string{request.Path}, change, func() (any, error) { return s.writeEdits(change) })
+	return s.preview([]string{request.Path}, change, func() (any, error) {
+		return s.writeEdits(change)
+	})
 }
 
-// readListing returns one of a mod's Steam pages and the drafts of its next
-// change note. A failure to read the drafts, as where the mod has no git,
-// leaves them out.
-func (s *Service) readListing(request listingKey) (listingNotes, error) {
-	listing, err := s.Steam.ReadListing(request.Mod, request.Key)
+func (s *Service) readListing(request listingRequest) (listingAnswer, error) {
+	listing, err := s.Publish.ReadListing(request.Mod, request.Key)
 	if err != nil {
-		return listingNotes{}, err
+		return listingAnswer{}, err
 	}
 
-	notes, _ := s.Steam.ListChangeNotes(request.Mod, request.Key)
+	notes, _ := s.Publish.ListChangeNotes(request.Mod, request.Key)
 
-	return listingNotes{Listing: listing, ChangeNotes: notes}, nil
+	return listingAnswer{Listing: listing, ChangeNotes: notes}, nil
 }
 
-// writeListing previews writing the texts the request gives to one of a
-// mod's Steam pages, or makes the change a token names. It returns an error
-// if the mod has no such page or the request gives no text.
-func (s *Service) writeListing(request listingTexts) (any, error) {
-	if request.Token != "" {
-		return s.confirm(request.Token)
+func (s *Service) writeListing(request listingWriteRequest) (any, error) {
+	if request.AccessToken != "" {
+		return s.confirm(request.AccessToken)
 	}
 
-	listing, err := s.Steam.ReadListing(request.Mod, request.Key)
+	listing, err := s.Publish.ReadListing(request.Mod, request.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -379,6 +423,6 @@ func (s *Service) writeListing(request listingTexts) (any, error) {
 	}
 
 	return s.preview(nil, request, func() (any, error) {
-		return "written", s.Steam.WriteListing(request.Mod, request.Key, listing)
+		return "written", s.Publish.WriteListing(request.Mod, request.Key, listing)
 	})
 }

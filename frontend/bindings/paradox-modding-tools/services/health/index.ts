@@ -7,15 +7,15 @@ export {
 };
 
 export type {
-    Change,
-    Check,
+    CheckCount,
     Compared,
-    Finding,
-    GameLog,
-    Group,
+    Diagnostic,
+    ErrorLog,
     Overview,
+    RemovedReference,
     Report,
+    ReportGroup,
     Snippet,
     Tally,
-    Use
+    WinnerChange
 } from "./models.js";

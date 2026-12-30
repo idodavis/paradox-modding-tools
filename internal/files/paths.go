@@ -1,4 +1,4 @@
-// paths.go compares and joins paths and ranks search matches.
+// paths.go compares and joins paths.
 
 package files
 
@@ -7,28 +7,28 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 )
 
-// ToKey returns the key a path is compared by: lower case, with slashes.
-func ToKey(path string) string {
+// FoldPath returns a folded path to compare by: lower case, with forward
+// slashes.
+func FoldPath(path string) string {
 	return strings.ToLower(toSlash(path))
 }
 
-// ToRel returns a path below a root, with slashes, or false if it is not
-// under the root. The root matches in any letter case.
-func ToRel(root, path string) (string, bool) {
-	key := ToKey(root)
-	if !strings.HasPrefix(ToKey(path), key+"/") {
+// ToRelativePath returns a path below a root, with slashes, or false if it is
+// not under the root. The root matches in any letter case.
+func ToRelativePath(root, path string) (string, bool) {
+	foldedRoot := FoldPath(root)
+	if !strings.HasPrefix(FoldPath(path), foldedRoot+"/") {
 		return "", false
 	}
 
 	// Cut by segment count, because lower-casing can change a text's length.
-	segments := strings.Count(key, "/") + 1
+	segments := strings.Count(foldedRoot, "/") + 1
 
 	return strings.SplitN(toSlash(path), "/", segments+1)[segments], true
 }
@@ -40,7 +40,7 @@ func Join(root, rel string) string {
 
 // IsUnder reports whether a path is under a root.
 func IsUnder(root, path string) bool {
-	_, ok := ToRel(root, path)
+	_, ok := ToRelativePath(root, path)
 
 	return ok
 }
@@ -48,7 +48,7 @@ func IsUnder(root, path string) bool {
 // IsWithin reports whether a path is a root or under it. An empty root holds
 // nothing.
 func IsWithin(root, path string) bool {
-	return root != "" && (ToKey(root) == ToKey(path) || IsUnder(root, path))
+	return root != "" && (FoldPath(root) == FoldPath(path) || IsUnder(root, path))
 }
 
 // ToSlug turns a text into lower-case ASCII words joined by `_`. It returns
@@ -78,35 +78,6 @@ func ToSlug(text string) string {
 	}
 
 	return slug.String()
-}
-
-// ClassifyMatch ranks a lower-case path against a lower-case query: 0 if the
-// last element is the query, 1 if it starts with it, 2 if the path holds it,
-// 3 if it holds its letters in order, -1 for none.
-func ClassifyMatch(path, query string) int {
-	last := path[strings.LastIndexByte(path, '/')+1:]
-
-	switch {
-	case last == query:
-		return 0
-	case strings.HasPrefix(last, query):
-		return 1
-	case strings.Contains(path, query):
-		return 2
-	}
-
-	matched := 0
-	for _, character := range path {
-		if wanted, size := utf8.DecodeRuneInString(query[matched:]); matched < len(query) && character == wanted {
-			matched += size
-		}
-	}
-
-	if matched == len(query) {
-		return 3
-	}
-
-	return -1
 }
 
 // toSlash cleans a path and writes it with forward slashes. A backslash is

@@ -1,7 +1,6 @@
-<!-- A condition in words, each word colored by what it is to the engine, each definition it names a chip. -->
 <script lang="ts">
-import { KeywordClass } from "@internal/lang/models";
 import type { Condition, Node } from "@services/almanac/models";
+
 import DefinitionPill from "./DefinitionPill.vue";
 import { labelOf } from "./NodePicture.vue";
 
@@ -51,7 +50,7 @@ export function phrase(condition: Condition, refused: boolean): Piece[] {
     const kinds = [...new Set(nodes.map((node) => node.what))].join(", ");
     return [...joinNodes(nodes), word(`(${kinds})`, "aside")];
   }
-  const block = condition.class === KeywordClass.KeywordClassList ? "list" : condition.negated ? "refused" : "logic";
+  const block = condition.class === "list" ? "list" : condition.negated ? "refused" : "logic";
   const value = !nodes.length && (condition.title || condition.value);
   return [
     ...(condition.negated && !condition.class ? [word("not", "refused")] : []),

@@ -7,7 +7,7 @@ import {
   type Router,
 } from "vue-router";
 
-import { saveUnsaved } from "../pages/ide/editor/models";
+import { saveUnsaved } from "@/pages/code/editor/models";
 import { loadQuery, stateQuery } from "../queries";
 import { THIS_WINDOW, useWindowsStore } from "../stores/windows";
 import { useWorkspaceStore } from "../stores/workspace";
@@ -17,11 +17,11 @@ const ROUTES = {
   library: { path: "/library", component: () => import("../pages/library/LibraryPage.vue") },
   "new-mod": { path: "/new-mod", component: () => import("../pages/newmod/NewModPage.vue") },
   wizard: { path: "/wizard", component: () => import("../pages/wizard/WizardPage.vue") },
-  "workspace-ide": { path: "", component: () => import("../pages/ide/WorkspaceIdePage.vue") },
+  code: { path: "code", component: () => import("../pages/code/CodePage.vue") },
   almanac: { path: "almanac", component: () => import("../pages/almanac/AlmanacPage.vue") },
   health: { path: "health", component: () => import("../pages/health/HealthPage.vue") },
   "patch-center": { path: "patch-center", component: () => import("../pages/patch/PatchCenterPage.vue") },
-  release: { path: "release", component: () => import("../pages/publish/ReleasePage.vue") },
+  publish: { path: "publish", component: () => import("../pages/publish/ReleasePage.vue") },
 } satisfies Record<PageName, Pick<RouteRecordRaw, "path" | "component">>;
 
 /**

@@ -1,11 +1,11 @@
-<!-- Shows a message's parts, each fact in its own style. A fact named again shows as plain text. -->
+<!-- Shows a sentence's segments, each fact in its own style. A fact named again shows as plain text. -->
 <script setup lang="ts">
 import { computed } from "vue";
 
-import type { Part } from "@services/lsp/models";
-import { useWorkspaceStore, VANILLA } from "../stores/workspace";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import type { SentenceSegment } from "@internal/facts/models";
 
-const { parts = [] } = defineProps<{ parts?: readonly Part[] | null }>();
+const { segments = [] } = defineProps<{ segments?: readonly SentenceSegment[] | null }>();
 
 const workspace = useWorkspaceStore();
 /** The text color of the game's and each mod's name. */
@@ -20,16 +20,16 @@ const modColors = computed(
 );
 
 /**
- * drawn holds each part with its style: plain for a fact shown before, a mod in its color with the 's after it, a path
- * split into folder and file, and code split after each underscore, where its line may break.
+ * drawn holds each segment with its style: plain for a fact shown before, a mod in its color with the 's after it, a
+ * path split into folder and file, and code split after each underscore, where its line may break.
  */
 const drawn = computed(() => {
   const keys = new Set<string>();
-  const styled = (parts ?? []).map((part) => {
-    const key = `${part.style}:${part.text}`;
-    const style = keys.has(key) ? "" : part.style;
+  const styled = (segments ?? []).map((segment) => {
+    const key = `${segment.style}:${segment.text}`;
+    const style = keys.has(key) ? "" : segment.style;
     keys.add(key);
-    return { text: part.text, style };
+    return { text: segment.text, style };
   });
   return styled.map(({ text, style }, index) => {
     const gainsPossessive = style === "mod" && !!styled[index + 1]?.text.startsWith("'s");
@@ -48,21 +48,21 @@ const drawn = computed(() => {
 </script>
 
 <template>
-  <template v-for="(part, index) in drawn" :key="index">
+  <template v-for="(segment, index) in drawn" :key="index">
     <b
-      v-if="part.style === 'mod' || part.style === 'count'"
+      v-if="segment.style === 'mod' || segment.style === 'count'"
       class="font-semibold text-highlighted tabular-nums"
-      :style="part.color ? { color: part.color } : undefined"
-      >{{ part.text }}</b
+      :style="segment.color ? { color: segment.color } : undefined"
+      >{{ segment.text }}</b
     >
     <code
-      v-else-if="part.style === 'code'"
+      v-else-if="segment.style === 'code'"
       class="rounded-sm bg-elevated px-1 py-px font-mono text-[0.88em] box-decoration-clone wrap-anywhere text-default"
-      ><template v-for="(piece, at) in part.pieces" :key="at">{{ piece }}<wbr /></template
+      ><template v-for="(piece, at) in segment.pieces" :key="at">{{ piece }}<wbr /></template
     ></code>
-    <span v-else-if="part.style === 'path'" class="font-mono text-[0.92em] wrap-anywhere text-dimmed"
-      >{{ part.folder }}<span class="font-medium text-highlighted">{{ part.file }}</span></span
+    <span v-else-if="segment.style === 'path'" class="font-mono text-[0.92em] wrap-anywhere text-dimmed"
+      >{{ segment.folder }}<span class="font-medium text-highlighted">{{ segment.file }}</span></span
     >
-    <template v-else>{{ part.text }}</template>
+    <template v-else>{{ segment.text }}</template>
   </template>
 </template>

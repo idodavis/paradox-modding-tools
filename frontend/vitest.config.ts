@@ -7,6 +7,7 @@ export default defineConfig({
   test: { include: ["src/**/*.test.ts"], environment: "node", setupFiles: ["vitest.setup.ts"] },
   resolve: {
     alias: {
+      "@/": `${path.resolve(import.meta.dirname, "src")}/`,
       "@services": path.resolve(import.meta.dirname, "bindings/paradox-modding-tools/services"),
       "@internal": path.resolve(import.meta.dirname, "bindings/paradox-modding-tools/internal"),
     },

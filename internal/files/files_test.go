@@ -86,22 +86,20 @@ func TestIsBinary(t *testing.T) {
 	}
 }
 
-// TestToKey checks the key of Windows and POSIX spellings.
-func TestToKey(t *testing.T) {
-	keys := map[string]string{
+func TestFoldPath(t *testing.T) {
+	folded := map[string]string{
 		`C:\Mods\My Mod\events\..\common/traits.txt`: "c:/mods/my mod/common/traits.txt",
 		"/home/me/Mods/x/":                           "/home/me/mods/x",
 		"C:/MODS/x/./y":                              "c:/mods/x/y",
 	}
-	for path, key := range keys {
-		if ToKey(path) != key {
-			t.Errorf("ToKey(%q) = %q, want %q", path, ToKey(path), key)
+	for path, want := range folded {
+		if FoldPath(path) != want {
+			t.Errorf("FoldPath(%q) = %q, want %q", path, FoldPath(path), want)
 		}
 	}
 }
 
-// TestToRel checks a path against a root in both spellings, and IsUnder with it.
-func TestToRel(t *testing.T) {
+func TestToRelativePath(t *testing.T) {
 	rows := []struct {
 		root, path, rel string
 		ok              bool
@@ -114,9 +112,9 @@ func TestToRel(t *testing.T) {
 		{`C:\Users\İsmail\mod`, `C:\Users\İsmail\mod\common\x.txt`, "common/x.txt", true},
 	}
 	for _, row := range rows {
-		rel, ok := ToRel(row.root, row.path)
+		rel, ok := ToRelativePath(row.root, row.path)
 		if rel != row.rel || ok != row.ok || IsUnder(row.root, row.path) != row.ok {
-			t.Errorf("ToRel(%q, %q) = %q, %v, want %q, %v", row.root, row.path, rel, ok, row.rel, row.ok)
+			t.Errorf("ToRelativePath(%q, %q) = %q, %v, want %q, %v", row.root, row.path, rel, ok, row.rel, row.ok)
 		}
 	}
 }
@@ -179,22 +177,29 @@ func TestMatchIgnore(t *testing.T) {
 	}
 }
 
-// TestWalkRoot checks the walk of the fixture install: every file once, in order, with a dot folder skipped.
 func TestWalkRoot(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "testdata", "ck3", "game"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := Root{Dir: dir, Origin: "vanilla"}
+	root := Root{Folder: dir, Origin: "vanilla"}
 	list, err := Walk(root)
 	if err != nil || len(list) != 61 {
 		t.Fatalf("Walk listed %d files, %v, want 61", len(list), err)
 	}
-	if !slices.IsSortedFunc(list, func(file, other File) int { return strings.Compare(file.Rel, other.Rel) }) {
+	if !slices.IsSortedFunc(list, func(file, other File) int {
+		return strings.Compare(file.RelativePath, other.RelativePath)
+	}) {
 		t.Error("the walk is not in order")
 	}
 	rel := "common/coat_of_arms/coat_of_arms/v_coats.txt"
-	first := File{Path: Join(dir, rel), Key: ToKey(Join(dir, rel)), Rel: rel, Origin: "vanilla", Format: FormatScript}
+	first := File{
+		Path:         Join(dir, rel),
+		FoldedPath:   FoldPath(Join(dir, rel)),
+		RelativePath: rel,
+		Origin:       "vanilla",
+		Format:       FormatScript,
+	}
 	if list[0] != first {
 		t.Errorf("first file = %+v, want %+v", list[0], first)
 	}
@@ -207,14 +212,12 @@ func TestWalkRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err = Walk(Root{Dir: mod, Origin: "mod"})
-	if err != nil || len(list) != 2 || list[0].Rel != descriptor || list[0].Format != FormatDescriptor {
+	list, err = Walk(Root{Folder: mod, Origin: "mod"})
+	if err != nil || len(list) != 2 || list[0].RelativePath != descriptor || list[0].Format != FormatDescriptor {
 		t.Errorf("Walk over a mod listed %+v, %v, want %s and common/m.txt", list, err, descriptor)
 	}
 }
 
-// TestWalkInstalls checks, on each real install the environment names, that Walk lists the same files as
-// filepath.WalkDir with the same skips.
 func TestWalkInstalls(t *testing.T) {
 	for _, env := range []string{"PMT_TEST_INSTALL_CK3", "PMT_TEST_INSTALL_VIC3", "PMT_TEST_INSTALL_EU5"} {
 		t.Run(env, func(t *testing.T) {
@@ -222,7 +225,7 @@ func TestWalkInstalls(t *testing.T) {
 			if dir == "" {
 				t.Skipf("%s is not set", env)
 			}
-			list, err := Walk(Root{Dir: dir})
+			list, err := Walk(Root{Folder: dir})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -234,7 +237,7 @@ func TestWalkInstalls(t *testing.T) {
 				if child.IsDir() && path != dir && strings.HasPrefix(child.Name(), ".") && child.Name() != ".metadata" {
 					return fs.SkipDir
 				}
-				if rel, ok := ToRel(dir, path); ok && !child.IsDir() {
+				if rel, ok := ToRelativePath(dir, path); ok && !child.IsDir() {
 					rels = append(rels, rel)
 				}
 				return nil
@@ -243,7 +246,7 @@ func TestWalkInstalls(t *testing.T) {
 				t.Fatal(err)
 			}
 			slices.Sort(rels)
-			if !slices.EqualFunc(list, rels, func(file File, rel string) bool { return file.Rel == rel }) {
+			if !slices.EqualFunc(list, rels, func(file File, rel string) bool { return file.RelativePath == rel }) {
 				t.Errorf("Walk listed %d files, filepath.WalkDir %d", len(list), len(rels))
 			}
 		})

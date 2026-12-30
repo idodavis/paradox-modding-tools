@@ -14,24 +14,19 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AgentChanged = "agent:changed";
 
 /**
- * Name of the custom event "config:changed".
+ * Name of the custom event "app:config-changed".
  */
-export const ConfigChanged = "config:changed";
+export const AppConfigChanged = "app:config-changed";
 
 /**
- * Name of the custom event "errorlog:changed".
+ * Name of the custom event "app:window-closed".
  */
-export const ErrorlogChanged = "errorlog:changed";
+export const AppWindowClosed = "app:window-closed";
 
 /**
- * Name of the custom event "fs:changed".
+ * Name of the custom event "app:window-closing".
  */
-export const FsChanged = "fs:changed";
-
-/**
- * Name of the custom event "game:exited".
- */
-export const GameExited = "game:exited";
+export const AppWindowClosing = "app:window-closing";
 
 /**
  * Name of the custom event "git:changed".
@@ -49,14 +44,9 @@ export const GitOutput = "git:output";
 export const GitRunning = "git:running";
 
 /**
- * Name of the custom event "install:scanned".
+ * Name of the custom event "health:error-log-changed".
  */
-export const InstallScanned = "install:scanned";
-
-/**
- * Name of the custom event "install:scanning".
- */
-export const InstallScanning = "install:scanning";
+export const HealthErrorLogChanged = "health:error-log-changed";
 
 /**
  * Name of the custom event "mcp:show".
@@ -64,19 +54,19 @@ export const InstallScanning = "install:scanning";
 export const McpShow = "mcp:show";
 
 /**
- * Name of the custom event "patch:updated".
+ * Name of the custom event "patchcenter:updated".
  */
-export const PatchUpdated = "patch:updated";
+export const PatchcenterUpdated = "patchcenter:updated";
 
 /**
- * Name of the custom event "release:changed".
+ * Name of the custom event "publish:listing-changed".
  */
-export const ReleaseChanged = "release:changed";
+export const PublishListingChanged = "publish:listing-changed";
 
 /**
- * Name of the custom event "review:changed".
+ * Name of the custom event "publish:progress".
  */
-export const ReviewChanged = "review:changed";
+export const PublishProgress = "publish:progress";
 
 /**
  * Name of the custom event "search:hits".
@@ -84,19 +74,14 @@ export const ReviewChanged = "review:changed";
 export const SearchHits = "search:hits";
 
 /**
- * Name of the custom event "shell:exited".
+ * Name of the custom event "terminal:shell-exited".
  */
-export const ShellExited = "shell:exited";
+export const TerminalShellExited = "terminal:shell-exited";
 
 /**
- * Name of the custom event "shell:started".
+ * Name of the custom event "terminal:shell-started".
  */
-export const ShellStarted = "shell:started";
-
-/**
- * Name of the custom event "steam:progress".
- */
-export const SteamProgress = "steam:progress";
+export const TerminalShellStarted = "terminal:shell-started";
 
 /**
  * Name of the custom event "wiki:progress".
@@ -109,16 +94,6 @@ export const WikiProgress = "wiki:progress";
 export const WikiUpdated = "wiki:updated";
 
 /**
- * Name of the custom event "window:closed".
- */
-export const WindowClosed = "window:closed";
-
-/**
- * Name of the custom event "window:closing".
- */
-export const WindowClosing = "window:closing";
-
-/**
  * Name of the custom event "workspace:closed".
  */
 export const WorkspaceClosed = "workspace:closed";
@@ -129,7 +104,32 @@ export const WorkspaceClosed = "workspace:closed";
 export const WorkspaceFailed = "workspace:failed";
 
 /**
+ * Name of the custom event "workspace:file-changed".
+ */
+export const WorkspaceFileChanged = "workspace:file-changed";
+
+/**
+ * Name of the custom event "workspace:game-exited".
+ */
+export const WorkspaceGameExited = "workspace:game-exited";
+
+/**
+ * Name of the custom event "workspace:install-progress".
+ */
+export const WorkspaceInstallProgress = "workspace:install-progress";
+
+/**
+ * Name of the custom event "workspace:install-scanned".
+ */
+export const WorkspaceInstallScanned = "workspace:install-scanned";
+
+/**
  * Name of the custom event "workspace:opened".
  */
 export const WorkspaceOpened = "workspace:opened";
+
+/**
+ * Name of the custom event "workspace:review-changed".
+ */
+export const WorkspaceReviewChanged = "workspace:review-changed";
 

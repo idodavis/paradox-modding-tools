@@ -7,7 +7,7 @@ import { ref, shallowReactive, shallowRef, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { Format } from "@internal/files/models";
-import type { Fix } from "@services/lsp/models";
+import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 import type { IPosition, IRange } from "monaco-editor";
@@ -21,14 +21,14 @@ import {
   openModel,
   renameModel,
   unsavedModels,
-} from "../pages/ide/editor/models";
-import { VIEWS } from "../pages/ide/editor/tabs";
+} from "@/pages/code/editor/models";
+import { VIEWS } from "@/pages/code/editor/tabs";
 import { fileQuery, loadQuery, placeQuery, workspacesQuery } from "../queries";
 import { useSettingsStore } from "./settings";
 import { HAS_EDITORS, IS_EXPLORER, THIS_WINDOW, useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
-/** A Mode is what the IDE shows of the active file: its code, or Visual, the picture it draws. */
+/** A Mode is what Code shows of the active file: its code, or Visual, the picture it draws. */
 export type Mode = "code" | "visual";
 
 /** A DiffSide names the two revisions a diff tab compares. */
@@ -89,14 +89,14 @@ export const useEditorStore = defineStore("editor", () => {
   const router = useRouter();
   // Listening to storage would pause this store's writes for a tick and drop a change.
   const layouts = useLocalStorage<Record<string, SavedLayout>>(
-    "pmt.ide.layouts",
+    "pmt.code.layouts",
     {},
     { listenToStorageChanges: false },
   );
-  const wiki = useLocalStorage("pmt.ide.wiki", false);
-  const panel = useLocalStorage("pmt.ide.panel", "");
+  const wiki = useLocalStorage("pmt.code.wiki", false);
+  const panel = useLocalStorage("pmt.code.panel", "");
   // The workspace the window last showed. A reload, which session storage outlives, keeps its tab in front.
-  const lastWorkspace = useSessionStorage("pmt.ide.shown", "");
+  const lastWorkspace = useSessionStorage("pmt.code.shown", "");
   // The panel opens on Problems with each workspace, so no shell starts until Terminal is picked.
   if (THIS_WINDOW === "main") {
     watch(
@@ -107,8 +107,10 @@ export const useEditorStore = defineStore("editor", () => {
       { immediate: true },
     );
   }
-  const compareFile = useLocalStorage<Place | null>("pmt.ide.compare", null, { serializer: StorageSerializers.object });
-  const recent = useLocalStorage<Place[]>(() => `pmt.ide.recent.${workspace.activeId()}`, []);
+  const compareFile = useLocalStorage<Place | null>("pmt.code.compare", null, {
+    serializer: StorageSerializers.object,
+  });
+  const recent = useLocalStorage<Place[]>(() => `pmt.code.recent.${workspace.activeId()}`, []);
   const mode = shallowRef<Mode>("code");
   const state = ref<Layout>(makeLayout());
   const activeId = shallowRef(state.value.rows[0]?.columns[0]?.id ?? "");
@@ -122,18 +124,18 @@ export const useEditorStore = defineStore("editor", () => {
   const visits = shallowRef<Visit[]>([]);
   const current = shallowRef(-1);
   /**
-   * The place in the history at which the IDE page was last entered from another page, by a link, the page bar or
-   * the page history. Going back from it leaves the IDE.
+   * The place in the history at which Code was last entered from another page, by a link, the page bar or the page
+   * history. Going back from it leaves Code.
    */
   const entry = shallowRef(-1);
   router.afterEach((to, from) => {
-    if (to.name === "workspace-ide" && from.name !== to.name) entry.value = current.value;
+    if (to.name === "code" && from.name !== to.name) entry.value = current.value;
   });
 
   const { mutate: openPlace } = useMutation({
     mutation: ({ place, range }: { place: Place; range?: IRange }) => openFile(place, range),
     onError: (_error, { place }) => {
-      recent.value = recent.value.filter((candidate) => candidate.key !== place.key);
+      recent.value = recent.value.filter((other) => other.foldedPath !== place.foldedPath);
     },
   });
   const { mutateAsync: openPath } = useMutation({
@@ -151,9 +153,9 @@ export const useEditorStore = defineStore("editor", () => {
 
   /** dropFile closes every tab of a file and forgets its place. */
   function dropFile(place: Place): void {
-    const id = tabId({ key: place.key });
+    const id = tabId({ key: place.foldedPath });
     while (find(id)) close(id);
-    places.delete(place.key);
+    places.delete(place.foldedPath);
   }
 
   /** applyFixAsync applies a quick fix: creates its file, edits the models, and shows the place it reveals. */
@@ -195,23 +197,25 @@ export const useEditorStore = defineStore("editor", () => {
     },
     { deep: true },
   );
-  Events.On("fs:changed", ({ data }) => {
+  Events.On("workspace:file-changed", ({ data }) => {
     if (!data.deleted) {
       void applyChange(data.path);
       return;
     }
     void loadQuery(placeQuery(data.path)).then((place) => {
       if (!place) return;
-      for (const { key } of listUnder(place.key)) {
-        const id = tabId({ key });
-        while (!findModel(key)?.unsaved && find(id)) close(id);
+      for (const { foldedPath } of listUnder(place.foldedPath)) {
+        const id = tabId({ key: foldedPath });
+        while (!findModel(foldedPath)?.unsaved && find(id)) close(id);
       }
     });
   });
 
-  /** listUnder lists the places of the open files at the given key or under it. */
-  function listUnder(key: string): Place[] {
-    return [...places.values()].filter((place) => place.key === key || place.key.startsWith(`${key}/`));
+  /** listUnder lists the places of the open files at the given folded path or under it. */
+  function listUnder(foldedPath: string): Place[] {
+    return [...places.values()].filter(
+      (place) => place.foldedPath === foldedPath || place.foldedPath.startsWith(`${foldedPath}/`),
+    );
   }
 
   function makeLayout(): Layout {
@@ -261,13 +265,13 @@ export const useEditorStore = defineStore("editor", () => {
 
   /** openFile remembers a file's place and opens its model, if the file is text. */
   async function openFile(place: Place, range?: IRange): Promise<void> {
-    places.set(place.key, place);
+    places.set(place.foldedPath, place);
     if (VIEWS[place.format].view !== "code") return;
     if ((await loadQuery(fileQuery(place.path)))?.binary) return;
     const model = await openModel(place);
     if (!range) return;
     model.caret = { line: range.startLineNumber, column: range.startColumn };
-    request.value = { key: place.key, range };
+    request.value = { key: place.foldedPath, range };
   }
 
   function listGroups(): Group[] {
@@ -371,7 +375,7 @@ export const useEditorStore = defineStore("editor", () => {
 
   /**
    * showView shows the active tab's code or Visual. A Markdown file's tab switches alone; a drawable file takes the
-   * IDE into Visual or out of it.
+   * page into Visual or out of it.
    */
   const showView = (view: Mode): void => {
     const tab = activeTab();
@@ -397,7 +401,7 @@ export const useEditorStore = defineStore("editor", () => {
     const group = find(id, preferred)?.group ?? preferred;
     if (!group) return;
     if (place) {
-      places.set(place.key, place);
+      places.set(place.foldedPath, place);
       record(locate(place));
     }
     add(group, { ...target, id, preview: !!SOURCES[source].preview });
@@ -414,20 +418,23 @@ export const useEditorStore = defineStore("editor", () => {
     if (place.isDir) return;
     const windows = useWindowsStore();
     const target =
-      windows.holderOf(place.key) || windows.explorerOf(place) || (HAS_EDITORS && !IS_EXPLORER ? THIS_WINDOW : "main");
+      windows.holderOf(place.foldedPath) ||
+      windows.explorerOf(place) ||
+      (HAS_EDITORS && !IS_EXPLORER ? THIS_WINDOW : "main");
     if (target !== THIS_WINDOW) return windows.showElsewhere(target, place, selection, source);
     const group = activeGroup();
     if (!group) return;
     const row = SOURCES[source];
-    recent.value = [place, ...recent.value.filter((candidate) => candidate.key !== place.key)].slice(0, RECENT);
+    const others = recent.value.filter((other) => other.foldedPath !== place.foldedPath);
+    recent.value = [place, ...others].slice(0, RECENT);
     const range = selection && toRange(selection);
     const start = range && { lineNumber: range.startLineNumber, column: range.startColumn };
     if (row.record !== false) record(start ? { place, position: start } : locate(place));
     const page = router.currentRoute.value.name;
-    if (THIS_WINDOW === "main" && page && page !== "workspace-ide") {
-      void router.push({ name: "workspace-ide", params: { id: workspace.activeId() } });
+    if (THIS_WINDOW === "main" && page && page !== "code") {
+      void router.push({ name: "code", params: { id: workspace.activeId() } });
     }
-    const id = tabId({ key: place.key });
+    const id = tabId({ key: place.foldedPath });
     const isShown = activeTab()?.id === id;
     // Follow replaces only its own preview tab, so the user's is pinned.
     if (row.follow && row.preview) {
@@ -436,10 +443,10 @@ export const useEditorStore = defineStore("editor", () => {
     agentTab.value = row.follow ? id : "";
     const tab = group.tabs.find((candidate) => candidate.id === id);
     if (tab && !row.preview) tab.preview = false;
-    places.set(place.key, place);
-    add(group, { id, key: place.key, preview: !!row.preview });
+    places.set(place.foldedPath, place);
+    add(group, { id, key: place.foldedPath, preview: !!row.preview });
     openPlace({ place, range });
-    if (!isShown && !row.follow && place.drawable && useSettingsStore().isOn("draw.openVisual")) {
+    if (!isShown && !row.follow && place.drawable && useSettingsStore().isOn("visual.openVisual")) {
       mode.value = "visual";
     }
   };
@@ -447,7 +454,7 @@ export const useEditorStore = defineStore("editor", () => {
   /** showVisual shows a place, then enters Visual if the file is drawable and active in this window. */
   const showVisual = (place: Place, selection?: IPosition | IRange): void => {
     show(place, selection);
-    if (place.drawable && activeFile()?.key === place.key) mode.value = "visual";
+    if (place.drawable && activeFile()?.foldedPath === place.foldedPath) mode.value = "visual";
   };
 
   /** findRequest returns the range a file was shown with, or undefined once an editor has moved to it. */
@@ -484,7 +491,7 @@ export const useEditorStore = defineStore("editor", () => {
     if (!target) return;
     const here = locate();
     const kept = visits.value.slice(0, current.value + 1);
-    if (here && kept.at(-1)?.place.key === here.place.key) kept.pop();
+    if (here && kept.at(-1)?.place.foldedPath === here.place.foldedPath) kept.pop();
     for (const visit of here ? [here, target] : [target]) if (!isSame(kept.at(-1), visit)) kept.push(visit);
     entry.value -= Math.max(0, kept.length - HISTORY);
     visits.value = kept.slice(-HISTORY);
@@ -493,11 +500,11 @@ export const useEditorStore = defineStore("editor", () => {
 
   /**
    * go moves through the history by the given number of places, -1 back and 1 forward. It returns false at either
-   * end, and going back from the place the IDE was entered at from another page.
+   * end, and going back from the place Code was entered at from another page.
    */
   const go = (steps: number): boolean => {
     const here = locate();
-    if (here && visits.value[current.value]?.place.key === here.place.key) {
+    if (here && visits.value[current.value]?.place.foldedPath === here.place.foldedPath) {
       visits.value = visits.value.with(current.value, here);
     } else if (here) {
       record(here);
@@ -511,13 +518,17 @@ export const useEditorStore = defineStore("editor", () => {
 
   /** locate returns a visit to the given file, or the active one, at its caret. It is undefined for no file. */
   function locate(place = activeFile()): Visit | undefined {
-    const caret = place && findModel(place.key)?.caret;
+    const caret = place && findModel(place.foldedPath)?.caret;
     return place ? { place, position: { lineNumber: caret?.line ?? 1, column: caret?.column ?? 1 } } : undefined;
   }
 
   /** isSame reports whether a visit is to the same line of the same file as another. */
   function isSame(visit: Visit | undefined, other: Visit): boolean {
-    return !!visit && visit.place.key === other.place.key && visit.position.lineNumber === other.position.lineNumber;
+    return (
+      !!visit &&
+      visit.place.foldedPath === other.place.foldedPath &&
+      visit.position.lineNumber === other.position.lineNumber
+    );
   }
 
   const activate = (groupId: string): void => {
@@ -552,7 +563,7 @@ export const useEditorStore = defineStore("editor", () => {
       .map((tab) => tab.key);
     return [...new Set(tabs.map((tab) => tab.key))].flatMap((key) => {
       const model = findModel(key);
-      return model?.unsaved && !others.includes(key) ? [model.place.rel] : [];
+      return model?.unsaved && !others.includes(key) ? [model.place.relativePath] : [];
     });
   }
 
@@ -603,11 +614,11 @@ export const useEditorStore = defineStore("editor", () => {
   /** rename renames or moves a file or folder on disk and retargets its tabs. It throws if Go refuses. */
   const rename = async (source: string, target: string): Promise<void> => {
     await workspaceApi.Rename(source, target);
-    const key = (await loadQuery(placeQuery(source)))?.key;
-    if (!key) return;
-    for (const old of listUnder(key)) {
+    const foldedPath = (await loadQuery(placeQuery(source)))?.foldedPath;
+    if (!foldedPath) return;
+    for (const old of listUnder(foldedPath)) {
       const place = await loadQuery(placeQuery(target + old.path.slice(source.length)));
-      if (place) retarget(old.key, place);
+      if (place) retarget(old.foldedPath, place);
     }
   };
 
@@ -615,29 +626,29 @@ export const useEditorStore = defineStore("editor", () => {
   function retarget(key: string, place: Place): void {
     for (const group of listGroups()) {
       for (const tab of group.tabs.filter((candidate) => candidate.key === key)) {
-        tab.key = place.key;
+        tab.key = place.foldedPath;
         const id = tabId(tab);
         if (group.active === tab.id) group.active = id;
         tab.id = id;
       }
     }
     places.delete(key);
-    places.set(place.key, place);
-    visits.value = visits.value.map((visit) => (visit.place.key === key ? { ...visit, place } : visit));
+    places.set(place.foldedPath, place);
+    visits.value = visits.value.map((visit) => (visit.place.foldedPath === key ? { ...visit, place } : visit));
     renameModel(key, place);
   }
 
   // A rename or a fix can leave an unsaved file with no tab, so it gets one.
   watch(
-    () => unsavedModels().filter((model) => !find(tabId({ key: model.place.key }))),
+    () => unsavedModels().filter((model) => !find(tabId({ key: model.place.foldedPath }))),
     (untabbed) => {
       const group = activeGroup();
       if (!group) return;
       for (const model of untabbed) {
-        places.set(model.place.key, model.place);
+        places.set(model.place.foldedPath, model.place);
         const index = group.tabs.findIndex((tab) => tab.id === group.active) + 1;
-        const id = tabId({ key: model.place.key });
-        group.tabs.splice(index, 0, { id, key: model.place.key, preview: false });
+        const id = tabId({ key: model.place.foldedPath });
+        group.tabs.splice(index, 0, { id, key: model.place.foldedPath, preview: false });
         group.active ??= id;
       }
     },

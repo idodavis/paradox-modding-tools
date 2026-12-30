@@ -2,8 +2,8 @@ package wiki
 
 import (
 	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,72 +14,24 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"golang.org/x/time/rate"
 
+	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
-// newApp returns the one application the tests send events through. It is never
-// run.
-var newApp = sync.OnceValue(func() *application.App { return application.New(application.Options{}) })
+var startApp = sync.OnceValue(func() *application.App {
+	return application.New(application.Options{})
+})
 
-// resolveFixture returns the absolute path of a folder under internal/testdata.
-func resolveFixture(t *testing.T, parts ...string) string {
-	t.Helper()
-	dir, err := filepath.Abs(filepath.Join(append([]string{"..", "..", "internal", "testdata"}, parts...)...))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
 }
 
-// openService opens a workspace on the CK3 fixture install and returns the wiki
-// service over it with its session.
-func openService(t *testing.T) (*Service, *workspace.Session) {
-	t.Helper()
-	newApp()
-	for _, variable := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
-		t.Setenv(variable, t.TempDir())
-	}
-	config, err := app.OpenConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = config.Update("", func(records *app.Config) error {
-		records.Installs = []app.Install{{ID: "i1", Game: "ck3", Path: resolveFixture(t, "ck3")}}
-		records.Workspaces = []app.Workspace{{ID: "w1", Name: "Test", Install: "i1", Language: "english"}}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsp := &workspace.Service{Config: config, Build: "1"}
-	wsp.Open("w1")
-	t.Cleanup(wsp.Close)
-	ws, err := wsp.Session()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &Service{Workspace: wsp}, ws
-}
-
-// keepPage caches a page with the given title and HTML in a client's folder.
-func keepPage(t *testing.T, client *Client, html, title string) {
-	t.Helper()
-	root, _ := app.ParseFragment(html)
-	page := Page{
-		Title: title, HTML: html, FetchedAt: time.Now(), Revision: 7, Modding: hasModding(root), Released: resolveReleased(root),
-	}
-	if err := app.SaveJSON(client.resolvePath(title), page); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestSanitizeKeepsAndDropsElements checks what sanitizePage keeps and drops
-// from a page of every kind of element.
-func TestSanitizeKeepsAndDropsElements(t *testing.T) {
+func TestClient_ParseArticle(t *testing.T) {
 	input := `<script>alert(1)</script><style>p{}</style><noscript>none</noscript><nav>menu</nav>` +
 		`<div class="navbox"><p>navigation</p></div><div id="toc"><ul><li>contents</li></ul></div><!-- comment -->` +
 		`<table class="infobox"><tr><td>box</td></tr></table><p>cited<sup id="cite_ref-1">[1]</sup><sup></sup></p>` +
@@ -95,172 +47,204 @@ func TestSanitizeKeepsAndDropsElements(t *testing.T) {
 		`<table><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></table>` +
 		`<pre>code block</pre><section><span id="stray">wrapped</span></section>` +
 		`<h2>References</h2><p>gone</p><h3>Under it</h3><p>gone too</p><h2>Last</h2><p>kept</p>`
-	want := `<p>cited</p><h1 id="one">One</h1><h2 id="two"><span id="Two">Two</span></h2><h3 id="three">Three</h3>` +
-		`<h4>Four</h4><p>Text <b>b</b> <i>i</i> <strong>s</strong> <em>e</em> <code>c</code><br/>after</p>` +
-		`<p><a data-page="Foo" href="http://wiki.test/wiki/Foo">relative</a> <a href="#Two">inside</a> ` +
-		`<a href="http://example.com/x">web</a> <a>script</a> <a>mail</a></p>` +
+
+	client := &Client{origin: &url.URL{Scheme: "http", Host: "wiki.test"}}
+	article, err := client.parseArticle(input)
+	if err != nil {
+		t.Fatalf("parseArticle() error: %v", err)
+	}
+
+	want := `<p>cited</p><h1 id="one">One</h1><h2 id="two"><span id="Two"></span>Two</h2><h3 id="three">Three</h3>` +
+		`<h4 id="section-4">Four</h4><p>Text <b>b</b> <i>i</i> <strong>s</strong> <em>e</em> <code>c</code><br/>after</p>` +
+		`<p><a href="http://wiki.test/wiki/Foo" data-opens="page:Foo">relative</a> <a href="#Two">inside</a> ` +
+		`<a href="http://example.com/x">web</a> script mail</p>` +
 		`<ul><li>item</li></ul><ol><li>step</li></ol><hr/>` +
 		`<table><thead><tr><th>head</th></tr></thead><tbody><tr><td colspan="2">cell</td></tr></tbody></table>` +
 		`<details><summary>Table, 3 rows</summary><table><tbody><tr><td>1</td></tr><tr><td>2</td></tr>` +
-		`<tr><td>3</td></tr></tbody></table></details><pre>code block</pre><span>wrapped</span><h2>Last</h2><p>kept</p>`
-	client := &Client{origin: &url.URL{Scheme: "http", Host: "wiki.test"}}
-	if got := app.Sanitize(input, client.resolveLink); got != want {
-		t.Errorf("Sanitize =\n%s\nwant\n%s", got, want)
+		`<tr><td>3</td></tr></tbody></table></details><pre>code block</pre>wrapped<h2 id="section-5">Last</h2><p>kept</p>`
+	if article.HTML != want {
+		t.Errorf("parseArticle =\n%s\nwant\n%s", article.HTML, want)
 	}
 }
 
-// TestFindPagesRanksTitles checks the order of the pages for a script file and
-// for a GUI file.
-func TestFindPagesRanksTitles(t *testing.T) {
-	wik, ws := openService(t)
+func TestService_FindPages(t *testing.T) {
+	service, ws := openService(t)
 	titles := []string{
-		"Event modding", "Scripting", "Scripted effects", "GUI modding", "Script", "Advanced scripted effects tips",
-		"Scripted effect", "GUI",
+		"Event modding",
+		"Scripting",
+		"Scripted effects",
+		"GUI modding",
+		"Script",
+		"Advanced scripted effects tips",
+		"Scripted effect",
+		"GUI",
 	}
 	listing := Listing{Pages: titles, RefreshedAt: time.Now()}
-	client := wik.resolveClient(ws)
-	if err := app.SaveJSON(client.resolveListing(), listing); err != nil {
+	client := service.resolveClient(ws)
+	if err := app.WriteJSON(client.resolveListingPath(), listing); err != nil {
 		t.Fatal(err)
 	}
+
 	tests := []struct {
-		path string
-		want []string
+		filePath string
+		want     []string
 	}{
 		{
-			filepath.Join(resolveFixture(t, "ck3"), "game", "common", "scripted_effects", "v_effects.txt"),
-			[]string{"Scripted effect", "Scripted effects", "Advanced scripted effects tips", "Script"},
+			filePath: filepath.Join(resolveFixture(t, "ck3"), "game", "common", "scripted_effects", "v_effects.txt"),
+			want:     []string{"Scripted effect", "Scripted effects", "Advanced scripted effects tips", "Script"},
 		},
-		{filepath.Join(resolveFixture(t, "ck3"), "game", "gui", "window.gui"), []string{"GUI"}},
+		{
+			filePath: filepath.Join(resolveFixture(t, "ck3"), "game", "gui", "window.gui"),
+			want:     []string{"GUI"},
+		},
 	}
+
 	for _, test := range tests {
-		got, err := wik.FindPages(test.path)
+		got, err := service.FindPages(test.filePath)
 		if err != nil || !slices.Equal(got, test.want) {
-			t.Errorf("FindPages(%s) = %q, %v, want %q", filepath.Base(test.path), got, err, test.want)
+			t.Errorf("FindPages(%s) = %q, %v, want %q", filepath.Base(test.filePath), got, err, test.want)
 		}
 	}
 }
 
-// TestListNotesOrdersNewestFirst checks that the patch notes come newest first,
-// a hotfix note after its release, and that the pages with a Modding heading
-// are marked.
-func TestListNotesOrdersNewestFirst(t *testing.T) {
-	wik, ws := openService(t)
-	client := wik.resolveClient(ws)
+func TestService_ListPatchNotes(t *testing.T) {
+	service, ws := openService(t)
+	client := service.resolveClient(ws)
 	const minor = "1.30"
-	listing := Listing{Versions: []string{"1.9", minor, "1.30.X", "1.10"}, RefreshedAt: time.Now()}
-	if err := app.SaveJSON(client.resolveListing(), listing); err != nil {
+	listing := Listing{
+		Versions:    []string{"1.9", minor, "1.30.X", "1.10"},
+		RefreshedAt: time.Now(),
+	}
+	if err := app.WriteJSON(client.resolveListingPath(), listing); err != nil {
 		t.Fatal(err)
 	}
+
 	keepPage(t, client, `<h2><span id="Modding">Modding</span></h2><p>text</p>`, "Patch 1.9")
-	keepPage(t, client, `<h2>Balance</h2><p>some modding is mentioned in a <b>paragraph</b>, released on 2026-09-30</p>`,
-		"Patch 1.30")
+	keepPage(t, client, `<h2>Balance</h2><p>some modding is mentioned, released on 2026-09-30</p>`, "Patch 1.30")
 	keepPage(t, client, `<h3>Modding changes</h3>`, "Patch 1.30.X")
-	notes, err := wik.ListNotes()
-	want := []Note{
-		{minor, "2026-09-30", "Patch 1.30", false}, {"1.30.X", "", "Patch 1.30.X", true},
-		{"1.10", "", "Patch 1.10", false}, {"1.9", "", "Patch 1.9", true},
+
+	notes, err := service.ListPatchNotes()
+	want := []PatchNotes{
+		{Version: minor, Released: "2026-09-30", Title: "Patch 1.30", HasModding: false},
+		{Version: "1.30.X", Released: "", Title: "Patch 1.30.X", HasModding: true},
+		{Version: "1.10", Released: "", Title: "Patch 1.10", HasModding: false},
+		{Version: "1.9", Released: "", Title: "Patch 1.9", HasModding: true},
 	}
 	if err != nil || !slices.Equal(notes, want) {
-		t.Errorf("ListNotes = %+v, %v, want %+v", notes, err, want)
+		t.Errorf("ListPatchNotes() = %+v, %v, want %+v", notes, err, want)
 	}
 }
 
-// TestResolveClientFollowsGame checks that the service keeps one client for a
-// game and makes another for the next.
-func TestResolveClientFollowsGame(t *testing.T) {
-	wik := &Service{Workspace: &workspace.Service{Config: &app.ConfigFile{Dirs: app.Dirs{Cache: t.TempDir()}}}}
-	ck3 := &workspace.Session{Game: game.LookupGame("ck3")}
-	first := wik.resolveClient(ck3)
-	if wik.resolveClient(ck3) != first {
-		t.Error("a second call for the same game made a new client")
+func TestService_ResolveClient(t *testing.T) {
+	cacheFolder := t.TempDir()
+	service := &Service{
+		Workspace: &workspace.Service{
+			Config: &app.ConfigFile{Folders: app.Folders{Cache: cacheFolder}},
+		},
+		Fetch: fetch.New(cacheFolder),
 	}
-	vic3 := wik.resolveClient(&workspace.Session{Game: game.LookupGame("vic3")})
+
+	ck3 := &workspace.Workspace{Game: game.LookupGame("ck3")}
+	first := service.resolveClient(ck3)
+	if service.resolveClient(ck3) != first {
+		t.Error("second resolveClient(ck3) created a different client")
+	}
+
+	vic3 := service.resolveClient(&workspace.Workspace{Game: game.LookupGame("vic3")})
 	if vic3 == first || vic3.game.ID != "vic3" {
-		t.Errorf("a workspace of another game kept the client of %s", vic3.game.ID)
+		t.Errorf("resolveClient(vic3) = %+v", vic3.game)
 	}
 }
 
-// TestClientRefreshesFromServer checks a refresh against a test wiki. A page
-// that is already cached is not fetched again.
-func TestClientRefreshesFromServer(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+func TestClient_Refresh(t *testing.T) {
+	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		query := request.URL.Query()
+		var body string
 		switch {
 		case query.Get("action") == "parse" && query.Get("page") == "Missing":
-			_, _ = writer.Write([]byte(`{"error":{"code":"missingtitle","info":"no such page"}}`))
+			body = `{"error":{"code":"missingtitle","info":"no such page"}}`
 		case query.Get("prop") == "info":
 			var pages []string
 			for _, title := range strings.Split(query.Get("titles"), "|") {
 				pages = append(pages, fmt.Sprintf(`{"title":%q,"lastrevid":7}`, title))
 			}
-			_, _ = fmt.Fprintf(writer, `{"query":{"pages":[%s]}}`, strings.Join(pages, ","))
+
+			body = fmt.Sprintf(`{"query":{"pages":[%s]}}`, strings.Join(pages, ","))
 		case query.Get("action") == "parse":
 			text := `<script>x</script><h2>Modding</h2><p>` + query.Get("page") + `</p><a href="/wiki/Foo">link</a>`
-			_, _ = fmt.Fprintf(writer, `{"parse":{"title":%q,"text":%q}}`, query.Get("page"), text)
+			body = fmt.Sprintf(`{"parse":{"title":%q,"text":%q,"revid":7}}`, query.Get("page"), text)
 		case query.Get("cmtitle") == "Category:Modding" && query.Get("cmcontinue") == "":
-			_, _ = writer.Write([]byte(`{"continue":{"cmcontinue":"next","continue":"-||"},
-				"query":{"categorymembers":[{"title":"Traits"}]}}`))
+			body = `{"continue":{"cmcontinue":"next","continue":"-||"},` +
+				`"query":{"categorymembers":[{"title":"Traits"}]}}`
 		case query.Get("cmtitle") == "Category:Modding":
-			_, _ = writer.Write([]byte(`{"query":{"categorymembers":[{"title":"Decisions"}]}}`))
+			body = `{"query":{"categorymembers":[{"title":"Decisions"}]}}`
 		default:
-			_, _ = writer.Write([]byte(`{"query":{"categorymembers":[{"title":"Patches"},{"title":"Patch 1.20"},
-				{"title":"Patch 1.1.X"},{"title":"Patch notes"}]}}`))
+			body = `{"query":{"categorymembers":[{"title":"Patches"},{"title":"Patch 1.20"},` +
+				`{"title":"Patch 1.1.X"},{"title":"Patch notes"}]}}`
 		}
-	}))
-	defer server.Close()
 
-	client := newClient(t.TempDir(), &game.Game{ID: "test"})
-	origin, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.origin = origin
-	client.limiter = rate.NewLimiter(rate.Inf, 1)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})
+
+	cacheFolder := t.TempDir()
+	fetchClient := fetch.NewWithTransport(cacheFolder, transport)
+	client := newClient(cacheFolder, game.LookupGame("ck3"), fetchClient)
 	keepPage(t, client, "<p>kept</p>", "Traits")
+
 	var lastDone, lastTotal int
 	if err := client.Refresh(func(done, total int) { lastDone, lastTotal = done, total }); err != nil {
 		t.Fatal(err)
 	}
+
 	if lastDone != 3 || lastTotal != 3 {
-		t.Errorf("progress ended at %d of %d, want 3 of 3", lastDone, lastTotal)
+		t.Errorf("Refresh progress = %d of %d, want 3 of 3", lastDone, lastTotal)
 	}
+
 	listing, ok := client.LoadListing()
 	if !ok || len(listing.Pages) != 2 || listing.Pages[1] != "Decisions" ||
 		!slices.Equal(listing.Versions, []string{"1.20", "1.1.X"}) {
-		t.Errorf("listing = %+v, %v", listing, ok)
+		t.Errorf("LoadListing() = %+v, %v", listing, ok)
 	}
+
 	if page, ok := client.LoadPage("Traits"); !ok || page.HTML != "<p>kept</p>" {
-		t.Errorf("a fresh page was fetched again: %+v, %v", page, ok)
+		t.Errorf("cached page Traits was overwritten: %+v, %v", page, ok)
 	}
-	want := `<h2>Modding</h2><p>Decisions</p><a data-page="Foo" href="` + server.URL + `/wiki/Foo">link</a>`
+
+	want := `<h2 id="section-1">Modding</h2><p>Decisions</p>` +
+		`<a href="https://ck3.paradoxwikis.com/wiki/Foo" data-opens="page:Foo">link</a>`
 	if page, ok := client.LoadPage("Decisions"); !ok || page.HTML != want {
-		t.Errorf("page = %+v, %v, want %s", page, ok, want)
+		t.Errorf("LoadPage(Decisions) = %q, %v, want %q", page.HTML, ok, want)
 	}
+
 	if _, err := client.FetchPage("Missing"); err == nil || !strings.Contains(err.Error(), "Missing") {
-		t.Errorf("FetchPage of a missing page returned %v", err)
+		t.Errorf("FetchPage(Missing) = %v, want error mentioning Missing", err)
 	}
 }
 
-// TestRefreshEmitsUpdatedWithoutWorkspace checks that a refresh with no
-// workspace open still sends wiki:updated.
-func TestRefreshEmitsUpdatedWithoutWorkspace(t *testing.T) {
-	newApp()
+func TestService_RefreshWithoutWorkspace(t *testing.T) {
+	startApp()
 	sent := make(chan struct{}, 1)
-	remove := application.Get().Event.On(EventUpdated, func(*application.CustomEvent) { sent <- struct{}{} })
-	defer remove()
-	wik := &Service{Workspace: &workspace.Service{}}
-	if err := wik.Refresh(); err == nil {
-		t.Error("Refresh with no workspace open returned no error")
+	unhook := application.Get().Event.On(EventUpdated, func(*application.CustomEvent) {
+		sent <- struct{}{}
+	})
+	defer unhook()
+
+	service := &Service{Workspace: &workspace.Service{}}
+	if err := service.Refresh(); err == nil {
+		t.Error("Refresh() without workspace = nil error, want error")
 	}
+
 	select {
 	case <-sent:
 	case <-time.After(5 * time.Second):
-		t.Error("Refresh did not send wiki:updated")
+		t.Error("Refresh() did not emit EventUpdated")
 	}
 }
 
-// TestRefreshInstalls refreshes the real wiki of each game whose
-// PMT_TEST_INSTALL_<GAME> is set.
 func TestRefreshInstalls(t *testing.T) {
 	for _, gameID := range []string{"ck3", "vic3", "eu5"} {
 		t.Run(gameID, func(t *testing.T) {
@@ -268,15 +252,93 @@ func TestRefreshInstalls(t *testing.T) {
 			if os.Getenv(variable) == "" {
 				t.Skipf("%s is not set", variable)
 			}
-			client := newClient(t.TempDir(), game.LookupGame(gameID))
+
+			cacheFolder := t.TempDir()
+			client := newClient(cacheFolder, game.LookupGame(gameID), fetch.New(cacheFolder))
 			pages := 0
 			start := time.Now()
 			if err := client.Refresh(func(done, _ int) { pages = done }); err != nil {
 				t.Fatal(err)
 			}
+
 			listing, _ := client.LoadListing()
-			t.Logf("%d pages read in %s: %d modding pages, %d patch versions", pages,
-				time.Since(start).Round(time.Second), len(listing.Pages), len(listing.Versions))
+			t.Logf("%d pages read in %s: %d modding pages, %d patch versions",
+				pages, time.Since(start).Round(time.Second), len(listing.Pages), len(listing.Versions))
 		})
+	}
+}
+
+func resolveFixture(t *testing.T, parts ...string) string {
+	t.Helper()
+
+	folder, err := filepath.Abs(filepath.Join(append([]string{"..", "..", "internal", "testdata"}, parts...)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return folder
+}
+
+func openService(t *testing.T) (*Service, *workspace.Workspace) {
+	t.Helper()
+
+	startApp()
+	for _, variable := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(variable, t.TempDir())
+	}
+
+	config, err := app.OpenConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = config.Update("", func(records *app.Config) error {
+		records.Installs = []app.Install{{ID: "i1", Game: "ck3", Path: resolveFixture(t, "ck3")}}
+		records.Workspaces = []app.Workspace{{
+			ID:       "w1",
+			Name:     "Test",
+			Install:  "i1",
+			Language: "english",
+		}}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wsp := &workspace.Service{Config: config, Build: "1"}
+	wsp.Open("w1")
+	t.Cleanup(wsp.Close)
+	ws, err := wsp.OpenWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &Service{
+		Workspace: wsp,
+		Fetch:     fetch.New(config.Folders.Cache),
+	}, ws
+}
+
+func keepPage(t *testing.T, client *Client, rawHTML, title string) {
+	t.Helper()
+
+	article, err := client.parseArticle(rawHTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page := Page{
+		Title:      title,
+		HTML:       article.HTML,
+		Headings:   article.Headings,
+		FetchedAt:  time.Now(),
+		Revision:   7,
+		HasModding: hasModdingHeading(article.Headings),
+		Released:   resolveReleased(article.Text),
+	}
+	if err := app.WriteJSON(client.resolvePath(title), page); err != nil {
+		t.Fatal(err)
 	}
 }

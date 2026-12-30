@@ -292,7 +292,7 @@ function describeDocument(id: string): string {
   return document ? describePlan(document) : "";
 }
 
-/** openLink opens a link in an answer: a web address in the browser, a file in the IDE at its line. */
+/** openLink opens a link in an answer: a web address in the browser, a file in Code at its line. */
 function openLink(event: MouseEvent): void {
   const link = event.target instanceof Element ? event.target.closest(".ProseMirror a") : null;
   if (!link) return;
@@ -386,20 +386,20 @@ function openLink(event: MouseEvent): void {
     </DefineEdits>
     <DefineTurn v-slot="{ turn }">
       <div
-        v-for="{ place, problems } in turn.problems"
+        v-for="{ place, diagnostics } in turn.diagnostics"
         :key="place.path"
         class="mt-1.5 flex h-7 max-w-180 items-center gap-2 rounded-md border border-default ps-2.5 pe-1 text-12"
       >
         <UIcon name="i-lucide-circle-alert" class="size-3.5 shrink-0 text-warning" />
-        <span class="min-w-0 grow truncate" :title="place.rel || place.path">
-          {{ plural(problems.length, "new problem") }} in <span class="font-mono text-11">{{ place.name }}</span>
+        <span class="min-w-0 grow truncate" :title="place.relativePath || place.path">
+          {{ plural(diagnostics.length, "new problem") }} in <span class="font-mono text-11">{{ place.name }}</span>
         </span>
         <UButton
           :label="`Fix with ${session.agent.name}`"
           icon="i-lucide-sparkles"
           variant="ghost"
           size="xs"
-          @click="agent.ask(toFixPrompt(place, problems))"
+          @click="agent.ask(toFixPrompt(place, diagnostics))"
         />
       </div>
       <div class="mt-1.5 flex h-6 max-w-180 items-center gap-1.5 text-11 text-dimmed tabular-nums">

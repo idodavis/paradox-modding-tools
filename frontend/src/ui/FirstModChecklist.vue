@@ -7,7 +7,7 @@ import { keyBy } from "es-toolkit";
 import type { RouteLocationRaw } from "vue-router";
 
 import { describeDumps, list } from "../lib/format";
-import { levelsQuery, overviewQuery, ownListingsQuery, reportQuery, stateQuery } from "../queries";
+import { overviewQuery, ownListingsQuery, reportQuery, severitiesQuery, stateQuery } from "@/queries";
 import { useSettingsStore } from "../stores/settings";
 import { COMMAND_BUS } from "../stores/windows";
 import { useWorkspaceStore } from "../stores/workspace";
@@ -17,7 +17,7 @@ const STEPS = [
   { id: "make", title: "Make the mod" },
   { id: "file", title: "Write a file of your own" },
   { id: "errors", title: "Clear your mod's errors", button: "Open Health", icon: "i-lucide-activity" },
-  { id: "knowledge", title: "Get the game's own knowledge", button: "Show me how" },
+  { id: "knowledge", title: "Get the game's documentation", button: "Show me how" },
   { id: "listing", title: "Write the Workshop listing", button: "Open Publish", icon: "i-lucide-upload" },
 ] as const;
 
@@ -32,7 +32,7 @@ const wanted = computed(
 );
 
 const { data: state } = useQuery(stateQuery);
-const { data: levels } = useQuery(levelsQuery);
+const { data: severities } = useQuery(severitiesQuery);
 const { data: report, refresh: refreshReport } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
   enabled: wanted.value,
@@ -46,11 +46,11 @@ const { data: listings, refresh: refreshListings } = useQuery(() => ({
 const rows = computed(() => {
   const dumps = state.value && describeDumps(state.value.dumps);
   const listed = listings.value;
-  if (!wanted.value || !levels.value || !report.value || !overview.value || !listed || !dumps) return [];
+  if (!wanted.value || !severities.value || !report.value || !overview.value || !listed || !dumps) return [];
   const groups = keyBy(report.value.mods ?? [], (group) => group.mod);
-  const fixes = levels.value.filter((level) => level.fix);
+  const fixes = severities.value.filter((severity) => severity.fix);
   const trouble = mods.value.flatMap((mod) => {
-    const phrases = fixes.flatMap((level) => groups[mod.id]?.phrases?.[level.id] ?? []);
+    const phrases = fixes.flatMap((severity) => groups[mod.id]?.phrases?.[severity.key] ?? []);
     return phrases.length ? [`Health finds ${list(phrases)} in ${workspace.originName(mod.id)}.`] : [];
   });
   const defined = overview.value.flatMap((entry) =>
@@ -66,7 +66,7 @@ const rows = computed(() => {
     (typeof STEPS)[number]["id"],
     { done: boolean; note: string; to?: RouteLocationRaw; onSelect?: () => void }
   > = {
-    make: { done: true, note: mods.value[0]?.dir ?? "" },
+    make: { done: true, note: mods.value[0]?.folder ?? "" },
     file: defined.length
       ? { done: true, note: `Your mod defines ${list([...new Set(defined)])}.` }
       : { done: false, note: "A trait, an event or a decision, in a file of your mod." },
@@ -88,7 +88,7 @@ const rows = computed(() => {
       ? {
           done: false,
           note: "A description and a thumbnail, for when you publish.",
-          to: { name: "release", params: { id: workspace.activeId() }, query: { mod: unlisted[0]?.id } },
+          to: { name: "publish", params: { id: workspace.activeId() }, query: { mod: unlisted[0]?.id } },
         }
       : { done: true, note: "" },
   };

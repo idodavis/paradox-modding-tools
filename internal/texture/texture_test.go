@@ -338,14 +338,14 @@ func encodeFile(path string) error {
 		return err
 	}
 
-	for level := range bits.Len(uint(max(size.X, size.Y))) {
-		decoded, err := Decode(compressed, level)
+	for mipLevel := range bits.Len(uint(max(size.X, size.Y))) {
+		decoded, err := Decode(compressed, mipLevel)
 		if err != nil {
-			return fmt.Errorf("level %d: %w", level, err)
+			return fmt.Errorf("mip level %d: %w", mipLevel, err)
 		}
 
 		if decoded.Bounds().Size() != size {
-			return fmt.Errorf("level %d is %v, want %v", level, decoded.Bounds().Size(), size)
+			return fmt.Errorf("mip level %d is %v, want %v", mipLevel, decoded.Bounds().Size(), size)
 		}
 
 		size = image.Pt(max(1, size.X/2), max(1, size.Y/2))

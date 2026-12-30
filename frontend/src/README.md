@@ -24,11 +24,11 @@ flowchart LR
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.ts`    | The bootstrap: plugins, the one error handler, Monaco's setup, the mount.                                                                                                           |
 | `app/`       | The frame every page sits in: the top bar, the status bar, the command palette, the agent pane, Settings, and the tables the whole app reads (pages, commands, events, the router). |
-| `pages/`     | One folder per page: `library`, `wizard`, `newmod`, `ide`, `almanac`, `health`, `patch`, `publish`.                                                                                 |
+| `pages/`     | One folder per page: `library`, `wizard`, `newmod`, `code`, `almanac`, `health`, `patch`, `publish`.                                                                                |
 | `ui/`        | Components more than one page uses, such as the hover card, a source link or the load order.                                                                                        |
 | `stores/`    | The Pinia stores.                                                                                                                                                                   |
 | `queries.ts` | Every query that reads Go, and the keys that events and mutations refresh.                                                                                                          |
-| `lib/`       | Plain functions: confirmations, toasts and error reports, the sentences the UI writes from facts, placeholders.                                                                     |
+| `lib/`       | Plain functions: confirmations, toasts and error reports, the sentences the UI writes from facts.                                                                                   |
 | `styles/`    | `themes.css`, the one palette, and Nuxt UI's and the articles' styles.                                                                                                              |
 | `assets/`    | Fonts, game icons and the logo.                                                                                                                                                     |
 
@@ -43,7 +43,7 @@ answer, shares it between components and fetches it again when its key goes stal
 component. A query that needs the open workspace is enabled by the workspace store's `isOpen`.
 
 Go's events arrive in `app/events.ts`. It is one table: each event, and the query keys it makes stale. So when a mod's
-file changes on disk, or Settings writes `config:changed`, every page that shows that data refreshes without code of
+file changes on disk, or Settings writes `app:config-changed`, every page that shows that data refreshes without code of
 its own.
 
 ## State
@@ -67,7 +67,7 @@ Go carries. [The editor](#the-editor) holds the review of an agent's edits and t
   document is kept for the session and never shown in the transcript; a Markdown file in the agent's plans folder
   is a plan too, and never a change to review. A request to start on a plan is always asked and its answer never
   kept. A turn that ends leaves its record in the transcript: how long it took, the tokens and the cost the agent
-  reports, the files it changed and the problems it added to them. The page names each turn by an id, under which
+  reports, the files it changed and the diagnostics it added to them. The page names each turn by an id, under which
   Go keeps the files' texts from before it, so one turn's changes can be undone. Retry sends the last prompt again.
   Each agent has two sets of kept choices, Chat and Quick: a new
   session starts on Chat, and a quick session on Quick. `run` has the agent do one job in a session no list shows,
@@ -118,13 +118,13 @@ Wails' runtime acts only on the window that calls it.
 
 ## The editor
 
-`pages/ide/editor/` sets up Monaco once and holds what the editor is made of:
+`pages/code/editor/` sets up Monaco once and holds what the editor is made of:
 
 - `monaco.ts`: the Paradox languages, their providers, the themes and the options.
 - `grammars.ts`: Monarch grammars that color shapes only; the meaning comes from Go's semantic tokens on top. A mod's
   descriptor is the exception: Go colors nothing in it, so its grammar colors its keys and values.
-- `providers.ts`: Monaco's providers, each handing the lsp service's answer to Monaco.
-- `models.ts`: the open files as Monaco models, which follow their files on disk and show Go's problems. A model is
+- `providers.ts`: Monaco's providers, each handing the editor service's answer to Monaco.
+- `models.ts`: the open files as Monaco models, which follow their files on disk and show Go's diagnostics. A model is
   made already in Go's colors, fetched beside its text: Monaco asks a provider for colors only 100 ms or more after an
   editor shows a model, so a file would open bare. `lib/syntax.ts`'s `paintModel` sets them, through Monaco's own
   modules for a model's coloring, which `env.d.ts` gives types. The compare (`ui/CompareView.vue`) paints its two

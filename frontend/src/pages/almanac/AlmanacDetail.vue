@@ -1,31 +1,30 @@
-<!-- The detail pane: what a node is, says and does, what the rest of the game makes of it, and its script. -->
 <script setup lang="ts">
-import { computed, shallowRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
+import { computed, shallowRef, watch } from "vue";
 
-import { Type } from "@internal/lang/models";
+import { compare } from "@/app/commands";
+import { copyText } from "@/lib/feedback";
+import { describeCount, describeError, plural, toSentence } from "@/lib/format";
+import { detailQuery, fileUrl, PICTURE_SIDES } from "@/queries";
+import { useEditorStore } from "@/stores/editor";
+import { useWorkspaceStore } from "@/stores/workspace";
+import OriginChip from "@/ui/OriginChip.vue";
+import ScriptSnippet from "@/ui/ScriptSnippet.vue";
+import SourceLink from "@/ui/SourceLink.vue";
 import { Markup } from "@internal/loc/models";
 import {
   Tone,
-  type Amount,
-  type Edge,
+  type BuildingRow,
+  type BuildingTable,
   type Fact,
-  type Line,
-  type LineRow,
+  type GoodAmount,
   type Node,
-  type Version,
+  type TextVariant,
+  type Wire,
 } from "@services/almanac/models";
-import type { Site } from "@services/lsp/models";
-import { compare } from "../../app/commands";
-import { copyText } from "../../lib/feedback";
-import { describeCount, describeError, plural, toSentence } from "../../lib/format";
-import { detailQuery, fileUrl, PICTURE_SIDES } from "../../queries";
-import { useEditorStore } from "../../stores/editor";
-import { useWorkspaceStore } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
-import ScriptSnippet from "../../ui/ScriptSnippet.vue";
-import SourceLink from "../../ui/SourceLink.vue";
+import type { Site } from "@services/editor/models";
+
 import { colorOf, GOODS } from "./AlmanacNode.vue";
 import { describeGate } from "./ConditionPhrase.vue";
 import ConditionPill from "./ConditionPill.vue";
@@ -50,8 +49,8 @@ const {
   isSelection?: boolean;
   /** Whether the node is the one the canvas is about, so the canvas already draws part of it. */
   isRoot?: boolean;
-  /** A subject building's line as the canvas draws it, with what its picked production methods come to. */
-  drawn?: Line | null;
+  /** A subject building's table as the canvas draws it, with what its picked production methods come to. */
+  drawn?: BuildingTable | null;
   /** The canvas's subject, and what the canvas says the selection does to it, as "produces 10–60". */
   subject?: Node;
   facts?: Fact[];
@@ -66,11 +65,11 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-/** A Tied is a link with the node at its other end, and how many links of one node it stands for. */
-type Tied = { node?: Node; edge: Edge; count: number };
+/** A Related is a wire with the node at its other end, and how many wires of one node it stands for. */
+type Related = { node?: Node; wire: Wire; count: number };
 /** A Kind is the definitions of one kind among those a section lists. */
 type Kind = { what: string; family?: string; nodes: Node[] };
-/** What a row of a tie says at its end: the link's amount, how the firing is made, or what the node is. */
+/** What a row of a relation says at its end: the wire's amount, how the firing is made, or what the node is. */
 type Ending = "amount" | "firing" | "what";
 
 const OVERVIEW = "overview";
@@ -83,7 +82,7 @@ const LETTERS = "ABCDEFGHIJKL";
 const TONES: Record<string, string> = { [Tone.ToneGain]: "text-(--green)", [Tone.ToneLoss]: "text-(--red)" };
 const STRONG = "font-semibold text-highlighted";
 const MADE = "font-semibold text-(--blue)";
-/** ROLES holds what a link of each relation is called: at the end it runs from, then at the end it runs to. */
+/** ROLES holds what a wire of each relation is called: at the end it runs from, then at the end it runs to. */
 const ROLES: Record<string, [own: string, other: string]> = {
   part: ["Part of", "Holds"],
   era: ["Era", "In it"],
@@ -98,18 +97,18 @@ const ROLES: Record<string, [own: string, other: string]> = {
   resource: ["Found in", "Found here"],
   access: ["Requires access to", "Access required by"],
 };
-/** The relations no link row makes: who names the node, and what its own script names. */
+/** The relations no row of the facts makes: who names the node, and what its own script names. */
 const NAMED = "checks";
 const NAMES = "names";
 /** What a good's canvas draws of it, with the color of each one's amounts. Its own pane leaves them out. */
-const GOOD_TIES: [label: string, tone: string][] = [
+const GOOD_RELATIONS: [label: string, tone: string][] = [
   ["Produced by", MADE],
   ["Boosted by", "font-semibold text-(--purple)"],
   ["Given by", "font-semibold text-(--purple)"],
   ["Consumed by", STRONG],
 ];
-/** The ties About says in pills, for a production method and for a building selected on another canvas. */
-const ABOUT_TIES = {
+/** The relations About says in pills, for a production method and for a building selected on another canvas. */
+const ABOUT_RELATIONS = {
   method: ["Unlocked by", "Requires access to", "Unlocks", "Part of"],
   building: ["Unlocked by", "Replaced by"],
 };
@@ -164,7 +163,7 @@ const [DefineHead, Head] = createReusableTemplate<{
 }>();
 const [DefineRows, Rows] = createReusableTemplate<{
   name: string;
-  rows: Tied[];
+  rows: Related[];
   most?: number;
   tone?: string;
   ending?: Ending;
@@ -180,9 +179,9 @@ const [DefineRow, Row] = createReusableTemplate<{
 const [DefineMore, More] = createReusableTemplate<{ name: string; label: string }>();
 const [DefinePill, Pill] = createReusableTemplate<{ shown: Node }>();
 const [DefineSorts, Sorts] = createReusableTemplate<{ name: string; kinds: Kind[] }>();
-const [DefineSays, Says] = createReusableTemplate<{ text: Version }>();
-const [DefineText, Text] = createReusableTemplate<{ text: Version }>();
-const [DefineGoods, Goods] = createReusableTemplate<{ amounts?: Amount[] | null; tone: string }>();
+const [DefineSays, Says] = createReusableTemplate<{ text: TextVariant }>();
+const [DefineText, Text] = createReusableTemplate<{ text: TextVariant }>();
+const [DefineGoods, Goods] = createReusableTemplate<{ amounts?: GoodAmount[] | null; tone: string }>();
 const [DefinePlaces, Places] = createReusableTemplate<{
   places: [where: string, facts: Fact[]][];
 }>();
@@ -213,35 +212,34 @@ const view = computed(() => {
   const shown = node.value;
   if (!shown) return "";
   if (shown.display) return "event";
-  if (GOODS.includes(shown.type)) return "good";
-  if (shown.type === Type.TypeBuilding) return "building";
-  if (shown.type === Type.TypeProductionMethod) return "method";
-  return shown.type === Type.TypeTechnology ? "technology" : "other";
+  if (GOODS.includes(shown.kind)) return "good";
+  if (shown.kind === "building") return "building";
+  if (shown.kind === "production_method") return "method";
+  return shown.kind === "technology" ? "technology" : "other";
 });
 const painting = computed(() => node.value?.painting || (node.value?.display && node.value.picture) || "");
-const titles = computed(
-  () =>
-    (detail.value?.sections ?? [])
-      .find((section) => section.key === "title")
-      ?.parts?.flatMap((part) => part.texts ?? []) ?? [],
+const titles = computed(() =>
+  (detail.value?.texts?.find((field) => field.key === "title")?.choices ?? []).flatMap(
+    ({ variants }) => variants ?? [],
+  ),
 );
-const parts = computed(() =>
-  (detail.value?.sections ?? []).filter((section) => section.key !== "title").flatMap((section) => section.parts ?? []),
+const choices = computed(() =>
+  (detail.value?.texts ?? []).filter((field) => field.key !== "title").flatMap((field) => field.choices ?? []),
 );
-/** The pieces the section shows: the first until it is opened. */
-const shownParts = computed(() => cut("texts", parts.value, 1));
+/** The choices the section shows: the first until it is opened. */
+const shownChoices = computed(() => cut("texts", choices.value, 1));
 const hiddenTexts = computed(() =>
-  parts.value.slice(shownParts.value.length).reduce((sum, part) => sum + (part.texts?.length ?? 0), 0),
+  choices.value.slice(shownChoices.value.length).reduce((sum, { variants }) => sum + (variants?.length ?? 0), 0),
 );
 
-/** The node's links by what each is to it, but those the rest of the game makes: they are References' own. */
-const ties = computed(() => {
-  const byLabel = new Map<string, Tied[]>();
-  for (const edge of detail.value?.links ?? []) {
-    const role = ROLES[edge.relation ?? ""];
+/** The node's relations by what each is to it, but those the rest of the game makes: they are References' own. */
+const relations = computed(() => {
+  const byLabel = new Map<string, Related[]>();
+  for (const wire of detail.value?.relations ?? []) {
+    const role = ROLES[wire.relation ?? ""];
     if (!role) continue;
-    const label = role[edge.from === id ? 0 : 1];
-    byLabel.set(label, [...(byLabel.get(label) ?? []), { node: findOther(edge), edge, count: 1 }]);
+    const label = role[wire.from === id ? 0 : 1];
+    byLabel.set(label, [...(byLabel.get(label) ?? []), { node: findOther(wire), wire, count: 1 }]);
   }
   return byLabel;
 });
@@ -250,15 +248,15 @@ const named = computed(() => sortKinds(NAMED));
 const names = computed(() => sortKinds(NAMES));
 const modified = computed(() => detail.value?.modified ?? []);
 const modifierCount = computed(() => modified.value.reduce((sum, group) => sum + (group.modifiers?.length ?? 0), 0));
-/** The ties of a good no section draws, each as a kind: what it is part of, and what needs access to it. */
+/** The relations of a good no section draws, each as a kind: what it is part of, and what needs access to it. */
 const others = computed<Kind[]>(() =>
   view.value === "good"
-    ? [...ties.value]
-        .filter(([label]) => label !== "Found in" && !GOOD_TIES.some(([drawn]) => drawn === label))
-        .map(([label, tied]) => ({
+    ? [...relations.value]
+        .filter(([label]) => label !== "Found in" && !GOOD_RELATIONS.some(([drawn]) => drawn === label))
+        .map(([label, related]) => ({
           what: label,
-          family: tied[0]?.node?.family,
-          nodes: tied.flatMap((other) => other.node ?? []),
+          family: related[0]?.node?.family,
+          nodes: related.flatMap((other) => other.node ?? []),
         }))
     : [],
 );
@@ -284,13 +282,13 @@ const tabs = computed(() => [
  */
 const factLines = computed(() =>
   facts.map((fact) => {
-    const when = fact.when ?? [];
+    const conditions = fact.conditions ?? [];
     return {
       fact,
-      heads: when
+      heads: conditions
         .filter((condition) => condition.class)
         .map(({ text = "" }) => text.charAt(0).toLowerCase() + text.slice(1)),
-      gates: when.flatMap((condition) => (condition.class ? (condition.conditions ?? []) : condition)),
+      gates: conditions.flatMap((condition) => (condition.class ? (condition.conditions ?? []) : condition)),
     };
   }),
 );
@@ -299,10 +297,10 @@ const firedBy = computed(() => merge(detail.value?.firedBy ?? [], "from"));
 const options = computed(() =>
   (detail.value?.options ?? []).map((option, position) => ({
     letter: LETTERS[position] ?? "",
-    texts: (option.parts ?? []).flatMap((part) => part.texts ?? []),
-    when: option.when ?? [],
+    texts: (option.choices ?? []).flatMap(({ variants }) => variants ?? []),
+    conditions: option.conditions ?? [],
     fires: merge(
-      fires.value.filter((edge) => isUnder(edge, option.line)),
+      fires.value.filter((wire) => isUnder(wire, option.line)),
       "to",
     ),
   })),
@@ -310,21 +308,21 @@ const options = computed(() =>
 /** What the node fires outside its options. */
 const alsoFires = computed(() =>
   merge(
-    fires.value.filter((edge) => !(detail.value?.options ?? []).some((option) => isUnder(edge, option.line))),
+    fires.value.filter((wire) => !(detail.value?.options ?? []).some((option) => isUnder(wire, option.line))),
     "to",
   ),
 );
 
-const line = computed(() => drawn ?? node.value?.line);
+const table = computed(() => drawn ?? node.value?.building);
 const methodCount = computed(() =>
-  (line.value?.groups ?? []).reduce((sum, methods) => sum + (methods.methods?.length ?? 0), 0),
+  (table.value?.groups ?? []).reduce((sum, methods) => sum + (methods.methods?.length ?? 0), 0),
 );
 /**
  * Whether the subject's card says what its building gives and needs, as it does where it has levels to pick or
  * methods to run. A building of neither, as a CK3 special building, is its one level, so the pane says it all.
  */
 const isCard = computed(
-  () => isRoot && view.value === "building" && ((line.value?.levels?.length ?? 0) > 1 || methodCount.value > 0),
+  () => isRoot && view.value === "building" && ((table.value?.levels?.length ?? 0) > 1 || methodCount.value > 0),
 );
 const costs = computed(() => listRows("Costs"));
 /** The goods a CK3 building produces and those it boosts, what meeting its needs gives among them. */
@@ -333,7 +331,7 @@ const outputs = computed(() =>
 );
 /** What a building's first production methods come to, as three columns; the subject's card says its picked ones. */
 const totals = computed(() => {
-  const { consumes, produces, employs } = (!isRoot && line.value?.totals) || {};
+  const { consumes, produces, employs } = (!isRoot && table.value?.totals) || {};
   const columns = [
     { label: "Consumes", amounts: consumes ?? [], tone: STRONG },
     { label: "Produces", amounts: produces ?? [], tone: MADE },
@@ -358,89 +356,88 @@ const gives = computed(() => {
  * how much, then the other goods it consumes.
  */
 const needs = computed(() => {
-  const consumed = ties.value.get("Consumes") ?? [];
+  const consumed = relations.value.get("Consumes") ?? [];
   const met = gives.value.needs.map((entry) => ({
     ...entry,
-    tied: consumed.find((tied) => tied.node?.id === entry.need.need),
+    related: consumed.find((related) => related.node?.id === entry.need.need),
   }));
-  return { met, rest: consumed.filter((tied) => !met.some((entry) => entry.tied === tied)) };
+  return { met, rest: consumed.filter((related) => !met.some((entry) => entry.related === related)) };
 });
 /** The members of a group or an era, for a node that is neither a good nor anything else with a pane of its own. */
 const members = computed(() =>
-  view.value === "other" ? (ties.value.get("Holds") ?? ties.value.get("In it") ?? []) : [],
+  view.value === "other" ? (relations.value.get("Holds") ?? relations.value.get("In it") ?? []) : [],
 );
 /** What a technology requires and what it leads to, each where it has any. */
 const tree = computed<Kind[]>(() =>
   ["Requires", "Leads to"].flatMap((label) => {
-    const nodes = (ties.value.get(label) ?? []).flatMap((tied) => tied.node ?? []);
+    const nodes = (relations.value.get(label) ?? []).flatMap((related) => related.node ?? []);
     return nodes.length ? [{ what: label, nodes }] : [];
   }),
 );
 
 /** The titles two nodes of the pane share, as EU5's two Epic Tradition policies; beside one, a row shows its key. */
 const repeatedTitles = computed(() => {
-  const shown = [...Object.values(detail.value?.linked ?? {}), ...(group?.members ?? [])].flatMap(
+  const shown = [...Object.values(detail.value?.related ?? {}), ...(group?.members ?? [])].flatMap(
     (other) => other ?? [],
   );
   const byTitle = Map.groupBy(new Map(shown.map((other) => [other.id, other])).values(), labelOf);
   return new Set([...byTitle].flatMap(([title, alike]) => (alike.length > 1 ? [title] : [])));
 });
 
-function findOther(edge: Edge): Node | undefined {
-  return detail.value?.linked?.[edge.from === id ? edge.to : edge.from];
+function findOther(wire: Wire): Node | undefined {
+  return detail.value?.related?.[wire.from === id ? wire.to : wire.from];
 }
 
-/** describeSetter returns the strongest of a modifier's sources by name, as Go lists it first. */
-function describeSetter(sources: Edge[] | null): string {
-  const setter = sources?.[0] && findOther(sources[0]);
+/** describeSetter returns the strongest of a modifier's definitions by name, as Go lists it first. */
+function describeSetter(definitions: Wire[] | null): string {
+  const setter = definitions?.[0] && findOther(definitions[0]);
   return setter ? labelOf(setter) : "";
 }
 
-function pickLinks(relation: string): Edge[] {
-  return (detail.value?.links ?? []).filter((edge) => String(edge.relation) === relation);
-}
-
-/** sortKinds returns the nodes at the other end of the links of one relation, by what each is, the most first. */
+/** sortKinds returns the nodes at the other end of the wires of one relation, by what each is, the most first. */
 function sortKinds(relation: string): Kind[] {
-  const nodes = pickLinks(relation).flatMap((edge) => findOther(edge) ?? []);
+  const nodes = (detail.value?.relations ?? [])
+    .filter((wire) => String(wire.relation) === relation)
+    .flatMap((wire) => findOther(wire) ?? []);
   return [...Map.groupBy(nodes, (other) => other.what)]
     .map(([what, alike]) => ({ what, family: alike[0]?.family, nodes: alike }))
     .sort((a, b) => b.nodes.length - a.nodes.length);
 }
 
 /** merge returns the firings as one for each node at the given end, with how many firings it stands for. */
-function merge(edges: Edge[], end: "from" | "to"): Tied[] {
-  const byId = new Map<string, Tied>();
-  for (const edge of edges) {
-    const merged = byId.get(edge[end]);
+function merge(firings: Wire[], end: "from" | "to"): Related[] {
+  const byId = new Map<string, Related>();
+  for (const wire of firings) {
+    const merged = byId.get(wire[end]);
     if (merged) merged.count++;
-    else byId.set(edge[end], { node: detail.value?.linked?.[edge[end]], edge, count: 1 });
+    else byId.set(wire[end], { node: detail.value?.related?.[wire[end]], wire, count: 1 });
   }
   return [...byId.values()];
 }
 
-function isUnder(edge: Edge, optionLine: number): boolean {
-  return (edge.steps ?? []).some((step) => step.block === "option" && step.line === optionLine);
+function isUnder(wire: Wire, optionLine: number): boolean {
+  return (wire.blocks ?? []).some((block) => block.kind === "option" && block.line === optionLine);
 }
 
-/** describeEnding returns what a row of a tie says at its end. */
-function describeEnding(tied: Tied, ending: Ending): string | undefined {
-  if (ending === "amount") return tied.edge.amount;
-  if (ending === "what") return tied.node?.what;
-  const block = tied.edge.steps?.at(-1)?.conditions?.[0];
+/** describeEnding returns what a row of a relation says at its end. */
+function describeEnding({ node, wire, count }: Related, ending: Ending): string | undefined {
+  if (ending === "amount") return wire.amount;
+  if (ending === "what") return node?.what;
+
+  const condition = wire.blocks?.at(-1)?.conditions?.[0];
   return [
-    tied.count > 1 && `${describeCount(tied.count)} times`,
-    [block?.text, block?.value].filter(Boolean).join(" "),
-    tied.edge.delay && `after ${tied.edge.delay}`,
-    tied.edge.via?.length && `through ${tied.edge.via.join(", ")}`,
+    count > 1 && `${describeCount(count)} times`,
+    [condition?.text, condition?.value].filter(Boolean).join(" "),
+    wire.delay && `after ${wire.delay}`,
+    wire.via?.length && `through ${wire.via.join(", ")}`,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-/** listRows returns the rows the building's table holds under a title, none where it has no such title. */
-function listRows(title: string): LineRow[] {
-  return (line.value?.bands ?? []).filter((band) => band.title === title).flatMap((band) => band.rows ?? []);
+/** listRows returns the rows the building's table holds under a heading, none where it has no such heading. */
+function listRows(heading: string): BuildingRow[] {
+  return (table.value?.bands ?? []).filter((band) => band.heading === heading).flatMap((band) => band.rows ?? []);
 }
 
 /** cut returns the first of a list, or all of it once it is opened or one over the most. */
@@ -463,9 +460,9 @@ function show(site: Site): void {
 }
 
 /** showText opens a text's line in its localization file, or the line that names a key with no text. */
-function showText(version: Version): void {
-  if (version.message.place.path) show(version.message);
-  else if (node.value) editor.show(node.value.site.place, { lineNumber: version.line, column: 1 });
+function showText({ localization, line }: TextVariant): void {
+  if (localization.place.path) show(localization);
+  else if (node.value) editor.show(node.value.site.place, { lineNumber: line, column: 1 });
 }
 </script>
 
@@ -502,7 +499,7 @@ function showText(version: Version): void {
           v-if="shown?.title && repeatedTitles.has(shown.title)"
           :class="shown.summary ? REPEATED.line : REPEATED.key"
         >
-          <bdi>{{ shown.summary || shown.name }}</bdi>
+          <bdi>{{ shown.summary || shown.key }}</bdi>
         </small>
         <span class="max-w-[45%] truncate" :class="tone ?? 'text-11.5 text-dimmed'" :title="ending">{{ ending }}</span>
         <UTooltip v-if="shown?.canvas" :text="CANVAS.label">
@@ -524,7 +521,7 @@ function showText(version: Version): void {
           variant="ghost"
           size="xs"
           square
-          aria-label="Open it in the IDE"
+          aria-label="Open in Code"
           class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
           @click.stop="show(site)"
         />
@@ -532,13 +529,13 @@ function showText(version: Version): void {
     </DefineRow>
     <DefineRows v-slot="{ name, rows, most = MOST_ROWS, tone, ending = 'amount' }">
       <Row
-        v-for="tied in cut(name, rows, most)"
-        :key="tied.edge.from + tied.edge.to"
-        :shown="tied.node"
-        :name="tied.node ? undefined : tied.edge.from === id ? tied.edge.to : tied.edge.from"
-        :ending="describeEnding(tied, ending)"
-        :tone="tone ?? (tied.edge.tone ? `font-semibold ${TONES[tied.edge.tone]}` : undefined)"
-        :site="tied.edge.site"
+        v-for="related in cut(name, rows, most)"
+        :key="related.wire.from + related.wire.to"
+        :shown="related.node"
+        :name="related.node ? undefined : related.wire.from === id ? related.wire.to : related.wire.from"
+        :ending="describeEnding(related, ending)"
+        :tone="tone ?? (related.wire.tone ? `font-semibold ${TONES[related.wire.tone]}` : undefined)"
+        :site="related.wire.site"
       />
       <More
         v-if="cut(name, rows, most).length < rows.length"
@@ -552,7 +549,7 @@ function showText(version: Version): void {
           v-if="shown.title && repeatedTitles.has(shown.title)"
           :class="shown.summary ? REPEATED.line : REPEATED.key"
         >
-          <bdi>{{ shown.summary || shown.name }}</bdi>
+          <bdi>{{ shown.summary || shown.key }}</bdi>
         </small>
       </DefinitionPill>
     </DefinePill>
@@ -610,7 +607,12 @@ function showText(version: Version): void {
             @click="showText(text)"
           />
         </UTooltip>
-        <ConditionPill v-if="text.when?.length" word="only when" :conditions="text.when" class="ms-1 align-middle" />
+        <ConditionPill
+          v-if="text.conditions?.length"
+          word="only when"
+          :conditions="text.conditions"
+          class="ms-1 align-middle"
+        />
       </p>
     </DefineText>
     <DefineGoods v-slot="{ amounts, tone }">
@@ -637,10 +639,10 @@ function showText(version: Version): void {
             <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span class="wrap-anywhere">{{ fact.label }}</span>
               <ConditionPill
-                v-if="fact.when?.length"
-                :word="describeGate(fact.when)"
-                :negated="fact.when[0]?.negated"
-                :conditions="fact.when"
+                v-if="fact.conditions?.length"
+                :word="describeGate(fact.conditions)"
+                :negated="fact.conditions[0]?.negated"
+                :conditions="fact.conditions"
               />
             </span>
             <b class="font-semibold tabular-nums" :class="TONES[fact.tone ?? ''] ?? 'text-highlighted'">{{
@@ -693,15 +695,15 @@ function showText(version: Version): void {
           </div>
         </div>
         <div class="flex min-h-6.5 flex-wrap items-center gap-x-2.5 gap-y-1 px-4">
-          <span v-if="node.title" class="font-mono text-12 break-all text-toned">{{ node.name }}</span>
+          <span v-if="node.title" class="font-mono text-12 break-all text-toned">{{ node.key }}</span>
           <UButton
             icon="i-lucide-copy"
             color="neutral"
             variant="ghost"
             size="xs"
             square
-            aria-label="Copy the name"
-            @click="copyText(node.name, 'The name')"
+            aria-label="Copy the key"
+            @click="copyText(node.key, 'The key')"
           />
           <SourceLink :place="node.site.place" :line="node.site.line" short plain />
           <OriginChip :origin="node.origin" />
@@ -729,14 +731,14 @@ function showText(version: Version): void {
               @click="emit('ask', node.id)"
             />
           </UTooltip>
-          <UTooltip text="Open in IDE">
+          <UTooltip text="Open in Code">
             <UButton
               icon="i-lucide-external-link"
               color="neutral"
               variant="outline"
               size="xs"
               square
-              aria-label="Open in IDE"
+              aria-label="Open in Code"
               class="mb-1.5 shrink-0"
               @click="show(node.site)"
             />
@@ -812,19 +814,23 @@ function showText(version: Version): void {
             <Head section="firedBy" :count="firedBy.length" />
             <Rows name="firedBy" :rows="firedBy" ending="firing" />
           </section>
-          <section v-if="parts.length || titles.length > 1" :class="SECTION">
+          <section v-if="choices.length || titles.length > 1" :class="SECTION">
             <Head section="texts" />
             <div class="space-y-2">
-              <template v-for="(part, position) in shownParts" :key="position">
-                <div v-if="part.rule" class="space-y-2 rounded-md border border-default px-3 py-2">
-                  <p class="text-11 text-dimmed">{{ part.rule }}</p>
-                  <template v-for="(text, row) in part.texts ?? []" :key="`${text.key}|${text.line}`">
-                    <USeparator v-if="row" :label="part.conjunction" :ui="{ label: 'text-11 text-(--syn-keyword)' }" />
+              <template v-for="(choice, position) in shownChoices" :key="position">
+                <div v-if="choice.description" class="space-y-2 rounded-md border border-default px-3 py-2">
+                  <p class="text-11 text-dimmed">{{ choice.description }}</p>
+                  <template v-for="(text, row) in choice.variants ?? []" :key="`${text.key}|${text.line}`">
+                    <USeparator
+                      v-if="row"
+                      :label="choice.conjunction"
+                      :ui="{ label: 'text-11 text-(--syn-keyword)' }"
+                    />
                     <Text :text="text" />
                   </template>
                 </div>
                 <template v-else>
-                  <Text v-for="text in part.texts ?? []" :key="`${text.key}|${text.line}`" :text="text" />
+                  <Text v-for="text in choice.variants ?? []" :key="`${text.key}|${text.line}`" :text="text" />
                 </template>
               </template>
             </div>
@@ -856,7 +862,7 @@ function showText(version: Version): void {
                 <p v-if="!column.amounts.length" class="text-12 text-dimmed">nothing</p>
               </div>
             </div>
-            <p class="mt-1.5 text-12 text-dimmed">{{ line?.totals?.employed }}</p>
+            <p class="mt-1.5 text-12 text-dimmed">{{ table?.totals?.employed }}</p>
           </section>
           <section v-if="gives.places.length" :class="SECTION">
             <Head section="gives" />
@@ -869,11 +875,11 @@ function showText(version: Version): void {
                 <p class="text-11.5 leading-4.5 text-dimmed">{{ label }}</p>
                 <Rows
                   :name="label"
-                  :rows="ties.get(label) ?? []"
+                  :rows="relations.get(label) ?? []"
                   :most="99"
                   :tone="label === 'Produces' ? MADE : STRONG"
                 />
-                <p v-if="!ties.has(label)" class="text-12 text-dimmed">nothing</p>
+                <p v-if="!relations.has(label)" class="text-12 text-dimmed">nothing</p>
               </div>
             </div>
           </section>
@@ -894,13 +900,13 @@ function showText(version: Version): void {
                   <span v-else class="text-dimmed">It has no name.</span>
                 </p>
                 <div
-                  v-if="option.fires.length || option.texts.length > 1 || option.when.length"
+                  v-if="option.fires.length || option.texts.length > 1 || option.conditions.length"
                   class="col-start-2 flex flex-wrap items-center gap-1.5 text-12 text-dimmed"
                 >
                   <template v-if="option.fires.length">
                     fires
-                    <template v-for="tied in option.fires" :key="tied.edge.to">
-                      <Pill v-if="tied.node" :shown="tied.node" />
+                    <template v-for="fired in option.fires" :key="fired.wire.to">
+                      <Pill v-if="fired.node" :shown="fired.node" />
                     </template>
                   </template>
                   <UBadge
@@ -909,7 +915,7 @@ function showText(version: Version): void {
                     variant="subtle"
                     size="sm"
                   />
-                  <ConditionPill v-if="option.when.length" word="only when" :conditions="option.when" />
+                  <ConditionPill v-if="option.conditions.length" word="only when" :conditions="option.conditions" />
                 </div>
               </div>
             </section>
@@ -934,14 +940,14 @@ function showText(version: Version): void {
           </section>
 
           <template v-if="(view === 'good' || view === 'other') && !isRoot">
-            <template v-for="[label, tone] in GOOD_TIES" :key="label">
-              <section v-if="ties.has(label)" :class="SECTION">
+            <template v-for="[label, tone] in GOOD_RELATIONS" :key="label">
+              <section v-if="relations.has(label)" :class="SECTION">
                 <Head
                   :section="label === 'Consumed by' ? 'takers' : 'makers'"
                   :title="label"
-                  :count="ties.get(label)?.length"
+                  :count="relations.get(label)?.length"
                 />
-                <Rows :name="label" :rows="ties.get(label) ?? []" :tone="tone" />
+                <Rows :name="label" :rows="relations.get(label) ?? []" :tone="tone" />
               </section>
             </template>
           </template>
@@ -950,14 +956,14 @@ function showText(version: Version): void {
             <Rows name="members" :rows="members" :most="MOST_ROWS + 2" ending="what" />
           </section>
 
-          <template v-if="view === 'building' && !isCard && line">
+          <template v-if="view === 'building' && !isCard && table">
             <section v-if="methodCount" :class="SECTION">
               <Head section="methods" :count="plural(methodCount, 'method')" />
               <div class="methods text-11.5 leading-4.5 text-dimmed">
                 <span /><span>Method</span><span>Consumes</span><span>Produces</span>
-                <span v-if="line.employing">Employs</span>
+                <span v-if="table.employing">Employs</span>
               </div>
-              <template v-for="methods in line.groups ?? []" :key="methods.group.id">
+              <template v-for="methods in table.groups ?? []" :key="methods.group.id">
                 <div
                   v-if="methods.group.id"
                   class="-mx-1.5 mt-2 flex h-6.5 items-center gap-2 rounded-sm bg-elevated px-1.5 text-12 font-semibold"
@@ -985,7 +991,7 @@ function showText(version: Version): void {
                     </span>
                     <Goods :amounts="method.consumes" :tone="STRONG" />
                     <Goods :amounts="method.produces" :tone="MADE" />
-                    <Goods v-if="line.employing" :amounts="method.employs" :tone="STRONG" />
+                    <Goods v-if="table.employing" :amounts="method.employs" :tone="STRONG" />
                   </div>
                 </div>
               </template>
@@ -995,23 +1001,23 @@ function showText(version: Version): void {
               <template v-for="(row, position) in rows" :key="`${row.subject?.id}|${position}`">
                 <Row :shown="row.subject ?? undefined" :ending="row.cells?.[0]" :tone="MADE" />
                 <ConditionPill
-                  v-if="row.when?.length"
-                  :word="describeGate(row.when)"
-                  :negated="row.when[0]?.negated"
-                  :conditions="row.when"
+                  v-if="row.conditions?.length"
+                  :word="describeGate(row.conditions)"
+                  :negated="row.conditions[0]?.negated"
+                  :conditions="row.conditions"
                   class="ms-7"
                 />
               </template>
             </section>
             <section v-if="needs.met.length || needs.rest.length" :class="SECTION">
               <Head section="needs" :count="needs.met.length + needs.rest.length" />
-              <template v-for="({ need, places, tied }, position) in needs.met" :key="position">
-                <Row :shown="tied?.node" :name="need.label" :site="tied?.edge.site" />
+              <template v-for="({ need, places, related }, position) in needs.met" :key="position">
+                <Row :shown="related?.node" :name="need.label" :site="related?.wire.site" />
                 <ConditionPill
-                  v-if="need.when?.length"
-                  :word="describeGate(need.when)"
-                  :negated="need.when[0]?.negated"
-                  :conditions="need.when"
+                  v-if="need.conditions?.length"
+                  :word="describeGate(need.conditions)"
+                  :negated="need.conditions[0]?.negated"
+                  :conditions="need.conditions"
                   class="ms-7"
                 />
                 <div class="ms-7 mb-2">
@@ -1022,9 +1028,9 @@ function showText(version: Version): void {
             </section>
           </template>
 
-          <section v-if="view === 'technology' && ties.has('Unlocks')" :class="SECTION">
-            <Head section="unlocks" :count="ties.get('Unlocks')?.length" />
-            <Rows name="unlocks" :rows="ties.get('Unlocks') ?? []" ending="what" />
+          <section v-if="view === 'technology' && relations.has('Unlocks')" :class="SECTION">
+            <Head section="unlocks" :count="relations.get('Unlocks')?.length" />
+            <Rows name="unlocks" :rows="relations.get('Unlocks') ?? []" ending="what" />
           </section>
           <section v-if="view === 'technology' && !isRoot && tree.length" :class="SECTION">
             <Head section="tree" />
@@ -1032,7 +1038,7 @@ function showText(version: Version): void {
           </section>
 
           <section
-            v-if="detail.about?.length || (view === 'method' && ties.size) || (!isCard && costs.length)"
+            v-if="detail.about?.length || (view === 'method' && relations.size) || (!isCard && costs.length)"
             :class="SECTION"
           >
             <Head section="about" />
@@ -1045,19 +1051,19 @@ function showText(version: Version): void {
               </template>
               <template
                 v-for="label in view === 'method'
-                  ? ABOUT_TIES.method
+                  ? ABOUT_RELATIONS.method
                   : view === 'building' && !isCard
-                    ? ABOUT_TIES.building
+                    ? ABOUT_RELATIONS.building
                     : []"
                 :key="label"
               >
-                <template v-if="ties.has(label)">
+                <template v-if="relations.has(label)">
                   <dt class="leading-6 text-dimmed">
                     {{ label === "Unlocked by" && view === "method" ? "Requires" : label }}
                   </dt>
                   <dd class="flex flex-wrap gap-1.5 py-0.5">
-                    <template v-for="tied in ties.get(label)" :key="tied.edge.from + tied.edge.to">
-                      <Pill v-if="tied.node" :shown="tied.node" />
+                    <template v-for="{ node: other, wire } in relations.get(label)" :key="wire.from + wire.to">
+                      <Pill v-if="other" :shown="other" />
                     </template>
                   </dd>
                 </template>
@@ -1068,17 +1074,17 @@ function showText(version: Version): void {
                 <dd v-if="fact.text" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
                   <span>{{ fact.text }}</span>
                   <ConditionPill
-                    v-if="fact.when?.length"
-                    :word="describeGate(fact.when)"
-                    :negated="fact.when[0]?.negated"
-                    :conditions="fact.when"
+                    v-if="fact.conditions?.length"
+                    :word="describeGate(fact.conditions)"
+                    :negated="fact.conditions[0]?.negated"
+                    :conditions="fact.conditions"
                   />
                 </dd>
               </template>
             </dl>
           </section>
 
-          <section v-for="rule in detail.rules" :key="rule.id" :class="SECTION">
+          <section v-for="rule in detail.gameRules" :key="rule.id" :class="SECTION">
             <Head section="rule" :count="rule.id" />
             <div v-for="option in rule.options" :key="option.key" class="flex items-baseline gap-2.5 py-0.5 text-11.5">
               <UBadge
@@ -1114,9 +1120,9 @@ function showText(version: Version): void {
             <p class="text-11.5 leading-4.5 text-dimmed">The modifiers set on it, or on a group it is part of.</p>
             <template v-for="owner in modified" :key="owner.title">
               <p class="mt-2.5 border-b border-default pb-1 text-12 font-medium text-highlighted">{{ owner.title }}</p>
-              <div v-for="modifier in owner.modifiers ?? []" :key="modifier.name" class="py-1 text-12 leading-5">
+              <div v-for="modifier in owner.modifiers ?? []" :key="modifier.label" class="py-1 text-12 leading-5">
                 <div class="flex items-baseline gap-3">
-                  <span class="min-w-0 flex-1 text-toned">{{ modifier.name }}</span>
+                  <span class="min-w-0 flex-1 text-toned">{{ modifier.label }}</span>
                   <b v-if="modifier.least.text" class="shrink-0 font-semibold tabular-nums">
                     <span :class="TONES[modifier.least.tone ?? '']">{{ modifier.least.text }}</span>
                     <template v-if="modifier.most.text !== modifier.least.text">
@@ -1125,20 +1131,20 @@ function showText(version: Version): void {
                   </b>
                 </div>
                 <p class="text-11.5 leading-4.5 text-dimmed">
-                  set by {{ describeSetter(modifier.sources) }}
+                  set by {{ describeSetter(modifier.definitions) }}
                   <button
-                    v-if="(modifier.sources?.length ?? 0) > 1 && !opened.has(modifier.name)"
+                    v-if="(modifier.definitions?.length ?? 0) > 1 && !opened.has(modifier.label)"
                     type="button"
                     class="cursor-pointer text-(--blue)"
-                    @click="open(modifier.name)"
+                    @click="open(modifier.label)"
                   >
-                    ▸ {{ describeCount((modifier.sources?.length ?? 1) - 1) }} more
+                    ▸ {{ describeCount((modifier.definitions?.length ?? 1) - 1) }} more
                   </button>
                 </p>
                 <Rows
-                  v-if="opened.has(modifier.name)"
-                  :name="modifier.name"
-                  :rows="(modifier.sources ?? []).map((edge) => ({ node: findOther(edge), edge, count: 1 }))"
+                  v-if="opened.has(modifier.label)"
+                  :name="modifier.label"
+                  :rows="(modifier.definitions ?? []).map((wire) => ({ node: findOther(wire), wire, count: 1 }))"
                   :most="99"
                   ending="amount"
                 />

@@ -6,10 +6,10 @@ import { useEventBus, useLocalStorage } from "@vueuse/core";
 import { useFuse } from "@vueuse/integrations/useFuse";
 import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
 
-import type { WorkspaceSymbol } from "@services/lsp/models";
+import type { WorkspaceSymbol } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import { toSentence } from "../lib/format";
-import { codesQuery, fileSearchQuery, settingsCatalogQuery, symbolsQuery, workspacesQuery } from "../queries";
+import { checksQuery, fileSearchQuery, settingsCatalogQuery, symbolsQuery, workspacesQuery } from "@/queries";
 import { useEditorStore } from "../stores/editor";
 import { useSettingsStore } from "../stores/settings";
 import { COMMAND_BUS } from "../stores/windows";
@@ -24,7 +24,7 @@ const open = defineModel<boolean>("open", { default: false });
 const FILE_HITS = 50;
 const RECENT = 5;
 // The settings that hold a list. The palette switches each item on a row of its own.
-const LISTS = ["appearance.pages", "ide.checks"];
+const LISTS = ["appearance.pages", "code.checks"];
 // The commands that open the palette, which stays open when one of them is picked in it.
 const OPENERS = ["palette.open", "editor.goToFile"];
 
@@ -49,7 +49,7 @@ const localization = computed(() => term.value.startsWith("#"));
 
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: catalog } = useQuery(settingsCatalogQuery);
-const { data: codes } = useQuery(codesQuery);
+const { data: checks } = useQuery(checksQuery);
 const { data: files } = useQuery(() => ({
   ...fileSearchQuery({ query: query.value, limit: FILE_HITS }),
   enabled: open.value && mode.value === "files" && workspace.isOpen(),
@@ -105,7 +105,7 @@ const groups = computed<CommandPaletteGroup[]>(() => {
   if (choices.value) return [{ id: choices.value.id, items: choices.value.items }];
   if (mode.value === "files") {
     const items = (files.value ?? []).map((place) => ({
-      label: place.rel,
+      label: place.relativePath,
       suffix: workspace.originName(place.origin),
       icon: "i-lucide-file",
       onSelect: () => editor.show(place),
@@ -155,7 +155,7 @@ function listSwitches(): CommandPaletteItem[] {
     .map((setting) =>
       makeToggle(
         `setting.${setting.key}`,
-        { label: setting.label, words: setting.words, scope: setting.workspace ? "IDE" : "App" },
+        { label: setting.label, words: setting.words, scope: setting.workspace ? "Code" : "App" },
         settings.isOn(setting.key),
         (on) => settings.write(setting.key, String(on)),
       ),
@@ -170,16 +170,16 @@ function listSwitches(): CommandPaletteItem[] {
     ),
   );
   // The setting lists the checks turned off.
-  const off = settings.value("ide.checks").split(",");
-  const checks = (isOpen ? (codes.value ?? []) : []).map((code) =>
+  const off = settings.value("code.checks").split(",");
+  const checkRows = (isOpen ? (checks.value ?? []) : []).map(({ code, title }) =>
     makeToggle(
-      `setting.ide.checks.${code.id}`,
-      { label: `Check: ${code.label}`, words: [code.id, findSetting("ide.checks")?.words].join(" "), scope: "IDE" },
-      !off.includes(code.id),
-      (on) => settings.writeItem("ide.checks", code.id, !on),
+      `setting.code.checks.${code}`,
+      { label: `Check: ${title}`, words: [code, findSetting("code.checks")?.words].join(" "), scope: "Code" },
+      !off.includes(code),
+      (on) => settings.writeItem("code.checks", code, !on),
     ),
   );
-  return [...switches, ...pages, ...checks];
+  return [...switches, ...pages, ...checkRows];
 }
 
 /** makeToggle makes a row of the palette that flips a setting. */

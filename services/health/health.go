@@ -1,35 +1,18 @@
-// Package health builds the report of what is wrong in the open workspace's
-// mods. It also lists the game's error log and watches it while a workspace is
-// open.
+// Package health is the service of the Health page.
 //
-// A report holds the findings for one load order:
+// It gives the frontend the diagnostic report of the open workspace's mods for a load order
+// ([Service.BuildReport]), a summary of each mod's definitions, files and localizations
+// ([Service.ListOverview]), side-by-side statement comparisons and code snippets for diagnostic
+// sites ([Service.CompareStatements], [Service.ListSnippets]), localization key readers and missing
+// language scaffolds ([Service.ListReaders], [Service.WriteScaffold]), ignored conflict pairs
+// ([Service.AddIgnoredPair], [Service.RemoveIgnoredPair]), the tables of checks, severities and
+// topics ([Service.ListChecks], [Service.ListSeverities], [Service.ListTopics]), and the game's
+// error log ([Service.ListErrorLog]). While a workspace is open it watches the game's error log and
+// sends [EventErrorLogChanged] once a burst of writes ends.
 //
-//   - A contest: two or more mods define one name and the game keeps one
-//     copy, or two or more mods ship one file. It is critical unless the
-//     winner depends on every beaten mod or the workspace ignores the pair.
-//   - An undecided contest: copies of one name whose kept copy no source
-//     names.
-//   - An override, an unused copy and removed names: a mod and the game write
-//     one name or one file.
-//   - A localization key that two or more mods define in one language.
-//   - A missing dependency, a folder outside the game's stage folders, the
-//     editor's own problems, and how far each language covers a mod.
-//   - What the game's patches changed under a mod: the version it is made for,
-//     a name a patch removed or renamed, and a game file a patch changed that
-//     the mod replaces. They are a group of their own.
-//
-// The compatibility checks judge the mods as if those the workspace leaves
-// out were not loaded. Each mod's own checks see every mod.
-//
-// # Robustness
-//
-// A previewed load order reads no file again: it takes what the workspace's
-// own order read, so a call of a scripted definition that two mods declare is
-// judged as the saved order judges it. A report fails only if a previewed
-// order does not name each mod once. A file that cannot be read writes no
-// block and has no snippet. The error log's list is empty if the game wrote
-// no log, and every mod counts as read if the game wrote no debug log. A log
-// that cannot be watched is not watched.
+// Previewing another load order in [Service.BuildReport] mutates no files and saves no config;
+// only [Service.WriteScaffold], [Service.AddIgnoredPair] and [Service.RemoveIgnoredPair] write to
+// disk. If the error log cannot be watched, watching stops quietly without failing the workspace.
 package health
 
 import (
@@ -43,270 +26,205 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/loc"
-	"paradox-modding-tools/services/lsp"
+	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
-// Service is the Wails service behind the Health page.
+// EventErrorLogChanged is sent when the game's error log grows while a workspace is open. It
+// carries no data.
+const EventErrorLogChanged = "health:error-log-changed"
+
+func init() {
+	application.RegisterEvent[application.Void](EventErrorLogChanged)
+}
+
+// Service builds mod diagnostic reports, follows the game's error log and writes localization
+// scaffolds for the open workspace.
 type Service struct {
 	Workspace *workspace.Service
+	Editor    *editor.Service
 
-	// mu guards stop and reports.
-	mu sync.Mutex
-
-	// stop ends the error log's watch, nil while nothing is watched.
-	stop func()
-
-	// reports holds the reports kept, by the load order each judges.
-	reports map[string]*build
+	mu      sync.Mutex
+	stop    func()
+	reports map[string]*reportBuild
 }
 
-// Use is one name a finding is about, with how often the files the game
-// reads use it and where they first do.
-type Use struct {
-	Name  string   `json:"name"`
-	Count int      `json:"count"`
-	First lsp.Site `json:"first"`
+// RemovedReference is one key left out by a replaced file that loaded files still refer to.
+type RemovedReference struct {
+	Key   string      `json:"key"`
+	Count int         `json:"count"`
+	First editor.Site `json:"first"`
 }
 
-// Finding is one problem, or one fact about the mods.
-type Finding struct {
-	// Code is an lsp.Codes id. Label and Topic are the code's title and topic.
-	Code  string `json:"code"`
-	Label string `json:"label"`
-	Topic string `json:"topic"`
+// Diagnostic is one health diagnostic or error log row in a report.
+type Diagnostic struct {
+	Code     string         `json:"code"`
+	Label    string         `json:"label"`
+	Topic    string         `json:"topic"`
+	Question string         `json:"question"`
+	Severity facts.Severity `json:"severity"`
 
-	// Question is the code's question, or compatibility where another mod is
-	// concerned.
-	Question string `json:"question"`
+	Sentence []facts.SentenceSegment `json:"sentence"`
+	Brief    []facts.SentenceSegment `json:"brief,omitempty"`
 
-	// Level is the code's level, or a contest's own.
-	Level string `json:"level"`
-
-	// Message is the code's template filled with the facts, or a log row's
-	// line.
-	Message []lsp.Part `json:"message"`
-
-	// Brief is the line under the finding's name in a list.
-	Brief []lsp.Part `json:"brief,omitempty"`
-
-	// Detail is the finding's place, such as a.txt:12, or what a log row
-	// names.
+	// Detail is the diagnostic's primary place, such as a.txt:12, or what an error log row names.
 	Detail string `json:"detail"`
 
-	// Why says why the winner's copy wins, or why a log row is a mod's.
-	Why []lsp.Part `json:"why,omitempty"`
+	// Why explains why the winning copy wins, or why an error log row belongs to a mod.
+	Why []facts.SentenceSegment `json:"why,omitempty"`
 
-	Name string `json:"name"`
+	Key string `json:"key"`
 
-	// Database is what the database calls a definition.
+	// Database is the singular phrase for the definition's database.
 	Database string `json:"database"`
 
-	// Origin is the mod the finding is about, "" for the game's own log row.
+	// Origin is the mod the diagnostic belongs to, or "" for the game's own error log rows.
 	Origin string `json:"origin"`
 
-	// Mods are the mods the finding concerns, in load order.
+	// Mods lists the mods the diagnostic concerns, in load order.
 	Mods []string `json:"mods"`
 
 	Facts map[string]string `json:"facts"`
-	Sites []lsp.Site        `json:"sites"`
+	Sites []editor.Site     `json:"sites"`
 
-	// Removed are the names the replaced sites define that the kept file
-	// does not.
+	// Removed lists keys that replaced sites define and the kept file leaves out.
 	Removed []string `json:"removed,omitempty"`
 
-	// Uses are the removed names the files the game reads still use, the
-	// most used first.
-	Uses []Use `json:"uses,omitempty"`
+	// References lists removed keys still referred to by loaded files, most referenced first.
+	References []RemovedReference `json:"references,omitempty"`
 
-	// Defined are where the workspace defines the name, in a mod the
-	// finding's mod does not depend on.
-	Defined []lsp.Site `json:"defined,omitempty"`
+	// Defined lists where non-dependency mods in the workspace define an unresolved key.
+	Defined []editor.Site `json:"defined,omitempty"`
 
-	// Diagnosed is set for one of the editor's own diagnostics, which the
-	// editor shows itself.
-	Diagnosed bool `json:"diagnosed"`
+	// Judged is true for diagnostics produced by the editor service.
+	Judged bool `json:"judged"`
 
-	// Comparable is set where the kept statement and those it replaces can
-	// be shown side by side.
+	// Comparable is true when the winning statement and beaten copies can be compared side by side.
 	Comparable bool `json:"comparable"`
 
-	// Order is a load order that fixes a contest.
+	// Order is a load order that resolves a load-order conflict.
 	Order []string `json:"order,omitempty"`
 
-	// Count is how many findings or log lines the row stands for: 1 unless
-	// others were folded into it.
+	// Count is how many diagnostics or log lines this row stands for after folding repeats.
 	Count int `json:"count"`
 
-	// Repeats are the sites of the findings folded into this one.
-	Repeats []lsp.Site `json:"repeats,omitempty"`
+	// Repeats holds the sites of repeated diagnostics folded into this row.
+	Repeats []editor.Site `json:"repeats,omitempty"`
 
-	// Pairs are each two workspace mods the finding sets against each other,
-	// in load order. A pair can be ignored.
+	// Pairs lists each pair of workspace mods set against each other, in load order.
 	Pairs [][2]string `json:"pairs"`
 }
 
-// Change is one name whose kept copy moves to another mod in a previewed
-// load order.
-type Change struct {
-	// Database is what the database calls a definition.
+// WinnerChange is one key or file whose winning copy moves to another origin in a previewed load
+// order.
+type WinnerChange struct {
 	Database string `json:"database"`
-
-	Name string `json:"name"`
-
-	// Before and After are the mods whose copy the workspace's order and the
-	// previewed order keep.
-	Before string `json:"before"`
-	After  string `json:"after"`
+	Key      string `json:"key"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
 }
 
-// Tally is how many findings there are of each level.
+// Tally counts diagnostics of each severity.
 type Tally struct {
-	// Counts holds the count of every level, by level.
-	Counts map[string]int `json:"counts"`
+	Counts  map[facts.Severity]int    `json:"counts"`
+	Phrases map[facts.Severity]string `json:"phrases"`
 
-	// Phrases holds each count in words, such as "235 critical problems", by
-	// level. A level with no finding has none.
-	Phrases map[string]string `json:"phrases"`
-
-	// Worst is the worst level that has a finding, "" if none has.
-	Worst string `json:"worst"`
+	// Worst is the highest severity with at least one diagnostic, or "" when there are none.
+	Worst facts.Severity `json:"worst"`
 }
 
-// Check is one kind of finding at one level, and how many findings it has.
-type Check struct {
-	// Code is an lsp.Codes id, and Label the code's title.
-	Code  string `json:"code"`
-	Label string `json:"label"`
-
-	Level string `json:"level"`
-
-	// Count includes the findings folded into others.
-	Count int `json:"count"`
+// CheckCount pairs one check code at one severity with its total diagnostic count in a group.
+type CheckCount struct {
+	Code     string         `json:"code"`
+	Label    string         `json:"label"`
+	Severity facts.Severity `json:"severity"`
+	Count    int            `json:"count"`
 }
 
-// Group is the findings of the workspace's compatibility or of one mod,
-// folded, counted and sorted.
-type Group struct {
+// ReportGroup holds the folded, counted and sorted diagnostics of one question or one mod.
+type ReportGroup struct {
 	Tally
 
-	// Mod is the mod's id, "" for the workspace's compatibility.
+	// Mod is the mod's id, or "" for workspace-wide groups.
 	Mod string `json:"mod"`
 
-	// Findings are sorted worst level first, then by check, the largest
-	// first, then by weight. A mod's leave out its coverage.
-	Findings []Finding `json:"findings"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
 
-	// Languages are the mod's coverage findings, one for each language
-	// beside the base one.
-	Languages []Finding `json:"languages"`
+	// Languages holds the mod's language-coverage diagnostics for non-base languages.
+	Languages []Diagnostic `json:"languages"`
 
-	// Checks are in the order of the findings.
-	Checks []Check `json:"checks"`
+	Checks []CheckCount `json:"checks"`
 }
 
-// Report is the findings for one load order, grouped and counted, and what
-// that order changes.
+// Report holds the diagnostics for one load order, grouped and tallied, with any winner changes
+// from the saved order.
 type Report struct {
-	// Tally counts the compatibility's findings, the workspace's own and the
-	// user's own mods', the patch question's among them. An external mod's own
-	// findings are left out, as they are not the user's to fix.
 	Tally
 
-	Compatibility Group `json:"compatibility"`
-
-	// Patch is the findings of the patch question: what the game's patches
-	// changed under the mods. They are in no mod's group.
-	Patch Group `json:"patch"`
-
-	// Mods is in load order.
-	Mods []Group `json:"mods"`
-
-	// Own counts the findings of the user's own mods, external ones left out.
-	// OwnPatch counts the patch question's findings of the same mods.
-	Own      Tally `json:"own"`
-	OwnPatch Tally `json:"ownPatch"`
-
-	CheckedAt time.Time `json:"checkedAt"`
-
-	// Changes is empty for the workspace's own order.
-	Changes []Change `json:"changes"`
+	Conflicts ReportGroup    `json:"conflicts"`
+	Patch     ReportGroup    `json:"patch"`
+	Mods      []ReportGroup  `json:"mods"`
+	Own       Tally          `json:"own"`
+	OwnPatch  Tally          `json:"ownPatch"`
+	CheckedAt time.Time      `json:"checkedAt"`
+	Changes   []WinnerChange `json:"changes"`
 }
 
-// GameLog is what the game's last run wrote to its error log, folded into
-// rows.
-type GameLog struct {
-	Findings []Finding `json:"findings"`
+// ErrorLog holds the folded rows read from the game's error log for its last run.
+type ErrorLog struct {
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	Path        string       `json:"path"`
+	WrittenAt   time.Time    `json:"writtenAt"`
 
-	// Path is the log file's full path.
-	Path string `json:"path"`
-
-	// WrittenAt is when the game last wrote the log, zero if there is none.
-	WrittenAt time.Time `json:"writtenAt"`
-
-	// Unloaded are the workspace's mods the run did not read. Their rows
-	// stay the game's.
+	// Unloaded lists workspace mods the game's last run did not mount.
 	Unloaded []string `json:"unloaded"`
 
-	// Copies holds the folder of another copy of a workspace mod that the
-	// run read in its place, by mod id.
+	// Copies maps a workspace mod id to another folder of the same mod mounted in its place.
 	Copies map[string]string `json:"copies"`
 }
 
-// Overview is what one mod holds, counted, and the mods it is judged with.
+// Overview summarizes what one mod defines and which dependencies its own files are judged with.
 type Overview struct {
-	Mod string `json:"mod"`
-
-	// Counts holds the definitions, by what their database calls them.
-	Counts map[string]int `json:"counts"`
-
-	Files    int `json:"files"`
-	Messages int `json:"messages"`
-
-	// Judged are the mods this mod's own problems are judged with: its
-	// dependencies, direct or not.
-	Judged []string `json:"judged"`
+	Mod           string         `json:"mod"`
+	Counts        map[string]int `json:"counts"`
+	Files         int            `json:"files"`
+	Localizations int            `json:"localizations"`
+	Judged        []string       `json:"judged"`
 }
 
-// Compared is the texts of two statements, as the two sides of a compare.
+// Compared holds the texts of two statements for side-by-side comparison.
 type Compared struct {
 	Left  string `json:"left"`
 	Right string `json:"right"`
 }
 
-// Snippet is the code around one finding site.
+// Snippet holds the lines of source text around one diagnostic site.
 type Snippet struct {
 	Text string `json:"text"`
 
-	// Line is the line the snippet begins at, and Last the last line of the
-	// site's own code, both counting from one.
+	// Line and Last are 1-based start and end line numbers of the site within the file.
 	Line int `json:"line"`
 	Last int `json:"last"`
 }
 
-// EventErrorLogChanged is sent when the game's error log grows while a
-// workspace is open.
-const EventErrorLogChanged = "errorlog:changed"
-
-func init() { application.RegisterEvent[struct{}](EventErrorLogChanged) }
-
-// ServiceStartup watches the game's error log while a workspace is open.
-func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+// ServiceStartup starts and stops watching the game's error log as workspaces open and close.
+func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	events := application.Get().Event
 	events.On(workspace.EventOpened, func(*application.CustomEvent) {
-		ws, err := s.Workspace.Session()
+		ws, err := s.Workspace.OpenWorkspace()
 		if err != nil {
 			s.setStop(nil)
 
 			return
 		}
 
-		s.setStop(watchErrorLog(ws, func() { events.Emit(EventErrorLogChanged, struct{}{}) }))
+		s.setStop(watchErrorLog(ws, func() { events.Emit(EventErrorLogChanged) }))
 	})
 	events.On(workspace.EventClosed, func(*application.CustomEvent) {
 		s.setStop(nil)
@@ -319,15 +237,13 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 	return nil
 }
 
-// ServiceShutdown stops the error log's watch.
+// ServiceShutdown stops watching the game's error log.
 func (s *Service) ServiceShutdown() error {
 	s.setStop(nil)
 
 	return nil
 }
 
-// setStop ends the running watch, if any, and keeps the given function to
-// end the next one.
 func (s *Service) setStop(stop func()) {
 	s.mu.Lock()
 	running := s.stop
@@ -339,63 +255,70 @@ func (s *Service) setStop(stop func()) {
 	}
 }
 
-// ListCodes returns every problem code.
-func (s *Service) ListCodes() []lsp.Code { return lsp.Codes }
+// ListChecks returns every check row from pmt.yaml.
+func (s *Service) ListChecks() []facts.Check {
+	return facts.ListChecks()
+}
 
-// ListLevels returns the levels of a finding, the worst first.
-func (s *Service) ListLevels() []lsp.Level { return lsp.Levels }
+// ListSeverities returns the diagnostic severities from pmt.yaml, worst first.
+func (s *Service) ListSeverities() []facts.SeverityRow {
+	return facts.ListSeverities()
+}
 
-// ListTopics returns the topics of the checks, in the order they are listed.
-func (s *Service) ListTopics() []lsp.Topic { return lsp.Topics }
+// ListTopics returns the check topics from pmt.yaml in display order.
+func (s *Service) ListTopics() []facts.Topic {
+	return facts.ListTopics()
+}
 
-// ListOverview counts each mod's definitions, files and messages, and lists
-// the mods each is judged with.
+// ListOverview counts each mod's definitions, files and unique localization keys, along with the
+// dependency mods it is judged against.
 func (s *Service) ListOverview() ([]Overview, error) {
-	ws, err := s.Workspace.Session()
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
 
-	mods, order := ws.Mods.Load(), *ws.Order.Load()
-	overviews := make([]Overview, len(order))
-	positions := map[string]int{}
-	for position, mod := range order {
+	modIndex := ws.Index
+	overviews := make([]Overview, len(ws.Order))
+	positions := make(map[string]int, len(ws.Order))
+	for position, mod := range ws.Order {
 		overviews[position] = Overview{
-			Mod: mod.ID, Counts: map[string]int{}, Judged: append([]string{}, ws.ListDependencies(mod.ID)...),
+			Mod:    mod.ID,
+			Counts: make(map[string]int),
+			Judged: slices.Clone(ws.ListDependencies(mod.ID)),
 		}
 		positions[mod.ID] = position
 	}
 
-	for _, file := range mods.ListOwnFiles() {
-		position, ok := positions[mods.Files[file].Origin]
+	for _, file := range modIndex.ListOwnFiles() {
+		position, ok := positions[modIndex.Files[file].Origin]
 		if !ok {
 			continue
 		}
 
 		overviews[position].Files++
-		for database, count := range mods.CountDefinitions(file) {
+		for database, count := range modIndex.CountDefinitions(file) {
 			overviews[position].Counts[lang.DescribeDefinition(database, true)] += count
 		}
 	}
 
-	// A key counts once, however many languages the mod writes it in.
-	_, messages := listOwnSites(mods)
-	keys := listUnique(messages, func(site index.Site) [2]string {
-		return [2]string{mods.File(site).Origin, mods.ToReference(site).Name}
+	// Each localization key counts once per mod regardless of how many languages translate it.
+	_, localizations := listOwnSites(modIndex)
+	keys := listUnique(localizations, func(site index.Site) [2]string {
+		return [2]string{modIndex.File(site).Origin, modIndex.ToReference(site).Name}
 	})
 	for _, key := range keys {
 		if position, ok := positions[key[0]]; ok {
-			overviews[position].Messages++
+			overviews[position].Localizations++
 		}
 	}
 
 	return overviews, nil
 }
 
-// CompareStatements returns the texts of the statements at two sites. It
-// returns an error if a file cannot be read or no statement starts at a site.
-func (s *Service) CompareStatements(left, right lsp.Site) (Compared, error) {
-	ws, err := s.Workspace.Session()
+// CompareStatements returns the texts of the statements starting on left's and right's lines.
+func (s *Service) CompareStatements(left, right editor.Site) (Compared, error) {
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return Compared{}, err
 	}
@@ -406,13 +329,14 @@ func (s *Service) CompareStatements(left, right lsp.Site) (Compared, error) {
 	}
 
 	second, err := findStatementText(ws, right)
+	if err != nil {
+		return Compared{}, err
+	}
 
-	return Compared{Left: first, Right: second}, err
+	return Compared{Left: first, Right: second}, nil
 }
 
-// findStatementText returns the text of the statement that starts on a
-// site's line.
-func findStatementText(ws *workspace.Session, site lsp.Site) (string, error) {
+func findStatementText(ws *workspace.Workspace, site editor.Site) (string, error) {
 	tree, err := ws.LoadTree(site.Place.Path)
 	if err != nil {
 		return "", err
@@ -426,8 +350,6 @@ func findStatementText(ws *workspace.Session, site lsp.Site) (string, error) {
 	return tree.Text(tree.Statements[statement].Span), nil
 }
 
-// findLineStatement returns the statement that starts on a line, counting
-// from one. It returns false if none does.
 func findLineStatement(tree *jomini.Tree, line int) (int32, bool) {
 	span := tree.Lines.LineSpan(min(max(line-1, 0), tree.Lines.CountLines()-1))
 	text := tree.Src[span.Start:span.End]
@@ -435,18 +357,14 @@ func findLineStatement(tree *jomini.Tree, line int) (int32, bool) {
 	return tree.LookupStatement(span.Start + len(text) - len(strings.TrimLeft(text, " \t")))
 }
 
-// snippetLines is the most lines a snippet shows of a site, and
-// snippetContext how many more it shows on each side of a one-line site.
-const (
-	snippetLines   = 10
-	snippetContext = 2
-)
+// ListSnippets returns the source snippet around each site.
+func (s *Service) ListSnippets(sites []editor.Site) ([]Snippet, error) {
+	const (
+		maxLines    = 10
+		marginLines = 2
+	)
 
-// ListSnippets returns the code at each finding site: its range, or the
-// statement on its line where it has none. It returns an error if a file
-// cannot be read.
-func (s *Service) ListSnippets(sites []lsp.Site) ([]Snippet, error) {
-	ws, err := s.Workspace.Session()
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -460,49 +378,48 @@ func (s *Service) ListSnippets(sites []lsp.Site) ([]Snippet, error) {
 
 		last := tree.Lines.CountLines() - 1
 		first := min(max(site.Line-1, 0), last)
-		end := min(max(site.Range.EndLine-1, first), last, first+snippetLines-1)
+		end := min(max(site.Range.EndLine-1, first), last, first+maxLines-1)
 		if statement, ok := findLineStatement(tree, site.Line); site.Range.EndLine == 0 && ok {
-			end = min(tree.Lines.ToPosition(tree.Statements[statement].Span.End).Line, first+snippetLines-1)
+			stmtEnd := tree.Lines.ToPosition(tree.Statements[statement].Span.End).Line
+			end = min(stmtEnd, first+maxLines-1)
 		}
 
 		margin := 0
 		if end == first {
-			margin = snippetContext
+			margin = marginLines
 		}
 
 		top, bottom := max(first-margin, 0), min(end+margin, last)
 		snippets[position] = Snippet{
-			Text: tree.Src[tree.Lines.LineSpan(top).Start:tree.Lines.LineSpan(bottom).End], Line: top + 1, Last: end + 1,
+			Text: tree.Src[tree.Lines.LineSpan(top).Start:tree.Lines.LineSpan(bottom).End],
+			Line: top + 1,
+			Last: end + 1,
 		}
 	}
 
 	return snippets, nil
 }
 
-// ListReaders returns every place in script and localization that reads a
-// localization key.
-func (s *Service) ListReaders(key string) ([]lsp.Site, error) {
-	ws, err := s.Workspace.Session()
+// ListReaders returns every reference in script, GUI and localization to the localization key.
+func (s *Service) ListReaders(key string) ([]editor.Site, error) {
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
 
-	mods := ws.Mods.Load()
-	uses := mods.ListUses(lang.Localization, key)
-	sites := make([]lsp.Site, len(uses))
-	for position, use := range uses {
-		sites[position] = lsp.MakeSite(ws, mods, use)
+	references := ws.Index.ListReferencesTo(ws.Schema, lang.LocalizationDatabase, key)
+	sites := make([]editor.Site, len(references))
+	for position, refSite := range references {
+		sites[position] = editor.ToSite(ws, ws.Index, refSite)
 	}
 
 	return sites, nil
 }
 
-// WriteScaffold writes the localization keys a mod lacks in a language,
-// with the base text as a placeholder, and returns the files it wrote. It
-// returns an error if the mod or the language is not valid, or a file cannot
-// be read or written.
+// WriteScaffold appends any base-language localization entries that modID lacks in language, using
+// the English text as a placeholder, and returns the paths written.
 func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
-	ws, err := s.Workspace.Session()
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -516,14 +433,14 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 		return nil, fmt.Errorf("%q is not a language", language)
 	}
 
-	scaffolds := ListScaffolds(ws.Mods.Load(), mod, language)
+	scaffolds := ListScaffolds(ws.Index, mod, language)
 	paths := slices.Sorted(maps.Keys(scaffolds))
 	changes := make([]workspace.FileChange, len(paths))
 	for position, target := range paths {
-		text, err := files.LoadText(target)
+		text, err := files.ReadOptionalText(target)
 		if err == nil && strings.TrimSpace(text.Text) == "" {
 			if err = s.Workspace.CreateLocalization(target); err == nil {
-				text, err = files.LoadText(target)
+				text, err = files.ReadOptionalText(target)
 			}
 		}
 
@@ -539,33 +456,40 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 		changes[position] = workspace.FileChange{Path: target}
 	}
 
-	// A file the rescan cannot read waits for the watcher.
+	// Unreadable files wait for the folder watcher's next rescan.
 	_ = ws.Rescan(changes)
 
 	return paths, nil
 }
 
-// ListScaffolds returns a mod's base-language messages whose key has no
-// message in a language, by the file of that language they belong in.
-func ListScaffolds(mods *index.Index, mod workspace.Mod, language string) map[string][]loc.Message {
-	_, messages := listOwnSites(mods)
-	scaffolds := map[string][]loc.Message{}
-	for _, site := range listUntranslated(mods, groupMessages(mods, messages)[mod.ID], language) {
-		target := files.Join(mod.Dir, loc.ToLanguageRel(mods.File(site).Rel, language))
-		scaffolds[target] = append(scaffolds[target], loc.Message{Key: mods.ToReference(site).Name, Text: mods.Text(site)})
+// ListScaffolds returns mod's base-language localization entries that lack an entry in language,
+// grouped by the target file path in that language.
+func ListScaffolds(
+	modIndex *index.Index, mod workspace.Mod, language string,
+) map[string][]loc.Entry {
+	_, localizations := listOwnSites(modIndex)
+	scaffolds := make(map[string][]loc.Entry)
+	byLanguage := groupLocalizations(modIndex, localizations)[mod.ID]
+	for _, site := range listUntranslated(modIndex, byLanguage, language) {
+		rel := loc.ToLanguageRelativePath(modIndex.File(site).RelativePath, language)
+		target := files.Join(mod.Folder, rel)
+		scaffolds[target] = append(scaffolds[target], loc.Entry{
+			Key:  modIndex.ToReference(site).Name,
+			Text: modIndex.Text(site),
+		})
 	}
 
 	return scaffolds
 }
 
-// groupMessages returns messages by mod and then by language, each list in
-// the order given.
-func groupMessages(mods *index.Index, messages []index.Site) map[string]map[string][]index.Site {
-	groups := map[string]map[string][]index.Site{}
-	for _, site := range messages {
-		origin, language := mods.File(site).Origin, mods.Language(site)
+func groupLocalizations(
+	modIndex *index.Index, localizations []index.Site,
+) map[string]map[string][]index.Site {
+	groups := make(map[string]map[string][]index.Site)
+	for _, site := range localizations {
+		origin, language := modIndex.File(site).Origin, modIndex.Language(site)
 		if groups[origin] == nil {
-			groups[origin] = map[string][]index.Site{}
+			groups[origin] = make(map[string][]index.Site)
 		}
 
 		groups[origin][language] = append(groups[origin][language], site)
@@ -574,18 +498,17 @@ func groupMessages(mods *index.Index, messages []index.Site) map[string]map[stri
 	return groups
 }
 
-// listUntranslated returns one mod's base-language messages whose key has
-// no message in a language, one for each key.
-func listUntranslated(mods *index.Index, byLanguage map[string][]index.Site, language string) []index.Site {
-	// listed holds the keys the language has, and then each key returned.
-	listed := map[string]bool{}
+func listUntranslated(
+	modIndex *index.Index, byLanguage map[string][]index.Site, language string,
+) []index.Site {
+	listed := make(map[string]bool)
 	for _, site := range byLanguage[language] {
-		listed[mods.ToReference(site).Name] = true
+		listed[modIndex.ToReference(site).Name] = true
 	}
 
 	var untranslated []index.Site
 	for _, site := range byLanguage[loc.BaseLanguage] {
-		if key := mods.ToReference(site).Name; !listed[key] {
+		if key := modIndex.ToReference(site).Name; !listed[key] {
 			listed[key] = true
 			untranslated = append(untranslated, site)
 		}

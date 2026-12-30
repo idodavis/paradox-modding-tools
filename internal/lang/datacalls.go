@@ -1,6 +1,3 @@
-// datacalls.go follows the data calls written in localization and GUI text,
-// as [ROOT.GetName], through the data types the dumps declare.
-
 package lang
 
 import (
@@ -14,41 +11,65 @@ import (
 	"paradox-modding-tools/internal/loc"
 )
 
-// GlobalType is the data type a call's first step is looked up on where no
-// data context is set.
+// GlobalType is the default root data type for localization and GUI data calls.
 const GlobalType = "Global"
 
-// AnyScopeType is the data type of a scope of any type. Its functions lead to
-// the data type of each scope type.
+// AnyScopeType is the Scope data type whose getters transition to concrete scope data types.
 const AnyScopeType = "Scope"
 
-// ResolveCallTypes returns the data type each step of a data call returns,
-// "" for a step no dump declares.
-func (s *Schema) ResolveCallTypes(call jomini.Call, datacontext string) []string {
-	_, functions := s.ListCallOwners(call, datacontext)
+const (
+	dumpUnnamed   = "[unregistered]"
+	topScopeType  = "TopScope"
+	conceptFormat = "E"
+	showPrefix    = "Show"
+	showEnding    = "Name"
+)
+
+// Gendered lists the paired gendered words used in localization data function names such as
+// GetHerHis or GetWomanMan.
+var Gendered = []string{
+	"she", "he", "her", "his", "him", "hers", "herself", "himself", "woman", "man", "women", "men",
+	"lady", "lord", "mother", "father", "wife", "husband", "daughter", "son", "sister", "brother",
+}
+
+var dataGetters = []string{"Get", "Access"}
+
+var callEndings = []string{
+	"WithNoTooltip", "NoTooltip", "WithNoIcon", "WithIcon", "NoIcon", "NoFormatting",
+}
+
+var textMarkupDatabases = map[loc.Markup]string{
+	loc.MarkupKey:    LocalizationDatabase,
+	loc.MarkupIcon:   TextIconDatabase,
+	loc.MarkupFormat: TextFormattingDatabase,
+}
+
+// ResolveCallTypes returns the return data type after each step of dataCall, or "" where unlisted.
+func (s *Schema) ResolveCallTypes(dataCall jomini.DataCall, dataContext string) []string {
+	_, functions := s.ListCallOwners(dataCall, dataContext)
 	types := make([]string, len(functions))
-	for i, function := range functions {
-		types[i] = function.Returns
+	for i, fn := range functions {
+		types[i] = fn.Returns
 	}
 
 	return types
 }
 
-// ListCallOwners returns, for each step of a data call, the data type its
-// function belongs to and the function. A first step may name a data type,
-// as Character in Character.GetName. A step no dump declares gets "" and
-// ends both lists.
-func (s *Schema) ListCallOwners(call jomini.Call, datacontext string) ([]string, []DataFunction) {
+// ListCallOwners returns, for each step of dataCall, its owning data type and resolved
+// DataFunction. An unknown step appends "" and an empty DataFunction and stops.
+func (s *Schema) ListCallOwners(
+	dataCall jomini.DataCall, dataContext string,
+) ([]string, []DataFunction) {
 	var owners []string
 	var functions []DataFunction
-	current := datacontext
-	for i, step := range call.Steps {
-		function, ok := s.DataTypes[current].Functions[step.Text]
+	current := dataContext
+	for i, step := range dataCall.Steps {
+		fn, ok := s.DataTypes[current].Functions[step.Text]
 		if !ok && i == 0 {
 			current = GlobalType
-			function, ok = s.DataTypes[current].Functions[step.Text]
+			fn, ok = s.DataTypes[current].Functions[step.Text]
 			if _, isType := s.DataTypes[step.Text]; !ok && isType {
-				function, ok, current = DataFunction{Returns: step.Text}, true, step.Text
+				fn, ok, current = DataFunction{Returns: step.Text}, true, step.Text
 			}
 		}
 
@@ -56,99 +77,92 @@ func (s *Schema) ListCallOwners(call jomini.Call, datacontext string) ([]string,
 			return append(owners, ""), append(functions, DataFunction{})
 		}
 
-		owners, functions = append(owners, current), append(functions, function)
-		current = function.Returns
+		owners = append(owners, current)
+		functions = append(functions, fn)
+		current = fn.Returns
 	}
 
 	return owners, functions
 }
 
-// FindFunction returns the data function one step of a data call calls. It
-// returns false for a step no dump declares, and for one the call lacks.
-func (s *Schema) FindFunction(call jomini.Call, datacontext string, step int) (DataFunction, bool) {
-	owners, _ := s.ListCallOwners(call, datacontext)
-	if step < 0 || step >= len(owners) || owners[step] == "" {
+// FindFunction returns the DataFunction invoked at stepIndex of dataCall, or false if unknown.
+func (s *Schema) FindFunction(
+	dataCall jomini.DataCall, dataContext string, stepIndex int,
+) (DataFunction, bool) {
+	owners, _ := s.ListCallOwners(dataCall, dataContext)
+	if stepIndex < 0 || stepIndex >= len(owners) || owners[stepIndex] == "" {
 		return DataFunction{}, false
 	}
 
-	function, ok := s.DataTypes[owners[step]].Functions[call.Steps[step].Text]
+	fn, ok := s.DataTypes[owners[stepIndex]].Functions[dataCall.Steps[stepIndex].Text]
 
-	return function, ok
+	return fn, ok
 }
 
-// dumpUnnamed is what the dumps write as the return type of a function whose
-// type they do not name.
-const dumpUnnamed = "[unregistered]"
-
-// ReturnType returns the data type a function returns, "" where the dumps do
-// not name it.
-func ReturnType(function DataFunction) string {
-	if function.Returns == dumpUnnamed {
+// ReturnType returns fn's return type, or "" when the dump wrote [unregistered].
+func ReturnType(fn DataFunction) string {
+	if fn.Returns == dumpUnnamed {
 		return ""
 	}
 
-	return function.Returns
+	return fn.Returns
 }
 
-// FindUnlisted returns the first step of a data call that no dump declares,
-// and the data type the call had reached before it. It returns false where
-// every step is declared, or the dumps do not name that type.
-func (s *Schema) FindUnlisted(call jomini.Call, datacontext string) (int, string, bool) {
-	owners, functions := s.ListCallOwners(call, datacontext)
-	step := slices.Index(owners, "")
-	if step < 0 {
+// FindUnlisted returns the index of the first unknown step in dataCall and the known data type
+// reached immediately before it.
+func (s *Schema) FindUnlisted(dataCall jomini.DataCall, dataContext string) (int, string, bool) {
+	owners, functions := s.ListCallOwners(dataCall, dataContext)
+	stepIndex := slices.Index(owners, "")
+	if stepIndex < 0 {
 		return 0, "", false
 	}
 
-	before := cmp.Or(datacontext, GlobalType)
-	if step > 0 {
-		before = ReturnType(functions[step-1])
+	before := cmp.Or(dataContext, GlobalType)
+	if stepIndex > 0 {
+		before = ReturnType(functions[stepIndex-1])
 	}
 
-	return step, before, before != ""
+	return stepIndex, before, before != ""
 }
 
-// ResolveMacro replaces the macros a data call starts with by the calls they
-// stand for, with their arguments filled in. A first step that is a function
-// of the data context is no macro. A macro that leads back to itself gives
-// an empty call.
-func (s *Schema) ResolveMacro(call jomini.Call, datacontext string) jomini.Call {
-	expanded := map[string]bool{}
-	for len(call.Steps) > 0 {
-		first := call.Steps[0]
-		function := s.DataTypes[GlobalType].Functions[first.Text]
-		_, isOwn := s.DataTypes[datacontext].Functions[first.Text]
-		expansion, ok := jomini.ParseCall(function.Expansion, 0)
+// ResolveMacro expands leading data-binding macros in dataCall, returning an empty DataCall on a
+// cycle.
+func (s *Schema) ResolveMacro(dataCall jomini.DataCall, dataContext string) jomini.DataCall {
+	expanded := make(map[string]bool)
+	for len(dataCall.Steps) > 0 {
+		first := dataCall.Steps[0]
+		fn := s.DataTypes[GlobalType].Functions[first.Text]
+		_, isOwn := s.DataTypes[dataContext].Functions[first.Text]
+		expansion, ok := jomini.ParseCall(fn.Expansion, 0)
 		if isOwn || !ok {
-			return call
+			return dataCall
 		}
 
 		if expanded[first.Text] {
-			return jomini.Call{}
+			return jomini.DataCall{}
 		}
 
 		expanded[first.Text] = true
-		bindings := map[string]jomini.Argument{}
-		for i, parameter := range function.Arguments {
+		arguments := make(map[string]jomini.Argument, len(fn.Arguments))
+		for i, param := range fn.Arguments {
 			if i < len(first.Arguments) {
-				bindings[parameter] = first.Arguments[i]
+				arguments[param] = first.Arguments[i]
 			}
 		}
 
-		next := jomini.SubstituteCall(expansion, bindings)
-		next.Steps = append(next.Steps, call.Steps[1:]...)
-		next.Span, next.Suffix = call.Span, call.Suffix
-		call = next
+		next := jomini.SubstituteCall(expansion, arguments)
+		next.Steps = append(next.Steps, dataCall.Steps[1:]...)
+		next.Span, next.Suffix = dataCall.Span, dataCall.Suffix
+		dataCall = next
 	}
 
-	return call
+	return dataCall
 }
 
-// ResolveDatacontext returns the data type that a GUI block's datacontext
-// call sets for the calls inside the block, "" where the dumps do not say
-// what the call returns.
-func (s *Schema) ResolveDatacontext(call jomini.Call, datacontext string) string {
-	types := s.ResolveCallTypes(s.ResolveMacro(call, datacontext), datacontext)
+// ResolveDataContext returns the data type that a GUI widget's datacontext call establishes for
+// enclosed widgets.
+func (s *Schema) ResolveDataContext(dataCall jomini.DataCall, dataContext string) string {
+	types := s.ResolveCallTypes(s.ResolveMacro(dataCall, dataContext), dataContext)
 	if len(types) == 0 {
 		return ""
 	}
@@ -156,79 +170,92 @@ func (s *Schema) ResolveDatacontext(call jomini.Call, datacontext string) string
 	return types[len(types)-1]
 }
 
-// topScopeType is the data type of the global SCOPE. A function of it that
-// leads to a scope reads a saved scope by name, as SCOPE.sC('heir') does
-// (data_types_script.txt:797-800 in CK3, :54-57 in Vic3 and EU5).
-const topScopeType = "TopScope"
-
-// Gendered are the parts of the names of the data functions that show one
-// thing for a woman and another for a man: GetHerHis shows "her" or "his",
-// GetWomanMan "woman" or "man". They are the parts the three games' English
-// texts call, counted on their installs; EU5 also writes them the other way
-// round, as GetHisHer.
-var Gendered = []string{
-	"she", "he", "her", "his", "him", "hers", "herself", "himself", "woman", "man", "women", "men", "lady", "lord",
-	"mother", "father", "wife", "husband", "daughter", "son", "sister", "brother",
-}
-
-// ListCallReferences returns a reference for each quoted argument of a data
-// call, those of calls inside it included. GUICallTargets gives an
-// argument's database by its place. Without a row it is the database of the
-// type a Show<type>Name function names, the saved scopes for a function of
-// SCOPE that leads to a scope, else the database the function's return type
-// stands for.
-func (s *Schema) ListCallReferences(call jomini.Call, datacontext string) []Reference {
+// ListCallReferences extracts definition references from single-quoted arguments in dataCall and
+// any nested data calls.
+func (s *Schema) ListCallReferences(dataCall jomini.DataCall, dataContext string) []Reference {
 	var references []Reference
-	call = s.ResolveMacro(call, datacontext)
-	owners, functions := s.ListCallOwners(call, datacontext)
-	for i, step := range call.Steps {
-		targets, hasRow := GUICallTargets[TrimEndings(step.Text)]
-		dataType, isShow := ParseShownType(step.Text)
-		fallback := ""
-		switch {
-		case isShow:
-			fallback, _ = s.ResolveTypeDatabase(dataType)
-		case i >= len(functions) || functions[i].Returns == "":
-		case owners[i] == topScopeType && functions[i].Promote && s.isScopeType(functions[i].Returns):
-			fallback = SavedScopes
-		default:
-			fallback, _ = s.ResolveTypeDatabase(functions[i].Returns)
-		}
+	dataCall = s.ResolveMacro(dataCall, dataContext)
+	owners, functions := s.ListCallOwners(dataCall, dataContext)
+	for i, step := range dataCall.Steps {
+		argRules, hasRule := s.lookupFunctionArgs(step.Text)
+		shownType, isShow := ParseShownType(step.Text)
+		fallback := s.callFallbackDatabase(i, owners, functions, shownType, isShow)
 
-		for position, argument := range step.Arguments {
-			database := fallback
-			if hasRow {
+		for pos, argument := range step.Arguments {
+			if argument.DataCall != nil {
+				references = append(references, s.ListCallReferences(*argument.DataCall, "")...)
+			}
+
+			if !argument.Quoted || argument.Span.IsEmpty() || argument.Text == "" {
+				continue
+			}
+
+			database, inferred := fallback, false
+			if hasRule {
 				database = ""
-				if position < len(targets) {
-					database = targets[position]
+				if pos < len(argRules) {
+					database = argRules[pos].Database
+					inferred = argRules[pos].OpenRef
 				}
 			}
 
-			if argument.Call != nil {
-				references = append(references, s.ListCallReferences(*argument.Call, "")...)
+			if hasRule && database == "" {
+				continue
 			}
 
-			// the definition that holds a nested one is the argument before
-			// it, as in GetDefine('NAI', 'X')
-			reference := Reference{Database: database, Name: argument.Text, Span: argument.Span}
-			if hasRow && position > 0 {
-				reference.Name = s.JoinNested(database, step.Arguments[position-1].Text, argument.Text)
+			ref := Reference{
+				Database: database,
+				Name:     argument.Text,
+				Span:     argument.Span,
+				Inferred: inferred,
+			}
+			if hasRule && pos > 0 && step.Arguments[pos-1].Text != "" {
+				ref.Name = s.JoinNested(database, step.Arguments[pos-1].Text, argument.Text)
 			}
 
-			// an argument whose place the row leaves empty names nothing
-			if argument.Quoted && !argument.Span.IsEmpty() && (!hasRow || database != "") {
-				references = append(references, reference)
-			}
+			references = append(references, ref)
 		}
 	}
 
 	return references
 }
 
-// isScopeType reports whether a data type is that of one of the scope types.
-func (s *Schema) isScopeType(dataType string) bool {
+func (s *Schema) lookupFunctionArgs(name string) ([]Field, bool) {
+	if args, ok := s.FunctionRules[name]; ok {
+		return args, true
+	}
+
+	args, ok := s.FunctionRules[TrimEndings(name)]
+
+	return args, ok
+}
+
+func (s *Schema) callFallbackDatabase(
+	idx int, owners []string, functions []DataFunction, shownType string, isShow bool,
+) string {
+	switch {
+	case isShow:
+		db, _ := s.ResolveTypeDatabase(shownType)
+
+		return db
+
+	case idx >= len(functions) || functions[idx].Returns == "":
+		return ""
+
+	case owners[idx] == topScopeType && functions[idx].Promote && s.isScopeDataType(functions[idx].Returns):
+		return SavedScopesDatabase
+
+	default:
+		db, _ := s.ResolveTypeDatabase(functions[idx].Returns)
+
+		return db
+	}
+}
+
+func (s *Schema) isScopeDataType(dataType string) bool {
 	for name, getter := range s.DataTypes[AnyScopeType].Functions {
-		if getter.Returns == dataType && s.IsScope(strings.ReplaceAll(ToPhrase(DropGetter(name)), " ", "_")) {
+		if getter.Returns == dataType &&
+			s.IsScope(strings.ReplaceAll(ToPhrase(DropGetter(name)), " ", "_")) {
 			return true
 		}
 	}
@@ -236,76 +263,72 @@ func (s *Schema) isScopeType(dataType string) bool {
 	return false
 }
 
-// textDatabases holds the database each kind of name in a text refers to: a
-// $key$, an @icon! and a #format.
-var textDatabases = map[loc.Markup]string{
-	loc.MarkupKey:    Localization,
-	loc.MarkupIcon:   GUITextIcons,
-	loc.MarkupFormat: GUITextFormats,
+// HasFunctionRule reports whether facts declares explicit argument rules for functionName.
+func (s *Schema) HasFunctionRule(functionName string) bool {
+	_, ok := s.lookupFunctionArgs(functionName)
+
+	return ok
 }
 
-// WalkMessages reads a localization file as the walk reads script. Each
-// message gets a context whose definition is its key and whose references
-// are the names its text writes, a data call's first.
-func (s *Schema) WalkMessages(file *loc.File) []Context {
-	contexts := make([]Context, len(file.Messages))
-	for position, message := range file.Messages {
-		context := &contexts[position]
-		context.Category, context.Defines = CategoryDefinition, true
-		context.Definition = &Copy{Database: Localization, Name: message.Key, Span: message.KeySpan}
-		for _, segment := range message.Segments {
-			if segment.Markup == loc.MarkupCall {
-				context.References = append(context.References, s.listTextCall(segment)...)
+// WalkEntries walks a parsed localization file and returns one Record per Entry with its key
+// definition and markup references.
+func (s *Schema) WalkEntries(file *loc.File) []Record {
+	records := make([]Record, len(file.Entries))
+	for pos, entry := range file.Entries {
+		rec := &records[pos]
+		rec.Category, rec.Defines = CategoryDefinition, true
+		rec.Definition = &Copy{Database: LocalizationDatabase, Name: entry.Key, Span: entry.KeySpan}
+		for _, seg := range entry.Segments {
+			if seg.Markup == loc.MarkupCall {
+				rec.References = append(rec.References, s.listTextCallReferences(seg)...)
 			}
 
-			for _, piece := range loc.ListNames(segment) {
-				reference := Reference{Database: textDatabases[piece.Markup], Name: piece.Text, Span: piece.TextSpan}
-				context.References = append(context.References, reference)
+			for _, piece := range loc.ListNames(seg) {
+				ref := Reference{
+					Database: textMarkupDatabases[piece.Markup],
+					Name:     piece.Text,
+					Span:     piece.TextSpan,
+				}
+				rec.References = append(rec.References, ref)
 			}
 		}
 
-		judge(context.References)
+		markInferredReferences(rec.References)
 	}
 
-	return contexts
+	return records
 }
 
-// conceptFormat is the format code that makes a data call the name of a game
-// concept, as in [faith|E]. It is read in either letter case.
-const conceptFormat = "E"
-
-// listTextCall returns the references of a data call in a text: those of its
-// arguments, then the game concept it names where it is one word with no
-// arguments and the concept format.
-func (s *Schema) listTextCall(segment loc.Segment) []Reference {
-	call := segment.Call
-	if call == nil {
+func (s *Schema) listTextCallReferences(seg loc.Segment) []Reference {
+	dataCall := seg.DataCall
+	if dataCall == nil {
 		return nil
 	}
 
-	references := s.ListCallReferences(*call, "")
-
-	step := call.Steps[0]
-	if len(call.Steps) == 1 && len(step.Arguments) == 0 && strings.EqualFold(call.Suffix, conceptFormat) {
-		references = append(references, Reference{Database: s.Concepts, Name: step.Text, Span: step.Span})
+	references := s.ListCallReferences(*dataCall, "")
+	if len(dataCall.Steps) == 1 && len(dataCall.Steps[0].Arguments) == 0 &&
+		strings.EqualFold(dataCall.Suffix, conceptFormat) && s.Concepts != "" {
+		step := dataCall.Steps[0]
+		references = append(references, Reference{
+			Database: s.Concepts,
+			Name:     step.Text,
+			Span:     step.Span,
+		})
 	}
 
 	return references
 }
 
-// DescribeStep returns one step of a data call in words, followed by its
-// quoted arguments. With dropsGetter, Get or Access is left off the step's
-// name. A step whose argument names something, as Custom('GetDaughterSon'),
-// reads as that name: "daughter son".
-func DescribeStep(step jomini.Step, dropsGetter bool) string {
+// DescribeStep formats one data call step and its quoted arguments in plain words.
+func (s *Schema) DescribeStep(step jomini.CallStep, dropsGetter bool) string {
 	var quoted []string
-	for _, argument := range step.Arguments {
-		if argument.Quoted && argument.Text != "" {
-			quoted = append(quoted, argument.Text)
+	for _, arg := range step.Arguments {
+		if arg.Quoted && arg.Text != "" {
+			quoted = append(quoted, arg.Text)
 		}
 	}
 
-	if _, hasRow := GUICallTargets[step.Text]; hasRow && len(quoted) > 0 {
+	if s != nil && s.HasFunctionRule(step.Text) && len(quoted) > 0 {
 		return ToPhrase(DropGetter(quoted[len(quoted)-1]))
 	}
 
@@ -317,13 +340,8 @@ func DescribeStep(step jomini.Step, dropsGetter bool) string {
 	return strings.Join(append([]string{ToPhrase(name)}, quoted...), " ")
 }
 
-// callEndings are cut in this order, so CK3's GetNameWithIconNoTooltip is
-// GetName.
-var callEndings = []string{"WithNoTooltip", "NoTooltip", "WithNoIcon", "WithIcon", "NoIcon", "NoFormatting"}
-
-// TrimEndings returns a data function's name without the endings that only
-// turn its tooltip, icon or formatting on or off, as GetName for
-// GetNameWithNoTooltip.
+// TrimEndings strips presentation suffixes such as WithNoTooltip or NoIcon from a data function
+// name.
 func TrimEndings(function string) string {
 	for _, ending := range callEndings {
 		function = strings.TrimSuffix(function, ending)
@@ -332,15 +350,8 @@ func TrimEndings(function string) string {
 	return function
 }
 
-// The EU5 data functions Show<type>Name show the name of the definition of
-// that data type their argument names: ShowGoodsName('wood') shows Wood.
-const (
-	showPrefix = "Show"
-	showEnding = "Name"
-)
-
-// ParseShownType returns the data type a Show<type>Name function names, as
-// Goods for ShowGoodsNameWithNoTooltip, and false for any other function.
+// ParseShownType extracts the data type from EU5 Show<Type>Name functions, returning false for any
+// other function name.
 func ParseShownType(function string) (string, bool) {
 	dataType, isShow := strings.CutPrefix(TrimEndings(function), showPrefix)
 	dataType, isName := strings.CutSuffix(dataType, showEnding)
@@ -348,11 +359,9 @@ func ParseShownType(function string) (string, bool) {
 	return dataType, isShow && isName && dataType != ""
 }
 
-// DropGetter returns a function's name without the Get or Access it starts
-// with, as FirstName for GetFirstName. A name with no capital letter after
-// that word, as Getaway, stays as it is.
+// DropGetter strips a leading Get or Access prefix when followed by an uppercase letter.
 func DropGetter(name string) string {
-	for _, getter := range GUIGetters {
+	for _, getter := range dataGetters {
 		rest, ok := strings.CutPrefix(name, getter)
 		if first, _ := utf8.DecodeRuneInString(rest); ok && unicode.IsUpper(first) {
 			return rest

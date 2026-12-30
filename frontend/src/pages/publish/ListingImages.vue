@@ -1,14 +1,13 @@
-<!-- A listing's pictures and videos. Adding or removing one changes the mod's files at once. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
+import { computed, shallowRef } from "vue";
 
-import { bytes, describeCount, describePicture, plural } from "../../lib/format";
-import { fileUrl, headerQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FileSelector, { IMAGES } from "../../ui/FileSelector.vue";
-import * as steam from "@services/steam/service";
-import type { Comparison, Listing, Preview } from "@services/steam/models";
+import { bytes, describeCount, describePicture, plural } from "@/lib/format";
+import { fileUrl, headerQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import FileSelector, { IMAGES } from "@/ui/FileSelector.vue";
+import type { Comparison, Listing, Preview } from "@services/publish/models";
+import * as publish from "@services/publish/service";
 
 /** COLUMNS is the number of places in a gallery row. */
 const COLUMNS = 6;
@@ -49,7 +48,7 @@ const tiles = computed(() => {
   });
 });
 const missing = computed(
-  () => comparison?.page?.find((difference) => difference.field === "previews")?.removed?.length ?? 0,
+  () => comparison?.listing?.find((difference) => difference.field === "previews")?.removed?.length ?? 0,
 );
 const { data: header } = useQuery(() => ({
   ...headerQuery(listing.thumbnail),
@@ -67,21 +66,21 @@ const thumbnailWarning = computed(() => (header.value ? describeSize(listing.thu
 const viewTitle = computed(() => {
   if (!viewing.value) return "";
   const { preview, place } = viewing.value;
-  return `${preview.type === "video" ? "Video" : "Picture"} ${place} of ${previews.value.length}`;
+  return `${preview.kind === "video" ? "Video" : "Picture"} ${place} of ${previews.value.length}`;
 });
 
-// Each of these sends release:changed, which reloads the listing.
-const { mutate: add } = useMutation({ mutation: (preview: Preview) => steam.AddPreview(modId, listingKey, preview) });
+// Each of these sends publish:listing-changed, which reloads the listing.
+const { mutate: add } = useMutation({ mutation: (preview: Preview) => publish.AddPreview(modId, listingKey, preview) });
 const { mutate: remove } = useMutation({
-  mutation: (preview: Preview) => steam.RemovePreview(modId, listingKey, preview),
+  mutation: (preview: Preview) => publish.RemovePreview(modId, listingKey, preview),
 });
 const { mutate: importPreviews, isLoading: importing } = useMutation({
-  mutation: () => steam.FetchPreviews(modId, listingKey),
+  mutation: () => publish.FetchPreviews(modId, listingKey),
 });
 
 /** addImage adds a picture file to the end of the gallery. */
 function addImage(path: string): void {
-  add({ path, type: "image", url: "", video: "", bytes: 0 });
+  add({ path, kind: "image", url: "", video: "", bytes: 0 });
 }
 
 /** addVideo adds the typed YouTube link to the end of the gallery, unless it is blank. */
@@ -89,7 +88,7 @@ function addVideo(): void {
   const url = link.value.trim();
   link.value = "";
   linking.value = false;
-  if (url) add({ path: "", type: "video", url, video: "", bytes: 0 });
+  if (url) add({ path: "", kind: "video", url, video: "", bytes: 0 });
 }
 
 /** describeSize returns what Steam does to a picture that is too big, or "" if Steam takes it as it is. */
@@ -106,7 +105,7 @@ function view(preview: Preview, place: number): void {
 
 /** drawPreview returns the URL of a preview's picture. A video's is its YouTube thumbnail. */
 function drawPreview(preview: Preview): string {
-  return preview.type === "video" ? `https://img.youtube.com/vi/${preview.video}/mqdefault.jpg` : fileUrl(preview.path);
+  return preview.kind === "video" ? `https://img.youtube.com/vi/${preview.video}/mqdefault.jpg` : fileUrl(preview.path);
 }
 </script>
 
@@ -133,7 +132,7 @@ function drawPreview(preview: Preview): string {
             <img :src="drawPreview(preview)" alt="" class="size-full object-cover" />
           </button>
           <span
-            v-if="preview.type === 'video'"
+            v-if="preview.kind === 'video'"
             class="pointer-events-none absolute inset-0 m-auto flex size-7 items-center justify-center rounded-full bg-(--bg-0)/70"
           >
             <UIcon name="i-lucide-play" class="size-3.5 text-highlighted" />
@@ -210,7 +209,7 @@ function drawPreview(preview: Preview): string {
       <template #body>
         <div v-if="viewing" class="aspect-video w-full overflow-hidden rounded-lg border border-default bg-(--bg-0)">
           <iframe
-            v-if="viewing.preview.type === 'video'"
+            v-if="viewing.preview.kind === 'video'"
             :src="`https://www.youtube.com/embed/${encodeURIComponent(viewing.preview.video)}`"
             sandbox="allow-scripts allow-same-origin allow-presentation"
             title="The YouTube video"

@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
-import { State, type File } from "@services/agent/models";
+import { FileState, type File } from "@services/agent/models";
 import { ShowFolder } from "@services/app/service";
 import * as workspaceApi from "@services/workspace/service";
 import { compare } from "../commands";
@@ -83,7 +83,7 @@ function listChips(file: File) {
   return chats.value
     .filter((row) => file.states && row.id in file.states)
     .map((row) => {
-      const state = FILE_STATES[file.states?.[row.id] ?? State.StateUnseen];
+      const state = FILE_STATES[file.states?.[row.id] ?? FileState.StateUnseen];
       return {
         id: row.id,
         label: `${row.name} · ${file.place.missing ? "none yet" : state.label}`,
@@ -94,7 +94,7 @@ function listChips(file: File) {
 
 /** describeFile returns the words of a file's row: its path, its skills after a skill folder's name. */
 function describeFile(file: File): string {
-  const path = file.place.rel || file.place.path;
+  const path = file.place.relativePath || file.place.path;
   return file.skills?.length ? `${path} · ${file.skills.join(", ")}` : path;
 }
 </script>

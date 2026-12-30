@@ -1,48 +1,47 @@
-<!-- Health's view of workspace compatibility: a guide, the load order to preview, and the findings. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
+import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy } from "es-toolkit";
-import type { DropdownMenuItem } from "@nuxt/ui";
+import { computed, shallowRef } from "vue";
+
+import { list, listLeftOut, plural } from "@/lib/format";
+import { stateQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import LoadOrder from "@/ui/LoadOrder.vue";
+import OriginChip from "@/ui/OriginChip.vue";
+import type { Diagnostic, WinnerChange } from "@services/health/models";
 import { AddIgnoredPair, RemoveIgnoredPair } from "@services/health/service";
-import type { Change, Finding } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
-import { list, listLeftOut, plural } from "../../lib/format";
-import { stateQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import LoadOrder from "../../ui/LoadOrder.vue";
-import OriginChip from "../../ui/OriginChip.vue";
+
 import HealthDetail from "./HealthDetail.vue";
 import HealthList from "./HealthList.vue";
 import { openSite } from "./HealthSite.vue";
 
 const {
-  findings,
+  diagnostics,
   changes,
   mods,
   opened = undefined,
   dirty,
   saving,
 } = defineProps<{
-  /** The findings of workspace compatibility. */
-  findings: Finding[];
-  /** The names that change hands in the tried order. */
-  changes: Change[];
+  diagnostics: Diagnostic[];
+  /** The keys and files that change hands in the tried order. */
+  changes: WinnerChange[];
   mods: Mod[];
-  /** The open finding, or undefined for none. */
-  opened?: Finding;
+  opened?: Diagnostic;
   /** Whether the tried order differs from the workspace's. */
   dirty: boolean;
   saving: boolean;
 }>();
-const emit = defineEmits<{ open: [finding: Finding]; save: [] }>();
+const emit = defineEmits<{ open: [diagnostic: Diagnostic]; save: [] }>();
 /** The tried load order, as mod ids. */
 const order = defineModel<string[]>("order", { required: true });
 const filter = defineModel<string>("filter", { default: "" });
 const checks = defineModel<string[]>("checks", { default: () => [] });
 
 /** The checks whose rows have a menu to compare, open or ignore their copies. */
-const MENU_CODES = ["contest", "file-contest", "undecided-contest", "shared-message"];
+const MENU_CHECKS = ["conflict", "file-conflict", "undecided-conflict", "localization-key-in-several-mods"];
 
 const workspace = useWorkspaceStore();
 const { data: state } = useQuery(stateQuery);
@@ -63,26 +62,26 @@ const { mutate: switchMod } = useMutation({
 /** The mods left out of the checks. */
 const leftOut = computed(() => listLeftOut(mods));
 
-/** buildMenu builds the menu of a contest's or a shared key's row, to compare, open or ignore its copies. */
-function buildMenu(finding: Finding): DropdownMenuItem[][] {
-  const copies = (finding.sites ?? []).map((site) => ({
-    label: `Open ${workspace.originName(site.place.origin)}'s copy in the IDE`,
+/** buildMenu builds the menu of a conflict's row, to compare, open or ignore its copies. */
+function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
+  const copies = (diagnostic.sites ?? []).map((site) => ({
+    label: `Open ${workspace.originName(site.place.origin)}'s copy in Code`,
     icon: "i-lucide-code",
     onSelect: () => openSite(site),
   }));
-  const compare = finding.comparable
+  const compare = diagnostic.comparable
     ? [
         {
           label: "Compare the two",
           icon: "i-lucide-diff",
           onSelect: () => {
-            emit("open", finding);
+            emit("open", diagnostic);
             comparing.value = true;
           },
         },
       ]
     : [];
-  const ignores = (finding.pairs ?? []).map(([first, second]) => ({
+  const ignores = (diagnostic.pairs ?? []).map(([first, second]) => ({
     label: `Ignore conflicts between ${workspace.originName(first)} and ${workspace.originName(second)}`,
     icon: "i-lucide-eye-off",
     onSelect: () => ignorePair([first, second]),
@@ -144,11 +143,11 @@ function buildMenu(finding: Finding): DropdownMenuItem[][] {
             suggests a new order only where it would change the outcome.
           </p>
           <p>
-            <b class="font-semibold text-highlighted">Levels.</b> Critical: a mod's copy is never used, a file it
-            replaces leaves out names still in use, a dependency is missing, or which copy the game keeps is not
-            documented. Warning: a localization key several mods define. Info: a mod overriding the game, or a contest
+            <b class="font-semibold text-highlighted">Severities.</b> Critical: a mod's copy is never used, a file it
+            replaces leaves out keys still in use, a dependency is missing, or which copy the game keeps is not
+            documented. Warning: a localization key several mods define. Info: a mod overriding the game, or a conflict
             between mods where the winner declares the other as a dependency or you ignored the pair. A declared
-            dependency lowering a contest is Health's judgment, not a game rule.
+            dependency lowering a conflict is Health's judgment, not a game rule.
           </p>
         </div>
       </template>
@@ -175,8 +174,8 @@ function buildMenu(finding: Finding): DropdownMenuItem[][] {
           {{ workspace.originName(mod) }} would then win {{ plural(moved.length, "thing") }}
         </span>
         <span class="max-h-14 overflow-auto text-11 text-dimmed">
-          <span v-for="change in moved" :key="`${change.database}:${change.name}`" class="me-3 inline-block">
-            <span class="font-mono text-toned">{{ change.name }}</span>
+          <span v-for="change in moved" :key="`${change.database}:${change.key}`" class="me-3 inline-block">
+            <span class="font-mono text-toned">{{ change.key }}</span>
             from {{ workspace.originName(change.before) }}
           </span>
         </span>
@@ -185,26 +184,26 @@ function buildMenu(finding: Finding): DropdownMenuItem[][] {
     <HealthList
       v-model:filter="filter"
       v-model:checks="checks"
-      :findings="findings"
-      empty="No two mods write the same thing, and none uses another's names."
+      :diagnostics="diagnostics"
+      empty="No two mods write the same thing, and none uses another's keys."
       :opened="opened"
       class="grow"
       @open="emit('open', $event)"
     >
-      <template #trailing="{ finding }">
+      <template #trailing="{ diagnostic }">
         <span class="flex shrink-0 gap-0.75">
-          <OriginChip v-for="mod in finding.mods" :key="mod" :origin="mod" dot />
+          <OriginChip v-for="mod in diagnostic.mods" :key="mod" :origin="mod" dot />
         </span>
         <UButton
-          v-if="finding.code === 'ignored-pair'"
+          v-if="diagnostic.code === 'ignored-pair'"
           label="Stop ignoring"
           variant="ghost"
           color="neutral"
           size="xs"
           class="shrink-0"
-          @click.stop="stopIgnoring([finding.mods?.[0] ?? '', finding.mods?.[1] ?? ''])"
+          @click.stop="stopIgnoring([diagnostic.mods?.[0] ?? '', diagnostic.mods?.[1] ?? ''])"
         />
-        <UDropdownMenu v-else-if="MENU_CODES.includes(finding.code)" :items="buildMenu(finding)">
+        <UDropdownMenu v-else-if="MENU_CHECKS.includes(diagnostic.code)" :items="buildMenu(diagnostic)">
           <UTooltip text="Compare, open or ignore">
             <UButton
               icon="i-lucide-ellipsis"
@@ -223,7 +222,7 @@ function buildMenu(finding: Finding): DropdownMenuItem[][] {
         <HealthDetail
           v-if="opened"
           v-model:comparing="comparing"
-          :finding="opened"
+          :diagnostic="opened"
           :order="order"
           @preview="order = $event"
         />

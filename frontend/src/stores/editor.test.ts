@@ -3,16 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Format, Hiding } from "@internal/files/models";
 import type { Place } from "@services/workspace/models";
 import { inApp } from "../../vitest.setup";
-import { closeModel } from "../pages/ide/editor/models";
+import { closeModel } from "@/pages/code/editor/models";
 import { useEditorStore } from "./editor";
 import { useWindowsStore } from "./windows";
 
-/** place returns a place whose key, path and rel are the same word, of the given format. */
+/** place returns a place whose path, folded path and relative path are the same word, of the given format. */
 function place(key: string, format = Format.FormatScript): Place {
   return {
     path: key,
-    key,
-    rel: key,
+    foldedPath: key,
+    relativePath: key,
     name: key,
     folder: "",
     origin: "mod",

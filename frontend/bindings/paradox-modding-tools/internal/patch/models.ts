@@ -6,47 +6,28 @@
 import * as schema$0 from "../schema/models.js";
 
 /**
- * Article is one titled part of a digest's written notes.
+ * Article is one titled section of a Modding Co-op digest's patch notes.
  */
 export interface Article {
-    /**
-     * ID is the id of the article's heading.
-     */
     "id": string;
     "title": string;
-
-    /**
-     * HTML is the article's heading and body.
-     */
     "html": string;
-
-    /**
-     * Breaking and New mark a breaking change and a new feature.
-     */
     "breaking": boolean;
     "new": boolean;
-
-    /**
-     * Folders are the script folders the article links, and Keys the names
-     * it writes in backticks. They tie the article to a mod.
-     */
     "folders": string[] | null;
     "keys": string[] | null;
 }
 
 /**
- * GameFile is a file of the game that a patch added, changed or removed.
+ * GameFile records a vanilla file added, changed or removed by a patch.
  */
 export interface GameFile {
-    /**
-     * Rel is the file's path from the game's folder.
-     */
-    "rel": string;
+    "relativePath": string;
     "status": schema$0.Status;
 }
 
 /**
- * KeyRename is a key that a patch gave a new key.
+ * KeyRename records a key that a game patch renamed to Replacement.
  */
 export interface KeyRename {
     "key": string;
@@ -54,37 +35,15 @@ export interface KeyRename {
 }
 
 /**
- * Patch is what one version of a game changed against its base version.
+ * Patch records what one game version changed against its Base version.
  */
 export interface Patch {
     "version": string;
-
-    /**
-     * Base is the version this one is compared against, "" for none.
-     */
     "base": string;
-
-    /**
-     * Local is true where PMT compared the two versions itself.
-     */
     "local": boolean;
-
-    /**
-     * DumpChanges are the changed keys of the dumps. DefinitionChanges are
-     * the names the game's files began or stopped defining, or define with
-     * other text, which no digest lists. They are sorted by database and key.
-     */
     "dumpChanges": schema$0.KeyChange[] | null;
     "definitionChanges": schema$0.KeyChange[] | null;
     "keyRenames": KeyRename[] | null;
-
-    /**
-     * GameFiles are the game's files the version changed, sorted by path.
-     */
     "gameFiles": GameFile[] | null;
-
-    /**
-     * Articles are a digest's written notes.
-     */
     "articles": Article[] | null;
 }

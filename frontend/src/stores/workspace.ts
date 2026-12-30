@@ -38,7 +38,7 @@ export const SLOT_SWATCHES = SLOTS.map((slot) => ({
 }));
 
 /** LAYOUT_KEY begins the key under which a workspace's editor rows keep their sizes. The workspace's id follows. */
-export const LAYOUT_KEY = "pmt.ide.layout.";
+export const LAYOUT_KEY = "pmt.code.layout.";
 
 /** deleteLayouts deletes the splitter sizes kept for a workspace's editor rows, except the rows under the given ids. */
 export function deleteLayouts(workspaceId: string, keep: string[] = []): void {

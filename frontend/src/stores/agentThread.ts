@@ -6,7 +6,7 @@ import type * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import type * as unstable from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { reactive } from "vue";
 
-import type { Diagnostic } from "@services/lsp/models";
+import type { Diagnostic } from "@internal/jomini/models";
 import type { Place } from "@services/workspace/models";
 import type { FormProperty } from "./agentRequests";
 import { fileLabel, toEdits, type DiffContent, type FileEdit } from "./edits";
@@ -56,11 +56,11 @@ export type Part =
       isUnfinished: boolean; // whether it was stopped or failed
       isUndone: boolean;
       paths: string[]; // the files it changed that went under review
-      problems: FileProblems[]; // the problems it added, by file, filled in once Go has judged the files
+      diagnostics: FileDiagnostics[]; // the diagnostics it added, by file, filled in once Go has judged the files
     };
 
-/** A FileProblems is the problems an agent's turn added to one file. */
-export type FileProblems = { place: Place; problems: Diagnostic[] };
+/** A FileDiagnostics is the diagnostics an agent's turn added to one file. */
+export type FileDiagnostics = { place: Place; diagnostics: Diagnostic[] };
 
 /** A ChecklistStep is one line of a checklist an agent keeps. */
 export type ChecklistStep = { text: string; status: string };

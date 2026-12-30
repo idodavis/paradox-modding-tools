@@ -1,18 +1,18 @@
-<!-- CK3's innovations, which require nothing of each other: a grid of era by group, with what they unlock as chips. -->
 <script setup lang="ts">
-import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useFullscreen } from "@vueuse/core";
+import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 
+import { describeCount, plural, toSentence } from "@/lib/format";
+import { PICTURE_SIDES } from "@/queries";
+import StatusFacts from "@/ui/StatusFacts.vue";
 import type { Canvas, Node } from "@services/almanac/models";
-import { describeCount, plural, toSentence } from "../../lib/format";
-import { PICTURE_SIDES } from "../../queries";
-import StatusFacts from "../../ui/StatusFacts.vue";
+
 import NodePicture, { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
 
 const { canvas, title } = defineProps<{
   canvas: Canvas;
-  /** What the game calls its technologies, as the catalog's tab does. */
+  /** What the game calls its technologies, as the browser's tab does. */
   title: string;
 }>();
 const emit = defineEmits<{ ask: [id: string] }>();
@@ -45,7 +45,7 @@ onActivated(() => showCard(canvas.root));
 const facts = computed(() => [
   {
     label: toSentence(title),
-    value: `${describeCount(technologies.value.length)} in ${plural(eras.value.length, "era")} and ${plural(canvas.trees?.length ?? 0, "group")}`,
+    value: `${describeCount(technologies.value.length)} in ${plural(eras.value.length, "era")} and ${plural(canvas.subjectTrees?.length ?? 0, "group")}`,
   },
 ]);
 
@@ -121,7 +121,7 @@ function describeEra(era: Node): string {
       </PaintingBand>
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <section v-for="group in canvas.trees" :key="group.id" class="border-b border-default">
+      <section v-for="group in canvas.subjectTrees" :key="group.id" class="border-b border-default">
         <PaintingBand :painting="group.painting" class="bg-muted">
           <button
             type="button"

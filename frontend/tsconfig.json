@@ -13,6 +13,7 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "paths": {
+      "@/*": ["./src/*"],
       "@services/*": ["./bindings/paradox-modding-tools/services/*"],
       "@internal/*": ["./bindings/paradox-modding-tools/internal/*"],
       "@assets/*": ["./src/assets/*"]

@@ -30,7 +30,7 @@ type parser struct {
 }
 
 // Parse parses a text into a tree. A text that breaks the syntax gives the
-// statements that could be read, with its problems in the tree's Problems.
+// statements that could be read, with its diagnostics in the tree's Diagnostics.
 func Parse(text string) *Tree {
 	tree := NewTree(text)
 
@@ -186,8 +186,8 @@ func CountBrackets(text string, offset int) int {
 	return len(text) - offset
 }
 
-func (t *Tree) report(code, message string, span Span) {
-	t.Problems = append(t.Problems, Problem{Code: code, Message: message, Span: span})
+func (t *Tree) report(code, sentence string, span Span) {
+	t.Diagnostics = append(t.Diagnostics, Diagnostic{Code: code, Sentence: sentence, Span: span})
 }
 
 // parseStatements parses the children of a statement. A closing brace at the

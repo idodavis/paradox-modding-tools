@@ -37,7 +37,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	_ "image/jpeg" // registers JPEG with image.DecodeConfig
+	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"os"
@@ -47,6 +48,8 @@ import (
 
 	dds "github.com/kaiser-chris/dds-go"
 	pdxtexture "github.com/kaiser-chris/pdx-asset-go/texture"
+
+	"paradox-modding-tools/internal/facts"
 )
 
 // Header is what an image file says about itself before its pixels.
@@ -67,6 +70,18 @@ type Header struct {
 	DXGI        uint32 `json:"dxgi"`
 
 	Bytes int64 `json:"bytes"`
+}
+
+// DDSFormat is one pixel format a picture can be written in as a DDS.
+type DDSFormat struct {
+	DXGI        uint32 `json:"dxgi" yaml:"dxgi"`
+	Label       string `json:"label" yaml:"label"`
+	Description string `json:"description" yaml:"description"`
+}
+
+// DDSFormats returns the DDS formats offered when saving an image as DDS.
+func DDSFormats() ([]DDSFormat, error) {
+	return facts.App[DDSFormat]("", "dds_formats")
 }
 
 // tgaHeaderSize is the size of a TGA header, which is also enough of any
@@ -189,32 +204,59 @@ func decodeTGAHeader(head []byte) (Header, error) {
 	return Header{Format: "tga", Width: width, Height: height, Mipmaps: 1}, nil
 }
 
-// Decode decodes one mip level of an image, level 0 being the full size. A
-// JPEG is read for its header alone and is not decoded.
-func Decode(data []byte, level int) (image.Image, error) {
+// Decode decodes one mip level of an image, mipLevel 0 being the full size.
+func Decode(data []byte, mipLevel int) (image.Image, error) {
 	header, err := decodeHeader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 
-	if err := checkSides(header.Width, header.Height); err != nil {
-		return nil, err
-	}
-
-	if level < 0 || level >= header.Mipmaps {
-		return nil, fmt.Errorf("the image has %d levels, so no level %d", header.Mipmaps, level)
+	if mipLevel < 0 || mipLevel >= header.Mipmaps {
+		return nil, fmt.Errorf("the image has %d mip levels, so no mip level %d", header.Mipmaps, mipLevel)
 	}
 
 	switch header.Format {
 	case "dds":
-		return decodeDDS(data, level)
+		if err := checkSides(header.Width, header.Height); err != nil {
+			return nil, err
+		}
+
+		return decodeDDS(data, mipLevel)
+
 	case "tga":
 		return decodeTGA(data)
+
 	case "png":
 		return png.Decode(bytes.NewReader(data))
+
+	case "jpeg":
+		return jpeg.Decode(bytes.NewReader(data))
 	}
 
-	return nil, errors.New("a JPEG is read for its header alone")
+	return nil, errUnknown
+}
+
+// DecodeFrame decodes one 1-based frame of a sprite sheet whose cells have the
+// given pixel size. An image smaller than one cell is returned whole.
+func DecodeFrame(data []byte, size image.Point, frame int) (image.Image, error) {
+	sheet, err := Decode(data, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	whole := sheet.Bounds()
+	if size.X < 1 || size.Y < 1 || size.X > whole.Dx() || size.Y > whole.Dy() {
+		return sheet, nil
+	}
+
+	columns := whole.Dx() / size.X
+	rows := whole.Dy() / size.Y
+	position := min(max(frame, 1), columns*rows) - 1
+	start := whole.Min.Add(image.Pt((position%columns)*size.X, (position/columns)*size.Y))
+	picture := image.NewNRGBA(image.Rectangle{Max: size})
+	draw.Draw(picture, picture.Bounds(), sheet, start, draw.Src)
+
+	return picture, nil
 }
 
 // DecodeFitting decodes an image no larger than a picture whose longer side
@@ -226,12 +268,12 @@ func DecodeFitting(data []byte, side int) (image.Image, error) {
 		return nil, err
 	}
 
-	longer, level := max(header.Width, header.Height), 0
-	for level+1 < header.Mipmaps && longer>>(level+1) >= side {
-		level++
+	longer, mipLevel := max(header.Width, header.Height), 0
+	for mipLevel+1 < header.Mipmaps && longer>>(mipLevel+1) >= side {
+		mipLevel++
 	}
 
-	picture, err := Decode(data, level)
+	picture, err := Decode(data, mipLevel)
 	if err != nil {
 		return nil, err
 	}
@@ -255,15 +297,15 @@ func checkSides(width, height int) error {
 	return nil
 }
 
-// decodeDDS decodes a level of a DDS's first image; for a cubemap, its first
-// face.
-func decodeDDS(data []byte, level int) (image.Image, error) {
+// decodeDDS decodes a mip level of a DDS's first image; for a cubemap, its
+// first face.
+func decodeDDS(data []byte, mipLevel int) (image.Image, error) {
 	file, err := dds.Parse(data)
 	if err != nil {
 		return nil, err
 	}
 
-	return file.Decode(0, level)
+	return file.Decode(0, mipLevel)
 }
 
 func decodeTGA(data []byte) (image.Image, error) {
@@ -349,12 +391,12 @@ func Resolve(scriptPath string, lookup func(rel string) (path string, ok bool)) 
 	extension := filepath.Ext(scriptPath)
 	stem := strings.TrimSuffix(scriptPath, extension)
 
-	for _, candidate := range extensions {
-		if strings.EqualFold(candidate, extension) {
+	for _, ext := range extensions {
+		if strings.EqualFold(ext, extension) {
 			continue
 		}
 
-		if path, ok = lookup(stem + candidate); ok {
+		if path, ok = lookup(stem + ext); ok {
 			return path, true
 		}
 	}

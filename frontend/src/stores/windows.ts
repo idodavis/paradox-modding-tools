@@ -13,7 +13,7 @@ import { useRouter } from "vue-router";
 import * as app from "@services/app/service";
 import type { Place } from "@services/workspace/models";
 import { isPage, PAGES, WORKSPACE_TOOLS, type WorkspacePage } from "../app/pages";
-import { findModel, openModel, saveUnsaved } from "../pages/ide/editor/models";
+import { findModel, openModel, saveUnsaved } from "@/pages/code/editor/models";
 import { placeQuery } from "../queries";
 import { useEditorStore, type Source, type Tab } from "./editor";
 import { useWorkspaceStore, VANILLA } from "./workspace";
@@ -26,11 +26,11 @@ export type WindowState = {
   name: WindowName;
   files: string[];
   active: Place | null;
-  folder: string; // the key of the folder a folder's window shows; "" for any other window
+  folder: string; // the folded path of the folder a folder's window shows; "" for any other window
 };
 
-/** A WikiLookup is a wiki page by its title, or a lexicon entry by class and name. */
-export type WikiLookup = { title: string } | { class: string; name: string };
+/** A WikiLookup is a wiki page by its title, or a lexicon row by its database and key. */
+export type WikiLookup = { title: string } | { database: string; key: string };
 
 /** A HandedTab is a tab on its way to another window, with its file's place and any unsaved text. */
 type HandedTab = { tab: Tab; place: Place; text: string | null };
@@ -60,11 +60,11 @@ export const IS_EXPLORER = ["game", "external", "files"].includes(THIS_WINDOW.sp
 /** HAS_EDITORS reports whether this window holds editors: the main window, an editor window or an explorer window. */
 export const HAS_EDITORS = IS_EXPLORER || THIS_WINDOW === "main" || THIS_WINDOW.startsWith("editor:");
 
-/** POP_OUT_PAGES holds the pages that open in a window of their own: every workspace page but the IDE. */
-export const POP_OUT_PAGES: readonly WorkspacePage[] = WORKSPACE_TOOLS.filter((tool) => tool !== "workspace-ide");
+/** POP_OUT_PAGES holds the pages that open in a window of their own: every workspace page but Code. */
+export const POP_OUT_PAGES: readonly WorkspacePage[] = WORKSPACE_TOOLS.filter((tool) => tool !== "code");
 
-/** IDE_WINDOWS holds each kind of window that shows one part of the IDE, by its kind, with its title. */
-const IDE_WINDOWS: Record<string, string> = {
+/** CODE_WINDOWS holds each kind of app window that shows one part of Code, by its kind, with its title. */
+const CODE_WINDOWS: Record<string, string> = {
   editor: "Editor",
   files: "Folder",
   game: "Game files",
@@ -87,7 +87,7 @@ export function describeWindow(name: WindowName): string {
   if (kind === "editor") return `Editor ${rest}`;
   if (kind === "files") return rest.split(/[\\/]/).at(-1) ?? rest;
   if (kind === "main") return "Main window";
-  return IDE_WINDOWS[kind] ?? name;
+  return CODE_WINDOWS[kind] ?? name;
 }
 
 export const useWindowsStore = defineStore("windows", () => {
@@ -147,7 +147,7 @@ export const useWindowsStore = defineStore("windows", () => {
       name: THIS_WINDOW,
       files: [...new Set(editor.listTabs().flatMap((tab) => (tab.start ? [] : tab.key)))],
       active: active ? { ...active } : null,
-      folder: folderPlace.value?.key ?? "",
+      folder: folderPlace.value?.foldedPath ?? "",
     };
   });
 
@@ -173,7 +173,7 @@ export const useWindowsStore = defineStore("windows", () => {
     else if (data.type === "command") void runCommand(data.command);
   });
   // The first close of a window waits for its tabs to go back to the main window.
-  Events.On("window:closing", ({ data }) => {
+  Events.On("app:window-closing", ({ data }) => {
     if (data !== THIS_WINDOW) return;
     if (THIS_WINDOW !== "main") {
       const mine = editor.listTabs();
@@ -186,7 +186,7 @@ export const useWindowsStore = defineStore("windows", () => {
     }
     closeWindow();
   });
-  Events.On("window:closed", ({ data }) => others.delete(data));
+  Events.On("app:window-closed", ({ data }) => others.delete(data));
 
   /** link returns the channel that reaches the given window alone. */
   function link(name: WindowName): Channel {
@@ -225,17 +225,17 @@ export const useWindowsStore = defineStore("windows", () => {
     if (handed.tabs.length) editor.mode = "code";
   }
 
-  /** showLookup shows a look-up in the IDE page's Wiki pane. */
+  /** showLookup shows a lookup in Code's Wiki pane. */
   async function showLookup(lookup: WikiLookup): Promise<void> {
-    await showIde();
+    await showCode();
     editor.showWiki();
     await nextTick();
     wikiBus.emit(lookup);
   }
 
-  /** runCommand has the IDE page carry out a command. */
+  /** runCommand has Code carry out a command. */
   async function runCommand(command: string): Promise<void> {
-    await showIde();
+    await showCode();
     commandBus.emit(command);
   }
 
@@ -261,17 +261,17 @@ export const useWindowsStore = defineStore("windows", () => {
     const open = [state.value, ...others.values()];
     if (place.origin === VANILLA) return open.find((held) => held.name === "game")?.name ?? "";
     if (workspace.isExternal(place.origin)) return open.find((held) => held.name === "external")?.name ?? "";
-    return open.find((held) => held.folder && place.key.startsWith(`${held.folder}/`))?.name ?? "";
+    return open.find((held) => held.folder && place.foldedPath.startsWith(`${held.folder}/`))?.name ?? "";
   };
 
   /**
    * popOut opens the window of the given name with the given tabs, or brings it to the front if it is open. The name is
-   * a page's window or one of the IDE's parts; any other name does nothing.
+   * a page's window or one of Code's parts; any other name does nothing.
    */
   const popOut = (name: WindowName, tabIds: string[] = [], query: Record<string, string> = {}): void => {
     const target = name === "editor" ? resolveEditor() : name;
     const tool = POP_OUT_PAGES.find((candidate) => pageWindow(candidate) === target);
-    if (!tool && !(target.split(":")[0] in IDE_WINDOWS)) return;
+    if (!tool && !(target.split(":")[0] in CODE_WINDOWS)) return;
     if (others.has(target)) {
       showWindow(target);
       return;
@@ -279,7 +279,7 @@ export const useWindowsStore = defineStore("windows", () => {
     // A page shown here takes its query along.
     const current = router.currentRoute.value;
     const route = router.resolve({
-      name: tool ?? "workspace-ide",
+      name: tool ?? "code",
       params: { id: workspace.activeId() },
       query: tool && current.name === tool ? current.query : undefined,
     });
@@ -329,7 +329,7 @@ export const useWindowsStore = defineStore("windows", () => {
     showWindow(holder);
   };
 
-  /** sendCommand has a window's IDE page carry out a command, in this window unless another is given. */
+  /** sendCommand has a window's Code page carry out a command, in this window unless another is given. */
   const sendCommand = (command: string, name: WindowName = THIS_WINDOW): void => {
     if (name === THIS_WINDOW) {
       void runCommand(command);
@@ -339,9 +339,9 @@ export const useWindowsStore = defineStore("windows", () => {
     showWindow(name);
   };
 
-  /** showIde shows the IDE page of the active workspace in this window and waits for it to draw. */
-  const showIde = async (): Promise<void> => {
-    await router.push({ name: "workspace-ide", params: { id: workspace.activeId() } });
+  /** showCode shows Code for the active workspace in this window and waits for it to draw. */
+  const showCode = async (): Promise<void> => {
+    await router.push({ name: "code", params: { id: workspace.activeId() } });
     await nextTick();
   };
 
@@ -361,6 +361,6 @@ export const useWindowsStore = defineStore("windows", () => {
     closeOther,
     lookUp,
     sendCommand,
-    showIde,
+    showCode,
   };
 });

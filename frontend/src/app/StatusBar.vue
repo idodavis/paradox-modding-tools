@@ -15,20 +15,20 @@ import * as app from "@services/app/service";
 import type { Release } from "@services/app/models";
 import type { Progress } from "@services/wiki/models";
 import * as wikiApi from "@services/wiki/service";
-import type { Scanning } from "@services/workspace/models";
+import type { ScanProgress } from "@services/workspace/models";
 import { confirm, copyText } from "../lib/feedback";
 import { day, installLine, toSentence } from "../lib/format";
 import {
-  configFaultQuery,
+  configErrorQuery,
   crashedQuery,
-  levelsQuery,
   noticesQuery,
   releasesQuery,
+  severitiesQuery,
   stateQuery,
   updateQuery,
   useRescan,
   versionQuery,
-} from "../queries";
+} from "@/queries";
 import { describeLimit, useAgentStore } from "../stores/agent";
 import { useCompletionStore } from "../stores/completion";
 import { useEditorStore } from "../stores/editor";
@@ -98,11 +98,11 @@ if (THIS_WINDOW === "main") useIntervalFn(() => void checkUpdate(), CHECK_INTERV
 const { data: releases, error: listError, refetch: refetchReleases } = useQuery({ ...releasesQuery, enabled: false });
 const releasesById = computed(() => keyBy(releases.value ?? [], (release) => release.id));
 const { data: crashed } = useQuery(crashedQuery);
-const { data: configFault } = useQuery(configFaultQuery);
-const { data: levels } = useQuery(levelsQuery);
+const { data: configError } = useQuery(configErrorQuery);
+const { data: severities } = useQuery(severitiesQuery);
 const terms = computed(() => [
   ...TERMS,
-  ...(levels.value ?? []).map((level) => ({ term: level.id, meaning: level.cost })),
+  ...(severities.value ?? []).map(({ key, sentence }) => ({ term: key, meaning: sentence })),
 ]);
 const { mutate: applyUpdate } = useMutation({ mutation: () => app.ApplyUpdate() });
 const { mutate: installRelease } = useMutation({ mutation: (target: string) => app.InstallRelease(target) });
@@ -141,9 +141,9 @@ onScopeDispose(
   }),
 );
 
-const scan = shallowRef<Scanning | null>(null);
-onScopeDispose(Events.On("install:scanning", ({ data }) => (scan.value = data)));
-for (const event of ["install:scanned", "workspace:opened", "workspace:failed"] as const) {
+const scan = shallowRef<ScanProgress | null>(null);
+onScopeDispose(Events.On("workspace:install-progress", ({ data }) => (scan.value = data)));
+for (const event of ["workspace:install-scanned", "workspace:opened", "workspace:failed"] as const) {
   onScopeDispose(Events.On(event, () => (scan.value = null)));
 }
 
@@ -156,15 +156,15 @@ const others = computed(() =>
 
 const toasted = new Set<string>();
 watch(
-  [crashed, configFault, state],
-  ([wasCrashed, fault, current]) => {
+  [crashed, configError, state],
+  ([wasCrashed, error, current]) => {
     if (THIS_WINDOW !== "main") return;
-    if (fault) {
-      showToast("config-fault", {
+    if (error) {
+      showToast("config-error", {
         title: "Your settings and workspaces could not be read",
         description:
           "PMT started empty and leaves config.json as it is, so nothing you change is saved. Mend or move the " +
-          `file, then start PMT again. ${fault}`,
+          `file, then start PMT again. ${error}`,
         color: "error",
         icon: "i-lucide-triangle-alert",
       });
@@ -221,7 +221,7 @@ const LAUNCH = findCommand("game.launch");
             :class="[state?.installFound === false ? 'bg-error' : 'bg-success', { 'animate-pulse': scan }]"
           />
           <template v-if="scan">
-            <span>{{ scan.stage }}</span>
+            <span>{{ scan.step }}</span>
             <span v-if="scan.percent >= 0" class="tabular-nums">{{ scan.percent }}%</span>
           </template>
           <span v-else-if="state?.installFound === false">Install not found</span>

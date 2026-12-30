@@ -15,70 +15,34 @@ export interface DetectedInstall {
 }
 
 /**
- * Example names three definitions the game ships in one database. The app
- * shows them where it explains how a mod changes the game.
+ * Example names three definitions the game ships in one database for onboarding guides.
  */
 export interface Example {
     "database": string;
-
-    /**
-     * Folder is the database's folder, from the game's folder.
-     */
     "folder": string;
     "names": string[] | null;
-
-    /**
-     * Modes is whether a mod changes these definitions by writing a mode
-     * before the name, as in REPLACE:brave.
-     */
     "modes": boolean;
 }
 
 /**
- * Game is one game the app supports: its names, how its mods are laid out
- * and how it is started.
+ * Game is one game the app supports, loaded from internal/facts.
  */
 export interface Game {
     "id": string;
-
-    /**
-     * Name is the game's full name, which is also its folder under
-     * Documents/Paradox Interactive.
-     */
     "name": string;
     "shortName": string;
-
-    /**
-     * ModDescriptor is the file that describes a mod, from the mod's folder.
-     */
+    "interfaceColor": string;
     "descriptor"?: string;
-
-    /**
-     * FixedModFolder is whether the launcher loads local mods only from its
-     * own mod folder.
-     */
     "fixedModFolder": boolean;
-
-    /**
-     * Digests is where the game's Modding Co-op publishes its digests of each
-     * patch, a GitHub repository as owner/name. It is "" for a game whose
-     * community publishes none.
-     */
     "digests": string;
     "guide": Guide;
     "example": Example;
 }
 
 /**
- * Guide tells a modder how a game picks which copy of a file or of a
- * definition it keeps.
+ * Guide tells a modder how a game picks which copy of a file or definition it keeps.
  */
 export interface Guide {
-    /**
-     * Hint says what the load order decides, Files which of a mod's files the
-     * game reads, Kept which copy of a definition each database keeps, and
-     * Changes what moving a mod in the load order changes.
-     */
     "hint": string;
     "files": string;
     "kept": string;

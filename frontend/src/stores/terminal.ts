@@ -15,8 +15,8 @@ import { Browser, Clipboard, Stream } from "@wailsio/runtime";
 import { upperFirst } from "es-toolkit";
 import { computed, markRaw, shallowReactive, shallowRef, watch } from "vue";
 
-import type { Screen, Shell } from "@internal/terminal/models";
 import type { Place } from "@services/workspace/models";
+import type { Screen, Shell } from "@services/terminal/models";
 import * as terminal from "@services/terminal/service";
 import { findBinding, listPressedKeys } from "../app/commands";
 import { shellsQuery } from "../queries";
@@ -81,24 +81,24 @@ export const useTerminalStore = defineStore("terminal", () => {
   // The theme reaches <html> before this runs.
   watch(
     () =>
-      `${JSON.stringify(settings.theme())} ${settings.codeFont().fontFamily} ${settings.value("ide.panelTextSize")}`,
+      `${JSON.stringify(settings.theme())} ${settings.codeFont().fontFamily} ${settings.value("code.panelTextSize")}`,
     () => consoles.forEach(applyStyle),
     { flush: "post" },
   );
 
   /** launch starts a shell through the given call and shows it. It starts in the given folder, else the active file's. */
   async function launch(
-    begin: (path: string, columns: number, rows: number) => Promise<Shell | null>,
+    begin: (path: string, columns: number, rows: number) => Promise<Shell>,
     folder?: string,
   ): Promise<void> {
     const size = consoles.get(active.value)?.xterm;
     const shell = await begin(folder ?? findFile()?.path ?? "", size?.cols ?? 80, size?.rows ?? 24);
-    if (shell) active.value = shell.id;
+    active.value = shell.id;
   }
 
   /** syncConsoles keeps one console for each shell this window holds. */
   function syncConsoles(): void {
-    const running = holding.value ? (shells.value ?? []).flatMap((shell) => (shell ? [shell] : [])) : [];
+    const running = holding.value ? (shells.value ?? []) : [];
     for (const [id, shellConsole] of consoles) {
       if (running.some((shell) => shell.id === id)) continue;
       shellConsole.stream.close();
@@ -182,7 +182,7 @@ export const useTerminalStore = defineStore("terminal", () => {
   function applyStyle(shellConsole: Console): void {
     shellConsole.xterm.options.theme = resolveTheme();
     shellConsole.xterm.options.fontFamily = settings.codeFont().fontFamily;
-    shellConsole.xterm.options.fontSize = Number(settings.value("ide.panelTextSize"));
+    shellConsole.xterm.options.fontSize = Number(settings.value("code.panelTextSize"));
     fitConsole(shellConsole);
   }
 
@@ -216,12 +216,12 @@ export const useTerminalStore = defineStore("terminal", () => {
   async function listLinks(shellConsole: Console, row: number): Promise<ILink[] | undefined> {
     const { text, cells } = readLine(shellConsole.xterm, row);
     if (!text.trim()) return undefined;
-    return ((await terminal.FindLinks(shellConsole.shell.id, text)) ?? []).flatMap((link) => {
-      const [start, end] = [cells[link.start], cells[link.end - 1]];
+    return ((await terminal.FindOutputSites(shellConsole.shell.id, text)) ?? []).flatMap((found) => {
+      const [start, end] = [cells[found.start], cells[found.end - 1]];
       if (!start || !end) return [];
-      const position = { lineNumber: link.site.line, column: Math.max(link.site.range.startColumn, 1) };
-      const activate = (): void => editor.show(link.site.place, position, "navigate");
-      return [{ range: { start, end }, text: text.slice(link.start, link.end), activate }];
+      const position = { lineNumber: found.site.line, column: Math.max(found.site.range.startColumn, 1) };
+      const activate = (): void => editor.show(found.site.place, position, "navigate");
+      return [{ range: { start, end }, text: text.slice(found.start, found.end), activate }];
     });
   }
 

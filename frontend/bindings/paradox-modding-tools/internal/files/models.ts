@@ -25,19 +25,19 @@ export interface File {
     "path": string;
 
     /**
-     * Key is the path as paths are compared: lower case, with slashes.
+     * FoldedPath is the path as paths are compared: lower case, with slashes.
      */
-    "key": string;
+    "foldedPath": string;
 
     /**
-     * Rel is the path below the file's root, with slashes, and Origin is that
-     * root's.
+     * RelativePath is the path below the file's root, with slashes, and Origin
+     * is that root's.
      */
-    "rel": string;
+    "relativePath": string;
     "origin": string;
 
     /**
-     * Stage is the stage folder Rel opens with, or "" for none.
+     * Stage is the stage folder RelativePath opens with, or "" for none.
      */
     "stage": string;
     "format": Format;

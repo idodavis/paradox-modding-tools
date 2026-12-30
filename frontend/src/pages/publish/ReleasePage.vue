@@ -1,17 +1,22 @@
-<!-- The Publish page: a mod's Workshop listing or its compare with Steam, beside the rail that uploads it. -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
-import { useLocalStorage, useTimeoutFn } from "@vueuse/core";
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
-import { Browser } from "@wailsio/runtime";
 import type { DropdownMenuItem } from "@nuxt/ui";
+import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useLocalStorage, useTimeoutFn } from "@vueuse/core";
+import { Browser } from "@wailsio/runtime";
+import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 
-import { toDifferenceId } from "../../lib/format";
-import { comparisonQuery, listingQuery, listingsQuery, stateQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FileSelector from "../../ui/FileSelector.vue";
-import ModAvatar from "../../ui/ModAvatar.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
+import { toDifferenceId } from "@/lib/format";
+import { comparisonQuery, listingQuery, listingsQuery, stateQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import FileSelector from "@/ui/FileSelector.vue";
+import ModAvatar from "@/ui/ModAvatar.vue";
+import StatusFacts from "@/ui/StatusFacts.vue";
+import * as app from "@services/app/service";
+import type { Listing } from "@services/publish/models";
+import * as publish from "@services/publish/service";
+import type { Mod } from "@services/workspace/models";
+import * as workspaceApi from "@services/workspace/service";
+
 import DescriptionEditor from "./DescriptionEditor.vue";
 import ListingImages from "./ListingImages.vue";
 import OlderListing from "./OlderListing.vue";
@@ -20,11 +25,6 @@ import SteamCompareView from "./SteamCompareView.vue";
 import UploadFiles from "./UploadFiles.vue";
 import WorkshopPage from "./WorkshopPage.vue";
 import { AGREEMENT_URL, toPageURL, useZip } from "./workshop";
-import * as app from "@services/app/service";
-import * as steam from "@services/steam/service";
-import * as workspaceApi from "@services/workspace/service";
-import type { Listing } from "@services/steam/models";
-import type { Mod } from "@services/workspace/models";
 
 /** Unsaved is a listing as typed, not yet written to its mod. */
 interface Unsaved {
@@ -155,7 +155,7 @@ const { data: comparison, isLoading: asking } = useQuery(() => ({
 }));
 
 const shown = computed(() => {
-  const ids = [...(comparison.value?.page ?? []), ...(comparison.value?.files ?? [])].map(toDifferenceId);
+  const ids = [...(comparison.value?.listing ?? []), ...(comparison.value?.files ?? [])].map(toDifferenceId);
   return ids.includes(picked.value) ? picked.value : (ids[0] ?? "");
 });
 
@@ -256,14 +256,14 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 ]);
 
 const { start: schedule, stop: cancel } = useTimeoutFn(save, SAVE_DELAY, { immediate: false });
-// The written listing is cached at once, so the page keeps its text until release:changed reloads it.
+// The written listing is cached at once, so the page keeps its text until publish:listing-changed reloads it.
 const {
   mutate: write,
   isLoading: writing,
   error: writeError,
   reset: resetWrite,
 } = useMutation({
-  mutation: (edit: Unsaved) => steam.WriteListing(edit.modId, edit.key, edit.listing),
+  mutation: (edit: Unsaved) => publish.WriteListing(edit.modId, edit.key, edit.listing),
   onSuccess: (_, edit) => {
     queryCache.setQueryData(listingQuery(edit).key, edit.listing);
     if (unsaved.value === edit) unsaved.value = undefined;
@@ -271,9 +271,9 @@ const {
 });
 const { mutate: makeExternal } = useMutation({ mutation: () => workspaceApi.SetExternal(id, modId.value, true) });
 const { mutate: writeZip } = useZip(modId);
-const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(current.value?.dir ?? "") });
+const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(current.value?.folder ?? "") });
 const { mutate: link, isLoading: linkingItem } = useMutation({
-  mutation: (text: string) => steam.LinkItem(modId.value, listingKey.value, text),
+  mutation: (text: string) => publish.LinkItem(modId.value, listingKey.value, text),
   onSuccess: () => {
     linking.value = false;
     workshopItem.value = "";
@@ -347,7 +347,7 @@ function describeMod(workspaceMod: Mod): string {
 
 /** describeListing returns a listing's second line in the picker. */
 function describeListing(modListing: Listing): string {
-  const where = modListing.source ? `from ${modListing.source}` : "from the mod's folder";
+  const where = modListing.archive ? `from ${modListing.archive}` : "from the mod's folder";
   const item = modListing.workshopId ? `item ${modListing.workshopId}` : "not on the Workshop";
   return `For game ${modListing.supportedVersion} · ${item} · ${where}`;
 }
@@ -454,16 +454,16 @@ function openCompare(differenceId: string): void {
                 <UIcon name="i-lucide-info" class="size-4 shrink-0 text-dimmed" />
                 <span class="grow">
                   A separate Workshop item for players on game {{ draft.supportedVersion }}. Its files come from
-                  <span class="font-mono text-12">{{ draft.source }}</span>, not the mod's folder.
+                  <span class="font-mono text-12">{{ draft.archive }}</span>, not the mod's folder.
                 </span>
                 <FileSelector
-                  :path="draft.source"
+                  :path="draft.archive"
                   :filter="['*.zip']"
                   class="shrink-0"
-                  @update:path="edit({ ...draft, source: $event })"
+                  @update:path="edit({ ...draft, archive: $event })"
                 >
                   <template #default="{ browse }">
-                    <UButton label="Change the source" @click="browse" />
+                    <UButton label="Change the archive" @click="browse" />
                   </template>
                 </FileSelector>
               </div>
@@ -483,7 +483,7 @@ function openCompare(differenceId: string): void {
               v-else-if="listingError"
               color="error"
               variant="subtle"
-              title="The listing could not be read. Fix its files in the IDE, or pick another from the mod's name."
+              title="The listing could not be read. Fix its files in Code, or pick another from the mod's name."
               :description="listingError.message"
               class="m-4 max-w-210"
             />

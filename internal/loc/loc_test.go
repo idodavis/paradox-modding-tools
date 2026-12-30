@@ -11,49 +11,46 @@ import (
 )
 
 const (
-	english    = "english"
-	oneMessage = " a:0 \"x\"\n"
+	english  = "english"
+	oneEntry = " a:0 \"x\"\n"
 )
 
-// TestParseFile checks the messages, their spans and the one malformed line of a file.
 func TestParseFile(t *testing.T) {
-	text := "l_english:\n# a comment\n\n key_a:0 \"Hello\"\n key_b: \"No version\"\n key_c:12 \"He said \"hi\" twice\"\nnot a message\n"
+	text := "l_english:\n# a comment\n\n key_a:0 \"Hello\"\n key_b: \"No version\"\n key_c:12 \"He said \"hi\" twice\"\nnot an entry\n"
 	file := Parse(text, "localization/english/x.yml")
 	if file.Language != english {
 		t.Errorf("language = %q, want english", file.Language)
 	}
-	if len(file.Messages) != 3 {
-		t.Fatalf("messages = %d, want 3", len(file.Messages))
+	if len(file.Entries) != 3 {
+		t.Fatalf("entries = %d, want 3", len(file.Entries))
 	}
-	want := []Message{
+	want := []Entry{
 		{Key: "key_a", Text: "Hello", Version: 0},
 		{Key: "key_b", Text: "No version", Version: 0},
 		{Key: "key_c", Text: `He said "hi" twice`, Version: 12},
 	}
-	for i, message := range file.Messages {
-		if message.Key != want[i].Key || message.Text != want[i].Text || message.Version != want[i].Version {
-			t.Errorf("message %d = %+v, want %+v", i, message, want[i])
+	for i, entry := range file.Entries {
+		if entry.Key != want[i].Key || entry.Text != want[i].Text || entry.Version != want[i].Version {
+			t.Errorf("entry %d = %+v, want %+v", i, entry, want[i])
 		}
-		if text[message.KeySpan.Start:message.KeySpan.End] != message.Key {
-			t.Errorf("message %d key span covers %q", i, text[message.KeySpan.Start:message.KeySpan.End])
+		if text[entry.KeySpan.Start:entry.KeySpan.End] != entry.Key {
+			t.Errorf("entry %d key span covers %q", i, text[entry.KeySpan.Start:entry.KeySpan.End])
 		}
-		if text[message.TextSpan.Start:message.TextSpan.End] != message.Text {
-			t.Errorf("message %d text span covers %q", i, text[message.TextSpan.Start:message.TextSpan.End])
+		if text[entry.TextSpan.Start:entry.TextSpan.End] != entry.Text {
+			t.Errorf("entry %d text span covers %q", i, text[entry.TextSpan.Start:entry.TextSpan.End])
 		}
-		if !strings.HasPrefix(text[message.Span.Start:message.Span.End], message.Key) {
-			t.Errorf("message %d span covers %q", i, text[message.Span.Start:message.Span.End])
+		if !strings.HasPrefix(text[entry.Span.Start:entry.Span.End], entry.Key) {
+			t.Errorf("entry %d span covers %q", i, text[entry.Span.Start:entry.Span.End])
 		}
 	}
-	if len(file.Problems) != 1 || file.Problems[0].Code != "malformed-line" {
-		t.Fatalf("problems = %+v, want one malformed-line", file.Problems)
+	if len(file.Diagnostics) != 1 || file.Diagnostics[0].Code != "malformed-line" {
+		t.Fatalf("diagnostics = %+v, want one malformed-line", file.Diagnostics)
 	}
-	if got := text[file.Problems[0].Span.Start:file.Problems[0].Span.End]; got != "not a message" {
-		t.Errorf("problem covers %q", got)
+	if got := text[file.Diagnostics[0].Span.Start:file.Diagnostics[0].Span.End]; got != "not an entry" {
+		t.Errorf("diagnostic covers %q", got)
 	}
 }
 
-// TestParseLanguageRule checks each source of a file's language and their order: the header, then the file name,
-// then the folder, with a replace folder on either side.
 func TestParseLanguageRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -61,16 +58,16 @@ func TestParseLanguageRule(t *testing.T) {
 		path string
 		want string
 	}{
-		{"header", "l_French:\n" + oneMessage, "localization/english/a_l_german.yml", "french"},
-		{"file name before folder", oneMessage, "localization/english/a_l_german.yml", "german"},
-		{"file name", oneMessage, "mod/localization/a_l_German.yml", "german"},
-		{"file name needs yml", oneMessage, "localization/english/a_l_german.txt", english},
-		{"folder", oneMessage, "mod/localization/braz_por/a.yml", "braz_por"},
-		{"folder then replace", oneMessage, "localization/english/replace/x.yml", english},
-		{"replace then folder", oneMessage, "localization/replace/english/x.yml", english},
-		{"localisation spelling", oneMessage, "mod/localisation/Spanish/x.yml", ""},
-		{"nothing says", oneMessage, "localization/x.yml", ""},
-		{"not in a localization folder", oneMessage, "events/english/x.yml", ""},
+		{"header", "l_French:\n" + oneEntry, "localization/english/a_l_german.yml", "french"},
+		{"file_name_before_folder", oneEntry, "localization/english/a_l_german.yml", "german"},
+		{"file_name", oneEntry, "mod/localization/a_l_German.yml", "german"},
+		{"file_name_needs_yml", oneEntry, "localization/english/a_l_german.txt", english},
+		{"folder", oneEntry, "mod/localization/braz_por/a.yml", "braz_por"},
+		{"folder_then_replace", oneEntry, "localization/english/replace/x.yml", english},
+		{"replace_then_folder", oneEntry, "localization/replace/english/x.yml", english},
+		{"localisation_spelling", oneEntry, "mod/localisation/Spanish/x.yml", ""},
+		{"nothing_says", oneEntry, "localization/x.yml", ""},
+		{"not_in_a_localization_folder", oneEntry, "events/english/x.yml", ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -154,20 +151,17 @@ func TestToPlainDropsMarkup(t *testing.T) {
 	}
 }
 
-// TestEncodeMessages checks the text written for two messages, and that it parses back to them.
-func TestEncodeMessages(t *testing.T) {
-	got := Encode(english, []Message{{Key: "a", Text: "One", Version: 1}, {Key: "b", Text: `Two "2"`}})
+func TestEncodeEntries(t *testing.T) {
+	got := Encode(english, []Entry{{Key: "a", Text: "One", Version: 1}, {Key: "b", Text: `Two "2"`}})
 	want := "l_english:\n a:1 \"One\"\n b:0 \"Two \"2\"\"\n"
 	if got != want {
 		t.Errorf("encoded = %q, want %q", got, want)
 	}
-	if file := Parse(got, ""); len(file.Messages) != 2 || len(file.Problems) != 0 || file.Language != english {
+	if file := Parse(got, ""); len(file.Entries) != 2 || len(file.Diagnostics) != 0 || file.Language != english {
 		t.Errorf("encoded text parses to %+v", file)
 	}
 }
 
-// TestParseInstalls parses every localization file of each install and logs the counts and every malformed line. It
-// skips a game whose install root is not set in its environment variable.
 func TestParseInstalls(t *testing.T) {
 	for game, variable := range map[string]string{"ck3": "PMT_TEST_INSTALL_CK3", "vic3": "PMT_TEST_INSTALL_VIC3", "eu5": "PMT_TEST_INSTALL_EU5"} {
 		t.Run(game, func(t *testing.T) {
@@ -175,11 +169,11 @@ func TestParseInstalls(t *testing.T) {
 			if root == "" {
 				t.Skipf("%s is not set", variable)
 			}
-			list, err := files.Walk(files.Root{Dir: root})
+			list, err := files.Walk(files.Root{Folder: root})
 			if err != nil {
 				t.Fatal(err)
 			}
-			count, messages, segments, undecided := 0, 0, 0, 0
+			count, entries, segments, undecided := 0, 0, 0, 0
 			languages := map[string]int{}
 			var malformed []string
 			for _, listed := range list {
@@ -192,23 +186,23 @@ func TestParseInstalls(t *testing.T) {
 				}
 				file := Parse(text.Text, listed.Path)
 				count++
-				messages += len(file.Messages)
+				entries += len(file.Entries)
 				languages[file.Language]++
 				if file.Language == "" {
 					undecided++
 				}
-				for _, message := range file.Messages {
-					segments += len(message.Segments)
+				for _, entry := range file.Entries {
+					segments += len(entry.Segments)
 				}
-				for _, problem := range file.Problems {
-					malformed = append(malformed, fmt.Sprintf("%s:%d", listed.Path, file.Lines.ToPosition(problem.Span.Start).Line+1))
+				for _, diagnostic := range file.Diagnostics {
+					malformed = append(malformed, fmt.Sprintf("%s:%d", listed.Path, file.Lines.ToPosition(diagnostic.Span.Start).Line+1))
 				}
 				if count%2000 == 0 {
 					t.Logf("%s: %d files read", game, count)
 				}
 			}
-			t.Logf("%s: %d files, %d messages, %d segments, %d without a language, %d malformed lines, languages %v",
-				game, count, messages, segments, undecided, len(malformed), languages)
+			t.Logf("%s: %d files, %d entries, %d segments, %d without a language, %d malformed lines, languages %v",
+				game, count, entries, segments, undecided, len(malformed), languages)
 			for _, line := range malformed {
 				t.Logf("%s: malformed line at %s", game, line)
 			}

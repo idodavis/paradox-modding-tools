@@ -1,10 +1,9 @@
-/** Steam's Workshop addresses, and saving a mod's upload as a zip. */
-import { toValue, type MaybeRefOrGetter } from "vue";
 import { useMutation } from "@pinia/colada";
 import { Dialogs } from "@wailsio/runtime";
+import { toValue, type MaybeRefOrGetter } from "vue";
 
 import * as app from "@services/app/service";
-import * as steam from "@services/steam/service";
+import * as publish from "@services/publish/service";
 
 /** AGREEMENT_URL is the address of the Steam Workshop agreement. */
 export const AGREEMENT_URL = "https://steamcommunity.com/sharedfiles/workshoplegalagreement";
@@ -26,7 +25,7 @@ export function useZip(modId: MaybeRefOrGetter<string>, saved?: (path: string) =
         Filename: `${filename || "mod"}.zip`,
         Filters: ZIP,
       });
-      if (path) await steam.WriteZip(toValue(modId), path);
+      if (path) await publish.WriteZip(toValue(modId), path);
       return path;
     },
     onSuccess: (path) => {

@@ -8,5 +8,5 @@ export {
 
 export type {
     Hits,
-    Query
+    TextSearch
 } from "./models.js";

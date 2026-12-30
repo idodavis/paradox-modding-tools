@@ -33,9 +33,9 @@ export const THEME_FAMILIES: readonly { id: string; label: string }[] = [
 
 /** SIMPLE_HIDES holds what the simple interface hides, each by its id and the label the start page names it by. */
 export const SIMPLE_HIDES: readonly { id: string; label: string }[] = [
-  { id: "ide.minimap", label: "Minimap" },
-  { id: "ide.predict", label: "Predicted text" },
-  { id: "ide.signature", label: "Signature help" },
+  { id: "code.minimap", label: "Minimap" },
+  { id: "code.predict", label: "Predicted text" },
+  { id: "code.signature", label: "Signature help" },
   { id: "git", label: "Source control" },
   { id: "entries", label: "Entries" },
   { id: "output", label: "Git output" },
@@ -75,7 +75,7 @@ export const useSettingsStore = defineStore("settings", () => {
   /** isGuided reports whether Guidance for new modders is on. */
   const isGuided = (): boolean => isOn("guidance.newModders");
 
-  /** write writes a setting. The config:changed event then refreshes the query. */
+  /** write writes a setting. The app:config-changed event then refreshes the query. */
   const write = (key: string, text: string): void => mutate({ key, value: text });
 
   /** list returns the items of a comma-separated setting. */
@@ -101,9 +101,9 @@ export const useSettingsStore = defineStore("settings", () => {
     padding: { top: number };
     lineNumbersMinChars: number;
   } => ({
-    fontFamily: `"${value("ide.font").replaceAll('"', "")}", "Geist Mono", monospace`,
-    fontSize: Number(value("ide.editorTextSize")),
-    lineHeight: value("ide.lineHeight") === "roomy" ? 1.6 : 1.35,
+    fontFamily: `"${value("code.font").replaceAll('"', "")}", "Geist Mono", monospace`,
+    fontSize: Number(value("code.editorTextSize")),
+    lineHeight: value("code.lineHeight") === "roomy" ? 1.6 : 1.35,
     padding: { top: 6 },
     lineNumbersMinChars: 4,
   });
@@ -121,7 +121,7 @@ export const useSettingsStore = defineStore("settings", () => {
     root.dataset.theme = `${family}-${dark ? "dark" : "light"}`;
     colorMode.value = dark ? "dark" : "light";
     root.style.fontSize = `${toPixels(1)}px`;
-    root.style.setProperty("--ide-ui-font", `${value("ide.panelTextSize")}px`);
+    root.style.setProperty("--code-ui-font", `${value("code.panelTextSize")}px`);
   });
 
   return { value, list, isHidden, isOn, isGuided, write, writeItem, theme, codeFont, scale, toPixels };

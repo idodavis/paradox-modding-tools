@@ -1,26 +1,27 @@
-<!-- One mod's health: what it holds, its problems and how much of each language is written. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { groupBy, sortBy } from "es-toolkit";
-import { WriteScaffold } from "@services/health/service";
-import type { Finding, Overview } from "@services/health/models";
-import type { Part } from "@services/lsp/models";
-import type { Mod } from "@services/workspace/models";
+import { computed, shallowRef } from "vue";
+
 import {
-  countFindings,
-  countFindingsBy,
+  countDiagnostics,
+  countDiagnosticsBy,
   describeCount,
-  joinParts,
-  splitSubject,
+  joinSegments,
   list,
   listSiteKeys,
   plural,
+  splitSubject,
   toSiteKey,
-} from "../../lib/format";
-import { keys, languagesQuery, stateQuery, topicsQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import ModAvatar from "../../ui/ModAvatar.vue";
+} from "@/lib/format";
+import { keys, languagesQuery, stateQuery, topicsQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import ModAvatar from "@/ui/ModAvatar.vue";
+import type { SentenceSegment } from "@internal/facts/models";
+import type { Diagnostic, Overview } from "@services/health/models";
+import { WriteScaffold } from "@services/health/service";
+import type { Mod } from "@services/workspace/models";
+
 import HealthDetail from "./HealthDetail.vue";
 import HealthLink from "./HealthLink.vue";
 import HealthList from "./HealthList.vue";
@@ -28,34 +29,31 @@ import HealthSection from "./HealthSection.vue";
 
 const {
   mod,
-  findings,
+  diagnostics,
   languages,
   overview = undefined,
   log,
-  compatibility,
+  conflicts,
   patches,
   opened = undefined,
 } = defineProps<{
   mod: Mod;
-  /** The mod's problems, without its languages. */
-  findings: Finding[];
-  /** The mod's coverage findings, one for each language besides the base one. */
-  languages: Finding[];
+  /** The mod's diagnostics, without its languages. */
+  diagnostics: Diagnostic[];
+  /** The mod's coverage diagnostics, one for each language besides the base one. */
+  languages: Diagnostic[];
   overview?: Overview;
-  /** The rows of the game's log. */
-  log: Finding[];
-  /** The findings of workspace compatibility. */
-  compatibility: Finding[];
-  /** The findings of the patch question. */
-  patches: Finding[];
-  /** The open finding, or undefined for none. */
-  opened?: Finding;
+  /** The rows of the error log. */
+  log: Diagnostic[];
+  conflicts: Diagnostic[];
+  patches: Diagnostic[];
+  opened?: Diagnostic;
 }>();
 const emit = defineEmits<{
-  open: [finding: Finding];
-  log: [finding: Finding];
-  compatibility: [finding: Finding];
-  patch: [finding: Finding];
+  open: [diagnostic: Diagnostic];
+  log: [diagnostic: Diagnostic];
+  conflict: [diagnostic: Diagnostic];
+  patch: [diagnostic: Diagnostic];
 }>();
 const filter = defineModel<string>("filter", { default: "" });
 const checks = defineModel<string[]>("checks", { default: () => [] });
@@ -84,9 +82,9 @@ const subtitle = computed(() => {
     .filter(Boolean)
     .join(" · ");
 });
-/** The finding that the mod is made for another game version, or undefined if it is made for this one. */
+/** The diagnostic that the mod is made for another game version, or undefined if it is made for this one. */
 const outdated = computed(() =>
-  patches.find((finding) => finding.code === "supported-version" && finding.origin === mod.id),
+  patches.find(({ code, origin }) => code === "made-for-another-game-version" && origin === mod.id),
 );
 /** The mod's counts by database, the largest first. */
 const databases = computed(() =>
@@ -99,7 +97,7 @@ const facts = computed(() => [
   ...(overview
     ? [
         { count: overview.files, label: "files" },
-        { count: overview.messages, label: "localization keys" },
+        { count: overview.localizations, label: "localization keys" },
       ]
     : []),
   ...databases.value.slice(0, allDatabases.value ? undefined : DATABASES_SHOWN),
@@ -118,46 +116,42 @@ const coverage = computed(() =>
     };
   }),
 );
-/** The topic tabs' items, "All topics" first and then each topic that has a finding. */
+/** The topic tabs' items, "All topics" first and then each topic that has a diagnostic. */
 const topicItems = computed(() => {
-  const counted = countFindingsBy(findings, (finding) => finding.topic);
+  const counted = countDiagnosticsBy(diagnostics, (diagnostic) => diagnostic.topic);
   return [
     { label: "All topics", value: "" },
     ...(topics.value ?? [])
-      .filter(({ id }) => counted[id])
-      .map(({ id, label }) => ({ label: `${label} ${describeCount(counted[id] ?? 0)}`, value: id })),
+      .filter(({ key }) => counted[key])
+      .map(({ key, label }) => ({ label: `${label} ${describeCount(counted[key] ?? 0)}`, value: key })),
   ];
 });
-/** The findings of the picked topic, or all of them if no topic is picked. */
-const topicFindings = computed(() =>
-  topic.value ? findings.filter((finding) => finding.topic === topic.value) : findings,
+/** The diagnostics of the picked topic, or all of them if no topic is picked. */
+const topicDiagnostics = computed(() =>
+  topic.value ? diagnostics.filter((diagnostic) => diagnostic.topic === topic.value) : diagnostics,
 );
-/** The game's log rows by the place they name. */
-const logPlaces = computed(() => groupBy(log, toSiteKey));
+/** The error log's rows by the site they name. */
+const logSites = computed(() => groupBy(log, toSiteKey));
 const hits = computed(() => (opened ? listHits(opened) : []));
-/** How many lines of the game's log are at the open problem's place, repeats included. */
-const hitLines = computed(() => countFindings(hits.value));
-/** The compatibility finding about the file where another mod defines the open problem's name. */
+/** How many lines of the error log are at the open diagnostic's site, repeats included. */
+const hitLines = computed(() => countDiagnostics(hits.value));
+/** The conflict about the file where another mod defines the open diagnostic's key. */
 const related = computed(() => {
   const path = opened?.defined?.[0]?.place.path;
   return path
-    ? compatibility.find(
-        (finding) => finding.code === "removed-names" && finding.sites?.some((site) => site.place.path === path),
-      )
+    ? conflicts.find(({ code, sites }) => code === "removed-keys" && sites?.some((site) => site.place.path === path))
     : undefined;
 });
-/** The related compatibility finding as parts, or none if there is no such finding. */
-const relation = computed((): Part[] => {
-  const other = related.value;
-  return other
+const relatedSentence = computed((): SentenceSegment[] =>
+  related.value
     ? [
-        ...splitSubject(other),
-        { text: ": ", style: "" },
-        ...(other.message ?? []),
-        { text: " Open it in workspace compatibility.", style: "" },
+        ...splitSubject(related.value),
+        { text: ": " },
+        ...(related.value.sentence ?? []),
+        { text: " Open it in workspace compatibility." },
       ]
-    : [];
-});
+    : [],
+);
 
 const { mutate: writeScaffold, isLoading: scaffolding } = useMutation({
   mutation: (language: string) => WriteScaffold(mod.id, language),
@@ -167,9 +161,9 @@ const { mutate: writeScaffold, isLoading: scaffolding } = useMutation({
   },
 });
 
-/** listHits returns the game's log rows at the places of a finding and of the findings folded into it. */
-function listHits(finding: Finding): Finding[] {
-  return listSiteKeys(finding).flatMap((place) => logPlaces.value[place] ?? []);
+/** listHits returns the error log's rows at the sites of a diagnostic and of its repeats. */
+function listHits(diagnostic: Diagnostic): Diagnostic[] {
+  return listSiteKeys(diagnostic).flatMap((key) => logSites.value[key] ?? []);
 }
 </script>
 
@@ -189,7 +183,7 @@ function listHits(finding: Finding): Finding[] {
         </span>
         <UButton
           v-if="!allDatabases && databases.length > DATABASES_SHOWN"
-          :label="plural(databases.length - DATABASES_SHOWN, 'more kind')"
+          :label="plural(databases.length - DATABASES_SHOWN, 'more database')"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -251,7 +245,7 @@ function listHits(finding: Finding): Finding[] {
     <HealthList
       v-model:filter="filter"
       v-model:checks="checks"
-      :findings="topicFindings"
+      :diagnostics="topicDiagnostics"
       empty="No problems."
       :opened="opened"
       class="grow"
@@ -268,9 +262,9 @@ function listHits(finding: Finding): Finding[] {
           :ui="{ root: 'max-w-full overflow-x-auto', list: 'w-max' }"
         />
       </template>
-      <template #trailing="{ finding }">
+      <template #trailing="{ diagnostic }">
         <UBadge
-          v-if="listHits(finding).length"
+          v-if="listHits(diagnostic).length"
           label="in the log"
           color="neutral"
           variant="subtle"
@@ -279,11 +273,11 @@ function listHits(finding: Finding): Finding[] {
         />
       </template>
       <template #detail>
-        <HealthDetail v-if="opened" :finding="opened">
+        <HealthDetail v-if="opened" :diagnostic="opened">
           <HealthSection v-if="related" title="Related">
-            <HealthLink :level="related.level" :parts="relation" @open="emit('compatibility', related)" />
+            <HealthLink :severity="related.severity" :sentence="relatedSentence" @open="emit('conflict', related)" />
           </HealthSection>
-          <HealthSection v-if="hits[0]" title="In the game's log" :count="hitLines">
+          <HealthSection v-if="hits[0]" title="In the error log" :count="hitLines">
             <template #actions>
               <UButton
                 label="Show in the log"
@@ -294,7 +288,7 @@ function listHits(finding: Finding): Finding[] {
               />
             </template>
             <p class="font-mono text-11.5 leading-4.5 wrap-anywhere text-toned">
-              {{ joinParts(hits[0].message) }}
+              {{ joinSegments(hits[0].sentence) }}
             </p>
           </HealthSection>
         </HealthDetail>

@@ -4,6 +4,7 @@ package jomini
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,6 +15,35 @@ import (
 type Edit struct {
 	Span Span   `json:"span"`
 	Text string `json:"text"`
+}
+
+// Apply returns text with edits applied, returning an error if any edit
+// overlaps another or reaches outside text.
+func Apply(text string, edits []Edit) (string, error) {
+	if len(edits) == 0 {
+		return text, nil
+	}
+
+	sorted := slices.SortedStableFunc(slices.Values(edits), func(first, second Edit) int {
+		return cmp.Or(cmp.Compare(first.Span.Start, second.Span.Start), cmp.Compare(first.Span.End, second.Span.End))
+	})
+
+	var result strings.Builder
+	result.Grow(len(text))
+	cursor := 0
+	for _, edit := range sorted {
+		if edit.Span.Start < cursor || edit.Span.End < edit.Span.Start || edit.Span.End > len(text) {
+			return "", fmt.Errorf("edit %d:%d overlaps another or reaches past end", edit.Span.Start, edit.Span.End)
+		}
+
+		result.WriteString(text[cursor:edit.Span.Start])
+		result.WriteString(edit.Text)
+		cursor = edit.Span.End
+	}
+
+	result.WriteString(text[cursor:])
+
+	return result.String(), nil
 }
 
 // ApplyEdits returns the text with the edits applied. It panics if two edits
@@ -210,4 +240,346 @@ func (t *Tree) BuildInsertion(block int32, lines []string) Edit {
 	indent := t.Src[row.Start:closing] + cmp.Or(t.Indentation(), "\t")
 
 	return Edit{Span: Span{Start: row.Start, End: row.Start}, Text: t.IndentLines(lines, indent) + LineEnding(t.Src)}
+}
+
+// Add returns an Edit appending text at the end of block, or at the end of the
+// file when block is 0. It returns false when block has no closed braces or an
+// inline comment would swallow the closing brace.
+func (t *Tree) Add(block int32, text string) (Edit, bool) {
+	ending := LineEnding(t.Src)
+	addedLines := splitScriptLines(text)
+	if block == 0 {
+		if t.hasUnclosed(0) {
+			return Edit{}, false
+		}
+
+		body := indentScriptLines(addedLines, "", ending) + ending
+		end := len(t.Src)
+		lastSpan := t.Lines.LineSpan(t.Lines.CountLines() - 1)
+		if lastSpan.End > lastSpan.Start {
+			body = ending + body
+		}
+
+		return Edit{Span: Span{Start: end, End: end}, Text: body}, true
+	}
+
+	if block < 0 || int(block) >= len(t.Statements) || !t.Statements[block].IsBlock() || t.hasUnclosed(block) {
+		return Edit{}, false
+	}
+
+	closing := t.Statements[block].Block.End - 1
+	row := t.Lines.LineSpan(t.Lines.ToPosition(closing).Line)
+	leading := t.Src[row.Start:closing]
+	if strings.TrimSpace(leading) != "" {
+		if hasScriptComment(text) {
+			return Edit{}, false
+		}
+
+		inline := strings.Join(addedLines, " ") + " "
+		if strings.TrimRight(leading, " \t") == leading {
+			inline = " " + inline
+		}
+
+		return Edit{Span: Span{Start: closing, End: closing}, Text: inline}, true
+	}
+
+	body := indentScriptLines(addedLines, leading+cmp.Or(t.Indentation(), "\t"), ending) + ending
+
+	return Edit{Span: Span{Start: row.Start, End: row.Start}, Text: body}, true
+}
+
+// AddBefore returns an Edit inserting text before statement (above any
+// attached standalone comment).
+func (t *Tree) AddBefore(statement int32, text string) (Edit, bool) {
+	return t.addBeside(statement, text, false)
+}
+
+// AddAfter returns an Edit inserting text after statement.
+func (t *Tree) AddAfter(statement int32, text string) (Edit, bool) {
+	if t.hasUnclosed(statement) {
+		return Edit{}, false
+	}
+
+	return t.addBeside(statement, text, true)
+}
+
+// SetValue returns an Edit replacing statement's value (including any tag)
+// with value, preserving outer quotes on plain quoted scalars when value does
+// not begin with a quote.
+func (t *Tree) SetValue(statement int32, value string) (Edit, bool) {
+	if statement <= 0 || int(statement) >= len(t.Statements) || t.hasUnclosed(statement) {
+		return Edit{}, false
+	}
+
+	cur := t.Statements[statement]
+	span := cur.ResolveValueSpan()
+	if span.IsEmpty() {
+		return Edit{}, false
+	}
+
+	lineEnd := t.Lines.LineSpan(t.Lines.ToPosition(span.End).Line).End
+	if hasScriptAfter(t.Src[span.End:lineEnd]) && endsWithComment(value) {
+		return Edit{}, false
+	}
+
+	isQuotedScalar := cur.Tag.IsEmpty() && !cur.IsBlock() && strings.HasPrefix(t.Text(cur.Value), `"`)
+	if isQuotedScalar && !strings.HasPrefix(value, `"`) {
+		if strings.Contains(value, `"`) {
+			return Edit{}, false
+		}
+
+		value = `"` + value + `"`
+	}
+
+	replaced := t.indentFromStmtLine(cur.Span.Start, value)
+
+	return Edit{Span: span, Text: replaced}, true
+}
+
+// Replace returns an Edit replacing statement's Span with text while leaving
+// any attached comment above statement untouched.
+func (t *Tree) Replace(statement int32, text string) (Edit, bool) {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return Edit{}, false
+	}
+
+	cur := t.Statements[statement]
+	lineEnd := t.Lines.LineSpan(t.Lines.ToPosition(cur.Span.End).Line).End
+	if hasScriptAfter(t.Src[cur.Span.End:lineEnd]) && endsWithComment(text) {
+		return Edit{}, false
+	}
+
+	replaced := t.indentFromStmtLine(cur.Span.Start, text)
+
+	return Edit{Span: cur.Span, Text: replaced}, true
+}
+
+// Delete returns an Edit removing statement, its attached comment, and its
+// lines when no other script shares them.
+func (t *Tree) Delete(statement int32) (Edit, bool) {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return Edit{}, false
+	}
+
+	cur := t.Statements[statement]
+	start, end := cur.Span.Start, cur.Span.End
+	if comment := t.CommentSpan(statement); !comment.IsEmpty() {
+		start = comment.Start
+	}
+
+	if t.hasOwnLines(start, end) {
+		firstLine := t.Lines.ToPosition(start).Line
+		lastLine := t.Lines.ToPosition(end).Line
+		start = t.Lines.LineSpan(firstLine).Start
+		end = t.Lines.LineSpan(lastLine).End
+		if lastLine+1 < t.Lines.CountLines() {
+			end = t.Lines.LineSpan(lastLine + 1).Start
+		}
+	}
+
+	return Edit{Span: Span{Start: start, End: end}}, true
+}
+
+// Move returns two edits moving statement beside sibling target in the same
+// parent block.
+func (t *Tree) Move(statement, target int32) ([]Edit, bool) {
+	if statement <= 0 || target <= 0 || statement == target ||
+		int(statement) >= len(t.Statements) || int(target) >= len(t.Statements) {
+		return nil, false
+	}
+
+	if t.Statements[statement].Parent != t.Statements[target].Parent || t.hasUnclosed(statement) {
+		return nil, false
+	}
+
+	moved := t.dedentStmt(statement)
+	var (
+		added Edit
+		ok    bool
+	)
+	if t.Statements[target].Span.Start > t.Statements[statement].Span.Start {
+		added, ok = t.AddAfter(target, moved)
+	} else {
+		added, ok = t.AddBefore(target, moved)
+	}
+
+	if !ok {
+		return nil, false
+	}
+
+	deleted, ok := t.Delete(statement)
+	if !ok {
+		return nil, false
+	}
+
+	return []Edit{deleted, added}, true
+}
+
+func (t *Tree) addBeside(statement int32, text string, after bool) (Edit, bool) {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return Edit{}, false
+	}
+
+	cur := t.Statements[statement]
+	start, end := cur.Span.Start, cur.Span.End
+	addedLines := splitScriptLines(text)
+	comment := t.CommentSpan(statement)
+	aboveComment := !after && !comment.IsEmpty()
+	if !aboveComment && !t.hasOwnLines(start, end) {
+		if hasScriptComment(text) {
+			return Edit{}, false
+		}
+
+		joined := strings.Join(addedLines, " ")
+		if after {
+			return Edit{Span: Span{Start: end, End: end}, Text: " " + joined}, true
+		}
+
+		return Edit{Span: Span{Start: start, End: start}, Text: joined + " "}, true
+	}
+
+	ending := LineEnding(t.Src)
+	lineStart := t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start
+	body := indentScriptLines(addedLines, t.Src[lineStart:start], ending)
+	if after {
+		lineEnd := t.Lines.LineSpan(t.Lines.ToPosition(end).Line).End
+
+		return Edit{Span: Span{Start: lineEnd, End: lineEnd}, Text: ending + body}, true
+	}
+
+	target := start
+	if aboveComment {
+		target = comment.Start
+	}
+
+	pos := t.Lines.LineSpan(t.Lines.ToPosition(target).Line).Start
+
+	return Edit{Span: Span{Start: pos, End: pos}, Text: body + ending}, true
+}
+
+func (t *Tree) indentFromStmtLine(start int, text string) string {
+	lineStart := t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start
+	base := ""
+	if strings.TrimSpace(t.Src[lineStart:start]) == "" {
+		base = t.Src[lineStart:start]
+	}
+
+	replaced := indentScriptLines(splitScriptLines(text), base, LineEnding(t.Src))
+
+	return strings.TrimPrefix(replaced, base)
+}
+
+func (t *Tree) dedentStmt(statement int32) string {
+	cur := t.Statements[statement]
+	start, end := cur.Span.Start, cur.Span.End
+	if comment := t.CommentSpan(statement); !comment.IsEmpty() {
+		start = comment.Start
+	}
+
+	if t.hasOwnLines(start, end) {
+		lineEnd := t.Lines.LineSpan(t.Lines.ToPosition(end).Line).End
+		if strings.TrimSpace(t.Src[end:lineEnd]) != "" {
+			end = lineEnd
+		}
+	}
+
+	lineStart := t.Lines.LineSpan(t.Lines.ToPosition(start).Line).Start
+	base := ""
+	if strings.TrimSpace(t.Src[lineStart:start]) == "" {
+		base = t.Src[lineStart:start]
+	}
+
+	rawLines := splitScriptLines(t.Src[start:end])
+	if base != "" {
+		for i := 1; i < len(rawLines); i++ {
+			rawLines[i] = strings.TrimPrefix(rawLines[i], base)
+		}
+	}
+
+	return strings.Join(rawLines, "\n")
+}
+
+func (t *Tree) hasOwnLines(start, end int) bool {
+	first := t.Lines.LineSpan(t.Lines.ToPosition(start).Line)
+	last := t.Lines.LineSpan(t.Lines.ToPosition(end).Line)
+
+	return strings.TrimSpace(t.Src[first.Start:start]) == "" && !hasScriptAfter(t.Src[end:last.End])
+}
+
+func (t *Tree) hasUnclosed(statement int32) bool {
+	span := Span{Start: 0, End: len(t.Src)}
+	if statement > 0 && int(statement) < len(t.Statements) {
+		span = t.Statements[statement].Span
+	}
+
+	return slices.ContainsFunc(t.Diagnostics, func(d Diagnostic) bool {
+		return d.Code == "unclosed-block" && span.Start <= d.Span.Start && d.Span.Start < span.End
+	})
+}
+
+func hasScriptAfter(rest string) bool {
+	trimmed := strings.TrimLeft(rest, " \t,;")
+
+	return trimmed != "" && !strings.HasPrefix(trimmed, "#")
+}
+
+func hasScriptComment(text string) bool {
+	return len(Parse(text).Comments) > 0
+}
+
+func endsWithComment(text string) bool {
+	comments := Parse(text).Comments
+	if len(comments) == 0 {
+		return false
+	}
+
+	return comments[len(comments)-1].End == len(text)
+}
+
+func splitScriptLines(text string) []string {
+	var lines []string
+	start, quoted := 0, false
+	for i := 0; i < len(text); i++ {
+		if quoted {
+			if text[i] == '\\' && i+1 < len(text) {
+				i++
+
+				continue
+			}
+
+			if text[i] == '"' {
+				quoted = false
+			}
+
+			continue
+		}
+
+		if text[i] == '"' {
+			quoted = true
+
+			continue
+		}
+
+		if text[i] == '\r' || text[i] == '\n' {
+			lines = append(lines, text[start:i])
+			if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+				i++
+			}
+
+			start = i + 1
+		}
+	}
+
+	return append(lines, text[start:])
+}
+
+func indentScriptLines(lines []string, base, ending string) string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		if line != "" {
+			out[i] = base + line
+		}
+	}
+
+	return strings.Join(out, ending)
 }

@@ -11,16 +11,16 @@ import { findCommand } from "../commands";
 import { TOOL_CHOICES } from "../pages";
 import { describeDumps, matchQuery } from "../../lib/format";
 import {
-  codesQuery,
-  environmentQuery,
+  checksQuery,
+  installedShellsQuery,
   languagesQuery,
   ownListingsQuery,
-  programsQuery,
   settingsCatalogQuery,
+  shellVariablesQuery,
   stateQuery,
   useRescan,
   workspacesQuery,
-} from "../../queries";
+} from "@/queries";
 import { gameIcon, THEME_FAMILIES, useSettingsStore } from "../../stores/settings";
 import { COMMAND_BUS } from "../../stores/windows";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
@@ -69,7 +69,7 @@ const GROUPS = [
     ],
   },
   {
-    label: "IDE",
+    label: "Code",
     mark: "i-lucide-code",
     sub: "Checks are kept per workspace",
     workspace: true,
@@ -91,7 +91,7 @@ const GROUPS = [
         label: "Health checks",
         about: "Which problems the editor shows. Health still counts them all.",
       },
-      { value: "visual", label: "Visual view", about: "When a GUI file opens drawn, and how it is drawn." },
+      { value: "visual", label: "Visual view", about: "Whether a coat of arms file opens drawn." },
       { value: "wiki", label: "Wiki", about: "Whether the Wiki pane follows the file you are editing." },
     ],
   },
@@ -103,7 +103,7 @@ const GROUPS = [
       {
         value: "general",
         label: "General",
-        about: "The workspace's name, its language, the page it opens on and how the IDE starts.",
+        about: "The workspace's name, its language, the page it opens on and how Code starts.",
       },
       {
         value: "install",
@@ -128,7 +128,7 @@ const GUIDED = [
 ];
 const ALWAYS_THERE = [
   "Override one entry",
-  "Launch and the game's log",
+  "Launch and the error log",
   "The start page",
   "Where you left off",
   "What to do, on every problem",
@@ -193,7 +193,7 @@ const agentsTab = shallowRef("agents");
 const { data: state } = useQuery(stateQuery);
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: catalog } = useQuery(settingsCatalogQuery);
-const { data: codes } = useQuery(codesQuery);
+const { data: checks } = useQuery(checksQuery);
 
 // The command's target is a setting's key, a mod's id, the agent folder's
 // origin or a section. A mod's id opens Mods and load order on that mod.
@@ -253,7 +253,7 @@ const sections = computed(() => {
       search.value,
       item.label,
       ...(catalog.value ?? []).filter((row) => row.section === item.value).map((row) => `${row.label} ${row.words}`),
-      ...(item.value === "checks" ? (codes.value ?? []).map((code) => `${code.label} ${code.id}`) : []),
+      ...(item.value === "checks" ? (checks.value ?? []).map(({ title, code }) => `${title} ${code}`) : []),
     );
   return shownGroups.value
     .map((group) => ({ ...group, sections: group.sections.filter(matches) }))
@@ -297,24 +297,22 @@ const { mutate: reorder } = useMutation({
   onError: () => (preview.value = undefined),
 });
 const { mutate: updateMod } = useMutation({
-  mutation: ({ modId, dir }: { modId: string; dir: string }) => store.updateMod(id.value, modId, { dir }),
+  mutation: ({ modId, folder }: { modId: string; folder: string }) => store.updateMod(id.value, modId, { folder }),
 });
 const { mutate: resetColors } = useMutation({ mutation: () => workspace.ResetColors(id.value) });
 const { mutate: rescan } = useRescan();
 
-const { data: programs } = useQuery(() => ({ ...programsQuery, enabled: open.value && current.value === "terminal" }));
-const { data: environment } = useQuery(() => ({
-  ...environmentQuery,
-  enabled: open.value && current.value === "terminal",
-}));
+const isTerminalShown = computed(() => open.value && current.value === "terminal");
+const { data: installedShells } = useQuery(() => ({ ...installedShellsQuery, enabled: isTerminalShown.value }));
+const { data: shellVariables } = useQuery(() => ({ ...shellVariablesQuery, enabled: isTerminalShown.value }));
 const shellRow = computed(() => catalog.value?.find((row) => row.key === "terminal.shell"));
 const shellChoices = computed<SelectItem[]>(() => {
-  const system = programs.value ?? [];
+  const installed = installedShells.value ?? [];
   const chosen = settings.value("terminal.shell");
   return [
-    { label: "Found by PMT", description: system[0]?.name ?? "No shell was found", value: DEFAULT_SHELL },
-    ...system.map((program) => ({ label: program.name, description: program.path, value: program.path })),
-    ...(chosen && !system.some((program) => program.path === chosen)
+    { label: "Found by PMT", description: installed[0]?.name ?? "No shell was found", value: DEFAULT_SHELL },
+    ...installed.map(({ name, path }) => ({ label: name, description: path, value: path })),
+    ...(chosen && !installed.some(({ path }) => path === chosen)
       ? [{ label: "Your program", description: chosen, value: chosen }]
       : []),
     { type: "separator" },
@@ -488,7 +486,7 @@ async function remove(): Promise<void> {
         </template>
 
         <template #general>
-          <Page v-if="record" title="General" note="This workspace's name, language and the IDE's start.">
+          <Page v-if="record" title="General" note="This workspace's name, language and Code's start.">
             <div :class="SETTING_ROWS">
               <UFormField
                 label="Name"
@@ -521,14 +519,14 @@ async function remove(): Promise<void> {
                 orientation="horizontal"
               >
                 <USelect
-                  :model-value="record.homePage || 'workspace-ide'"
+                  :model-value="record.homePage || 'code'"
                   :items="TOOL_CHOICES"
                   class="w-60"
                   @update:model-value="update({ ...record, homePage: $event })"
                 />
               </UFormField>
               <UFormField
-                label="Reopen the IDE's tabs"
+                label="Reopen Code's tabs"
                 description="Opens the tabs that were open when the workspace was last closed."
                 orientation="horizontal"
               >
@@ -679,10 +677,10 @@ async function remove(): Promise<void> {
                         </span>
                         <FileSelector
                           v-if="mod.broken"
-                          :path="mod.dir"
+                          :path="mod.folder"
                           folder
                           :filter="[]"
-                          @update:path="updateMod({ modId: mod.id, dir: $event })"
+                          @update:path="updateMod({ modId: mod.id, folder: $event })"
                         >
                           <template #default="{ browse }">
                             <UButton label="Locate" @click.stop="browse" />
@@ -834,7 +832,7 @@ async function remove(): Promise<void> {
         </template>
 
         <template #terminal>
-          <Page title="Terminal" note="The shells in the IDE's panel and in their own window.">
+          <Page title="Terminal" note="The shells in Code's panel and in their own window.">
             <Row setting="terminal.shell" :title="shellRow?.label ?? ''" :note="shellRow?.help ?? ''">
               <USelect
                 :model-value="settings.value('terminal.shell') || DEFAULT_SHELL"
@@ -858,7 +856,7 @@ async function remove(): Promise<void> {
             <section class="flex flex-col gap-2.5">
               <h2 class="text-13 font-semibold">What every shell is given</h2>
               <dl class="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-12">
-                <template v-for="row in environment ?? []" :key="row.name">
+                <template v-for="row in shellVariables ?? []" :key="row.name">
                   <dt class="font-mono text-highlighted">{{ row.value ? `${row.name}=${row.value}` : row.name }}</dt>
                   <dd class="text-dimmed">{{ row.help }}</dd>
                 </template>

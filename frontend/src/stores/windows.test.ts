@@ -60,8 +60,8 @@ describe("the windows", () => {
     const { editor, windows } = stores();
     const place: Place = {
       path: "m",
-      key: "m",
-      rel: "m",
+      foldedPath: "m",
+      relativePath: "m",
       name: "m",
       folder: "",
       origin: "mod",
@@ -85,7 +85,7 @@ describe("the windows", () => {
   it("forgets a window once it has closed", () => {
     const { windows } = stores();
     announce({ name: "editor:1", files: ["a"], active: null, folder: "" });
-    handlerOf("window:closed")({ data: "editor:1" });
+    handlerOf("app:window-closed")({ data: "editor:1" });
     expect(windows.holderOf("a")).toBe("");
   });
 });

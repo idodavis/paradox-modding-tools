@@ -1145,14 +1145,14 @@
   border-inline-start: 4px solid var(--diff-del, var(--red));
   z-index: 1;
 }
-/* A GUI file's code beside its picture marks the selected, hovered and hidden widgets. */
-.monaco-editor .pmt-marked-widget {
+/* A coat file's code beside its picture marks the selected, hovered and hidden layers. */
+.monaco-editor .pmt-selected-layer {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
-.monaco-editor .pmt-hovered-widget {
+.monaco-editor .pmt-hovered-layer {
   background: var(--link-soft);
 }
-.monaco-editor .pmt-hidden-widget {
+.monaco-editor .pmt-hidden-layer {
   opacity: 0.38;
 }
 .monaco-editor .pmt-eye {
@@ -1163,7 +1163,7 @@
   color: var(--accent);
   cursor: pointer;
 }
-/* The chip after a line shows a widget's size. */
+/* The badge after a line shows a layer's size. */
 .monaco-editor .pmt-size {
   margin-inline-start: 8px;
   padding: 0 5px;

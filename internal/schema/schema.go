@@ -1,403 +1,826 @@
-// Package schema builds the model of one game version's script language, a
-// lang.Schema. It reads three things: the files the game writes when asked
-// to dump its language, the doc files the install ships, and the game's own
-// script files.
+// Package schema builds the model of one game version's script language, a lang.Schema, from
+// PMT's YAML facts, the game's console dumps, its doc files and a count of its vanilla files.
 //
-// # The dumps
-//
-//   - The dumps come in parts: the effects, the triggers, the links, the
-//     scope types, the modifiers, the on_actions, the data types and the
-//     customizable localizations. A part the install's dumps lack is taken
-//     whole from the backup the app ships.
-//   - Where the install's dump files are missing, or older than the install's
-//     last update, the dumps of the same version that a game's digest holds
-//     are used in their place, and the backup fills what they lack.
-//   - The games write their dumps as UTF-8. An entry's first line that is not
-//     UTF-8 is read as Windows-1252. Any other line that is not UTF-8 is no
-//     text and is left out: Victoria 3 writes what its memory held where a
-//     scripted list has no description.
-//   - A dump correction replaces the scopes of a command whose dump entry
-//     contradicts its own sentence about the command.
-//   - The effects, the triggers, the links and the scope types are four
-//     databases, and each dump entry is a definition in the database of its
-//     file. A name that two files list is a definition in each. A
-//     definition leads to the one scope its entry names, and to none where
-//     the entry names several.
-//   - The keys of a command's block are the keys of the example written
-//     under its name, and the lines of its description written as
-//     key = value. A statement in [ ] or < > may be left out, [a|b] lists
-//     the values a key takes, and a placeholder such as <triggers> says
-//     what a block holds. A trigger's Traits line says what its value is.
-//     It comes before the value the dump writes after the command's name,
-//     as add_trait = <trait_key> does.
-//   - A name that is both an effect and a trigger keeps the keys of each,
-//     and gets the keys of both together for a block that may hold either.
-//     There a key keeps what its block holds only where the two agree, or
-//     where the block may hold effects and triggers alike. Six names whose
-//     two entries differ only in what their block holds, such as switch and
-//     debug_log, share one set of keys.
-//   - The commands that go through one list, such as any_vassal,
-//     every_vassal, random_vassal and ordered_vassal, share their keys.
-//   - A keyword written inside a command's block, such as the numbered
-//     branches of random_list, is a key of that command.
-//   - A command that leads to no scope and whose description starts with
-//     "Iterate through" runs its block on each item of a list. The scope
-//     inside its block is not known.
-//   - A link whose entry says "Requires Data: yes" is written with a name
-//     after a colon, as scope:target is.
-//   - A data function listed more than once keeps its first entry. Self and
-//     AccessSelf return the data type they are called on.
-//
-// # The docs
-//
-//   - A doc is an .info or .md file, a file whose name starts with readme,
-//     or a .txt file named as a doc. Its sentences are not script a parser
-//     could read, so a doc is read line by line, by the pattern of each
-//     line.
-//   - A doc describes the database of the folder it is in, else of a folder
-//     above it, else of the folder named as the file is. A doc in a folder
-//     below its database's describes only part of the database, and gives
-//     it no hover text. Where each file of a database is one definition, a
-//     doc is read as already inside that definition.
-//   - The script a doc writes gives the fields. The sentences beside it
-//     give each field its hover text, its type, whether it must be written,
-//     its default and the values it takes. A doc gives no scope. What an
-//     earlier doc says is kept over a later one.
-//   - A field is needed only in some cases where a sentence says so, as
-//     "only used when" does. Otherwise the words optional, required and
-//     mandatory say whether it must be written. What is said first is kept.
-//   - A list of only yes and no makes a field a yes or no, and the value
-//     marked (default) is the default.
-//   - A database whose definitions are triggers, effects or a script value
-//     takes no fields from a doc, and a field whose block holds script
-//     takes none below it.
-//   - A field with no hover text takes the one the docs give a field of the
-//     same key elsewhere in its database.
-//
-// # The count of the game's own files
-//
-//   - The files that declare scripted definitions are read first, so that a
-//     key that calls one is counted as a call.
-//   - The count says only what no other source says, field by field. What a
-//     field's block holds is what the keys counted in it show. A block with
-//     math keys computes a number, even with effects or triggers among
-//     them. What it holds is unknown where the keys disagree.
-//   - Where the game's files write names as a field's value, the field
-//     takes the database that defines every one of those names. A field
-//     never written as a block takes the first type every one of its values
-//     fits. A field always written as a block is a color or a block. A link
-//     to a scope also names a database only where that database defines
-//     every name the game's files write there.
-//   - The game concepts are taken only where no other database defines the
-//     values, and the localization only where the game concepts do not
-//     either. A field another source says is a block or a text never takes
-//     the game concepts. No field takes a GUI database, since the names in
-//     those are common words such as value.
-//   - Where every key that only the game's files write in a block is a
-//     definition of one database, the keys of that block name the database,
-//     as the keys of a culture's opinions block name cultures. Keys never
-//     name the game concepts, the localization, a GUI database or a
-//     database that has others nested in it. The block of a command is left
-//     alone, except where a commandKeys row says its keys name a database.
-//   - A number may be written as a script value too where the game's files
-//     write one there.
-//   - A link that takes a name after a colon takes the database that
-//     defines every name the game's files write after it. A link that may
-//     be written in any scope and leads to a scope tries the database of
-//     that scope's type first.
-//   - A database makes a star key, as has_relation_*, where the dumps list
-//     a command for each of its definitions, two at least, whose name
-//     differs only by the definition's own name.
+// Each unowned script folder becomes a database named for its folder (plain base names under
+// common and parent-qualified names when clashing elsewhere). Field schemas merge facts, dumps,
+// doc files and vanilla counts so higher-ranked sources win while lower-ranked sources fill
+// missing details.
 //
 // # Robustness
 //
-// Build returns an error if a dump file's time or a doc cannot be read, or
-// if no script file of the listing can be parsed. A dump file that cannot
-// be read as text is treated as missing. A script file that cannot be parsed
-// is left out of the count. A file with no sentence and no comment, or a
-// .txt file with more script than sentences, is data and no doc.
+// Build returns an error if a facts table fails to decode, a dump file's timestamp or a doc file
+// cannot be read, or no script file in the listing can be parsed. Unreadable dump files are
+// treated as missing and filled from the shipped backup. Unparseable script files are skipped
+// during counting, and data files named like docs are ignored when script lines outnumber prose.
 package schema
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
 )
 
-// builder is the schema of one game version while it is being built.
-type builder struct {
-	*lang.Schema
+//go:generate go run ./gen ck3 vic3 eu5
+
+const plainNameFolder = "common"
+
+var fireDatabaseKinds = []string{
+	lang.KindEvent,
+	lang.KindOnAction,
+	lang.KindDecision,
+	lang.KindMessage,
 }
 
-// Build returns the schema of one game version from its dumps, its docs and
-// the game's own files.
-//
-// The digest is a game digest's dumps of this version, nil for none. The
-// schema takes them where the install's own dumps are missing or older than
-// the install. Build also returns the install's own dumps when the schema
-// used them, else nil.
+type builder struct {
+	*lang.Schema
+	overlay  lang.OverlayDefaults
+	docTypes map[string]*lang.Field
+}
+
+// Build returns the schema of one game version from its facts, dumps, doc files and vanilla files.
+// When install dumps are missing or older than the install, digest dumps are used if given and
+// missing sections fall back to the shipped backup. Build also returns the install's own dumps
+// when current, or nil otherwise.
 func Build(
-	dialect *lang.Dialect, dumpDirs []string, digest *Dumps, installPath, version string, listing []files.File,
-	parse func(path string) (*jomini.Tree, error),
+	gameID string, dumpDirs []string, digest *Dumps, installPath, version string,
+	listing []files.File, parse func(path string) (*jomini.Tree, error),
 ) (*lang.Schema, *Dumps, error) {
 	listing = slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool {
-		return strings.HasPrefix(file.Rel, game.DLCFolder+"/")
+		return strings.HasPrefix(file.RelativePath, game.DLCFolder+"/")
 	})
 
-	schema := &builder{Schema: &lang.Schema{
-		Game:            dialect.ID,
-		Version:         version,
-		Databases:       map[string]*lang.Database{},
-		Callees:         map[string][]string{},
-		TypeDatabases:   map[string]string{},
-		InlineDatabases: map[string]string{},
-		UnlistedCalls:   map[string]bool{},
-	}}
-
-	schema.Setups = lang.ListSetups(dialect, listing, parse)
-	folders := listFolders(dialect, listing)
-
-	schema.buildDatabases(dialect, folders)
-	schema.buildFields()
-	own, err := schema.buildDumps(dialect, dumpDirs, digest, installPath, version)
+	b, dbRules, keyRows, symRows, err := newBuilder(gameID, version)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	if err := schema.buildDocs(installPath, listing, folders); err != nil {
+	folders := listScriptFolders(listing)
+	b.buildDatabases(dbRules, keyRows, folders)
+	b.Setups = b.ListSetups(listing, parse)
+	b.buildFactsSymbols(symRows)
+
+	own, err := b.buildDumps(gameID, dumpDirs, digest, installPath, version)
+	if err != nil {
 		return nil, nil, err
 	}
 
-	// the count reads the keys an effect and a trigger of one name share, and
-	// then adds to both, so the two are united before the count and after it
-	schema.buildUnions()
-	if err := schema.countVanilla(listing, parse); err != nil {
+	if err := b.buildDocs(installPath, listing); err != nil {
 		return nil, nil, err
 	}
 
-	schema.buildUnions()
-	schema.buildDocBlurbs()
+	b.buildUnions()
+	if err := b.countVanilla(listing, parse); err != nil {
+		return nil, nil, err
+	}
 
-	return schema.Schema, own, nil
+	b.buildUnions()
+	b.fillDocDescriptions()
+	b.CloneStrings()
+
+	return b.Schema, own, nil
 }
 
-// listFolders returns the folder of each database the game's files make: the
-// folder each script file belongs to, and each declared folder the listing
-// has.
-func listFolders(dialect *lang.Dialect, listing []files.File) []string {
-	folders := map[string]bool{}
-	present := map[string]bool{}
+func newBuilder(
+	gameID, version string,
+) (*builder, []lang.DatabaseRule, []lang.KeyRow, []lang.SymbolRow, error) {
+	overlayRows, err := facts.Rows[lang.OverlayDefaults](gameID, "overlay")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	modes, err := facts.Rows[lang.EntryMode](gameID, "modes")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	docTypeRows, err := facts.Rows[lang.DocFileTypeRow](gameID, "doc_types")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	dbRules, err := facts.Rows[lang.DatabaseRule](gameID, "databases")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	keyRows, err := facts.Rows[lang.KeyRow](gameID, "keys")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	locRows, err := facts.Rows[lang.LocalizationRule](gameID, "localization")
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	s := &lang.Schema{
+		Game:            gameID,
+		Version:         version,
+		EntryModes:      modes,
+		Databases:       make(map[string]*lang.Database),
+		Callees:         make(map[string][]string),
+		TypeDatabases:   make(map[string]string),
+		InlineDatabases: make(map[string]string),
+		UnlistedCalls:   make(map[string]bool),
+		FunctionRules:   make(map[string][]lang.Field),
+		FiringFields:    make(map[string][]string),
+		KeyPatterns:     make(map[string]lang.KeyPattern),
+	}
+	var overlay lang.OverlayDefaults
+	if len(overlayRows) > 0 {
+		overlay = overlayRows[len(overlayRows)-1]
+	}
+
+	if len(locRows) > 0 {
+		s.Localization = locRows[len(locRows)-1]
+	}
+
+	docTypes := make(map[string]*lang.Field, len(docTypeRows))
+	for _, row := range docTypeRows {
+		if row.Name != "" && row.Value.Field != nil {
+			docTypes[lang.ToPhrase(row.Name)] = row.Value.Field
+		}
+	}
+
+	symRows, err := loadExtraFacts(s, gameID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	return &builder{Schema: s, overlay: overlay, docTypes: docTypes}, dbRules, keyRows, symRows, nil
+}
+
+func loadExtraFacts(s *lang.Schema, gameID string) ([]lang.SymbolRow, error) {
+	fnRows, err := facts.Rows[lang.FunctionRow](gameID, "functions")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range fnRows {
+		if row.Name == "" {
+			continue
+		}
+
+		args := make([]lang.Field, len(row.Args))
+		for i, arg := range row.Args {
+			if arg.Field != nil {
+				args[i] = *arg.Field.Clone()
+			}
+		}
+
+		s.FunctionRules[row.Name] = args
+	}
+
+	keyPatterns, err := facts.Rows[lang.KeyPattern](gameID, "patterns")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, kp := range keyPatterns {
+		if kp.Name != "" {
+			s.KeyPatterns[kp.Name] = kp
+		}
+	}
+
+	nullRows, err := facts.Rows[lang.EmptyValueRow](gameID, "nulls")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range nullRows {
+		if row.Value != "" && !slices.Contains(s.EmptyValues, row.Value) {
+			s.EmptyValues = append(s.EmptyValues, row.Value)
+		}
+	}
+
+	symRows, err := facts.Rows[lang.SymbolRow](gameID, "symbols")
+	if err != nil {
+		return nil, err
+	}
+
+	if s.Pictures, err = facts.Rows[lang.PictureRow](gameID, "pictures"); err != nil {
+		return nil, err
+	}
+
+	// A row of one database comes before the shared rows that hold for any.
+	slices.SortStableFunc(s.Pictures, func(a, b lang.PictureRow) int {
+		return cmp.Compare(min(len(b.Database), 1), min(len(a.Database), 1))
+	})
+
+	if s.IconDatabases, err = facts.Rows[lang.IconDatabaseRow](gameID, "icon_databases"); err != nil {
+		return nil, err
+	}
+
+	firingRows, err := facts.Rows[lang.FiringFieldRow](gameID, "firing_fields")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range firingRows {
+		if row.Database != "" && row.KeyPath != "" {
+			s.FiringFields[row.Database] = append(s.FiringFields[row.Database], row.KeyPath)
+		}
+	}
+
+	if s.Relations, err = facts.Rows[lang.RelationRow](gameID, "relations"); err != nil {
+		return nil, err
+	}
+
+	return symRows, nil
+}
+
+func cleanFolder(raw string) string {
+	cleaned := path.Clean(strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/")))
+	if cleaned == "." || cleaned == "/" {
+		return ""
+	}
+
+	return strings.Trim(cleaned, "/")
+}
+
+func listScriptFolders(listing []files.File) []string {
+	seen := make(map[string]bool)
 	for _, file := range listing {
-		rel := file.StageRel()
-		for dir := rel; dir != "."; dir = path.Dir(dir) {
-			present[dir] = true
-		}
-
+		rel := file.StageRelativePath()
 		if files.Classify(rel) == files.FormatScript {
-			folders[findFolder(dialect, rel)] = true
+			if dir := cleanFolder(path.Dir(rel)); dir != "" {
+				seen[dir] = true
+			}
 		}
 	}
 
-	for _, declaration := range dialect.ListDeclarations() {
-		if present[declaration.Folder] {
-			folders[declaration.Folder] = true
-		}
-	}
-
-	delete(folders, ".")
-
-	return slices.Sorted(maps.Keys(folders))
+	return slices.Sorted(maps.Keys(seen))
 }
 
-// findFolder returns the folder of the database a script file belongs to. A
-// declaration may name the file itself or a folder above it; otherwise it is
-// the file's own folder.
-func findFolder(dialect *lang.Dialect, rel string) string {
-	if _, ok := dialect.FindDeclaration(rel); ok {
-		return rel
-	}
+func (b *builder) buildDatabases(
+	rules []lang.DatabaseRule, keyRows []lang.KeyRow, folders []string,
+) {
+	var shared lang.RoleFields
+	for _, rule := range rules {
+		if rule.Name == "*" {
+			shared = rule.Roles
 
-	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
-		if _, ok := dialect.FindDeclaration(dir); ok {
-			return dir
+			continue
+		}
+
+		if rule.Name == "" {
+			continue
+		}
+
+		applySharedRoles(&rule.Roles, shared)
+		b.Databases[rule.Name] = &lang.Database{
+			Name:  rule.Name,
+			Rule:  rule,
+			Field: &lang.Field{},
 		}
 	}
 
-	return path.Dir(rel)
+	for _, builtin := range []string{
+		lang.GUITypesDatabase,
+		lang.GUITemplatesDatabase,
+		lang.GUIBlocksDatabase,
+		lang.TextFormattingDatabase,
+		lang.TextIconDatabase,
+		lang.EventNamespacesDatabase,
+	} {
+		if b.Databases[builtin] == nil {
+			b.Databases[builtin] = &lang.Database{
+				Name:  builtin,
+				Rule:  lang.DatabaseRule{Name: builtin},
+				Field: &lang.Field{},
+			}
+		}
+	}
+
+	b.discoverFolders(folders, shared)
+	b.applyDefaultRules()
+	b.applyKeyRows(keyRows)
+	b.wireCallablesAndRoles()
 }
 
-// fireTypes are the types of database whose definitions fire one another. A
-// message is fired when an effect sends it.
-var fireTypes = []lang.Type{lang.TypeEvent, lang.TypeOnAction, lang.TypeDecision, lang.TypeMessage}
+func applySharedRoles(dst *lang.RoleFields, shared lang.RoleFields) {
+	if len(dst.Title) == 0 {
+		dst.Title = slices.Clone(shared.Title)
+	}
 
-// buildDatabases makes a database for each folder and nesting, for what GUI
-// files declare, and for the events' namespaces. The start setups' folders
-// make one database between them. It then records which database plays each
-// role the schema names, where exactly one does.
-func (b *builder) buildDatabases(dialect *lang.Dialect, folders []string) {
+	if len(dst.Description) == 0 {
+		dst.Description = slices.Clone(shared.Description)
+	}
+
+	if len(dst.Icon) == 0 {
+		dst.Icon = slices.Clone(shared.Icon)
+	}
+}
+
+func (b *builder) discoverFolders(folders []string, shared lang.RoleFields) {
+	baseCounts := make(map[string]int, len(folders))
 	for _, folder := range folders {
-		if slices.Contains(b.Setups, folder) {
-			folder = lang.SetupFolder
+		baseCounts[path.Base(folder)]++
+	}
+
+	attach := func(name, folder string) bool {
+		db := b.Databases[name]
+		if db != nil && len(db.Rule.Sources) == 0 && !db.Rule.Dynamic && db.Rule.Dump == "" {
+			db.Rule.Sources = []lang.DatabaseSource{{Files: []string{folder}}}
+
+			return true
 		}
 
-		declaration, _ := dialect.FindDeclaration(folder)
-		declaration.Folder = folder
-		declaration.Nestings = dialect.ListNestings(declaration)
-		b.buildDatabase(dialect, lang.ToDatabase(folder), declaration)
-		b.buildNested(dialect, declaration.Nestings)
+		return false
 	}
 
-	names := []string{
-		lang.GUIWidgetDatabase, lang.GUIWidgetTypes, lang.GUITextFormats, lang.GUITextIcons, lang.EventNamespaces,
-	}
-	for _, declaring := range lang.GUIDeclares {
-		names = append(names, lang.GUIDatabasePrefix+declaring)
-	}
+	var unowned []string
+	for _, folder := range folders {
+		first, second := folderDatabaseName(folder, baseCounts)
+		if attach(first, folder) || (second != "" && attach(second, folder)) {
+			continue
+		}
 
-	for _, label := range names {
-		b.buildDatabase(dialect, label, dialect.LookupDeclaration(label))
-	}
+		owned := false
+		for _, db := range b.Databases {
+			if slices.ContainsFunc(db.Rule.Sources, func(src lang.DatabaseSource) bool {
+				isNested := strings.HasPrefix(src.Inside, "*/") || strings.HasPrefix(src.Inside, "**/")
 
-	housed := map[lang.Type][]string{}
-	for label, database := range b.Databases {
-		housed[database.Declaration.Type] = append(housed[database.Declaration.Type], label)
+				return src.Before == "" && !isNested && lang.MatchSourcePaths(src.Files, folder, true) >= 0
+			}) {
+				owned = true
 
-		// of several called databases of effects, or of script values, the
-		// first by name is taken
-		called, shape := len(database.Declaration.Callers) > 0, database.Declaration.Shape
-		switch {
-		case called && shape == lang.ShapeEffects && (b.Effects == "" || label < b.Effects):
-			b.Effects = label
-		case called && shape == lang.ShapeValue && (b.Values == "" || label < b.Values):
-			b.Values = label
+				break
+			}
+		}
+
+		if !owned {
+			unowned = append(unowned, folder)
 		}
 	}
 
-	findOnly := func(definitionType lang.Type) string {
-		if len(housed[definitionType]) == 1 {
-			return housed[definitionType][0]
+	for _, folder := range unowned {
+		first, second := folderDatabaseName(folder, baseCounts)
+		if b.Databases[first] != nil && second != "" {
+			first = second
+		}
+
+		if b.Databases[first] != nil {
+			continue
+		}
+
+		b.Databases[first] = &lang.Database{
+			Name: first,
+			Rule: lang.DatabaseRule{
+				Name:    first,
+				Sources: []lang.DatabaseSource{{Files: []string{folder}}},
+				Roles:   shared,
+			},
+			Field: &lang.Field{},
+		}
+	}
+}
+
+func folderDatabaseName(folder string, baseCounts map[string]int) (string, string) {
+	base, parent := path.Base(folder), path.Dir(folder)
+	if parent == "." || parent == "" {
+		return base, ""
+	}
+
+	qualified := path.Base(parent) + "_" + base
+	if baseCounts[base] > 1 && parent != plainNameFolder {
+		return qualified, ""
+	}
+
+	return base, qualified
+}
+
+func (b *builder) applyDefaultRules() {
+	modesFolder := cleanFolder(b.overlay.ModesFolder)
+	defaultKeep := cmp.Or(b.overlay.Keep, lang.PolicyLast)
+	modesKeep := cmp.Or(b.overlay.ModesKeep, defaultKeep)
+
+	for _, db := range b.Databases {
+		ov := db.Rule.Override
+		topUnderModes := modesFolder != "" && slices.ContainsFunc(db.Rule.Sources, func(src lang.DatabaseSource) bool {
+			return src.Inside == "" && src.Before == "" && src.Key != lang.SourceKeyNone &&
+				slices.ContainsFunc(src.Files, func(p string) bool {
+					clean := cleanFolder(p)
+
+					return clean == modesFolder || strings.HasPrefix(clean, modesFolder+"/")
+				})
+		})
+
+		modes := b.resolveDatabaseModes(db.Rule.Modes, topUnderModes)
+		keep := ov.Keep
+		nested := slices.ContainsFunc(db.Rule.Sources, func(src lang.DatabaseSource) bool {
+			return src.Inside != "" && src.Inside != "**"
+		})
+		if keep == "" {
+			switch {
+			case slices.ContainsFunc(db.Rule.Sources, func(src lang.DatabaseSource) bool { return len(src.Sets) > 0 }):
+				keep = lang.PolicyAll
+			case len(modes) > 0:
+				keep = modesKeep
+			case !nested:
+				keep = defaultKeep
+			}
+		}
+
+		db.WinnerRule = lang.WinnerRule{
+			Keep:        keep,
+			Above:       slices.Clone(ov.Above),
+			Modes:       modes,
+			ModesKnown:  db.Rule.Modes != "" || topUnderModes,
+			PriorityKey: ov.Priority,
+			Joined:      slices.Clone(ov.Joined),
+			Once:        slices.Clone(ov.Once),
+			AnyCase:     ov.AnyCase,
+			Source:      db.Rule.Source,
+		}
+	}
+
+	for _, db := range b.Databases {
+		if db.WinnerRule.Keep == "" {
+			db.WinnerRule.Keep = cmp.Or(b.findEnclosingKeep(db), defaultKeep)
+		}
+	}
+}
+
+func (b *builder) resolveDatabaseModes(setting string, topUnderModes bool) []lang.EntryMode {
+	switch setting {
+	case "all":
+		return slices.Clone(b.EntryModes)
+
+	case "replace":
+		list := slices.Clone(b.EntryModes)
+		for i := range list {
+			// INJECT acts as REPLACE here; the modes that create or try still add.
+			list[i].Adds = list[i].Adds && (list[i].Creates() || list[i].Optional())
+		}
+
+		return list
+
+	case "replace_only":
+		return slices.DeleteFunc(slices.Clone(b.EntryModes), func(mode lang.EntryMode) bool { return mode.Adds })
+
+	case "none":
+		return nil
+
+	default:
+		if topUnderModes {
+			return slices.Clone(b.EntryModes)
+		}
+
+		return nil
+	}
+}
+
+func (b *builder) findEnclosingKeep(child *lang.Database) lang.Policy {
+	for _, src := range child.Rule.Sources {
+		if src.Inside == "" || src.Inside == "**" {
+			continue
+		}
+
+		for _, raw := range src.Files {
+			matches, top := lang.RankDatabases(b.Databases, raw, true)
+			if top > 0 && matches[0] != child.Name {
+				if keep := b.Databases[matches[0]].WinnerRule.Keep; keep != "" {
+					return keep
+				}
+			}
+		}
+	}
+
+	return ""
+}
+
+func (b *builder) applyKeyRows(keyRows []lang.KeyRow) {
+	for _, row := range keyRows {
+		if row.Name == "" {
+			continue
+		}
+
+		parts := strings.Split(row.Name, ".")
+		db := b.Databases[parts[0]]
+		if db == nil {
+			continue
+		}
+
+		if db.Field == nil {
+			db.Field = &lang.Field{}
+		}
+
+		target := db.Field
+		for _, part := range parts[1:] {
+			target = target.BuildChild(part, row.Source)
+		}
+
+		target.Merge(row.ToField())
+	}
+}
+
+func (b *builder) wireCallablesAndRoles() {
+	callableConfigs := map[string]struct {
+		callers []string
+		params  bool
+		shape   lang.Shape
+	}{
+		"scripted_effects": {callers: []string{lang.CallEffect}, params: true, shape: lang.ShapeEffects},
+		"scripted_triggers": {
+			callers: []string{lang.CallTrigger, lang.CallValue}, params: true, shape: lang.ShapeTriggers,
+		},
+		"scripted_rules":     {shape: lang.ShapeTriggers},
+		"script_values":      {callers: []string{lang.CallTrigger, lang.CallValue}, shape: lang.ShapeSteps},
+		"scripted_modifiers": {callers: []string{lang.CallValue}, params: true, shape: lang.ShapeSteps},
+		lang.GUITypesDatabase: {
+			callers: []string{lang.GUITagCalls},
+			shape:   lang.ShapeWidgets,
+		},
+		lang.GUITemplatesDatabase: {
+			callers: []string{lang.GUITemplateCalls},
+			shape:   lang.ShapeWidgets,
+		},
+		lang.GUIBlocksDatabase: {callers: []string{lang.GUIBlockCalls}},
+	}
+
+	for name, cfg := range callableConfigs {
+		if db := b.Databases[name]; db != nil {
+			db.Callers = cfg.callers
+			db.Parameters = cfg.params
+			if db.Field == nil {
+				db.Field = &lang.Field{}
+			}
+
+			if db.Field.Shape == "" && cfg.shape != "" {
+				db.Field.Shape = cfg.shape
+			}
+
+			for _, caller := range cfg.callers {
+				b.Callees[caller] = append(b.Callees[caller], name)
+			}
+
+			if len(cfg.callers) > 0 && !slices.Contains(b.CallableDatabases, name) {
+				b.CallableDatabases = append(b.CallableDatabases, name)
+			}
+		}
+	}
+
+	slices.Sort(b.CallableDatabases)
+	for _, caller := range slices.Sorted(maps.Keys(b.Callees)) {
+		slices.Sort(b.Callees[caller])
+	}
+
+	b.assignDatabaseRoles()
+}
+
+func (b *builder) assignDatabaseRoles() {
+	byKind := make(map[string][]string)
+	for _, name := range slices.Sorted(maps.Keys(b.Databases)) {
+		db := b.Databases[name]
+		b.applyDatabaseFieldRoles(db)
+		if db.Rule.Kind != "" {
+			byKind[db.Rule.Kind] = append(byKind[db.Rule.Kind], name)
+		}
+
+		for _, target := range db.Rule.Aliases {
+			if named := b.Databases[target]; named != nil {
+				named.AliasedBy = append(named.AliasedBy, name)
+			}
+		}
+
+		for _, src := range db.Rule.Sources {
+			if src.Before != "" && name != lang.GUITypesDatabase && name != lang.GUITemplatesDatabase {
+				b.InlineDatabases[src.Before] = name
+			}
+
+			if src.Inside != "" && src.Inside != "**" {
+				b.linkNestedDatabase(db, src)
+			}
+		}
+
+		if len(db.Callers) > 0 && db.Field != nil {
+			switch db.Field.Shape {
+			case lang.ShapeEffects:
+				if b.Effects == "" || name < b.Effects {
+					b.Effects = name
+				}
+			case lang.ShapeSteps:
+				if b.Values == "" || name < b.Values {
+					b.Values = name
+				}
+			}
+		}
+
+		b.registerTypePhrase(name, db)
+	}
+
+	findOnly := func(kind string) string {
+		if len(byKind[kind]) == 1 {
+			return byKind[kind][0]
 		}
 
 		return ""
 	}
 
-	b.Events, b.Messages, b.Lists = findOnly(lang.TypeEvent), findOnly(lang.TypeMessage), findOnly(lang.TypeList)
-	b.Concepts, b.ModifierTypes = findOnly(lang.TypeConcept), findOnly(lang.TypeModifier)
-	b.OnActions = findOnly(lang.TypeOnAction)
+	b.Events = findOnly(lang.KindEvent)
+	b.Messages = findOnly(lang.KindMessage)
+	b.Lists = findOnly(lang.KindList)
+	b.Concepts = findOnly(lang.KindConcept)
+	b.ModifierTypes = findOnly(lang.KindModifier)
+	b.OnActions = cmp.Or(findOnly(lang.KindOnAction), lang.OnActionsDatabase)
 
-	for _, house := range fireTypes {
-		b.FireDatabases = append(b.FireDatabases, housed[house]...)
+	for _, kind := range fireDatabaseKinds {
+		b.FireDatabases = append(b.FireDatabases, byKind[kind]...)
 	}
 
 	slices.Sort(b.FireDatabases)
-	b.DeclareWidgets(slices.Concat(slices.Collect(maps.Keys(lang.BuiltinWidgets)), dialect.UndeclaredWidgets))
-	b.listCallees()
 }
 
-// buildDatabase adds a database from its declaration, unless it exists. It
-// records the database under the words of its name, so "government type"
-// finds governments, unless its definitions stand for scopes.
-func (b *builder) buildDatabase(dialect *lang.Dialect, label string, declaration lang.Declaration) {
-	if b.Databases[label] != nil {
-		return
+func (b *builder) applyDatabaseFieldRoles(db *lang.Database) {
+	if db.Field == nil {
+		db.Field = &lang.Field{}
 	}
 
-	declaration.References = slices.DeleteFunc(slices.Clone(declaration.References), func(reference lang.KeyReference) bool {
-		return !dialect.Matches(reference.Games)
-	})
-	declaration.Fields = slices.DeleteFunc(slices.Clone(declaration.Fields), func(field lang.DatabaseField) bool {
-		return !dialect.Matches(field.Games)
-	})
-	b.Databases[label] = &lang.Database{
-		Name: label, Field: &lang.Field{}, Declaration: declaration, Precedence: dialect.LookupPrecedence(declaration, label),
+	defSrc := cmp.Or(db.Rule.Source, facts.Source{Kind: facts.SourceFacts, Certainty: facts.CertaintyCertain})
+	if key := db.Rule.Roles.Subgroup; key != "" {
+		db.Field.BuildChild(key, defSrc).IsSubgroup = true
 	}
 
-	for _, key := range declaration.DeclaringKeys {
-		b.InlineDatabases[key] = label
+	if key := db.Rule.Override.Priority; key != "" {
+		db.Field.BuildChild(key, defSrc).IsPriority = true
 	}
 
-	if declaration.Target != "" {
-		return
+	if key := db.Rule.Roles.Scope; key != "" {
+		db.Field.BuildChild(key, defSrc).IsStartScope = true
 	}
+}
 
-	// of two databases with the same words the top-level one keeps them, as
-	// buildings over domiciles/buildings; neither does if none is top-level
-	phrase := lang.DescribeDefinition(label, false)
-	owner := label
-	if earlier, ok := b.TypeDatabases[phrase]; ok && !isTopLevel(label) {
-		owner = ""
-		if earlier != "" && isTopLevel(earlier) {
-			owner = earlier
+func (b *builder) linkNestedDatabase(child *lang.Database, src lang.DatabaseSource) {
+	for _, raw := range src.Files {
+		matches, top := lang.RankDatabases(b.Databases, raw, true)
+		if top > 0 && matches[0] != child.Name {
+			parent := b.Databases[matches[0]]
+			if !slices.Contains(parent.Nested, child.Name) {
+				parent.Nested = append(parent.Nested, child.Name)
+			}
 		}
+	}
+}
+
+func (b *builder) registerTypePhrase(name string, db *lang.Database) {
+	hasSetup := slices.ContainsFunc(db.Rule.Sources, func(src lang.DatabaseSource) bool {
+		return len(src.Sets) > 0
+	})
+	if hasSetup || db.Rule.Dynamic {
+		return
+	}
+
+	topLevel := !strings.ContainsAny(name, "/.") && !slices.ContainsFunc(
+		db.Rule.Sources,
+		func(src lang.DatabaseSource) bool { return src.Inside != "" && src.Inside != "**" },
+	)
+	phrase := lang.DescribeDefinition(name, false)
+	owner := name
+	if earlier, exists := b.TypeDatabases[phrase]; exists && !topLevel {
+		owner = earlier
 	}
 
 	b.TypeDatabases[phrase] = owner
+	if db.Rule.Placeholder != "" {
+		b.TypeDatabases[lang.ToPhrase(db.Rule.Placeholder)] = name
+	}
 }
 
-func isTopLevel(label string) bool {
-	return !strings.ContainsAny(label, "/.")
-}
+func (b *builder) buildFactsSymbols(rows []lang.SymbolRow) {
+	for _, dbName := range lang.DumpDatabases {
+		if b.Databases[dbName] == nil {
+			b.Databases[dbName] = &lang.Database{
+				Name:    dbName,
+				Rule:    lang.DatabaseRule{Name: dbName},
+				Field:   &lang.Field{},
+				Symbols: make(map[string]*lang.Symbol),
+			}
+		} else if b.Databases[dbName].Symbols == nil {
+			b.Databases[dbName].Symbols = make(map[string]*lang.Symbol)
+		}
+	}
 
-// buildNested adds the database of each nesting that has one of its own and
-// lists it in its parent database.
-func (b *builder) buildNested(dialect *lang.Dialect, nestings []lang.Nesting) {
-	for _, nesting := range nestings {
-		if nesting.Database == "" {
+	for _, row := range rows {
+		if row.Name == "" {
 			continue
 		}
 
-		label := nesting.Label()
-		declaration := lang.Declaration{Type: nesting.Type, Target: nesting.Target, Prefixes: nesting.Prefixes, Fields: nesting.Fields}
-		if nesting.Precedence.Keeps != "" {
-			declaration.Precedences = []lang.Precedence{nesting.Precedence}
-		}
+		sym := makeSymbolFromRow(row)
+		switch row.Kind {
+		case lang.SymbolConstruct:
+			b.Constructs = upsertSymbolSlice(b.Constructs, sym)
 
-		b.buildDatabase(dialect, label, declaration)
-		if parent := b.Databases[lang.ToDatabase(nesting.Parent)]; parent != nil && !slices.Contains(parent.Nested, label) {
-			parent.Nested = append(parent.Nested, label)
-		}
-	}
-}
+		case lang.SymbolStep:
+			b.StepSymbols = upsertSymbolSlice(b.StepSymbols, sym)
 
-// listCallees records, for each kind of caller such as a trigger block, the
-// databases whose definitions it may call.
-func (b *builder) listCallees() {
-	for _, label := range lang.Called {
-		if database := b.Databases[label]; database != nil {
-			for _, caller := range database.Declaration.Callers {
-				b.Callees[caller] = append(b.Callees[caller], label)
+		case lang.SymbolListWord:
+			if strings.Contains(row.Name, "%s") {
+				b.ListWords = upsertSymbolSlice(b.ListWords, sym)
+			} else {
+				b.storeConcreteFactsSymbol(row, sym)
+			}
+
+		case lang.SymbolEffect, lang.SymbolTrigger, lang.SymbolEventTarget:
+			if !strings.Contains(row.Name, "%s") {
+				b.storeConcreteFactsSymbol(row, sym)
 			}
 		}
 	}
 }
 
-// buildFields gives each field a database's declaration lists what its row
-// says. A row with no key path describes the definition's own block.
-func (b *builder) buildFields() {
-	for _, database := range b.Databases {
-		for _, entry := range database.Declaration.Fields {
-			field := database.Field
-			for key := range strings.SplitSeq(entry.KeyPath, "/") {
-				if key != "" {
-					field = field.BuildChild(key, lang.SourceRegistry)
-				}
-			}
+func makeSymbolFromRow(row lang.SymbolRow) *lang.Symbol {
+	var desc string
+	for _, p := range row.Prose {
+		if p.Text != "" {
+			desc = strings.TrimSpace(desc + " " + p.Text)
+		}
+	}
 
-			if entry.Keys != "" {
-				field.Keys.Resolve(entry.Keys, lang.SourceRegistry)
-			}
+	field := row.Value.Field
+	if field != nil {
+		field = field.Clone()
+	}
 
-			field.Weighted = entry.Weighted
-			field.Blurb.Resolve(entry.Blurb, lang.SourceRegistry)
-			if entry.Shape != "" {
-				field.Shape.Resolve(entry.Shape, lang.SourceRegistry)
+	target := ""
+	if len(row.OutputScopes) == 1 {
+		target = row.OutputScopes[0]
+	}
+
+	return &lang.Symbol{
+		Key:         row.Name,
+		Kind:        row.Kind,
+		Scopes:      slices.Clone(row.InputScopes),
+		Target:      target,
+		Field:       field,
+		Description: desc,
+		Shapes:      slices.Clone(row.Shapes),
+		After:       slices.Clone(row.After),
+		Phrase:      row.Phrase,
+		Negates:     row.Negates,
+		Preview:     row.Preview,
+		Temporary:   row.Temporary,
+		Global:      row.Global,
+		Plain:       row.Plain,
+		Source:      row.Source,
+	}
+}
+
+func upsertSymbolSlice(list []*lang.Symbol, next *lang.Symbol) []*lang.Symbol {
+	for i, existing := range list {
+		if strings.EqualFold(existing.Key, next.Key) {
+			list[i] = next
+
+			return list
+		}
+	}
+
+	return append(list, next)
+}
+
+func (b *builder) storeConcreteFactsSymbol(row lang.SymbolRow, sym *lang.Symbol) {
+	if row.Kind == lang.SymbolEventTarget {
+		stored := *sym
+		stored.Database = lang.EventTargetsDatabase
+		if row.Colon.Field != nil || strings.HasSuffix(row.Name, ":") {
+			stored.Key = strings.TrimSuffix(row.Name, ":") + ":"
+			stored.Prefixed = true
+			if row.Colon.Field != nil {
+				stored.Field = row.Colon.Field.Clone()
 			}
 		}
+
+		b.Databases[lang.EventTargetsDatabase].Symbols[stored.Key] = &stored
+
+		return
+	}
+
+	iterates := row.Kind == lang.SymbolListWord && sym.Target == ""
+	if row.Kind == lang.SymbolEffect || slices.Contains(row.Shapes, lang.ShapeEffects) {
+		eff := *sym
+		eff.Database = lang.EffectsDatabase
+		eff.Kind = lang.SymbolEffect
+		eff.Iterates = iterates
+		b.Databases[lang.EffectsDatabase].Symbols[eff.Key] = &eff
+	}
+
+	if row.Kind == lang.SymbolTrigger || slices.Contains(row.Shapes, lang.ShapeTriggers) {
+		trg := *sym
+		trg.Database = lang.TriggersDatabase
+		trg.Kind = lang.SymbolTrigger
+		trg.Iterates = iterates
+		if eff := b.Databases[lang.EffectsDatabase].Symbols[trg.Key]; eff != nil && eff.Field != nil && trg.Field != nil {
+			trg.Field = eff.Field
+		}
+
+		b.Databases[lang.TriggersDatabase].Symbols[trg.Key] = &trg
 	}
 }

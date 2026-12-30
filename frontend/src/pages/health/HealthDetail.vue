@@ -1,26 +1,28 @@
-<!-- The detail of one finding: a fixed head over sections on what is wrong, where, and which copy the game uses. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useQuery } from "@pinia/colada";
 import { groupBy, isEqual, maxBy, sumBy } from "es-toolkit";
-import type { Finding } from "@services/health/models";
-import type { Part, Site } from "@services/lsp/models";
-import { compareWithGame } from "../../app/commands";
-import { describeCount, describeError, matchQuery, plural } from "../../lib/format";
-import { codesQuery, comparedQuery, readersQuery, snippetsQuery, useLevels } from "../../queries";
-import { toFindingPrompt, useAgentStore } from "../../stores/agent";
-import { useWorkspaceStore } from "../../stores/workspace";
-import CompareView from "../../ui/CompareView.vue";
-import FactText from "../../ui/FactText.vue";
-import ModTitle from "../../ui/ModTitle.vue";
-import SourceLink from "../../ui/SourceLink.vue";
+import { computed, shallowRef } from "vue";
+
+import { compareWithGame } from "@/app/commands";
+import { describeCount, describeError, matchQuery, plural } from "@/lib/format";
+import { checksQuery, comparedQuery, readersQuery, snippetsQuery, useSeverities } from "@/queries";
+import { toDiagnosticPrompt, useAgentStore } from "@/stores/agent";
+import { useWorkspaceStore } from "@/stores/workspace";
+import CompareView from "@/ui/CompareView.vue";
+import FactText from "@/ui/FactText.vue";
+import ModTitle from "@/ui/ModTitle.vue";
+import SourceLink from "@/ui/SourceLink.vue";
+import type { SentenceSegment } from "@internal/facts/models";
+import type { Site } from "@services/editor/models";
+import type { Diagnostic } from "@services/health/models";
+
 import HealthFrame from "./HealthFrame.vue";
 import HealthSection from "./HealthSection.vue";
 import HealthSite, { openSite } from "./HealthSite.vue";
 
-const { finding, order = [] } = defineProps<{
-  finding: Finding;
-  /** The load order the finding was checked in. */
+const { diagnostic, order = [] } = defineProps<{
+  diagnostic: Diagnostic;
+  /** The load order the diagnostic was checked in. */
   order?: string[];
 }>();
 const emit = defineEmits<{ preview: [order: string[]] }>();
@@ -28,27 +30,33 @@ const emit = defineEmits<{ preview: [order: string[]] }>();
 const comparing = defineModel<boolean>("comparing", { default: false });
 
 /** The checks about a localization key. */
-const MESSAGE_CODES = ["missing-message", "duplicate-message", "shared-message"];
-/** How many of the entries still used show before the rest fold behind a button. */
-const USES_SHOWN = 6;
+const LOCALIZATION_CHECKS = [
+  "missing-title-localization",
+  "duplicate-localization-key",
+  "localization-key-in-several-mods",
+];
+/** The checks about the use of a key that nothing defines. */
+const MISSING_KEY_CHECKS = ["unresolved-reference", "unknown-localization-key", "literal-text"];
+/** How many of the keys still used show before the rest fold behind a button. */
+const REFERENCES_SHOWN = 6;
 
 const agent = useAgentStore();
 const workspace = useWorkspaceStore();
-const { data: codes } = useQuery(codesQuery);
-const { findLevel } = useLevels();
-const mark = computed(() => findLevel(finding.level));
-const code = computed(() => codes.value?.find((row) => row.id === finding.code));
-/** Whether the finding is about a name nothing defines. */
-const isMissing = computed(() => !!code.value?.elsewhere);
-/** The line under the title: what the name is, and how often it is used or found. */
+const { data: checks } = useQuery(checksQuery);
+const { findSeverity } = useSeverities();
+const mark = computed(() => findSeverity(diagnostic.severity));
+const check = computed(() => checks.value?.find((row) => row.code === diagnostic.code));
+const isMissing = computed(() => MISSING_KEY_CHECKS.includes(diagnostic.code));
+/** The line under the title: the key's database, and how often it is used or found. */
 const subtitle = computed(() => {
-  const frequency = isMissing.value ? `used ${describeCount(finding.count)} times` : plural(finding.count, "place");
-  return [finding.database, finding.count > 1 ? frequency : ""].filter(Boolean).join(" · ");
+  const { count, database } = diagnostic;
+  const frequency = isMissing.value ? `used ${describeCount(count)} times` : plural(count, "place");
+  return [database, count > 1 ? frequency : ""].filter(Boolean).join(" · ");
 });
-/** The places drawn as code. The places of the findings folded into it are listed as lines. */
-const sites = computed(() => finding.sites ?? []);
-/** The file the finding is about, or undefined for a finding of a name. */
-const file = computed(() => (finding.database === "file" ? sites.value[0]?.place : undefined));
+/** The places drawn as code. The places of the diagnostics folded into it are listed as lines. */
+const sites = computed(() => diagnostic.sites ?? []);
+/** The file the diagnostic is about, or undefined for a diagnostic of a key. */
+const file = computed(() => (diagnostic.database === "file" ? sites.value[0]?.place : undefined));
 const copies = computed(() => sites.value.filter((site) => site.defines?.length));
 const places = computed(() => sites.value.filter((site) => !site.defines?.length));
 const kept = computed(() => places.value.filter((site) => site.kept));
@@ -57,37 +65,40 @@ const ignored = computed(() => places.value.filter((site) => !site.kept));
 const hasKeptCopy = computed(() => copies.value.some((copy) => copy.kept));
 /** The folded places grouped by file. */
 const others = computed(() =>
-  Object.values(groupBy(finding.repeats ?? [], (site) => site.place.path)).map((group) => ({
-    file: group[0]?.place.path === places.value[0]?.place.path ? "this file" : (group[0]?.place.rel ?? ""),
+  Object.values(groupBy(diagnostic.repeats ?? [], (site) => site.place.path)).map((group) => ({
+    file: group[0]?.place.path === places.value[0]?.place.path ? "this file" : (group[0]?.place.relativePath ?? ""),
     sites: group,
   })),
 );
-/** For a removed-names finding, the mod's kept file that replaces the game's. */
+/** For a removed-keys diagnostic, the mod's kept file that replaces the game's. */
 const replacing = computed(() =>
-  finding.code === "removed-names" ? sites.value.find((site) => site.kept) : undefined,
+  diagnostic.code === "removed-keys" ? sites.value.find((site) => site.kept) : undefined,
 );
-/** Whether the finding suggests a load order other than the current one. */
-const reorders = computed(() => !!finding.order?.length && !isEqual(order, finding.order));
+/** Whether the diagnostic suggests a load order other than the current one. */
+const reorders = computed(() => !!diagnostic.order?.length && !isEqual(order, diagnostic.order));
 /** The sentence that says which mod to move after which, the mods in their colors. */
-const reorderParts = computed((): Part[] => [
+const reorderSentence = computed((): SentenceSegment[] => [
   { text: "Put " },
-  { text: finding.facts?.beaten ?? "", style: "mod" },
+  { text: diagnostic.facts?.beaten ?? "", style: "mod" },
   { text: " after " },
-  { text: finding.facts?.winner ?? "", style: "mod" },
+  { text: diagnostic.facts?.winner ?? "", style: "mod" },
   { text: "." },
 ]);
 
-/** The text an entry still used must match to be listed, and whether the list shows all of them. */
-const usesFilter = shallowRef("");
-const allUses = shallowRef(false);
-const uses = computed(() => (finding.uses ?? []).filter((use) => matchQuery(usesFilter.value, use.name)));
-const shownUses = computed(() => (allUses.value || usesFilter.value ? uses.value : uses.value.slice(0, USES_SHOWN)));
-const mostUses = computed(() => maxBy(finding.uses ?? [], (use) => use.count)?.count ?? 1);
-const hiddenUses = computed(() => uses.value.slice(shownUses.value.length));
-const hiddenUseCount = computed(() => sumBy(hiddenUses.value, (use) => use.count));
-/** The entries the kept file leaves out that are not among the entries still used. */
+const referencesFilter = shallowRef("");
+const allReferences = shallowRef(false);
+const references = computed(() =>
+  (diagnostic.references ?? []).filter((reference) => matchQuery(referencesFilter.value, reference.key)),
+);
+const shownReferences = computed(() =>
+  allReferences.value || referencesFilter.value ? references.value : references.value.slice(0, REFERENCES_SHOWN),
+);
+const mostReferences = computed(() => maxBy(diagnostic.references ?? [], ({ count }) => count)?.count ?? 1);
+const hiddenReferences = computed(() => references.value.slice(shownReferences.value.length));
+const hiddenReferenceCount = computed(() => sumBy(hiddenReferences.value, ({ count }) => count));
+/** The keys the kept file leaves out that no loaded file refers to. */
 const unused = computed(() =>
-  (finding.removed ?? []).filter((removed) => !finding.uses?.some((use) => use.name === removed)),
+  (diagnostic.removed ?? []).filter((removed) => !diagnostic.references?.some(({ key }) => key === removed)),
 );
 
 const { data: snippets } = useQuery(() => ({
@@ -95,12 +106,12 @@ const { data: snippets } = useQuery(() => ({
   enabled: workspace.isOpen() && places.value.length > 0,
 }));
 const { data: definitions } = useQuery(() => ({
-  ...snippetsQuery(finding.defined ?? []),
-  enabled: workspace.isOpen() && !!finding.defined?.length,
+  ...snippetsQuery(diagnostic.defined ?? []),
+  enabled: workspace.isOpen() && !!diagnostic.defined?.length,
 }));
 const { data: readers } = useQuery(() => ({
-  ...readersQuery(finding.facts?.key ?? finding.name),
-  enabled: workspace.isOpen() && MESSAGE_CODES.includes(finding.code),
+  ...readersQuery(diagnostic.facts?.key ?? diagnostic.key),
+  enabled: workspace.isOpen() && LOCALIZATION_CHECKS.includes(diagnostic.code),
 }));
 
 const pair = computed(() => ({ left: sites.value[0], right: sites.value[1] }));
@@ -110,37 +121,37 @@ const {
   isLoading,
 } = useQuery(() => ({
   ...comparedQuery(pair.value),
-  enabled: workspace.isOpen() && comparing.value && finding.comparable,
+  enabled: workspace.isOpen() && comparing.value && diagnostic.comparable,
 }));
 
 /** describeSite returns the label of one side of the comparison. */
 function describeSite(site: Site): string {
-  return `${workspace.originName(site.place.origin)} · ${site.place.rel}`;
+  return `${workspace.originName(site.place.origin)} · ${site.place.relativePath}`;
 }
 </script>
 
 <template>
   <HealthFrame :icon="mark?.icon ?? 'i-lucide-info'" :label="mark?.label ?? ''" :color="mark?.color">
     <template #title>
-      <span :title="finding.name" :class="{ 'font-mono': finding.name }">
+      <span :title="diagnostic.key" :class="{ 'font-mono': diagnostic.key }">
         <template v-if="file">
           <span class="font-normal text-dimmed"
             ><template v-for="(folder, index) in file.folder ? file.folder.split('/') : []" :key="index"
               >{{ folder }}/<wbr /></template></span
           >{{ file.name }}
         </template>
-        <template v-else-if="finding.name"
-          ><template v-for="(piece, at) in finding.name.split(/(?<=_)/)" :key="at">{{ piece }}<wbr /></template
+        <template v-else-if="diagnostic.key"
+          ><template v-for="(piece, at) in diagnostic.key.split(/(?<=_)/)" :key="at">{{ piece }}<wbr /></template
         ></template>
-        <template v-else>{{ finding.label || finding.code }}</template>
+        <template v-else>{{ diagnostic.label || diagnostic.code }}</template>
       </span>
     </template>
     <template #line>
-      <span v-if="finding.name" class="whitespace-nowrap text-toned">{{ finding.label }}</span>
+      <span v-if="diagnostic.key" class="whitespace-nowrap text-toned">{{ diagnostic.label }}</span>
       <span v-if="subtitle" class="whitespace-nowrap">· {{ subtitle }}</span>
     </template>
     <template #buttons>
-      <UButton v-if="finding.comparable" label="Compare the two" icon="i-lucide-diff" @click="comparing = true" />
+      <UButton v-if="diagnostic.comparable" label="Compare the two" icon="i-lucide-diff" @click="comparing = true" />
       <UButton
         v-if="replacing"
         label="Compare with the game's copy"
@@ -149,7 +160,7 @@ function describeSite(site: Site): string {
       />
       <UButton
         v-if="places.length === 1 && !copies.length"
-        label="Open in the IDE"
+        label="Open in Code"
         icon="i-lucide-code"
         @click="places[0] && openSite(places[0])"
       />
@@ -158,34 +169,35 @@ function describeSite(site: Site): string {
         :label="`Fix with ${agent.current.name}`"
         icon="i-lucide-sparkles"
         variant="subtle"
-        @click="agent.ask(toFindingPrompt(finding))"
+        @click="agent.ask(toDiagnosticPrompt(diagnostic))"
       />
     </template>
     <HealthSection title="What's wrong">
-      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :parts="finding.message" /></p>
-      <p v-if="code?.advice" class="max-w-[74ch] text-12 leading-5 text-dimmed">
-        <span class="font-medium text-toned">What to do:</span> {{ code.advice }}
+      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :segments="diagnostic.sentence" /></p>
+      <p v-if="check?.advice" class="max-w-[74ch] text-12 leading-5 text-dimmed">
+        <span class="font-medium text-toned">What to do:</span> {{ check.advice }}
       </p>
-      <p v-if="!sites.length" class="text-12 text-dimmed">This finding points at no place.</p>
+      <p v-if="!sites.length" class="text-12 text-dimmed">This diagnostic points at no place.</p>
     </HealthSection>
-    <HealthSection v-if="finding.why?.length" :title="`Why ${finding.facts?.winner}'s copy wins`">
-      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :parts="finding.why" /></p>
+    <HealthSection v-if="diagnostic.why?.length" :title="`Why ${diagnostic.facts?.winner}'s copy wins`">
+      <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :segments="diagnostic.why" /></p>
     </HealthSection>
     <HealthSection v-if="reorders" title="A load order that fixes it">
       <template #actions>
-        <UButton label="Try this order" @click="emit('preview', finding.order ?? [])" />
+        <UButton label="Try this order" @click="emit('preview', diagnostic.order ?? [])" />
       </template>
       <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
-        <FactText :parts="reorderParts" /> The preview shows what else would change hands before you keep the order.
+        <FactText :segments="reorderSentence" /> The preview shows what else would change hands before you keep the
+        order.
       </p>
     </HealthSection>
     <HealthSection
-      v-if="finding.defined?.length"
+      v-if="diagnostic.defined?.length"
       title="Where it's defined"
-      @open="finding.defined[0] && openSite(finding.defined[0])"
+      @open="diagnostic.defined[0] && openSite(diagnostic.defined[0])"
     >
       <HealthSite
-        v-for="(site, index) in finding.defined"
+        v-for="(site, index) in diagnostic.defined"
         :key="`${site.place.path}:${site.line}`"
         :site="site"
         :snippet="definitions?.[index]"
@@ -194,7 +206,7 @@ function describeSite(site: Site): string {
     <HealthSection
       v-if="places.length === 1"
       :title="isMissing ? `Where it's used` : 'Where it is'"
-      :count="finding.count > 1 ? finding.count : undefined"
+      :count="diagnostic.count > 1 ? diagnostic.count : undefined"
       @open="places[0] && openSite(places[0])"
     >
       <HealthSite v-for="site in places" :key="site.place.path" :site="site" :snippet="snippets?.[0]" />
@@ -252,52 +264,52 @@ function describeSite(site: Site): string {
         :snippet="snippets?.[index]"
       />
     </HealthSection>
-    <HealthSection v-if="finding.uses?.length" title="Still used" :count="finding.uses.length">
+    <HealthSection v-if="diagnostic.references?.length" title="Still used" :count="diagnostic.references.length">
       <template #actions>
         <UInput
-          v-model="usesFilter"
+          v-model="referencesFilter"
           icon="i-lucide-filter"
           size="xs"
-          placeholder="Filter entries"
+          placeholder="Filter keys"
           class="w-44 font-normal"
         />
       </template>
       <div class="flex flex-col">
         <div
-          v-for="use in shownUses"
-          :key="use.name"
+          v-for="reference in shownReferences"
+          :key="reference.key"
           class="flex min-h-9.5 items-center gap-3 border-t border-default py-1.5 first:border-t-0"
         >
           <span class="flex min-w-0 grow flex-col items-start">
-            <span class="max-w-full truncate font-mono text-12 text-highlighted">{{ use.name }}</span>
+            <span class="max-w-full truncate font-mono text-12 text-highlighted">{{ reference.key }}</span>
             <span class="flex max-w-full items-center gap-1 text-11 text-dimmed">
               first used in
-              <SourceLink :place="use.first.place" :line="use.first.line" />
+              <SourceLink :place="reference.first.place" :line="reference.first.line" />
             </span>
           </span>
           <span class="flex shrink-0 items-center gap-2 text-12 font-medium text-highlighted tabular-nums">
             <span
               class="h-1 rounded-full bg-error opacity-60"
-              :style="{ width: `${Math.max(2, (use.count / mostUses) * 40)}px` }"
+              :style="{ width: `${Math.max(2, (reference.count / mostReferences) * 40)}px` }"
             />
-            {{ plural(use.count, "use") }}
+            {{ plural(reference.count, "use") }}
           </span>
         </div>
         <button
-          v-if="hiddenUses.length"
+          v-if="hiddenReferences.length"
           type="button"
           class="flex min-h-8 items-center gap-2 border-t border-default text-12 text-dimmed hover:text-highlighted"
-          @click="allUses = true"
+          @click="allReferences = true"
         >
           <UIcon name="i-lucide-chevron-down" class="size-3.5" />
-          Show {{ describeCount(hiddenUses.length) }} more, used {{ plural(hiddenUseCount, "time") }}
+          Show {{ describeCount(hiddenReferences.length) }} more, used {{ plural(hiddenReferenceCount, "time") }}
         </button>
-        <p v-if="!uses.length" class="text-12 text-dimmed">No entry matches.</p>
+        <p v-if="!references.length" class="text-12 text-dimmed">No key matches.</p>
       </div>
     </HealthSection>
     <HealthSection
-      v-if="finding.uses?.length && unused.length"
-      title="The other entries it leaves out"
+      v-if="diagnostic.references?.length && unused.length"
+      title="The other keys it leaves out"
       :count="unused.length"
       fold
     >
@@ -316,7 +328,7 @@ function describeSite(site: Site): string {
           :key="copy.place.path"
           type="button"
           class="-mx-2 flex min-h-9.5 items-center gap-2.5 rounded-md border-t border-default px-2 py-1.5 text-start text-12 first:border-t-0 hover:bg-accented"
-          :title="`Open ${copy.place.rel} in the IDE`"
+          :title="`Open ${copy.place.relativePath} in Code`"
           @click="openSite(copy)"
         >
           <ModTitle :origin="copy.place.origin" />
@@ -350,12 +362,12 @@ function describeSite(site: Site): string {
           v-if="error"
           color="error"
           variant="subtle"
-          title="The two definitions could not be read. Open each in the IDE from the row's menu."
+          title="The two definitions could not be read. Open each in Code from the row's menu."
           :description="describeError(error)"
         />
         <CompareView
           v-else-if="compared && pair.left && pair.right"
-          :key="`${pair.left.place.key} ${pair.right.place.key}`"
+          :key="`${pair.left.place.foldedPath} ${pair.right.place.foldedPath}`"
           :left="compared.left"
           :right="compared.right"
           :left-path="pair.left.place.path"

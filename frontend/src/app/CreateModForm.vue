@@ -10,7 +10,7 @@ import { toSentence } from "../lib/format";
 import { fileUrl, languagesQuery, modFolderQuery, workspacesQuery } from "../queries";
 import { useWorkspaceStore } from "../stores/workspace";
 import FileSelector, { IMAGES } from "../ui/FileSelector.vue";
-import * as steam from "@services/steam/service";
+import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";
 
 const emit = defineEmits<{ close: [] }>();
@@ -41,8 +41,8 @@ const { mutate: create, isLoading: creating } = useMutation({
   mutation: async () => {
     const mod = await workspace.CreateMod(workspaceId.value, folder.value, title.value.trim(), language.value ?? "");
     if (description.value || thumbnail.value) {
-      const listing = await steam.ReadListing(mod.id, "");
-      await steam.WriteListing(mod.id, "", {
+      const listing = await publish.ReadListing(mod.id, "");
+      await publish.WriteListing(mod.id, "", {
         ...listing,
         description: description.value,
         thumbnail: thumbnail.value || listing.thumbnail,
@@ -77,7 +77,7 @@ const { mutate: create, isLoading: creating } = useMutation({
         <UFormField
           label="Folder"
           :help="modFolder?.path && `Creates ${modFolder.path}`"
-          :error="modFolder?.problem ? toSentence(modFolder.problem) : undefined"
+          :error="modFolder?.error ? toSentence(modFolder.error) : undefined"
         >
           <FileSelector :path="folder || parent?.path" folder :filter="[]" @update:path="folder = $event" />
         </UFormField>
@@ -109,7 +109,7 @@ const { mutate: create, isLoading: creating } = useMutation({
         label="Create mod"
         color="primary"
         variant="solid"
-        :disabled="!title.trim() || !!modFolder?.problem"
+        :disabled="!title.trim() || !!modFolder?.error"
         :loading="creating"
       />
     </template>

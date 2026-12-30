@@ -4,10 +4,10 @@ import { useQueryCache } from "@pinia/colada";
 import { ref } from "vue";
 import { Events, type CancellablePromise } from "@wailsio/runtime";
 
-import { describeError } from "../lib/format";
-import { keys } from "../queries";
-import * as steam from "@services/steam/service";
-import type { Listing, Progress } from "@services/steam/models";
+import { describeError } from "@/lib/format";
+import { keys } from "@/queries";
+import * as publish from "@services/publish/service";
+import type { Listing, Progress } from "@services/publish/models";
 
 /** An Attempt is one try at uploading a listing to Steam, running or ended. */
 type Attempt = {
@@ -18,8 +18,8 @@ type Attempt = {
   listing: Listing;
 };
 
-/** STAGES holds each stage of an upload by Go's name, and how many idle minutes count as stalled. */
-export const STAGES: Record<string, { words: string; pip: number; stall: number }> = {
+/** UPLOAD_STEPS holds each step of an upload by Go's name, and how many idle minutes count as stalled. */
+export const UPLOAD_STEPS: Record<string, { words: string; pip: number; stall: number }> = {
   preparing: { words: "Preparing the upload", pip: 0, stall: 15 },
   uploading: { words: "Sending files to Steam", pip: 2, stall: 5 },
   committing: { words: "Saving the page and note", pip: 3, stall: 15 },
@@ -33,7 +33,7 @@ export const useUploadStore = defineStore("upload", () => {
   const active = ref("");
   let running: CancellablePromise<void> | undefined;
 
-  Events.On("steam:progress", ({ data }) => {
+  Events.On("publish:progress", ({ data }) => {
     const attempt = attempts.value[active.value];
     if (!attempt) return;
     if (isAhead(data, attempt.progress)) attempt.heard = Date.now();
@@ -50,8 +50,8 @@ export const useUploadStore = defineStore("upload", () => {
     active.value = id;
     attempts.value[id] = { status: "running", progress: null, heard: Date.now(), message: "", listing: { ...listing } };
     try {
-      await steam.WriteListing(modId, key, listing);
-      running = steam.Publish(modId, key, visibility);
+      await publish.WriteListing(modId, key, listing);
+      running = publish.Publish(modId, key, visibility);
       await running;
       attempts.value[id].status = "done";
     } catch (error) {
@@ -59,7 +59,7 @@ export const useUploadStore = defineStore("upload", () => {
     } finally {
       active.value = "";
       running = undefined;
-      await cache.invalidateQueries({ key: keys.release(modId) });
+      await cache.invalidateQueries({ key: keys.listing(modId) });
     }
   }
 
@@ -85,7 +85,7 @@ export const useUploadStore = defineStore("upload", () => {
 /** isAhead reports whether a progress is further than the last one, if there is one. */
 function isAhead(progress: Progress, last: Progress | null): boolean {
   if (!last) return true;
-  if (progress.stage !== last.stage) return STAGES[progress.stage].pip > STAGES[last.stage].pip;
+  if (progress.step !== last.step) return UPLOAD_STEPS[progress.step].pip > UPLOAD_STEPS[last.step].pip;
   return progress.done > last.done;
 }
 

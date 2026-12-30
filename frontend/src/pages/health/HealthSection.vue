@@ -1,8 +1,7 @@
-<!-- One section of a finding's detail: a header over its content. A section that folds starts folded. -->
 <script setup lang="ts">
 import { shallowRef } from "vue";
 
-import { describeCount } from "../../lib/format";
+import { describeCount } from "@/lib/format";
 
 const {
   title,
@@ -15,7 +14,7 @@ const {
   count?: number;
   /** Whether the section starts folded, with a header that unfolds it. */
   fold?: boolean;
-  /** Opens what the section shows in the IDE. Without it, the header has no Open button. */
+  /** Opens what the section shows in Code. Without it, the header has no Open button. */
   onOpen?: () => void;
 }>();
 

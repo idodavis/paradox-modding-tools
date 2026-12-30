@@ -9,16 +9,16 @@ import { computed, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { useRouter } from "vue-router";
 
-import type { Note } from "@services/patch/models";
+import type { ListedPatch } from "@services/patchcenter/models";
 import { findCommand } from "../../app/commands";
 import { useShown } from "../../app/pages";
-import { codesQuery, notesQuery, reportQuery, stateQuery } from "../../queries";
+import { checksQuery, patchesQuery, reportQuery, stateQuery } from "@/queries";
 import { useSeenPatch } from "../../stores/patchSeen";
 import { makeChip, useChip } from "../../stores/toolView";
 import { useWorkspaceStore } from "../../stores/workspace";
 import FactText from "../../ui/FactText.vue";
-import LevelCounts from "../../ui/LevelCounts.vue";
 import OriginChip from "../../ui/OriginChip.vue";
+import SeverityCounts from "@/ui/SeverityCounts.vue";
 import StatusFacts from "../../ui/StatusFacts.vue";
 import PatchDetail from "./PatchDetail.vue";
 import YourMods from "./YourMods.vue";
@@ -40,7 +40,7 @@ const {
 }>();
 
 /** A Row is a line of the version list: a version or a release's heading. */
-type Row = Note & { label: string; type?: "label" };
+type Row = ListedPatch & { label: string; type?: "label" };
 
 const LAUNCH = findCommand("game.launch");
 const GUIDE = findCommand("docs.guide");
@@ -50,8 +50,8 @@ const PANES = [{ slot: "versions", defaultSize: 18, minSize: 14, maxSize: 30 }, 
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const { data: state } = useQuery(stateQuery);
-const { data: notes } = useQuery(() => ({ ...notesQuery, enabled: workspace.isOpen() }));
-const { data: codes } = useQuery(codesQuery);
+const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
+const { data: checks } = useQuery(checksQuery);
 const { data: report } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
   enabled: workspace.isOpen(),
@@ -59,26 +59,27 @@ const { data: report } = useQuery(() => ({
 
 /** The list's groups: each release's versions under a heading for it. */
 const groups = computed(() =>
-  (notes.value ?? []).reduce<Row[][]>((all, note) => {
-    const row = { ...note, label: note.version };
+  (patches.value ?? []).reduce<Row[][]>((all, listed) => {
+    const { version, release, beta } = listed;
+    const row = { ...listed, label: version };
     const last = all.at(-1);
-    if (last?.[0]?.release === note.release) last.push(row);
-    else all.push([{ ...row, type: "label", label: note.beta ? `${note.release}, open beta` : note.release }, row]);
+    if (last?.[0]?.release === release) last.push(row);
+    else all.push([{ ...row, type: "label", label: beta ? `${release}, open beta` : release }, row]);
 
     return all;
   }, []),
 );
-const latest = computed(() => notes.value?.find((note) => !note.beta)?.version);
+const latest = computed(() => patches.value?.find((listed) => !listed.beta)?.version);
 /**
  * The newest version whose changes PMT has, where it has none for the
  * version the game is on. Your mods then counts no further than it.
  */
 const knownUntil = computed(() => {
-  const known = (notes.value ?? []).filter((note) => note.known);
-  return known.some((note) => note.installed) ? undefined : known.find((note) => !note.beta)?.version;
+  const known = (patches.value ?? []).filter((listed) => listed.known);
+  return known.some((listed) => listed.installed) ? undefined : known.find((listed) => !listed.beta)?.version;
 });
 const gameName = computed(() => state.value?.game?.name ?? "");
-/** Where the page's notes come from: the wiki, and the Co-op's digests. */
+/** Where the page's articles come from: the wiki, and the Co-op's digests. */
 const sources = computed(() => {
   const digests = state.value?.game?.digests;
   return [
@@ -88,9 +89,9 @@ const sources = computed(() => {
       : []),
   ];
 });
-/** Health's finding that the game's documentation is stale, and its advice. */
-const staleDumps = computed(() => report.value?.patch.findings?.find((finding) => finding.code === "stale-dumps"));
-const advice = computed(() => codes.value?.find((code) => code.id === "stale-dumps")?.advice);
+/** Health's diagnostic that the game's documentation is stale, and its advice. */
+const staleDumps = computed(() => report.value?.patch.diagnostics?.find(({ code }) => code === "stale-dumps"));
+const advice = computed(() => checks.value?.find(({ code }) => code === "stale-dumps")?.advice);
 
 // The top bar's dot for a new version goes out once the page is shown.
 const { newest, shown: seen } = useSeenPatch();
@@ -125,13 +126,13 @@ function show(version: string): void {
             <UIcon name="i-lucide-layers" class="size-3.5" />
             Your mods
             <span class="grow" />
-            <LevelCounts v-if="report" :levels="report.ownPatch.counts" />
+            <SeverityCounts v-if="report" :counts="report.ownPatch.counts" />
           </button>
           <div class="flex h-9 shrink-0 items-center border-t border-default px-4 text-12 font-semibold">
-            Versions<span class="grow" /><span class="text-11 font-normal text-dimmed">{{ notes?.length ?? 0 }}</span>
+            Versions<span class="grow" /><span class="text-11 font-normal text-dimmed">{{ patches?.length ?? 0 }}</span>
           </div>
           <UEmpty
-            v-if="!notes?.length"
+            v-if="!patches?.length"
             icon="i-lucide-newspaper"
             title="No patch notes yet"
             :description="`PMT reads them from the ${gameName} wiki when it starts. The status bar shows how far it is.`"
@@ -169,7 +170,7 @@ function show(version: string): void {
                 +{{ (item.mods?.length ?? 0) - MODS_SHOWN }}
               </span>
               <span
-                v-if="item.modding"
+                v-if="item.hasModding"
                 class="size-2 shrink-0 rounded-full border-2 border-(--link)"
                 title="Has a modding section"
               />
@@ -206,7 +207,7 @@ function show(version: string): void {
             class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-default bg-muted px-6 py-2 text-12"
           >
             <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
-            <p class="min-w-0 text-toned"><FactText :parts="staleDumps.message" /> {{ advice }}</p>
+            <p class="min-w-0 text-toned"><FactText :segments="staleDumps.sentence" /> {{ advice }}</p>
             <span class="grow" />
             <UButton
               label="Start the game to record its commands"

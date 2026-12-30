@@ -1,18 +1,17 @@
-<!-- The listing's description, edited as it looks on Steam or as its BBCode, and exported as BBCode or Markdown. -->
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
-import { until } from "@vueuse/core";
-import { useMutation } from "@pinia/colada";
-import { Dialogs } from "@wailsio/runtime";
 import type { DropdownMenuItem, TabsItem } from "@nuxt/ui";
+import { useMutation } from "@pinia/colada";
+import { until } from "@vueuse/core";
+import { Dialogs } from "@wailsio/runtime";
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 
-import * as steam from "@services/steam/service";
-import type { Comparison, Listing } from "@services/steam/models";
-import { copyText, toast } from "../../lib/feedback";
-import { plural } from "../../lib/format";
-import { bbcodeQuery, htmlQuery, loadQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import RichEditor, { toMarkdown } from "../../ui/RichEditor.vue";
+import { copyText, toast } from "@/lib/feedback";
+import { plural } from "@/lib/format";
+import { bbcodeQuery, htmlQuery, loadQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import RichEditor, { toMarkdown } from "@/ui/RichEditor.vue";
+import type { Comparison, Listing } from "@services/publish/models";
+import * as publish from "@services/publish/service";
 
 /** An Export is a format the description is copied or saved in, with how its text is made from the BBCode. */
 type Export = { label: string; file: string; note: string; write: (bbcode: string) => Promise<string> };
@@ -93,7 +92,7 @@ const exportItems = computed<DropdownMenuItem[][]>(() => [
 ]);
 
 const { mutate: convert } = useMutation({
-  mutation: (text: string) => steam.ToBBCode(text),
+  mutation: (text: string) => publish.ToBBCode(text),
   onSuccess: (bbcode, text) => {
     if (text === html.value && bbcode !== description.value) description.value = bbcode;
   },
@@ -105,12 +104,12 @@ const { mutate: saveAs } = useMutation({
   mutation: async (format: Export) => {
     const target = await Dialogs.SaveFile({
       Title: `Save the description as ${format.label}`,
-      Directory: workspace.listMods().find((mod) => mod.id === modId)?.dir ?? "",
+      Directory: workspace.listMods().find((mod) => mod.id === modId)?.folder ?? "",
       Filename: format.file,
       ButtonText: "Save",
     });
     if (!target) return;
-    await steam.ExportDescription(target, await format.write(description.value));
+    await publish.ExportDescription(target, await format.write(description.value));
     toast?.add({ title: `The description saved as ${format.label}`, description: target, color: "success" });
   },
 });

@@ -8,13 +8,13 @@ import { computed } from "vue";
 
 import { Format } from "@internal/files/models";
 import * as appApi from "@services/app/service";
+import * as editorApi from "@services/editor/service";
 import * as git from "@services/git/service";
-import * as lsp from "@services/lsp/service";
 import * as workspaceApi from "@services/workspace/service";
-import type { Fix } from "@services/lsp/models";
+import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import { confirm, copyText, reportError, toast } from "../lib/feedback";
-import { findModel, save, saveUnsaved, unsavedModels, type Model } from "../pages/ide/editor/models";
+import { findModel, save, saveUnsaved, unsavedModels, type Model } from "@/pages/code/editor/models";
 import { copiesQuery, loadQuery, placeQuery } from "../queries";
 import { useAgentStore } from "../stores/agent";
 import { canSplit, useEditorStore, type Tab } from "../stores/editor";
@@ -68,7 +68,7 @@ const hasModel = () => !!activeModel();
 const hasTab = () => !!activeTab();
 const hasFile = () => !!activeFile();
 const isOpen = () => useWorkspaceStore().isOpen();
-const isIde = () => router.currentRoute.value.name === "workspace-ide";
+const isCode = () => router.currentRoute.value.name === "code";
 /**
  * canShowAgent reports whether this window can show the agent: the main one
  * or the agent's own.
@@ -89,7 +89,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.save",
     label: "Save",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-save",
     kbds: ["meta", "S"],
     when: hasModel,
@@ -98,7 +98,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.saveAll",
     label: "Save all",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-save-all",
     kbds: ["meta", "alt", "S"],
     when: () => unsavedModels().length > 0,
@@ -119,7 +119,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.splitRight",
     label: "Split right",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-columns-2",
     kbds: ["meta", "\\"],
     when: () => canSplit(activeTab()),
@@ -128,7 +128,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.splitDown",
     label: "Split down",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-rows-2",
     when: () => canSplit(activeTab()),
     onSelect: () => useEditorStore().split("column"),
@@ -136,7 +136,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.moveToNextGroup",
     label: "Move the editor into the next group",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-arrow-right-to-line",
     when: hasTab,
     onSelect: actOn(activeTab, moveToNextGroup),
@@ -144,7 +144,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.format",
     label: "Format document",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-align-left",
     kbds: ["shift", "alt", "F"],
     when: () => hasModel() && canChange(),
@@ -153,7 +153,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.foldAll",
     label: "Fold all in the file",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-fold-vertical",
     when: hasModel,
     onSelect: () => runAction("editor.foldAll"),
@@ -161,7 +161,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.unfoldAll",
     label: "Unfold all in the file",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-unfold-vertical",
     when: hasModel,
     onSelect: () => runAction("editor.unfoldAll"),
@@ -177,7 +177,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.findInFiles",
     label: "Find in files",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-text-search",
     kbds: ["meta", "shift", "F"],
     when: isOpen,
@@ -219,7 +219,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.toggleWiki",
     label: "Show or hide the Wiki pane",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-book-text",
     kbds: ["meta", "shift", "W"],
     when: isOpen,
@@ -228,19 +228,19 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "editor.togglePanel",
     label: "Show or hide the bottom panel",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-panel-bottom",
     kbds: ["meta", "J"],
-    when: isIde,
+    when: isCode,
     onSelect: () => commandBus.emit("editor.togglePanel"),
   },
   {
     id: "editor.toggleProblems",
     label: "Show or hide Problems",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-circle-alert",
     kbds: ["meta", "shift", "M"],
-    when: isIde,
+    when: isCode,
     onSelect: () => commandBus.emit("editor.toggleProblems"),
   },
   {
@@ -296,7 +296,7 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-trash-2",
     color: "error",
     when: canChange,
-    onSelect: actOn(activeFile, (place) => run(() => trashFile(place.path, place.rel))),
+    onSelect: actOn(activeFile, (place) => run(() => trashFile(place.path, place.relativePath))),
   },
   {
     id: "file.copyPath",
@@ -330,7 +330,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "explorer.reveal",
     label: "Reveal in explorer",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-list-tree",
     // Only the main window has both the editors and the explorer.
     when: () => THIS_WINDOW === "main" && hasFile(),
@@ -347,9 +347,12 @@ export const COMMANDS: readonly Command[] = [
       activeFile,
       (place) =>
         void useWindowsStore()
-          .showIde()
+          .showCode()
           .then(() =>
-            useEditorStore().open({ key: place.key, side: "changes", root: useGitStore().findRoot(place) }, place),
+            useEditorStore().open(
+              { key: place.foldedPath, side: "changes", root: useGitStore().findRoot(place) },
+              place,
+            ),
           ),
     ),
   },
@@ -385,13 +388,13 @@ export const COMMANDS: readonly Command[] = [
     when: canChange,
     onSelect: actOn(activeFile, (place) => {
       const params = { id: useWorkspaceStore().activeId() };
-      void router.push({ name: "release", params, query: { mod: place.origin, compare: "steam" } });
+      void router.push({ name: "publish", params, query: { mod: place.origin, compare: "steam" } });
     }),
   },
   {
-    id: "ide.mode",
+    id: "code.mode",
     label: "Switch between Code and Visual",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-eye",
     kbds: ["meta", "shift", "V"],
     when: () => {
@@ -440,7 +443,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "terminal.sendFile",
     label: "Send the file to the shell",
-    prefix: "IDE:",
+    prefix: "Code:",
     icon: "i-lucide-at-sign",
     when: hasFile,
     onSelect: () => useWindowsStore().sendCommand("terminal.sendFile", useWindowsStore().resolveTerminal()),
@@ -474,7 +477,7 @@ export const COMMANDS: readonly Command[] = [
     when: canUseGit,
     onSelect: actOn(activeFile, (place) =>
       run(async () => {
-        const body = `The changes to ${place.rel} are lost.`;
+        const body = `The changes to ${place.relativePath} are lost.`;
         if (await confirm.open({ title: "Discard the changes?", body, confirm: "Discard", destructive: true })) {
           await git.Discard(useGitStore().findRoot(place), [place.path]);
         }
@@ -482,12 +485,12 @@ export const COMMANDS: readonly Command[] = [
     ),
   },
   {
-    id: "draw.newCoat",
+    id: "visual.newCoat",
     label: "New coat of arms",
     prefix: "Coat of arms:",
     icon: "i-lucide-shield-plus",
     when: isOpen,
-    onSelect: () => useWindowsStore().sendCommand("draw.newCoat"),
+    onSelect: () => useWindowsStore().sendCommand("visual.newCoat"),
   },
   {
     id: "workspace.open",
@@ -674,10 +677,10 @@ function splitShortcut(shortcut: string): string[] {
   return shortcut.split("_").map((key) => (key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key));
 }
 
-/** compare opens the compare of two files in the IDE page, the first on the left. */
+/** compare opens the compare of two files in Code, the first on the left. */
 export function compare(left: Place, right: Place): void {
   void useWindowsStore()
-    .showIde()
+    .showCode()
     .then(() => compareBus.emit({ left, right }));
 }
 
@@ -746,7 +749,7 @@ function listCopyTargets(places: Place[]): string[] {
 /** findOverride returns the fix that overrides the entry at a position. It is null if there is nothing to override. */
 export async function findOverride(place: Place, line: number, column: number): Promise<Fix | null> {
   if (!place.readOnly) return null;
-  return lsp.BuildOverride(place.path, line, column, "").catch(() => null);
+  return editorApi.BuildOverride(place.path, line, column, "").catch(() => null);
 }
 
 let overriding = false;
@@ -770,17 +773,17 @@ export function overrideEntry(place: Place, line: number, column: number, text: 
         overriding = true;
         run(async () => {
           try {
-            const fix = await lsp.BuildOverride(place.path, line, column, target);
+            const fix = await editorApi.BuildOverride(place.path, line, column, target);
             if (!fix) return;
             await useEditorStore().applyFixAsync(fix);
             const copy = fix.reveal?.place;
             if (!copy) return;
             // Saving puts the copy in the index, so the entry cannot be overridden into the mod a second time.
-            const model = findModel(copy.key);
+            const model = findModel(copy.foldedPath);
             if (model) await save(model);
             toast?.add({
-              title: `${text || "The entry"} copied into ${copy.rel}`,
-              description: fix.note,
+              title: `${text || "The entry"} copied into ${copy.relativePath}`,
+              description: fix.summary,
               color: "success",
             });
           } finally {
@@ -885,10 +888,10 @@ function chooseRepository(id: string, label: string, act: (root: string) => void
   choicesBus.emit({ id, label, items });
 }
 
-/** showCommit shows the IDE's Source Control view with the given repository's commit box focused. */
+/** showCommit shows Code's Source Control view with the given repository's commit box focused. */
 function showCommit(root: string): void {
   void useWindowsStore()
-    .showIde()
+    .showCode()
     .then(() => {
       useGitStore().folded.delete(root);
       useGitStore().commitTarget = root;
@@ -897,11 +900,11 @@ function showCommit(root: string): void {
 }
 
 /**
- * step goes back or forward one place: through the editor's history in the IDE, and through the pages everywhere
- * else and where the editor's history ends.
+ * step goes back or forward one place: through the editor's history in Code, and through the pages everywhere else
+ * and where the editor's history ends.
  */
 export function step(steps: number): void {
-  if (!isIde() || !useEditorStore().go(steps)) router.go(steps);
+  if (!isCode() || !useEditorStore().go(steps)) router.go(steps);
 }
 
 /** moveToNextGroup moves a tab into the group after its own, if there is one. */
@@ -936,7 +939,7 @@ export function openPage(name: PageName): void {
 
 /** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */
 async function openAlmanac(model: Model): Promise<void> {
-  const card = await lsp.Hover(model.place.path, model.caret.line, model.caret.column);
+  const card = await editorApi.Hover(model.place.path, model.caret.line, model.caret.column);
   if (card?.node) {
     await router.push({
       name: "almanac",

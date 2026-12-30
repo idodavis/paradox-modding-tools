@@ -1,9 +1,8 @@
-/** Where each node of a canvas stands: ELK's layered layout, and round a tree's layout its eras, trees and blocks. */
-import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge } from "elkjs/lib/elk-api";
+import ELK from "elkjs/lib/elk.bundled.js";
 
-import type { Canvas, Edge, Node } from "@services/almanac/models";
-import { describeCount, plural } from "../../lib/format";
+import { describeCount, plural } from "@/lib/format";
+import type { Canvas, Node, Wire } from "@services/almanac/models";
 
 /** A Size is a node's measured width and height. */
 export type Size = { width: number; height: number };
@@ -213,19 +212,19 @@ export function drawRoute(points: readonly Point[]): string {
  * placeTree places a technology tree of cards of one size as the games lay theirs out, in layers with what each card
  * requires before it. A game whose trees start from roots, as EU5, has each tree a region of its own, one under the
  * other, then its blocks. Any other, as Vic3, has its whole tree in one layout, each era a band of layers of its own,
- * in order. It returns where each card stands, the regions and the points of each edge's wire, in the edges' order.
+ * in order. It returns where each card stands, the regions and the points of each wire, in the wires' order.
  */
 export async function placeTree(canvas: Canvas, card: Size, isDown: boolean): Promise<Placed & { regions: Region[] }> {
   const all = canvas.nodes ?? [];
   const nodes = all.filter((node) => !node.id.startsWith(BLOCK));
   const blocks = all.filter((node) => node.id.startsWith(BLOCK));
-  const edges = canvas.edges ?? [];
+  const wires = canvas.wires ?? [];
   const placed =
     blocks.length || nodes.some((node) => node.root)
-      ? await placeRoots(nodes, blocks, edges, card, isDown)
-      : await placeEras(canvas, nodes, edges, card, isDown);
-  const routes = edges.map((edge, position) => {
-    const [source, target] = [placed.points.get(edge.from), placed.points.get(edge.to)];
+      ? await placeRoots(nodes, blocks, wires, card, isDown)
+      : await placeEras(canvas, nodes, wires, card, isDown);
+  const routes = wires.map((wire, position) => {
+    const [source, target] = [placed.points.get(wire.from), placed.points.get(wire.to)];
     return placed.routes[position] ?? (source && target ? routeWire(source, target, card, isDown) : undefined);
   });
   return { ...placed, routes };
@@ -265,7 +264,7 @@ function measure(points: readonly Point[], card: Size): Point & Size {
 async function placeEras(
   canvas: Canvas,
   nodes: readonly Node[],
-  edges: readonly Edge[],
+  wires: readonly Wire[],
   card: Size,
   isDown: boolean,
 ): Promise<Placed & { regions: Region[] }> {
@@ -274,7 +273,7 @@ async function placeEras(
     const position = eras.findIndex((era) => era.id === node.era);
     return position < 0 ? eras.length : position;
   };
-  const placed = await placeLayers(new Map(nodes.map((node) => [node.id, card])), edges, {
+  const placed = await placeLayers(new Map(nodes.map((node) => [node.id, card])), wires, {
     gap: TREE.main,
     isDown,
     partitions: new Map(nodes.map((node) => [node.id, eraOf(node)])),
@@ -305,7 +304,7 @@ async function placeEras(
         };
     return {
       id: `era:${era?.id ?? ""}`,
-      title: era ? era.title || era.name : "",
+      title: era ? era.title || era.key : "",
       summary: era ? describeCount(era.count) : "",
       ...box,
     };
@@ -323,7 +322,7 @@ async function placeEras(
 async function placeRoots(
   nodes: readonly Node[],
   blocks: readonly Node[],
-  edges: readonly Edge[],
+  wires: readonly Wire[],
   card: Size,
   isDown: boolean,
 ): Promise<Placed & { regions: Region[] }> {
@@ -337,12 +336,12 @@ async function placeRoots(
       .map(async (head) => {
         const members = rooted.filter((node) => treeOf(node) === head.id);
         const sizes = new Map(members.map((member) => [member.id, card]));
-        const led = new Set(edges.flatMap((edge) => (sizes.has(edge.from) ? edge.to : [])));
+        const led = new Set(wires.flatMap((wire) => (sizes.has(wire.from) ? wire.to : [])));
         const hung = members.flatMap((member) =>
           member === head || led.has(member.id) ? [] : { from: head.id, to: member.id },
         );
-        const { points, routes } = await placeLayers(sizes, [...edges, ...hung], { gap: TREE.main, isDown });
-        const placed = { points, routes: routes.slice(0, edges.length) };
+        const { points, routes } = await placeLayers(sizes, [...wires, ...hung], { gap: TREE.main, isDown });
+        const placed = { points, routes: routes.slice(0, wires.length) };
         return { head, members, placed, bounds: measure([...points.values()], card) };
       }),
   );
@@ -354,7 +353,7 @@ async function placeRoots(
   });
   const inner = Math.max(0, ...trees.map((tree) => tree.bounds.width), ...grids.map((grid) => grid.width));
   const points = new Map<string, Point>();
-  const routes: (Point[] | undefined)[] = edges.map(() => undefined);
+  const routes: (Point[] | undefined)[] = wires.map(() => undefined);
   const regions: Region[] = [];
   let top = TREE.margin;
   const frame = (id: string, title: string, summary: string, height: number): Point => {
@@ -373,7 +372,7 @@ async function placeRoots(
   };
 
   for (const { head, members, placed, bounds } of trees) {
-    const corner = frame(`band:${head.id}`, head.title || head.name, plural(members.length, head.what), bounds.height);
+    const corner = frame(`band:${head.id}`, head.title || head.key, plural(members.length, head.what), bounds.height);
     const left = corner.x + (isDown ? (inner - bounds.width) / 2 : 0);
     const shift = (point: Point): Point => ({ x: point.x - bounds.x + left, y: point.y - bounds.y + corner.y });
     for (const [id, point] of placed.points) points.set(id, shift(point));

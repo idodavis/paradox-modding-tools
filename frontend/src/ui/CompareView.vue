@@ -21,7 +21,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch
 import { useLocalStorage } from "@vueuse/core";
 
 import { Format } from "@internal/files/models";
-import * as lsp from "@services/lsp/service";
+import * as editorApi from "@services/editor/service";
 import { plural } from "../lib/format";
 import { paintModel } from "../lib/syntax";
 import { legendQuery, loadQuery } from "../queries";
@@ -140,7 +140,10 @@ async function showSide(side: editor.ITextModel): Promise<void> {
   const [text, path] = side === original ? [left, leftPath] : [right, rightPath];
   const [legend, data] =
     path && language.startsWith("paradox-")
-      ? await Promise.all([loadQuery(legendQuery), lsp.ColorText(path, Format.FormatScript, text, 0).catch(() => null)])
+      ? await Promise.all([
+          loadQuery(legendQuery),
+          editorApi.ColorText(path, Format.FormatScript, text, 0).catch(() => null),
+        ])
       : [];
   if (side.isDisposed() || text !== (side === original ? left : right)) return;
 

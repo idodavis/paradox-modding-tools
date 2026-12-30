@@ -1,24 +1,23 @@
-<!--
-  The Health page: a rail switches between the summary and the views of compatibility, patches, each mod and the log.
--->
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, shallowRef, useTemplateRef, watch } from "vue";
+import type { SplitterItem } from "@nuxt/ui";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { isEqual, keyBy } from "es-toolkit";
+import { computed, onActivated, onDeactivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { SplitterItem } from "@nuxt/ui";
-import { ReorderMods } from "@services/workspace/service";
-import type { Finding, Tally } from "@services/health/models";
+
+import { useShown } from "@/app/pages";
+import { countDiagnostics, describeCount, describeError, joinSegments } from "@/lib/format";
+import { useSavedPixelSize } from "@/lib/splitter";
+import { errorLogQuery, keys, overviewQuery, reportQuery, stateQuery } from "@/queries";
+import { makeChip, useChip } from "@/stores/toolView";
+import { useWorkspaceStore } from "@/stores/workspace";
+import LeftOutMark from "@/ui/LeftOutMark.vue";
+import ModAvatar from "@/ui/ModAvatar.vue";
+import SeverityCounts from "@/ui/SeverityCounts.vue";
+import type { Diagnostic, Tally } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
-import { countFindings, describeCount, describeError, joinParts } from "../../lib/format";
-import { useSavedPixelSize } from "../../lib/splitter";
-import { useShown } from "../../app/pages";
-import { errorLogQuery, keys, overviewQuery, reportQuery, stateQuery } from "../../queries";
-import { makeChip, useChip } from "../../stores/toolView";
-import { useWorkspaceStore } from "../../stores/workspace";
-import LeftOutMark from "../../ui/LeftOutMark.vue";
-import LevelCounts from "../../ui/LevelCounts.vue";
-import ModAvatar from "../../ui/ModAvatar.vue";
+import { ReorderMods } from "@services/workspace/service";
+
 import HealthCompatibility from "./HealthCompatibility.vue";
 import HealthLog from "./HealthLog.vue";
 import HealthMod from "./HealthMod.vue";
@@ -52,8 +51,8 @@ type RailRow = {
   label: string;
   icon?: string;
   mod?: Mod;
-  levels?: Tally["counts"];
-  count?: number;
+  counts?: Tally["counts"];
+  lines?: number;
 };
 
 /** The rail's pane, wide enough for a long mod name and its counts. */
@@ -88,7 +87,7 @@ const { data: report, error } = useQuery(() => ({
   ...reportQuery(order.value),
   enabled: workspace.isOpen() && !!state.value,
 }));
-const { data: gameLog, error: logError } = useQuery(() => ({ ...errorLogQuery, enabled: workspace.isOpen() }));
+const { data: errorLog, error: logError } = useQuery(() => ({ ...errorLogQuery, enabled: workspace.isOpen() }));
 const visible = useShown();
 // The mods' files may have changed while the page was away.
 onActivated(() => {
@@ -97,26 +96,26 @@ onActivated(() => {
 // A row another page opens counts in the workspace's own order.
 onDeactivated(() => (preview.value = []));
 
-const compatibility = computed(() => report.value?.compatibility.findings ?? []);
-const patches = computed(() => report.value?.patch.findings ?? []);
+const conflicts = computed(() => report.value?.conflicts.diagnostics ?? []);
+const patches = computed(() => report.value?.patch.diagnostics ?? []);
 /** The report's group of each mod, by mod id. */
 const groups = computed(() => keyBy(report.value?.mods ?? [], (group) => group.mod));
-const logRows = computed(() => gameLog.value?.findings ?? []);
+const logRows = computed(() => errorLog.value?.diagnostics ?? []);
 const yours = computed(() =>
-  countFindings(logRows.value.filter((finding) => finding.origin && !workspace.isExternal(finding.origin))),
+  countDiagnostics(logRows.value.filter((row) => row.origin && !workspace.isExternal(row.origin))),
 );
 const external = computed(() =>
-  countFindings(logRows.value.filter((finding) => finding.origin && workspace.isExternal(finding.origin))),
+  countDiagnostics(logRows.value.filter((row) => row.origin && workspace.isExternal(row.origin))),
 );
-const game = computed(() => countFindings(logRows.value.filter((finding) => !finding.origin)));
+const game = computed(() => countDiagnostics(logRows.value.filter((row) => !row.origin)));
 
 /** The name or check asked for. It opens the first view with a row for it. */
 const wanted = computed(() => name || code);
 const landing = computed(() => {
   if (!wanted.value) return { view: "summary", mod: "" };
-  if (compatibility.value.some(matchFinding)) return { view: "compatibility", mod: "" };
-  if (patches.value.some(matchFinding)) return { view: "patch", mod: "" };
-  const owner = mods.value.find((candidate) => groups.value[candidate.id]?.findings?.some(matchFinding));
+  if (conflicts.value.some(matchDiagnostic)) return { view: "conflicts", mod: "" };
+  if (patches.value.some(matchDiagnostic)) return { view: "patch", mod: "" };
+  const owner = mods.value.find((other) => groups.value[other.id]?.diagnostics?.some(matchDiagnostic));
   if (owner) return { view: "mod", mod: owner.id };
   return { view: logRows.value.some(matchLogRow) ? "log" : "summary", mod: "" };
 });
@@ -126,7 +125,7 @@ const panes = computed<SplitterItem[]>(() =>
   shown.value === "summary" ? [VIEW] : [{ ...RAIL, defaultSize: railWidth.size() }, VIEW],
 );
 const currentId = computed(() => mod || landing.value.mod);
-const current = computed(() => mods.value.find((candidate) => candidate.id === currentId.value) ?? mods.value[0]);
+const current = computed(() => mods.value.find((other) => other.id === currentId.value) ?? mods.value[0]);
 const filter = shallowRef(name);
 watch(
   () => name,
@@ -138,14 +137,16 @@ watch(
   () => code,
   (next) => (checks.value = next ? [next] : []),
 );
-/** The findings of the view shown, where the route's row is the index of the open one. */
-const shownFindings = computed(() => listFindings(shown.value, current.value?.id));
-const openFinding = computed((): Finding | undefined => (row ? shownFindings.value[Number(row)] : undefined));
+/** The diagnostics of the view shown, where the route's row is the index of the open one. */
+const shownDiagnostics = computed(() => listDiagnostics(shown.value, current.value?.id));
+const opened = computed((): Diagnostic | undefined => (row ? shownDiagnostics.value[Number(row)] : undefined));
 useChip(() => {
-  const finding = openFinding.value;
-  const site = finding?.sites?.[0];
+  if (!opened.value) return null;
+
+  const { code: check, key, sites } = opened.value;
+  const site = sites?.[0];
   const where = site ? ` at ${site.place.path} line ${site.line}` : "";
-  return finding ? makeChip(finding.code, `Health's ${finding.code} finding about ${finding.name}${where}`) : null;
+  return makeChip(check, `Health's ${check} diagnostic about ${key}${where}`);
 });
 
 const { data: overview } = useQuery(() => ({
@@ -164,7 +165,7 @@ const { mutate: reorder, isLoading: saving } = useMutation({
 watch([() => id, () => ids.value.join()], () => {
   preview.value = [];
 });
-// A row's index points at another finding in another order's report.
+// A row's index points at another diagnostic in another order's report.
 watch(order, (next, previous) => {
   if (visible.value && row && !isEqual(next, previous))
     void router.replace({ query: { ...router.currentRoute.value.query, row: undefined } });
@@ -177,12 +178,12 @@ const rail = computed((): { title: string; rows: RailRow[] }[] =>
       title: "Workspace",
       rows: [
         {
-          view: "compatibility",
+          view: "conflicts",
           label: "Compatibility",
           icon: "i-lucide-git-merge",
-          levels: report.value?.compatibility.counts,
+          counts: report.value?.conflicts.counts,
         },
-        { view: "patch", label: "Patches", icon: "i-lucide-history", levels: report.value?.patch.counts },
+        { view: "patch", label: "Patches", icon: "i-lucide-history", counts: report.value?.patch.counts },
       ],
     },
     { title: "Your mods", rows: mods.value.filter((workspaceMod) => !workspaceMod.external).map(toModRow) },
@@ -191,8 +192,8 @@ const rail = computed((): { title: string; rows: RailRow[] }[] =>
       rows: mods.value.filter((workspaceMod) => workspaceMod.external).map(toModRow),
     },
     {
-      title: "Game log",
-      rows: [{ view: "log", label: "error.log", icon: "i-lucide-terminal", count: yours.value }],
+      title: "Error log",
+      rows: [{ view: "log", label: "error.log", icon: "i-lucide-terminal", lines: yours.value }],
     },
   ].filter((group) => group.rows.length),
 );
@@ -203,18 +204,18 @@ function toModRow(workspaceMod: Mod): RailRow {
     view: "mod",
     mod: workspaceMod,
     label: workspaceMod.descriptor.name,
-    levels: groups.value[workspaceMod.id]?.counts,
+    counts: groups.value[workspaceMod.id]?.counts,
   };
 }
 
-/** matchFinding reports whether a finding has the name or check asked for. */
-function matchFinding(finding: Finding): boolean {
-  return name ? finding.name === name : finding.code === code;
+/** matchDiagnostic reports whether a diagnostic has the name or check asked for. */
+function matchDiagnostic(diagnostic: Diagnostic): boolean {
+  return name ? diagnostic.key === name : diagnostic.code === code;
 }
 
 /** matchLogRow reports whether a log row mentions the name or has the check asked for. */
-function matchLogRow(finding: Finding): boolean {
-  return name ? joinParts(finding.message).includes(name) : finding.code === code;
+function matchLogRow(diagnostic: Diagnostic): boolean {
+  return name ? joinSegments(diagnostic.sentence).includes(name) : diagnostic.code === code;
 }
 
 /** isShown reports whether a row of the rail is the view shown. */
@@ -222,35 +223,35 @@ function isShown(railRow: RailRow): boolean {
   return railRow.view === shown.value && (!railRow.mod || railRow.mod.id === current.value?.id);
 }
 
-/** listFindings returns the findings the given view lists, in row order. */
-function listFindings(view: string, modId?: string): Finding[] {
-  if (view === "compatibility") return compatibility.value;
+/** listDiagnostics returns the diagnostics the given view lists, in row order. */
+function listDiagnostics(view: string, modId?: string): Diagnostic[] {
+  if (view === "conflicts") return conflicts.value;
   if (view === "patch") return patches.value;
   if (view === "log") return logRows.value;
-  return view === "mod" ? (groups.value[modId ?? ""]?.findings ?? []) : [];
+  return view === "mod" ? (groups.value[modId ?? ""]?.diagnostics ?? []) : [];
 }
 
-/** show shows a view, with a mod and a finding open if given. It clears the filter and the checks picked. */
-function show(next: string, modId?: string, finding?: Finding): void {
+/** show shows a view, with a mod and a diagnostic open if given. It clears the filter and the checks picked. */
+function show(next: string, modId?: string, diagnostic?: Diagnostic): void {
   filter.value = "";
   checks.value = [];
   void router.replace({
-    query: { view: next, mod: modId, row: finding && String(listFindings(next, modId).indexOf(finding)) },
+    query: { view: next, mod: modId, row: diagnostic && String(listDiagnostics(next, modId).indexOf(diagnostic)) },
   });
 }
 
-/** showCheck shows compatibility with its rows filtered to one check. */
+/** showCheck shows the conflicts with their rows filtered to one check. */
 function showCheck(check: string): void {
-  void router.replace({ query: { view: "compatibility", code: check } });
+  void router.replace({ query: { view: "conflicts", code: check } });
 }
 
-/** openRow opens a finding of the view shown. */
-function openRow(finding: Finding): void {
+/** openRow opens a diagnostic of the view shown. */
+function openRow(diagnostic: Diagnostic): void {
   void router.replace({
     query: {
       view: shown.value,
       mod: shown.value === "mod" ? current.value?.id : undefined,
-      row: String(shownFindings.value.indexOf(finding)),
+      row: String(shownDiagnostics.value.indexOf(diagnostic)),
       name: name || undefined,
       code: code || undefined,
     },
@@ -272,7 +273,7 @@ function openRow(finding: Finding): void {
       v-if="logError && shown !== 'log'"
       color="error"
       variant="subtle"
-      title="The game's log could not be read. Run the game once to write it."
+      title="The error log could not be read. Run the game once to write it."
       :description="logError.message"
       class="mx-4 mb-4 shrink-0"
     />
@@ -312,9 +313,9 @@ function openRow(finding: Finding): void {
                 <UIcon name="i-lucide-package" class="size-3.5 shrink-0 text-dimmed" aria-label="External mod" />
               </UTooltip>
               <LeftOutMark v-if="railRow.mod?.leftOut" />
-              <LevelCounts v-if="railRow.levels" :levels="railRow.levels" />
-              <span v-else-if="railRow.count !== undefined" class="shrink-0 text-11 text-toned tabular-nums">
-                {{ describeCount(railRow.count) }}
+              <SeverityCounts v-if="railRow.counts" :counts="railRow.counts" />
+              <span v-else-if="railRow.lines !== undefined" class="shrink-0 text-11 text-toned tabular-nums">
+                {{ describeCount(railRow.lines) }}
               </span>
             </button>
           </template>
@@ -325,23 +326,23 @@ function openRow(finding: Finding): void {
           <HealthLog
             v-if="shown === 'log'"
             v-model:filter="filter"
-            :log="gameLog"
+            :log="errorLog"
             :error="logError"
             :mods="mods"
             :groups="report?.mods ?? []"
             :yours="yours"
             :external="external"
             :game="game"
-            :opened="openFinding"
+            :opened="opened"
             @open="openRow"
-            @fix="(modId, finding) => show('mod', modId, finding)"
+            @fix="(modId, diagnostic) => show('mod', modId, diagnostic)"
           />
           <p v-else-if="!report" class="p-6 text-12 text-dimmed">Checking the mods.</p>
           <HealthSummary
             v-else-if="shown === 'summary'"
             :mods="mods"
             :report="report"
-            :log="gameLog"
+            :log="errorLog"
             :yours="yours"
             :external="external"
             :game="game"
@@ -349,14 +350,14 @@ function openRow(finding: Finding): void {
             @check="showCheck"
           />
           <HealthCompatibility
-            v-else-if="shown === 'compatibility'"
+            v-else-if="shown === 'conflicts'"
             v-model:order="order"
             v-model:filter="filter"
             v-model:checks="checks"
-            :findings="compatibility"
+            :diagnostics="conflicts"
             :changes="report.changes ?? []"
             :mods="mods"
-            :opened="openFinding"
+            :opened="opened"
             :dirty="dirty"
             :saving="saving"
             @open="openRow"
@@ -366,8 +367,8 @@ function openRow(finding: Finding): void {
             v-else-if="shown === 'patch'"
             v-model:filter="filter"
             v-model:checks="checks"
-            :findings="patches"
-            :opened="openFinding"
+            :diagnostics="patches"
+            :opened="opened"
             @open="openRow"
           />
           <HealthMod
@@ -376,17 +377,17 @@ function openRow(finding: Finding): void {
             v-model:filter="filter"
             v-model:checks="checks"
             :mod="current"
-            :findings="groups[current.id]?.findings ?? []"
+            :diagnostics="groups[current.id]?.diagnostics ?? []"
             :languages="groups[current.id]?.languages ?? []"
             :overview="currentOverview"
             :log="logRows"
-            :compatibility="compatibility"
+            :conflicts="conflicts"
             :patches="patches"
-            :opened="openFinding"
+            :opened="opened"
             @open="openRow"
-            @log="(finding) => show('log', undefined, finding)"
-            @patch="(finding) => show('patch', undefined, finding)"
-            @compatibility="(finding) => show('compatibility', undefined, finding)"
+            @log="(diagnostic) => show('log', undefined, diagnostic)"
+            @patch="(diagnostic) => show('patch', undefined, diagnostic)"
+            @conflict="(diagnostic) => show('conflicts', undefined, diagnostic)"
           />
         </section>
       </template>

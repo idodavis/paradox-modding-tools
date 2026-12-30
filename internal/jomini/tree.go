@@ -73,8 +73,8 @@
 //     parenthesized, as opinion(scope:ruler) is.
 //   - Anything else is text, such as a quoted text with spaces.
 //
-// A chain splits into its links at each dot outside brackets and quotes, as
-// scope:x.var:y.z does, and a link into its prefix and its name at its first
+// A chain splits into its steps at each dot outside brackets and quotes, as
+// scope:x.var:y.z does, and a step into its prefix and its name at its first
 // colon. A key path is segments joined by /, each a glob, <number> for a key
 // written as a number or a date, or ** for any depth.
 //
@@ -100,7 +100,7 @@
 // # Robustness
 //
 // Parse never fails. It keeps the statements it could read, and reports each
-// problem as a Problem with one of these codes:
+// diagnostic as a Diagnostic with one of these codes:
 //
 //   - unclosed-block: a block is never closed, and runs to the end of the
 //     text.
@@ -123,6 +123,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf16"
+
+	"paradox-modding-tools/internal/facts"
 )
 
 // Span is a half-open range of bytes in a text.
@@ -144,13 +146,55 @@ type Position struct {
 	Column int `json:"column"`
 }
 
-// Problem is one problem found in a text.
-type Problem struct {
-	// Code is one of the package doc's codes, or the loc package's.
-	Code string `json:"code"`
+// Fix is an edit offered for a diagnostic.
+type Fix struct {
+	Label   string `json:"label"`
+	IsGuess bool   `json:"isGuess,omitempty"`
+	Edits   []Edit `json:"edits,omitempty"`
+}
 
-	Message string `json:"message"`
-	Span    Span   `json:"span"`
+// DiagnosticSite is a spot in a file that a diagnostic or one of its related sites points at.
+type DiagnosticSite struct {
+	Path         string `json:"path"`
+	RelativePath string `json:"relativePath"`
+	Origin       string `json:"origin"`
+	FileIndex    int32  `json:"-"`
+	Span         Span   `json:"span"`
+	Range        Range  `json:"range"`
+}
+
+// MakeDiagnostic builds a Diagnostic from pmt.yaml's check row for code, capping its severity by
+// src and formatting its sentence with positional args.
+func MakeDiagnostic(code string, span Span, src facts.Source, args ...string) Diagnostic {
+	check, _ := facts.LookupCheck(code)
+
+	return Diagnostic{
+		Code:     code,
+		Label:    check.Title,
+		Severity: facts.CapSeverity(check.Severity, src),
+		Topic:    check.Topic,
+		Span:     span,
+		Sentence: facts.FormatSentence(check.Sentence, args...),
+		Args:     args,
+		Source:   src,
+	}
+}
+
+// Diagnostic is one thing that is wrong at a place, with the source that says so and a code
+// that names what is wrong.
+type Diagnostic struct {
+	Code     string            `json:"code"`
+	Label    string            `json:"label"`
+	Severity facts.Severity    `json:"severity"`
+	Topic    string            `json:"topic"`
+	Span     Span              `json:"span"`
+	Range    Range             `json:"range"`
+	Sentence string            `json:"sentence"`
+	Args     []string          `json:"-"`
+	Source   facts.Source      `json:"-"`
+	Facts    map[string]string `json:"facts,omitempty"`
+	Fixes    []Fix             `json:"fixes,omitempty"`
+	Related  []DiagnosticSite  `json:"related,omitempty"`
 }
 
 // Lines is the line index of a text. A line ends at \n, \r\n or a lone \r.
@@ -313,13 +357,13 @@ func (s Statement) ResolveValueSpan() Span {
 	return Span{}
 }
 
-// Tree is the parse of one text, with its comments, problems and line index.
+// Tree is the parse of one text, with its comments, diagnostics and line index.
 type Tree struct {
-	Src        string
-	Statements []Statement
-	Comments   []Span
-	Problems   []Problem
-	Lines      Lines
+	Src         string
+	Statements  []Statement
+	Comments    []Span
+	Diagnostics []Diagnostic
+	Lines       Lines
 }
 
 // Text returns the source text a span covers.
@@ -345,7 +389,7 @@ func (t *Tree) UnquotedSpan(span Span) Span {
 
 // ParseBracketed parses a span's text as a bracketed data call, such as
 // [Root.GetName], or returns false.
-func (t *Tree) ParseBracketed(span Span) (Call, bool) {
+func (t *Tree) ParseBracketed(span Span) (DataCall, bool) {
 	return ParseBracketed(t.Unquoted(span), t.UnquotedSpan(span).Start)
 }
 
@@ -421,6 +465,107 @@ func (t *Tree) FindChildValue(statement int32, key string) (string, bool) {
 	}
 
 	return t.Unquoted(t.Statements[child].Value), true
+}
+
+// CommentSpan returns the byte span covering the contiguous standalone comment
+// lines directly above a statement, or an empty Span when none is attached.
+func (t *Tree) CommentSpan(statement int32) Span {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return Span{}
+	}
+
+	start := t.Statements[statement].Span.Start
+	line := t.Lines.ToPosition(start).Line
+	after := sort.Search(len(t.Comments), func(i int) bool { return t.Comments[i].Start >= start })
+
+	first, last, count := -1, -1, 0
+	for pos := after - 1; pos >= 0; pos-- {
+		comment := t.Comments[pos]
+		above := line - count - 1
+		if t.Lines.ToPosition(comment.Start).Line != above ||
+			strings.TrimSpace(t.Src[t.Lines.LineSpan(above).Start:comment.Start]) != "" {
+			break
+		}
+
+		first = comment.Start
+		if last < 0 {
+			last = comment.End
+		}
+
+		count++
+	}
+
+	if first < 0 {
+		return Span{}
+	}
+
+	return Span{Start: first, End: last}
+}
+
+// ConstantsUsed returns the top-level @constant statement indices declared above
+// statement that statement (or any constant it uses) references, in document order.
+func (t *Tree) ConstantsUsed(statement int32) []int32 {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return nil
+	}
+
+	used := map[int32]bool{}
+	var collect func(idx int32, limit int)
+	collect = func(idx int32, limit int) {
+		for pos := idx; pos < t.Statements[idx].Last; pos++ {
+			cur := t.Statements[pos]
+			for _, span := range []Span{cur.Key, cur.Tag, cur.Value} {
+				if span.IsEmpty() {
+					continue
+				}
+
+				text := t.Unquoted(span)
+				switch Classify(text) {
+				case ClassConstant:
+					if decl, ok := t.findConstantStmt(text[1:], limit); ok && !used[decl] {
+						used[decl] = true
+						collect(decl, t.Statements[decl].Span.Start)
+					}
+
+				case ClassExpression:
+					for _, constSpan := range ListConstants(text, t.UnquotedSpan(span).Start) {
+						if decl, ok := t.findConstantStmt(t.Text(constSpan), limit); ok && !used[decl] {
+							used[decl] = true
+							collect(decl, t.Statements[decl].Span.Start)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	collect(statement, t.Statements[statement].Span.Start)
+	if len(used) == 0 {
+		return nil
+	}
+
+	out := make([]int32, 0, len(used))
+	for idx := range used {
+		out = append(out, idx)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func (t *Tree) findConstantStmt(name string, offset int) (int32, bool) {
+	declared := "@" + name
+	count := sort.Search(len(t.Statements), func(i int) bool { return t.Statements[i].Span.Start >= offset })
+
+	for stmt := int32(count - 1); stmt > 0; stmt-- {
+		cur := t.Statements[stmt]
+		if cur.Span.End <= offset && t.Text(cur.Key) == declared && t.Text(cur.Op) == "=" {
+			return stmt, true
+		}
+	}
+
+	return 0, false
 }
 
 // FindComment returns the comment lines just above a statement, joined by

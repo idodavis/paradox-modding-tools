@@ -6,42 +6,22 @@
 import * as workspace$0 from "../workspace/models.js";
 
 /**
- * Change is one changed file as git status reports it.
+ * A Change is one changed file entry reported by git status or git show.
  */
 export interface Change {
     "path": string;
-
-    /**
-     * From is a rename's old path.
-     */
     "from"?: string;
-
-    /**
-     * Status is modified, added, deleted, renamed, untracked or conflict.
-     */
     "status": string;
-
-    /**
-     * Staged and Unstaged mark a change in the index and in the working tree.
-     */
     "staged": boolean;
     "unstaged": boolean;
-
-    /**
-     * Place is empty while no workspace is open.
-     */
     "place": workspace$0.Place;
 }
 
 /**
- * Commit is one commit of the log.
+ * A Commit is one commit entry in a repository's log.
  */
 export interface Commit {
     "hash": string;
-
-    /**
-     * Short is the abbreviated hash.
-     */
     "short": string;
     "parents": string[] | null;
     "date": string;
@@ -50,44 +30,28 @@ export interface Commit {
 }
 
 /**
- * LineChange is one run of lines changed from the last commit. A removed run
- * has no line left, so it is marked on the line before it.
+ * A Hunk is one contiguous run of lines changed against a file's last commit. Removed runs mark the
+ * preceding line.
  */
-export interface LineChange {
-    /**
-     * Kind is "added", "changed" or "removed".
-     */
+export interface Hunk {
     "kind": string;
-
-    /**
-     * Start and End count lines from 1.
-     */
     "start": number;
     "end": number;
 }
 
 /**
- * Ref is one branch, remote branch or tag.
+ * A Ref is one branch, remote branch or git tag of a repository.
  */
 export interface Ref {
     "name": string;
-
-    /**
-     * Type is branch, remote or tag, or "" for any other name a commit carries.
-     */
-    "type": string;
+    "kind": string;
     "hash": string;
-
-    /**
-     * Date is the commit's date, or an annotated tag's own. It is the zero time
-     * without one.
-     */
     "date": string;
     "current": boolean;
 }
 
 /**
- * Remote is one remote of a repository.
+ * A Remote is one configured fetch remote of a repository.
  */
 export interface Remote {
     "label": string;
@@ -95,42 +59,22 @@ export interface Remote {
 }
 
 /**
- * Repository is one git repository among the workspace's own folders.
+ * A Repository is one git repository covering one or more writable workspace origins.
  */
 export interface Repository {
     "root": string;
-
-    /**
-     * Origins holds the origins of its folders: the agent folder's first,
-     * then its mods' ids in load order.
-     */
     "origins": string[] | null;
 }
 
 /**
- * Status is what git status reports for one repository.
+ * A Status summarizes one git repository's branch, ahead/behind counts, changes and ignored paths.
  */
 export interface Status {
-    /**
-     * Branch is "" when HEAD is detached.
-     */
     "branch": string;
-
-    /**
-     * Upstream is "" when the branch follows none.
-     */
     "upstream": string;
-
-    /**
-     * Initial is set while the branch has no commit yet.
-     */
     "initial": boolean;
     "ahead": number;
     "behind": number;
     "changes": Change[] | null;
-
-    /**
-     * Ignored holds empty places while no workspace is open.
-     */
     "ignored": workspace$0.Place[] | null;
 }

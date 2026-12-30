@@ -42,9 +42,9 @@ type Segment struct {
 	// by a sample of its value, and "" for any other piece.
 	Sample string `json:"sample"`
 
-	// Call is the parsed data call of a call piece. It is nil if the text is
-	// no call, such as ['x'].
-	Call *jomini.Call `json:"-"`
+	// DataCall is the parsed data call of a call piece. It is nil if the text is
+	// no data call, such as ['x'].
+	DataCall *jomini.DataCall `json:"-"`
 
 	// Meaning is what a data call puts in the text, in plain words, as
 	// "her/his". It is "" for any other piece, for a call nothing is known
@@ -88,7 +88,7 @@ func parseMarkup(text string, start, base int) []Segment {
 	var markup Markup
 	var inner string
 	var end int
-	var call *jomini.Call
+	var dataCall *jomini.DataCall
 	opening := 1
 
 	switch text[start] {
@@ -117,7 +117,7 @@ func parseMarkup(text string, start, base int) []Segment {
 
 		markup, inner, end = MarkupCall, text[start+1:closing-1], closing
 		if parsed, ok := jomini.ParseCall(inner, base+start+1); ok {
-			call = &parsed
+			dataCall = &parsed
 		}
 
 	case '#':
@@ -142,7 +142,7 @@ func parseMarkup(text string, start, base int) []Segment {
 		Text:     inner,
 		Span:     jomini.Span{Start: base + start, End: base + end},
 		TextSpan: jomini.Span{Start: textStart, End: textStart + len(inner)},
-		Call:     call,
+		DataCall: dataCall,
 	}}
 }
 
@@ -265,10 +265,11 @@ func ListNames(segment Segment) []Segment {
 	return nil
 }
 
-// ListMarkupFaults returns a loc-markup problem for each data call not closed
-// on its line, and each format ended with #. or #, where the game wants #!.
-func ListMarkupFaults(segments []Segment) []jomini.Problem {
-	var faults []jomini.Problem
+// ListMarkupDiagnostics returns an unknown-text-markup diagnostic for each data
+// call not closed on its line, and each format ended with #. or #, where the
+// game wants #!.
+func ListMarkupDiagnostics(segments []Segment) []jomini.Diagnostic {
+	var diagnostics []jomini.Diagnostic
 
 	for _, segment := range segments {
 		if segment.Markup != MarkupText {
@@ -280,16 +281,25 @@ func ListMarkupFaults(segments []Segment) []jomini.Problem {
 
 			switch {
 			case rest[0] == '[' && isCallStart(rest[1:]):
-				faults = append(faults, problem("loc-markup", "a data call has no closing ]",
-					jomini.Span{Start: start, End: start + 1}))
+				diagnostics = append(diagnostics, makeDiagnostic(
+					"unknown-text-markup",
+					"the [ of a data call has no ] after it on its line",
+					jomini.Span{Start: start, End: start + 1},
+					"the [ of a data call has no ] after it on its line",
+				))
+
 			case strings.HasPrefix(rest, "#.") || strings.HasPrefix(rest, "#,"):
-				faults = append(faults, problem("loc-markup", "a format ends with #!",
-					jomini.Span{Start: start, End: start + 2}))
+				diagnostics = append(diagnostics, makeDiagnostic(
+					"unknown-text-markup",
+					"a format ends with #!",
+					jomini.Span{Start: start, End: start + 2},
+					"a format ends with #!",
+				))
 			}
 		}
 	}
 
-	return faults
+	return diagnostics
 }
 
 // isCallStart reports whether a text after a [ starts like a data call, so a

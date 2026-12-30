@@ -1,6 +1,3 @@
-// report.go builds the report of one load order: it runs the lists of
-// findings, grades them, then words, folds, groups and counts them.
-
 package health
 
 import (
@@ -13,59 +10,50 @@ import (
 	"time"
 	"weak"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/loc"
 	"paradox-modding-tools/services/app"
-	"paradox-modding-tools/services/lsp"
+	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
-// build is one load order's report, built or being built, shared by every
-// caller that asks for it.
-type build struct {
-	stamp stamp
+const (
+	checkCoverage          = "language-coverage"
+	checkMissingDependency = "missing-dependency"
+	checkStaleDumps        = "stale-dumps"
+	checkUnmountedFolder   = "folder-the-game-never-reads"
+	argsSep                = "\x00"
+	factArgs               = "\x00args"
+)
 
-	// done is closed once the report is built.
-	done chan struct{}
-
-	report Report
-	err    error
+type reportBuild struct {
+	snapshot reportSnapshot
+	done     chan struct{}
+	report   Report
+	err      error
 }
 
-// stamp is what a report is built from. A kept report is out of date once
-// the workspace's stamp is another. Its weak pointers keep no session, index
-// or load order alive.
-type stamp struct {
-	session weak.Pointer[workspace.Session]
-	mods    weak.Pointer[index.Index]
-	order   weak.Pointer[[]workspace.Mod]
-
-	// edits counts the editor's changes to its buffers.
-	edits int64
-
-	// config is config.json's revision.
-	config int
+type reportSnapshot struct {
+	workspace weak.Pointer[workspace.Workspace]
+	index     weak.Pointer[index.Index]
+	edits     int64
+	config    int
 }
 
-// coverageCode is the finding that says how far a language covers a mod.
-const coverageCode = "coverage"
-
-// BuildReport returns the report of the mods' problems in a load order. An
-// empty order is the workspace's own; another is a preview, which is not
-// saved. A report is built once and kept until the workspace, its files, the
-// editor's unsaved text or config.json change. It returns an error if no
-// workspace is open or the order does not name each mod once.
+// BuildReport returns the diagnostic report for order, or for the workspace's saved order when
+// order is empty. Previewed load orders mutate no files and save no config.
 func (s *Service) BuildReport(order []string) (Report, error) {
-	ws, err := s.Workspace.Session()
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return Report{}, err
 	}
 
 	if len(order) == 0 {
-		order = listIDs(*ws.Order.Load())
+		order = listModIDs(ws.Order)
 	}
 
 	kept, isNew := s.findBuild(ws, order)
@@ -79,7 +67,7 @@ func (s *Service) BuildReport(order []string) (Report, error) {
 	return kept.report, kept.err
 }
 
-func listIDs(mods []workspace.Mod) []string {
+func listModIDs(mods []workspace.Mod) []string {
 	ids := make([]string, len(mods))
 	for position, mod := range mods {
 		ids[position] = mod.ID
@@ -88,31 +76,27 @@ func listIDs(mods []workspace.Mod) []string {
 	return ids
 }
 
-// findBuild returns the build of a load order's report and whether the
-// caller is to build it; a caller that finds one being built waits for it. A
-// build of another stamp, or one that failed, is replaced. Only the
-// workspace's own order and the last preview are kept.
-func (s *Service) findBuild(ws *workspace.Session, order []string) (*build, bool) {
-	now := stamp{
-		session: weak.Make(ws),
-		mods:    weak.Make(ws.Mods.Load()),
-		order:   weak.Make(ws.Order.Load()),
-		edits:   ws.Edits.Load(),
-		config:  s.Workspace.Config.Revision(),
+func (s *Service) findBuild(ws *workspace.Workspace, order []string) (*reportBuild, bool) {
+	now := reportSnapshot{
+		workspace: weak.Make(ws),
+		index:     weak.Make(ws.Index),
+		edits:     ws.Edits(),
+		config:    s.Workspace.Config.Revision(),
 	}
-	key, own := strings.Join(order, " "), strings.Join(listIDs(*ws.Order.Load()), " ")
+	key := strings.Join(order, " ")
+	own := strings.Join(listModIDs(ws.Order), " ")
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if kept, ok := s.reports[key]; ok && kept.stamp == now && !kept.failed() {
+	if kept, ok := s.reports[key]; ok && kept.snapshot == now && !kept.failed() {
 		return kept, false
 	}
 
-	next := &build{stamp: now, done: make(chan struct{})}
-	reports := map[string]*build{key: next}
+	next := &reportBuild{snapshot: now, done: make(chan struct{})}
+	reports := map[string]*reportBuild{key: next}
 	for other, kept := range s.reports {
-		if other != key && kept.stamp == now && (other == own || key == own) {
+		if other != key && kept.snapshot == now && (other == own || key == own) {
 			reports[other] = kept
 		}
 	}
@@ -122,8 +106,7 @@ func (s *Service) findBuild(ws *workspace.Session, order []string) (*build, bool
 	return next, true
 }
 
-// failed reports whether the build is done and ended in an error.
-func (b *build) failed() bool {
+func (b *reportBuild) failed() bool {
 	select {
 	case <-b.done:
 		return b.err != nil
@@ -132,60 +115,62 @@ func (b *build) failed() bool {
 	}
 }
 
-// makeReport builds the report of a load order. Any order but the
-// workspace's own is a preview, which reads no file again. It returns an
-// error if the order does not name each mod once.
-func (s *Service) makeReport(ws *workspace.Session, order []string) (Report, error) {
-	base := ws.Mods.Load()
-	mods, ids := base, listIDs(*ws.Order.Load())
+func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, error) {
+	judgedWS, ids := ws, listModIDs(ws.Order)
 	isPreview := !slices.Equal(order, ids)
 	if isPreview {
-		previewed, err := ws.PreviewOrder(order)
+		previewed, err := ws.WithOrder(order)
 		if err != nil {
 			return Report{}, err
 		}
 
-		mods, ids = previewed, order
+		judgedWS, ids = previewed, order
 	}
 
 	var record app.Workspace
-	for _, candidate := range s.Workspace.Config.Config().Workspaces {
-		if candidate.ID == ws.ID {
-			record = candidate
+	for _, entry := range s.Workspace.Config.Config().Workspaces {
+		if entry.ID == ws.ID {
+			record = entry
 		}
 	}
 
-	// The compatibility checks see only the mods the workspace checks.
-	checked := listChecked(ids, record)
-	compatible := mods.Narrow(checked)
-	definitions, messages := listOwnSites(mods)
-	shared := slices.DeleteFunc(slices.Clone(messages), func(site index.Site) bool { return !compatible.Covers(site.File) })
-	kept, defined := findKept(ws, compatible, definitions)
-	paths, declared := listShippedPaths(compatible), listDeclared(ws)
+	checked := listCheckedMods(ids, record)
+	compatibleWS := *judgedWS
+	compatibleWS.Index = judgedWS.Index.Narrow(checked)
+	compatible := compatibleWS.Index
 
-	lists := []func() []Finding{
-		func() (findings []Finding) {
+	definitions, localizations := listOwnSites(judgedWS.Index)
+	shared := slices.DeleteFunc(slices.Clone(localizations), func(site index.Site) bool {
+		return !compatible.Covers(site.File)
+	})
+	kept, defined := findKept(&compatibleWS, compatible, definitions)
+	paths, declared := listShippedPaths(compatible), listDeclared(judgedWS)
+
+	lists := []func() []Diagnostic{
+		func() []Diagnostic {
+			var out []Diagnostic
 			for _, reference := range defined {
-				findings = append(findings, listDefinitionFindings(ws, compatible, reference, kept[reference])...)
+				out = append(out, listDefinitionDiagnostics(&compatibleWS, compatible, reference, kept[reference])...)
 			}
 
-			return findings
+			return out
 		},
-		func() (findings []Finding) {
-			for _, path := range paths {
-				findings = append(findings, listPathFindings(ws, compatible, path)...)
+		func() []Diagnostic {
+			var out []Diagnostic
+			for _, relPath := range paths {
+				out = append(out, listPathDiagnostics(&compatibleWS, compatible, relPath)...)
 			}
 
-			return findings
+			return out
 		},
-		func() []Finding { return listSharedMessages(ws, compatible, shared) },
-		func() []Finding { return listDescriptors(ws, mods) },
-		func() []Finding { return listStaleDumps(ws, mods) },
-		func() []Finding { return listUnmounted(ws, mods) },
-		func() []Finding { return listDiagnostics(ws, base, mods) },
-		func() []Finding { return listCoverage(ws, mods, messages) },
+		func() []Diagnostic { return listSharedLocalizations(&compatibleWS, compatible, shared) },
+		func() []Diagnostic { return listDescriptors(judgedWS) },
+		func() []Diagnostic { return listStaleDumps(judgedWS) },
+		func() []Diagnostic { return listUnmountedFolders(judgedWS) },
+		func() []Diagnostic { return s.listEditorDiagnostics(ws, judgedWS) },
+		func() []Diagnostic { return listCoverage(judgedWS, localizations) },
 	}
-	results := make([][]Finding, len(lists))
+	results := make([][]Diagnostic, len(lists))
 	var group sync.WaitGroup
 	for position, list := range lists {
 		group.Go(func() { results[position] = list() })
@@ -193,49 +178,55 @@ func (s *Service) makeReport(ws *workspace.Session, order []string) (Report, err
 
 	group.Wait()
 
-	findings, pairs := dropRepeatedTies(slices.Concat(results...)), record.IgnoredPairs
-	resolveFindings(ws, findings, ids, declared, pairs)
-	pairFindings := listPairFindings(ws, compatible, findings, pairs)
-	report := groupReport(slices.Concat(findings, pairFindings), ids, s.listExternal())
+	diagnostics := dropRepeatedTies(slices.Concat(results...))
+	pairs := record.IgnoredPairs
+	resolveDiagnostics(judgedWS, diagnostics, ids, declared, pairs)
+	pairDiagnostics := listPairDiagnostics(judgedWS, compatible, diagnostics, pairs)
+	report := groupReport(slices.Concat(diagnostics, pairDiagnostics), ids, s.listExternal())
 	if isPreview {
-		previous := base.Narrow(checked)
-		report.Changes = append(listDefinitionChanges(ws, previous, compatible, kept),
-			listPathChanges(previous, compatible, paths)...)
-		slices.SortFunc(report.Changes, func(first, second Change) int {
-			return cmp.Or(cmp.Compare(first.Database, second.Database), cmp.Compare(first.Name, second.Name))
+		previous := ws.Index.Narrow(checked)
+		report.Changes = append(
+			listDefinitionChanges(judgedWS, previous, compatible, kept),
+			listPathChanges(previous, compatible, paths)...,
+		)
+		slices.SortFunc(report.Changes, func(first, second WinnerChange) int {
+			return cmp.Or(
+				cmp.Compare(first.Database, second.Database),
+				cmp.Compare(first.Key, second.Key),
+			)
 		})
 	}
 
 	return report, nil
 }
 
-// listOwnSites returns the mods' own definitions, an alias not counted, and
-// their messages in every language, each in load order.
-func listOwnSites(mods *index.Index) (definitions, messages []index.Site) {
-	for _, file := range mods.ListOwnFiles() {
-		for position, occurrence := range mods.Occurrences[file] {
+func listOwnSites(modIndex *index.Index) (definitions, localizations []index.Site) {
+	for _, file := range modIndex.ListOwnFiles() {
+		for position, occurrence := range modIndex.Occurrences[file] {
 			site := index.Site{File: file, Occurrence: int32(position)}
 			if occurrence.Own {
 				definitions = append(definitions, site)
 			}
 
 			if occurrence.Role == index.RoleLocalizes {
-				messages = append(messages, site)
+				localizations = append(localizations, site)
 			}
 		}
 	}
 
-	return definitions, messages
+	return definitions, localizations
 }
 
-// findKept returns the copy the game keeps of each name the definitions
-// define, and those names in the order first defined. A definition outside
-// the index, and a name the game keeps no copy of, are left out.
-func findKept(ws *workspace.Session, mods *index.Index, definitions []index.Site) (map[lang.Reference]index.Winner, []lang.Reference) {
-	covered := slices.DeleteFunc(slices.Clone(definitions), func(site index.Site) bool { return !mods.Covers(site.File) })
-	kept, defined := map[lang.Reference]index.Winner{}, []lang.Reference{}
-	for _, reference := range listUnique(covered, mods.ToReference) {
-		if winner, ok := mods.FindKept(ws.Schema, reference); ok {
+func findKept(
+	ws *workspace.Workspace, modIndex *index.Index, definitions []index.Site,
+) (map[lang.Reference]index.Winner, []lang.Reference) {
+	covered := slices.DeleteFunc(slices.Clone(definitions), func(site index.Site) bool {
+		return !modIndex.Covers(site.File)
+	})
+	kept := make(map[lang.Reference]index.Winner)
+	var defined []lang.Reference
+	for _, reference := range listUnique(covered, modIndex.ToReference) {
+		if winner, ok := modIndex.FindKept(ws.Schema, reference); ok {
 			kept[reference] = winner
 			defined = append(defined, reference)
 		}
@@ -244,11 +235,9 @@ func findKept(ws *workspace.Session, mods *index.Index, definitions []index.Site
 	return kept, defined
 }
 
-// listDeclared returns the pairs of mods where the first depends on the
-// second, directly or not. A dependency the workspace lacks is left out.
-func listDeclared(ws *workspace.Session) map[[2]string]bool {
-	declared := map[[2]string]bool{}
-	for _, mod := range *ws.Order.Load() {
+func listDeclared(ws *workspace.Workspace) map[[2]string]bool {
+	declared := make(map[[2]string]bool)
+	for _, mod := range ws.Order {
 		for _, dependency := range ws.ListDependencies(mod.ID) {
 			declared[[2]string{mod.ID, dependency}] = true
 		}
@@ -257,115 +246,155 @@ func listDeclared(ws *workspace.Session) map[[2]string]bool {
 	return declared
 }
 
-// listDescriptors lists the mods' missing dependencies, each named by the
-// title its relationship gives, if any.
-func listDescriptors(ws *workspace.Session, mods *index.Index) []Finding {
-	var findings []Finding
-	order := *ws.Order.Load()
-	for _, mod := range order {
+func listDescriptors(ws *workspace.Workspace) []Diagnostic {
+	var diagnostics []Diagnostic
+	for _, mod := range ws.Order {
 		descriptor := mod.Descriptor
 		if descriptor.Path == "" {
 			continue
 		}
 
-		sites := []lsp.Site{{Place: ws.Locate(mods, descriptor.Path), Line: 1, Range: jomini.ToLineRange(1)}}
+		sites := []editor.Site{{
+			Place: ws.Locate(descriptor.Path),
+			Line:  1,
+			Range: jomini.ToLineRange(1),
+		}}
 		for _, dependency := range descriptor.Dependencies {
-			if _, ok := workspace.FindMod(order, dependency); !ok {
-				facts := lang.DescribeReference(lang.Reference{Name: cmp.Or(dependency.Title, dependency.ID)})
-				facts["mod"] = ws.DescribeMod(mod.ID)
-				findings = append(findings, makeFinding(mods, "missing-dependency", facts, sites))
+			if _, ok := workspace.FindMod(ws.Order, dependency); ok {
+				continue
 			}
+
+			depTitle := cmp.Or(dependency.Title, dependency.ID)
+			modTitle := ws.DescribeMod(mod.ID)
+			diagFacts := lang.DescribeReference(lang.Reference{Name: depTitle})
+			diagFacts["mod"] = modTitle
+			diagnostics = append(diagnostics, makeDiagnostic(
+				ws.Index, checkMissingDependency, diagFacts, sites, modTitle, depTitle,
+			))
 		}
 	}
 
-	return findings
+	return diagnostics
 }
 
-// listStaleDumps lists one finding for the workspace if no current dumps
-// describe the installed version, and none if some do. The version of dumps
-// that are not known to be of any version is worded as not known.
-func listStaleDumps(ws *workspace.Session, mods *index.Index) []Finding {
+func listStaleDumps(ws *workspace.Workspace) []Diagnostic {
 	dumps := ws.Schema.Dumps
 	if dumps.Current {
 		return nil
 	}
 
-	facts := map[string]string{"dumps": cmp.Or(dumps.Version, "a version PMT does not know"), "version": ws.Schema.Version}
+	dumpsVersion := cmp.Or(dumps.Version, "a version PMT does not know")
+	diagFacts := map[string]string{
+		"dumps":   dumpsVersion,
+		"version": ws.Schema.Version,
+	}
 
-	return []Finding{makeFinding(mods, "stale-dumps", facts, nil)}
+	return []Diagnostic{makeDiagnostic(
+		ws.Index, checkStaleDumps, diagFacts, nil, dumpsVersion, ws.Schema.Version,
+	)}
 }
 
-// listUnmounted lists each top folder of a mod that lies outside the stage
-// folders of a game that keeps its files under stages, pointing at its first
-// file. Dot folders and files at a mod's root are left out.
-func listUnmounted(ws *workspace.Session, mods *index.Index) []Finding {
+func listUnmountedFolders(ws *workspace.Workspace) []Diagnostic {
 	var unmounted []int32
-	for _, position := range mods.ListOwnFiles() {
-		name, _, nested := strings.Cut(mods.Files[position].Rel, "/")
-		if nested && !strings.HasPrefix(name, ".") && mods.IsUnmounted(position) {
+	for _, position := range ws.Index.ListOwnFiles() {
+		folderName, _, nested := strings.Cut(ws.Index.Files[position].RelativePath, "/")
+		if nested && !strings.HasPrefix(folderName, ".") && ws.Index.IsUnmounted(position) {
 			unmounted = append(unmounted, position)
 		}
 	}
 
 	folders := partition(unmounted, func(position int32) [2]string {
-		name, _, _ := strings.Cut(mods.Files[position].Rel, "/")
+		folderName, _, _ := strings.Cut(ws.Index.Files[position].RelativePath, "/")
 
-		return [2]string{mods.Files[position].Origin, name}
+		return [2]string{ws.Index.Files[position].Origin, folderName}
 	})
-	findings := make([]Finding, len(folders))
+	diagnostics := make([]Diagnostic, len(folders))
 	for position, folder := range folders {
-		first := mods.Files[folder[0]]
-		name, _, _ := strings.Cut(first.Rel, "/")
-		facts := map[string]string{"name": name, "count": strconv.Itoa(len(folder))}
-		site := lsp.Site{Place: ws.Locate(mods, first.Path), Line: 1, Range: jomini.ToLineRange(1)}
-		findings[position] = makeFinding(mods, "unmounted-folder", facts, []lsp.Site{site})
+		first := ws.Index.Files[folder[0]]
+		folderName, _, _ := strings.Cut(first.RelativePath, "/")
+		countText := strconv.Itoa(len(folder))
+		diagFacts := map[string]string{"name": folderName, "count": countText}
+		site := editor.Site{
+			Place: ws.Locate(first.Path),
+			Line:  1,
+			Range: jomini.ToLineRange(1),
+		}
+		diagnostics[position] = makeDiagnostic(
+			ws.Index, checkUnmountedFolder, diagFacts, []editor.Site{site}, folderName, countText,
+		)
 	}
 
-	return findings
+	return diagnostics
 }
 
-// listDiagnostics lists the editor's problems in every mod file and
-// descriptor. They are the ones kept for the workspace's own index, so a
-// preview judges no file again.
-func listDiagnostics(ws *workspace.Session, base, mods *index.Index) []Finding {
+func (s *Service) listEditorDiagnostics(
+	baseWS, judgedWS *workspace.Workspace,
+) []Diagnostic {
+	if s.Editor == nil {
+		return nil
+	}
+
 	var paths []string
-	for _, position := range mods.ListOwnFiles() {
-		if mods.Files[position].Format != files.FormatDescriptor {
-			paths = append(paths, mods.Files[position].Path)
+	for _, position := range judgedWS.Index.ListOwnFiles() {
+		if judgedWS.Index.Files[position].Format != files.FormatDescriptor {
+			paths = append(paths, judgedWS.Index.Files[position].Path)
 		}
 	}
 
-	for _, mod := range *ws.Order.Load() {
+	for _, mod := range judgedWS.Order {
 		if mod.Descriptor.Path != "" {
 			paths = append(paths, mod.Descriptor.Path)
 		}
 	}
 
-	diagnostics := lsp.DiagnoseFiles(ws, base, paths)
-	var findings []Finding
+	judged := s.Editor.JudgeFiles(baseWS, paths)
+	var diagnostics []Diagnostic
 	for position, target := range paths {
-		place := ws.Locate(mods, target)
-		for _, diagnostic := range diagnostics[position] {
-			site := lsp.Site{Place: place, Line: diagnostic.Range.StartLine, Range: diagnostic.Range}
+		place := judgedWS.Locate(target)
+		for _, diag := range judged[position] {
+			site := editor.Site{
+				Place: place,
+				Line:  diag.Range.StartLine,
+				Range: diag.Range,
+			}
+			row := makeDiagnostic(
+				judgedWS.Index, diag.Code, maps.Clone(diag.Facts), []editor.Site{site},
+			)
+			row.Severity = diag.Severity
+			row.Sentence = editor.DiagnosticSegments(diag)
+			row.Judged = true
+			if len(diag.Related) > 0 {
+				row.Defined = makeRelatedSites(judgedWS, diag.Related)
+			}
 
-			// The facts are cloned, since a finding adds to them.
-			finding := makeFinding(mods, diagnostic.Code, maps.Clone(diagnostic.Facts), []lsp.Site{site})
-			finding.Defined, finding.Diagnosed = diagnostic.Defined, true
-			findings = append(findings, finding)
+			diagnostics = append(diagnostics, row)
 		}
 	}
 
-	return findings
+	return diagnostics
 }
 
-// listCoverage lists how many of each mod's base-language keys each of its
-// other languages has. A mod with no base-language key has none.
-func listCoverage(ws *workspace.Session, mods *index.Index, messages []index.Site) []Finding {
-	var findings []Finding
-	byMod := groupMessages(mods, messages)
-	for _, mod := range *ws.Order.Load() {
+func makeRelatedSites(ws *workspace.Workspace, related []jomini.DiagnosticSite) []editor.Site {
+	sites := make([]editor.Site, len(related))
+	for position, item := range related {
+		sites[position] = editor.Site{
+			Place: ws.Locate(item.Path),
+			Line:  max(item.Range.StartLine, 1),
+			Range: item.Range,
+		}
+	}
+
+	return sites
+}
+
+func listCoverage(ws *workspace.Workspace, localizations []index.Site) []Diagnostic {
+	var diagnostics []Diagnostic
+	byMod := groupLocalizations(ws.Index, localizations)
+	for _, mod := range ws.Order {
 		byLanguage := byMod[mod.ID]
-		keys := len(listUnique(byLanguage[loc.BaseLanguage], func(site index.Site) string { return mods.ToReference(site).Name }))
+		keys := len(listUnique(byLanguage[loc.BaseLanguage], func(site index.Site) string {
+			return ws.Index.ToReference(site).Name
+		}))
 		if keys == 0 {
 			continue
 		}
@@ -375,66 +404,84 @@ func listCoverage(ws *workspace.Session, mods *index.Index, messages []index.Sit
 				continue
 			}
 
-			facts := lang.DescribeReference(lang.Reference{Database: lang.Localization, Name: language})
-			facts["mod"] = ws.DescribeMod(mod.ID)
-			facts["have"] = strconv.Itoa(keys - len(listUntranslated(mods, byLanguage, language)))
-			facts["of"] = strconv.Itoa(keys)
+			modTitle := ws.DescribeMod(mod.ID)
+			haveText := strconv.Itoa(keys - len(listUntranslated(ws.Index, byLanguage, language)))
+			ofText := strconv.Itoa(keys)
+			diagFacts := lang.DescribeReference(lang.Reference{
+				Database: lang.LocalizationDatabase,
+				Name:     language,
+			})
+			diagFacts["mod"] = modTitle
+			diagFacts["have"] = haveText
+			diagFacts["of"] = ofText
 
-			var sites []lsp.Site
-			for _, file := range listUnique(byLanguage[language], func(site index.Site) int32 { return site.File }) {
-				sites = append(sites, makeFileSite(ws, mods, file))
+			var sites []editor.Site
+			filePositions := listUnique(byLanguage[language], func(site index.Site) int32 {
+				return site.File
+			})
+			for _, file := range filePositions {
+				sites = append(sites, makeFileSite(ws, ws.Index, file))
 			}
 
-			findings = append(findings, makeFinding(mods, coverageCode, facts, sites))
+			diagnostics = append(diagnostics, makeDiagnostic(
+				ws.Index,
+				checkCoverage,
+				diagFacts,
+				sites,
+				modTitle,
+				haveText,
+				ofText,
+				loc.DescribeLanguage(language),
+			))
 		}
 	}
 
-	return findings
+	return diagnostics
 }
 
-// dropRepeatedTies drops a file's priority tie for a name that an undecided
-// contest reports, so that one tie between several mods shows once.
-func dropRepeatedTies(findings []Finding) []Finding {
-	undecided := map[string]bool{}
-	for _, finding := range findings {
-		if finding.Code == undecidedCode {
-			undecided[finding.Facts["database"]+":"+finding.Facts["name"]] = true
+func dropRepeatedTies(diagnostics []Diagnostic) []Diagnostic {
+	undecided := make(map[string]bool)
+	for _, diag := range diagnostics {
+		if diag.Code == checkUndecidedConflict {
+			undecided[diag.Facts["database"]+":"+diag.Facts["name"]] = true
 		}
 	}
 
-	return slices.DeleteFunc(findings, func(finding Finding) bool {
-		return finding.Code == index.ProblemPriority && undecided[finding.Facts["database"]+":"+finding.Facts["name"]]
+	return slices.DeleteFunc(diagnostics, func(diag Diagnostic) bool {
+		return diag.Code == index.CheckConflictingPriority &&
+			undecided[diag.Facts["database"]+":"+diag.Facts["name"]]
 	})
 }
 
-// resolveFindings grades the contests and shared localization keys, and
-// lists the pairs of mods each sets against each other. A pair is forgiven
-// where the winner depends on the other mod or the workspace ignores the
-// two.
-func resolveFindings(ws *workspace.Session, findings []Finding, order []string, declared map[[2]string]bool, pairs [][2]string) {
+func resolveDiagnostics(
+	ws *workspace.Workspace,
+	diagnostics []Diagnostic,
+	order []string,
+	declared map[[2]string]bool,
+	pairs [][2]string,
+) {
 	forgiven := maps.Clone(declared)
 	for _, pair := range pairs {
 		forgiven[pair], forgiven[[2]string{pair[1], pair[0]}] = true, true
 	}
 
-	for position := range findings {
-		finding := &findings[position]
-		switch finding.Code {
-		case contestCode, fileContestCode:
-			winner, beaten := findWinner(*finding), listBeaten(*finding)
-			resolveContest(ws, finding, winner, beaten, forgiven)
-			resolveOrder(finding, winner, beaten, order, declared)
+	for position := range diagnostics {
+		diag := &diagnostics[position]
+		switch diag.Code {
+		case checkConflict, checkFileConflict:
+			winner, beaten := findWinnerOrigin(*diag), listBeaten(*diag)
+			resolveConflict(ws, diag, winner, beaten, forgiven)
+			resolveOrder(diag, winner, beaten, order, declared)
 
-		case sharedMessageCode, undecidedCode:
-			resolveForgiven(finding, forgiven)
-			finding.Pairs = listEveryPair(finding.Mods)
+		case checkSharedLoc, checkUndecidedConflict:
+			resolveForgiven(diag, forgiven)
+			diag.Pairs = listEveryPair(diag.Mods)
 		}
 	}
 }
 
-// listExternal returns the ids of the open workspace's external mods.
 func (s *Service) listExternal() map[string]bool {
-	external := map[string]bool{}
+	external := make(map[string]bool)
 	for _, mod := range s.Workspace.ListMods() {
 		if mod.External {
 			external[mod.ID] = true
@@ -444,182 +491,211 @@ func (s *Service) listExternal() map[string]bool {
 	return external
 }
 
-// groupReport words the findings, folds the repeats and groups them into the
-// compatibility, the patch question and each mod of the load order. A finding
-// about a mod outside the order is dropped, and the own tally leaves out the
-// given external mods.
-func groupReport(findings []Finding, order []string, external map[string]bool) Report {
-	for position := range findings {
-		describeFinding(&findings[position])
+func groupReport(
+	diagnostics []Diagnostic, order []string, external map[string]bool,
+) Report {
+	for position := range diagnostics {
+		describeDiagnostic(&diagnostics[position])
 	}
 
-	folded := foldFindings(findings, func(finding Finding) [4]string {
-		return [4]string{finding.Code, findOwner(finding), finding.Name, lsp.JoinParts(finding.Message)}
-	}, func(first *Finding, repeat Finding) { first.Repeats = append(first.Repeats, repeat.Sites...) })
+	folded := foldDiagnostics(
+		diagnostics,
+		func(diag Diagnostic) [4]string {
+			return [4]string{
+				diag.Code,
+				findOwner(diag),
+				diag.Key,
+				editor.JoinSegments(diag.Sentence),
+			}
+		},
+		func(first *Diagnostic, repeat Diagnostic) {
+			first.Repeats = append(first.Repeats, repeat.Sites...)
+		},
+	)
 
-	var compatibility, patch []Finding
-	problems, languages, patches := map[string][]Finding{}, map[string][]Finding{}, map[string][]Finding{}
-	for _, finding := range folded {
-		owner := findOwner(finding)
+	var conflicts, patchList []Diagnostic
+	byMod := make(map[string][]Diagnostic)
+	languages := make(map[string][]Diagnostic)
+	patches := make(map[string][]Diagnostic)
+	for _, diag := range folded {
+		owner := findOwner(diag)
 		switch {
-		case finding.Question == lsp.QuestionCompatibility:
-			compatibility = append(compatibility, finding)
-		case finding.Question == lsp.QuestionPatch:
-			patches[owner] = append(patches[owner], finding)
-		case finding.Code == coverageCode:
-			languages[owner] = append(languages[owner], finding)
+		case diag.Question == editor.QuestionConflicts:
+			conflicts = append(conflicts, diag)
+
+		case diag.Question == editor.QuestionPatch:
+			patches[owner] = append(patches[owner], diag)
+
+		case diag.Code == checkCoverage:
+			languages[owner] = append(languages[owner], diag)
+
 		default:
-			problems[owner] = append(problems[owner], finding)
+			byMod[owner] = append(byMod[owner], diag)
 		}
 	}
 
-	mods := make([]Group, len(order))
-	own, ownPatch := []Finding{}, []Finding{}
-
-	// A finding of the workspace as a whole, as the game's documentation being
-	// of another version, has no owner.
-	patch = append(patch, patches[""]...)
+	mods := make([]ReportGroup, len(order))
+	var own, ownPatch []Diagnostic
+	patchList = append(patchList, patches[""]...)
 	for position, id := range order {
-		mods[position] = makeGroup(id, problems[id], languages[id])
-		patch = append(patch, patches[id]...)
+		mods[position] = makeGroup(id, byMod[id], languages[id])
+		patchList = append(patchList, patches[id]...)
 		if !external[id] {
-			own = append(own, mods[position].Findings...)
+			own = append(own, mods[position].Diagnostics...)
 			ownPatch = append(ownPatch, patches[id]...)
 		}
 	}
 
 	return Report{
-		Tally:         makeTally(slices.Concat(compatibility, patches[""], ownPatch, own)),
-		Compatibility: makeGroup("", compatibility, nil),
-		Patch:         makeGroup("", patch, nil),
-		Mods:          mods,
-		Own:           makeTally(own),
-		OwnPatch:      makeTally(ownPatch),
-		CheckedAt:     time.Now(),
-		Changes:       []Change{},
+		Tally:     makeTally(slices.Concat(conflicts, patches[""], ownPatch, own)),
+		Conflicts: makeGroup("", conflicts, nil),
+		Patch:     makeGroup("", patchList, nil),
+		Mods:      mods,
+		Own:       makeTally(own),
+		OwnPatch:  makeTally(ownPatch),
+		CheckedAt: time.Now(),
+		Changes:   []WinnerChange{},
 	}
 }
 
-// describeFinding fills in a finding's wording from its code, facts and
-// sites.
-func describeFinding(finding *Finding) {
-	code := lsp.LookupCode(finding.Code)
-	finding.Label, finding.Topic = code.Label, code.Topic
-	finding.Message = lsp.SplitMessage(code.Template(finding.Facts), finding.Facts)
-	finding.Brief, finding.Why = splitBrief(*finding), splitWhy(*finding)
+func describeDiagnostic(diag *Diagnostic) {
+	check, _ := facts.LookupCheck(diag.Code)
+	diag.Label, diag.Topic = check.Title, check.Topic
+	if len(diag.Sentence) == 0 {
+		var args []string
+		if raw, ok := diag.Facts[factArgs]; ok && raw != "" {
+			args = strings.Split(raw, argsSep)
+		}
+
+		diag.Sentence = facts.FormatSegments(check.Sentence, args...)
+	}
+
+	delete(diag.Facts, factArgs)
+	diag.Brief, diag.Why = splitBrief(*diag), splitWhy(*diag)
 
 	switch {
-	case len(finding.Sites) > 0:
-		finding.Detail = finding.Sites[0].Place.Rel + ":" + strconv.Itoa(finding.Sites[0].Line)
-	case finding.Facts["named"] != "":
-		finding.Detail = "Names " + finding.Facts["named"]
+	case len(diag.Sites) > 0:
+		diag.Detail = diag.Sites[0].Place.RelativePath + ":" + strconv.Itoa(diag.Sites[0].Line)
+
+	case diag.Facts["named"] != "":
+		diag.Detail = "Names " + diag.Facts["named"]
 	}
 }
 
-// splitBrief returns the line under a finding's name in a list, as parts
-// separated by dots. It is empty if the finding has nothing to say there.
-func splitBrief(finding Finding) []lsp.Part {
-	var parts []lsp.Part
-	add := func(piece ...lsp.Part) {
-		if len(parts) > 0 {
-			parts = append(parts, lsp.Part{Text: " · "})
+func splitBrief(diag Diagnostic) []facts.SentenceSegment {
+	var segments []facts.SentenceSegment
+	add := func(piece ...facts.SentenceSegment) {
+		if len(segments) > 0 {
+			segments = append(segments, facts.SentenceSegment{Text: " · "})
 		}
 
-		parts = append(parts, piece...)
+		segments = append(segments, piece...)
 	}
 
-	if finding.Database != "" && finding.Database != lang.File {
-		add(lsp.Part{Text: finding.Database})
+	if diag.Database != "" && diag.Database != "file" {
+		add(facts.SentenceSegment{Text: diag.Database})
 	}
 
-	hasUses := len(finding.Uses) > 0
-	if hasUses {
-		entries, places := "Leaves out {count} entries", " still used in {uses} places"
-		if finding.Facts["count"] == "1" {
-			entries = "Leaves out {count} entry"
+	hasReferences := len(diag.References) > 0
+	if hasReferences {
+		defs := "Leaves out {count} definitions"
+		places := " still used in {count} places"
+		if diag.Facts["count"] == "1" {
+			defs = "Leaves out {count} definition"
 		}
 
-		if finding.Facts["uses"] == "1" {
-			places = " still used in {uses} place"
+		if diag.Facts["references"] == "1" {
+			places = " still used in {count} place"
 		}
 
-		add(lsp.SplitMessage(entries+places, finding.Facts)...)
+		add(facts.FormatSegments(
+			defs+places,
+			diag.Facts["count"],
+			diag.Facts["references"],
+		)...)
 	}
 
-	if other := finding.Facts["other"]; other != "" {
-		add(lsp.Part{Text: "only in "}, lsp.Part{Text: other, Style: "mod"})
+	if other := diag.Facts["other"]; other != "" {
+		add(
+			facts.SentenceSegment{Text: "only in "},
+			facts.SentenceSegment{Text: other, Style: "mod"},
+		)
 	}
 
-	// Kept sites come first, so the first site is the kept one where any is.
-	if len(finding.Sites) > 0 && finding.Sites[0].Label != "" && !hasUses {
-		add(lsp.Part{Text: finding.Sites[0].Label})
+	if len(diag.Sites) > 0 && diag.Sites[0].Label != "" && !hasReferences {
+		add(facts.SentenceSegment{Text: diag.Sites[0].Label})
 	}
 
-	return parts
+	return segments
 }
 
-// foldFindings folds each finding into the first one with the same key,
-// which adds its Count and whatever else the given merge keeps of it.
-func foldFindings[Key comparable](
-	findings []Finding, key func(Finding) Key, merge func(first *Finding, repeat Finding),
-) []Finding {
-	folded, positions := []Finding{}, map[Key]int{}
-	for _, finding := range findings {
-		position, repeated := positions[key(finding)]
+func foldDiagnostics[Key comparable](
+	diagnostics []Diagnostic,
+	key func(Diagnostic) Key,
+	merge func(first *Diagnostic, repeat Diagnostic),
+) []Diagnostic {
+	var folded []Diagnostic
+	positions := make(map[Key]int)
+	for _, diag := range diagnostics {
+		position, repeated := positions[key(diag)]
 		if !repeated {
-			positions[key(finding)] = len(folded)
-			folded = append(folded, finding)
+			positions[key(diag)] = len(folded)
+			folded = append(folded, diag)
 
 			continue
 		}
 
-		folded[position].Count += finding.Count
-		merge(&folded[position], finding)
+		folded[position].Count += diag.Count
+		merge(&folded[position], diag)
 	}
 
 	return folded
 }
 
-// findOwner returns the mod a finding is about: the first mod it concerns,
-// else its origin.
-func findOwner(finding Finding) string {
-	if len(finding.Mods) > 0 {
-		return finding.Mods[0]
+func findOwner(diag Diagnostic) string {
+	if len(diag.Mods) > 0 {
+		return diag.Mods[0]
 	}
 
-	return finding.Origin
+	return diag.Origin
 }
 
-// makeGroup returns the group of a mod's findings, or of the compatibility
-// for the mod "", sorted as Group says.
-func makeGroup(mod string, findings, languages []Finding) Group {
-	checks := partition(findings, func(finding Finding) [2]string { return [2]string{finding.Level, finding.Code} })
-	slices.SortStableFunc(checks, func(first, second []Finding) int {
-		levels := cmp.Compare(rankLevel(first[0].Level), rankLevel(second[0].Level))
+func makeGroup(mod string, diagnostics, languages []Diagnostic) ReportGroup {
+	checks := partition(diagnostics, func(diag Diagnostic) [2]string {
+		return [2]string{string(diag.Severity), diag.Code}
+	})
+	slices.SortStableFunc(checks, func(first, second []Diagnostic) int {
+		severities := cmp.Compare(rankSeverity(first[0].Severity), rankSeverity(second[0].Severity))
 
-		return cmp.Or(levels, cmp.Compare(countFindings(second), countFindings(first)))
+		return cmp.Or(severities, cmp.Compare(countDiagnostics(second), countDiagnostics(first)))
 	})
 
-	group := Group{
-		Tally: makeTally(findings), Mod: mod, Findings: []Finding{}, Languages: append([]Finding{}, languages...),
-		Checks: make([]Check, len(checks)),
+	group := ReportGroup{
+		Tally:       makeTally(diagnostics),
+		Mod:         mod,
+		Diagnostics: []Diagnostic{},
+		Languages:   slices.Clone(languages),
+		Checks:      make([]CheckCount, len(checks)),
 	}
 	for position, check := range checks {
-		slices.SortStableFunc(check, func(first, second Finding) int { return cmp.Compare(weigh(second), weigh(first)) })
-		group.Findings = append(group.Findings, check...)
-		group.Checks[position] = Check{
-			Code: check[0].Code, Label: check[0].Label, Level: check[0].Level, Count: countFindings(check),
+		slices.SortStableFunc(check, func(first, second Diagnostic) int {
+			return cmp.Compare(weighDiagnostic(second), weighDiagnostic(first))
+		})
+		group.Diagnostics = append(group.Diagnostics, check...)
+		group.Checks[position] = CheckCount{
+			Code:     check[0].Code,
+			Label:    check[0].Label,
+			Severity: check[0].Severity,
+			Count:    countDiagnostics(check),
 		}
 	}
 
 	return group
 }
 
-// partition groups the items that share a key, in the order each group's
-// first item comes.
 func partition[Item any, Key comparable](items []Item, key func(Item) Key) [][]Item {
 	var groups [][]Item
-	positions := map[Key]int{}
+	positions := make(map[Key]int)
 	for _, item := range items {
 		position, grouped := positions[key(item)]
 		if !grouped {
@@ -634,84 +710,111 @@ func partition[Item any, Key comparable](items []Item, key func(Item) Key) [][]I
 	return groups
 }
 
-// rankLevel returns where a level comes among the levels, the worst first,
-// or -1 for one that is not a level.
-func rankLevel(level string) int {
-	return slices.IndexFunc(lsp.Levels, func(row lsp.Level) bool { return row.ID == level })
+func rankSeverity(severity facts.Severity) int {
+	return slices.IndexFunc(facts.ListSeverities(), func(row facts.SeverityRow) bool {
+		return row.Key == severity
+	})
 }
 
-// countFindings returns how many findings some findings stand for, the
-// folded ones included.
-func countFindings(findings []Finding) int {
+func countDiagnostics(diagnostics []Diagnostic) int {
 	count := 0
-	for _, finding := range findings {
-		count += finding.Count
+	for _, diag := range diagnostics {
+		count += diag.Count
 	}
 
 	return count
 }
 
-// makeTally counts findings by level, each as many times as its Count, and
-// words each count.
-func makeTally(findings []Finding) Tally {
-	tally := Tally{Counts: map[string]int{}, Phrases: map[string]string{}}
-	for _, level := range lsp.Levels {
-		tally.Counts[level.ID] = 0
+func makeTally(diagnostics []Diagnostic) Tally {
+	severities := facts.ListSeverities()
+	tally := Tally{
+		Counts:  make(map[facts.Severity]int, len(severities)),
+		Phrases: make(map[facts.Severity]string),
+	}
+	for _, row := range severities {
+		tally.Counts[row.Key] = 0
 	}
 
-	for _, finding := range findings {
-		tally.Counts[finding.Level] += finding.Count
+	for _, diag := range diagnostics {
+		tally.Counts[diag.Severity] += diag.Count
 	}
 
-	for _, level := range lsp.Levels {
-		if count := tally.Counts[level.ID]; count > 0 {
-			tally.Phrases[level.ID] = lsp.Plural(count, level.Noun, level.Nouns)
-			tally.Worst = cmp.Or(tally.Worst, level.ID)
+	for _, row := range severities {
+		if count := tally.Counts[row.Key]; count > 0 {
+			tally.Phrases[row.Key] = editor.Plural(count, row.Noun, row.Nouns)
+			tally.Worst = cmp.Or(tally.Worst, row.Key)
 		}
 	}
 
 	return tally
 }
 
-// weigh returns how bad a finding is within its check: how often the game's
-// files use the names it removes, at least 1, times its Count.
-func weigh(finding Finding) int {
-	return finding.Count * max(1, countUses(finding.Uses))
+func weighDiagnostic(diag Diagnostic) int {
+	return diag.Count * max(1, countReferences(diag.References))
 }
 
-func countUses(uses []Use) int {
+func countReferences(references []RemovedReference) int {
 	count := 0
-	for _, use := range uses {
-		count += use.Count
+	for _, ref := range references {
+		count += ref.Count
 	}
 
 	return count
 }
 
-// makeFinding returns a finding of a problem code, its kept sites first. Its
-// origin is the last kept site's, else the first site's.
-func makeFinding(mods *index.Index, id string, facts map[string]string, sites []lsp.Site) Finding {
-	kept, replaced := splitSites(sites, isKept)
+func makeDiagnostic(
+	modIndex *index.Index,
+	code string,
+	diagFacts map[string]string,
+	sites []editor.Site,
+	args ...string,
+) Diagnostic {
+	if diagFacts == nil {
+		diagFacts = make(map[string]string)
+	}
+
+	if len(args) > 0 {
+		diagFacts[factArgs] = strings.Join(args, argsSep)
+	}
+
+	kept, replaced := splitSites(sites, isKeptSite)
 	sites = slices.Concat(kept, replaced)
 	origin := ""
 	switch {
 	case len(kept) > 0:
 		origin = kept[len(kept)-1].Place.Origin
+
 	case len(sites) > 0:
 		origin = sites[0].Place.Origin
 	}
 
-	code := lsp.LookupCode(id)
+	check, _ := facts.LookupCheck(code)
 
-	return Finding{
-		Code: id, Question: code.Question, Level: code.Level, Name: facts["name"], Database: facts["database"], Origin: origin,
-		Mods: listMods(mods, listParties(sites)), Facts: facts, Sites: sites, Count: 1,
+	return Diagnostic{
+		Code:     code,
+		Question: check.Question,
+		Severity: check.Severity,
+		Key:      diagFacts["name"],
+		Database: diagFacts["database"],
+		Origin:   origin,
+		Mods:     listMods(modIndex, listParties(sites)),
+		Facts:    diagFacts,
+		Sites:    sites,
+		Count:    1,
 	}
 }
 
-// splitSites returns the sites that pass a test and the rest, each in the
-// order given.
-func splitSites(sites []lsp.Site, test func(lsp.Site) bool) (passed, rest []lsp.Site) {
+func setDiagnosticArgs(diag *Diagnostic, args ...string) {
+	if diag.Facts == nil {
+		diag.Facts = make(map[string]string)
+	}
+
+	diag.Facts[factArgs] = strings.Join(args, argsSep)
+}
+
+func splitSites(
+	sites []editor.Site, test func(editor.Site) bool,
+) (passed, rest []editor.Site) {
 	for _, site := range sites {
 		if test(site) {
 			passed = append(passed, site)
@@ -723,18 +826,17 @@ func splitSites(sites []lsp.Site, test func(lsp.Site) bool) (passed, rest []lsp.
 	return passed, rest
 }
 
-func isKept(site lsp.Site) bool { return site.Kept }
-
-// listParties returns the mods and the game the sites lie in, each once, in
-// the order of the sites.
-func listParties(sites []lsp.Site) []string {
-	return listUnique(sites, func(site lsp.Site) string { return site.Place.Origin })
+func isKeptSite(site editor.Site) bool {
+	return site.Kept
 }
 
-// listMods returns those of the origins that are mods, in load order.
-func listMods(mods *index.Index, origins []string) []string {
-	ids := []string{}
-	for _, root := range mods.Roots {
+func listParties(sites []editor.Site) []string {
+	return listUnique(sites, func(site editor.Site) string { return site.Place.Origin })
+}
+
+func listMods(modIndex *index.Index, origins []string) []string {
+	var ids []string
+	for _, root := range modIndex.Roots {
 		if root.Origin != files.OriginVanilla && slices.Contains(origins, root.Origin) {
 			ids = append(ids, root.Origin)
 		}
@@ -743,17 +845,13 @@ func listMods(mods *index.Index, origins []string) []string {
 	return ids
 }
 
-// listOrigins returns the mods and the game the sites lie in, each once, in
-// the order of the sites.
-func listOrigins(mods *index.Index, sites []index.Site) []string {
-	return listUnique(sites, func(site index.Site) string { return mods.File(site).Origin })
+func listOrigins(modIndex *index.Index, sites []index.Site) []string {
+	return listUnique(sites, func(site index.Site) string { return modIndex.File(site).Origin })
 }
 
-// listUnique returns the key of each item, each key once, in the order
-// first met.
 func listUnique[Item any, Key comparable](items []Item, key func(Item) Key) []Key {
 	var keys []Key
-	seen := map[Key]bool{}
+	seen := make(map[Key]bool)
 	for _, item := range items {
 		if itemKey := key(item); !seen[itemKey] {
 			seen[itemKey] = true
@@ -764,27 +862,31 @@ func listUnique[Item any, Key comparable](items []Item, key func(Item) Key) []Ke
 	return keys
 }
 
-func isMod(mods *index.Index, site index.Site) bool {
-	return mods.File(site).Origin != files.OriginVanilla
+func isMod(modIndex *index.Index, site index.Site) bool {
+	return modIndex.File(site).Origin != files.OriginVanilla
 }
 
-// listLoaded returns the sites in files the game reads.
-func listLoaded(mods *index.Index, sites []index.Site) []index.Site {
-	return slices.DeleteFunc(slices.Clone(sites), func(site index.Site) bool { return !mods.IsLoaded(site.File) })
+func listLoaded(modIndex *index.Index, sites []index.Site) []index.Site {
+	return slices.DeleteFunc(slices.Clone(sites), func(site index.Site) bool {
+		return !modIndex.IsLoaded(site.File)
+	})
 }
 
-// makeFileSite returns the finding site of a whole file, kept if the game
-// loads it, with the names the file defines for itself.
-func makeFileSite(ws *workspace.Session, mods *index.Index, position int32) lsp.Site {
-	defines := []string{}
-	for _, occurrence := range mods.Occurrences[position] {
+func makeFileSite(
+	ws *workspace.Workspace, modIndex *index.Index, position int32,
+) editor.Site {
+	var defines []string
+	for _, occurrence := range modIndex.Occurrences[position] {
 		if occurrence.Own {
-			defines = append(defines, mods.Names.Texts[occurrence.Name])
+			defines = append(defines, modIndex.Names.Texts[occurrence.Name])
 		}
 	}
 
-	return lsp.Site{
-		Place: ws.Locate(mods, mods.Files[position].Path), Line: 1, Range: jomini.ToLineRange(1),
-		Kept: mods.IsLoaded(position), Defines: defines,
+	return editor.Site{
+		Place:   ws.Locate(modIndex.Files[position].Path),
+		Line:    1,
+		Range:   jomini.ToLineRange(1),
+		Kept:    modIndex.IsLoaded(position),
+		Defines: defines,
 	}
 }

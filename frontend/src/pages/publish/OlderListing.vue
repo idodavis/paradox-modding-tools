@@ -1,12 +1,12 @@
-<!-- A dialog that adds a listing for an older game version to a mod, from a zip or the Workshop. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation } from "@pinia/colada";
 import { Dialogs } from "@wailsio/runtime";
+import { computed, shallowRef } from "vue";
 
-import { pickPath } from "../../ui/FileSelector.vue";
+import { pickPath } from "@/ui/FileSelector.vue";
+import * as publish from "@services/publish/service";
+
 import { useZip, ZIP } from "./workshop";
-import * as steam from "@services/steam/service";
 
 /** MODES holds the dialog's words for each way of adding a listing. */
 const MODES = {
@@ -37,8 +37,8 @@ const ready = computed(() => !!zip.value && !!(mode === "create" ? gameVersion.v
 const { mutate: add, isLoading: adding } = useMutation({
   mutation: () =>
     mode === "create"
-      ? steam.CreateListing(modId, gameVersion.value.trim(), zip.value)
-      : steam.ImportListing(modId, workshopItem.value.trim(), zip.value),
+      ? publish.CreateListing(modId, gameVersion.value.trim(), zip.value)
+      : publish.ImportListing(modId, workshopItem.value.trim(), zip.value),
   onSuccess: (listing) => {
     open.value = false;
     gameVersion.value = workshopItem.value = zip.value = "";

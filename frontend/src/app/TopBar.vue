@@ -13,8 +13,8 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import logoIcon from "@assets/PMT-Logo-Icon.svg?url";
 import * as health from "@services/health/service";
-import { countFindings, list, plural } from "../lib/format";
-import { gamesQuery, reportQuery, useLevels, useRescan, workspacesQuery } from "../queries";
+import { countDiagnostics, list, plural } from "@/lib/format";
+import { gamesQuery, reportQuery, useRescan, useSeverities, workspacesQuery } from "@/queries";
 import { useAgentStore } from "../stores/agent";
 import { useSeenPatch } from "../stores/patchSeen";
 import { gameIcon, useSettingsStore } from "../stores/settings";
@@ -51,7 +51,7 @@ const commandBus = useEventBus(COMMAND_BUS);
 
 const { data: workspaces } = useQuery(workspacesQuery);
 const { data: games } = useQuery(gamesQuery);
-const { findLevel } = useLevels();
+const { findSeverity } = useSeverities();
 const { data: report } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
   enabled: workspace.isOpen(),
@@ -64,9 +64,9 @@ const { isNew: patchIsNew } = useSeenPatch();
  * and the words it carries.
  */
 const tabDots = computed((): Partial<Record<WorkspacePage, { color: string; title: string }>> => {
-  const worst = findLevel(report.value?.worst);
+  const worst = findSeverity(report.value?.worst);
   return {
-    health: worst?.problem ? { color: `var(--ui-${worst.color})`, title: `Health found ${worst.label}` } : undefined,
+    health: worst?.counts ? { color: `var(--ui-${worst.color})`, title: `Health found ${worst.label}` } : undefined,
     "patch-center": patchIsNew.value
       ? { color: "var(--purple)", title: "A version that touches your mods is new" }
       : undefined,
@@ -79,7 +79,7 @@ const tools = computed(listShownTools);
 const activeIcon = computed(() => gameIcon(activeGame.value));
 const { mutate: rescan } = useRescan();
 
-if (IS_MAIN) onScopeDispose(Events.On("game:exited", ({ data: dumpsFresher }) => void announceExit(dumpsFresher)));
+if (IS_MAIN) onScopeDispose(Events.On("workspace:game-exited", ({ data }) => void announceExit(data)));
 
 const maximized = shallowRef(false);
 const checkMaximized = useDebounceFn(async () => (maximized.value = await Window.IsMaximised()), 100);
@@ -108,7 +108,7 @@ const compact = computed(
 
 /** isPopped reports whether a page is shown in a window of its own. */
 const isPopped = (name: WorkspacePage) => !!windows.holderOfPage(name);
-/** canPopOut reports whether a page can open in a window of its own. The IDE stays in the main window. */
+/** canPopOut reports whether a page can open in a window of its own. Code stays in the main window. */
 const canPopOut = (name: WorkspacePage) => POP_OUT_PAGES.includes(name);
 
 // The full path each page was last shown at, by its path without the query.
@@ -208,7 +208,7 @@ function tabClass(isShown: boolean): string[] {
   return [TAB, isShown ? "border-b-primary text-highlighted" : "text-toned hover:text-highlighted"];
 }
 
-/** tabMenu returns a tab's context menu. The IDE stays in the main window. */
+/** tabMenu returns a tab's context menu. Code stays in the main window. */
 function tabMenu(name: WorkspacePage): ContextMenuItem[] {
   if (!canPopOut(name)) return [];
   if (!isPopped(name))
@@ -223,10 +223,10 @@ function tabMenu(name: WorkspacePage): ContextMenuItem[] {
   ];
 }
 
-/** popOut opens a page in a window of its own and shows another page here, the IDE if no other tab is free. */
+/** popOut opens a page in a window of its own and shows another page here, Code if no other tab is free. */
 function popOut(name: WorkspacePage): void {
   windows.popOut(pageWindow(name));
-  const next = tools.value.find((tool) => tool !== name && !isPopped(tool)) ?? "workspace-ide";
+  const next = tools.value.find((tool) => tool !== name && !isPopped(tool)) ?? "code";
   if (route.name === name) void router.push({ name: next, params: { id: workspace.activeId() } });
 }
 
@@ -245,7 +245,7 @@ async function announceExit(dumpsFresher: boolean): Promise<void> {
     description: await describeLog(),
     actions: [
       {
-        label: "Open the game log",
+        label: "Open the error log",
         icon: "i-lucide-activity",
         onClick: () =>
           void router.push({ name: "health", params: { id: workspace.activeId() }, query: { view: "log" } }),
@@ -261,11 +261,11 @@ async function announceExit(dumpsFresher: boolean): Promise<void> {
 /** describeLog returns what the game's error log says about the mods, or undefined if it cannot be read. */
 async function describeLog(): Promise<string | undefined> {
   try {
-    const { findings } = await health.ListErrorLog();
-    const modFindings = (findings ?? []).filter((finding) => finding.origin);
-    const lines = countFindings(modFindings);
+    const { diagnostics } = await health.ListErrorLog();
+    const logged = (diagnostics ?? []).filter((diagnostic) => diagnostic.origin);
+    const lines = countDiagnostics(logged);
     if (!lines) return "Your mods logged nothing in the game's error log.";
-    const names = list([...new Set(modFindings.map((finding) => workspace.originName(finding.origin)))]);
+    const names = list([...new Set(logged.map((diagnostic) => workspace.originName(diagnostic.origin)))]);
     return `${names} logged ${plural(lines, "line")} in the game's error log this run.`;
   } catch {
     return undefined;

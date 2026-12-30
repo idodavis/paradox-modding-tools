@@ -1,21 +1,20 @@
-<!-- The start page: the game's goods as tiles, its building groups and trees as cards, the mods' own, and what was opened last. -->
 <script lang="ts">
 import type { Node } from "@services/almanac/models";
 
 /** A Recent is a subject opened before, with what the start page shows of it. */
-export type Recent = Pick<Node, "id" | "name" | "title" | "what" | "type" | "display" | "picture" | "silhouette">;
+export type Recent = Pick<Node, "id" | "key" | "title" | "what" | "kind" | "display" | "picture" | "silhouette">;
 </script>
 
 <script setup lang="ts">
-import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
+import { computed } from "vue";
 
-import { Type } from "@internal/lang/models";
-import type { CatalogSection } from "@services/almanac/models";
-import { describeCount, list, toSentence } from "../../lib/format";
-import { catalogQuery, catalogsQuery, ownSubjectsQuery } from "../../queries";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
+import { describeCount, list, toSentence } from "@/lib/format";
+import { browserQuery, browserTabsQuery, ownSubjectsQuery } from "@/queries";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import OriginChip from "@/ui/OriginChip.vue";
+import type { BrowserSection } from "@services/almanac/models";
+
 import NodePicture, { labelOf } from "./NodePicture.vue";
 import PaintingBand from "./PaintingBand.vue";
 
@@ -27,54 +26,49 @@ const CARD_ICONS = 4;
 const ROW_CLASS = "flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 text-start text-12 hover:bg-elevated";
 
 const workspace = useWorkspaceStore();
-const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
 const { data: own } = useQuery(() => ({ ...ownSubjectsQuery, enabled: workspace.isOpen() }));
-const goods = useCatalog(Type.TypeGood);
-const buildings = useCatalog(Type.TypeBuilding);
-const technologies = useCatalog(Type.TypeTechnology);
+const goods = useBrowserTab("good");
+const buildings = useBrowserTab("building");
+const technologies = useBrowserTab("technology");
 /** The browser's tabs in the game's words, as trade goods, buildings, innovations or events. */
 const tabs = computed(() =>
   list(
-    (catalogs.value ?? []).map((catalog) => catalog.label.toLowerCase()),
+    (browserTabs.value ?? []).map(({ label }) => label.toLowerCase()),
     "disjunction",
   ),
 );
 /** A shelf for the buildings and one for the technologies, each a card for every widest group. */
 const shelves = computed(() =>
-  [buildings, technologies].flatMap(({ catalog, sections, count }) =>
-    catalog.value && sections.value?.length
-      ? { catalog: catalog.value, cards: sections.value, count: count.value }
-      : [],
+  [buildings, technologies].flatMap(({ tab, sections, count }) =>
+    tab.value && sections.value?.length ? { label: tab.value.label, sections: sections.value, count: count.value } : [],
   ),
 );
 
-/**
- * useCatalog returns the tab of a type, its every row under its groups, the groups first and then all of them open,
- * and how many rows it lists.
- */
-function useCatalog(type: Type) {
-  const catalog = computed(() => catalogs.value?.find((listed) => listed.types?.includes(type)));
-  const types = computed(() => catalog.value?.types ?? []);
+/** useBrowserTab returns the tab of a kind, its sections, every one open, and how many subjects it lists. */
+function useBrowserTab(kind: string) {
+  const tab = computed(() => browserTabs.value?.find(({ kinds }) => kinds?.includes(kind)));
+  const kinds = computed(() => tab.value?.kinds ?? []);
   const { data: groups } = useQuery(() => ({
-    ...catalogQuery({ types: types.value, query: "", subject: "", open: [] }),
-    enabled: workspace.isOpen() && !!catalog.value,
+    ...browserQuery({ kinds: kinds.value, search: "", subject: "", open: [] }),
+    enabled: workspace.isOpen() && !!tab.value,
   }));
   const { data: sections } = useQuery(() => ({
-    ...catalogQuery({ types: types.value, query: "", subject: "", open: listKeys(groups.value ?? []) }),
+    ...browserQuery({ kinds: kinds.value, search: "", subject: "", open: listKeys(groups.value ?? []) }),
     enabled: workspace.isOpen() && !!groups.value,
   }));
   const count = computed(() => (groups.value ?? []).reduce((total, section) => total + section.group.count, 0));
-  return { catalog, sections, count };
+  return { tab, sections, count };
 }
 
-/** listKeys returns the keys of a tab's headings and of those inside them. */
-function listKeys(sections: CatalogSection[]): string[] {
+/** listKeys returns the keys of a tab's sections and of those inside them. */
+function listKeys(sections: BrowserSection[]): string[] {
   return sections.flatMap((section) => [section.key, ...listKeys(section.sections ?? [])]);
 }
 
-/** listRows returns every row of a section, those of the sections inside it first. */
-function listRows(section: CatalogSection): Node[] {
-  return [...(section.sections ?? []).flatMap(listRows), ...(section.rows ?? [])];
+/** listSubjects returns every subject of a section, those of the sections inside it first. */
+function listSubjects(section: BrowserSection): Node[] {
+  return [...(section.sections ?? []).flatMap(listSubjects), ...(section.subjects ?? [])];
 }
 </script>
 
@@ -92,72 +86,72 @@ function listRows(section: CatalogSection): Node[] {
         </span>
       </header>
       <div class="grid items-start gap-8 @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <section v-if="goods.catalog.value && goods.sections.value?.length" class="flex flex-col gap-3">
+        <section v-if="goods.tab.value && goods.sections.value?.length" class="flex flex-col gap-3">
           <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
-            {{ toSentence(goods.catalog.value.label) }}
+            {{ toSentence(goods.tab.value.label) }}
             <small class="text-12 font-normal text-dimmed">{{ describeCount(goods.count.value) }}</small>
           </h2>
-          <div v-for="group in goods.sections.value" :key="group.group.id" class="flex flex-col gap-1.5">
+          <div v-for="section in goods.sections.value" :key="section.group.id" class="flex flex-col gap-1.5">
             <div class="flex h-6 items-center gap-2 text-12 font-semibold text-toned">
-              {{ labelOf(group.group) }}
-              <span class="font-normal text-dimmed">{{ describeCount(group.group.count) }}</span>
+              {{ labelOf(section.group) }}
+              <span class="font-normal text-dimmed">{{ describeCount(section.group.count) }}</span>
               <span class="h-px grow bg-(--line-1)" />
             </div>
             <div class="grid grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] gap-1">
               <button
-                v-for="row in listRows(group)"
-                :key="row.id"
+                v-for="good in listSubjects(section)"
+                :key="good.id"
                 type="button"
-                :title="labelOf(row)"
+                :title="labelOf(good)"
                 class="relative flex h-23.5 flex-col items-center gap-1.5 overflow-hidden rounded-lg bg-muted px-1 pt-1.5 text-center text-12 leading-3.5 text-highlighted hover:bg-elevated"
-                @click="emit('select', row.id)"
+                @click="emit('select', good.id)"
               >
-                <NodePicture :node="row" class="size-12" />
-                <span class="line-clamp-2 wrap-anywhere">{{ labelOf(row) }}</span>
-                <OriginChip v-if="row.origin !== VANILLA" :origin="row.origin" dot class="absolute end-1.5 top-1.5" />
+                <NodePicture :node="good" class="size-12" />
+                <span class="line-clamp-2 wrap-anywhere">{{ labelOf(good) }}</span>
+                <OriginChip v-if="good.origin !== VANILLA" :origin="good.origin" dot class="absolute end-1.5 top-1.5" />
               </button>
             </div>
           </div>
         </section>
         <div class="flex min-w-0 flex-col gap-6">
-          <section v-for="shelf in shelves" :key="shelf.catalog.label" class="flex flex-col gap-3">
+          <section v-for="shelf in shelves" :key="shelf.label" class="flex flex-col gap-3">
             <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
-              {{ toSentence(shelf.catalog.label) }}
+              {{ toSentence(shelf.label) }}
               <small class="text-12 font-normal text-dimmed">{{ describeCount(shelf.count) }}</small>
             </h2>
             <div class="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
               <PaintingBand
-                v-for="card in shelf.cards"
-                :key="card.group.id"
-                :painting="card.group.painting"
+                v-for="section in shelf.sections"
+                :key="section.group.id"
+                :painting="section.group.painting"
                 class="flex h-22.5 flex-col justify-between rounded-xl border border-accented bg-muted p-3"
               >
                 <span class="flex items-baseline gap-2">
-                  <b class="truncate text-14 font-semibold text-highlighted" :title="labelOf(card.group)">{{
-                    labelOf(card.group)
+                  <b class="truncate text-14 font-semibold text-highlighted" :title="labelOf(section.group)">{{
+                    labelOf(section.group)
                   }}</b>
-                  <span class="ms-auto text-12 text-muted tabular-nums">{{ describeCount(card.group.count) }}</span>
+                  <span class="ms-auto text-12 text-muted tabular-nums">{{ describeCount(section.group.count) }}</span>
                 </span>
                 <span class="flex items-center gap-1">
                   <button
-                    v-for="row in listRows(card).slice(0, CARD_ICONS)"
-                    :key="row.id"
+                    v-for="subject in listSubjects(section).slice(0, CARD_ICONS)"
+                    :key="subject.id"
                     type="button"
-                    :title="labelOf(row)"
-                    :aria-label="labelOf(row)"
+                    :title="labelOf(subject)"
+                    :aria-label="labelOf(subject)"
                     class="relative flex size-7 items-center justify-center rounded-md border border-default bg-default/70 hover:bg-elevated"
-                    @click="emit('select', row.id)"
+                    @click="emit('select', subject.id)"
                   >
-                    <NodePicture :node="row" class="size-5.5" />
+                    <NodePicture :node="subject" class="size-5.5" />
                     <OriginChip
-                      v-if="row.origin !== VANILLA"
-                      :origin="row.origin"
+                      v-if="subject.origin !== VANILLA"
+                      :origin="subject.origin"
                       dot
                       class="absolute -end-0.5 -top-0.5"
                     />
                   </button>
-                  <span v-if="card.group.count > CARD_ICONS" class="ms-1 text-12 text-muted tabular-nums">
-                    +{{ describeCount(card.group.count - CARD_ICONS) }}
+                  <span v-if="section.group.count > CARD_ICONS" class="ms-1 text-12 text-muted tabular-nums">
+                    +{{ describeCount(section.group.count - CARD_ICONS) }}
                   </span>
                 </span>
               </PaintingBand>
@@ -175,7 +169,7 @@ function listRows(section: CatalogSection): Node[] {
                   @click="emit('select', row.id)"
                 >
                   <OriginChip :origin="row.origin" dot />
-                  <span class="max-w-1/2 shrink-0 truncate font-mono text-12 text-highlighted">{{ row.name }}</span>
+                  <span class="max-w-1/2 shrink-0 truncate font-mono text-12 text-highlighted">{{ row.key }}</span>
                   <span class="min-w-0 grow truncate text-12 text-dimmed">{{ row.title || row.what }}</span>
                   <UBadge
                     :label="row.copyOrigin ? 'replaces' : 'added'"

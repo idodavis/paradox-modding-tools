@@ -54,7 +54,7 @@ export const PAGES = {
     start: [
       "A workspace is one game install plus the mods you load with it.",
       "The active workspace is at the top. Open another's card to make it active.",
-      "Open IDE on the active card to start working in it.",
+      "Open Code on the active card to start working in it.",
     ],
     help: [
       {
@@ -71,7 +71,7 @@ export const PAGES = {
       },
       {
         heading: "Launching the game",
-        text: "Launch, in a workspace's menu, on the IDE's start page and in Settings under Game install, starts the game with its debug flag. When the game closes, a message says what your mods logged, and offers to scan the install again if the game wrote fresher documentation.",
+        text: "Launch, in a workspace's menu, on Code's start page and in Settings under Game install, starts the game with its debug flag. When the game closes, a message says what your mods logged, and offers to scan the install again if the game wrote fresher documentation.",
       },
       {
         heading: "Reset all PMT data",
@@ -84,7 +84,7 @@ export const PAGES = {
     help: [
       {
         heading: "Making a mod",
-        text: "Pick the game and the language, and name the new mod. PMT shows the folder it makes, then makes a workspace with the mod in it and opens the IDE.",
+        text: "Pick the game and the language, and name the new mod. PMT shows the folder it makes, then makes a workspace with the mod in it and opens Code.",
       },
       {
         heading: "Where the mod goes",
@@ -110,8 +110,8 @@ export const PAGES = {
       { heading: "Where it opens", text: "The new workspace opens on the page you chose to start on." },
     ],
   },
-  "workspace-ide": {
-    title: "IDE",
+  code: {
+    title: "Code",
     icon: "i-lucide-code",
     workspace: true,
     start: [
@@ -138,7 +138,7 @@ export const PAGES = {
       },
       {
         heading: "Problems",
-        text: "Problems show as squiggles and with quick fixes. The Problems panel (Ctrl J) lists them for the open files, then Health's compatibility findings about those files.",
+        text: "Problems show as squiggles and with quick fixes. The Problems panel (Ctrl J) lists them for the open files, then what Health's Compatibility says of those files.",
       },
       {
         heading: "Search and quick open",
@@ -158,7 +158,7 @@ export const PAGES = {
       },
       {
         heading: "Visual view",
-        text: "A .gui file or a coat of arms file opens as its code, unless Open drawable files in Visual is on. The Code and Visual switch at the end of its tabs, or Ctrl Shift V, draws it in Visual, which gives the picture the IDE's screen: the sidebar's Structure lists what the file draws, a window's widgets as a tree or the coats with their pictures, and the tools over the picture are Save, the resolution or the coat's frame, Bounds, Grid, the code beside the picture and the panel. The panel lists the widgets with each property as written and the States that hide or show them, or a coat's Layers. It starts closed and opens when you click a widget or a layer. Its button opens it on States, Layers for a coat, and closes it again, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has the switch too: its Visual shows the text as it reads, to edit there, in its own tab, and the rest of the IDE stays as it is.",
+        text: "A coat of arms file opens as its code, unless Open drawable files in Visual is on. The Code and Visual switch at the end of its tabs, or Ctrl Shift V, draws it in Visual: the sidebar's Structure lists the file's coats with their pictures, and the tools over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has the switch too: its Visual shows the text as it reads, to edit there, in its own tab, and the rest of the page stays as it is.",
       },
       {
         heading: "Wiki",
@@ -186,7 +186,7 @@ export const PAGES = {
     help: [
       {
         heading: "Subject",
-        text: "The list on the left holds the game's goods, buildings, technologies and events, each tab under the game's own groups. Click a row to make it the subject; Back and Forward step through what you opened. In the IDE, Ctrl Shift G opens the name under the cursor. Every subject is drawn on one canvas: the subject in the middle, what leads to it on its left, what it leads to on its right.",
+        text: "The list on the left holds the game's goods, buildings, technologies and events, each tab under the game's own groups. Click a row to make it the subject; Back and Forward step through what you opened. In Code, Ctrl Shift G opens the name under the cursor. Every subject is drawn on one canvas: the subject in the middle, what leads to it on its left, what it leads to on its right.",
       },
       {
         heading: "The canvas",
@@ -206,7 +206,7 @@ export const PAGES = {
       },
       {
         heading: "Detail",
-        text: "The last button of the row over the canvas opens the detail of what is selected: what it is, what it says in the game's words, its links both ways, and its script. Click anything it names to open that in Almanac. Open in IDE goes to its definition. If it replaces the game's copy, you can compare the two.",
+        text: "The last button of the row over the canvas opens the detail of what is selected: what it is, what it says in the game's words, its links both ways, and its script. Click anything it names to open that in Almanac. Open in Code goes to its definition. If it replaces the game's copy, you can compare the two.",
       },
       {
         heading: "An event",
@@ -224,21 +224,21 @@ export const PAGES = {
     workspace: true,
     start: [
       "Compatibility shows how your mods touch the same things.",
-      "Mods shows whether each mod is sound on its own, and Game log what the game's last run logged.",
+      "Mods shows whether each mod is sound on its own, and Error log what the game's last run logged.",
       "Each panel lists its worst rows first. Open a panel for its view; the rail on the left switches between them.",
     ],
     help: [
       {
         heading: "The summary",
-        text: "The summary has three panels, one for each question: Compatibility, how the mods touch the same things; Mods, whether each mod is sound on its own; and Game log, what the game's last run logged. Each lists its worst rows first. Open a panel for its view; the rail on the left switches between them, and its edge drags to make it wider.",
+        text: "The summary has three panels, one for each question: Compatibility, how the mods touch the same things; Mods, whether each mod is sound on its own; and Error log, what the game's last run logged. Each lists its worst rows first. Open a panel for its view; the rail on the left switches between them, and its edge drags to make it wider.",
       },
       {
-        heading: "Levels",
+        heading: "Severities",
         text: "Every row is critical, an error, a warning or info, by how much the game loses. Critical means the game loses a whole file, folder, definition or mod: it never reads it, or keeps another copy. An error means the game skips one statement, line or value and keeps running, so the mod plays while that part of it is lost. A warning may be fine, or only shows a player the wrong text. Info is only how things are, and is folded until you open it.",
       },
       {
         heading: "Checks",
-        text: "Within a level, rows are grouped by the check that found them, each with its count; a level with several checks opens folded, so it reads as its list of checks. Each row's chip names its check, and the checks menu keeps only the checks you pick.",
+        text: "Within a severity, rows are grouped by the check that found them, each with its count; a severity with several checks opens folded, so it reads as its list of checks. Each row's badge names its check, and the checks menu keeps only the checks you pick.",
       },
       {
         heading: "Compatibility",
@@ -249,8 +249,8 @@ export const PAGES = {
         text: "A mod's view says which of the workspace's mods it is judged with, counts what it holds, filters its problems by topic, and shows each language's share of its localization keys. Write the missing keys adds the keys a language lacks to its files, with the base language's text as the placeholder. A problem the game also logged says so.",
       },
       {
-        heading: "Game log",
-        text: "The game log lists the lines from your mods apart from the game's own, by mod or by message, with repeats folded. Each line says why it is a mod's. Open error.log opens the log in the IDE as it was when you opened it; the tab does not follow the game's later writes. Live means the list follows the log while the workspace is open.",
+        heading: "Error log",
+        text: "The error log lists the lines from your mods apart from the game's own, by mod or by message, with repeats folded. Each line says why it is a mod's. Open error.log opens the log in Code as it was when you opened it; the tab does not follow the game's later writes. Live means the list follows the log while the workspace is open.",
       },
       {
         heading: "External mods",
@@ -270,7 +270,7 @@ export const PAGES = {
     help: [
       {
         heading: "Your mods",
-        text: "Each mod's line says which versions its changes run from and to, and counts the names the game renamed or removed that the mod uses, the game files it replaces that the game changed, and the breaking changes and new features that name what it holds. Open a mod for the rows. Health lists the same findings.",
+        text: "Each mod's line says which versions its changes run from and to, and counts the keys the game renamed or removed that the mod uses, the game files it replaces that the game changed, and the breaking changes and new features that name what it holds. Open a mod for the rows. Health lists the same rows.",
       },
       {
         heading: "The version a mod is made for",
@@ -286,7 +286,7 @@ export const PAGES = {
       },
     ],
   },
-  release: {
+  publish: {
     title: "Publish",
     icon: "i-lucide-upload",
     workspace: true,
@@ -340,7 +340,7 @@ export const PANE_HELP: readonly HelpSection[] = [
   },
   {
     heading: "Tools and permissions",
-    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's findings and what Almanac draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
+    text: "Every session is given PMT's tools, so the agent finds names, problems, Health's rows and what Almanac draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
   },
   {
     heading: "Attachments and sessions",
@@ -398,6 +398,6 @@ export function useShown(): Readonly<ShallowRef<boolean>> {
 /** homeRoute returns the route a workspace opens on: its home page if shown, else the first shown page. */
 export function homeRoute(workspaceId: string, homePage: string) {
   const visible = listShownTools();
-  const name = visible.find((tool) => tool === homePage) ?? visible[0] ?? "workspace-ide";
+  const name = visible.find((tool) => tool === homePage) ?? visible[0] ?? "code";
   return { name, params: { id: workspaceId } };
 }

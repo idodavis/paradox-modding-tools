@@ -4,22 +4,21 @@ import { defineQueryOptions, useMutation, useQuery, useQueryCache, type UseQuery
 import * as agent from "@services/agent/service";
 import * as almanac from "@services/almanac/service";
 import * as app from "@services/app/service";
-import * as draw from "@services/draw/service";
+import * as editor from "@services/editor/service";
 import * as git from "@services/git/service";
 import * as health from "@services/health/service";
-import * as lsp from "@services/lsp/service";
 import * as mcp from "@services/mcp/service";
-import * as patch from "@services/patch/service";
+import * as patchcenter from "@services/patchcenter/service";
+import * as publish from "@services/publish/service";
 import * as search from "@services/search/service";
-import * as steam from "@services/steam/service";
 import * as terminal from "@services/terminal/service";
+import * as visual from "@services/visual/service";
 import * as wiki from "@services/wiki/service";
 import * as workspace from "@services/workspace/service";
 import type { Format } from "@internal/files/models";
-import type { Type } from "@internal/lang/models";
-import type { Canvas, CatalogSection, Filter } from "@services/almanac/models";
-import type { Coat, PictureList, States } from "@services/draw/models";
-import type { Site } from "@services/lsp/models";
+import type { BrowserSection, Canvas, Filter } from "@services/almanac/models";
+import type { Site } from "@services/editor/models";
+import type { Coat } from "@services/visual/models";
 
 /**
  * PICTURE_SIDES are the longest sides, in CSS pixels, the pages draw a picture at: an icon in a row or a card, a
@@ -60,9 +59,9 @@ const KINDS = {
   files: ["file"],
   folders: ["folder"],
   places: ["place"],
-  draws: ["draw"],
+  visuals: ["visual"],
   gits: ["git"],
-  releases: ["release"],
+  listings: ["listing"],
   reviews: ["review"],
 } as const;
 
@@ -77,18 +76,18 @@ export const keys = {
   folder: (dir: string) => [...KINDS.folders, dir] as const,
   place: (path: string) => [...KINDS.places, path] as const,
   roots: ["roots"] as const,
-  draw: (path: string) => [...KINDS.draws, path] as const,
+  visual: (path: string) => [...KINDS.visuals, path] as const,
   health: ["health"] as const,
   almanac: ["almanac"] as const,
   wiki: ["wiki"] as const,
   patch: ["patch"] as const,
   git: (dir: string) => [...KINDS.gits, dir] as const,
   repositoryWork: [...KINDS.gits, "repository-work"] as const,
-  ownListings: [...KINDS.releases, "own"] as const,
+  ownListings: [...KINDS.listings, "own"] as const,
   gitStatus: (dir: string) => [...KINDS.gits, dir, GIT_STATUS] as const,
-  release: (modId: string) => [...KINDS.releases, modId] as const,
+  listing: (modId: string) => [...KINDS.listings, modId] as const,
   baseline: (path: string) => [...KINDS.reviews, "baseline", path] as const,
-  lsp: ["lsp"] as const,
+  editor: ["editor"] as const,
   search: ["search"] as const,
   shells: ["terminal", "shells"] as const,
   agents: ["agent"] as const,
@@ -110,7 +109,7 @@ export const settingsQuery = defineQueryOptions((workspaceId: string) => ({
 }));
 export const updateQuery = defineQueryOptions({ key: ["app", "update"], query: () => app.CheckUpdate() });
 export const crashedQuery = defineQueryOptions({ key: ["app", "crashed"], query: () => app.CrashedLastRun() });
-export const configFaultQuery = defineQueryOptions({ key: ["app", "config-fault"], query: () => app.ConfigFault() });
+export const configErrorQuery = defineQueryOptions({ key: ["app", "config-error"], query: () => app.ConfigError() });
 
 export const gamesQuery = defineQueryOptions({
   key: ["workspace", "games"],
@@ -186,7 +185,7 @@ export const headerQuery = defineQueryOptions((path: string) => ({
 /** ddsPicturesQuery lists the pictures Save as DDS saves for a picture or a folder. */
 export const ddsPicturesQuery = defineQueryOptions((path: string) => ({
   key: [...keys.file(path), "dds-pictures"],
-  query: () => draw.FindPictureFiles(path),
+  query: () => visual.FindPictureFiles(path),
 }));
 export const copiesQuery = defineQueryOptions((path: string) => ({
   key: [...keys.file(path), "copies"],
@@ -199,54 +198,42 @@ export const modFolderQuery = defineQueryOptions(
   }),
 );
 
-export const drawablesQuery = defineQueryOptions((path: string) => ({
-  key: [...keys.draw(path), "drawables"],
-  query: () => draw.ListDrawables(path),
-}));
-export const windowQuery = defineQueryOptions(({ path, name }: { path: string; name: string }) => ({
-  key: [...keys.draw(path), "window", name],
-  query: () => draw.ResolveWindow(path, name),
+export const coatsQuery = defineQueryOptions((path: string) => ({
+  key: [...keys.visual(path), "coats"],
+  query: () => visual.ListCoats(path),
 }));
 // A new pick shows the last answer until its own arrives, so the view never blanks.
-export const statesQuery = defineQueryOptions(
-  ({ path, name, picks }: { path: string; name: string; picks: Record<string, string> }) => ({
-    key: [...keys.draw(path), "states", name, picks],
-    query: () => draw.EvaluateStates(path, name, picks),
-    placeholderData: (previous: States | undefined) => previous,
-  }),
-);
 export const coatQuery = defineQueryOptions(
-  ({ path, name, picks }: { path: string; name: string; picks: Record<string, string> }) => ({
-    key: [...keys.draw(path), "coat", name, picks],
-    query: () => draw.ResolveCoat(path, name, picks),
+  ({ path, key, picks }: { path: string; key: string; picks: Partial<Record<string, string>> }) => ({
+    key: [...keys.visual(path), "coat", key, picks],
+    query: () => visual.ResolveCoat(path, key, picks),
     placeholderData: (previous: Coat | undefined) => previous,
   }),
 );
-export const colorsQuery = defineQueryOptions({ key: [...keys.draws, "colors"], query: () => draw.ListColors() });
+export const colorsQuery = defineQueryOptions({ key: [...keys.visuals, "colors"], query: () => visual.ListColors() });
 export const texturesQuery = defineQueryOptions((role: string) => ({
-  key: [...keys.draws, "textures", role],
-  query: () => draw.ListTextures(role),
+  key: [...keys.visuals, "textures", role],
+  query: () => visual.ListTextures(role),
 }));
-export const framesQuery = defineQueryOptions({ key: [...keys.draws, "frames"], query: () => draw.ListFrames() });
-export const picturesQuery = defineQueryOptions(({ path, list }: { path: string; list: PictureList }) => ({
-  key: [...keys.draws, "pictures", path, list.database, list.name, list.type, list.field, list.argument, list.folder],
-  query: () => draw.ListPictures(path, list),
-}));
+export const framesQuery = defineQueryOptions({ key: [...keys.visuals, "frames"], query: () => visual.ListFrames() });
 
 export const reportQuery = defineQueryOptions((order: string[]) => ({
   key: [...keys.health, "report", order],
   query: () => health.BuildReport(order),
 }));
-export const codesQuery = defineQueryOptions({ key: [...keys.health, "codes"], query: () => health.ListCodes() });
-export const levelsQuery = defineQueryOptions({ key: [...keys.health, "levels"], query: () => health.ListLevels() });
+export const checksQuery = defineQueryOptions({ key: [...keys.health, "checks"], query: () => health.ListChecks() });
+export const severitiesQuery = defineQueryOptions({
+  key: [...keys.health, "severities"],
+  query: () => health.ListSeverities(),
+});
 
-/**
- * useLevels returns Health's levels and the lookup of one by its id. The
- * lookup finds none for an id no level has.
- */
-export function useLevels() {
-  const { data: levels } = useQuery(levelsQuery);
-  return { levels, findLevel: (id: string | undefined) => levels.value?.find((level) => level.id === id) };
+/** Returns the rows of the severities, and the lookup of one by its key. */
+export function useSeverities() {
+  const { data: severities } = useQuery(severitiesQuery);
+  return {
+    severities,
+    findSeverity: (key: string | undefined) => severities.value?.find((row) => row.key === key),
+  };
 }
 export const topicsQuery = defineQueryOptions({ key: [...keys.health, "topics"], query: () => health.ListTopics() });
 export const overviewQuery = defineQueryOptions({
@@ -284,16 +271,16 @@ export const detailQuery = defineQueryOptions((id: string) => ({
   key: [...keys.almanac, "detail", id],
   query: () => almanac.BuildDetail(id),
 }));
-export const catalogsQuery = defineQueryOptions({
-  key: [...keys.almanac, "catalogs"],
-  query: () => almanac.ListCatalogs(),
+export const browserTabsQuery = defineQueryOptions({
+  key: [...keys.almanac, "browser-tabs"],
+  query: () => almanac.ListBrowserTabs(),
 });
-/** catalogQuery answers a tab's groups, with the rows of the open ones; the last answer stays while the next loads. */
-export const catalogQuery = defineQueryOptions(
-  ({ types, query, subject, open }: { types: Type[]; query: string; subject: string; open: string[] }) => ({
-    key: [...keys.almanac, "catalog", types, query, subject, open],
-    query: () => almanac.ListCatalog(types, query, subject, open),
-    placeholderData: (previous: CatalogSection[] | null | undefined) => previous,
+/** Lists a tab's groups, with the subjects of the open ones. The last answer stays while the next loads. */
+export const browserQuery = defineQueryOptions(
+  ({ kinds, search, subject, open }: { kinds: string[]; search: string; subject: string; open: string[] }) => ({
+    key: [...keys.almanac, "browser", kinds, search, subject, open],
+    query: () => almanac.ListBrowser(kinds, search, subject, open),
+    placeholderData: (previous: BrowserSection[] | null | undefined) => previous,
   }),
 );
 export const ownSubjectsQuery = defineQueryOptions({
@@ -301,24 +288,24 @@ export const ownSubjectsQuery = defineQueryOptions({
   query: () => almanac.ListOwnSubjects(),
 });
 
-export const legendQuery = defineQueryOptions({ key: ["app", "legend"], query: () => lsp.ListLegend() });
+export const legendQuery = defineQueryOptions({ key: ["app", "legend"], query: () => editor.ListLegend() });
 export const indentationQuery = defineQueryOptions((path: string) => ({
   key: [...keys.file(path), "indentation"],
-  query: () => lsp.DescribeIndentation(path),
+  query: () => editor.DescribeIndentation(path),
 }));
 // The outline shares the Visual view's key, so it is read again each time the editor sends Go the text.
 export const outlineQuery = defineQueryOptions((path: string) => ({
-  key: [...keys.draw(path), "outline"],
-  query: () => lsp.ListSymbols(path),
+  key: [...keys.visual(path), "outline"],
+  query: () => editor.ListDocumentSymbols(path),
 }));
 export const symbolsQuery = defineQueryOptions(({ query, localization }: { query: string; localization: boolean }) => ({
-  key: [...keys.lsp, "symbols", query, localization],
-  query: () => lsp.FindSymbols(query, localization, 50),
+  key: [...keys.editor, "symbols", query, localization],
+  query: () => editor.FindSymbols(query, localization, 50),
 }));
 export const textColorsQuery = defineQueryOptions(
   ({ path, format, text, line }: { path: string; format: Format; text: string; line: number }) => ({
-    key: [...keys.lsp, "colors", path, format, text, line],
-    query: () => lsp.ColorText(path, format, text, line),
+    key: [...keys.editor, "colors", path, format, text, line],
+    query: () => editor.ColorText(path, format, text, line),
   }),
 );
 
@@ -339,23 +326,29 @@ export const wikiSearchQuery = defineQueryOptions((term: string) => ({
   key: [...keys.wiki, "search", term],
   query: () => wiki.SearchPages(term),
 }));
-export const notesQuery = defineQueryOptions({ key: [...keys.patch, "notes"], query: () => patch.ListPatches() });
-export const tiesQuery = defineQueryOptions({ key: [...keys.patch, "ties"], query: () => patch.ListTies() });
+export const patchesQuery = defineQueryOptions({
+  key: [...keys.patch, "patches"],
+  query: () => patchcenter.ListPatches(),
+});
+export const tiesQuery = defineQueryOptions({ key: [...keys.patch, "ties"], query: () => patchcenter.ListTies() });
 export const patchQuery = defineQueryOptions((version: string) => ({
   key: [...keys.patch, "version", version],
-  query: () => patch.FindPatch(version),
+  query: () => patchcenter.FindPatch(version),
 }));
 export const lexiconQuery = defineQueryOptions(
-  ({ kind, start = "", end = "" }: { kind: string; start?: string; end?: string }) => ({
-    key: [...keys.lsp, "lexicon", kind, start, end],
-    query: () => lsp.BuildLexicon(kind, start, end),
+  ({ database, start = "", end = "" }: { database: string; start?: string; end?: string }) => ({
+    key: [...keys.editor, "lexicon", database, start, end],
+    query: () => editor.BuildLexicon(database, start, end),
   }),
 );
-export const lexiconKeyQuery = defineQueryOptions(({ kind, name }: { kind: string; name: string }) => ({
-  key: [...keys.lsp, "lexicon-key", kind, name],
-  query: () => lsp.DescribeKey(kind, name),
+export const lexiconKeyQuery = defineQueryOptions(({ database, key }: { database: string; key: string }) => ({
+  key: [...keys.editor, "lexicon-key", database, key],
+  query: () => editor.DescribeLexiconKey(database, key),
 }));
-export const classesQuery = defineQueryOptions({ key: [...keys.lsp, "classes"], query: () => lsp.ListClasses() });
+export const lexiconDatabasesQuery = defineQueryOptions({
+  key: [...keys.editor, "lexicon-databases"],
+  query: () => editor.ListLexiconDatabases(),
+});
 
 export const gitInstalledQuery = defineQueryOptions({
   key: ["app", "git"],
@@ -402,78 +395,84 @@ export const gitFileQuery = defineQueryOptions(
 );
 
 export const shellsQuery = defineQueryOptions({ key: keys.shells, query: () => terminal.ListShells() });
-export const programsQuery = defineQueryOptions({
-  key: ["terminal", "programs"],
-  query: () => terminal.ListPrograms(),
+export const installedShellsQuery = defineQueryOptions({
+  key: ["terminal", "installed-shells"],
+  query: () => terminal.ListInstalledShells(),
 });
-export const environmentQuery = defineQueryOptions({
-  key: ["terminal", "environment"],
-  query: () => terminal.ListEnvironment(),
+export const shellVariablesQuery = defineQueryOptions({
+  key: ["terminal", "shell-variables"],
+  query: () => terminal.ListShellVariables(),
 });
 
-// The access is the tools server's address and token.
+// The access is the tools server's address and access token.
 export const agentsQuery = defineQueryOptions({ key: [...keys.agents, "list"], query: () => agent.ListAgents() });
-export const agentFilesQuery = defineQueryOptions({ key: keys.agentFiles, query: () => agent.ListFiles() });
+export const agentFilesQuery = defineQueryOptions({ key: keys.agentFiles, query: () => agent.ListAgentFiles() });
 export const nodeQuery = defineQueryOptions({ key: [...keys.agents, "node"], query: () => agent.DescribeNode() });
-export const tasksQuery = defineQueryOptions({ key: ["mcp", "tasks"], query: () => mcp.ListTasks() });
+export const toolPromptsQuery = defineQueryOptions({
+  key: ["mcp", "tool-prompts"],
+  query: () => mcp.ListToolPrompts(),
+});
 export const toolsQuery = defineQueryOptions({ key: ["mcp", "tools"], query: () => mcp.ListTools() });
 export const accessQuery = defineQueryOptions({ key: ["mcp", "access"], query: () => mcp.ResolveAccess() });
 
 // A listing's key is "" for the mod's own listing.
 export const listingsQuery = defineQueryOptions((modId: string) => ({
-  key: [...keys.release(modId), "listings"],
-  query: () => steam.ListListings(modId),
+  key: [...keys.listing(modId), "listings"],
+  query: () => publish.ListListings(modId),
 }));
 export const listingQuery = defineQueryOptions(({ modId, key }: { modId: string; key: string }) => ({
-  key: [...keys.release(modId), "listing", key],
-  query: () => steam.ReadListing(modId, key),
+  key: [...keys.listing(modId), "listing", key],
+  query: () => publish.ReadListing(modId, key),
 }));
 export const ownListingsQuery = defineQueryOptions((modIds: string[]) => ({
   key: [...keys.ownListings, modIds],
-  query: () => Promise.all(modIds.map((modId) => steam.ReadListing(modId, ""))),
+  query: () => Promise.all(modIds.map((modId) => publish.ReadListing(modId, ""))),
 }));
 export const uploadQuery = defineQueryOptions(({ modId, key }: { modId: string; key: string }) => ({
-  key: [...keys.release(modId), "upload", key],
-  query: () => steam.ListUpload(modId, key),
+  key: [...keys.listing(modId), "upload", key],
+  query: () => publish.ListUpload(modId, key),
 }));
 export const ignoreQuery = defineQueryOptions((modId: string) => ({
-  key: [...keys.release(modId), "ignore"],
-  query: () => steam.ReadIgnore(modId),
+  key: [...keys.listing(modId), "ignore"],
+  query: () => publish.ReadIgnore(modId),
 }));
 export const comparisonQuery = defineQueryOptions(({ modId, key }: { modId: string; key: string }) => ({
-  key: [...keys.release(modId), "comparison", key],
-  query: () => steam.CompareUpload(modId, key),
+  key: [...keys.listing(modId), "comparison", key],
+  query: () => publish.CompareUpload(modId, key),
 }));
 /** useComparison returns a mutation that asks Steam again about a listing's item. */
 export function useComparison() {
   const cache = useQueryCache();
   return useMutation({
-    mutation: ({ modId, key }: { modId: string; key: string }) => steam.FetchItem(modId, key),
+    mutation: ({ modId, key }: { modId: string; key: string }) => publish.FetchItem(modId, key),
     onSuccess: (comparison, variables) => cache.setQueryData(comparisonQuery(variables).key, comparison),
   });
 }
 export const comparedFileQuery = defineQueryOptions(
-  ({ modId, key, rel }: { modId: string; key: string; rel: string }) => ({
-    key: [...keys.release(modId), "file", key, rel],
-    query: () => steam.CompareFile(modId, key, rel),
+  ({ modId, key, relativePath }: { modId: string; key: string; relativePath: string }) => ({
+    key: [...keys.listing(modId), "file", key, relativePath],
+    query: () => publish.CompareFile(modId, key, relativePath),
   }),
 );
 export const changeNotesQuery = defineQueryOptions(({ modId, key }: { modId: string; key: string }) => ({
-  key: [...keys.release(modId), "change-notes", key],
-  query: () => steam.ListChangeNotes(modId, key),
+  key: [...keys.listing(modId), "change-notes", key],
+  query: () => publish.ListChangeNotes(modId, key),
 }));
-export const dlcQuery = defineQueryOptions({ key: [...keys.releases, "dlc"], query: () => steam.ListDLC() });
-export const tagsQuery = defineQueryOptions({ key: [...keys.releases, "tags"], query: () => steam.ListTags() });
-export const rulesQuery = defineQueryOptions({ key: [...keys.releases, "rules"], query: () => steam.ListRules() });
+export const dlcQuery = defineQueryOptions({ key: [...keys.listings, "dlc"], query: () => publish.ListDLC() });
+export const tagsQuery = defineQueryOptions({ key: [...keys.listings, "tags"], query: () => publish.ListTags() });
+export const ignoreRulesQuery = defineQueryOptions({
+  key: [...keys.listings, "ignore-rules"],
+  query: () => publish.ListIgnoreRules(),
+});
 export const steamStatusQuery = defineQueryOptions({
-  key: [...keys.releases, "steam"],
-  query: () => steam.DescribeSteam(),
+  key: [...keys.listings, "steam"],
+  query: () => publish.DescribeSteam(),
 });
 export const htmlQuery = defineQueryOptions((bbcode: string) => ({
-  key: [...keys.releases, "html", bbcode],
-  query: () => steam.ToHTML(bbcode),
+  key: [...keys.listings, "html", bbcode],
+  query: () => publish.ToHTML(bbcode),
 }));
 export const bbcodeQuery = defineQueryOptions((html: string) => ({
-  key: [...keys.releases, "bbcode", html],
-  query: () => steam.ToBBCode(html),
+  key: [...keys.listings, "bbcode", html],
+  query: () => publish.ToBBCode(html),
 }));

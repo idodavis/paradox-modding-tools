@@ -1,8 +1,6 @@
-<!-- One place a finding points at: a link to its file and line over the code there. -->
 <script lang="ts">
-import type { Site } from "@services/lsp/models";
-
-import { useEditorStore } from "../../stores/editor";
+import { useEditorStore } from "@/stores/editor";
+import type { Site } from "@services/editor/models";
 
 /** openSite opens a site in the editor at its line, at the start of its range where it has one. */
 export function openSite(site: Site): void {
@@ -12,10 +10,11 @@ export function openSite(site: Site): void {
 
 <script setup lang="ts">
 import { computed } from "vue";
+
+import ModTitle from "@/ui/ModTitle.vue";
+import ScriptSnippet from "@/ui/ScriptSnippet.vue";
+import SourceLink from "@/ui/SourceLink.vue";
 import type { Snippet } from "@services/health/models";
-import ModTitle from "../../ui/ModTitle.vue";
-import ScriptSnippet from "../../ui/ScriptSnippet.vue";
-import SourceLink from "../../ui/SourceLink.vue";
 
 const {
   site,

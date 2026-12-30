@@ -1,7 +1,3 @@
-// conditions.go says script in words: a block of triggers as conditions, a
-// firing with its delay, its title and the blocks it is written inside, and
-// what a CK3 building's block of modifiers holds under.
-
 package almanac
 
 import (
@@ -13,160 +9,120 @@ import (
 	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/services/lsp"
+	"paradox-modding-tools/services/editor"
 	"paradox-modding-tools/services/workspace"
 )
 
-// Condition is one statement of a block of triggers in words, with the
-// statements of its own block under it.
+// Condition represents one trigger statement or compound condition block rendered in plain words.
 type Condition struct {
-	// Subject is what the condition is about, said first: a key that leads
-	// to a scope, or the value of a key such as exists. It is "" otherwise.
-	Subject string `json:"subject,omitempty"`
-
-	// Text is the key and its operator in words, such as "has trait".
-	Text string `json:"text,omitempty"`
-
-	// Value is the value as written. It is "" for a block, a yes or a no,
-	// and a value that became the subject.
-	Value string `json:"value,omitempty"`
-
-	// Scope is set where the value names a scope: a link, as root.faith, or
-	// a saved scope, as scope:actor.
-	Scope bool `json:"scope,omitempty"`
-
-	// Title is the value in the game's words where it names no definition,
-	// as "Is a Tribal-type Government" for government_is_tribal, or the
-	// arguments a call of a scripted trigger passes. It is "" for none.
-	Title string `json:"title,omitempty"`
-
-	// Nodes are the definitions the value names, with their pictures, as the
-	// traditions that grant a culture parameter. Nil for none.
-	Nodes []Node `json:"nodes,omitempty"`
-
-	// Negated is set where the condition must be false.
-	Negated bool `json:"negated,omitempty"`
-
-	// Class is the class of the keyword that opens the block, which says how
-	// the block holds the conditions under it: logical joins them (any of),
-	// conditional checks them only when it holds (if, a need's heading), and
-	// list checks them on each of a list (any vassal). It is "" for a
-	// condition that opens no block.
-	Class lang.KeywordClass `json:"class,omitempty"`
-
-	// Line counts from one. It is 0 for a heading the answer adds.
-	Line int `json:"line"`
-
-	// Conditions are the statements of its block, in the order written.
+	Subject    string      `json:"subject,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Value      string      `json:"value,omitempty"`
+	Scope      bool        `json:"scope,omitempty"`
+	Title      string      `json:"title,omitempty"`
+	Nodes      []Node      `json:"nodes,omitempty"`
+	Negated    bool        `json:"negated,omitempty"`
+	Class      string      `json:"class,omitempty"`
+	Line       int         `json:"line"`
 	Conditions []Condition `json:"conditions,omitempty"`
 }
 
-// Step is one block a firing is written inside.
-type Step struct {
-	// Key is the block's key as written, such as if or scope:child.dynasty.
-	// A weighted branch has the key of the list it is in.
-	Key string `json:"key"`
-
-	// Block is what sort of block the firing sits in: branch, weight, list,
-	// scope, option or block.
-	Block string `json:"block"`
-
-	// Weight is a weighted branch's number, as written, with ± where a
-	// block inside the branch changes it.
-	Weight string `json:"weight,omitempty"`
-
-	// Line counts from one.
-	Line int `json:"line"`
-
-	// Conditions is the step in words: the sort of block, then the
-	// conditions it runs on. A plain block has none.
+// FiringBlock describes one enclosing control, weight, list, scope or option block around a firing.
+type FiringBlock struct {
+	Key        string      `json:"key"`
+	Kind       string      `json:"kind"`
+	Weight     string      `json:"weight,omitempty"`
+	Line       int         `json:"line"`
 	Conditions []Condition `json:"conditions,omitempty"`
 }
 
-// The sorts of block a firing can be written in.
 const (
+	classLogical     = "logical"
+	classConditional = "conditional"
+	classList        = "list"
+
 	blockBranch = "branch"
 	blockWeight = "weight"
 	blockList   = "list"
 	blockScope  = "scope"
 	blockOption = "option"
 	blockOther  = "block"
+
+	limitKey        = "limit"
+	existsKey       = "exists"
+	optionKey       = "option"
+	optionName      = "name"
+	delayKey        = "delay"
+	negatingPrefix  = "not_"
+	parameterEnding = ".parameter"
 )
 
-// operatorWords says each comparison in a condition's words. An equals sign
-// says nothing after a key that is no scope.
-var operatorWords = map[string]string{
-	"=": "is", "==": "is", "!=": "is not", ">": "more than", ">=": "at least", "<": "less than", "<=": "at most",
-	"?=": "is, if it exists",
-}
+var (
+	operatorWords = map[string]string{
+		"=":  "is",
+		"==": "is",
+		"!=": "is not",
+		">":  "more than",
+		">=": "at least",
+		"<":  "less than",
+		"<=": "at most",
+		"?=": "is, if it exists",
+	}
 
-// tooltipKeys are the triggers that show a text of their own in place of the
-// conditions inside them.
-var tooltipKeys = []string{"custom_tooltip", "custom_description"}
-
-// existsKey is the trigger whose value is what must exist.
-const existsKey = "exists"
-
-// optionKey is the key of an event's option, and optionName the key of the
-// option's text.
-const (
-	optionKey  = "option"
-	optionName = "name"
+	tooltipKeys = []string{"custom_tooltip", "custom_description"}
+	delayUnits  = map[string]string{
+		"days":   "day",
+		"weeks":  "week",
+		"months": "month",
+		"years":  "year",
+	}
+	weightChangers = []string{
+		"modifier",
+		"opinion_modifier",
+		"compare_modifier",
+		"compatibility_modifier",
+	}
 )
 
-// delayUnits are the keys a block writes a delay with, each with its word.
-var delayUnits = map[string]string{"days": "day", "weeks": "week", "months": "month", "years": "year"}
-
-// delayKey is the block an effect may write its delay inside.
-const delayKey = "delay"
-
-// weightChangers are the blocks inside a weighted branch that change its
-// weight while the game runs.
-var weightChangers = []string{"modifier", "opinion_modifier", "compare_modifier", "compatibility_modifier"}
-
-// walkStatement returns the walked document of a site's file and the
-// statement that writes the site. It returns false where the file changed
-// since the scan or cannot be walked.
-func walkStatement(ws *workspace.Session, mods *index.Index, site index.Site) (lang.Document, int32, bool) {
-	_, statement, err := ws.FindStatement(mods, site)
+func walkStatement(ws *workspace.Workspace, site index.Site) (lang.Document, int32, bool) {
+	_, statement, err := ws.FindStatement(site)
 	if err != nil {
 		return lang.Document{}, 0, false
 	}
 
-	document, err := ws.WalkDocument(mods.File(site).Path)
+	document, err := ws.WalkDocument(ws.Index.File(site).Path)
 
-	return document, statement, err == nil && int(statement) < len(document.Contexts)
+	return document, statement, err == nil && int(statement) < len(document.Records)
 }
 
-// describeTrigger returns a definition's limit, else its trigger, in words,
-// listed under "must be true" and "must be false", a group with none left
-// out. It returns nil for a definition with neither block.
-func describeTrigger(ws *workspace.Session, mods *index.Index, definition index.Site) []Condition {
-	document, statement, ok := walkStatement(ws, mods, definition)
+func describeTrigger(ws *workspace.Workspace, definition index.Site) []Condition {
+	document, statement, ok := walkStatement(ws, definition)
 	if !ok {
 		return nil
 	}
 
-	conditions := describeLimit(ws, mods, document, statement)
-	isNegated := func(condition Condition) bool { return condition.Negated && condition.Class == "" }
+	conditions := describeLimit(ws, document, statement)
+	isNegated := func(cond Condition) bool { return cond.Negated && cond.Class == "" }
 	required := slices.DeleteFunc(slices.Clone(conditions), isNegated)
-	refused := slices.DeleteFunc(conditions, func(condition Condition) bool { return !isNegated(condition) })
+	refused := slices.DeleteFunc(conditions, func(cond Condition) bool { return !isNegated(cond) })
 	for position := range refused {
 		refused[position].Negated = false
 	}
 
 	groups := []Condition{
-		{Text: "must be true", Class: lang.KeywordClassLogical, Conditions: required},
-		{Text: "must be false", Class: lang.KeywordClassLogical, Negated: true, Conditions: refused},
+		{Text: "must be true", Class: classLogical, Conditions: required},
+		{Text: "must be false", Class: classLogical, Negated: true, Conditions: refused},
 	}
 
-	return slices.DeleteFunc(groups, func(group Condition) bool { return len(group.Conditions) == 0 })
+	return slices.DeleteFunc(groups, func(group Condition) bool {
+		return len(group.Conditions) == 0
+	})
 }
 
-// describeLimit returns the conditions a block runs on, in words: those of
-// its limit, else of its trigger. It returns nil for a block with neither.
-func describeLimit(ws *workspace.Session, mods *index.Index, document lang.Document, block int32) []Condition {
-	limit, found := document.Tree.FindChild(block, lang.LimitKey)
+func describeLimit(
+	ws *workspace.Workspace, document lang.Document, block int32,
+) []Condition {
+	limit, found := document.Tree.FindChild(block, limitKey)
 	if !found {
 		limit, found = document.Tree.FindChild(block, lang.TriggerKey)
 	}
@@ -175,57 +131,65 @@ func describeLimit(ws *workspace.Session, mods *index.Index, document lang.Docum
 		return nil
 	}
 
-	return describeConditions(ws, mods, document, limit)
+	return describeConditions(ws, document, limit)
 }
 
-// describeConditions returns the statements of a block of triggers in words.
-func describeConditions(ws *workspace.Session, mods *index.Index, document lang.Document, block int32) []Condition {
+func describeConditions(
+	ws *workspace.Workspace, document lang.Document, block int32,
+) []Condition {
 	var conditions []Condition
 	for child := range document.Tree.Children(block) {
-		conditions = append(conditions, describeCondition(ws, mods, document, child))
+		conditions = append(conditions, describeCondition(ws, document, child))
 	}
 
 	return conditions
 }
 
-// describeCondition returns one statement of a block of triggers in words.
-// A block that wraps one condition folds into it: NOT = { is_adult = yes }
-// is one negated condition, and a scope becomes its subject.
-func describeCondition(ws *workspace.Session, mods *index.Index, document lang.Document, statement int32) Condition {
-	tree, context := document.Tree, &document.Contexts[statement]
+func describeCondition(
+	ws *workspace.Workspace, document lang.Document, statement int32,
+) Condition {
+	tree, record := document.Tree, &document.Records[statement]
 	current := tree.Statements[statement]
 	key, value := tree.Unquoted(current.Key), tree.Unquoted(current.Value)
-	condition := Condition{Line: tree.Lines.ToPosition(current.Span.Start).Line + 1, Class: findClass(context, current)}
+	condition := Condition{
+		Line:  tree.Lines.ToPosition(current.Span.Start).Line + 1,
+		Class: findConditionClass(record, current),
+	}
 	if slices.Contains(tooltipKeys, key) {
-		return describeTooltip(ws, mods, tree, statement, condition)
+		return describeTooltip(ws, tree, statement, condition)
 	}
 
 	switch {
-	case current.IsBlock() && context.Category == lang.CategoryCall:
+	case current.IsBlock() && record.Callee != nil:
 		condition.Title = describeArguments(tree, statement)
 
 	case current.IsBlock():
-		condition.Conditions = describeConditions(ws, mods, document, statement)
+		condition.Conditions = describeConditions(ws, document, statement)
 	}
 
 	operator := operatorWords[tree.Text(current.Op)]
-	isLink := context.Category == lang.CategoryLink || context.Category == lang.CategoryParameter
-	switch keyword := context.Keyword; {
-	case keyword != nil && keyword.Phrase != "":
-		condition.Text = strings.Replace(keyword.Phrase, "%s", toWords(strings.TrimPrefix(key, "any_")), 1)
-		condition.Negated = keyword.Negates
-		if keyword.Negates && len(condition.Conditions) == 1 {
+	isEventTarget := record.Category == lang.CategoryEventTarget ||
+		record.Category == lang.CategoryParameter
+	construct := record.Construct
+	switch {
+	case construct != nil && construct.Phrase != "":
+		condition.Text = strings.Replace(
+			construct.Phrase, "%s", toWords(strings.TrimPrefix(key, "any_")), 1,
+		)
+		condition.Negated = construct.Negates
+		if construct.Negates && len(condition.Conditions) == 1 {
 			condition = condition.Conditions[0]
 			condition.Negated = !condition.Negated
 		}
 
-	case isLink && len(condition.Conditions) == 1 && condition.Conditions[0].Subject == "":
+	case isEventTarget && len(condition.Conditions) == 1 && condition.Conditions[0].Subject == "":
 		condition = condition.Conditions[0]
-		condition.Subject = describeSubject(ws, mods, context, current.Key, key)
+		condition.Subject = describeSubject(ws, record, current.Key, key)
 		condition.Text = strings.TrimPrefix(condition.Text, toWords(key)+" ")
 
-	case isLink:
-		condition.Subject, condition.Value = describeSubject(ws, mods, context, current.Key, key), value
+	case isEventTarget:
+		condition.Subject = describeSubject(ws, record, current.Key, key)
+		condition.Value = value
 		if !current.IsBlock() {
 			condition.Text = operator
 		}
@@ -246,17 +210,15 @@ func describeCondition(ws *workspace.Session, mods *index.Index, document lang.D
 	}
 
 	if condition.Value == value && value != "" {
-		condition.Scope, condition.Nodes = describeValue(ws, mods, context, current.Value)
+		condition.Scope, condition.Nodes = describeValue(ws, record, current.Value)
 	}
 
 	return condition
 }
 
-// describeArguments returns the arguments a call of a scripted trigger
-// passes, as written: "CHARACTER = prev".
-func describeArguments(tree *jomini.Tree, call int32) string {
+func describeArguments(tree *jomini.Tree, callStmt int32) string {
 	var arguments []string
-	for child := range tree.Children(call) {
+	for child := range tree.Children(callStmt) {
 		argument := tree.Statements[child]
 		arguments = append(arguments, tree.Text(argument.Key)+" = "+tree.Text(argument.Value))
 	}
@@ -264,63 +226,62 @@ func describeArguments(tree *jomini.Tree, call int32) string {
 	return strings.Join(arguments, ", ")
 }
 
-// findClass returns the class of the block a statement opens: its keyword's,
-// or list for a trigger that checks each of a list, as any_vassal. It is ""
-// for a statement that opens no block.
-func findClass(context *lang.Context, statement jomini.Statement) lang.KeywordClass {
+func findConditionClass(record *lang.Record, statement jomini.Statement) string {
 	switch {
 	case !statement.IsBlock():
 		return ""
-	case context.Keyword != nil:
-		return context.Keyword.Class
-	case context.Iterates:
-		return lang.KeywordClassList
+
+	case record.Construct != nil:
+		return record.Construct.ConstructClass()
+
+	case record.Iterates:
+		return classList
 	}
 
 	return ""
 }
 
-// describeValue returns whether a statement's value names a scope, and else
-// the definition it names, as a node.
-func describeValue(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span) (bool, []Node) {
-	if namesScope(context, span) {
+func describeValue(
+	ws *workspace.Workspace, record *lang.Record, span jomini.Span,
+) (bool, []Node) {
+	if namesScope(record, span) {
 		return true, nil
 	}
 
-	if site, ok := findValueSite(ws, mods, context, span); ok {
-		return false, []Node{makeNode(ws, mods, site)}
+	if site, ok := findValueSite(ws, record, span); ok {
+		return false, []Node{makeNode(ws, site)}
 	}
 
 	return false, nil
 }
 
-// namesScope reports whether a statement's value names a scope: a link, as
-// root.faith, or a saved scope, as scope:actor or the x of save_scope_as = x.
-func namesScope(context *lang.Context, span jomini.Span) bool {
-	if context.ValueGroup == lang.CategoryLink {
+func namesScope(record *lang.Record, span jomini.Span) bool {
+	if record.ValueGroup == lang.CategoryEventTarget {
 		return true
 	}
 
-	if context.Defines && context.Definition.Span == span && context.Definition.Database == lang.SavedScopes {
+	if record.Defines && record.Definition.Span == span &&
+		record.Definition.Database == lang.SavedScopesDatabase {
 		return true
 	}
 
-	return slices.ContainsFunc(context.References, func(reference lang.Reference) bool {
-		return reference.Database == lang.SavedScopes && span.Contains(reference.Span.Start)
+	return slices.ContainsFunc(record.References, func(reference lang.Reference) bool {
+		return reference.Database == lang.SavedScopesDatabase &&
+			span.Contains(reference.Span.Start)
 	})
 }
 
-// describeTooltip returns a custom tooltip as the text the game shows for
-// it, else as the trigger in words with its key.
-func describeTooltip(ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, condition Condition) Condition {
+func describeTooltip(
+	ws *workspace.Workspace, tree *jomini.Tree, statement int32, condition Condition,
+) Condition {
 	current := tree.Statements[statement]
 	textKey := tree.Unquoted(current.Value)
 	if current.IsBlock() {
 		textKey, _ = tree.FindChildValue(statement, lang.LabelKey)
 	}
 
-	if text, _, ok := ws.LookupText(mods, textKey); ok {
-		condition.Text = ws.FlattenText(mods, text)
+	if text, _, ok := ws.LookupLocalization(textKey); ok {
+		condition.Text = ws.PlainText(text)
 
 		return condition
 	}
@@ -330,12 +291,13 @@ func describeTooltip(ws *workspace.Session, mods *index.Index, tree *jomini.Tree
 	return condition
 }
 
-// findValueSite returns the definition a statement's key or value names, as
-// France for title:k_france. A localization key is none.
-func findValueSite(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span) (index.Site, bool) {
-	for _, reference := range context.References {
-		winner, ok := mods.FindKept(ws.Schema, reference)
-		if ok && span.Contains(reference.Span.Start) && reference.Database != lang.Localization {
+func findValueSite(
+	ws *workspace.Workspace, record *lang.Record, span jomini.Span,
+) (index.Site, bool) {
+	for _, reference := range record.References {
+		winner, ok := ws.Index.FindKept(ws.Schema, reference)
+		if ok && span.Contains(reference.Span.Start) &&
+			reference.Database != lang.LocalizationDatabase {
 			return winner.Site, true
 		}
 	}
@@ -343,12 +305,11 @@ func findValueSite(ws *workspace.Session, mods *index.Index, context *lang.Conte
 	return index.Site{}, false
 }
 
-// describeSubject returns the scope a condition is about, in words: the title
-// of what it names, as Buda for location:buda, a saved scope as written, as
-// scope:actor, and any other link in words, as government type.
-func describeSubject(ws *workspace.Session, mods *index.Index, context *lang.Context, span jomini.Span, key string) string {
-	if site, ok := findValueSite(ws, mods, context, span); ok {
-		if title := ws.LookupTitle(mods, site); title != "" {
+func describeSubject(
+	ws *workspace.Workspace, record *lang.Record, span jomini.Span, key string,
+) string {
+	if site, ok := findValueSite(ws, record, span); ok {
+		if title := ws.LookupTitle(site); title != "" {
 			return title
 		}
 	}
@@ -360,109 +321,129 @@ func describeSubject(ws *workspace.Session, mods *index.Index, context *lang.Con
 	return toWords(key)
 }
 
-// toWords returns a key in words: its underscores as spaces.
 func toWords(key string) string {
 	return strings.ReplaceAll(key, "_", " ")
 }
 
-// makeEdge returns the edge of one firing: the key that writes it, its
-// delay, its title and the blocks around it, outermost first. The list a
-// weighted branch is in is no block of its own. If the file cannot be
-// walked, the edge has only its ends and its place.
-func makeEdge(ws *workspace.Session, mods *index.Index, from, to string, use index.Site) Edge {
-	edge := Edge{From: from, To: to, Site: lsp.MakeSite(ws, mods, use)}
-	document, statement, ok := walkStatement(ws, mods, use)
+func makeWire(ws *workspace.Workspace, from, to string, refSite index.Site) Wire {
+	wire := Wire{From: from, To: to, Site: editor.ToSite(ws, ws.Index, refSite)}
+	document, statement, ok := walkStatement(ws, refSite)
 	if !ok {
-		return edge
+		return wire
 	}
 
 	tree := document.Tree
 	firing := statement
-	for range max(int(mods.Occurrence(use).Firing), 1) - 1 {
+	for range max(int(ws.Index.Occurrence(refSite).Firing), 1) - 1 {
 		firing = tree.Statements[firing].Parent
 	}
 
-	edge.Effect = tree.Unquoted(tree.Statements[firing].Key)
+	wire.Effect = tree.Unquoted(tree.Statements[firing].Key)
 	if titleKey, found := tree.FindChildValue(firing, lang.TitleKey); found {
-		text, _, _ := ws.LookupText(mods, titleKey)
-		edge.Title = ws.FlattenText(mods, text)
+		text, _, _ := ws.LookupLocalization(titleKey)
+		wire.Title = ws.PlainText(text)
 	}
 
-	isReached, isList := false, false
-	for block := statement; block != 0 && !document.Contexts[block].Defines; block = tree.Statements[block].Parent {
-		isReached = isReached || block == firing
-		if isReached && edge.Delay == "" {
-			edge.Delay = describeDelay(tree, block)
+	isAboveFiring, isList := false, false
+	for block := statement; block != 0 && !document.Records[block].Defines; block = tree.Statements[block].Parent {
+		isAboveFiring = isAboveFiring || block == firing
+		if isAboveFiring && wire.Delay == "" {
+			wire.Delay = describeDelay(tree, block)
 		}
 
-		weighted := isWeighted(&document.Contexts[block])
-		isStep := !isList && (weighted || isReached && block != firing)
-		if isStep {
-			edge.Steps = append(edge.Steps, describeStep(ws, mods, document, block))
+		weighted := isWeighted(&document.Records[block])
+		isEnclosing := !isList && (weighted || (isAboveFiring && block != firing))
+		if isEnclosing {
+			wire.Blocks = append(wire.Blocks, describeFiringBlock(ws, document, block))
 		}
 
-		isList = isStep && weighted
+		isList = isEnclosing && weighted
 	}
 
-	slices.Reverse(edge.Steps)
+	slices.Reverse(wire.Blocks)
 
-	return edge
+	return wire
 }
 
-// isWeighted reports whether a statement is a weighted branch: its key is a
-// number that is its chance among its siblings.
-func isWeighted(context *lang.Context) bool {
-	return context.Keyword != nil && context.Keyword.Weighted || context.Field != nil && context.Field.Weighted
+func isWeighted(record *lang.Record) bool {
+	if record.Field != nil && record.Field.Weighted {
+		return true
+	}
+
+	return record.Construct != nil && record.Construct.Field != nil &&
+		record.Construct.Field.Weighted
 }
 
-// describeStep returns one block around a firing in words: a branch, a
-// weight, a list, a scope or an option. Any other block says nothing.
-func describeStep(ws *workspace.Session, mods *index.Index, document lang.Document, block int32) Step {
-	tree, context := document.Tree, &document.Contexts[block]
+func describeFiringBlock(
+	ws *workspace.Workspace, document lang.Document, block int32,
+) FiringBlock {
+	tree, record := document.Tree, &document.Records[block]
 	current := tree.Statements[block]
 	key := tree.Unquoted(current.Key)
-	limit := describeLimit(ws, mods, document, block)
-	step := Step{Key: key, Block: blockOther, Line: tree.Lines.ToPosition(current.Span.Start).Line + 1}
+	limit := describeLimit(ws, document, block)
+	enclosing := FiringBlock{
+		Key:  key,
+		Kind: blockOther,
+		Line: tree.Lines.ToPosition(current.Span.Start).Line + 1,
+	}
 	switch {
-	case isWeighted(context):
-		step.Block, step.Key, step.Weight = blockWeight, tree.Unquoted(tree.Statements[current.Parent].Key), key
+	case isWeighted(record):
+		parentKey := tree.Unquoted(tree.Statements[current.Parent].Key)
+		enclosing.Kind, enclosing.Key, enclosing.Weight = blockWeight, parentKey, key
 		for child := range tree.Children(block) {
 			if slices.Contains(weightChangers, tree.Text(tree.Statements[child].Key)) {
-				step.Weight = key + "±"
+				enclosing.Weight = key + "±"
 			}
 		}
 
-		step.Conditions = []Condition{{Text: "weight", Value: step.Weight + " in " + step.Key}}
+		enclosing.Conditions = []Condition{{
+			Text:  "weight",
+			Value: enclosing.Weight + " in " + enclosing.Key,
+		}}
 		if len(limit) > 0 {
-			step.Conditions = append(step.Conditions, Condition{Text: "when", Class: lang.KeywordClassConditional, Conditions: limit})
+			enclosing.Conditions = append(enclosing.Conditions, Condition{
+				Text:       "when",
+				Class:      classConditional,
+				Conditions: limit,
+			})
 		}
 
-	case context.Keyword != nil && context.Keyword.Class == lang.KeywordClassConditional:
-		step.Block = blockBranch
-		step.Conditions = []Condition{{Text: toWords(key), Class: lang.KeywordClassConditional, Conditions: limit}}
+	case record.Construct != nil && record.Construct.ConstructClass() == classConditional:
+		enclosing.Kind = blockBranch
+		enclosing.Conditions = []Condition{{
+			Text:       toWords(key),
+			Class:      classConditional,
+			Conditions: limit,
+		}}
 
-	case context.Iterates:
-		step.Block, step.Conditions = blockList, []Condition{{Text: "for", Value: key}}
+	case record.Iterates:
+		enclosing.Kind = blockList
+		enclosing.Conditions = []Condition{{Text: "for", Value: key}}
 		if len(limit) > 0 {
-			step.Conditions = append(step.Conditions, Condition{Text: "where", Class: lang.KeywordClassConditional, Conditions: limit})
+			enclosing.Conditions = append(enclosing.Conditions, Condition{
+				Text:       "where",
+				Class:      classConditional,
+				Conditions: limit,
+			})
 		}
 
-	case context.Category == lang.CategoryLink:
-		step.Block, step.Conditions = blockScope, []Condition{{Text: "for", Value: key}}
+	case record.Category == lang.CategoryEventTarget:
+		enclosing.Kind = blockScope
+		enclosing.Conditions = []Condition{{Text: "for", Value: key}}
 
-	case key == optionKey && document.Contexts[current.Parent].Defines:
-		step.Block, step.Conditions = blockOption, []Condition{{Text: "option chosen"}}
-		if name, ok := lang.FindTextKey(tree, block, optionName); ok {
-			text, _, _ := ws.LookupText(mods, tree.Unquoted(tree.Statements[name].Value))
-			step.Conditions[0].Text = fmt.Sprintf("option “%s” chosen", ws.FlattenText(mods, text))
+	case key == optionKey && document.Records[current.Parent].Defines:
+		enclosing.Kind = blockOption
+		enclosing.Conditions = []Condition{{Text: "option chosen"}}
+		if nameStmt, ok := lang.FindTextKey(tree, block, optionName); ok {
+			locKey := tree.Unquoted(tree.Statements[nameStmt].Value)
+			text, _, _ := ws.LookupLocalization(locKey)
+			enclosing.Conditions[0].Text = fmt.Sprintf("option “%s” chosen", ws.PlainText(text))
 		}
 	}
 
-	return step
+	return enclosing
 }
 
-// describeDelay returns the delay a block writes, as "1 day" or "10–30
-// days", "" for none.
 func describeDelay(tree *jomini.Tree, block int32) string {
 	holders := []int32{block}
 	if delay, ok := tree.FindChild(block, delayKey); ok {
@@ -497,127 +478,128 @@ func describeDelay(tree *jomini.Tree, block int32) string {
 	return ""
 }
 
-// listLinkConditions returns the conditions of the block a link is written
-// in. It returns nil where it holds always, and for a link written at the
-// top of its definition.
-func listLinkConditions(ws *workspace.Session, mods *index.Index, link index.Link) []Condition {
-	tree, statement, err := ws.FindStatement(mods, link.Use)
+func listRelationConditions(ws *workspace.Workspace, rel index.Relation) []Condition {
+	tree, statement, err := ws.FindStatement(rel.Reference)
 	if err != nil {
 		return nil
 	}
 
 	block := tree.Statements[statement].Parent
-	if link.Use.File == link.Source.File && block == mods.Occurrence(link.Source).Statement {
+	if rel.Reference.File == rel.Source.File &&
+		block == ws.Index.Occurrence(rel.Source).Statement {
 		return nil
 	}
 
-	linked := map[int32]bool{statement: true}
-	if link.AmountKey != "" {
-		amount, _ := tree.FindChild(block, link.AmountKey)
-		linked[amount] = true
+	related := map[int32]bool{statement: true}
+	if rel.AmountKey != "" {
+		amount, _ := tree.FindChild(block, rel.AmountKey)
+		related[amount] = true
 	}
 
-	return listBlockConditions(ws, mods, tree, block, linked, readReferences(mods, link.Source))
+	return listBlockConditions(ws, tree, block, related, readReferences(ws.Index, rel.Source))
 }
 
-func readReferences(mods *index.Index, definition index.Site) map[int32]lang.Reference {
-	references := map[int32]lang.Reference{}
-	for _, site := range mods.ListReferences(definition) {
-		references[mods.Occurrence(site).Statement] = mods.ToReference(site)
+func readReferences(modIndex *index.Index, definition index.Site) map[int32]lang.Reference {
+	references := make(map[int32]lang.Reference)
+	for _, site := range modIndex.ListReferences(definition) {
+		references[modIndex.Occurrence(site).Statement] = modIndex.ToReference(site)
 	}
 
 	return references
 }
 
-// listBlockConditions returns what a CK3 building's block of modifiers, or
-// one of its needs, holds under: a condition for each statement that is no
-// block, no link, no modifier and none of a need's terms. A block of
-// modifiers alone holds always and gives nil.
 func listBlockConditions(
-	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, block int32, linked map[int32]bool,
+	ws *workspace.Workspace,
+	tree *jomini.Tree,
+	block int32,
+	related map[int32]bool,
 	references map[int32]lang.Reference,
 ) []Condition {
 	var conditions []Condition
 	for child := range tree.Children(block) {
 		key := tree.Text(tree.Statements[child].Key)
-		_, isModifier := readModifier(ws, mods, tree, child, Fact{})
-		if tree.Statements[child].IsBlock() || linked[child] || isModifier || key == timesKey || key == importsKey {
+		_, isModifier := readModifier(ws, tree, child, Fact{})
+		if tree.Statements[child].IsBlock() || related[child] || isModifier ||
+			key == timesKey || key == importsKey {
 			continue
 		}
 
-		conditions = append(conditions, describeBlockCondition(ws, mods, tree, child, references[child]))
+		conditions = append(
+			conditions,
+			describeBlockCondition(ws, tree, child, references[child]),
+		)
 	}
 
 	return conditions
 }
 
-// negatingPrefix starts the key of a condition that must not hold, as
-// not_parameter.
-const negatingPrefix = "not_"
-
-// describeBlockCondition returns one statement of what a block holds under,
-// given what the statement refers to. A statement that names nothing and has
-// no text is its key and value in words, as "province size 2".
 func describeBlockCondition(
-	ws *workspace.Session, mods *index.Index, tree *jomini.Tree, statement int32, reference lang.Reference,
+	ws *workspace.Workspace,
+	tree *jomini.Tree,
+	statement int32,
+	reference lang.Reference,
 ) Condition {
 	current := tree.Statements[statement]
 	key, value := tree.Text(current.Key), tree.Unquoted(current.Value)
-	condition := Condition{Negated: strings.HasPrefix(key, negatingPrefix), Line: tree.Lines.ToPosition(current.Span.Start).Line + 1}
+	condition := Condition{
+		Negated: strings.HasPrefix(key, negatingPrefix),
+		Line:    tree.Lines.ToPosition(current.Span.Start).Line + 1,
+	}
 	if !slices.Contains(lang.Bools, value) {
 		condition.Value = value
 	}
 
-	definition, hasDefinition := findNamed(ws, mods, reference)
-	text, _, _ := ws.LookupText(mods, value)
-	switch granters := listGranters(ws, mods, value); {
+	definition, hasDefinition := findNamedDefinition(ws, reference)
+	locText, _, _ := ws.LookupLocalization(value)
+	granters := listGranters(ws, value)
+	switch {
 	case len(granters) > 0:
 		condition.Nodes = granters
+
 	case hasDefinition:
-		condition.Nodes = []Node{makeNode(ws, mods, definition)}
-	case text != "":
-		condition.Title = ws.FlattenText(mods, text)
+		condition.Nodes = []Node{makeNode(ws, definition)}
+
+	case locText != "":
+		condition.Title = ws.PlainText(locText)
+
 	default:
-		condition.Text, condition.Title = toWords(strings.TrimPrefix(key, negatingPrefix)), toWords(condition.Value)
+		condition.Text = toWords(strings.TrimPrefix(key, negatingPrefix))
+		condition.Title = toWords(condition.Value)
 	}
 
 	return condition
 }
 
-// findNamed returns the definition a reference names. A localization key is
-// none, and so is a modifier, which a value spelled like one refers to.
-func findNamed(ws *workspace.Session, mods *index.Index, reference lang.Reference) (index.Site, bool) {
-	if reference.Database == "" || reference.Database == lang.Localization || reference.Database == ws.Schema.ModifierDatabase() {
+func findNamedDefinition(
+	ws *workspace.Workspace, reference lang.Reference,
+) (index.Site, bool) {
+	if reference.Database == "" ||
+		reference.Database == lang.LocalizationDatabase ||
+		reference.Database == ws.Schema.ModifierDatabase() {
 		return index.Site{}, false
 	}
 
-	winner, ok := mods.FindKept(ws.Schema, reference)
+	winner, ok := ws.Index.FindKept(ws.Schema, reference)
 
 	return winner.Site, ok
 }
 
-// parameterEnding ends the database of the parameters a CK3 tradition,
-// doctrine or heritage switches on.
-const parameterEnding = ".parameter"
-
-// listGranters returns the definitions that switch a parameter on, as the
-// traditions that grant a culture parameter, each once. One with no title is
-// titled by its key in words.
-func listGranters(ws *workspace.Session, mods *index.Index, parameter string) []Node {
+func listGranters(ws *workspace.Workspace, parameter string) []Node {
 	var granters []Node
-	for _, database := range mods.ListDatabases(parameter) {
+	for _, database := range ws.Index.ListDatabases(parameter) {
 		if !strings.HasSuffix(database, parameterEnding) {
 			continue
 		}
 
-		for _, granted := range mods.Resolve(lang.Reference{Database: database, Name: parameter}) {
-			holder, ok := mods.FindDefinition(granted)
+		ref := lang.Reference{Database: database, Name: parameter}
+		for _, granted := range ws.Index.ResolveLocal(ws.Schema, ref, -1) {
+			holder, ok := ws.Index.FindDefinition(granted)
 			if !ok {
 				continue
 			}
 
-			node := makeNode(ws, mods, holder)
-			node.Title = cmp.Or(node.Title, toWords(node.Name))
+			node := makeNode(ws, holder)
+			node.Title = cmp.Or(node.Title, toWords(node.Key))
 			if !slices.ContainsFunc(granters, func(other Node) bool { return other.ID == node.ID }) {
 				granters = append(granters, node)
 			}
@@ -628,5 +610,6 @@ func listGranters(ws *workspace.Session, mods *index.Index, parameter string) []
 }
 
 func isSameCondition(first, second Condition) bool {
-	return first.Text == second.Text && first.Value == second.Value && first.Negated == second.Negated
+	return first.Text == second.Text && first.Value == second.Value &&
+		first.Negated == second.Negated
 }

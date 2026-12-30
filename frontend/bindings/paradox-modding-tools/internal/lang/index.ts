@@ -3,12 +3,9 @@
 
 export {
     Category,
-    KeywordClass,
-    Reason,
-    Type
+    WinnerReasonKey
 } from "./models.js";
 
 export type {
-    SourceState,
-    WidgetType
+    SourceState
 } from "./models.js";

@@ -3,25 +3,25 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as lsp$0 from "../lsp/models.js";
+import * as editor$0 from "../editor/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
 
 /**
- * Hits is the matches in one file. Place is the file's, not each match's.
+ * Hits holds the search matches found in one workspace file.
  */
 export interface Hits {
     "place": workspace$0.Place;
-    "hits": lsp$0.Site[] | null;
+    "hits": editor$0.Site[] | null;
 }
 
 /**
- * Query is one text search: what to find and where.
+ * A TextSearch specifies what text or regular expression to find and which files to search.
  */
-export interface Query {
+export interface TextSearch {
     "text": string;
-    "regex": boolean;
+    "isRegexp": boolean;
     "matchCase": boolean;
     "wholeWord": boolean;
     "include": string;

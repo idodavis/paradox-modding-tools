@@ -6,7 +6,7 @@ import { until, useEventBus } from "@vueuse/core";
 import { sumBy } from "es-toolkit";
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 
-import type { Task } from "@services/mcp/models";
+import type { ToolPrompt } from "@services/mcp/models";
 import { abbreviate, describeAge, matchQuery, plural } from "../../lib/format";
 import { agentsQuery } from "../../queries";
 import { describeTitle, useAgentStore, type SessionRecord, type SessionState } from "../../stores/agent";
@@ -150,12 +150,12 @@ function endRename(isKept: boolean): void {
   draft.value = null;
 }
 
-/** runTask starts a session with the agent used last and sends a starter task once the agent is ready. */
-async function runTask(task: Task): Promise<void> {
+/** sendToolPrompt starts a session with the agent used last and sends a tool prompt once the agent is ready. */
+async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
   if (!agent.current) return;
-  const taskSession = agent.start(agent.current.id);
-  await until(() => taskSession.state).not.toBe("starting");
-  if (taskSession.state === "idle") await agent.prompt(taskSession, task.text, []);
+  const started = agent.start(agent.current.id);
+  await until(() => started.state).not.toBe("starting");
+  if (started.state === "idle") await agent.prompt(started, text, []);
 }
 </script>
 
@@ -345,11 +345,11 @@ async function runTask(task: Task): Promise<void> {
       </template>
       <template #content>
         <div class="flex max-h-48 flex-col overflow-y-auto pb-1">
-          <span v-for="place in reviewed" :key="place.key" class="flex items-center gap-1 ps-7.5 pe-1.5">
+          <span v-for="place in reviewed" :key="place.foldedPath" class="flex items-center gap-1 ps-7.5 pe-1.5">
             <button
               type="button"
               class="min-w-0 grow truncate text-start font-mono text-11 hover:underline"
-              :title="place.rel || place.path"
+              :title="place.relativePath || place.path"
               @click="agent.showFile(place.path)"
             >
               {{ place.name }}
@@ -427,13 +427,13 @@ async function runTask(task: Task): Promise<void> {
       </template>
       <template v-if="agent.current">
         <UButton
-          v-for="task in toolView.tasks"
-          :key="task.name"
-          :label="task.title"
+          v-for="toolPrompt in toolView.toolPrompts"
+          :key="toolPrompt.name"
+          :label="toolPrompt.title"
           icon="i-lucide-sparkles"
           variant="outline"
           class="self-start"
-          @click="runTask(task)"
+          @click="sendToolPrompt(toolPrompt)"
         />
       </template>
       <UButton

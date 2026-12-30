@@ -76,7 +76,7 @@ const { mutate: create, isLoading: creating } = useMutation({
     store.create(
       { name: title.value.trim(), install: installId.value, language: language.value ?? "" },
       [...mods.value, ...externals.value],
-      { name: "workspace-ide" },
+      { name: "code" },
     ),
 });
 
@@ -225,7 +225,7 @@ function setStep(index: string | number | undefined): void {
             :taken="listed"
             @add="
               addFolders(
-                $event.map((mod) => ({ dir: mod.dir, title: mod.descriptor.name })),
+                $event.map((mod) => ({ dir: mod.folder, title: mod.descriptor.name })),
                 true,
               )
             "

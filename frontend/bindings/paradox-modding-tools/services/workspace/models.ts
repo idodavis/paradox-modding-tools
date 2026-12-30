@@ -18,32 +18,20 @@ import * as app$0 from "../app/models.js";
  * Dependency is one mod a descriptor says its mod needs.
  */
 export interface Dependency {
-    /**
-     * ID is the mod's id or name, as the descriptor writes it.
-     */
     "id": string;
     "title": string;
 }
 
 /**
- * Descriptor is a mod's own description, read from its game's descriptor
- * file.
+ * Descriptor is a mod's own description, read from its game's descriptor file.
  */
 export interface Descriptor {
     "path": string;
-
-    /**
-     * ID is the id metadata.json gives the mod, "" if none.
-     */
     "id": string;
     "name": string;
     "version": string;
     "supportedVersion": string;
     "tags": string[] | null;
-
-    /**
-     * ReplacePaths are the folders whose earlier files the game does not load.
-     */
     "replacePaths": string[] | null;
     "thumbnail": string;
     "workshopId": string;
@@ -51,8 +39,7 @@ export interface Descriptor {
 }
 
 /**
- * FileChange is a file of the open workspace that changed or was deleted on
- * disk.
+ * FileChange is a file of the open workspace that changed or was deleted on disk.
  */
 export interface FileChange {
     "path": string;
@@ -70,41 +57,44 @@ export interface FileChange {
 }
 
 /**
- * FileText is a file's text with its place in the workspace.
+ * FileText pairs a file's Place with its decoded text and any unsaved editor buffer text.
  */
 export interface FileText {
     "place": Place;
     "text": files$0.Text;
-
-    /**
-     * Draft is the editor's unsaved text, "" if none or the same as the disk.
-     */
     "draft": string;
     "binary": boolean;
 }
 
 /**
- * A Hunk is one run of lines an edit changed in a file, an agent's or the
- * game's.
+ * Hunk is one run of lines an edit changed in a file.
  */
 export interface Hunk {
-    /**
-     * Before holds the run's lines before the edit and After its lines after
-     * it.
-     */
     "before": string[] | null;
     "after": string[] | null;
 }
 
 /**
- * Mod is one mod of a workspace, with its descriptor.
+ * ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
+ */
+export interface ListedWorkspace {
+    "record": app$0.Workspace;
+    "install": app$0.Install;
+    "game": game$0.Game | null;
+    "mods": Mod[] | null;
+    "agentFolder": string;
+    "defaultAgentFolder": string;
+}
+
+/**
+ * Mod is one mod of a workspace, paired with its descriptor and status.
  */
 export interface Mod {
     "id": string;
-    "dir": string;
+    "folder": string;
 
     /**
-     * Color is a slot o1 to o16, or a CSS color.
+     * Color is an origin color slot o1 to o16, or a CSS color.
      */
     "color": string;
     "calendar": app$0.Calendar;
@@ -120,84 +110,59 @@ export interface Mod {
     "leftOut": boolean;
 
     /**
-     * External is someone else's mod, which the workspace checks its own mods
-     * against and never changes.
+     * External is someone else's mod, which PMT never changes or publishes.
      */
     "external": boolean;
 
     /**
-     * Base is the game version a patch's changes are counted from for a mod
-     * whose descriptor gives no supported version that can be read, "" for
-     * none.
+     * Base is the game version a patch's changes are counted from when the mod's descriptor gives
+     * no readable supported version, or "" for none.
      */
     "base": string;
     "descriptor": Descriptor;
-
-    /**
-     * Broken is true if the mod's folder is missing.
-     */
     "broken": boolean;
-
-    /**
-     * Thumbnail is the full path of the picture shown for the mod, "" if none.
-     */
     "thumbnail": string;
-
-    /**
-     * Workshop is true for Steam's copy of a Workshop mod, which is always an
-     * external mod.
-     */
     "workshop": boolean;
-
-    /**
-     * Start is the game version the patches' changes are counted from for the
-     * mod, "" for none. Judged is whether the mod's supported version decides
-     * it. Where it does not, Start is the mod's base version.
-     */
     "start": string;
     "judged": boolean;
 }
 
 /**
- * ModFolder is the folder a new mod would be made in, or why it cannot be
- * made.
+ * ModFolder is the folder a new mod would be created in, or the error preventing it.
  */
 export interface ModFolder {
-    /**
-     * Path and Problem are exclusive: one is "" when the other is set.
-     */
     "path": string;
-    "problem": string;
+    "error": string;
 }
 
 /**
- * Place is where one file sits in the workspace, with the root it is under
- * and what the workspace knows about it.
+ * Place describes where one file sits in the workspace, its owning root and database, and whether
+ * it is read-only, drawable or hidden.
  */
 export interface Place {
     "path": string;
 
     /**
-     * Key is the path as paths are compared: lower case, with slashes.
+     * FoldedPath is the path as paths are compared: lower case, with slashes.
      */
-    "key": string;
+    "foldedPath": string;
 
     /**
-     * Rel is the path below the file's root, with slashes, and Origin is that
-     * root's.
+     * RelativePath is the path below the file's root, with slashes, and Origin
+     * is that root's.
      */
-    "rel": string;
+    "relativePath": string;
     "origin": string;
 
     /**
-     * Stage is the stage folder Rel opens with, or "" for none.
+     * Stage is the stage folder RelativePath opens with, or "" for none.
      */
     "stage": string;
     "format": files$0.Format;
     "name": string;
 
     /**
-     * Folder is "" for a file at its root.
+     * Folder is "" for a file directly at its root.
      */
     "folder": string;
     "root": string;
@@ -206,61 +171,60 @@ export interface Place {
     "isDir": boolean;
 
     /**
-     * Missing is true for a path that is not on disk. Only Service.Locate
-     * sets it.
+     * Missing is true when path is absent on disk (populated by Service.Locate).
      */
     "missing": boolean;
 
     /**
-     * Drawable is true for a file the Visual view draws.
+     * Drawable is true for Coat of Arms files drawn by the Visual view.
      */
     "drawable": boolean;
 
     /**
-     * Readme is the path of the readme of the file's database, "" if none.
+     * Readme is the doc file path of the file's database, or "" if none.
      */
     "readme": string;
 
     /**
-     * Language is the editor language, plain text for a format with none.
+     * Language is Monaco's editor language id.
      */
     "language": string;
 
     /**
-     * Hiding is why the game does not read the file, "" for a file it reads.
-     * Hider is the id of the mod that hides it, "" where no mod does.
+     * Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
+     * id, or "".
      */
     "hiding": files$0.Hiding;
     "hider": string;
 }
 
 /**
- * A Review is a file under review as the page lists it.
+ * Review is a file under review as the Code page lists it.
  */
 export interface Review {
     "path": string;
 
     /**
-     * Key is the path as paths are compared: lower case, with slashes.
+     * FoldedPath is the path as paths are compared: lower case, with slashes.
      */
-    "key": string;
+    "foldedPath": string;
 
     /**
-     * Rel is the path below the file's root, with slashes, and Origin is that
-     * root's.
+     * RelativePath is the path below the file's root, with slashes, and Origin
+     * is that root's.
      */
-    "rel": string;
+    "relativePath": string;
     "origin": string;
 
     /**
-     * Stage is the stage folder Rel opens with, or "" for none.
+     * Stage is the stage folder RelativePath opens with, or "" for none.
      */
     "stage": string;
     "format": files$0.Format;
     "name": string;
 
     /**
-     * Folder is "" for a file at its root.
+     * Folder is "" for a file directly at its root.
      */
     "folder": string;
     "root": string;
@@ -269,99 +233,59 @@ export interface Review {
     "isDir": boolean;
 
     /**
-     * Missing is true for a path that is not on disk. Only Service.Locate
-     * sets it.
+     * Missing is true when path is absent on disk (populated by Service.Locate).
      */
     "missing": boolean;
 
     /**
-     * Drawable is true for a file the Visual view draws.
+     * Drawable is true for Coat of Arms files drawn by the Visual view.
      */
     "drawable": boolean;
 
     /**
-     * Readme is the path of the readme of the file's database, "" if none.
+     * Readme is the doc file path of the file's database, or "" if none.
      */
     "readme": string;
 
     /**
-     * Language is the editor language, plain text for a format with none.
+     * Language is Monaco's editor language id.
      */
     "language": string;
 
     /**
-     * Hiding is why the game does not read the file, "" for a file it reads.
-     * Hider is the id of the mod that hides it, "" where no mod does.
+     * Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
+     * id, or "".
      */
     "hiding": files$0.Hiding;
     "hider": string;
-
-    /**
-     * Added and Removed count the lines the file's text adds and removes
-     * against its baseline.
-     */
     "added": number;
     "removed": number;
 }
 
 /**
- * Scanning is how far an install's scan has come.
+ * ScanProgress reports how far an install or mod scan has come.
  */
-export interface Scanning {
-    "stage": string;
+export interface ScanProgress {
+    "step": string;
 
     /**
-     * Percent is -1 for a stage that reports none.
+     * Percent is -1 for a step that reports no percentage.
      */
     "percent": number;
 }
 
 /**
- * State is a summary of the open workspace, empty while none is open.
+ * State summarizes the open workspace, empty while none is open.
  */
 export interface State {
     "open": boolean;
     "id": string;
     "game": game$0.Game | null;
     "install": app$0.Install;
-
-    /**
-     * InstallFound is false if the install's folder is missing.
-     */
     "installFound": boolean;
-
-    /**
-     * UpdatedFrom is the recorded version, when opening found another.
-     */
     "updatedFrom": string;
     "dumps": lang$0.SourceState;
-
-    /**
-     * Effects, Triggers and Scopes count what the schema declares.
-     */
     "effects": number;
     "triggers": number;
     "scopes": number;
-}
-
-/**
- * Workspace is one recorded workspace as the pages list it.
- */
-export interface Workspace {
-    "record": app$0.Workspace;
-
-    /**
-     * Install, Game and Mods are empty if the install is not recorded or its
-     * game is not supported.
-     */
-    "install": app$0.Install;
-    "game": game$0.Game | null;
-    "mods": Mod[] | null;
-
-    /**
-     * AgentFolder is the folder the workspace's agents start in.
-     * DefaultAgentFolder is the one PMT makes where the record names none.
-     */
-    "agentFolder": string;
-    "defaultAgentFolder": string;
 }

@@ -1,5 +1,3 @@
-// pages.go finds and searches pages and reads a patch note's facts.
-
 package wiki
 
 import (
@@ -9,33 +7,43 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/net/html"
-
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/lang"
-	"paradox-modding-tools/services/app"
+	"paradox-modding-tools/internal/match"
+	"paradox-modding-tools/services/workspace"
 )
 
-// Note is one patch's notes page.
-type Note struct {
-	Version string `json:"version"`
+// ErrNoListing is returned by [Service.ListPatchNotes] before a refresh has cached the wiki's
+// category listing.
+var ErrNoListing = errors.New("the wiki's listing has not been fetched yet")
 
-	// Released is the date the note gives for its release, or "" for none.
-	Released string `json:"released"`
-	Title    string `json:"title"`
-	Modding  bool   `json:"modding"`
+var releaseDateRegexp = regexp.MustCompile(`released on (?:the )?(\d{4}-\d{2}-\d{2})`)
+
+// PatchNotes describes one patch notes page on the game's Paradox Wiki.
+type PatchNotes struct {
+	Version    string `json:"version"`
+	Released   string `json:"released"`
+	Title      string `json:"title"`
+	HasModding bool   `json:"hasModding"`
 }
 
-// ResolveNote returns the version of the wiki's note that holds a game
-// version. The wiki writes one note for a release, as 1.15, which also holds
-// 1.15.0, and one for its hotfixes, as 1.15.X. It returns "" for a version
-// that names no release.
-func ResolveNote(version string) string {
+type wikiTopic struct {
+	Title  string       `yaml:"title"`
+	Format files.Format `yaml:"format"`
+	Folder string       `yaml:"folder"`
+}
+
+// ResolvePatchNotes returns the wiki patch-notes version identifier covering version (such as
+// "1.15" for "1.15.0" or "1.15.X" for "1.15.2"), or "" when version has no major.minor release.
+func ResolvePatchNotes(version string) string {
 	release := game.ResolveRelease(version)
 	number, _, _ := strings.Cut(version, "-")
 	rest := strings.Split(strings.TrimPrefix(number, release), ".")
-	isHotfix := slices.ContainsFunc(rest, func(part string) bool { return part != "" && part != "0" })
+	isHotfix := slices.ContainsFunc(rest, func(part string) bool {
+		return part != "" && part != "0"
+	})
 	if release == "" || !isHotfix {
 		return release
 	}
@@ -43,31 +51,10 @@ func ResolveNote(version string) string {
 	return release + ".X"
 }
 
-// ErrNoListing is the error of ListNotes before a refresh has fetched the
-// wiki's listing.
-var ErrNoListing = errors.New("the wiki's listing has not been fetched yet")
-
-// pageTopics are the words the games' wikis put in the titles of the pages
-// about a format's files or a folder's, beside the format's own name. A row
-// with no format or no folder holds for any.
-var pageTopics = []struct {
-	Format files.Format
-	Folder string
-	Terms  []string
-}{
-	{Format: files.FormatGUI, Terms: []string{"interface", "gui script", "scripted gui"}},
-	{Folder: "gfx/interface", Terms: []string{"interface"}},
-	{Format: files.FormatAsset, Terms: []string{"model"}},
-	{Folder: "gfx/models", Terms: []string{"model"}},
-	{Format: files.FormatImage, Terms: []string{"graphical asset"}},
-	{Folder: "gfx/map", Terms: []string{"map modding"}},
-}
-
-// FindPages returns the wiki pages that belong to a file, best match first. It
-// returns nil, with no error, until a refresh has fetched the listing, and an
-// error if no workspace is open. A file with no page gets an empty slice.
-func (s *Service) FindPages(path string) ([]string, error) {
-	ws, err := s.Workspace.Session()
+// FindPages returns the wiki modding page titles relevant to filePath, best match first, or nil
+// without error before the wiki listing has been fetched.
+func (s *Service) FindPages(filePath string) ([]string, error) {
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -77,38 +64,31 @@ func (s *Service) FindPages(path string) ([]string, error) {
 		return nil, nil
 	}
 
-	place := ws.Locate(ws.Mods.Load(), path)
+	place := ws.Locate(filePath)
 	singular := strings.ToLower(lang.DescribeDefinition(place.Database, false))
 	plural := strings.ToLower(lang.DescribeDefinition(place.Database, true))
 	format := strings.ToLower(string(place.Format))
-	var topics []string
-	for _, topic := range pageTopics {
-		inFolder := topic.Folder == "" || strings.HasPrefix(strings.ToLower(place.Rel), topic.Folder+"/")
-		if (topic.Format == "" || topic.Format == place.Format) && inFolder {
-			topics = append(topics, topic.Terms...)
-		}
+	topics := matchingTopics(place)
+
+	holds := func(title, term string) bool {
+		return term != "" && strings.Contains(title, term)
 	}
-
-	// rank orders the titles that belong to the file, and is -1 for the rest.
-	// The format's name ranks a page only as its whole title: "script" is in
-	// the title of every page about scripting, and so of none about this file.
-	holds := func(title, term string) bool { return term != "" && strings.Contains(title, term) }
 	rank := func(title string) int {
-		title = strings.ToLower(title)
+		lower := strings.ToLower(title)
 		switch {
-		case title == singular:
+		case lower == singular:
 			return 0
-		case title == plural:
+		case lower == plural:
 			return 1
-		case holds(title, singular) || holds(title, plural):
+		case holds(lower, singular) || holds(lower, plural):
 			return 2
-		case title == format || slices.Contains(topics, title):
+		case lower == format || slices.Contains(topics, lower):
 			return 3
-		case slices.ContainsFunc(topics, func(term string) bool { return holds(title, term) }):
+		case slices.ContainsFunc(topics, func(term string) bool { return holds(lower, term) }):
 			return 4
+		default:
+			return -1
 		}
-
-		return -1
 	}
 
 	pages := make([]string, 0, len(listing.Pages))
@@ -118,17 +98,17 @@ func (s *Service) FindPages(path string) ([]string, error) {
 		}
 	}
 
-	slices.SortStableFunc(pages, func(first, second string) int { return cmp.Compare(rank(first), rank(second)) })
+	slices.SortStableFunc(pages, func(first, second string) int {
+		return cmp.Compare(rank(first), rank(second))
+	})
 
 	return pages, nil
 }
 
-// SearchPages returns the modding pages that hold a text, title matches first.
-// A page that is not cached is searched by its title alone. It returns nil
-// until a refresh has fetched the listing, and an error if no workspace is
-// open.
-func (s *Service) SearchPages(term string) ([]string, error) {
-	ws, err := s.Workspace.Session()
+// SearchPages returns the modding page titles matching searchText, ranking title matches ahead of
+// cached body-text matches.
+func (s *Service) SearchPages(searchText string) ([]string, error) {
+	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -139,49 +119,72 @@ func (s *Service) SearchPages(term string) ([]string, error) {
 		return nil, nil
 	}
 
-	term = strings.ToLower(term)
+	titleSearch := match.ParseSearch(searchText)
+	titleHits := match.List(
+		titleSearch,
+		slices.Values(listing.Pages),
+		func(title string) []string { return []string{title} },
+		nil,
+		len(listing.Pages),
+	)
+
+	seen := make(map[string]bool, len(titleHits))
 	pages := make([]string, 0, len(listing.Pages))
+	for _, hit := range titleHits {
+		seen[hit.Choice] = true
+		pages = append(pages, hit.Choice)
+	}
+
 	var rest []string
 	for _, title := range listing.Pages {
-		if strings.Contains(strings.ToLower(title), term) {
-			pages = append(pages, title)
-		} else {
+		if !seen[title] {
 			rest = append(rest, title)
 		}
 	}
 
-	for _, title := range rest {
-		if text, ok := client.loadText(title); ok && strings.Contains(text, term) {
-			pages = append(pages, title)
-		}
+	bodyHits := match.List(
+		titleSearch,
+		slices.Values(rest),
+		func(title string) []string {
+			text, _ := client.loadText(title)
+
+			return []string{title, text}
+		},
+		nil,
+		len(rest),
+	)
+	for _, hit := range bodyHits {
+		pages = append(pages, hit.Choice)
 	}
 
 	return pages, nil
 }
 
-var releasePattern = regexp.MustCompile(`released on (?:the )?(\d{4}-\d{2}-\d{2})`)
-
-const releaseSpan = 2000
-
-// resolveReleased returns the date a patch note says it was released on, as
-// in "released on 2026-09-30" near the start of its text, or "" for none.
-func resolveReleased(root *html.Node) string {
-	text := app.TextOf(root)
-	match := releasePattern.FindStringSubmatch(text[:min(len(text), releaseSpan)])
-	if len(match) < 2 {
-		return ""
+func matchingTopics(place workspace.Place) []string {
+	rows, err := facts.App[wikiTopic]("", "wiki_topics")
+	if err != nil {
+		return nil
 	}
 
-	return match[1]
-}
-
-// hasModding reports whether a heading of the page holds the word Modding.
-func hasModding(root *html.Node) bool {
-	for node := range root.Descendants() {
-		if app.LevelOf(node) > 0 && strings.Contains(app.TextOf(node), "Modding") {
-			return true
+	lowerRel := strings.ToLower(place.RelativePath)
+	var topics []string
+	for _, row := range rows {
+		inFolder := row.Folder == "" || strings.HasPrefix(lowerRel, strings.ToLower(row.Folder)+"/")
+		if (row.Format == "" || row.Format == place.Format) && inFolder && row.Title != "" {
+			topics = append(topics, strings.ToLower(row.Title))
 		}
 	}
 
-	return false
+	return topics
+}
+
+func resolveReleased(text string) string {
+	const releaseSpan = 2000
+
+	found := releaseDateRegexp.FindStringSubmatch(text[:min(len(text), releaseSpan)])
+	if len(found) < 2 {
+		return ""
+	}
+
+	return found[1]
 }

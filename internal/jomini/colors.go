@@ -173,6 +173,47 @@ func (r RGBA) ToCSS() string {
 		strconv.FormatFloat(r.A, 'f', -1, 64))
 }
 
+// FormatColorRGB formats a color as an rgb block with integer 0-255 channels,
+// adding alpha only when r.A < 1.
+func FormatColorRGB(r RGBA) string {
+	example := []string{"255", "255", "255"}
+	if r.A < 1 {
+		example = append(example, "255")
+	}
+
+	parts, ok := EncodeColor("rgb", example, r)
+	if !ok {
+		return "rgb { 255 255 255 }"
+	}
+
+	return "rgb { " + strings.Join(parts, " ") + " }"
+}
+
+// Recolor returns an Edit replacing statement's color block with color written
+// in the same color tag, scale, alpha presence, and hex prefix.
+func (t *Tree) Recolor(statement int32, color RGBA) (Edit, bool) {
+	if statement <= 0 || int(statement) >= len(t.Statements) {
+		return Edit{}, false
+	}
+
+	tag, parts, ok := ColorParts(t, statement)
+	if !ok {
+		return Edit{}, false
+	}
+
+	encoded, ok := EncodeColor(tag, parts, color)
+	if !ok {
+		return Edit{}, false
+	}
+
+	text := "{ " + strings.Join(encoded, " ") + " }"
+	if tag != "" {
+		text = tag + " " + text
+	}
+
+	return t.SetValue(statement, text)
+}
+
 func lookupColorRow(tag string) (Color, bool) {
 	i := slices.IndexFunc(Colors, func(row Color) bool { return row.Tag == tag })
 	if i < 0 {

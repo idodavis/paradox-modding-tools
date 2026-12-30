@@ -55,7 +55,7 @@ import AgentSignIn from "../../ui/AgentSignIn.vue";
 import SettingsSection from "../../ui/SettingsSection.vue";
 import AgentFilesSection from "./AgentFilesSection.vue";
 
-/** DOTS replaces the token in the register text shown. */
+/** DOTS replaces the access token in the register text shown. */
 const DOTS = "••••••••";
 /** NOTES holds the line shown above an agent's register text, by agent id. */
 const NOTES: Record<string, string> = { "codex-acp": "# add to ~/.codex/config.toml" };
@@ -150,7 +150,7 @@ const {
 } = useMutation({ mutation: () => agentApi.InstallNode(), onSettled: refresh });
 
 const { mutate: renewToken } = useMutation({
-  mutation: () => mcp.CreateToken(),
+  mutation: () => mcp.CreateAccessToken(),
   onSuccess: () => {
     void cache.invalidateQueries({ key: accessQuery.key });
     void cache.invalidateQueries({ key: keys.agents });
@@ -277,9 +277,9 @@ function isInstalling(row: Agent): boolean {
   return !!parseTime(row.installing) || (installing.value && installed.value === row.id);
 }
 
-/** mask returns a register text with the token shown as dots. */
+/** mask returns a register text with the access token shown as dots. */
 function mask(text: string): string {
-  return access.value?.token ? text.replaceAll(access.value.token, DOTS) : text;
+  return access.value?.accessToken ? text.replaceAll(access.value.accessToken, DOTS) : text;
 }
 </script>
 
@@ -553,7 +553,7 @@ function mask(text: string): string {
         </div>
         <div class="flex items-center gap-2 self-start">
           <UInput :model-value="DOTS + DOTS" readonly class="w-48 font-mono" />
-          <UButton label="Copy" icon="i-lucide-copy" @click="copyText(access?.token ?? '', 'The token')" />
+          <UButton label="Copy" icon="i-lucide-copy" @click="copyText(access?.accessToken ?? '', 'The token')" />
           <UButton label="New token" icon="i-lucide-refresh-cw" variant="ghost" @click="renewToken()" />
         </div>
       </section>

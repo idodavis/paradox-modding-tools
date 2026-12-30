@@ -3,12 +3,13 @@ import type { Cost } from "@agentclientprotocol/sdk/experimental/v2";
 import { formatTimeAgo, type UseTimeAgoMessages } from "@vueuse/core";
 import { groupBy, mapValues, sumBy } from "es-toolkit";
 
+import type { SentenceSegment } from "@internal/facts/models";
 import type { SourceState } from "@internal/lang/models";
 import type { Header } from "@internal/texture/models";
-import type { Difference } from "@services/steam/models";
+import type { Site } from "@services/editor/models";
+import type { Diagnostic } from "@services/health/models";
+import type { Difference } from "@services/publish/models";
 import type { Mod, State } from "@services/workspace/models";
-import type { Finding } from "@services/health/models";
-import type { Part, Site } from "@services/lsp/models";
 
 const PLURALS = new Intl.PluralRules("en");
 const NUMBERS = new Intl.NumberFormat("en");
@@ -183,28 +184,28 @@ export function describePicture(header: Header): string {
   return `${header.width} by ${header.height}, ${bytes(header.bytes)}`;
 }
 
-export function joinParts(parts: readonly Part[] | null | undefined): string {
-  return (parts ?? []).map((part) => part.text).join("");
+export function joinSegments(segments: readonly SentenceSegment[] | null | undefined): string {
+  return (segments ?? []).map((segment) => segment.text).join("");
 }
 
-/** splitSubject returns what a finding is about as one part. */
-export function splitSubject(finding: Finding): Part[] {
-  return [{ text: finding.name, style: finding.database === "file" ? "path" : "" }];
+/** splitSubject returns what a diagnostic is about as one segment. */
+export function splitSubject(diagnostic: Diagnostic): SentenceSegment[] {
+  return [{ text: diagnostic.key, style: diagnostic.database === "file" ? "path" : "" }];
 }
 
-/** findOwner returns the id of the mod a finding is about: the first mod it names, else its origin. */
-export function findOwner(finding: Finding): string {
-  return finding.mods?.[0] ?? finding.origin;
+/** findOwner returns the id of the mod a diagnostic is about: the first mod it names, else its origin. */
+export function findOwner(diagnostic: Diagnostic): string {
+  return diagnostic.mods?.[0] ?? diagnostic.origin;
 }
 
-/** toSiteKey returns the key of a finding's first site, such as "path:line", or "" if it has none. */
-export function toSiteKey(finding: Finding): string {
-  return describeSiteKey(finding.sites?.[0]);
+/** toSiteKey returns the key of a diagnostic's first site, such as "path:line", or "" if it has none. */
+export function toSiteKey(diagnostic: Diagnostic): string {
+  return describeSiteKey(diagnostic.sites?.[0]);
 }
 
-/** listSiteKeys returns the keys of a finding's first site and its repeats' sites. */
-export function listSiteKeys(finding: Finding): string[] {
-  return [finding.sites?.[0], ...(finding.repeats ?? [])].map(describeSiteKey).filter(Boolean);
+/** listSiteKeys returns the keys of a diagnostic's first site and its repeats' sites. */
+export function listSiteKeys(diagnostic: Diagnostic): string[] {
+  return [diagnostic.sites?.[0], ...(diagnostic.repeats ?? [])].map(describeSiteKey).filter(Boolean);
 }
 
 /** describeSiteKey returns the key of a site, such as "path:line", or "" for none. */
@@ -212,17 +213,17 @@ function describeSiteKey(site: Site | undefined): string {
   return site ? `${site.place.path}:${site.line}` : "";
 }
 
-/** countFindings returns how many findings a set of rows stands for, repeats included. */
-export function countFindings(findings: readonly Finding[]): number {
-  return sumBy(findings, (finding) => finding.count);
+/** countDiagnostics returns how many diagnostics a set of rows stands for, repeats included. */
+export function countDiagnostics(diagnostics: readonly Diagnostic[]): number {
+  return sumBy(diagnostics, (diagnostic) => diagnostic.count);
 }
 
-/** countFindingsBy returns the findings count for each key the key function gives. */
-export function countFindingsBy(
-  findings: readonly Finding[],
-  key: (finding: Finding) => string,
+/** countDiagnosticsBy returns the diagnostics count for each key the key function gives. */
+export function countDiagnosticsBy(
+  diagnostics: readonly Diagnostic[],
+  key: (diagnostic: Diagnostic) => string,
 ): Record<string, number> {
-  return mapValues(groupBy(findings, key), countFindings);
+  return mapValues(groupBy(diagnostics, key), countDiagnostics);
 }
 
 /** describeTime returns a time such as "today at 14:02" or "21 April at 14:02", or "" if it is unset. */
@@ -281,13 +282,13 @@ const DIFFERENCE_FIELDS: Readonly<Record<string, string>> = {
   version: "Version",
 };
 
-export function toDifferenceId({ field, rel = "" }: Difference): string {
-  return `${field}:${rel}`;
+export function toDifferenceId({ field, relativePath = "" }: Difference): string {
+  return `${field}:${relativePath}`;
 }
 
 /** describeDifferenceLabel returns the label of what a difference changes. */
-export function describeDifferenceLabel({ field, rel = "" }: Difference): string {
-  return field === "file" ? rel : (DIFFERENCE_FIELDS[field] ?? field);
+export function describeDifferenceLabel({ field, relativePath = "" }: Difference): string {
+  return field === "file" ? relativePath : (DIFFERENCE_FIELDS[field] ?? field);
 }
 
 /** describeDifference summarizes a difference in a few characters. */

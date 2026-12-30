@@ -1,33 +1,33 @@
-<!-- The summary of Health: the load order and three panels, each with a verdict and a link into its view. -->
 <script setup lang="ts">
-import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
 import { useTimeAgo } from "@vueuse/core";
 import { keyBy, sortBy, sumBy } from "es-toolkit";
-import type { Finding, GameLog, Report, Tally } from "@services/health/models";
-import type { Part } from "@services/lsp/models";
-import type { Mod } from "@services/workspace/models";
+import { computed } from "vue";
+
 import {
   describeCount,
   describeTime,
-  joinParts,
-  splitSubject,
+  joinSegments,
   list,
   listLeftOut,
   listSiteKeys,
   plural,
+  splitSubject,
   toSiteKey,
-} from "../../lib/format";
-import { levelsQuery } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FactText from "../../ui/FactText.vue";
-import LeftOutMark from "../../ui/LeftOutMark.vue";
-import LevelCounts from "../../ui/LevelCounts.vue";
-import LevelMeter from "../../ui/LevelMeter.vue";
-import LoadOrder from "../../ui/LoadOrder.vue";
-import ModAvatar from "../../ui/ModAvatar.vue";
-import ProblemRow from "../../ui/ProblemRow.vue";
-import VerdictHead from "../../ui/VerdictHead.vue";
+} from "@/lib/format";
+import { severitiesQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import DiagnosticRow from "@/ui/DiagnosticRow.vue";
+import FactText from "@/ui/FactText.vue";
+import LeftOutMark from "@/ui/LeftOutMark.vue";
+import LoadOrder from "@/ui/LoadOrder.vue";
+import ModAvatar from "@/ui/ModAvatar.vue";
+import SeverityCounts from "@/ui/SeverityCounts.vue";
+import SeverityMeter from "@/ui/SeverityMeter.vue";
+import VerdictHead from "@/ui/VerdictHead.vue";
+import { Severity, type SentenceSegment } from "@internal/facts/models";
+import type { Diagnostic, ErrorLog, Report, Tally } from "@services/health/models";
+import type { Mod } from "@services/workspace/models";
 
 const {
   mods,
@@ -39,69 +39,69 @@ const {
 } = defineProps<{
   mods: Mod[];
   report: Report;
-  log?: GameLog;
-  /** How many lines of the game's log are the user's own mods'. */
+  log?: ErrorLog;
+  /** How many lines of the error log are the user's own mods'. */
   yours: number;
-  /** How many lines of the game's log are the external mods'. */
+  /** How many lines of the error log are the external mods'. */
   external: number;
-  /** How many lines of the game's log are the game's own. */
+  /** How many lines of the error log are the game's own. */
   game: number;
 }>();
-const emit = defineEmits<{ open: [view: string, mod?: string, finding?: Finding]; check: [code: string] }>();
+const emit = defineEmits<{ open: [view: string, mod?: string, diagnostic?: Diagnostic]; check: [code: string] }>();
 
 /** How many rows a panel lists. */
 const ROWS_SHOWN = 4;
-/** How many of a mod's worst problems its row lists. */
+/** How many of a mod's worst diagnostics its row lists. */
 const MOD_ROWS_SHOWN = 3;
-/** The plain words for compatibility's info. */
+/** The plain words for the conflicts' info. */
 const INFO_WORDS: readonly { checks: readonly string[]; one: string; many: string }[] = [
-  { checks: ["override"], one: "override of the game", many: "overrides of the game" },
+  { checks: ["override-of-the-game"], one: "override of the game", many: "overrides of the game" },
   {
-    checks: ["contest", "file-contest", "undecided-contest"],
+    checks: ["conflict", "file-conflict", "undecided-conflict"],
     one: "allowed conflict",
     many: "allowed conflicts",
   },
-  { checks: ["shared-message"], one: "allowed shared localization key", many: "allowed shared localization keys" },
+  {
+    checks: ["localization-key-in-several-mods"],
+    one: "allowed shared localization key",
+    many: "allowed shared localization keys",
+  },
   { checks: ["ignored-pair"], one: "pair of mods ignored", many: "pairs of mods ignored" },
 ];
 
 const workspace = useWorkspaceStore();
-const { data: levels } = useQuery(levelsQuery);
-/** Each level's row, by its id. */
-const marks = computed(() => keyBy(levels.value ?? [], (level) => level.id));
-/** The levels that count as problems, the worst first. */
-const problemLevels = computed(() => (levels.value ?? []).filter((level) => level.problem));
-/** The levels a mod needs a fix for, where the game loses something. */
-const fixLevels = computed(() => (levels.value ?? []).filter((level) => level.fix).map((level) => level.id));
+const { data: severities } = useQuery(severitiesQuery);
+/** Each severity's row, by its key. */
+const marks = computed(() => keyBy(severities.value ?? [], (row) => row.key));
+/** The severities that count, the worst first. */
+const counted = computed(() => (severities.value ?? []).filter((row) => row.counts));
+/** The severities a mod needs a fix for, where the game loses something. */
+const fixes = computed((): string[] => (severities.value ?? []).filter((row) => row.fix).map((row) => row.key));
 
 const checked = useTimeAgo(() => report.checkedAt);
 const order = computed(() => mods.map((mod) => mod.id));
-const rows = computed(() => log?.findings ?? []);
-/** The places the game's log names. */
-const loggedPlaces = computed(() => new Set(rows.value.map(toSiteKey)));
+const rows = computed(() => log?.diagnostics ?? []);
+const loggedSites = computed(() => new Set(rows.value.map(toSiteKey)));
 /** The report's group of each mod, by mod id. */
 const groups = computed(() => keyBy(report.mods ?? [], (group) => group.mod));
-/** Each of the user's own mods with its group and its leads, its worst problems first. */
+/** Each of the user's own mods with its group and its worst diagnostics. */
 const modRows = computed(() =>
   mods
     .filter((mod) => !mod.external)
     .map((mod) => {
       const group = groups.value[mod.id];
-      const leads = (group?.findings ?? []).slice(0, MOD_ROWS_SHOWN).map((lead) => ({
-        lead,
-        logged: listSiteKeys(lead).some((place) => loggedPlaces.value.has(place)),
+      const worst = (group?.diagnostics ?? []).slice(0, MOD_ROWS_SHOWN).map((diagnostic) => ({
+        diagnostic,
+        logged: listSiteKeys(diagnostic).some((key) => loggedSites.value.has(key)),
       }));
-      return { mod, group, leads };
+      return { mod, group, worst };
     }),
 );
 const busiest = computed(() =>
-  Math.max(
-    1,
-    ...modRows.value.map(({ group }) => sumBy(problemLevels.value, (level) => group?.counts?.[level.id] ?? 0)),
-  ),
+  Math.max(1, ...modRows.value.map(({ group }) => sumBy(counted.value, ({ key }) => group?.counts?.[key] ?? 0))),
 );
 const brokenCount = computed(
-  () => modRows.value.filter(({ group }) => fixLevels.value.includes(group?.worst ?? "")).length,
+  () => modRows.value.filter(({ group }) => fixes.value.includes(group?.worst ?? "")).length,
 );
 /** The segments of the log's meter: the user's mods', the external mods' and the game's own lines. */
 const logShares = computed(() => {
@@ -121,34 +121,34 @@ const top = computed(() =>
 );
 /** Whether one of those rows repeats. Each then gets a column for its count. */
 const topRepeated = computed(() => top.value.some((row) => row.count > 1));
-/** Each compatibility check with problems, the worst first. */
-const checks = computed(() => (report.compatibility.checks ?? []).filter((check) => check.level !== "info"));
-/** The mods left out of the compatibility checks, as a phrase, or "" for none. */
+/** Each conflict check with its count, the worst first. */
+const checks = computed(() =>
+  (report.conflicts.checks ?? []).filter((check) => check.severity !== Severity.SeverityInfo),
+);
+/** The mods left out of the conflict checks, as a phrase, or "" for none. */
 const leftOut = computed(() => list(listLeftOut(mods)));
-/** Compatibility's info, in plain words. */
+/** The conflicts' info, in plain words. */
 const infoChecks = computed(() =>
   INFO_WORDS.flatMap((row) => {
     const count = sumBy(
-      (report.compatibility.checks ?? []).filter((check) => check.level === "info" && row.checks.includes(check.code)),
-      (check) => check.count,
+      (report.conflicts.checks ?? []).filter(
+        ({ severity, code }) => severity === Severity.SeverityInfo && row.checks.includes(code),
+      ),
+      ({ count }) => count,
     );
     return count ? [plural(count, row.one, row.many)] : [];
   }).join(" · "),
 );
-/** Compatibility's worst level if that level needs a fix, else "". */
-const worstFix = computed(() =>
-  fixLevels.value.includes(report.compatibility.worst) ? report.compatibility.worst : "",
-);
 const panels = computed(() => [
   {
-    view: "compatibility",
+    view: "conflicts",
     kicker: "Workspace compatibility",
     icon: "i-lucide-git-merge",
-    color: resolveColor(report.compatibility),
-    verdict: describeVerdict(report.compatibility, report.compatibility.phrases?.[worstFix.value] ?? ""),
+    color: resolveColor(report.conflicts),
+    verdict: describeVerdict(report.conflicts, report.conflicts.phrases?.[report.conflicts.worst] ?? ""),
     note: [
-      ...(levels.value ?? []).flatMap((level) =>
-        level.id === worstFix.value ? [] : (report.compatibility.phrases?.[level.id] ?? []),
+      ...(severities.value ?? []).flatMap(({ key, fix }) =>
+        fix && key === report.conflicts.worst ? [] : (report.conflicts.phrases?.[key] ?? []),
       ),
       leftOut.value && `${leftOut.value} left out`,
     ]
@@ -165,50 +165,47 @@ const panels = computed(() => [
       report.own,
       `${describeCount(brokenCount.value)} ${brokenCount.value === 1 ? "mod needs" : "mods need"} a fix`,
     ),
-    note: problemLevels.value.flatMap((level) => report.own.phrases?.[level.id] ?? []).join(" · "),
+    note: counted.value.flatMap(({ key }) => report.own.phrases?.[key] ?? []).join(" · "),
     footer: "Open the mods",
     modId: modRows.value[0]?.mod.id,
   },
   {
     view: "log",
-    kicker: "Game log",
+    kicker: "Error log",
     icon: "i-lucide-terminal",
     color: "neutral",
     verdict: yours ? `${plural(yours, "line")} from your mods` : "Nothing from your mods",
     note: [`${plural(yours + external + game, "line")} in all`, lastRun.value && `last run ${lastRun.value}`]
       .filter(Boolean)
       .join(" · "),
-    footer: "Open the game log",
+    footer: "Open the error log",
   },
 ]);
 
 /** describeVerdict returns a panel's headline: the given words if something needs a fix. */
 function describeVerdict(tally: Tally, fix: string): string {
-  if (fixLevels.value.includes(tally.worst)) return fix;
+  if (fixes.value.includes(tally.worst)) return fix;
   return tally.counts?.warning ? "Nothing needs a fix" : "No problems";
 }
 
-/** resolveColor returns the color of a panel's worst level. It is success when there is no problem. */
+/** resolveColor returns the color of a panel's worst severity, or success when none counts. */
 function resolveColor(tally: Tally): string {
-  return problemLevels.value.find((level) => level.id === tally.worst)?.color ?? "success";
+  return counted.value.find(({ key }) => key === tally.worst)?.color ?? "success";
 }
 
-/**
- * describeMeter returns the segments of a mod's meter, one for each level of
- * problem. With none, it returns one whole segment.
- */
+/** describeMeter returns a mod's meter, one segment for each severity that counts, or one whole segment for none. */
 function describeMeter(counts: Tally["counts"] | undefined): { color: string; count: number }[] {
-  const segments = problemLevels.value.map((level) => ({ color: level.color, count: counts?.[level.id] ?? 0 }));
+  const segments = counted.value.map(({ key, color }) => ({ color, count: counts?.[key] ?? 0 }));
   return segments.some((segment) => segment.count) ? segments : [{ color: "success", count: busiest.value }];
 }
 
-/** describeLogPlace returns the mod a log row is about and the file it names, as parts. */
-function describeLogPlace(finding: Finding): Part[] {
-  const site = finding.sites?.[0];
+/** describeLogPlace returns the mod a log row is about and the file it names. */
+function describeLogPlace(row: Diagnostic): SentenceSegment[] {
+  const site = row.sites?.[0];
   return [
-    { text: workspace.originName(finding.origin), style: "mod" },
-    { text: " · ", style: "" },
-    site ? { text: site.place.rel, style: "path" } : { text: finding.facts?.named ?? "", style: "code" },
+    { text: workspace.originName(row.origin), style: "mod" },
+    { text: " · " },
+    site ? { text: site.place.relativePath, style: "path" } : { text: row.facts?.named ?? "", style: "code" },
   ];
 }
 </script>
@@ -242,18 +239,18 @@ function describeLogPlace(finding: Finding): Part[] {
           </template>
         </VerdictHead>
         <div class="flex min-h-0 grow flex-col overflow-y-auto py-1">
-          <template v-if="panel.view === 'compatibility'">
+          <template v-if="panel.view === 'conflicts'">
             <button
               v-for="check in checks"
-              :key="`${check.level}:${check.code}`"
+              :key="`${check.severity}:${check.code}`"
               type="button"
               class="mx-1 flex h-9 items-center gap-2.5 rounded-md px-2.5 text-start text-12 text-highlighted hover:bg-accented"
               @click="emit('check', check.code)"
             >
               <UIcon
-                :name="marks[check.level]?.icon ?? 'i-lucide-info'"
+                :name="marks[check.severity]?.icon ?? 'i-lucide-info'"
                 class="size-3.5 shrink-0"
-                :style="{ color: `var(--ui-${marks[check.level]?.color})` }"
+                :style="{ color: `var(--ui-${marks[check.severity]?.color})` }"
               />
               <span class="min-w-0 grow truncate">{{ check.label }}</span>
               <span class="shrink-0 font-semibold tabular-nums">{{ describeCount(check.count) }}</span>
@@ -275,33 +272,33 @@ function describeLogPlace(finding: Finding): Part[] {
                   <span class="flex items-center gap-2 text-12">
                     <span class="grow truncate font-medium text-highlighted">{{ modRow.mod.descriptor.name }}</span>
                     <LeftOutMark v-if="modRow.mod.leftOut" />
-                    <LevelCounts :levels="modRow.group?.counts" />
+                    <SeverityCounts :counts="modRow.group?.counts" />
                   </span>
-                  <UTooltip text="Problems by level, against the mod with the most">
-                    <LevelMeter :segments="describeMeter(modRow.group?.counts)" :scale="busiest" />
+                  <UTooltip text="Problems by severity, against the mod with the most">
+                    <SeverityMeter :segments="describeMeter(modRow.group?.counts)" :scale="busiest" />
                   </UTooltip>
                 </span>
               </button>
-              <ProblemRow
-                v-for="({ lead, logged }, position) in modRow.leads"
+              <DiagnosticRow
+                v-for="({ diagnostic, logged }, position) in modRow.worst"
                 :key="position"
-                :level="lead.level"
-                :message="joinParts(lead.message)"
+                :severity="diagnostic.severity"
+                :sentence="joinSegments(diagnostic.sentence)"
                 class="ps-4.75"
-                @open="emit('open', 'mod', modRow.mod.id, lead)"
+                @open="emit('open', 'mod', modRow.mod.id, diagnostic)"
               >
-                <template v-if="lead.name" #message>
-                  <span class="block truncate font-mono text-12" :title="lead.name"
-                    ><FactText :parts="splitSubject(lead)"
+                <template v-if="diagnostic.key" #sentence>
+                  <span class="block truncate font-mono text-12" :title="diagnostic.key"
+                    ><FactText :segments="splitSubject(diagnostic)"
                   /></span>
                 </template>
-                <template v-if="lead.brief?.length" #detail>
-                  <span class="min-w-0 truncate text-11 text-dimmed"><FactText :parts="lead.brief" /></span>
+                <template v-if="diagnostic.brief?.length" #detail>
+                  <span class="min-w-0 truncate text-11 text-dimmed"><FactText :segments="diagnostic.brief" /></span>
                 </template>
                 <template v-if="logged" #trailing>
                   <UBadge label="in the log" color="neutral" variant="subtle" size="sm" class="shrink-0" />
                 </template>
-              </ProblemRow>
+              </DiagnosticRow>
             </template>
           </template>
           <template v-else>
@@ -327,21 +324,21 @@ function describeLogPlace(finding: Finding): Part[] {
                 </span>
               </span>
             </div>
-            <ProblemRow
+            <DiagnosticRow
               v-for="(row, position) in top"
               :key="position"
-              :message="joinParts(row.message)"
+              :sentence="joinSegments(row.sentence)"
               @open="emit('open', 'log', undefined, row)"
             >
               <template #detail>
-                <span class="min-w-0 truncate text-11 text-dimmed"><FactText :parts="describeLogPlace(row)" /></span>
+                <span class="min-w-0 truncate text-11 text-dimmed"><FactText :segments="describeLogPlace(row)" /></span>
               </template>
               <template v-if="topRepeated" #leading>
                 <span class="flex w-9 shrink-0 justify-center">
                   <UBadge v-if="row.count > 1" :label="`×${describeCount(row.count)}`" size="sm" />
                 </span>
               </template>
-            </ProblemRow>
+            </DiagnosticRow>
             <p v-if="game" class="flex items-center gap-2.5 px-3 py-2 text-12 text-dimmed">
               <UIcon name="i-lucide-eye-off" class="size-3.5" />
               {{ plural(game, "line") }} about the game's own files, hidden

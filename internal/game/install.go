@@ -1,6 +1,3 @@
-// install.go finds a game on this machine: its installs, their versions and
-// the folders and program each one uses.
-
 package game
 
 import (
@@ -11,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,20 +25,12 @@ type DetectedInstall struct {
 	Version string `json:"version"`
 }
 
-// launcherSettings is the part of an install's launcher settings the app
-// reads.
 type launcherSettings struct {
-	// RawVersion is the bare version, as 1.12.5. Version may add a code name,
-	// as 1.13.11 (Chamomile).
-	RawVersion string `json:"rawVersion"`
-	Version    string `json:"version"`
-
-	// GameDataPath is the user-data folder. It may hold %USER_DOCUMENTS%.
-	GameDataPath string `json:"gameDataPath"`
-
-	// ExePath is the game's program, from the settings file's folder.
-	ExePath string   `json:"exePath"`
-	ExeArgs []string `json:"exeArgs"`
+	RawVersion   string   `json:"rawVersion"`
+	Version      string   `json:"version"`
+	GameDataPath string   `json:"gameDataPath"`
+	ExePath      string   `json:"exePath"`
+	ExeArgs      []string `json:"exeArgs"`
 }
 
 // DLCFolder holds each DLC's files, under the game's own folder.
@@ -51,20 +39,25 @@ const DLCFolder = "dlc"
 // LauncherModFolder is the launcher's mod folder, under the user-data folder.
 const LauncherModFolder = "mod"
 
-// DebugLogRel is the game's debug log, from the user-data folder.
-const DebugLogRel = "logs/debug.log"
+// DebugLogRelativePath is the game's debug log, from the user-data folder.
+const DebugLogRelativePath = "logs/debug.log"
 
-// installDirRe finds the game's folder in a Steam app manifest.
-var installDirRe = regexp.MustCompile(`"installdir"\s*"([^"]+)"`)
+const revisionLogRelativePath = "logs/code_revisions.log"
 
-// manifestName is the file name of the game's Steam app manifest.
+var (
+	installFolderRegexp = regexp.MustCompile(`"installdir"\s*"([^"]+)"`)
+	vdfPathRegexp       = regexp.MustCompile(`"path"\s*"([^"]+)"`)
+	gameVersionRegexp   = regexp.MustCompile(`\]: Feeding game version into checksum: (\S+)`)
+	gameTimestampRegexp = regexp.MustCompile(`\]: game_timestamp: (\d{4}-\d{2}-\d{2})`)
+	buildIDRegexp       = regexp.MustCompile(`"buildid"\s*"(\d+)"`)
+	releaseNumberRegexp = regexp.MustCompile(`^\d+\.\d+`)
+)
+
 func (g *Game) manifestName() string {
 	return "appmanifest_" + strconv.Itoa(g.SteamAppID) + ".acf"
 }
 
-// FindInstalls returns the game's installs in Steam's libraries, each with
-// its version. A library whose manifest is unreadable or names a missing
-// folder is skipped.
+// FindInstalls returns the game's installs in Steam's libraries, each with its version.
 func (g *Game) FindInstalls() []DetectedInstall {
 	var installs []DetectedInstall
 	for _, library := range findSteamLibraries() {
@@ -73,7 +66,7 @@ func (g *Game) FindInstalls() []DetectedInstall {
 			continue
 		}
 
-		match := installDirRe.FindSubmatch(data)
+		match := installFolderRegexp.FindSubmatch(data)
 		if match == nil {
 			continue
 		}
@@ -83,22 +76,20 @@ func (g *Game) FindInstalls() []DetectedInstall {
 			continue
 		}
 
-		installs = append(installs, DetectedInstall{Name: g.Name, Path: path, Version: g.LoadVersion(path)})
+		installs = append(installs, DetectedInstall{
+			Name:    g.Name,
+			Path:    path,
+			Version: g.ReadVersion(path),
+		})
 	}
 
 	return installs
 }
 
-// vdfPathRe finds a library's folder in libraryfolders.vdf.
-var vdfPathRe = regexp.MustCompile(`"path"\s*"([^"]+)"`)
-
-// findSteamLibraries returns Steam's own folders and the libraries its
-// libraryfolders.vdf names, each once after links are resolved.
 func findSteamLibraries() []string {
 	seen := map[string]bool{}
 	var libraries []string
 
-	// ~/.steam/steam is usually a link to ~/.local/share/Steam
 	add := func(path string) {
 		if path == "" {
 			return
@@ -125,7 +116,7 @@ func findSteamLibraries() []string {
 			continue
 		}
 
-		for _, match := range vdfPathRe.FindAllSubmatch(data, -1) {
+		for _, match := range vdfPathRegexp.FindAllSubmatch(data, -1) {
 			add(filepath.FromSlash(strings.ReplaceAll(string(match[1]), `\\`, `/`)))
 		}
 	}
@@ -133,49 +124,10 @@ func findSteamLibraries() []string {
 	return libraries
 }
 
-// listDefaultSteamRoots returns the folders Steam is usually installed in.
-func listDefaultSteamRoots() []string {
-	switch runtime.GOOS {
-	case "windows":
-		var roots []string
-		for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles"} {
-			if base := os.Getenv(env); base != "" {
-				roots = append(roots, filepath.Join(base, "Steam"))
-			}
-		}
-
-		return roots
-
-	default:
-		home, _ := os.UserHomeDir()
-
-		return []string{
-			filepath.Join(home, ".steam", "steam"),
-			filepath.Join(home, ".local", "share", "Steam"),
-			filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
-		}
-	}
-}
-
-// revisionLogRel is the log the game writes its build day to, from the
-// user-data folder.
-const revisionLogRel = "logs/code_revisions.log"
-
-// gameVersionRe finds the version in the debug log, gameTimestampRe the
-// build day in the revision log, and buildIDRe the build number in Steam's
-// manifest.
-var (
-	gameVersionRe   = regexp.MustCompile(`\]: Feeding game version into checksum: (\S+)`)
-	gameTimestampRe = regexp.MustCompile(`\]: game_timestamp: (\d{4}-\d{2}-\d{2})`)
-	buildIDRe       = regexp.MustCompile(`"buildid"\s*"(\d+)"`)
-)
-
-// LoadVersion returns an install's version: the launcher's, else the one
-// the game logged, else "build" and its build day or Steam build number.
-// Logs written before the install's last update are ignored, since they
-// belong to the version before. It returns "" if nothing gives a version.
-func (g *Game) LoadVersion(installPath string) string {
-	settings := loadLauncher(installPath)
+// ReadVersion returns an install's version from launcher settings, debug log, revision log, or
+// Steam manifest. Logs older than the install's last update are ignored.
+func (g *Game) ReadVersion(installPath string) string {
+	settings := readLauncherSettings(installPath)
 	if settings.RawVersion != "" {
 		return settings.RawVersion
 	}
@@ -185,28 +137,26 @@ func (g *Game) LoadVersion(installPath string) string {
 		return version
 	}
 
-	if user := g.findUserDataDir(settings.GameDataPath); user != "" {
+	if user := g.findUserDataFolder(settings.GameDataPath); user != "" {
 		updatedAt := ReadInstallUpdatedAt(installPath)
-		if match := findCurrentMatch(files.Join(user, DebugLogRel), updatedAt, gameVersionRe); match != "" {
+		if match := findCurrentMatch(files.Join(user, DebugLogRelativePath), updatedAt, gameVersionRegexp); match != "" {
 			return match
 		}
 
-		if match := findCurrentMatch(files.Join(user, revisionLogRel), updatedAt, gameTimestampRe); match != "" {
+		if match := findCurrentMatch(files.Join(user, revisionLogRelativePath), updatedAt, gameTimestampRegexp); match != "" {
 			return "build " + match
 		}
 	}
 
 	manifest, err := os.ReadFile(filepath.Join(installPath, "..", "..", g.manifestName()))
-	if match := buildIDRe.FindSubmatch(manifest); err == nil && match != nil {
+	if match := buildIDRegexp.FindSubmatch(manifest); err == nil && match != nil {
 		return "build " + string(match[1])
 	}
 
 	return ""
 }
 
-// loadLauncher returns an install's launcher settings, empty if the file is
-// missing or cannot be decoded.
-func loadLauncher(installPath string) (settings launcherSettings) {
+func readLauncherSettings(installPath string) (settings launcherSettings) {
 	if installPath == "" {
 		return settings
 	}
@@ -218,73 +168,40 @@ func loadLauncher(installPath string) (settings launcherSettings) {
 	return settings
 }
 
-// FindUserDataDir returns the folder the game keeps the user's data in, or
-// "" if there is none it could be.
-func (g *Game) FindUserDataDir(installPath string) string {
-	return g.findUserDataDir(loadLauncher(installPath).GameDataPath)
+// FindUserDataFolder returns the folder the game keeps the user's data in, or "" if none is found.
+func (g *Game) FindUserDataFolder(installPath string) string {
+	return g.findUserDataFolder(readLauncherSettings(installPath).GameDataPath)
 }
 
-// findUserDataDir returns the first folder that exists of those the user's
-// data may be in, else the first of them. They are the launcher's
-// gameDataPath, then the usual folders of this system, Proton's prefixes
-// among them on Linux.
-func (g *Game) findUserDataDir(gameDataPath string) string {
-	var candidates []string
-	add := func(path string) {
-		if path != "" {
-			candidates = append(candidates, filepath.Clean(path))
+func (g *Game) findUserDataFolder(gameDataPath string) string {
+	var folders []string
+	if expanded := expandGameDataPath(gameDataPath); expanded != "" {
+		folders = append(folders, expanded)
+	}
+
+	for _, folder := range listSystemUserDataFolders(g.Name, g.SteamAppID) {
+		if folder != "" {
+			folders = append(folders, filepath.Clean(folder))
 		}
 	}
 
-	add(expandGameDataPath(gameDataPath))
+	return pickExistingOrFirstFolder(folders)
+}
 
-	home, homeErr := os.UserHomeDir()
-	nativeDocs := ""
-	if homeErr == nil {
-		nativeDocs = filepath.Join(home, "Documents", "Paradox Interactive", g.Name)
-	}
-
-	switch runtime.GOOS {
-	case "windows":
-		add(nativeDocs)
-
-	default:
-		xdg := os.Getenv("XDG_DATA_HOME")
-		if xdg == "" && homeErr == nil {
-			xdg = filepath.Join(home, ".local", "share")
-		}
-
-		if xdg != "" {
-			add(filepath.Join(xdg, "Paradox Interactive", g.Name))
-		}
-
-		add(nativeDocs)
-
-		appID := strconv.Itoa(g.SteamAppID)
-		for _, steam := range findSteamLibraries() {
-			add(filepath.Join(
-				steam, "steamapps", "compatdata", appID,
-				"pfx", "drive_c", "users", "steamuser",
-				"Documents", "Paradox Interactive", g.Name,
-			))
+func pickExistingOrFirstFolder(folders []string) string {
+	for _, folder := range folders {
+		if files.IsFolder(folder) {
+			return folder
 		}
 	}
 
-	for _, candidate := range candidates {
-		if files.IsFolder(candidate) {
-			return candidate
-		}
-	}
-
-	if len(candidates) > 0 {
-		return candidates[0]
+	if len(folders) > 0 {
+		return folders[0]
 	}
 
 	return ""
 }
 
-// expandGameDataPath turns the launcher's gameDataPath into a path of this
-// system, with %USER_DOCUMENTS% replaced by the user's Documents folder.
 func expandGameDataPath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -304,33 +221,27 @@ func expandGameDataPath(path string) string {
 	return filepath.Clean(filepath.FromSlash(path))
 }
 
-// findCurrentMatch returns the pattern's first group in a game log. It
-// returns "" if the log is missing, was written before the install's last
-// update, or has no match.
-func findCurrentMatch(path string, updatedAt time.Time, pattern *regexp.Regexp) string {
+func findCurrentMatch(path string, updatedAt time.Time, regexp *regexp.Regexp) string {
 	info, err := os.Stat(path)
 	if err != nil || info.ModTime().Before(updatedAt) {
 		return ""
 	}
 
 	data, err := os.ReadFile(path)
-	if match := pattern.FindSubmatch(data); err == nil && match != nil {
+	if match := regexp.FindSubmatch(data); err == nil && match != nil {
 		return string(match[1])
 	}
 
 	return ""
 }
 
-// ReadInstallUpdatedAt returns when an install was last updated: the time of
-// the newest file in its binaries folder, else in the install's own folder.
-// It returns the zero time if neither holds a file.
+// ReadInstallUpdatedAt returns when an install was last updated: the time of the newest file in
+// its binaries folder, else in the install's own folder.
 func ReadInstallUpdatedAt(installPath string) time.Time {
 	if installPath == "" {
 		return time.Time{}
 	}
 
-	// a folder's own time is no use: replacing a file in place leaves it
-	// unchanged
 	for _, dir := range []string{filepath.Join(installPath, "binaries"), installPath} {
 		children, err := os.ReadDir(dir)
 		if err != nil {
@@ -361,10 +272,10 @@ func ReadInstallUpdatedAt(installPath string) time.Time {
 	return time.Time{}
 }
 
-// CompareVersions orders two versions part by part, so 1.20.1.2 comes after
-// 1.20.1. A missing part counts as 0, and a part that is not a number, as the
-// X of 1.20.X, comes before any number. An open beta comes before the release
-// of the same number: 1.14.4-openbeta is after 1.14.3 and before 1.14.4.
+const betaSuffix = "-openbeta"
+
+// CompareVersions orders two versions part by part, placing an open beta before the release of the
+// same number.
 func CompareVersions(first, second string) int {
 	firstParts := strings.Split(strings.TrimSuffix(first, betaSuffix), ".")
 	secondParts := strings.Split(strings.TrimSuffix(second, betaSuffix), ".")
@@ -398,36 +309,21 @@ func CompareVersions(first, second string) int {
 	return 1
 }
 
-// releaseNumber is the two numbers a version starts with, which name its
-// release.
-var releaseNumber = regexp.MustCompile(`^\d+\.\d+`)
-
-// ResolveRelease returns the release of a version: the two numbers it starts
-// with, as 1.15 for 1.15.1, for 1.15.X and for 1.15.*. It returns "" for a
-// version that does not start with two numbers.
+// ResolveRelease returns the first two dot-separated numbers of a version, or "" when absent.
 func ResolveRelease(version string) string {
-	return releaseNumber.FindString(version)
+	return releaseNumberRegexp.FindString(version)
 }
 
-// betaSuffix ends the version of an open beta, as in 1.14.4-openbeta, which
-// is how the Modding Co-ops' digests name its folder.
-const betaSuffix = "-openbeta"
-
-// IsBeta reports whether a version is an open beta, which is a version that
-// ends in -openbeta.
+// IsBeta reports whether a version ends in -openbeta.
 func IsBeta(version string) bool {
 	return strings.HasSuffix(version, betaSuffix)
 }
 
-// IsInstalled reports whether a version is the one an install is on. An open
-// beta is named by its number and -openbeta, and the install is on it where
-// its own version is that number.
+// IsInstalled reports whether a version matches installVersion, including open-beta suffixes.
 func IsInstalled(version, installVersion string) bool {
 	return version == installVersion || IsBeta(version) && strings.HasPrefix(version, installVersion+"-")
 }
 
-// toVersionPart returns one part of a version as a number, 0 for a part the
-// version does not have, and an error for a part that is not a number.
 func toVersionPart(parts []string, position int) (int, error) {
 	if position >= len(parts) {
 		return 0, nil
@@ -436,15 +332,12 @@ func toVersionPart(parts []string, position int) (int, error) {
 	return strconv.Atoi(parts[position])
 }
 
-// IsWorkshopFolder reports whether a folder is inside one of the Workshop
-// roots ListWorkshopRoots returns. A caller asking about many folders lists
-// the roots once, since listing them reads Steam's library file.
-func IsWorkshopFolder(roots []string, dir string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool { return files.IsUnder(root, dir) })
+// IsWorkshopFolder reports whether folder lies inside one of the Workshop roots.
+func IsWorkshopFolder(roots []string, folder string) bool {
+	return slices.ContainsFunc(roots, func(root string) bool { return files.IsUnder(root, folder) })
 }
 
-// ListWorkshopFolders returns the folder of each of the game's Workshop items
-// that Steam has downloaded.
+// ListWorkshopFolders returns the folder of each Workshop item Steam has downloaded for g.
 func (g *Game) ListWorkshopFolders() []string {
 	var folders []string
 	for _, root := range g.ListWorkshopRoots() {
@@ -460,7 +353,6 @@ func (g *Game) ListWorkshopFolders() []string {
 }
 
 // ListWorkshopRoots returns the game's Workshop folder in each Steam library.
-// It reads Steam's library file on each call.
 func (g *Game) ListWorkshopRoots() []string {
 	appID := strconv.Itoa(g.SteamAppID)
 
@@ -472,17 +364,15 @@ func (g *Game) ListWorkshopRoots() []string {
 	return roots
 }
 
-// installRoots are the folders of an install the game mounts, in order.
 var installRoots = []string{"clausewitz", "jomini", ScriptRoot}
 
-// ListInstallRoots returns the folders of an install the game mounts, in
-// order: the engine's two, the game's own, then each DLC's. It fails only if
-// the DLC folder exists and cannot be read.
+// ListInstallRoots returns the folders of an install the game mounts, in order: clausewitz,
+// jomini, game, then each DLC.
 func (g *Game) ListInstallRoots(installPath string) ([]files.Root, error) {
 	var roots []files.Root
 	for _, folder := range installRoots {
 		if dir := filepath.Join(installPath, folder); files.IsFolder(dir) {
-			roots = append(roots, files.Root{Dir: dir, Origin: files.OriginVanilla, Stages: g.Stages})
+			roots = append(roots, files.Root{Folder: dir, Origin: files.OriginVanilla, Stages: g.Stages})
 		}
 	}
 
@@ -495,7 +385,9 @@ func (g *Game) ListInstallRoots(installPath string) ([]files.Root, error) {
 	for _, dlc := range dlcs {
 		if dlc.IsDir() {
 			roots = append(roots, files.Root{
-				Dir: filepath.Join(dlcFolder, dlc.Name()), Origin: files.OriginVanilla, Stages: g.Stages,
+				Folder: filepath.Join(dlcFolder, dlc.Name()),
+				Origin: files.OriginVanilla,
+				Stages: g.Stages,
 			})
 		}
 	}
@@ -503,55 +395,86 @@ func (g *Game) ListInstallRoots(installPath string) ([]files.Root, error) {
 	return roots, nil
 }
 
-// dumpFolders are where the game writes its dump files, under the user-data
-// folder.
-var dumpFolders = []string{"logs", "docs", "logs/data_types"}
-
-// FindDumpDirs returns the folders of an install's dump files, or none if
-// the game has no user-data folder.
-func (g *Game) FindDumpDirs(installPath string) []string {
-	user := g.FindUserDataDir(installPath)
-	if user == "" {
-		return nil
+// FindDumpFolders returns the candidate dump folders under an install and its user-data folder.
+func (g *Game) FindDumpFolders(installPath string) []string {
+	var installFolders []string
+	if installPath != "" {
+		for _, dump := range g.Dumps {
+			dir := files.Join(installPath, dump)
+			if files.IsFolder(dir) {
+				installFolders = append(installFolders, dir)
+			}
+		}
 	}
 
-	var dirs []string
-	for _, dir := range dumpFolders {
-		dirs = append(dirs, files.Join(user, dir))
+	if len(installFolders) > 0 && !files.IsFile(files.Join(installPath, launcherFile)) {
+		return installFolders
 	}
 
-	return dirs
+	var folders []string
+	if user := g.FindUserDataFolder(installPath); user != "" {
+		for _, dump := range g.Dumps {
+			folders = append(folders, files.Join(user, dump))
+		}
+	}
+
+	for _, folder := range installFolders {
+		if !slices.Contains(folders, folder) {
+			folders = append(folders, folder)
+		}
+	}
+
+	return folders
 }
 
-// ResolveProgram returns the program that starts the game and its arguments.
-// Where the game has launcher settings, their program wins and their
-// arguments come before the debug flags. It returns false if no program is
-// known.
+// ResolveProgram returns the executable path and arguments that start the game on this system.
 func (g *Game) ResolveProgram(installPath string) (path string, args []string, ok bool) {
-	program := g.Program[runtime.GOOS]
-	if program.Executable != "" {
-		path = files.Join(installPath, program.Executable)
-	}
+	path = resolveExecutable(installPath, g.Program)
 
-	if program.Settings != "" {
-		settings := loadLauncher(installPath)
+	settingsPath := files.Join(installPath, launcherFile)
+	if files.IsFile(settingsPath) {
+		settings := readLauncherSettings(installPath)
 		if settings.ExePath != "" {
-			folder := filepath.Dir(files.Join(installPath, program.Settings))
-			path = files.Join(folder, settings.ExePath)
+			path = files.Join(filepath.Dir(settingsPath), settings.ExePath)
 		}
 
 		args = settings.ExeArgs
 	}
 
-	return path, append(args, program.DebugArgs...), path != ""
+	return path, append(args, g.DebugArgs...), path != ""
 }
 
-const checksumRel = "binaries/checksum.txt"
+// SteamSharedLibraryPath returns the path to the game's bundled Steam shared library on this
+// system, or "" if the game has none for this system.
+func (g *Game) SteamSharedLibraryPath(installPath string) string {
+	rel := g.SteamSharedLibrary[systemKey()]
+	if rel == "" {
+		return ""
+	}
 
-// LoadChecksum returns the checksum written beside an install's program, or
-// "" if there is none.
-func LoadChecksum(installPath string) string {
-	data, err := os.ReadFile(filepath.Join(installPath, checksumRel))
+	return files.Join(installPath, rel)
+}
+
+// ReadPlaysets reads the launcher's playsets for installPath, returning nil with no error when the
+// playsets file does not exist.
+func (g *Game) ReadPlaysets(installPath string) ([]Playset, error) {
+	if g.Playsets == "" {
+		return nil, nil
+	}
+
+	user := g.FindUserDataFolder(installPath)
+	if user == "" {
+		return nil, nil
+	}
+
+	return ReadPlaysetsFile(files.Join(user, g.Playsets))
+}
+
+const checksumRelativePath = "binaries/checksum.txt"
+
+// ReadChecksum returns the checksum written beside an install's program, or "" if absent.
+func ReadChecksum(installPath string) string {
+	data, err := os.ReadFile(files.Join(installPath, checksumRelativePath))
 	if err != nil {
 		return ""
 	}

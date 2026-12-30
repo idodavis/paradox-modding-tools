@@ -61,7 +61,7 @@ const name = computed(() => games.value?.find((row) => row.id === game)?.name ??
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Get the game's own knowledge" :ui="{ content: 'sm:max-w-2xl' }">
+  <UModal v-model:open="open" title="Get the game's documentation" :ui="{ content: 'sm:max-w-2xl' }">
     <template #body>
       <div class="flex flex-col gap-5 text-13">
         <p class="text-dimmed">

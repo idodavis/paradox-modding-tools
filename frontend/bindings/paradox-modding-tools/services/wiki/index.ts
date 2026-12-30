@@ -7,7 +7,7 @@ export {
 };
 
 export type {
-    Note,
     Page,
+    PatchNotes,
     Progress
 } from "./models.js";

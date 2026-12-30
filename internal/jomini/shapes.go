@@ -33,8 +33,8 @@ const (
 	ClassText
 )
 
-// Link is one link of a chain, as scope:x in scope:x.father.
-type Link struct {
+// Step is one step of a chain, as scope:x in scope:x.father.
+type Step struct {
 	Span Span
 
 	// Prefix and Name are the sides of the first colon, as scope and x in
@@ -42,8 +42,8 @@ type Link struct {
 	Prefix Span
 	Name   Span
 
-	// Argument is the text in the link's parentheses, as scope:ruler in
-	// opinion(scope:ruler). It is empty for a link with none.
+	// Argument is the text in the step's parentheses, as scope:ruler in
+	// opinion(scope:ruler). It is empty for a step with none.
 	Argument Span
 }
 
@@ -69,8 +69,8 @@ type Date struct {
 // NumberKey matches a key written as a number or a date, as in random_list.
 const NumberKey = "<number>"
 
-// precedences holds how tightly each operator of an expression @[…] binds.
-var precedences = map[string]int{"+": 1, "-": 1, "*": 2, "/": 2}
+// operatorRanks holds how tightly each operator of an expression @[…] binds.
+var operatorRanks = map[string]int{"+": 1, "-": 1, "*": 2, "/": 2}
 
 // Classify returns what a text is written as, trying the classes in the
 // package doc's order. It returns ClassNone for "".
@@ -152,17 +152,17 @@ func classifyIdentifier(text string) Class {
 
 // ParseParenthesized parses one name with one argument in parentheses, as
 // opinion(scope:ruler). It returns false for any other text.
-func ParseParenthesized(text string, base int) (Step, bool) {
+func ParseParenthesized(text string, base int) (CallStep, bool) {
 	if !strings.HasSuffix(text, ")") {
-		return Step{}, false
+		return CallStep{}, false
 	}
 
-	call, ok := ParseCall(text, base)
-	if !ok || len(call.Steps) != 1 || len(call.Steps[0].Arguments) != 1 || call.Span.End != base+len(text) {
-		return Step{}, false
+	dataCall, ok := ParseCall(text, base)
+	if !ok || len(dataCall.Steps) != 1 || len(dataCall.Steps[0].Arguments) != 1 || dataCall.Span.End != base+len(text) {
+		return CallStep{}, false
 	}
 
-	return call.Steps[0], true
+	return dataCall.Steps[0], true
 }
 
 // ParseDate parses year.month.day. A missing day is 0. The ranges are
@@ -199,30 +199,30 @@ func (d Date) IsValid() bool {
 	return d.Month >= 1 && d.Month <= 12 && d.Day >= 0 && d.Day <= 31
 }
 
-// Links splits a chain at its dots, as root.father into root and father. A dot
-// in brackets or quotes does not split. "" is one empty link.
-func Links(text string, base int) []Link {
-	links := make([]Link, 0, strings.Count(text, ".")+1)
+// Steps splits a chain at its dots, as root.father into root and father. A dot
+// in brackets or quotes does not split. "" is one empty step.
+func Steps(text string, base int) []Step {
+	steps := make([]Step, 0, strings.Count(text, ".")+1)
 	start := 0
 	for {
-		end := start + cutLink(text[start:])
-		links = append(links, parseLink(text[start:end], base+start))
+		end := start + cutStep(text[start:])
+		steps = append(steps, parseChainStep(text[start:end], base+start))
 		if end == len(text) {
-			return links
+			return steps
 		}
 
 		start = end + 1
 	}
 }
 
-// FirstLink returns the first link of a chain, as root in root.father.
-func FirstLink(text string, base int) Link {
-	return parseLink(text[:cutLink(text)], base)
+// FirstStep returns the first step of a chain, as root in root.father.
+func FirstStep(text string, base int) Step {
+	return parseChainStep(text[:cutStep(text)], base)
 }
 
-// cutLink returns where the first link of a text ends: at its first dot
+// cutStep returns where the first step of a text ends: at its first dot
 // outside brackets and quotes, else at the end of the text.
-func cutLink(text string) int {
+func cutStep(text string) int {
 	depth, quoted := 0, false
 	for i := 0; i < len(text); i++ {
 		switch text[i] {
@@ -242,22 +242,22 @@ func cutLink(text string) int {
 	return len(text)
 }
 
-func parseLink(text string, start int) Link {
-	link := Link{Span: Span{Start: start, End: start + len(text)}}
+func parseChainStep(text string, start int) Step {
+	step := Step{Span: Span{Start: start, End: start + len(text)}}
 
 	// a colon inside the parentheses is the argument's own
 	head := text
 	if open := strings.IndexByte(text, '('); open > 0 && strings.HasSuffix(text, ")") {
-		link.Argument = Span{Start: start + open + 1, End: link.Span.End - 1}
+		step.Argument = Span{Start: start + open + 1, End: step.Span.End - 1}
 		head = text[:open]
 	}
 
 	if prefix, name, ok := strings.Cut(head, ":"); ok && prefix != "" && name != "" {
-		link.Prefix = Span{Start: start, End: start + len(prefix)}
-		link.Name = Span{Start: link.Prefix.End + 1, End: link.Span.End}
+		step.Prefix = Span{Start: start, End: start + len(prefix)}
+		step.Name = Span{Start: step.Prefix.End + 1, End: step.Span.End}
 	}
 
-	return link
+	return step
 }
 
 // Parameters returns each $NAME$ or $NAME|default$ in a text. A name is ASCII
@@ -327,17 +327,14 @@ func MatchKeyPath(pattern string, keys []string) bool {
 		return len(keys) == 0
 	}
 
-	return matchSegments(strings.Split(pattern, "/"), keys)
-}
+	segment, rest, _ := strings.Cut(pattern, "/")
+	if segment == "**" {
+		if rest != "" && !strings.Contains(rest, "/") {
+			return len(keys) > 0 && matchSegment(rest, keys[len(keys)-1])
+		}
 
-func matchSegments(segments, keys []string) bool {
-	if len(segments) == 0 {
-		return len(keys) == 0
-	}
-
-	if segments[0] == "**" {
-		for skip := 0; skip <= len(keys); skip++ {
-			if matchSegments(segments[1:], keys[skip:]) {
+		for skip := range len(keys) + 1 {
+			if MatchKeyPath(rest, keys[skip:]) {
 				return true
 			}
 		}
@@ -345,16 +342,24 @@ func matchSegments(segments, keys []string) bool {
 		return false
 	}
 
-	if len(keys) == 0 {
-		return false
+	return len(keys) > 0 && matchSegment(segment, keys[0]) && MatchKeyPath(rest, keys[1:])
+}
+
+func matchSegment(segment, key string) bool {
+	switch {
+	case segment == NumberKey:
+		return Classify(key).IsNumberKey()
+
+	case !strings.ContainsAny(segment, `*?[\`):
+		return segment == key
+
+	case segment[0] == '*' && !strings.ContainsAny(segment[1:], `*?[\`):
+		return strings.HasSuffix(key, segment[1:]) && !strings.Contains(key, "/")
 	}
 
-	fits, _ := path.Match(segments[0], keys[0])
-	if segments[0] == NumberKey {
-		fits = Classify(keys[0]).IsNumberKey()
-	}
+	fits, _ := path.Match(segment, key)
 
-	return fits && matchSegments(segments[1:], keys[1:])
+	return fits
 }
 
 // ResolveNumber returns the number a span's text stands for: a number, a
@@ -426,7 +431,7 @@ func ListConstants(text string, base int) []Span {
 
 		switch {
 		// A number, an operator or a bracket names no constant.
-		case isNumber(part), precedences[part] > 0, part == "(", part == ")":
+		case isNumber(part), operatorRanks[part] > 0, part == "(", part == ")":
 		case isAlphanumeric(part):
 			spans = append(spans, span)
 		default:
@@ -477,19 +482,19 @@ func splitExpression(text string, base int) []Span {
 }
 
 // evaluate computes the expression from the given token while operators bind
-// at least as tightly as the given precedence. It returns the number and the
+// at least as tightly as minRank. It returns the number and the
 // next token's index, or false for a part it cannot compute.
-func (t *Tree) evaluate(tokens []Span, cursor, precedence int) (float64, int, bool) {
+func (t *Tree) evaluate(tokens []Span, cursor, minRank int) (float64, int, bool) {
 	left, cursor, ok := t.evaluateOperand(tokens, cursor)
 
 	for ok && cursor < len(tokens) {
 		operator := t.Text(tokens[cursor])
-		if precedences[operator] < precedence {
+		if operatorRanks[operator] < minRank {
 			break
 		}
 
 		var right float64
-		right, cursor, ok = t.evaluate(tokens, cursor+1, precedences[operator]+1)
+		right, cursor, ok = t.evaluate(tokens, cursor+1, operatorRanks[operator]+1)
 
 		switch {
 		// A part it cannot compute ends the loop.

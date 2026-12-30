@@ -1,70 +1,123 @@
 package game
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
-// writeLauncher writes a launcher settings file into a new install folder and returns the folder.
-func writeLauncher(t *testing.T, body string) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "launcher"), 0o755); err != nil {
-		t.Fatal(err)
+const (
+	launcherTables = `
+	CREATE TABLE playsets (id text PRIMARY KEY, name text NOT NULL, isActive boolean, loadOrder text,
+		isRemoved boolean NOT NULL DEFAULT 0);
+	CREATE TABLE mods (id text PRIMARY KEY, displayName text, dirPath text);
+	CREATE TABLE playsets_mods (playsetId text NOT NULL, modId text NOT NULL, enabled boolean DEFAULT 1,
+		position integer);`
+
+	launcherRows = `
+	INSERT INTO playsets (id, name, isActive, loadOrder, isRemoved) VALUES
+		('playset-main', 'Main', 1, 'custom', 0),
+		('playset-other', 'Other', 0, 'alphabetical', 0),
+		('playset-plain', 'Plain', NULL, NULL, 0),
+		('playset-removed', 'Removed', 0, NULL, 1);
+	INSERT INTO mods (id, displayName, dirPath) VALUES
+		('mod-flavor', 'Community Flavor Pack', 'C:\Steam\1158310\22'),
+		('mod-quiet', 'Quieter Events', 'C:\Player\mod\quiet'),
+		('mod-zipped', 'Zipped', NULL);
+	INSERT INTO playsets_mods (playsetId, modId, enabled, position) VALUES
+		('playset-main', 'mod-zipped', NULL, 2),
+		('playset-main', 'mod-flavor', 1, 0),
+		('playset-other', 'mod-gone', 1, 1),
+		('playset-other', 'mod-quiet', 1, 0),
+		('playset-main', 'mod-quiet', 0, 1);`
+
+	twoPlaysetsJSON = `{
+	"file_version": "1.0.0",
+	"playsets": [
+		{
+			"name": "Initial playset",
+			"isAutomaticallySorted": false,
+			"orderedListMods": [
+				{ "path": "C:/workshop/11/", "isEnabled": true },
+				{ "path": "C:/workshop/22/", "isEnabled": false }
+			]
+		},
+		{
+			"name": "PMT",
+			"isActive": true,
+			"orderedListMods": [
+				{ "path": "C:/workshop/33/", "isEnabled": true }
+			]
+		}
+	]
+}`
+)
+
+func TestListGames(t *testing.T) {
+	games := ListGames()
+	if len(games) != 3 {
+		t.Fatalf("len(ListGames()) = %d, want 3", len(games))
 	}
-	path := filepath.Join(dir, "launcher", "launcher-settings.json")
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
+
+	for _, id := range []string{CK3, Vic3, EU5} {
+		g := LookupGame(id)
+		if g == nil || g.ID != id || g.Name == "" || g.SteamAppID == 0 || len(g.ModFolders) == 0 {
+			t.Errorf("LookupGame(%q) = %+v", id, g)
+		}
 	}
-	return dir
+
+	if got := LookupGame("unknown"); got != nil {
+		t.Errorf("LookupGame(unknown) = %+v, want nil", got)
+	}
 }
 
-// TestLoadGameVersion checks that an install's version comes from its launcher settings.
-func TestLoadGameVersion(t *testing.T) {
-	if got := LookupGame("ck3").LoadVersion(writeLauncher(t,
+func TestReadVersion(t *testing.T) {
+	if got := LookupGame(CK3).ReadVersion(writeLauncher(t,
 		`{ "rawVersion": "1.12.5", "version": "Scythe v1.12.5" }`)); got != "1.12.5" {
-		t.Fatalf("version = %q want 1.12.5", got)
+		t.Fatalf("version = %q, want 1.12.5", got)
 	}
-	// the user-data folder is an empty one of the test's, so this machine's own revision log is not read
+
 	empty, err := json.Marshal(map[string]string{"gameDataPath": t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := LookupGame("ck3").LoadVersion(writeLauncher(t, string(empty))); got != "" {
-		t.Fatalf("missing file version = %q want empty", got)
+	if got := LookupGame(CK3).ReadVersion(writeLauncher(t, string(empty))); got != "" {
+		t.Fatalf("missing file version = %q, want empty", got)
 	}
-	if got := LookupGame("ck3").LoadVersion(writeLauncher(t,
+
+	if got := LookupGame(CK3).ReadVersion(writeLauncher(t,
 		`{ "version": "1.13.11 (Chamomile)" }`)); got != "1.13.11" {
-		t.Fatalf("codename strip = %q want 1.13.11", got)
+		t.Fatalf("codename strip = %q, want 1.13.11", got)
 	}
 }
 
-// TestUserDataDirLauncherSetting checks that the launcher's setting names the user-data folder on every OS.
-func TestUserDataDirLauncherSetting(t *testing.T) {
-	t.Run("game_data_path", func(t *testing.T) {
-		userData := t.TempDir()
-		raw, err := json.Marshal(map[string]string{"gameDataPath": userData})
-		if err != nil {
-			t.Fatal(err)
-		}
-		install := writeLauncher(t, string(raw))
-		got := LookupGame("ck3").FindUserDataDir(install)
-		if got != filepath.Clean(userData) {
-			t.Fatalf("FindUserDataDir = %q want %q", got, userData)
-		}
-	})
+func TestFindUserDataFolder(t *testing.T) {
+	userData := t.TempDir()
+	raw, err := json.Marshal(map[string]string{"gameDataPath": userData})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	install := writeLauncher(t, string(raw))
+	got := LookupGame(CK3).FindUserDataFolder(install)
+	if got != filepath.Clean(userData) {
+		t.Fatalf("FindUserDataFolder = %q, want %q", got, userData)
+	}
 }
 
-// TestUserDataDirLinux checks Linux's conventions, XDG and Proton.
-func TestUserDataDirLinux(t *testing.T) {
+func TestUserDataFolderLinux(t *testing.T) {
+	if systemKey() != "linux" {
+		t.Skip("XDG and Proton prefixes are Linux")
+	}
+
 	t.Run("xdg_beats_missing_documents", func(t *testing.T) {
-		if runtime.GOOS != "linux" {
-			t.Skip("XDG is Linux")
-		}
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		xdgHome := filepath.Join(home, "xdg")
@@ -73,16 +126,13 @@ func TestUserDataDirLinux(t *testing.T) {
 		if err := os.MkdirAll(want, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		got := LookupGame("ck3").FindUserDataDir("")
-		if got != want {
-			t.Fatalf("FindUserDataDir = %q want %q", got, want)
+
+		if got := LookupGame(CK3).FindUserDataFolder(""); got != want {
+			t.Fatalf("FindUserDataFolder = %q, want %q", got, want)
 		}
 	})
 
 	t.Run("proton_when_xdg_absent", func(t *testing.T) {
-		if runtime.GOOS != "linux" {
-			t.Skip("Proton prefixes are Linux")
-		}
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		t.Setenv("XDG_DATA_HOME", "")
@@ -94,18 +144,18 @@ func TestUserDataDirLinux(t *testing.T) {
 		if err := os.MkdirAll(want, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		got := LookupGame("ck3").FindUserDataDir("")
-		if got != want {
-			t.Fatalf("FindUserDataDir = %q want %q", got, want)
+
+		if got := LookupGame(CK3).FindUserDataFolder(""); got != want {
+			t.Fatalf("FindUserDataFolder = %q, want %q", got, want)
 		}
 	})
 }
 
-// TestSteamLibrariesLinkedRoots checks that a link to a Steam root counts once.
 func TestSteamLibrariesLinkedRoots(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if systemKey() != "linux" {
 		t.Skip("the ~/.steam/steam convention is Linux's")
 	}
+
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	real := filepath.Join(home, ".local", "share", "Steam")
@@ -118,6 +168,7 @@ func TestSteamLibrariesLinkedRoots(t *testing.T) {
 	if err := os.Symlink(real, filepath.Join(home, ".steam", "steam")); err != nil {
 		t.Skipf("cannot symlink here: %v", err)
 	}
+
 	got := findSteamLibraries()
 	count := 0
 	for _, library := range got {
@@ -130,9 +181,7 @@ func TestSteamLibrariesLinkedRoots(t *testing.T) {
 	}
 }
 
-// TestInstallUpdatedAt checks that the binaries decide, not launcher-settings.json, which EU5 lacks and which lags the
-// update on CK3.
-func TestInstallUpdatedAt(t *testing.T) {
+func TestReadInstallUpdatedAt(t *testing.T) {
 	if got := ReadInstallUpdatedAt(""); !got.IsZero() {
 		t.Errorf("empty path = %v, want zero", got)
 	}
@@ -171,7 +220,6 @@ func TestInstallUpdatedAt(t *testing.T) {
 		t.Fatalf("ReadInstallUpdatedAt = %v, want the binary's %v", got, old)
 	}
 
-	// a downgrade rewrites the binaries, so the timestamp still moves forward
 	now := time.Now()
 	if err := os.Chtimes(exe, now, now); err != nil {
 		t.Fatal(err)
@@ -185,6 +233,106 @@ func TestInstallUpdatedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ReadInstallUpdatedAt(flat).IsZero() {
-		t.Error("no binaries/ dir should fall back to the install root")
+		t.Error("no binaries/ folder should fall back to the install root")
 	}
+}
+
+func TestReadPlaysetsFile_Missing(t *testing.T) {
+	for _, name := range []string{"launcher-v2.sqlite", "playsets.json"} {
+		path := filepath.Join(t.TempDir(), name)
+		got, err := ReadPlaysetsFile(path)
+		if err != nil || got != nil {
+			t.Errorf("ReadPlaysetsFile(%s) = %+v, %v; want nil, nil", name, got, err)
+		}
+	}
+}
+
+func TestReadPlaysetsFile_SQLite(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "launcher-v2.sqlite")
+	conn, err := sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatalf("open sqlite fixture: %v", err)
+	}
+
+	if _, err := conn.ExecContext(context.Background(), launcherTables+launcherRows); err != nil {
+		_ = conn.Close()
+		t.Fatalf("seed sqlite fixture: %v", err)
+	}
+	_ = conn.Close()
+
+	got, err := ReadPlaysetsFile(databasePath)
+	if err != nil {
+		t.Fatalf("ReadPlaysetsFile(sqlite) error: %v", err)
+	}
+
+	want := []Playset{
+		{
+			Name:       "Main",
+			Active:     true,
+			Folders:    []string{`C:\Steam\1158310\22`},
+			OffFolders: []string{`C:\Player\mod\quiet`},
+		},
+		{
+			Name:    "Other",
+			Folders: []string{`C:\Player\mod\quiet`},
+		},
+		{Name: "Plain"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ReadPlaysetsFile(sqlite) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestReadPlaysetsFile_JSON(t *testing.T) {
+	jsonPath := filepath.Join(t.TempDir(), "playsets.json")
+	if err := os.WriteFile(jsonPath, []byte(twoPlaysetsJSON), 0o644); err != nil {
+		t.Fatalf("write json fixture: %v", err)
+	}
+
+	got, err := ReadPlaysetsFile(jsonPath)
+	if err != nil {
+		t.Fatalf("ReadPlaysetsFile(json) error: %v", err)
+	}
+
+	want := []Playset{
+		{
+			Name:       "Initial playset",
+			Folders:    []string{"C:/workshop/11/"},
+			OffFolders: []string{"C:/workshop/22/"},
+		},
+		{
+			Name:    "PMT",
+			Active:  true,
+			Folders: []string{"C:/workshop/33/"},
+		},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ReadPlaysetsFile(json) mismatch (-want +got):\n%s", diff)
+	}
+
+	for _, invalid := range []string{`{"file_version": "1.0.1", "playsets": []}`, `{"playsets": []}`} {
+		badPath := filepath.Join(t.TempDir(), "playsets.json")
+		if err := os.WriteFile(badPath, []byte(invalid), 0o644); err != nil {
+			t.Fatalf("write invalid json fixture: %v", err)
+		}
+
+		if _, err := ReadPlaysetsFile(badPath); !errors.Is(err, ErrUnsupportedPlaysetVersion) {
+			t.Errorf("ReadPlaysetsFile(%s) error = %v, want ErrUnsupportedPlaysetVersion", invalid, err)
+		}
+	}
+}
+
+func writeLauncher(t *testing.T, body string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "launcher"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "launcher", "launcher-settings.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	return dir
 }

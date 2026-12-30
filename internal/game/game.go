@@ -1,133 +1,37 @@
-// Package game holds the games PMT supports, Crusader Kings III, Victoria 3
-// and Europa Universalis V: each game's identity, how its mods are laid out
-// and how it is started. It also finds a game on this machine: its installs
-// and their versions, the folders an install mounts, the user-data and dump
-// folders, the Steam Workshop folders and the program that starts the game.
+// Package game holds the games PMT supports, loaded from internal/facts: each game's identity,
+// how its mods and launcher playsets are laid out, and how it is started. It also finds a game on
+// this machine: its installs and their versions, the folders an install mounts, the user-data and
+// dump folders, the launcher's playsets, the Steam Workshop folders, and the program that starts
+// the game.
 //
 // # Installs
 //
-//   - The installs are found in Steam's own folders and in the libraries its
-//     libraryfolders.vdf names, each counted once after links are resolved.
-//   - The version of an install is the one in its launcher's settings.
-//     Without one, it is the version the game writes to its debug log, else
-//     "build" and the day the game was built, from its revision log. A log
-//     is read only if the game was started after the install was last
-//     updated. Without those, it is "build" and Steam's build number.
-//   - An install mounts its clausewitz, jomini and game folders, in that
-//     order, and then each DLC under game/dlc.
-//   - The user-data folder is the first that exists of the folder the
-//     launcher's gameDataPath names and the usual folders: Documents on
-//     Windows; the XDG data folder, Documents and each Proton prefix on
-//     Linux. Where none exists, it is the first of them.
-//   - An install was last updated when the newest file in its binaries
-//     folder was written, else the newest file in the install's own folder.
-//   - The Workshop folder is the game's folder under steamapps/workshop in
-//     each Steam library.
-//   - The program that starts a game is the one the launcher's exePath
-//     names, else the game's own. Its arguments are the launcher's, then
-//     the flags for debug mode.
+//   - Installs are found in Steam's own folders and in the libraries its libraryfolders.vdf names,
+//     each counted once after links are resolved.
+//   - An install's version is the one in its launcher settings, else the version the game wrote to
+//     its debug log, else "build" and the day or Steam build number.
+//   - An install mounts its clausewitz, jomini and game folders, in that order, and then each DLC
+//     under game/dlc.
+//   - The user-data folder is the first that exists of the launcher's gameDataPath and the usual
+//     folders for this system (Documents on Windows; XDG data, Documents and Proton prefixes on
+//     Linux).
+//   - Playsets are read in read-only mode from the launcher's SQLite database or JSON playsets
+//     file when present.
 //
 // # Robustness
 //
-// Nothing here fails over what it reads from disk. A launcher settings file
-// that is missing or cannot be decoded is read as empty. A Steam library
-// file, a manifest or a log that cannot be read is skipped, and so is an
-// install folder that a manifest names and that does not exist.
-// ListInstallRoots returns an error only for a DLC folder that exists and
-// cannot be read. LookupGame returns nil for an id the app does not
-// support.
+// LookupGame returns nil for an unsupported game id. Missing launcher settings, Steam manifests,
+// logs, or playset files return empty values with no error. ReadPlaysetsFile returns an error only
+// for malformed SQLite/JSON data or an unknown JSON file_version. ListInstallRoots returns an
+// error only when a DLC folder exists and cannot be read.
 package game
 
-// Game is one game the app supports: its names, how its mods are laid out
-// and how it is started.
-type Game struct {
-	ID string `json:"id"`
+import (
+	"sync"
 
-	// Name is the game's full name, which is also its folder under
-	// Documents/Paradox Interactive.
-	Name string `json:"name"`
-
-	ShortName string `json:"shortName"`
-
-	// Stages are the folders a game with load stages mounts in turn, such as
-	// EU5's main_menu and in_game. The game's folder and each mod's hold them.
-	Stages []string `json:"-"`
-
-	// ModDescriptor is the file that describes a mod, from the mod's folder.
-	ModDescriptor string `json:"descriptor,omitempty"`
-
-	// FixedModFolder is whether the launcher loads local mods only from its
-	// own mod folder.
-	FixedModFolder bool `json:"fixedModFolder"`
-
-	// ThumbnailDir is where a new mod thumbnail is saved, from the mod's
-	// folder. It is "" for the mod's folder itself.
-	ThumbnailDir string `json:"-"`
-
-	SteamAppID int `json:"-"`
-
-	// Digests is where the game's Modding Co-op publishes its digests of each
-	// patch, a GitHub repository as owner/name. It is "" for a game whose
-	// community publishes none.
-	Digests string `json:"digests"`
-
-	// SteamLibrary is the game's own copy of Steam's library, from the
-	// install's folder, by GOOS. A system that is not listed has none.
-	SteamLibrary map[string]string `json:"-"`
-
-	// ModFolders are the folders a new mod is made with.
-	ModFolders []string `json:"-"`
-
-	// Program is how the game is started, by GOOS. The game has no build for
-	// a system that is not listed.
-	Program map[string]Program `json:"-"`
-
-	Guide   Guide   `json:"guide"`
-	Example Example `json:"example"`
-}
-
-// Program is how a game is started on one system.
-type Program struct {
-	// Executable is the game's program, from the install's folder. It is ""
-	// where it is not known.
-	Executable string
-
-	// DebugArgs start the game in debug mode, where it reloads changed script
-	// while it runs.
-	DebugArgs []string
-
-	// Settings is the launcher's settings file, from the install's folder, or
-	// "" if the launcher has none. The program it names replaces Executable,
-	// and its arguments come before DebugArgs.
-	Settings string
-}
-
-// Example names three definitions the game ships in one database. The app
-// shows them where it explains how a mod changes the game.
-type Example struct {
-	Database string `json:"database"`
-
-	// Folder is the database's folder, from the game's folder.
-	Folder string `json:"folder"`
-
-	Names []string `json:"names"`
-
-	// Modes is whether a mod changes these definitions by writing a mode
-	// before the name, as in REPLACE:brave.
-	Modes bool `json:"modes"`
-}
-
-// Guide tells a modder how a game picks which copy of a file or of a
-// definition it keeps.
-type Guide struct {
-	// Hint says what the load order decides, Files which of a mod's files the
-	// game reads, Kept which copy of a definition each database keeps, and
-	// Changes what moving a mod in the load order changes.
-	Hint    string `json:"hint"`
-	Files   string `json:"files"`
-	Kept    string `json:"kept"`
-	Changes string `json:"changes"`
-}
+	"paradox-modding-tools/internal/facts"
+	"paradox-modding-tools/internal/jomini"
+)
 
 // The ids of the supported games.
 const (
@@ -139,103 +43,137 @@ const (
 // ScriptRoot is the folder of an install that holds the game's own files.
 const ScriptRoot = "game"
 
-// MetadataDir is a mod's metadata folder, which holds its metadata.json and
-// EU5's thumbnail.
-const MetadataDir = ".metadata"
-
-// PictureExtensions are the extensions a mod's thumbnail and gallery
-// pictures may have.
-var PictureExtensions = []string{".png", ".gif", ".jpg", ".jpeg", ".webp"}
+// MetadataFolder is a mod's metadata folder, which holds its metadata.json and EU5's thumbnail.
+const MetadataFolder = ".metadata"
 
 // launcherFile is the launcher's settings file, from the install's folder.
 const launcherFile = "launcher/launcher-settings.json"
 
-// steamLibrary is where CK3 and Vic3 keep their copy of Steam's library.
-var steamLibrary = map[string]string{"windows": "binaries/steam_api64.dll", "linux": "binaries/libsteam_api.so"}
+// PictureExtensions are the extensions a mod's thumbnail and gallery pictures may have.
+var PictureExtensions = []string{".png", ".gif", ".jpg", ".jpeg", ".webp"}
 
-var games = map[string]*Game{
-	CK3: {
-		ID:            CK3,
-		Name:          "Crusader Kings III",
-		ShortName:     "CK3",
-		ModDescriptor: "descriptor.mod",
-		SteamAppID:    1158310,
-		SteamLibrary:  steamLibrary,
-		ModFolders:    []string{"common", "events", "localization"},
-		Program: map[string]Program{
-			"windows": {Executable: "binaries/ck3.exe", DebugArgs: []string{"-debug_mode", "-develop"}, Settings: launcherFile},
-			"linux":   {DebugArgs: []string{"-debug_mode", "-develop"}, Settings: launcherFile},
-		},
-		Guide: Guide{
-			Hint:    "The load order decides only files that two mods ship at the same path.",
-			Files:   "A mod's replace_path makes the game skip its own files in that folder; whether it also skips the folder's subfolders is not documented.",
-			Kept:    "Most things keep the copy read last; events keep the highest override priority, and on a tie the game logs an error and keeps one copy without saying which; a character takes its name, traits, skills, parents and birth from the copy with the highest override priority and combines the rest, and the game calls a tie an error without saying what it keeps; on_actions combine their lists.",
-			Changes: "Only files at the same path.",
-		},
-		Example: Example{Database: "traits", Folder: "common/traits", Names: []string{"gregarious", "shy", "brave"}},
-	},
-	Vic3: {
-		ID:             Vic3,
-		Name:           "Victoria 3",
-		ShortName:      "Vic3",
-		ModDescriptor:  MetadataDir + "/metadata.json",
-		FixedModFolder: true,
-		SteamAppID:     529340,
-		Digests:        "Victoria-3-Modding-Co-op/Modding-Digests",
-		SteamLibrary:   steamLibrary,
-		ModFolders:     []string{"common", "events", "localization"},
-		Program: map[string]Program{
-			"windows": {Executable: "binaries/victoria3.exe", DebugArgs: []string{"-debug_mode"}, Settings: launcherFile},
-			"linux":   {DebugArgs: []string{"-debug_mode"}, Settings: launcherFile},
-		},
-		Guide: Guide{
-			Hint:    "The load order decides only files that two mods ship at the same path.",
-			Files:   "A mod's replace_path makes the game skip its own files in that folder. This is documented for CK3 and EU5, whose engine Vic3 shares; whether it also skips the folder's subfolders is not documented.",
-			Kept:    "Most things keep the copy read last; events and GUI types keep the first; where a folder takes INJECT: and REPLACE:, the first plain copy stays and a later one is refused, so mods change it with those keywords, which act after every plain copy whatever their file's name, by mode (INJECT_OR_CREATE first, REPLACE last) and then by file name; character DNA copies all exist.",
-			Changes: "Only files at the same path.",
-		},
-		Example: Example{
-			Database: "buildings", Folder: "common/buildings",
-			Names: []string{"building_food_industry", "building_textile_mill", "building_furniture_manufactory"},
-		},
-	},
-	EU5: {
-		ID:        EU5,
-		Name:      "Europa Universalis V",
-		ShortName: "EU5",
-		// the game mounts each root's stages in this order, and nothing else
-		Stages:         []string{"loading_screen", "main_menu", "in_game"},
-		ModDescriptor:  MetadataDir + "/metadata.json",
-		FixedModFolder: true,
-		ThumbnailDir:   MetadataDir,
-		SteamAppID:     3450310,
-		Digests:        "Europa-Universalis-5-Modding-Co-op/modding-digests",
-		// EU5 has no Linux build; there it runs under Proton with the Windows
-		// library
-		SteamLibrary: map[string]string{"windows": "binaries/steam_api64.dll"},
-		ModFolders:   []string{"in_game/common", "in_game/events", "main_menu/localization"},
-		Program: map[string]Program{
-			"windows": {Executable: "binaries/eu5.exe", DebugArgs: []string{"-debug_mode"}},
-		},
-		Guide: Guide{
-			Hint:    "The load order decides only files that two mods ship at the same path, and GUI types and templates.",
-			Files:   "A mod's files count only inside its in_game, main_menu or loading_screen folder. A mod's replace_path makes the game skip its own files in that folder, not in its subfolders.",
-			Kept:    "Under common/ the first plain copy stays and mods change it with INJECT: and REPLACE:, which act after every plain copy whatever their file's name, by mode (INJECT_OR_CREATE first, REPLACE last) and then by file name; events keep the first; GUI types and templates follow the load order; coats of arms and defines keep the last.",
-			Changes: "Only files at the same path and GUI types and templates.",
-		},
-		Example: Example{Database: "traits", Folder: "in_game/common/traits", Names: []string{"righteous", "cruel", "tolerant"}},
-	},
+// Game is one game the app supports, loaded from internal/facts.
+type Game struct {
+	ID                 string            `json:"id" yaml:"id"`
+	Name               string            `json:"name" yaml:"name"`
+	ShortName          string            `json:"shortName" yaml:"short_name"`
+	InterfaceColor     string            `json:"interfaceColor" yaml:"interface_color"`
+	SteamAppID         int               `json:"-" yaml:"steam"`
+	Stages             []string          `json:"-" yaml:"stages"`
+	Descriptor         string            `json:"descriptor,omitempty" yaml:"descriptor"`
+	FixedModFolder     bool              `json:"fixedModFolder" yaml:"fixed_mod_folder"`
+	ThumbnailFolder    string            `json:"-" yaml:"thumbnail_folder"`
+	Digests            string            `json:"digests" yaml:"digests"`
+	Playsets           string            `json:"-" yaml:"playsets"`
+	Dumps              []string          `json:"-" yaml:"dumps"`
+	Program            []string          `json:"-" yaml:"program"`
+	DebugArgs          []string          `json:"-" yaml:"debug"`
+	LauncherDescriptor bool              `json:"-" yaml:"launcher_descriptor"`
+	SteamSharedLibrary map[string]string `json:"-" yaml:"steam_shared_library"`
+	DescriptorKeys     map[string]string `json:"-" yaml:"descriptor_keys"`
+	ModFolders         []ModFolder       `json:"-" yaml:"mod_folders"`
+	Guide              Guide             `json:"guide" yaml:"guide"`
+	Example            Example           `json:"example" yaml:"example"`
+	CoatColor          jomini.ColorForm  `json:"-" yaml:"coat_color"`
+	IconDefines        string            `json:"-" yaml:"icon_defines"`
+	DecisionEffects    []string          `json:"-" yaml:"decision_effects"`
+	AlmanacKinds       []string          `json:"-" yaml:"almanac_kinds"`
+	BookmarkFolder     string            `json:"-" yaml:"bookmark_folder"`
+	SetupKey           string            `json:"-" yaml:"setup_key"`
+	EventPainting      EventPainting     `json:"-" yaml:"event_painting"`
+	NewDescriptor      string            `json:"-" yaml:"new_descriptor"`
+	Source             facts.Source      `json:"-" yaml:"-"`
 }
 
-// LookupGame returns the game with the given id, or nil if the app does not
-// support it.
+// SetSource records the YAML source confidence of g.
+func (g *Game) SetSource(src facts.Source) {
+	g.Source.SetSource(src)
+}
+
+// ModFolder describes one standard folder created inside a new mod.
+type ModFolder struct {
+	Folder string `json:"folder" yaml:"folder"`
+	Holds  string `json:"holds" yaml:"holds"`
+}
+
+// ModFolderPaths returns the relative folder paths created in a new mod.
+func (g *Game) ModFolderPaths() []string {
+	paths := make([]string, len(g.ModFolders))
+	for i, folder := range g.ModFolders {
+		paths[i] = folder.Folder
+	}
+
+	return paths
+}
+
+// Example names three definitions the game ships in one database for onboarding guides.
+type Example struct {
+	Database  string   `json:"database" yaml:"database"`
+	Folder    string   `json:"folder" yaml:"path"`
+	Names     []string `json:"names" yaml:"keys"`
+	EntryMode string   `json:"-" yaml:"entry_mode"`
+	Modes     bool     `json:"modes" yaml:"-"`
+}
+
+// Guide tells a modder how a game picks which copy of a file or definition it keeps.
+type Guide struct {
+	Hint    string `json:"hint" yaml:"hint"`
+	Files   string `json:"files" yaml:"files"`
+	Kept    string `json:"kept" yaml:"kept"`
+	Changes string `json:"changes" yaml:"changes"`
+}
+
+// EventPainting describes how an event's background painting is resolved through databases.
+type EventPainting struct {
+	FileKey string          `yaml:"file_key"`
+	Chains  []PaintingChain `yaml:"chains"`
+}
+
+// PaintingChain is one chain of database lookups leading to an event painting file.
+type PaintingChain struct {
+	Steps    []PaintingStep `yaml:"steps"`
+	FileKey  string         `yaml:"file_key"`
+	Fallback string         `yaml:"fallback"`
+}
+
+// PaintingStep is one step in a PaintingChain.
+type PaintingStep struct {
+	Key      string `yaml:"key"`
+	Database string `yaml:"database"`
+	Names    string `yaml:"names"`
+}
+
+var loadedGames = sync.OnceValue(func() map[string]*Game {
+	ids := facts.Games()
+	byID := make(map[string]*Game, len(ids))
+	for _, id := range ids {
+		rows, err := facts.Rows[Game](id, "game")
+		if err != nil || len(rows) == 0 {
+			continue
+		}
+
+		row := rows[0]
+		row.Example.Modes = row.Example.EntryMode != ""
+		byID[id] = &row
+	}
+
+	return byID
+})
+
+// LookupGame returns the game with the given id, or nil if the app does not support it.
 func LookupGame(id string) *Game {
-	return games[id]
+	return loadedGames()[id]
 }
 
 // ListGames returns the supported games in the order the app shows them.
-// Example.Modes is left false: the language's rows know which databases take
-// modes.
 func ListGames() []Game {
-	return []Game{*games[CK3], *games[EU5], *games[Vic3]}
+	byID := loadedGames()
+	var list []Game
+	for _, id := range []string{CK3, EU5, Vic3} {
+		if g := byID[id]; g != nil {
+			list = append(list, *g)
+		}
+	}
+
+	return list
 }

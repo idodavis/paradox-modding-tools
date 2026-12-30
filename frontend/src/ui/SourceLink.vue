@@ -19,7 +19,7 @@ const editor = useEditorStore();
 
 <template>
   <UButton
-    :label="`${short ? place.name : place.rel}${line ? `:${line}` : ''}`"
+    :label="`${short ? place.name : place.relativePath}${line ? `:${line}` : ''}`"
     variant="link"
     size="xs"
     class="max-w-full min-w-0 p-0 font-mono"

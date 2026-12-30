@@ -1,17 +1,13 @@
-<!--
-  A dialog of the files an upload sends, the rules that leave files out with
-  the files each leaves out, and the mod's own patterns.
--->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy } from "es-toolkit";
+import { computed, shallowRef } from "vue";
 
-import { bytes, describeCount } from "../../lib/format";
-import { ignoreQuery, rulesQuery, uploadQuery } from "../../queries";
-import { useSettingsStore } from "../../stores/settings";
-import { useWorkspaceStore } from "../../stores/workspace";
-import * as steam from "@services/steam/service";
+import { bytes, describeCount } from "@/lib/format";
+import { ignoreQuery, ignoreRulesQuery, uploadQuery } from "@/queries";
+import { useSettingsStore } from "@/stores/settings";
+import { useWorkspaceStore } from "@/stores/workspace";
+import * as publish from "@services/publish/service";
 import type { Mod } from "@services/workspace/models";
 
 const { mod, listingKey } = defineProps<{ mod: Mod; listingKey: string }>();
@@ -22,7 +18,7 @@ const settings = useSettingsStore();
 const tab = shallowRef("included");
 
 const enabled = computed(() => open.value && workspace.isOpen());
-const { data: rules } = useQuery(rulesQuery);
+const { data: ignoreRules } = useQuery(ignoreRulesQuery);
 const { data: upload, refetch: refetchUpload } = useQuery(() => ({
   ...uploadQuery({ modId: mod.id, key: listingKey }),
   enabled: enabled.value,
@@ -31,18 +27,15 @@ const { data: upload, refetch: refetchUpload } = useQuery(() => ({
 // folder has none.
 const { data: ignore, refetch: refetchIgnore } = useQuery(() => ({ ...ignoreQuery(mod.id), enabled: enabled.value }));
 
-const included = computed(() => upload.value?.files?.map((file) => file.rel) ?? []);
+const included = computed(() => upload.value?.files?.map((file) => file.relativePath) ?? []);
 const excluded = computed(() => Object.keys(upload.value?.excluded ?? {}).sort());
-/**
- * Every rule with the files it leaves out, then each other reason a file is
- * left out for, with its files.
- */
+/** Every ignore rule with the files it leaves out, then each other reason a file is left out for, with its files. */
 const exclusions = computed(() => {
-  const byReason = groupBy(excluded.value, (rel) => upload.value?.excluded?.[rel] ?? "");
-  const ruleRows = (rules.value ?? []).map((rule) => ({ ...rule, files: byReason[rule.reason] ?? [] }));
+  const byReason = groupBy(excluded.value, (relativePath) => upload.value?.excluded?.[relativePath] ?? "");
+  const ruleRows = (ignoreRules.value ?? []).map((row) => ({ ...row, files: byReason[row.reason] ?? [] }));
   const others = Object.entries(byReason)
-    .filter(([reason]) => !ruleRows.some((rule) => rule.reason === reason))
-    .map(([reason, files]) => ({ pattern: "", reason, files }));
+    .filter(([reason]) => !ruleRows.some((row) => row.reason === reason))
+    .map(([reason, files]) => ({ rule: "", reason, files }));
   return [...ruleRows, ...others];
 });
 const tabs = computed(() => [
@@ -52,7 +45,7 @@ const tabs = computed(() => [
 
 // Writes the patterns to the file, then lists again what an upload sends.
 const { mutate: writeIgnore } = useMutation({
-  mutation: (text: string) => steam.WriteIgnore(mod.id, text),
+  mutation: (text: string) => publish.WriteIgnore(mod.id, text),
   onSuccess: () => Promise.all([refetchIgnore(), refetchUpload()]),
 });
 </script>
@@ -94,16 +87,16 @@ const { mutate: writeIgnore } = useMutation({
         <div v-else class="flex min-h-0 grow flex-col gap-2 overflow-y-auto">
           <section
             v-for="row in exclusions"
-            :key="`${row.pattern}:${row.reason}`"
+            :key="`${row.rule}:${row.reason}`"
             class="flex flex-col gap-1.5 rounded-lg border border-default bg-muted px-3 py-2.5 text-12"
           >
             <p class="text-dimmed">
-              <code v-if="row.pattern" class="me-1.5 rounded-sm bg-elevated px-1 py-px font-mono text-default">
-                {{ row.pattern }}
+              <code v-if="row.rule" class="me-1.5 rounded-sm bg-elevated px-1 py-px font-mono text-default">
+                {{ row.rule }}
               </code>
               {{ row.reason }}
             </p>
-            <p v-for="rel in row.files" :key="rel" class="truncate font-mono text-toned" :title="rel">{{ rel }}</p>
+            <p v-for="file in row.files" :key="file" class="truncate font-mono text-toned" :title="file">{{ file }}</p>
             <p v-if="!row.files.length" class="text-11 text-dimmed">Nothing in this mod.</p>
           </section>
         </div>

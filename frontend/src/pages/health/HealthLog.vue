@@ -1,29 +1,30 @@
-<!-- The game's error log, with the lines about your mods set apart, listed by mod or by message. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 import { sortBy } from "es-toolkit";
-import type { Finding, GameLog, Group } from "@services/health/models";
-import type { Part } from "@services/lsp/models";
-import type { Mod } from "@services/workspace/models";
+import { computed, shallowRef } from "vue";
+
 import {
-  countFindings,
+  countDiagnostics,
   describeCount,
   describeError,
   describeTime,
-  joinParts,
+  joinSegments,
   listSiteKeys,
   matchQuery,
   plural,
   toSiteKey,
-} from "../../lib/format";
-import { loadQuery, placeQuery, snippetsQuery, useLevels } from "../../queries";
-import { useEditorStore } from "../../stores/editor";
-import { useWorkspaceStore } from "../../stores/workspace";
-import FactText from "../../ui/FactText.vue";
-import ModTitle from "../../ui/ModTitle.vue";
-import OriginChip from "../../ui/OriginChip.vue";
-import ProblemRow from "../../ui/ProblemRow.vue";
+} from "@/lib/format";
+import { loadQuery, placeQuery, snippetsQuery, useSeverities } from "@/queries";
+import { useEditorStore } from "@/stores/editor";
+import { useWorkspaceStore } from "@/stores/workspace";
+import DiagnosticRow from "@/ui/DiagnosticRow.vue";
+import FactText from "@/ui/FactText.vue";
+import ModTitle from "@/ui/ModTitle.vue";
+import OriginChip from "@/ui/OriginChip.vue";
+import type { SentenceSegment } from "@internal/facts/models";
+import type { Diagnostic, ErrorLog, ReportGroup } from "@services/health/models";
+import type { Mod } from "@services/workspace/models";
+
 import HealthFrame from "./HealthFrame.vue";
 import { PANES, ROWS } from "./HealthList.vue";
 import HealthLink from "./HealthLink.vue";
@@ -40,12 +41,12 @@ const {
   game,
   opened = undefined,
 } = defineProps<{
-  log?: GameLog;
+  log?: ErrorLog;
   /** Why the log could not be read, or null. */
   error?: Error | null;
   mods: Mod[];
-  /** The groups of the mods' problems. */
-  groups: Group[];
+  /** The groups of the mods' diagnostics. */
+  groups: ReportGroup[];
   /** How many lines of the log are the user's own mods'. */
   yours: number;
   /** How many lines of the log are the external mods'. */
@@ -53,9 +54,9 @@ const {
   /** How many lines of the log are the game's own. */
   game: number;
   /** The open row, or undefined for none. */
-  opened?: Finding;
+  opened?: Diagnostic;
 }>();
-const emit = defineEmits<{ open: [finding: Finding]; fix: [mod: string, finding: Finding] }>();
+const emit = defineEmits<{ open: [diagnostic: Diagnostic]; fix: [mod: string, diagnostic: Diagnostic] }>();
 const filter = defineModel<string>("filter", { default: "" });
 
 /** A HeadRow is the row above one mod's lines, or above the game's own lines. */
@@ -68,13 +69,13 @@ const GROUPINGS = [
 
 const workspace = useWorkspaceStore();
 const editor = useEditorStore();
-const { findLevel } = useLevels();
+const { findSeverity } = useSeverities();
 const scope = shallowRef<string | number>("mods");
 const grouping = shallowRef<string | number>("mod");
 /** The mods whose sections are folded. */
 const folded = shallowRef<string[]>([]);
 
-const logRows = computed(() => log?.findings ?? []);
+const logRows = computed(() => log?.diagnostics ?? []);
 /** Whether any line repeats, which gives every row a column for its count. */
 const repeated = computed(() => logRows.value.some((row) => row.count > 1));
 /** The lines of each scope: the user's mods, the external mods and the game's own. */
@@ -90,15 +91,15 @@ const scopes = computed(() => [
     : []),
   { label: `The game's own ${describeCount(game)}`, value: "game" },
 ]);
-const rows = computed((): (HeadRow | Finding)[] => {
+const rows = computed((): (HeadRow | Diagnostic)[] => {
   const matches = scopeRows.value[scope.value as keyof typeof scopeRows.value].filter((row) =>
-    matchQuery(filter.value, joinParts(row.message), row.detail),
+    matchQuery(filter.value, joinSegments(row.sentence), row.detail),
   );
   if (scope.value !== "game" && grouping.value === "mod") {
     const grouped = mods.flatMap((mod) => {
       const own = matches.filter((row) => row.origin === mod.id);
       const isFolded = folded.value.includes(mod.id);
-      const head = { mod: mod.id, count: countFindings(own), folded: isFolded };
+      const head = { mod: mod.id, count: countDiagnostics(own), folded: isFolded };
       return own.length ? [head, ...(isFolded ? [] : own)] : [];
     });
     return grouped.length && game ? [...grouped, { mod: "", count: game, folded: true }] : grouped;
@@ -106,9 +107,9 @@ const rows = computed((): (HeadRow | Finding)[] => {
   return sortBy(matches, [(row) => -row.count]);
 });
 const empty = computed(() => {
-  if (error) return "The game's log could not be read.";
-  if (!log) return "Reading the game's log.";
-  if (!log.findings?.length) return "The game has not logged anything yet.";
+  if (error) return "The error log could not be read.";
+  if (!log) return "Reading the error log.";
+  if (!log.diagnostics?.length) return "The game has not logged anything yet.";
   if (filter.value.trim()) return "No line matches the filter.";
   if (scope.value === "mods") return "No line of the game's last run names your mods.";
   return scope.value === "external"
@@ -133,31 +134,31 @@ const { data: snippets } = useQuery(() => ({
   ...snippetsQuery(sites.value),
   enabled: workspace.isOpen() && sites.value.length > 0,
 }));
-/** The mods' first problem at each place, with its mod. */
-const faults = computed(() => {
-  const byPlace = new Map<string, { mod: string; finding: Finding }>();
+/** The mods' first diagnostic at each site, with its mod. */
+const modDiagnostics = computed(() => {
+  const bySite = new Map<string, { mod: string; diagnostic: Diagnostic }>();
   for (const group of groups) {
-    for (const finding of group.findings ?? []) {
-      for (const place of listSiteKeys(finding))
-        if (!byPlace.has(place)) byPlace.set(place, { mod: group.mod, finding });
+    for (const diagnostic of group.diagnostics ?? []) {
+      for (const key of listSiteKeys(diagnostic)) if (!bySite.has(key)) bySite.set(key, { mod: group.mod, diagnostic });
     }
   }
-  return byPlace;
+  return bySite;
 });
-/** The mod's problem at the open row's place, if any, with a sentence saying its own check finds it too. */
-const fault = computed(() => {
-  const shared = opened && faults.value.get(toSiteKey(opened));
+/** The mod's diagnostic at the open row's site, if any, with a sentence saying its own check finds it too. */
+const same = computed(() => {
+  const shared = opened && modDiagnostics.value.get(toSiteKey(opened));
   if (!shared) return undefined;
-  const modPart: Part = { text: workspace.originName(shared.mod), style: "mod" };
-  const parts: Part[] = [
-    modPart,
-    { text: "'s own check finds the same problem: ", style: "" },
-    ...(shared.finding.message ?? []),
-    { text: " Open it in ", style: "" },
-    modPart,
-    { text: "'s problems.", style: "" },
+
+  const mod: SentenceSegment = { text: workspace.originName(shared.mod), style: "mod" };
+  const sentence: SentenceSegment[] = [
+    mod,
+    { text: "'s own check finds the same problem: " },
+    ...(shared.diagnostic.sentence ?? []),
+    { text: " Open it in " },
+    mod,
+    { text: "'s problems." },
   ];
-  return { ...shared, parts };
+  return { ...shared, sentence };
 });
 
 const { mutate: openFile } = useMutation({
@@ -172,10 +173,10 @@ function fold(mod: string): void {
   folded.value = folded.value.includes(mod) ? folded.value.filter((id) => id !== mod) : [...folded.value, mod];
 }
 
-/** describeFaultColor returns the level color of the mod's problem at a row's place, or undefined for none. */
-function describeFaultColor(finding: Finding): string | undefined {
-  const shared = faults.value.get(toSiteKey(finding));
-  return shared && findLevel(shared.finding.level)?.color;
+/** findSeverityColor returns the color of the mod's diagnostic at a row's site, or undefined for none. */
+function findSeverityColor(row: Diagnostic): string | undefined {
+  const shared = modDiagnostics.value.get(toSiteKey(row));
+  return shared && findSeverity(shared.diagnostic.severity)?.color;
 }
 
 /** showGame shows the game's own rows. */
@@ -187,7 +188,7 @@ function showGame(): void {
 <template>
   <div class="flex h-full min-h-0 min-w-0 flex-col">
     <div class="flex shrink-0 items-center gap-2.5 px-4 pt-3.5 pb-2.5">
-      <span class="text-16 text-highlighted">Game log</span>
+      <span class="text-16 text-highlighted">Error log</span>
       <span v-if="workspace.isOpen()" class="flex items-center gap-1.5 text-11 text-dimmed">
         <span class="size-1.5 rounded-full" style="background: var(--ui-success)" />
         Live<template v-if="lastRun"> · last run {{ lastRun }}</template>
@@ -261,15 +262,15 @@ function showGame(): void {
             The game's own
             <span class="text-11 font-normal text-dimmed tabular-nums">{{ plural(item.count, "line") }}, hidden</span>
           </button>
-          <ProblemRow
+          <DiagnosticRow
             v-else
-            :message="joinParts(item.message)"
+            :sentence="joinSegments(item.sentence)"
             :detail="item.detail"
             :mono="!!item.sites?.length"
             :selected="item === opened"
             @open="emit('open', item)"
           >
-            <template #message><FactText :parts="item.message" /></template>
+            <template #sentence><FactText :segments="item.sentence" /></template>
             <template v-if="repeated" #leading>
               <span class="flex w-9 shrink-0 justify-center">
                 <UBadge v-if="item.count > 1" :label="`×${describeCount(item.count)}`" size="sm" />
@@ -278,21 +279,21 @@ function showGame(): void {
             <template #trailing>
               <OriginChip v-if="grouping === 'message' && item.origin" :origin="item.origin" dot />
               <UBadge
-                v-if="describeFaultColor(item)"
+                v-if="findSeverityColor(item)"
                 label="in Health"
-                :color="describeFaultColor(item)"
+                :color="findSeverityColor(item)"
                 variant="subtle"
                 size="sm"
                 class="shrink-0"
               />
             </template>
-          </ProblemRow>
+          </DiagnosticRow>
         </UScrollArea>
         <p v-else class="w-full border-e border-default bg-muted p-4 text-12 text-dimmed">{{ empty }}</p>
       </template>
       <template #detail>
-        <HealthFrame v-if="opened" icon="i-lucide-terminal" label="Game log">
-          <template #title><FactText :parts="opened.message" /></template>
+        <HealthFrame v-if="opened" icon="i-lucide-terminal" label="Error log">
+          <template #title><FactText :segments="opened.sentence" /></template>
           <template #line>
             <span v-if="opened.count > 1" class="whitespace-nowrap text-toned">
               ×{{ describeCount(opened.count) }} this run
@@ -303,7 +304,7 @@ function showGame(): void {
           <template #buttons>
             <UButton
               v-if="sites[0]"
-              label="Open in the IDE"
+              label="Open in Code"
               icon="i-lucide-code"
               @click="sites[0] && openSite(sites[0])"
             />
@@ -312,19 +313,19 @@ function showGame(): void {
             <pre
               class="overflow-auto rounded-md bg-(--bg-0) px-3 py-2.5 font-mono text-11.5 leading-4.5 whitespace-pre-wrap text-toned"
             >
-[{{ opened.facts?.time }}][{{ opened.facts?.source }}]: {{ opened.facts?.message }}</pre>
+[{{ opened.facts?.time }}][{{ opened.facts?.loggedBy }}]: {{ opened.facts?.text }}</pre>
           </HealthSection>
           <HealthSection v-if="opened.origin" :title="`Why it's listed under ${workspace.originName(opened.origin)}`">
-            <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :parts="opened.why" /></p>
+            <p class="max-w-[74ch] text-13 leading-5.5 text-toned"><FactText :segments="opened.why" /></p>
           </HealthSection>
           <HealthSection v-if="sites[0]" title="Where it points" @open="sites[0] && openSite(sites[0])">
             <HealthSite v-for="(site, index) in sites" :key="index" :site="site" :snippet="snippets?.[index]" />
           </HealthSection>
-          <HealthSection v-if="fault" title="Health found it too">
+          <HealthSection v-if="same" title="Health found it too">
             <HealthLink
-              :level="fault.finding.level"
-              :parts="fault.parts"
-              @open="fault && emit('fix', fault.mod, fault.finding)"
+              :severity="same.diagnostic.severity"
+              :sentence="same.sentence"
+              @open="same && emit('fix', same.mod, same.diagnostic)"
             />
           </HealthSection>
         </HealthFrame>

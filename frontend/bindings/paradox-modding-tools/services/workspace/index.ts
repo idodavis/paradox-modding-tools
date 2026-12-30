@@ -12,11 +12,11 @@ export type {
     FileChange,
     FileText,
     Hunk,
+    ListedWorkspace,
     Mod,
     ModFolder,
     Place,
     Review,
-    Scanning,
-    State,
-    Workspace
+    ScanProgress,
+    State
 } from "./models.js";

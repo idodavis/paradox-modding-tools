@@ -1,5 +1,3 @@
-// watcher.go watches folders for changed and deleted files.
-
 package workspace
 
 import (
@@ -16,20 +14,14 @@ import (
 	"paradox-modding-tools/internal/files"
 )
 
-// Watcher watches folders for files that change or are deleted.
+// Watcher watches folders on disk for changed and deleted files.
 type Watcher struct {
 	notifier *fsnotify.Watcher
-
-	// done is closed when run ends.
-	done chan struct{}
+	done     chan struct{}
 }
 
-// watchedFolders are the dot folders the watcher watches: the ones coding
-// agents and the Workshop listing use.
 var watchedFolders = []string{".claude", ".codex", ".github", ".workshop"}
 
-// startWatcher watches folders and any folder made under them, and reports the
-// files changed in each burst together.
 func startWatcher(dirs []string, change func(changes []FileChange)) (*Watcher, error) {
 	notifier, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -48,15 +40,15 @@ func startWatcher(dirs []string, change func(changes []FileChange)) (*Watcher, e
 	return watcher, nil
 }
 
-// addFolders watches a folder and the folders under it, all but the dot
-// folders the watcher skips.
 func addFolders(notifier *fsnotify.Watcher, dir string) error {
 	return filepath.WalkDir(dir, func(path string, child fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
+
 		case !child.IsDir():
 			return nil
+
 		case path != dir && !isWatched(child.Name()):
 			return filepath.SkipDir
 		}
@@ -69,12 +61,9 @@ func isWatched(folder string) bool {
 	return !files.IsHiddenDir(folder) || slices.Contains(watchedFolders, folder)
 }
 
-// run gathers the notifier's events and reports their files together, 200 ms
-// after the first event of a burst.
 func (w *Watcher) run(change func(changes []FileChange)) {
 	defer close(w.done)
 
-	// batch is nil while no event is pending.
 	pending := map[string]bool{}
 	var batch <-chan time.Time
 	for {
@@ -84,24 +73,27 @@ func (w *Watcher) run(change func(changes []FileChange)) {
 				return
 			}
 
-			if event.Op == fsnotify.Chmod || (files.IsFolder(event.Name) && !isWatched(filepath.Base(event.Name))) {
+			isSkipped := event.Op == fsnotify.Chmod ||
+				(files.IsFolder(event.Name) && !isWatched(filepath.Base(event.Name)))
+			if isSkipped {
 				continue
 			}
 
-			// On Windows, fsnotify's Add waits for the reader that waits for this
-			// goroutine, so a new folder is added off it.
 			if event.Has(fsnotify.Create) {
 				go func() { _ = addFolders(w.notifier, event.Name) }()
 			}
+
 			if len(pending) == 0 {
 				batch = time.After(200 * time.Millisecond)
 			}
 
 			pending[event.Name] = true
+
 		case _, ok := <-w.notifier.Errors:
 			if !ok {
 				return
 			}
+
 		case <-batch:
 			paths := slices.Sorted(maps.Keys(pending))
 			changes := make([]FileChange, len(paths))
@@ -117,14 +109,14 @@ func (w *Watcher) run(change func(changes []FileChange)) {
 	}
 }
 
-// Close stops the watcher and waits for a report under way.
+// Close stops the watcher and waits for any pending callback to return.
 func (w *Watcher) Close() {
 	_ = w.notifier.Close()
 	<-w.done
 }
 
-// Move moves a file or a folder with the folders it moves unwatched, since
-// Windows refuses to move a folder while a folder inside it is watched.
+// Move moves source to target after unwatching folders inside source so Windows permits folder
+// renames.
 func (w *Watcher) Move(source, target string) error {
 	for _, dir := range w.notifier.WatchList() {
 		if files.IsWithin(source, dir) {

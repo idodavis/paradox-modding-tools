@@ -57,7 +57,7 @@ const { mutate: make, isLoading: making } = useMutation({
     store.create(
       { name: title.value.trim(), install: installId.value, language: language.value ?? "" },
       [{ title: title.value.trim(), folder: folder.value }],
-      { name: "workspace-ide" },
+      { name: "code" },
     ),
 });
 </script>
@@ -140,7 +140,7 @@ const { mutate: make, isLoading: making } = useMutation({
           <div class="flex flex-col gap-2">
             <span class="text-12 font-medium text-toned">PMT makes</span>
             <div class="flex flex-col gap-1 rounded-lg border border-default bg-muted px-3.5 py-2.5">
-              <span v-if="modFolder?.problem" class="text-12 text-error">{{ toSentence(modFolder.problem) }}</span>
+              <span v-if="modFolder?.error" class="text-12 text-error">{{ toSentence(modFolder.error) }}</span>
               <span v-else class="truncate font-mono text-12 text-toned">{{ modFolder?.path ?? parent?.path }}</span>
               <span class="text-12 text-dimmed">A descriptor, the game's mod folders and a localization file.</span>
             </div>
@@ -167,7 +167,7 @@ const { mutate: make, isLoading: making } = useMutation({
             color="primary"
             variant="solid"
             size="md"
-            :disabled="!installId || !title.trim() || !!modFolder?.problem"
+            :disabled="!installId || !title.trim() || !!modFolder?.error"
             :loading="making"
           />
         </div>

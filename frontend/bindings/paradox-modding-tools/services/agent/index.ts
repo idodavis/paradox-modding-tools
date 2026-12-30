@@ -7,7 +7,7 @@ export {
 };
 
 export {
-    State
+    FileState
 } from "./models.js";
 
 export type {

@@ -22,15 +22,15 @@ const WORKSPACE_KEYS = [
   keys.files,
   keys.folders,
   keys.places,
-  keys.draws,
+  keys.visuals,
   keys.health,
   keys.almanac,
   keys.wiki,
   keys.patch,
   keys.gits,
-  keys.releases,
+  keys.listings,
   keys.reviews,
-  keys.lsp,
+  keys.editor,
   keys.search,
   keys.agentFiles,
 ] as const;
@@ -45,7 +45,7 @@ const SECTIONS: Record<string, readonly (readonly unknown[])[]> = {
     keys.health,
     keys.patch,
     keys.gits,
-    keys.releases,
+    keys.listings,
     keys.agentFiles,
   ],
   installs: [keys.installs, keys.state],
@@ -53,21 +53,23 @@ const SECTIONS: Record<string, readonly (readonly unknown[])[]> = {
 
 /** EVENTS holds each event Go sends that makes queries stale. */
 const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
-  "config:changed": { stale: (section) => (section ? (SECTIONS[section] ?? []) : Object.values(SECTIONS).flat()) },
+  "app:config-changed": {
+    stale: (section) => (section ? (SECTIONS[section] ?? []) : Object.values(SECTIONS).flat()),
+  },
   "workspace:opened": { stale: () => [...WORKSPACE_KEYS, keys.workspaces] },
   "workspace:closed": { stale: () => WORKSPACE_KEYS, forgets: true },
-  "install:scanned": { stale: () => [keys.installs, keys.state] },
-  "fs:changed": {
+  "workspace:install-scanned": { stale: () => [keys.installs, keys.state] },
+  "workspace:file-changed": {
     stale: ({ path, descriptor, root }) => [
       keys.file(path),
       keys.folders,
       keys.place(path),
-      keys.draws,
+      keys.visuals,
       keys.health,
       keys.almanac,
       keys.patch,
       keys.agentFiles,
-      ...(descriptor ? [keys.workspaces, keys.releases] : []),
+      ...(descriptor ? [keys.workspaces, keys.listings] : []),
       ...(root ? [keys.roots] : []),
       ...useQueryCache()
         .getEntries({ key: keys.gits })
@@ -78,14 +80,14 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   },
   // The start page's reads of the repositories go stale last, after the reads they are made of.
   "git:changed": { stale: (dir) => [keys.git(dir), keys.repositoryWork] },
-  "release:changed": { stale: (modId) => [keys.release(modId), keys.ownListings] },
-  "review:changed": { stale: (path) => [reviewsQuery.key, keys.baseline(path)] },
+  "publish:listing-changed": { stale: (modId) => [keys.listing(modId), keys.ownListings] },
+  "workspace:review-changed": { stale: (path) => [reviewsQuery.key, keys.baseline(path)] },
   "wiki:updated": { stale: () => [keys.wiki, keys.patch] },
-  "patch:updated": { stale: () => [keys.patch, keys.health, keys.lsp, keys.workspaces] },
-  "errorlog:changed": { stale: () => [errorLogQuery.key] },
-  "game:exited": { stale: () => [keys.state] },
-  "shell:started": { stale: () => [keys.shells] },
-  "shell:exited": { stale: () => [keys.shells] },
+  "patchcenter:updated": { stale: () => [keys.patch, keys.health, keys.editor, keys.workspaces] },
+  "health:error-log-changed": { stale: () => [errorLogQuery.key] },
+  "workspace:game-exited": { stale: () => [keys.state] },
+  "terminal:shell-started": { stale: () => [keys.shells] },
+  "terminal:shell-exited": { stale: () => [keys.shells] },
   "agent:changed": { stale: () => [keys.agents] },
 };
 

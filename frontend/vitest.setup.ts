@@ -1,6 +1,6 @@
 /**
  * Before every test file: this window's name in the page's URL (the tests are the main window), Nuxt UI's
- * auto-imported composables as stubs, the Wails runtime, the IDE's editor modules and the settings store as mocks,
+ * auto-imported composables as stubs, the Wails runtime, Code's editor modules and the settings store as mocks,
  * and `inApp`, which makes a store as main.ts does.
  */
 import { vi } from "vitest";
@@ -23,7 +23,7 @@ vi.mock("@wailsio/runtime", async (importOriginal) => {
   };
 });
 // the models need Monaco and the page; the stores open a file's model and close it, and read which are unsaved
-vi.mock("./src/pages/ide/editor/models", () => ({
+vi.mock("./src/pages/code/editor/models", () => ({
   openModel: vi.fn(() => Promise.resolve({ caret: { line: 1, column: 1 }, model: { setValue: vi.fn() } })),
   findModel: vi.fn(() => null),
   closeModel: vi.fn(),
@@ -51,7 +51,7 @@ export function inApp<T>(make: () => T): T {
   app.use(
     createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: "/:all(.*)*", name: "workspace-ide", component: { render: () => null } }],
+      routes: [{ path: "/:all(.*)*", name: "code", component: { render: () => null } }],
     }),
   );
   const pinia = createPinia();

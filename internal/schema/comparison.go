@@ -1,6 +1,3 @@
-// comparison.go compares two versions of a game by key: the keys of their
-// dumps and the names their files define.
-
 package schema
 
 import (
@@ -12,68 +9,53 @@ import (
 	"paradox-modding-tools/internal/lang"
 )
 
-// KeyChange is one key that a patch added, removed or changed: a key of the
-// game's dumps, or a name the game's files define.
+// KeyChange is one dump symbol or defined key that a game patch added, removed or changed.
 type KeyChange struct {
-	// Database is the database the key is in. A function of a data type is in
-	// lang.DataFunctions, under its type and name, as Character.GetName.
-	Database string `json:"database"`
-
-	Key    string `json:"key"`
-	Status Status `json:"status"`
-
-	// Blurb is the first line of a dump key's entry, the old entry's for a
-	// removed key. Differences lists which facts of a changed entry differ,
-	// such as "sentence" or "scopes". A defined name has neither.
-	Blurb       string   `json:"blurb"`
+	Database    string   `json:"database"`
+	Key         string   `json:"key"`
+	Status      Status   `json:"status"`
+	Description string   `json:"description"`
 	Differences []string `json:"differences"`
 }
 
-// Status says what a patch did to a key or a file: it added, removed or
-// changed it.
+// Status names what a patch did to a key or game file.
 type Status string
 
-// The statuses of a key.
+// Status constants.
 const (
 	StatusAdded   Status = "added"
 	StatusRemoved Status = "removed"
 	StatusChanged Status = "changed"
 )
 
-// The facts of an entry, which a changed key's Differences name: a command's,
-// a scope type's, an on_action's and a data function's.
 const (
-	factSentence  = "sentence"
-	factScopes    = "scopes"
-	factTarget    = "target"
-	factTraits    = "traits"
-	factTriggers  = "triggers"
-	factEffects   = "effects"
-	factScope     = "scope"
-	factHardcoded = "hardcoded"
-	factBlurb     = "blurb"
-	factReturns   = "return type"
-	factArguments = "arguments"
+	factSentence    = "sentence"
+	factScopes      = "scopes"
+	factTarget      = "target"
+	factTraits      = "traits"
+	factTriggers    = "triggers"
+	factEffects     = "effects"
+	factScope       = "scope"
+	factHardcoded   = "hardcoded"
+	factDescription = "description"
+	factReturns     = "return type"
+	factArguments   = "arguments"
 )
 
-// fact is one thing a dump says about a key, with its value as a text.
-type fact struct{ label, value string }
+type dumpFact struct{ label, value string }
 
-// entry is one key of the dumps as the comparison reads it: its first line,
-// and the facts whose change makes the key changed.
-type entry struct {
-	blurb string
-	facts []fact
+type dumpEntry struct {
+	description string
+	facts       []dumpFact
 }
 
-// entryKey is the place of an entry: the database it is in and its key.
-type entryKey struct{ database, key string }
+type dumpEntryKey struct{ database, key string }
 
-// Compare returns the status of each key that two maps do not hold alike:
-// added for a key only the current map has, removed for a key only the old
-// map has, and changed for a key whose two values the given test tells apart.
-func Compare[K comparable, V any](old, current map[K]V, differs func(earlier, latest V) bool) map[K]Status {
-	statuses := map[K]Status{}
+// Compare returns the Status of every key where old and current maps differ.
+func Compare[K comparable, V any](
+	old, current map[K]V, differs func(earlier, latest V) bool,
+) map[K]Status {
+	statuses := make(map[K]Status)
 	for key, latest := range current {
 		earlier, ok := old[key]
 		switch {
@@ -93,26 +75,22 @@ func Compare[K comparable, V any](old, current map[K]V, differs func(earlier, la
 	return statuses
 }
 
-// CompareDumps returns what changed in the keys of the dumps from the old
-// version to the current one, sorted by database and key. A changed key lists
-// the facts that differ. It returns nothing if either dumps are nil.
-//
-// A key that fits a star key of the schema, such as every_country_in_*, is
-// compared as the star key, so generated keys are no change. A kind of entry
-// that one version lists none of, or that the two write differently, as
-// modifiers by name and by template, is left out: its changes would be false.
+// CompareDumps returns what changed across dump entries between old and current versions, sorted
+// by database and key.
 func CompareDumps(old, current *Dumps, language *lang.Schema) []KeyChange {
 	if old == nil || current == nil {
 		return nil
 	}
 
 	compared := map[string]bool{
-		lang.DataFunctions: len(old.DataTypes) > 0 && len(current.DataTypes) > 0,
-		lang.DumpTypes:     len(old.Scopes) > 0 && len(current.Scopes) > 0,
-		lang.DumpModifiers: hasTemplate(old.Modifiers) == hasTemplate(current.Modifiers),
+		lang.DataFunctionsDatabase: len(old.DataTypes) > 0 && len(current.DataTypes) > 0,
+		lang.ScopeTypesDatabase:    len(old.Scopes) > 0 && len(current.Scopes) > 0,
+		lang.ModifiersDatabase:     hasTemplateKey(old.Modifiers) == hasTemplateKey(current.Modifiers),
 	}
-	before, after := listEntries(old, language), listEntries(current, language)
-	differs := func(earlier, latest entry) bool { return len(listDifferences(earlier, latest)) > 0 }
+	before, after := listDumpEntries(old, language), listDumpEntries(current, language)
+	differs := func(earlier, latest dumpEntry) bool {
+		return len(listDifferences(earlier, latest)) > 0
+	}
 
 	var changes []KeyChange
 	for place, status := range Compare(before, after, differs) {
@@ -120,10 +98,15 @@ func CompareDumps(old, current *Dumps, language *lang.Schema) []KeyChange {
 			continue
 		}
 
-		change := KeyChange{Database: place.database, Key: place.key, Status: status, Blurb: after[place].blurb}
+		change := KeyChange{
+			Database:    place.database,
+			Key:         place.key,
+			Status:      status,
+			Description: after[place].description,
+		}
 		switch status {
 		case StatusRemoved:
-			change.Blurb = before[place].blurb
+			change.Description = before[place].description
 		case StatusChanged:
 			change.Differences = listDifferences(before[place], after[place])
 		}
@@ -134,51 +117,54 @@ func CompareDumps(old, current *Dumps, language *lang.Schema) []KeyChange {
 	return sortChanges(changes)
 }
 
-// CompareKeys returns the keys only the current version has as added, the
-// keys only the old one has as removed, and the keys whose hashes differ as
-// changed, sorted by database and key. The hashes run beside the keys. A key
-// with no hash in either version, or with the hash 0, is never changed.
-func CompareKeys(old, current map[string][]string, oldHashes, currentHashes map[string][]uint32) []KeyChange {
-	differs := func(earlier, latest uint32) bool { return earlier != 0 && latest != 0 && earlier != latest }
+// CompareKeys returns added, removed and hash-changed defined keys across databases, sorted by
+// database and key.
+func CompareKeys(
+	old, current map[string][]string, oldHashes, currentHashes map[string][]uint32,
+) []KeyChange {
+	differs := func(earlier, latest uint32) bool {
+		return earlier != 0 && latest != 0 && earlier != latest
+	}
 
 	var changes []KeyChange
 	for place, status := range Compare(listKeys(old, oldHashes), listKeys(current, currentHashes), differs) {
-		changes = append(changes, KeyChange{Database: place.database, Key: place.key, Status: status})
+		changes = append(changes, KeyChange{
+			Database: place.database,
+			Key:      place.key,
+			Status:   status,
+		})
 	}
 
 	return sortChanges(changes)
 }
 
-// sortChanges sorts changes by database and key, and returns them.
 func sortChanges(changes []KeyChange) []KeyChange {
 	slices.SortFunc(changes, CompareChanges)
 
 	return changes
 }
 
-// CompareChanges orders changes by database and key, which is how a
-// comparison lists them.
+// CompareChanges orders KeyChange values by database and then by key.
 func CompareChanges(first, second KeyChange) int {
-	return cmp.Or(strings.Compare(first.Database, second.Database), strings.Compare(first.Key, second.Key))
+	return cmp.Or(
+		strings.Compare(first.Database, second.Database),
+		strings.Compare(first.Key, second.Key),
+	)
 }
 
-// listKeys returns the keys of each database as one set, each with the hash
-// beside it, or 0 where there is none.
-func listKeys(keys map[string][]string, hashes map[string][]uint32) map[entryKey]uint32 {
-	set := map[entryKey]uint32{}
+func listKeys(keys map[string][]string, hashes map[string][]uint32) map[dumpEntryKey]uint32 {
+	set := make(map[dumpEntryKey]uint32)
 	for database, names := range keys {
 		beside := append(slices.Clone(hashes[database]), make([]uint32, len(names))...)
-		for position, name := range names {
-			set[entryKey{database, name}] = beside[position]
+		for pos, name := range names {
+			set[dumpEntryKey{database: database, key: name}] = beside[pos]
 		}
 	}
 
 	return set
 }
 
-// hasTemplate reports whether one of the keys is a template, which has a name
-// between dollar signs, as $CULTURE$_opinion.
-func hasTemplate(keys map[string]bool) bool {
+func hasTemplateKey(keys map[string]bool) bool {
 	for key := range keys {
 		if strings.Contains(key, "$") {
 			return true
@@ -188,67 +174,73 @@ func hasTemplate(keys map[string]bool) bool {
 	return false
 }
 
-// listDifferences returns the labels of the facts whose values differ
-// between two entries of one key, in the order the facts come.
-func listDifferences(earlier, latest entry) []string {
+func listDifferences(earlier, latest dumpEntry) []string {
 	var labels []string
-	for position, fact := range latest.facts {
-		if position < len(earlier.facts) && earlier.facts[position].value != fact.value {
-			labels = append(labels, fact.label)
+	for pos, f := range latest.facts {
+		if pos < len(earlier.facts) && earlier.facts[pos].value != f.value {
+			labels = append(labels, f.label)
 		}
 	}
 
 	return labels
 }
 
-// listEntries returns every key of the dumps with its entry. A key that fits
-// a star key has no facts, so it cannot change.
-func listEntries(dumps *Dumps, language *lang.Schema) map[entryKey]entry {
-	entries := map[entryKey]entry{}
-	for _, command := range dumps.Commands {
-		place := entryKey{findDatabase(command.Declared), command.Name}
-		commandEntry := entry{blurb: firstLine(command.Description)}
-		if patterns := language.FindPatterns(place.database, place.key); len(patterns) > 0 {
-			place.key = patterns[0].Key
+func listDumpEntries(dumps *Dumps, language *lang.Schema) map[dumpEntryKey]dumpEntry {
+	entries := make(map[dumpEntryKey]dumpEntry)
+	for _, sym := range dumps.Symbols {
+		place := dumpEntryKey{database: findDumpDatabase(sym.Declared), key: sym.Name}
+		symEntry := dumpEntry{description: firstLine(sym.Description)}
+		if starKeys := language.FindStarKeys(place.database, place.key); len(starKeys) > 0 {
+			place.key = starKeys[0].Key
 		} else {
-			commandEntry.facts = []fact{
-				{factSentence, command.Description},
-				{factScopes, strings.Join(slices.Sorted(slices.Values(command.Scopes)), ",")},
-				{factTarget, command.Target},
-				{factTraits, command.Traits},
+			symEntry.facts = []dumpFact{
+				{factSentence, sym.Description},
+				{factScopes, strings.Join(slices.Sorted(slices.Values(sym.Scopes)), ",")},
+				{factTarget, sym.Target},
+				{factTraits, sym.Traits},
 			}
 		}
 
-		if _, ok := entries[place]; !ok {
-			entries[place] = commandEntry
+		if _, exists := entries[place]; !exists {
+			entries[place] = symEntry
 		}
 	}
 
 	for key, scope := range dumps.Scopes {
-		entries[entryKey{lang.DumpTypes, key}] = entry{facts: []fact{
-			{factTriggers, strconv.FormatBool(scope.Triggers)}, {factEffects, strconv.FormatBool(scope.Effects)},
-		}}
+		entries[dumpEntryKey{database: lang.ScopeTypesDatabase, key: key}] = dumpEntry{
+			facts: []dumpFact{
+				{factTriggers, strconv.FormatBool(scope.Triggers)},
+				{factEffects, strconv.FormatBool(scope.Effects)},
+			},
+		}
 	}
 
 	for key := range dumps.Modifiers {
-		entries[entryKey{lang.DumpModifiers, key}] = entry{}
+		entries[dumpEntryKey{database: lang.ModifiersDatabase, key: key}] = dumpEntry{}
 	}
 
-	if language.OnActions != "" {
+	if language != nil && language.OnActions != "" {
 		for key, action := range dumps.OnActions {
-			entries[entryKey{language.OnActions, key}] = entry{facts: []fact{
-				{factScope, action.Scope}, {factHardcoded, strconv.FormatBool(action.Hardcoded)},
-			}}
+			entries[dumpEntryKey{database: language.OnActions, key: key}] = dumpEntry{
+				facts: []dumpFact{
+					{factScope, action.Scope},
+					{factHardcoded, strconv.FormatBool(action.Hardcoded)},
+				},
+			}
 		}
 	}
 
 	for _, dataType := range dumps.DataTypes {
-		for _, function := range dataType.Functions {
-			entries[entryKey{lang.DataFunctions, dataType.Name + "." + function.Name}] = entry{
-				blurb: firstLine(function.Blurb),
-				facts: []fact{
-					{factBlurb, function.Blurb}, {factReturns, function.Returns},
-					{factArguments, strings.Join(function.Arguments, ", ")},
+		for _, fn := range dataType.Functions {
+			entries[dumpEntryKey{
+				database: lang.DataFunctionsDatabase,
+				key:      dataType.Name + "." + fn.Name,
+			}] = dumpEntry{
+				description: firstLine(fn.Description),
+				facts: []dumpFact{
+					{factDescription, fn.Description},
+					{factReturns, fn.Returns},
+					{factArguments, strings.Join(fn.Arguments, ", ")},
 				},
 			}
 		}
@@ -257,19 +249,16 @@ func listEntries(dumps *Dumps, language *lang.Schema) map[entryKey]entry {
 	return entries
 }
 
-// findDatabase returns the database a dump file's entries fill, from what
-// the file declares. It is "" for a declaration no dump file makes.
-func findDatabase(declared string) string {
-	for _, section := range dumpDatabases {
-		if section.declared == declared {
-			return section.database
+func findDumpDatabase(declared string) string {
+	for _, sec := range dumpSections {
+		if sec.declared == declared {
+			return sec.database
 		}
 	}
 
 	return ""
 }
 
-// firstLine returns the first line of a text, without the space around it.
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")
 

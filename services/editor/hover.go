@@ -1,0 +1,880 @@
+package editor
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"paradox-modding-tools/internal/facts"
+	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/internal/index"
+	"paradox-modding-tools/internal/jomini"
+	"paradox-modding-tools/internal/lang"
+	"paradox-modding-tools/internal/loc"
+	"paradox-modding-tools/internal/texture"
+	"paradox-modding-tools/services/app"
+	"paradox-modding-tools/services/workspace"
+)
+
+// HoverCard holds the explanation, metadata, definition sites and patch history shown for a word.
+type HoverCard struct {
+	Title         string         `json:"title"`
+	Kind          string         `json:"kind"`
+	ConstructKind string         `json:"constructKind,omitempty"`
+	Description   string         `json:"description,omitempty"`
+	Quote         string         `json:"quote,omitempty"`
+	Comment       string         `json:"comment,omitempty"`
+	Rows          []HoverCardRow `json:"rows,omitempty"`
+	Lexicon       string         `json:"lexicon,omitempty"`
+	Stale         bool           `json:"stale,omitempty"`
+	Inferred      bool           `json:"inferred"`
+	Color         string         `json:"color,omitempty"`
+	Picture       string         `json:"picture,omitempty"`
+	Silhouette    bool           `json:"silhouette,omitempty"`
+	Node          string         `json:"node,omitempty"`
+	Sites         []Site         `json:"sites,omitempty"`
+	History       []HoverCardRow `json:"history,omitempty"`
+	Range         jomini.Range   `json:"range"`
+	Category      string         `json:"category,omitempty"`
+}
+
+// HoverCardRow is one labeled fact line inside a HoverCard.
+type HoverCardRow struct {
+	Label string `json:"label"`
+	Text  string `json:"text"`
+}
+
+// LexiconDatabase is one database tab of the script lexicon.
+type LexiconDatabase struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Database  string `json:"database"`
+	OnActions bool   `json:"-"`
+}
+
+type cursor struct {
+	tree      *jomini.Tree
+	offset    int
+	statement int32
+	record    *lang.Record
+}
+
+var lexiconDatabases = []LexiconDatabase{
+	{ID: "effect", Label: "Effects", Database: lang.EffectsDatabase},
+	{ID: "trigger", Label: "Triggers", Database: lang.TriggersDatabase},
+	{ID: "event_target", Label: "Event targets", Database: lang.EventTargetsDatabase},
+	{ID: "scope_type", Label: "Scopes", Database: lang.ScopeTypesDatabase},
+	{ID: "modifier", Label: "Modifiers", Database: lang.ModifiersDatabase},
+	{ID: "on_action", Label: "On actions", OnActions: true},
+	{ID: "data_function", Label: "Functions", Database: lang.DataFunctionsDatabase},
+}
+
+const (
+	rowCallee      = "Given to"
+	rowRequirement = "Needed"
+	rowScopes      = "Supported scopes"
+	rowTakes       = "Takes"
+	rowReturns     = "Returns"
+	rowTarget      = "Leads to"
+	rowBlock       = "Inside its block"
+	rowDate        = "Date"
+	rowNumber      = "Number"
+	rowWeight      = "Weight"
+	rowImage       = "Image"
+)
+
+var rowLabels = []string{
+	rowCallee,
+	rowRequirement,
+	rowScopes,
+	rowTakes,
+	rowReturns,
+	rowTarget,
+	rowBlock,
+	rowDate,
+	rowNumber,
+	rowWeight,
+	rowImage,
+}
+
+const hoverParameterKind = "parameter"
+
+// Hover returns the HoverCard for the word at 1-based line and UTF-16 column, or nil on blank
+// space.
+func (s *Service) Hover(filePath string, line, column int) (*HoverCard, error) {
+	ws, document, err := s.loadDocument(filePath)
+	if err != nil {
+		return nil, err
+	}
+
+	tree := document.Tree
+	place := ws.Locate(filePath)
+	offset := jomini.ToOffset(tree.Src, tree.Lines, line, column)
+	if place.Format == files.FormatDescriptor {
+		var hoverCard *HoverCard
+		if span, description, ok := workspace.FindDescriptorKey(ws.Game, tree.Src, offset); ok {
+			hoverCard = &HoverCard{
+				Title:       tree.Src[span.Start:span.End],
+				Kind:        "descriptor key",
+				Description: description,
+				Range:       jomini.ToRange(tree.Src, tree.Lines, span),
+			}
+		}
+
+		return hoverCard, nil
+	}
+
+	if place.Format != files.FormatLocalization {
+		hoverCard := s.describeHit(ws, place, findCursor(document, offset))
+
+		return colorHoverCard(document, hoverCard), nil
+	}
+
+	hoverCard, reference := describeLocalization(ws, document, offset)
+	if hoverCard != nil && reference.Name != "" {
+		describeDefinitions(hoverCard, ws, place, reference)
+	}
+
+	return colorHoverCard(document, hoverCard), nil
+}
+
+func findCursor(document lang.Document, offset int) cursor {
+	found := cursor{tree: document.Tree, offset: offset, record: &lang.Record{}}
+	if document.Records != nil {
+		found.statement = document.Tree.FindStatement(offset)
+		found.record = &document.Records[found.statement]
+	}
+
+	return found
+}
+
+func (s *Service) describeHit(
+	ws *workspace.Workspace,
+	place workspace.Place,
+	cursor cursor,
+) *HoverCard {
+	span, reference := findHit(cursor)
+	if span.IsEmpty() {
+		return nil
+	}
+
+	tree, record := cursor.tree, cursor.record
+	reference = resolveHit(ws.Schema, ws.Index, place, reference, record.References)
+	hoverCard := &HoverCard{
+		Title: tree.Unquoted(span),
+		Range: jomini.ToRange(tree.Src, tree.Lines, span),
+	}
+
+	hitsKey := tree.Statements[cursor.statement].Key.Contains(cursor.offset)
+	switch {
+	case record.Category == lang.CategoryKeyword && hitsKey:
+		describeKeyword(hoverCard, cursor)
+
+	case findLexiconDatabase(reference.Database).ID != "":
+		declared := cmp.Or(ws.Schema.LookupSymbol(reference.Database, reference.Name), record.Symbol)
+		describeDumpSymbol(hoverCard, cursor, span, declared)
+		hoverCard.Stale = ws.Schema.Dumps.Stale
+
+	case reference.Name != "":
+		describeDefinitions(hoverCard, ws, place, reference)
+		describeImage(hoverCard, ws, record.Database, reference)
+		if reference.Database == lang.ConstantsDatabase {
+			describeNumber(hoverCard, tree, reference.Span)
+		}
+
+	case tree.Statements[cursor.statement].Value.Contains(cursor.offset):
+		s.describeScalarValue(hoverCard, ws, place, cursor)
+
+	default:
+		describeKeySymbol(hoverCard, ws, cursor, span)
+	}
+
+	if color, ok := jomini.ToColor(tree, cursor.statement); ok {
+		hoverCard.Color = color.ToCSS()
+	}
+
+	if hoverCard.Kind == "" && len(hoverCard.Rows) == 0 && hoverCard.Color == "" {
+		return nil
+	}
+
+	describeBlock(hoverCard, cursor, span)
+
+	return hoverCard
+}
+
+func (s *Service) describeScalarValue(
+	hoverCard *HoverCard,
+	ws *workspace.Workspace,
+	place workspace.Place,
+	cursor cursor,
+) {
+	describeValue(hoverCard, ws, cursor)
+	if date, ok := findDate(cursor.tree, cursor.statement, cursor.record); ok {
+		mod, _ := s.Workspace.LookupMod(place.Origin)
+		hoverCard.add(rowDate, describeDate(mod.Calendar, date))
+	}
+}
+
+func describeKeySymbol(
+	hoverCard *HoverCard,
+	ws *workspace.Workspace,
+	cursor cursor,
+	span jomini.Span,
+) {
+	record := cursor.record
+	switch record.Category {
+	case lang.CategorySymbol, lang.CategoryEventTarget:
+		describeDumpSymbol(hoverCard, cursor, span, record.Symbol)
+		hoverCard.Stale = ws.Schema.Dumps.Stale
+
+	case lang.CategoryField:
+		describeField(hoverCard, cursor)
+		hoverCard.Stale = ws.Schema.Dumps.Stale
+		if ws.Schema.DeclaresModifier(hoverCard.Title) {
+			hoverCard.Quote = ws.LookupModifierTitle(hoverCard.Title)
+		}
+
+	case lang.CategoryParameter:
+		hoverCard.Kind = hoverParameterKind
+	}
+}
+
+func findHit(cursor cursor) (jomini.Span, lang.Reference) {
+	if cursor.statement == 0 {
+		return jomini.Span{}, lang.Reference{}
+	}
+
+	record, offset := cursor.record, cursor.offset
+	current := cursor.tree.Statements[cursor.statement]
+	if definition := record.Definition; definition != nil && definition.Span.Contains(offset) {
+		named := lang.Reference{
+			Database: definition.Database,
+			Name:     definition.Name,
+			Span:     definition.Span,
+		}
+
+		return definition.Span, named
+	}
+
+	step := findChainStep(cursor)
+	for _, reference := range record.References {
+		isNamed := step.Name.Contains(reference.Span.Start) && offset < reference.Span.Start
+		if reference.Span.Contains(offset) || isNamed {
+			return reference.Span, reference
+		}
+	}
+
+	switch {
+	case current.Value.Contains(offset):
+		return current.Value, lang.Reference{}
+
+	case current.Key.Contains(offset) && record.Category == lang.CategoryEventTarget:
+		return step.Span, lang.Reference{}
+
+	case current.Key.Contains(offset):
+		return current.Key, lang.Reference{}
+
+	case current.Key.IsEmpty() && current.Tag.Contains(offset):
+		return current.Tag, lang.Reference{}
+	}
+
+	return jomini.Span{}, lang.Reference{}
+}
+
+func findChainStep(cursor cursor) jomini.Step {
+	current := cursor.tree.Statements[cursor.statement]
+	for _, span := range []jomini.Span{current.Key, cursor.tree.UnquotedSpan(current.Value)} {
+		for _, step := range jomini.Steps(cursor.tree.Text(span), span.Start) {
+			if step.Span.Contains(cursor.offset) {
+				return step
+			}
+		}
+	}
+
+	return jomini.Step{}
+}
+
+// ListAncestors returns the enclosing definition key and block keys around 1-based line and column.
+func (s *Service) ListAncestors(filePath string, line, column int) ([]string, error) {
+	_, document, err := s.loadDocument(filePath)
+	if err != nil {
+		return nil, err
+	}
+
+	tree := document.Tree
+	offset := jomini.ToOffset(tree.Src, tree.Lines, line, column)
+
+	return listAncestors(findCursor(document, offset)), nil
+}
+
+func listAncestors(cursor cursor) []string {
+	var keys []string
+	tree, statement := cursor.tree, cursor.statement
+	for record := cursor.record; record != nil; record = record.Parent {
+		current := tree.Statements[statement]
+		if record.Defines && record.Category == lang.CategoryDefinition {
+			keys = append(keys, record.Definition.Name)
+			slices.Reverse(keys)
+
+			return keys
+		}
+
+		if !current.Key.IsEmpty() && current.Block.Contains(cursor.offset) {
+			keys = append(keys, tree.Unquoted(current.Key))
+		}
+
+		statement = current.Parent
+	}
+
+	return nil
+}
+
+func listSites(
+	ws *workspace.Workspace,
+	place workspace.Place,
+	reference lang.Reference,
+) ([]index.Site, *index.Winner) {
+	resolved := ws.Index.ResolveLocal(ws.Schema, reference, place.Position)
+	sites := dropOtherLanguages(ws, place, resolved)
+	var (
+		winner index.Winner
+		ok     bool
+	)
+	switch reference.Database {
+	case lang.LocalizationDatabase:
+		_, winner, ok = ws.LookupLocalization(reference.Name)
+
+	default:
+		winner, ok = ws.Index.FindKeptLocal(ws.Schema, reference, place.Position)
+	}
+
+	if !ok {
+		return sites, nil
+	}
+
+	var kept, others []index.Site
+	for _, site := range sites {
+		if ws.Index.ResolveSite(winner, site).Kept {
+			kept = append(kept, site)
+		} else {
+			others = append(others, site)
+		}
+	}
+
+	return slices.Concat(kept, others), &winner
+}
+
+func dropOtherLanguages(
+	ws *workspace.Workspace,
+	place workspace.Place,
+	sites []index.Site,
+) []index.Site {
+	ordered := slices.Concat([]string{loc.FindSuffixLanguage(place.Path)}, ws.Languages())
+	for _, language := range ordered {
+		hasEntry := slices.ContainsFunc(sites, func(site index.Site) bool {
+			return ws.Index.Occurrence(site).Role == index.RoleLocalizes &&
+				ws.Index.Language(site) == language
+		})
+		if language == "" || !hasEntry {
+			continue
+		}
+
+		return slices.DeleteFunc(slices.Clone(sites), func(site index.Site) bool {
+			return ws.Index.File(site).Format == files.FormatLocalization &&
+				ws.Index.Language(site) != language
+		})
+	}
+
+	return sites
+}
+
+func describeKeyword(hoverCard *HoverCard, cursor cursor) {
+	construct := cursor.record.Construct
+	if construct == nil {
+		return
+	}
+
+	hoverCard.Kind = "keyword"
+	hoverCard.ConstructKind = construct.ConstructClass()
+	hoverCard.Description = construct.Description
+	if cursor.record.Field != nil && cursor.record.Field.Weighted {
+		hoverCard.add(rowWeight, describeWeight(cursor.tree, cursor.statement))
+	}
+}
+
+func describeWeight(tree *jomini.Tree, statement int32) string {
+	own, sum := 0.0, 0.0
+	for sibling := range tree.Children(tree.Statements[statement].Parent) {
+		number, ok := tree.ResolveNumber(tree.Statements[sibling].Key)
+		if !ok {
+			continue
+		}
+
+		sum += number
+		if sibling == statement {
+			own = number
+		}
+	}
+
+	if sum == 0 || math.Round(own*100/sum) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("%.0f%% of its siblings", math.Round(own*100/sum))
+}
+
+func findLexiconDatabase(database string) LexiconDatabase {
+	position := slices.IndexFunc(lexiconDatabases, func(entry LexiconDatabase) bool {
+		return entry.Database != "" && entry.Database == database
+	})
+	if position < 0 {
+		return LexiconDatabase{}
+	}
+
+	return lexiconDatabases[position]
+}
+
+func describeDumpSymbol(
+	hoverCard *HoverCard,
+	cursor cursor,
+	span jomini.Span,
+	sym *lang.Symbol,
+) {
+	if sym == nil {
+		return
+	}
+
+	describeSymbolFacts(hoverCard, findLexiconDatabase(sym.Database), sym)
+	current := cursor.tree.Statements[cursor.statement]
+	if current.IsBlock() || span.End != current.Key.End {
+		if sym.Target != "" {
+			hoverCard.add(rowTarget, lang.WithArticle(lang.ToPhrase(sym.Target)))
+		}
+
+		return
+	}
+
+	var argsField *lang.Field
+	if cursor.record.Parent != nil {
+		argsField = cursor.record.Parent.FindArguments(sym)
+	}
+
+	if !describeTakes(hoverCard, argsField) && sym.Target != "" {
+		hoverCard.add(
+			rowTakes,
+			lang.DescribeExpected(&lang.Field{
+				ValueKind: lang.ValueScope,
+				Scopes:    []string{sym.Target},
+			}),
+		)
+	}
+}
+
+func describeSymbolFacts(
+	hoverCard *HoverCard,
+	lexDB LexiconDatabase,
+	sym *lang.Symbol,
+) {
+	hoverCard.Kind = lang.ToPhrase(lexDB.ID)
+	hoverCard.Lexicon = lexDB.ID
+	hoverCard.Description = sym.Description
+	if !slices.Contains(lang.SymbolDatabases, sym.Database) {
+		return
+	}
+
+	scopes := make([]string, len(sym.Scopes))
+	for position, scope := range sym.Scopes {
+		scopes[position] = lang.ToPhrase(scope)
+	}
+
+	hoverCard.add(rowScopes, cmp.Or(lang.JoinList(scopes, "or"), "The game does not say"))
+}
+
+func describeTakes(hoverCard *HoverCard, field *lang.Field) bool {
+	if !field.HasValue() || field.Source.Kind == 0 {
+		return false
+	}
+
+	takes := lang.DescribeExpected(field)
+	if field.TakesScriptValues {
+		takes += ", or a script value"
+	}
+
+	hoverCard.add(rowTakes, takes)
+	hoverCard.Inferred = field.Source.Kind >= facts.SourceCounted
+
+	return true
+}
+
+var returnsLabels = map[lang.Shape]string{
+	lang.ShapeTriggers: "yes or no",
+	lang.ShapeSteps:    "a number",
+	lang.ShapeWeight:   "a number",
+}
+
+func describeDefinitions(
+	hoverCard *HoverCard,
+	ws *workspace.Workspace,
+	place workspace.Place,
+	reference lang.Reference,
+) {
+	sites, winner := listSites(ws, place, reference)
+	if reference.Database == lang.LocalizationDatabase {
+		text, _, _ := ws.LookupLocalization(reference.Name)
+		hoverCard.Kind = "localization key"
+		hoverCard.Quote = text
+		hoverCard.Sites = ResolveSites(ws, ws.Index, sites, winner)
+
+		return
+	}
+
+	entries := listOwnEntries(ws.Index, sites)
+	hoverCard.Kind = lang.DescribeDefinition(reference.Database, false)
+	hoverCard.Sites = ResolveSites(ws, ws.Index, entries, winner)
+	hoverCard.Color = findDefinedColor(ws, winner)
+	if winner != nil {
+		hoverCard.Picture, hoverCard.Silhouette = ws.FindPicture(winner.Site)
+	}
+
+	if slices.Contains(ws.Schema.FireDatabases, reference.Database) ||
+		slices.Contains(ws.Game.AlmanacKinds, ws.Schema.LookupKind(reference.Database)) {
+		hoverCard.Node = reference.ToID()
+	}
+
+	if database := ws.Schema.Databases[reference.Database]; database != nil {
+		if database.Field != nil {
+			hoverCard.add(rowReturns, returnsLabels[database.Field.Shape])
+		}
+
+		if len(sites) > 0 {
+			hoverCard.Lexicon = findLexiconDatabase(callableDumpDatabase(database)).ID
+		}
+	}
+
+	if len(entries) > 0 {
+		describeEntry(hoverCard, ws, entries[0])
+	}
+}
+
+func listOwnEntries(modIndex *index.Index, sites []index.Site) []index.Site {
+	return slices.DeleteFunc(slices.Clone(sites), func(site index.Site) bool {
+		return !modIndex.Occurrence(site).Own
+	})
+}
+
+func findDefinedColor(ws *workspace.Workspace, winner *index.Winner) string {
+	if winner == nil {
+		return ""
+	}
+
+	tree, statement, err := ws.FindStatement(winner.Site)
+	if err != nil {
+		return ""
+	}
+
+	if color, ok := jomini.ToColor(tree, statement); ok {
+		return color.ToCSS()
+	}
+
+	return ""
+}
+
+func describeImage(
+	hoverCard *HoverCard,
+	ws *workspace.Workspace,
+	database string,
+	reference lang.Reference,
+) {
+	if reference.Database != lang.FilesDatabase {
+		return
+	}
+
+	imagePath, ok := ws.Index.FindIcon(ws.Schema, database, reference.Name)
+	if !ok {
+		return
+	}
+
+	header, err := texture.ReadHeader(imagePath)
+	if err != nil {
+		return
+	}
+
+	imageFacts := []string{fmt.Sprintf("%d×%d %s", header.Width, header.Height, header.Format)}
+	if header.PixelFormat != "" {
+		imageFacts = append(imageFacts, header.PixelFormat)
+	}
+
+	if header.Mipmaps > 1 {
+		imageFacts = append(imageFacts, fmt.Sprintf("%d mip levels", header.Mipmaps))
+	}
+
+	hoverCard.Picture = imagePath
+	hoverCard.add(rowImage, strings.Join(imageFacts, ", "))
+}
+
+func describeEntry(hoverCard *HoverCard, ws *workspace.Workspace, site index.Site) {
+	hoverCard.Quote = ws.LookupTitle(site)
+	hoverCard.Description = ws.LookupDescription(site)
+	tree, statement, err := ws.FindStatement(site)
+	if err != nil {
+		return
+	}
+
+	lines := strings.Split(tree.FindComment(statement), "\n")
+	for position, line := range lines {
+		lines[position] = strings.TrimSpace(strings.TrimLeft(line, "#"))
+	}
+
+	hoverCard.Comment = strings.Join(lines, "\n")
+	database := ws.Schema.Databases[ws.Index.ToReference(site).Database]
+	if database != nil && database.Parameters {
+		hoverCard.add(rowTakes, strings.Join(listDeclared(lang.ListParameters(tree, statement)), ", "))
+	}
+}
+
+func describeNumber(hoverCard *HoverCard, tree *jomini.Tree, span jomini.Span) {
+	if number, ok := tree.ResolveNumber(span); ok {
+		hoverCard.add(rowNumber, strconv.FormatFloat(number, 'f', -1, 64))
+	}
+}
+
+func describeValue(hoverCard *HoverCard, ws *workspace.Workspace, cursor cursor) {
+	switch cursor.record.ValueGroup {
+	case lang.CategoryParameter:
+		hoverCard.Kind = hoverParameterKind
+
+	case lang.CategoryConstant:
+		hoverCard.Kind = "constant"
+		describeNumber(hoverCard, cursor.tree, cursor.tree.Statements[cursor.statement].Value)
+
+	case lang.CategoryDataCall:
+		if cursor.record.DataCall != nil {
+			describeFunction(
+				hoverCard,
+				ws,
+				cursor.tree,
+				*cursor.record.DataCall,
+				cursor.record.DataContext,
+				cursor.offset,
+			)
+		}
+
+	case lang.CategoryEnum:
+		field := cursor.record.Field
+		hoverCard.Kind = cursor.tree.Unquoted(cursor.tree.Statements[cursor.statement].Key)
+		if field != nil {
+			hoverCard.Description = field.Description
+			describeTakes(hoverCard, field)
+		}
+	}
+}
+
+func describeFunction(
+	hoverCard *HoverCard,
+	ws *workspace.Workspace,
+	tree *jomini.Tree,
+	dataCall jomini.DataCall,
+	dataContext string,
+	offset int,
+) bool {
+	position := slices.IndexFunc(dataCall.Steps, func(step jomini.CallStep) bool {
+		return step.Span.Contains(offset)
+	})
+	if position < 0 {
+		nested, ok := findNestedDataCall(dataCall, offset)
+
+		return ok && describeFunction(hoverCard, ws, tree, nested, "", offset)
+	}
+
+	step := dataCall.Steps[position]
+	fn, _ := ws.Schema.FindFunction(dataCall, dataContext, position)
+	describeFunctionFacts(hoverCard, fn)
+	hoverCard.Title = step.Text
+	hoverCard.Range = jomini.ToRange(tree.Src, tree.Lines, step.Span)
+
+	return true
+}
+
+func describeFunctionFacts(hoverCard *HoverCard, fn lang.DataFunction) {
+	hoverCard.Kind = "data function"
+	hoverCard.Description = fn.Description
+	hoverCard.add(rowReturns, lang.ReturnType(fn))
+}
+
+func findNestedDataCall(dataCall jomini.DataCall, offset int) (jomini.DataCall, bool) {
+	for _, step := range dataCall.Steps {
+		for _, argument := range step.Arguments {
+			if argument.DataCall != nil && argument.DataCall.Span.Contains(offset) {
+				return *argument.DataCall, true
+			}
+		}
+	}
+
+	return jomini.DataCall{}, false
+}
+
+func findDate(tree *jomini.Tree, statement int32, record *lang.Record) (jomini.Date, bool) {
+	if record.Field == nil || record.Field.ValueKind != lang.ValueDate {
+		return jomini.Date{}, false
+	}
+
+	date, ok := jomini.ParseDate(tree.Unquoted(tree.Statements[statement].Value))
+
+	return date, ok && date.IsValid()
+}
+
+func describeDate(calendar app.Calendar, date jomini.Date) string {
+	var parts []string
+	if date.Day > 0 {
+		parts = append(parts, strconv.Itoa(date.Day))
+	}
+
+	if date.Month >= 1 && date.Month <= 12 {
+		month := time.Month(date.Month).String()
+		if len(calendar.Months) == 12 {
+			month = calendar.Months[date.Month-1]
+		}
+
+		parts = append(parts, month)
+	}
+
+	parts = append(parts, strconv.Itoa(date.Year))
+	latest, start := "", math.MinInt
+	for _, era := range calendar.Eras {
+		if era.Year <= date.Year && era.Year > start {
+			latest, start = era.Name, era.Year
+		}
+	}
+
+	parts = append(parts, latest)
+
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), " ")
+}
+
+func describeField(hoverCard *HoverCard, cursor cursor) {
+	tree, record := cursor.tree, cursor.record
+	field := record.Field
+	if field == nil {
+		return
+	}
+
+	hoverCard.Kind = "key"
+	hoverCard.Description = field.Description
+	if field.Required != "" && field.Required != lang.RequirementOptional {
+		hoverCard.add(rowRequirement, string(field.Required))
+	}
+
+	_ = describeTakes(hoverCard, field)
+	hoverCard.Inferred = hoverCard.Inferred || field.Source.Kind >= facts.SourceCounted
+	if field.Weighted {
+		hoverCard.add(rowWeight, describeWeight(tree, cursor.statement))
+	}
+
+	if record.Parent != nil && record.Parent.Callee != nil {
+		callStmt := tree.Statements[cursor.statement].Parent
+		hoverCard.Kind = hoverParameterKind
+		hoverCard.add(rowCallee, tree.Unquoted(tree.Statements[callStmt].Key))
+	}
+}
+
+var blockLabels = map[lang.Shape]string{
+	lang.ShapeTriggers:         "triggers",
+	lang.ShapeEffects:          "effects",
+	lang.ShapeParameters:       "its arguments",
+	lang.ShapeArguments:        "what the symbol takes",
+	lang.ShapeEffectArguments:  "what the effect takes",
+	lang.ShapeTriggerArguments: "what the trigger takes",
+	lang.ShapeSteps:            "the steps that work out a number",
+	lang.ShapeWeight:           "the steps that work out a weight",
+	lang.ShapeWidgets:          "a widget's properties and children",
+	lang.ShapeModifiers:        "modifiers",
+	lang.ShapeChoice:           "texts, each with the trigger that picks it",
+	lang.ShapeSetup:            "history keys and effects",
+}
+
+func describeBlock(hoverCard *HoverCard, cursor cursor, span jomini.Span) {
+	current := cursor.tree.Statements[cursor.statement]
+	if !current.IsBlock() || (current.Key.Contains(span.Start) && span.End < current.Key.End) {
+		return
+	}
+
+	hoverCard.add(rowBlock, blockLabels[cursor.record.Shape])
+}
+
+func describeLocalization(
+	ws *workspace.Workspace,
+	document lang.Document,
+	offset int,
+) (*HoverCard, lang.Reference) {
+	if document.Entries == nil {
+		return nil, lang.Reference{}
+	}
+
+	tree, entries := document.Tree, document.Entries.Entries
+	position := slices.IndexFunc(entries, func(entry loc.Entry) bool {
+		return entry.Span.Contains(offset)
+	})
+	if position < 0 || position >= len(document.EntryRecords) {
+		return nil, lang.Reference{}
+	}
+
+	record := &document.EntryRecords[position]
+	references := slices.Concat([]lang.Reference{{
+		Database: lang.LocalizationDatabase,
+		Name:     record.Definition.Name,
+		Span:     record.Definition.Span,
+	}}, record.References)
+	for _, reference := range references {
+		if reference.Database != "" && reference.Span.Contains(offset) {
+			hoverCard := &HoverCard{
+				Title: reference.Name,
+				Range: jomini.ToRange(tree.Src, tree.Lines, reference.Span),
+			}
+
+			return hoverCard, reference
+		}
+	}
+
+	for _, segment := range entries[position].Segments {
+		hoverCard := &HoverCard{}
+		if segment.DataCall != nil &&
+			segment.Span.Contains(offset) &&
+			describeFunction(hoverCard, ws, tree, *segment.DataCall, "", offset) {
+			return hoverCard, lang.Reference{}
+		}
+	}
+
+	return nil, lang.Reference{}
+}
+
+func colorHoverCard(document lang.Document, hoverCard *HoverCard) *HoverCard {
+	if hoverCard == nil {
+		return nil
+	}
+
+	tree := document.Tree
+	tokens := listTokens(document, jomini.ToSpan(tree.Src, tree.Lines, hoverCard.Range), true)
+	first := slices.IndexFunc(tokens, func(current semanticToken) bool {
+		return slices.Contains(legend, current.category)
+	})
+	if first >= 0 {
+		hoverCard.Category = string(tokens[first].category)
+	}
+
+	return hoverCard
+}
+
+func (c *HoverCard) add(label, text string) {
+	if text == "" {
+		return
+	}
+
+	position, _ := slices.BinarySearchFunc(c.Rows, label, func(row HoverCardRow, target string) int {
+		return cmp.Compare(slices.Index(rowLabels, row.Label), slices.Index(rowLabels, target))
+	})
+	c.Rows = slices.Insert(c.Rows, position, HoverCardRow{Label: label, Text: text})
+}

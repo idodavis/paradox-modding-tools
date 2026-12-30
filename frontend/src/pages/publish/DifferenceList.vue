@@ -1,7 +1,6 @@
-<!-- The differences the next upload makes on Steam, in groups of one row each. Pressing a row picks it. -->
 <script setup lang="ts">
-import { describeDifference, describeDifferenceLabel, MARKS, toDifferenceId } from "../../lib/format";
-import type { Difference } from "@services/steam/models";
+import { describeDifference, describeDifferenceLabel, MARKS, toDifferenceId } from "@/lib/format";
+import type { Difference } from "@services/publish/models";
 
 defineProps<{
   /** The groups to list, each under its label. */

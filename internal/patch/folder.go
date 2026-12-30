@@ -1,6 +1,3 @@
-// folder.go keeps a game's patches in one folder of the app's cache, and
-// loads the history of patches the app ships.
-
 package patch
 
 import (
@@ -19,9 +16,6 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// The files of a folder of patches: the digest's patches, the commit they
-// were read from, PMT's own patches, and a digest's dumps of one version.
-// The commit file's time is when GitHub was last asked for the newest commit.
 const (
 	digestFile = "digest.gob"
 	shaFile    = "sha.txt"
@@ -29,25 +23,20 @@ const (
 	dumpsFile  = "dumps-%s.gob"
 )
 
-// ResolveDir returns the folder that holds one game's patches. It is outside
-// the game's schema caches, which a workspace open empties.
-func ResolveDir(cacheDir string, row *game.Game) string {
-	return filepath.Join(cacheDir, "patches", row.ID)
-}
-
-// ResolveDumpsFile returns the file that holds a digest's dumps of one
-// version. The version "*" gives the pattern of every such file.
-func ResolveDumpsFile(dir, version string) string {
-	return filepath.Join(dir, fmt.Sprintf(dumpsFile, version))
-}
-
-// histories holds each game's shipped history of patches, as gen wrote it.
-//
 //go:embed shipped/*.gob
 var histories embed.FS
 
-// LoadHistory returns the patches the app ships for a game, none for a game
-// it ships none for. It returns an error if the history cannot be decoded.
+// ResolveFolder returns the cache folder holding patches and snapshots for row.
+func ResolveFolder(cacheFolder string, row *game.Game) string {
+	return filepath.Join(cacheFolder, "patches", row.ID)
+}
+
+// ResolveDumpsFile returns the cached digest dumps path for version inside folder.
+func ResolveDumpsFile(folder, version string) string {
+	return filepath.Join(folder, fmt.Sprintf(dumpsFile, version))
+}
+
+// LoadHistory decodes the embedded patch history shipped for gameID.
 func LoadHistory(gameID string) ([]Patch, error) {
 	content, err := histories.ReadFile("shipped/" + gameID + ".gob")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -60,55 +49,51 @@ func LoadHistory(gameID string) ([]Patch, error) {
 
 	var history []Patch
 	if err := gob.NewDecoder(bytes.NewReader(content)).Decode(&history); err != nil {
-		return nil, fmt.Errorf("cannot read the shipped patches of %s: %w", gameID, err)
+		return nil, fmt.Errorf("decode shipped patches of %s: %w", gameID, err)
 	}
 
 	return history, nil
 }
 
-// Load returns a game's patches: the digest's, the shipped ones and PMT's
-// own, merged.
-func Load(dir, gameID string) Patches {
-	digest, _ := files.LoadGob[[]Patch](filepath.Join(dir, digestFile))
+// Load merges cached digest patches, shipped history and local snapshot patches for gameID.
+func Load(folder, gameID string) Patches {
+	digest, _ := files.ReadGob[[]Patch](filepath.Join(folder, digestFile))
 	history, _ := LoadHistory(gameID)
-	local, _ := files.LoadGob[[]Patch](filepath.Join(dir, localFile))
+	local, _ := files.ReadGob[[]Patch](filepath.Join(folder, localFile))
 
 	return Merge(digest, history, local)
 }
 
-// FindAsked returns when GitHub was last asked for the digest's newest
-// commit. It is the zero time if the digest is missing or cannot be read, as
-// one an older build saved, so that it is fetched again at once.
-func FindAsked(dir string) time.Time {
-	stat, err := os.Stat(filepath.Join(dir, shaFile))
-	if _, ok := files.LoadGob[[]Patch](filepath.Join(dir, digestFile)); err != nil || !ok {
+// FindAsked returns when GitHub was last checked for the digest's newest commit, or zero if the
+// cached digest is absent or unreadable.
+func FindAsked(folder string) time.Time {
+	stat, err := os.Stat(filepath.Join(folder, shaFile))
+	if _, ok := files.ReadGob[[]Patch](filepath.Join(folder, digestFile)); err != nil || !ok {
 		return time.Time{}
 	}
 
 	return stat.ModTime()
 }
 
-// MarkAsked records that GitHub was asked now and the digest is still the
-// newest.
-func MarkAsked(dir string) error {
+// SetAsked updates the cached digest commit timestamp to now.
+func SetAsked(folder string) error {
 	now := time.Now()
 
-	return os.Chtimes(filepath.Join(dir, shaFile), now, now)
+	return os.Chtimes(filepath.Join(folder, shaFile), now, now)
 }
 
-// IsCurrent reports whether nothing is to be downloaded: the digest was read
-// from the given commit, and the folder holds the dumps of each installed
-// version the digest has.
-func IsCurrent(dir, head string, installs []string) bool {
-	sha, err := os.ReadFile(filepath.Join(dir, shaFile))
-	digest, ok := files.LoadGob[[]Patch](filepath.Join(dir, digestFile))
+// IsCurrent reports whether folder already holds the digest at head and dump files for every
+// matching installed version.
+func IsCurrent(folder, head string, installs []string) bool {
+	sha, err := os.ReadFile(filepath.Join(folder, shaFile))
+	digest, ok := files.ReadGob[[]Patch](filepath.Join(folder, digestFile))
 	if err != nil || string(sha) != head || !ok {
 		return false
 	}
 
-	for _, patch := range digest {
+	for _, item := range digest {
 		for _, install := range installs {
-			if game.IsInstalled(patch.Version, install) && !files.IsFile(ResolveDumpsFile(dir, install)) {
+			if game.IsInstalled(item.Version, install) && !files.IsFile(ResolveDumpsFile(folder, install)) {
 				return false
 			}
 		}
@@ -117,38 +102,35 @@ func IsCurrent(dir, head string, installs []string) bool {
 	return true
 }
 
-// SaveDigest saves a digest's patches, its dumps of the installed versions,
-// and last the commit they were read from, so that a failed save is read
-// again. It deletes the dumps of any other version.
-//
-// A version's dumps are written only if the folder has none it can read. The
-// file's time names the install's schema cache, so writing it again would
-// build the schema again.
-func SaveDigest(dir, head string, patches Patches, dumps map[string]*schema.Dumps) error {
-	dumpFiles := map[string]bool{}
+// WriteDigest writes a fetched digest's patches, installed-version dump caches and commit hash to
+// folder, pruning stale version dump files.
+func WriteDigest(
+	folder, head string, patches Patches, dumps map[string]*schema.Dumps,
+) error {
+	keptFiles := make(map[string]bool, len(dumps))
 	for install, installDumps := range dumps {
-		file := ResolveDumpsFile(dir, install)
-		dumpFiles[file] = true
-		if _, ok := files.LoadGob[*schema.Dumps](file); ok {
+		file := ResolveDumpsFile(folder, install)
+		keptFiles[file] = true
+		if _, ok := files.ReadGob[*schema.Dumps](file); ok {
 			continue
 		}
 
-		if err := files.SaveGob(file, installDumps); err != nil {
+		if err := files.WriteGob(file, installDumps); err != nil {
 			return err
 		}
 	}
 
-	// A file that cannot be deleted now goes at a later refresh.
-	stale, _ := filepath.Glob(ResolveDumpsFile(dir, "*"))
+	stale, _ := filepath.Glob(ResolveDumpsFile(folder, "*"))
 	for _, file := range stale {
-		if !dumpFiles[file] {
+		if !keptFiles[file] {
+			// Stale dump files locked on Windows are cleaned up on a later refresh.
 			_ = os.Remove(file)
 		}
 	}
 
-	if err := files.SaveGob(filepath.Join(dir, digestFile), []Patch(patches)); err != nil {
+	if err := files.WriteGob(filepath.Join(folder, digestFile), []Patch(patches)); err != nil {
 		return err
 	}
 
-	return files.WriteAtomic(filepath.Join(dir, shaFile), []byte(head))
+	return files.WriteAtomic(filepath.Join(folder, shaFile), []byte(head))
 }

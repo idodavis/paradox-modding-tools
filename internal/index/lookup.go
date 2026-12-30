@@ -1,6 +1,3 @@
-// lookup.go answers questions about names: where a reference is defined and
-// used, and what a database holds.
-
 package index
 
 import (
@@ -13,23 +10,25 @@ import (
 	"paradox-modding-tools/internal/lang"
 )
 
-// Resolve returns the definitions that a reference names, in load order. A
-// local definition never counts. A reference with no database names the
-// definitions in every database that defines its name. The result is empty if
-// the name is undefined.
-func (i *Index) Resolve(reference lang.Reference) []Site {
-	return i.ResolveLocal(reference, -1)
+var defaultCallableDatabases = []string{
+	"scripted_effects",
+	"scripted_triggers",
+	"scripted_rules",
+	"script_values",
 }
 
-// ResolveLocal is Resolve for a reference written in a file, given by its
-// position in Files: that file's local definitions count too. A file the
-// index does not list has the position -1, which counts none.
-func (i *Index) ResolveLocal(reference lang.Reference, file int32) []Site {
-	var sites []Site
+// Resolve returns all non-local definition sites matching reference in load order.
+func (i *Index) Resolve(reference lang.Reference) []Site {
+	return i.ResolveLocal(nil, reference, -1)
+}
 
+// ResolveLocal returns definition sites matching reference, including file-local definitions in
+// file (or none when file is -1).
+func (i *Index) ResolveLocal(schema *lang.Schema, reference lang.Reference, file int32) []Site {
+	var sites []Site
 	if reference.Database != "" {
-		for _, callee := range ListCallees(reference) {
-			sites = append(sites, i.listDefining(callee.Database, callee.Name, file)...)
+		for _, callee := range ListCallees(schema, i.resolveAlias(schema, reference, file)) {
+			sites = append(sites, i.listDefining(schema, callee.Database, callee.Name, file)...)
 		}
 
 		return sites
@@ -37,38 +36,67 @@ func (i *Index) ResolveLocal(reference lang.Reference, file int32) []Site {
 
 	databases := i.ListDatabases(reference.Name)
 	slices.Sort(databases)
-
 	for _, database := range databases {
-		sites = append(sites, i.listDefining(database, reference.Name, file)...)
+		sites = append(sites, i.listDefining(schema, database, reference.Name, file)...)
 	}
 
 	return sites
 }
 
-// ListCallees returns the references that a reference stands for. A
-// reference in lang.AnyCall stands for the name in each callable database, in
-// database name order. Any other reference stands for itself.
-func ListCallees(reference lang.Reference) []lang.Reference {
+// resolveAlias returns reference in the database that defines its name as a second name, as a trait
+// group is of traits, or reference itself where its own database defines it.
+func (i *Index) resolveAlias(
+	schema *lang.Schema, reference lang.Reference, file int32,
+) lang.Reference {
+	if schema == nil {
+		return reference
+	}
+
+	db := schema.Databases[reference.Database]
+	if db == nil || len(db.AliasedBy) == 0 ||
+		len(i.listDefining(schema, db.Name, reference.Name, file)) > 0 {
+		return reference
+	}
+
+	for _, database := range db.AliasedBy {
+		if len(i.listDefining(schema, database, reference.Name, file)) > 0 {
+			reference.Database = database
+
+			break
+		}
+	}
+
+	return reference
+}
+
+// ListCallees expands an AnyCall reference across all callable script databases in sorted order.
+func ListCallees(schema *lang.Schema, reference lang.Reference) []lang.Reference {
 	if reference.Database != lang.AnyCall {
 		return []lang.Reference{reference}
 	}
 
-	callees := make([]lang.Reference, len(lang.Called))
-	for position, database := range lang.Called {
-		callees[position] = lang.Reference{Database: database, Name: reference.Name, Span: reference.Span}
+	callables := defaultCallableDatabases
+	if schema != nil && len(schema.CallableDatabases) > 0 {
+		callables = schema.CallableDatabases
+	}
+
+	callees := make([]lang.Reference, len(callables))
+	for pos, database := range callables {
+		callees[pos] = lang.Reference{
+			Database: database,
+			Name:     reference.Name,
+			Span:     reference.Span,
+		}
 	}
 
 	return callees
 }
 
-// ListDatabases returns the databases with a definition of a name, local ones
-// included, in the order of the index's table. It is empty if nothing
-// defines the name.
+// ListDatabases returns every database containing a definition of name.
 func (i *Index) ListDatabases(name string) []string {
 	var databases []string
-
 	for _, database := range i.Databases.Texts {
-		if len(i.listPosting(toRole(database), database, name)) > 0 {
+		if database != "" && len(i.listPosting(toRole(database), database, name)) > 0 {
 			databases = append(databases, database)
 		}
 	}
@@ -76,34 +104,45 @@ func (i *Index) ListDatabases(name string) []string {
 	return databases
 }
 
-// ListUses returns every reference to a name in a database, in load order.
-// For a database whose definitions script calls, the calls that may be to
-// any callable database count too.
-func (i *Index) ListUses(database, name string) []Site {
-	uses := i.listPosting(RoleRefers, database, name)
-	if !slices.Contains(lang.Called, database) {
-		return uses
+// ListReferencesTo returns every reference site naming key in database in load order, including
+// untyped AnyCall invocations for callable databases, and what a second name is written for.
+func (i *Index) ListReferencesTo(schema *lang.Schema, database, name string) []Site {
+	refs := i.listPosting(RoleRefers, database, name)
+	callables := defaultCallableDatabases
+	if schema != nil && len(schema.CallableDatabases) > 0 {
+		callables = schema.CallableDatabases
 	}
 
-	calls := i.listPosting(RoleRefers, lang.AnyCall, name)
+	var others []Site
+	if slices.Contains(callables, database) {
+		others = i.listPosting(RoleRefers, lang.AnyCall, name)
+	}
 
-	return slices.SortedFunc(slices.Values(slices.Concat(uses, calls)), compareSites)
+	if schema != nil && schema.Databases[database] != nil {
+		for _, named := range schema.Databases[database].Rule.Aliases {
+			if len(i.listPosting(toRole(named), named, name)) == 0 {
+				others = slices.Concat(others, i.listPosting(RoleRefers, named, name))
+			}
+		}
+	}
+
+	if len(others) == 0 {
+		return refs
+	}
+
+	return slices.SortedFunc(slices.Values(slices.Concat(refs, others)), compareSites)
 }
 
-// CountUses returns how many references the index holds to a name in a
-// database.
-func (i *Index) CountUses(database, name string) int {
+// CountReferencesTo returns how many direct reference occurrences target name in database.
+func (i *Index) CountReferencesTo(database, name string) int {
 	return len(i.listPosting(RoleRefers, database, name))
 }
 
-// isUsedByGame reports whether the game's own files, which are the install's,
-// refer to a name in a database.
-func (i *Index) isUsedByGame(database, name string) bool {
-	return len(cmp.Or(i.install, i).ListUses(database, name)) > 0
+func (i *Index) isReferencedByGame(schema *lang.Schema, database, name string) bool {
+	return len(cmp.Or(i.install, i).ListReferencesTo(schema, database, name)) > 0
 }
 
-// ListDefinitions returns every definition in a database, in load order. The
-// definitions of localization keys are their messages.
+// ListDefinitions returns every definition site in database in load order.
 func (i *Index) ListDefinitions(database string) []Site {
 	var sites []Site
 	if i.install != nil {
@@ -116,7 +155,6 @@ func (i *Index) ListDefinitions(database string) []Site {
 	}
 
 	var own []Site
-
 	for _, postings := range i.postings[Posting{Role: toRole(database), Database: uint16(ordinal)}] {
 		own = append(own, i.narrowSites(postings)...)
 	}
@@ -126,22 +164,17 @@ func (i *Index) ListDefinitions(database string) []Site {
 	return append(sites, own...)
 }
 
-// ListDefinedKeys returns the names the index's own files define, by database,
-// each list sorted, and a hash beside each name: the hashes of its copies in
-// load order, as one. A name with a copy that has no hash, as a table's row
-// or a localization key, gets 0. The keys of the localization are under
-// lang.Localization, defined by their messages. A mods' index lists its own
-// files only, since the install's are the install's index's.
-func (i *Index) ListDefinedKeys() (keys map[string][]string, hashes map[string][]uint32) {
-	hashed := map[string]map[string]uint32{}
-
+// ListDefinedKeys returns sorted defined keys per database for i's own files, paired with combined
+// script statement hashes.
+func (i *Index) ListDefinedKeys() (map[string][]string, map[string][]uint32) {
+	hashed := make(map[string]map[string]uint32)
 	for posting, names := range i.postings {
 		database := i.Databases.Texts[posting.Database]
 		if posting.Role != toRole(database) {
 			continue
 		}
 
-		for name, sites := range names {
+		for nameOrd, sites := range names {
 			own := i.narrowSites(sites)
 			if len(own) == 0 {
 				continue
@@ -157,14 +190,15 @@ func (i *Index) ListDefinedKeys() (keys map[string][]string, hashes map[string][
 			}
 
 			if hashed[database] == nil {
-				hashed[database] = map[string]uint32{}
+				hashed[database] = make(map[string]uint32)
 			}
 
-			hashed[database][i.Names.Texts[name]] = hash
+			hashed[database][i.Names.Texts[nameOrd]] = hash
 		}
 	}
 
-	keys, hashes = map[string][]string{}, map[string][]uint32{}
+	keys := make(map[string][]string, len(hashed))
+	hashes := make(map[string][]uint32, len(hashed))
 	for database, names := range hashed {
 		keys[database] = slices.Sorted(maps.Keys(names))
 		for _, name := range keys[database] {
@@ -175,51 +209,44 @@ func (i *Index) ListDefinedKeys() (keys map[string][]string, hashes map[string][
 	return keys, hashes
 }
 
-// ListMessages returns every message with the given key, one per language and
-// file, in load order.
-func (i *Index) ListMessages(key string) []Site {
-	return i.listPosting(RoleLocalizes, lang.Localization, key)
+// ListLocalizations returns every localization entry site with key across languages in load order.
+func (i *Index) ListLocalizations(key string) []Site {
+	return i.listPosting(RoleLocalizes, lang.LocalizationDatabase, key)
 }
 
-// ListKeys returns up to a limit of the localization keys that contain a
-// text, in any case, and have a message the game reads in one of the given
-// languages. The text itself comes first, then the keys that start with it,
-// then those that only contain it. It also reports whether the list is full,
-// so more keys may match.
+// ListKeys returns up to limit localization keys matching text by case-insensitive prefix or
+// substring in languages, and reports whether the limit was reached.
 func (i *Index) ListKeys(languages []string, text string, limit int) ([]string, bool) {
-	databaseOrdinal, ok := i.Databases.Lookup(lang.Localization)
+	dbOrd, ok := i.Databases.Lookup(lang.LocalizationDatabase)
 	if !ok {
 		return nil, false
 	}
 
-	posting, lower := Posting{Role: RoleLocalizes, Database: uint16(databaseOrdinal)}, strings.ToLower(text)
-	isWritten := func(nameOrdinal uint32) bool {
-		return slices.ContainsFunc(i.listKey(posting, nameOrdinal), func(site Site) bool {
+	posting := Posting{Role: RoleLocalizes, Database: uint16(dbOrd)}
+	lower := strings.ToLower(text)
+	isWritten := func(nameOrd uint32) bool {
+		return slices.ContainsFunc(i.listKey(posting, nameOrd), func(site Site) bool {
 			return i.IsLoaded(site.File) && slices.Contains(languages, i.Language(site))
 		})
 	}
 
 	var starting, containing []string
-	if nameOrdinal, ok := i.Names.Lookup(text); ok && isWritten(nameOrdinal) {
+	if nameOrd, ok := i.Names.Lookup(text); ok && isWritten(nameOrd) {
 		starting = append(starting, text)
 	}
 
-	for nameOrdinal, key := range i.Names.Texts {
+	for nameOrd, key := range i.Names.Texts {
 		if len(starting) == limit {
 			break
 		}
 
 		folded := strings.ToLower(key)
 		starts := strings.HasPrefix(folded, lower)
-
-		// The key that is the text is listed already. A key that only
-		// contains the text is kept only while the keys that start with it
-		// leave room.
-		if key == text || !starts && (len(starting)+len(containing) >= limit || !strings.Contains(folded, lower)) {
+		if key == text || (!starts && (len(starting)+len(containing) >= limit || !strings.Contains(folded, lower))) {
 			continue
 		}
 
-		if !isWritten(uint32(nameOrdinal)) {
+		if !isWritten(uint32(nameOrd)) {
 			continue
 		}
 
@@ -235,138 +262,133 @@ func (i *Index) ListKeys(languages []string, text string, limit int) ([]string, 
 	return keys[:min(len(keys), limit)], len(keys) >= limit
 }
 
-// ListNamed returns the sites of the occurrences with the given role whose
-// name the given function ranks 0 or higher, the lowest rank first. Within a
-// rank this index's own files come before the install's. It ranks each name
-// once, from the postings.
+// ListNamed returns sites of role whose names rank >= 0, ordered by lowest rank first and mod
+// files before install files.
 func (i *Index) ListNamed(role Role, rank func(name string) int) []Site {
-	// order is 0 for a site in this index's own files and 1 for the install's.
-	type match struct {
-		site        Site
-		rank, order int
+	type rankedSite struct {
+		site  Site
+		rank  int
+		order int
 	}
 
-	var matches []match
-	ranks := map[uint32]int{}
-	for order, index := range []*Index{i, i.install} {
-		if index == nil {
+	var matches []rankedSite
+	ranks := make(map[uint32]int)
+	for order, idx := range []*Index{i, i.install} {
+		if idx == nil {
 			continue
 		}
 
-		for posting, names := range index.postings {
+		for posting, names := range idx.postings {
 			if posting.Role != role {
 				continue
 			}
 
-			for name, sites := range names {
-				if _, ranked := ranks[name]; !ranked {
-					ranks[name] = rank(i.Names.Texts[name])
+			for nameOrd, sites := range names {
+				if _, ok := ranks[nameOrd]; !ok {
+					ranks[nameOrd] = rank(i.Names.Texts[nameOrd])
+				}
+
+				if ranks[nameOrd] < 0 {
+					continue
 				}
 
 				for _, site := range i.narrowSites(sites) {
-					if ranks[name] >= 0 {
-						matches = append(matches, match{site, ranks[name], order})
-					}
+					matches = append(matches, rankedSite{
+						site:  site,
+						rank:  ranks[nameOrd],
+						order: order,
+					})
 				}
 			}
 		}
 	}
 
-	slices.SortFunc(matches, func(first, second match) int {
-		return cmp.Or(cmp.Compare(first.rank, second.rank), cmp.Compare(first.order, second.order),
-			compareSites(first.site, second.site))
+	slices.SortFunc(matches, func(a, b rankedSite) int {
+		return cmp.Or(
+			cmp.Compare(a.rank, b.rank),
+			cmp.Compare(a.order, b.order),
+			compareSites(a.site, b.site),
+		)
 	})
 
 	sites := make([]Site, len(matches))
-	for position, found := range matches {
-		sites[position] = found.site
+	for pos, found := range matches {
+		sites[pos] = found.site
 	}
 
 	return sites
 }
 
-// FindDefinition returns the definition that a site sits inside. It returns
-// false if the site is at the top of its file.
+// FindDefinition returns the enclosing definition site for site, or false at top level.
 func (i *Index) FindDefinition(site Site) (Site, bool) {
 	parent := i.Occurrence(site).Parent
 
 	return Site{File: site.File, Occurrence: parent}, parent >= 0
 }
 
-// ToReference returns the database and the name that one occurrence is
-// written with.
+// ToReference returns the database and key written at site.
 func (i *Index) ToReference(site Site) lang.Reference {
-	occurrence := i.Occurrence(site)
+	occ := i.Occurrence(site)
 
-	return lang.Reference{Database: i.Databases.Texts[occurrence.Database], Name: i.Names.Texts[occurrence.Name]}
+	return lang.Reference{
+		Database: i.Databases.Texts[occ.Database],
+		Name:     i.Names.Texts[occ.Name],
+	}
 }
 
-// FindTextKey returns the localization key a definition writes for its title,
-// given lang.TitleKey, or for its description, given lang.DescriptionKey. It
-// returns false if the definition writes none.
+// FindTextKey returns the localization key written directly on definition for TitleKey or
+// DescriptionKey, or false if absent.
 func (i *Index) FindTextKey(definition Site, key string) (string, bool) {
 	for _, site := range i.ListReferences(definition) {
-		occurrence := i.Occurrence(site)
-		if key == lang.TitleKey && occurrence.Titles || key == lang.DescriptionKey && occurrence.Describes {
-			return i.Names.Texts[occurrence.Name], true
+		occ := i.Occurrence(site)
+		if (key == lang.TitleKey && occ.Titles) || (key == lang.DescriptionKey && occ.Describes) {
+			return i.Names.Texts[occ.Name], true
 		}
 	}
 
 	return "", false
 }
 
-// CountDefinitions counts a file's own definitions by database.
+// CountDefinitions counts own definitions in file grouped by database.
 func (i *Index) CountDefinitions(file int32) map[string]int {
-	counts := map[string]int{}
-
-	for _, occurrence := range i.Occurrences[file] {
-		if occurrence.Own {
-			counts[i.Databases.Texts[occurrence.Database]]++
+	counts := make(map[string]int)
+	for _, occ := range i.Occurrences[file] {
+		if occ.Own {
+			counts[i.Databases.Texts[occ.Database]]++
 		}
 	}
 
 	return counts
 }
 
-// listDefining returns the sites that define a name in a database, in load
-// order. A local definition counts only in the given file, and none counts
-// for the file -1; a start's copy counts only where that start is seen from.
-// A localization key is defined by its messages.
-func (i *Index) listDefining(database, name string, file int32) []Site {
-	return without(i.listPosting(toRole(database), database, name), func(site Site) bool {
-		return i.Occurrence(site).Local && site.File != file || !i.reaches(database, site, file)
+func (i *Index) listDefining(schema *lang.Schema, database, name string, file int32) []Site {
+	return withoutSites(i.listPosting(toRole(database), database, name), func(site Site) bool {
+		return (i.Occurrence(site).Local && site.File != file) || !i.reachesSetup(schema, database, site, file)
 	})
 }
 
-// toRole returns the role of the occurrences that define the names of a
-// database. A localization key is defined by its messages, and every other
-// name by its definitions.
 func toRole(database string) Role {
-	if database == lang.Localization {
+	if database == lang.LocalizationDatabase {
 		return RoleLocalizes
 	}
 
 	return RoleDefines
 }
 
-// listPosting returns the sites of the occurrences with the given role,
-// database and name, in load order. It is empty where the index has none.
 func (i *Index) listPosting(role Role, database, name string) []Site {
-	databaseOrdinal, ok := i.Databases.Lookup(database)
+	dbOrd, ok := i.Databases.Lookup(database)
 	if !ok {
 		return nil
 	}
 
-	nameOrdinal, ok := i.Names.Lookup(i.ToCaseless(database, name))
+	nameOrd, ok := i.Names.Lookup(i.ToCaseless(database, name))
 	if !ok {
 		return nil
 	}
 
-	return i.listKey(Posting{Role: role, Database: uint16(databaseOrdinal)}, nameOrdinal)
+	return i.listKey(Posting{Role: role, Database: uint16(dbOrd)}, nameOrd)
 }
 
-// listKey returns the sites of a name's ordinal in a posting, the install's
-// first and then this index's own.
 func (i *Index) listKey(posting Posting, name uint32) []Site {
 	own := i.narrowSites(i.postings[posting][name])
 	if i.install == nil {
@@ -379,47 +401,65 @@ func (i *Index) listKey(posting Posting, name uint32) []Site {
 		return own
 	case len(own) == 0:
 		return installSites
+	default:
+		return slices.Concat(installSites, own)
 	}
-
-	return slices.Concat(installSites, own)
 }
 
-// narrowSites returns the given sites that are in files the index answers
-// for.
 func (i *Index) narrowSites(sites []Site) []Site {
-	return without(sites, func(site Site) bool { return !i.Covers(site.File) })
+	return withoutSites(sites, func(site Site) bool { return !i.Covers(site.File) })
 }
 
-// without returns the sites the test does not match. It returns the list
-// itself where none match, so a posting is copied only when it changes.
-func without(sites []Site, test func(Site) bool) []Site {
-	if !slices.ContainsFunc(sites, test) {
+func withoutSites(sites []Site, drop func(Site) bool) []Site {
+	if !slices.ContainsFunc(sites, drop) {
 		return sites
 	}
 
-	return slices.DeleteFunc(slices.Clone(sites), test)
+	return slices.DeleteFunc(slices.Clone(sites), drop)
 }
 
 func compareSites(first, second Site) int {
-	return cmp.Or(cmp.Compare(first.File, second.File), cmp.Compare(first.Occurrence, second.Occurrence))
+	return cmp.Or(
+		cmp.Compare(first.File, second.File),
+		cmp.Compare(first.Occurrence, second.Occurrence),
+	)
 }
 
-// buildPostings fills the postings from the occurrences after a scan or a
-// load, and drops the winners worked out before it. Only the index's own
-// files are posted, since a lookup reads the install's postings as well.
 func (i *Index) buildPostings() {
-	i.postings = map[Posting]map[uint32][]Site{}
-	i.winners = &sync.Map{}
-
+	counts := make(map[Posting]map[uint32]int)
+	total := 0
 	for file := int(i.countInstallFiles()); file < len(i.Occurrences); file++ {
-		for position, occurrence := range i.Occurrences[file] {
-			posting := Posting{Role: occurrence.Role, Database: occurrence.Database}
-			if i.postings[posting] == nil {
-				i.postings[posting] = map[uint32][]Site{}
+		for _, occ := range i.Occurrences[file] {
+			posting := Posting{Role: occ.Role, Database: occ.Database}
+			if counts[posting] == nil {
+				counts[posting] = make(map[uint32]int)
 			}
 
-			site := Site{File: int32(file), Occurrence: int32(position)}
-			i.postings[posting][occurrence.Name] = append(i.postings[posting][occurrence.Name], site)
+			counts[posting][occ.Name]++
+			total++
 		}
 	}
+
+	arena := make([]Site, total)
+	cursor := 0
+	i.postings = make(map[Posting]map[uint32][]Site, len(counts))
+	for posting, byName := range counts {
+		group := make(map[uint32][]Site, len(byName))
+		for nameOrd, count := range byName {
+			group[nameOrd] = arena[cursor : cursor : cursor+count]
+			cursor += count
+		}
+
+		i.postings[posting] = group
+	}
+
+	for file := int(i.countInstallFiles()); file < len(i.Occurrences); file++ {
+		for pos, occ := range i.Occurrences[file] {
+			posting := Posting{Role: occ.Role, Database: occ.Database}
+			site := Site{File: int32(file), Occurrence: int32(pos)}
+			i.postings[posting][occ.Name] = append(i.postings[posting][occ.Name], site)
+		}
+	}
+
+	i.winners = &sync.Map{}
 }

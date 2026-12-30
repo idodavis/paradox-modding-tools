@@ -3,46 +3,23 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as lsp$0 from "../lsp/models.js";
+import * as facts$0 from "../../internal/facts/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as editor$0 from "../editor/models.js";
 
 /**
- * Change is one name whose kept copy moves to another mod in a previewed
- * load order.
+ * CheckCount pairs one check code at one severity with its total diagnostic count in a group.
  */
-export interface Change {
-    /**
-     * Database is what the database calls a definition.
-     */
-    "database": string;
-    "name": string;
-
-    /**
-     * Before and After are the mods whose copy the workspace's order and the
-     * previewed order keep.
-     */
-    "before": string;
-    "after": string;
-}
-
-/**
- * Check is one kind of finding at one level, and how many findings it has.
- */
-export interface Check {
-    /**
-     * Code is an lsp.Codes id, and Label the code's title.
-     */
+export interface CheckCount {
     "code": string;
     "label": string;
-    "level": string;
-
-    /**
-     * Count includes the findings folded into others.
-     */
+    "severity": facts$0.Severity;
     "count": number;
 }
 
 /**
- * Compared is the texts of two statements, as the two sides of a compare.
+ * Compared holds the texts of two statements for side-by-side comparison.
  */
 export interface Compared {
     "left": string;
@@ -50,302 +27,209 @@ export interface Compared {
 }
 
 /**
- * Finding is one problem, or one fact about the mods.
+ * Diagnostic is one health diagnostic or error log row in a report.
  */
-export interface Finding {
-    /**
-     * Code is an lsp.Codes id. Label and Topic are the code's title and topic.
-     */
+export interface Diagnostic {
     "code": string;
     "label": string;
     "topic": string;
-
-    /**
-     * Question is the code's question, or compatibility where another mod is
-     * concerned.
-     */
     "question": string;
+    "severity": facts$0.Severity;
+    "sentence": facts$0.SentenceSegment[] | null;
+    "brief"?: facts$0.SentenceSegment[] | null;
 
     /**
-     * Level is the code's level, or a contest's own.
-     */
-    "level": string;
-
-    /**
-     * Message is the code's template filled with the facts, or a log row's
-     * line.
-     */
-    "message": lsp$0.Part[] | null;
-
-    /**
-     * Brief is the line under the finding's name in a list.
-     */
-    "brief"?: lsp$0.Part[] | null;
-
-    /**
-     * Detail is the finding's place, such as a.txt:12, or what a log row
-     * names.
+     * Detail is the diagnostic's primary place, such as a.txt:12, or what an error log row names.
      */
     "detail": string;
 
     /**
-     * Why says why the winner's copy wins, or why a log row is a mod's.
+     * Why explains why the winning copy wins, or why an error log row belongs to a mod.
      */
-    "why"?: lsp$0.Part[] | null;
-    "name": string;
+    "why"?: facts$0.SentenceSegment[] | null;
+    "key": string;
 
     /**
-     * Database is what the database calls a definition.
+     * Database is the singular phrase for the definition's database.
      */
     "database": string;
 
     /**
-     * Origin is the mod the finding is about, "" for the game's own log row.
+     * Origin is the mod the diagnostic belongs to, or "" for the game's own error log rows.
      */
     "origin": string;
 
     /**
-     * Mods are the mods the finding concerns, in load order.
+     * Mods lists the mods the diagnostic concerns, in load order.
      */
     "mods": string[] | null;
     "facts": { [_ in string]?: string } | null;
-    "sites": lsp$0.Site[] | null;
+    "sites": editor$0.Site[] | null;
 
     /**
-     * Removed are the names the replaced sites define that the kept file
-     * does not.
+     * Removed lists keys that replaced sites define and the kept file leaves out.
      */
     "removed"?: string[] | null;
 
     /**
-     * Uses are the removed names the files the game reads still use, the
-     * most used first.
+     * References lists removed keys still referred to by loaded files, most referenced first.
      */
-    "uses"?: Use[] | null;
+    "references"?: RemovedReference[] | null;
 
     /**
-     * Defined are where the workspace defines the name, in a mod the
-     * finding's mod does not depend on.
+     * Defined lists where non-dependency mods in the workspace define an unresolved key.
      */
-    "defined"?: lsp$0.Site[] | null;
+    "defined"?: editor$0.Site[] | null;
 
     /**
-     * Diagnosed is set for one of the editor's own diagnostics, which the
-     * editor shows itself.
+     * Judged is true for diagnostics produced by the editor service.
      */
-    "diagnosed": boolean;
+    "judged": boolean;
 
     /**
-     * Comparable is set where the kept statement and those it replaces can
-     * be shown side by side.
+     * Comparable is true when the winning statement and beaten copies can be compared side by side.
      */
     "comparable": boolean;
 
     /**
-     * Order is a load order that fixes a contest.
+     * Order is a load order that resolves a load-order conflict.
      */
     "order"?: string[] | null;
 
     /**
-     * Count is how many findings or log lines the row stands for: 1 unless
-     * others were folded into it.
+     * Count is how many diagnostics or log lines this row stands for after folding repeats.
      */
     "count": number;
 
     /**
-     * Repeats are the sites of the findings folded into this one.
+     * Repeats holds the sites of repeated diagnostics folded into this row.
      */
-    "repeats"?: lsp$0.Site[] | null;
+    "repeats"?: editor$0.Site[] | null;
 
     /**
-     * Pairs are each two workspace mods the finding sets against each other,
-     * in load order. A pair can be ignored.
+     * Pairs lists each pair of workspace mods set against each other, in load order.
      */
     "pairs": string[][] | null;
 }
 
 /**
- * GameLog is what the game's last run wrote to its error log, folded into
- * rows.
+ * ErrorLog holds the folded rows read from the game's error log for its last run.
  */
-export interface GameLog {
-    "findings": Finding[] | null;
-
-    /**
-     * Path is the log file's full path.
-     */
+export interface ErrorLog {
+    "diagnostics": Diagnostic[] | null;
     "path": string;
-
-    /**
-     * WrittenAt is when the game last wrote the log, zero if there is none.
-     */
     "writtenAt": string;
 
     /**
-     * Unloaded are the workspace's mods the run did not read. Their rows
-     * stay the game's.
+     * Unloaded lists workspace mods the game's last run did not mount.
      */
     "unloaded": string[] | null;
 
     /**
-     * Copies holds the folder of another copy of a workspace mod that the
-     * run read in its place, by mod id.
+     * Copies maps a workspace mod id to another folder of the same mod mounted in its place.
      */
     "copies": { [_ in string]?: string } | null;
 }
 
 /**
- * Group is the findings of the workspace's compatibility or of one mod,
- * folded, counted and sorted.
- */
-export interface Group {
-    /**
-     * Counts holds the count of every level, by level.
-     */
-    "counts": { [_ in string]?: number } | null;
-
-    /**
-     * Phrases holds each count in words, such as "235 critical problems", by
-     * level. A level with no finding has none.
-     */
-    "phrases": { [_ in string]?: string } | null;
-
-    /**
-     * Worst is the worst level that has a finding, "" if none has.
-     */
-    "worst": string;
-
-    /**
-     * Mod is the mod's id, "" for the workspace's compatibility.
-     */
-    "mod": string;
-
-    /**
-     * Findings are sorted worst level first, then by check, the largest
-     * first, then by weight. A mod's leave out its coverage.
-     */
-    "findings": Finding[] | null;
-
-    /**
-     * Languages are the mod's coverage findings, one for each language
-     * beside the base one.
-     */
-    "languages": Finding[] | null;
-
-    /**
-     * Checks are in the order of the findings.
-     */
-    "checks": Check[] | null;
-}
-
-/**
- * Overview is what one mod holds, counted, and the mods it is judged with.
+ * Overview summarizes what one mod defines and which dependencies its own files are judged with.
  */
 export interface Overview {
     "mod": string;
-
-    /**
-     * Counts holds the definitions, by what their database calls them.
-     */
     "counts": { [_ in string]?: number } | null;
     "files": number;
-    "messages": number;
-
-    /**
-     * Judged are the mods this mod's own problems are judged with: its
-     * dependencies, direct or not.
-     */
+    "localizations": number;
     "judged": string[] | null;
 }
 
 /**
- * Report is the findings for one load order, grouped and counted, and what
- * that order changes.
+ * RemovedReference is one key left out by a replaced file that loaded files still refer to.
  */
-export interface Report {
-    /**
-     * Counts holds the count of every level, by level.
-     */
-    "counts": { [_ in string]?: number } | null;
-
-    /**
-     * Phrases holds each count in words, such as "235 critical problems", by
-     * level. A level with no finding has none.
-     */
-    "phrases": { [_ in string]?: string } | null;
-
-    /**
-     * Worst is the worst level that has a finding, "" if none has.
-     */
-    "worst": string;
-    "compatibility": Group;
-
-    /**
-     * Patch is the findings of the patch question: what the game's patches
-     * changed under the mods. They are in no mod's group.
-     */
-    "patch": Group;
-
-    /**
-     * Mods is in load order.
-     */
-    "mods": Group[] | null;
-
-    /**
-     * Own counts the findings of the user's own mods, external ones left out.
-     * OwnPatch counts the patch question's findings of the same mods.
-     */
-    "own": Tally;
-    "ownPatch": Tally;
-    "checkedAt": string;
-
-    /**
-     * Changes is empty for the workspace's own order.
-     */
-    "changes": Change[] | null;
+export interface RemovedReference {
+    "key": string;
+    "count": number;
+    "first": editor$0.Site;
 }
 
 /**
- * Snippet is the code around one finding site.
+ * Report holds the diagnostics for one load order, grouped and tallied, with any winner changes
+ * from the saved order.
+ */
+export interface Report {
+    "counts": { [_ in facts$0.Severity]?: number } | null;
+    "phrases": { [_ in facts$0.Severity]?: string } | null;
+
+    /**
+     * Worst is the highest severity with at least one diagnostic, or "" when there are none.
+     */
+    "worst": facts$0.Severity;
+    "conflicts": ReportGroup;
+    "patch": ReportGroup;
+    "mods": ReportGroup[] | null;
+    "own": Tally;
+    "ownPatch": Tally;
+    "checkedAt": string;
+    "changes": WinnerChange[] | null;
+}
+
+/**
+ * ReportGroup holds the folded, counted and sorted diagnostics of one question or one mod.
+ */
+export interface ReportGroup {
+    "counts": { [_ in facts$0.Severity]?: number } | null;
+    "phrases": { [_ in facts$0.Severity]?: string } | null;
+
+    /**
+     * Worst is the highest severity with at least one diagnostic, or "" when there are none.
+     */
+    "worst": facts$0.Severity;
+
+    /**
+     * Mod is the mod's id, or "" for workspace-wide groups.
+     */
+    "mod": string;
+    "diagnostics": Diagnostic[] | null;
+
+    /**
+     * Languages holds the mod's language-coverage diagnostics for non-base languages.
+     */
+    "languages": Diagnostic[] | null;
+    "checks": CheckCount[] | null;
+}
+
+/**
+ * Snippet holds the lines of source text around one diagnostic site.
  */
 export interface Snippet {
     "text": string;
 
     /**
-     * Line is the line the snippet begins at, and Last the last line of the
-     * site's own code, both counting from one.
+     * Line and Last are 1-based start and end line numbers of the site within the file.
      */
     "line": number;
     "last": number;
 }
 
 /**
- * Tally is how many findings there are of each level.
+ * Tally counts diagnostics of each severity.
  */
 export interface Tally {
-    /**
-     * Counts holds the count of every level, by level.
-     */
-    "counts": { [_ in string]?: number } | null;
+    "counts": { [_ in facts$0.Severity]?: number } | null;
+    "phrases": { [_ in facts$0.Severity]?: string } | null;
 
     /**
-     * Phrases holds each count in words, such as "235 critical problems", by
-     * level. A level with no finding has none.
+     * Worst is the highest severity with at least one diagnostic, or "" when there are none.
      */
-    "phrases": { [_ in string]?: string } | null;
-
-    /**
-     * Worst is the worst level that has a finding, "" if none has.
-     */
-    "worst": string;
+    "worst": facts$0.Severity;
 }
 
 /**
- * Use is one name a finding is about, with how often the files the game
- * reads use it and where they first do.
+ * WinnerChange is one key or file whose winning copy moves to another origin in a previewed load
+ * order.
  */
-export interface Use {
-    "name": string;
-    "count": number;
-    "first": lsp$0.Site;
+export interface WinnerChange {
+    "database": string;
+    "key": string;
+    "before": string;
+    "after": string;
 }

@@ -1,25 +1,24 @@
-<!-- The Almanac page: the browser, one canvas for whatever is picked under its row of filters, and the detail pane. -->
 <script setup lang="ts">
-import { computed, nextTick, provide, useTemplateRef, watch } from "vue";
+import type { SplitterItem } from "@nuxt/ui";
 import { useQuery } from "@pinia/colada";
 import { createReusableTemplate, useFullscreen, useLocalStorage } from "@vueuse/core";
 import { isEqual } from "es-toolkit";
+import { computed, nextTick, provide, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { SplitterItem } from "@nuxt/ui";
 
-import { Type } from "@internal/lang/models";
+import { describeCount, describeError, plural, toSentence } from "@/lib/format";
+import { useSavedPixelSize } from "@/lib/splitter";
+import { browserTabsQuery, canvasQuery, defaultsQuery } from "@/queries";
+import { makeChip, useChip } from "@/stores/toolView";
+import { useWorkspaceStore } from "@/stores/workspace";
+import OriginChip from "@/ui/OriginChip.vue";
+import StatusFacts from "@/ui/StatusFacts.vue";
 import type { Fact, Filter } from "@services/almanac/models";
-import { describeCount, describeError, plural, toSentence } from "../../lib/format";
-import { useSavedPixelSize } from "../../lib/splitter";
-import { canvasQuery, catalogsQuery, defaultsQuery } from "../../queries";
-import { makeChip, useChip } from "../../stores/toolView";
-import { useWorkspaceStore } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
+
 import AlmanacBrowser from "./AlmanacBrowser.vue";
 import AlmanacCanvas from "./AlmanacCanvas.vue";
 import AlmanacDetail from "./AlmanacDetail.vue";
-import { GOODS, isGroup, RELATIONS, type Kind } from "./AlmanacNode.vue";
+import { GOODS, isGroup, RELATIONS, type CanvasKind } from "./AlmanacNode.vue";
 import AlmanacStart, { type Recent } from "./AlmanacStart.vue";
 import { OPENING } from "./DefinitionPill.vue";
 import InnovationGrid from "./InnovationGrid.vue";
@@ -44,7 +43,7 @@ const {
   conditions?: string;
   /** The ids of the production methods picked, joined by commas. */
   picked?: string;
-  /** The id of the selected level of the subject's line, whose goods the canvas draws. */
+  /** The id of the selected level of the subject building, whose goods the canvas draws. */
   level?: string;
   /** "right" reads a tree left to right. Without it a tree reads top to bottom, as the games draw theirs. */
   direction?: string;
@@ -71,7 +70,7 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const splitter = useTemplateRef("splitter");
 const browserWidth = useSavedPixelSize(splitter, 0, "pmt.almanac.browserWidth", 400);
-/** The browser keeps its width in pixels as the window changes, as the IDE's sidebar does. */
+/** The browser keeps its width in pixels as the window changes, as Code's sidebar does. */
 const panes: SplitterItem[] = [
   {
     id: "browser",
@@ -96,7 +95,7 @@ const isDetailShown = computed(() => isDetailOpen.value && !!subject);
 const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recent.${id}`, []);
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
-const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
 const changes = computed<Partial<Filter>>(() => {
   try {
     return conditions ? JSON.parse(conditions) : {};
@@ -110,7 +109,7 @@ const filter = computed<Filter | undefined>(
       ...defaults.value,
       ...changes.value,
       picked: picked ? picked.split(",") : [],
-      level,
+      buildingLevel: level,
     },
 );
 const { data: canvas, error } = useQuery(() => ({
@@ -120,23 +119,23 @@ const { data: canvas, error } = useQuery(() => ({
 const drawn = computed(() => (subject ? canvas.value : undefined));
 const nodes = computed(() => drawn.value?.nodes ?? []);
 const root = computed(() => nodes.value.find((drawnNode) => drawnNode.id === drawn.value?.root));
-const kind = computed<Kind>(() => {
-  const type = root.value?.type;
-  if (GOODS.includes(type)) return "good";
-  if (type === Type.TypeBuilding || type === Type.TypeProductionMethod) return "building";
-  return type === Type.TypeTechnology ? "tree" : "event";
+const kind = computed<CanvasKind>(() => {
+  const subjectKind = root.value?.kind;
+  if (GOODS.includes(subjectKind)) return "good";
+  if (subjectKind === "building" || subjectKind === "production_method") return "building";
+  return subjectKind === "technology" ? "tree" : "event";
 });
 /** A tree none of whose technologies requires another is drawn as the grid of era by group. */
-const isGrid = computed(() => kind.value === "tree" && !drawn.value?.edges?.length);
+const isGrid = computed(() => kind.value === "tree" && !drawn.value?.wires?.length);
 /**
- * The selected node's id. A higher level of a building opened as the subject is selected in its line, and a line of
- * levels has its first selected until another node is.
+ * The selected node's id. A higher level of a building opened as the subject is selected in its table, and a building
+ * with levels has its first selected until another node is.
  */
 const selection = computed(() => {
-  const levels = root.value?.line?.levels ?? [];
+  const levels = root.value?.building?.levels ?? [];
   if (node) return node;
   if (subject !== root.value?.id && isLevel(subject)) return subject;
-  return levels.length > 1 ? (levels[0]?.level.id ?? "") : "";
+  return levels.length > 1 ? (levels[0]?.building.id ?? "") : "";
 });
 /** The group selected on the canvas, and the id whose detail the pane shows: the selection's, else the subject's. */
 const group = computed(() =>
@@ -153,11 +152,11 @@ const tied = computed<Fact[]>(() => {
   const subjectId = root.value?.id ?? "";
   if (!shown || shown.id === subjectId) return [];
   if (shown.facts?.length) return shown.facts;
-  return (drawn.value?.edges ?? [])
-    .filter((edge) => [edge.from, edge.to].includes(shown.id) && [edge.from, edge.to].includes(subjectId))
-    .flatMap((edge) => {
-      const words = RELATIONS[edge.relation as keyof typeof RELATIONS]?.words;
-      return words ? { label: words, text: edge.amount ?? "" } : [];
+  return (drawn.value?.wires ?? [])
+    .filter((wire) => [wire.from, wire.to].includes(shown.id) && [wire.from, wire.to].includes(subjectId))
+    .flatMap((wire) => {
+      const words = RELATIONS[wire.relation as keyof typeof RELATIONS]?.words;
+      return words ? { label: words, text: wire.amount ?? "" } : [];
     });
 });
 const opened = computed(() => filter.value?.expand ?? []);
@@ -196,12 +195,12 @@ const audiences = computed(() =>
       : { label: audience.title, value: audience.id, count: describeCount(audience.count) },
   ),
 );
-const tree = computed(() => drawn.value?.trees?.find((listed) => listed.id === root.value?.group));
+const tree = computed(() => drawn.value?.subjectTrees?.find((listed) => listed.id === root.value?.group));
 /** Whom the subject is for, where it is an EU5 advance of one country, culture or religion. */
 const audience = computed(
   () => drawn.value?.audiences?.find((listed) => listed.id === root.value?.audience)?.title ?? "",
 );
-const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.type === Type.TypeTechnology).length);
+const technologies = computed(() => nodes.value.filter((drawnNode) => drawnNode.kind === "technology").length);
 const leads = computed(
   () => `requires ${describeCount(drawn.value?.requires ?? 0)}, leads to ${describeCount(drawn.value?.leads ?? 0)}`,
 );
@@ -221,15 +220,15 @@ useChip(() =>
   root.value
     ? makeChip(
         labelOf(root.value),
-        `The ${root.value.what} ${root.value.name}, selected in PMT's Almanac (${root.value.id})`,
+        `The ${root.value.what} ${root.value.key}, selected in PMT's Almanac (${root.value.id})`,
       )
     : null,
 );
 // The eight subjects opened last are kept for each workspace.
 watch(root, (opened) => {
   if (!opened) return;
-  const { id: openedId, name, title, what, type, display, picture, silhouette } = opened;
-  const entry = { id: openedId, name, title, what, type, display, picture, silhouette };
+  const { id: openedId, key, title, what, kind, display, picture, silhouette } = opened;
+  const entry = { id: openedId, key, title, what, kind, display, picture, silhouette };
   recent.value = [entry, ...recent.value.filter((other) => other.id !== openedId)].slice(0, RECENT_KEPT);
 });
 // The splitter must have laid its panes out before the detail can open or close.
@@ -280,14 +279,14 @@ function ask(next: string): void {
 
 provide(OPENING, { select: highlight, ask });
 
-/** isLevel reports whether an id is one of the levels of the subject's line. */
+/** isLevel reports whether an id is one of the levels of the subject building. */
 function isLevel(levelId: string): boolean {
-  return !!root.value?.line?.levels?.some((level) => level.level.id === levelId);
+  return !!root.value?.building?.levels?.some(({ building }) => building.id === levelId);
 }
 
 /**
  * highlight selects a node, or none for "". A selected level is the level the canvas draws, and stays so while
- * another node is selected. A higher level opened as the subject gives way to its line's first, and stays the
+ * another node is selected. A higher level opened as the subject gives way to its building's first, and stays the
  * level drawn.
  */
 function highlight(next: string): void {
@@ -321,7 +320,7 @@ function toggle(opening: string): void {
 
 /** pick runs a production method in its group, a step of history. */
 function pick(method: string): void {
-  const rivals = root.value?.line?.groups?.find((methods) =>
+  const rivals = root.value?.building?.groups?.find((methods) =>
     methods.methods?.some((other) => other.method.id === method),
   );
   const others = (filter.value?.picked ?? []).filter(
@@ -434,7 +433,7 @@ function turn(next: Record<string, string | undefined>): void {
           :group="group"
           :is-selection="kind === 'tree' || !!selection"
           :is-root="!selection"
-          :drawn="selection ? undefined : root?.line"
+          :drawn="selection ? undefined : root?.building"
           :subject="root"
           :facts="tied"
           :audience="detailId === root?.id ? audience : ''"
@@ -449,7 +448,7 @@ function turn(next: Record<string, string | undefined>): void {
             v-if="drawn && isGrid"
             class="min-h-0 flex-1"
             :canvas="drawn"
-            :title="catalogs?.find((catalog) => catalog.types?.includes(Type.TypeTechnology))?.label ?? ''"
+            :title="browserTabs?.find((tab) => tab.kinds?.includes('technology'))?.label ?? ''"
             @ask="focus"
           >
             <BarEnd />
@@ -611,7 +610,7 @@ function turn(next: Record<string, string | undefined>): void {
               class="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-default bg-muted px-3 whitespace-nowrap"
             >
               <UButton
-                v-for="listed in drawn.trees"
+                v-for="listed in drawn.subjectTrees"
                 :key="listed.id"
                 :variant="listed.id === tree?.id ? 'soft' : 'ghost'"
                 color="neutral"

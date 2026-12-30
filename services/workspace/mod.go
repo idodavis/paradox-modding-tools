@@ -1,5 +1,3 @@
-// mod.go manages a workspace's mods and their descriptors.
-
 package workspace
 
 import (
@@ -22,64 +20,48 @@ import (
 	"paradox-modding-tools/services/app"
 )
 
-// Descriptor is a mod's own description, read from its game's descriptor
-// file.
+// Descriptor is a mod's own description, read from its game's descriptor file.
 type Descriptor struct {
-	Path string `json:"path"`
-
-	// ID is the id metadata.json gives the mod, "" if none.
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	Version          string   `json:"version"`
-	SupportedVersion string   `json:"supportedVersion"`
-	Tags             []string `json:"tags"`
-
-	// ReplacePaths are the folders whose earlier files the game does not load.
-	ReplacePaths []string `json:"replacePaths"`
-
-	Thumbnail    string       `json:"thumbnail"`
-	WorkshopID   string       `json:"workshopId"`
-	Dependencies []Dependency `json:"dependencies"`
+	Path             string       `json:"path"`
+	ID               string       `json:"id"`
+	Name             string       `json:"name"`
+	Version          string       `json:"version"`
+	SupportedVersion string       `json:"supportedVersion"`
+	Tags             []string     `json:"tags"`
+	ReplacePaths     []string     `json:"replacePaths"`
+	Thumbnail        string       `json:"thumbnail"`
+	WorkshopID       string       `json:"workshopId"`
+	Dependencies     []Dependency `json:"dependencies"`
 }
 
 // Dependency is one mod a descriptor says its mod needs.
 type Dependency struct {
-	// ID is the mod's id or name, as the descriptor writes it.
 	ID    string `json:"id"`
 	Title string `json:"title"`
 }
 
-// Mod is one mod of a workspace, with its descriptor.
+// Mod is one mod of a workspace, paired with its descriptor and status.
 type Mod struct {
 	app.Mod
 	Descriptor Descriptor `json:"descriptor"`
-
-	// Broken is true if the mod's folder is missing.
-	Broken bool `json:"broken"`
-
-	// Thumbnail is the full path of the picture shown for the mod, "" if none.
-	Thumbnail string `json:"thumbnail"`
-
-	// Workshop is true for Steam's copy of a Workshop mod, which is always an
-	// external mod.
-	Workshop bool `json:"workshop"`
-
-	// Start is the game version the patches' changes are counted from for the
-	// mod, "" for none. Judged is whether the mod's supported version decides
-	// it. Where it does not, Start is the mod's base version.
-	Start  string `json:"start"`
-	Judged bool   `json:"judged"`
+	Broken     bool       `json:"broken"`
+	Thumbnail  string     `json:"thumbnail"`
+	Workshop   bool       `json:"workshop"`
+	Start      string     `json:"start"`
+	Judged     bool       `json:"judged"`
 }
 
-// ModFolder is the folder a new mod would be made in, or why it cannot be
-// made.
+// ModFolder is the folder a new mod would be created in, or the error preventing it.
 type ModFolder struct {
-	// Path and Problem are exclusive: one is "" when the other is set.
-	Path    string `json:"path"`
-	Problem string `json:"problem"`
+	Path  string `json:"path"`
+	Error string `json:"error"`
 }
 
-// ReadDescriptor reads the descriptor of the mod in a folder.
+var scriptKeys = []string{
+	"name", "version", "supported_version", "picture", "remote_file_id", "replace_path", "tags",
+}
+
+// ReadDescriptor reads the descriptor of the mod in dir.
 func ReadDescriptor(row *game.Game, dir string) (Descriptor, error) {
 	file := resolveDescriptor(row, dir)
 	text, err := files.ReadText(file)
@@ -94,13 +76,13 @@ func ReadDescriptor(row *game.Game, dir string) (Descriptor, error) {
 
 	descriptor.Path = file
 	if descriptor.Thumbnail != "" {
-		descriptor.Thumbnail = files.Join(dir, path.Join(row.ThumbnailDir, descriptor.Thumbnail))
+		descriptor.Thumbnail = files.Join(dir, path.Join(row.ThumbnailFolder, descriptor.Thumbnail))
 	}
 
 	return descriptor, nil
 }
 
-// ParseDescriptor parses a descriptor's text, as JSON for a .json file name.
+// ParseDescriptor parses a descriptor's text, as JSON for a .json file name and script otherwise.
 func ParseDescriptor(file, text string) (Descriptor, error) {
 	if isMetadata(file) {
 		return decodeDescriptorMetadata(text)
@@ -109,25 +91,22 @@ func ParseDescriptor(file, text string) (Descriptor, error) {
 	return parseDescriptorScript(text), nil
 }
 
-const thumbnailName = "thumbnail"
-
-// findThumbnail returns the picture shown for a mod and sent with its upload:
-// the one its descriptor names, else its thumbnail file, else "". A picture
-// that is not there is passed over.
 func findThumbnail(row *game.Game, dir, picture string) string {
-	folders := []string{row.ThumbnailDir, ""}
-	if row.ThumbnailDir == "" {
-		folders = []string{"", game.MetadataDir}
+	const thumbnailName = "thumbnail"
+
+	folders := []string{row.ThumbnailFolder, ""}
+	if row.ThumbnailFolder == "" {
+		folders = []string{"", game.MetadataFolder}
 	}
 
-	var candidates []string
+	var options []string
 	for _, folder := range folders {
 		for _, extension := range game.PictureExtensions {
-			candidates = append(candidates, files.Join(dir, path.Join(folder, thumbnailName+extension)))
+			options = append(options, files.Join(dir, path.Join(folder, thumbnailName+extension)))
 		}
 	}
 
-	for _, file := range append([]string{picture}, candidates...) {
+	for _, file := range append([]string{picture}, options...) {
 		if _, err := os.Stat(file); file != "" && err == nil {
 			return file
 		}
@@ -136,23 +115,22 @@ func findThumbnail(row *game.Game, dir, picture string) string {
 	return ""
 }
 
-// WriteDescriptor writes a mod's descriptor in its game's format, making the
-// file if it is missing. Fields a Descriptor does not model keep their values.
+// WriteDescriptor writes a mod's descriptor in its game's format, preserving unmodeled fields.
 func WriteDescriptor(row *game.Game, dir string, descriptor Descriptor) error {
 	file := resolveDescriptor(row, dir)
-	existing, err := files.LoadText(file)
+	existing, err := files.ReadOptionalText(file)
 	if err != nil {
 		return err
 	}
 
 	existing.Encoding = cmp.Or(existing.Encoding, files.EncodingUTF8)
 	if descriptor.Thumbnail != "" {
-		rel, ok := files.ToRel(dir, descriptor.Thumbnail)
+		rel, ok := files.ToRelativePath(dir, descriptor.Thumbnail)
 		if !ok {
 			return fmt.Errorf("the thumbnail %s is outside the mod's folder", descriptor.Thumbnail)
 		}
 
-		descriptor.Thumbnail = strings.TrimPrefix(rel, path.Join(row.ThumbnailDir, "")+"/")
+		descriptor.Thumbnail = strings.TrimPrefix(rel, path.Join(row.ThumbnailFolder, "")+"/")
 	}
 
 	if existing.Text, err = EncodeDescriptor(file, existing.Text, descriptor); err != nil {
@@ -162,8 +140,8 @@ func WriteDescriptor(row *game.Game, dir string, descriptor Descriptor) error {
 	return files.WriteText(file, existing)
 }
 
-// EncodeDescriptor returns a descriptor's text, as JSON for a .json file name.
-// Fields a Descriptor does not model keep their values in the existing text.
+// EncodeDescriptor encodes descriptor into its game's format, keeping unmodeled fields from
+// existing.
 func EncodeDescriptor(file, existing string, descriptor Descriptor) (string, error) {
 	if isMetadata(file) {
 		return encodeDescriptorMetadata(existing, descriptor)
@@ -172,26 +150,26 @@ func EncodeDescriptor(file, existing string, descriptor Descriptor) (string, err
 	return encodeDescriptorScript(existing, descriptor), nil
 }
 
-// WriteDescriptor writes a mod's descriptor and refreshes the session's copy.
-func (s *Session) WriteDescriptor(modID string, descriptor Descriptor) error {
-	mod, ok := findMod(*s.Order.Load(), modID)
+// WriteDescriptor writes modID's descriptor and publishes an updated Workspace snapshot.
+func (w *Workspace) WriteDescriptor(modID string, descriptor Descriptor) error {
+	mod, ok := findMod(w.Order, modID)
 	if !ok {
 		return fmt.Errorf("the mod %s is not in the open workspace", modID)
 	}
 
-	if err := WriteDescriptor(s.Game, mod.Dir, descriptor); err != nil {
+	if err := WriteDescriptor(w.Game, mod.Folder, descriptor); err != nil {
 		return err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	w.state.mu.Lock()
+	defer w.state.mu.Unlock()
 
-	s.refreshMod(mod.Mod)
+	w.refreshModLocked(mod.Mod)
 
 	return nil
 }
 
-// FindMod returns the mod a dependency names, by id or name.
+// FindMod returns the mod matching dependency by descriptor id or name.
 func FindMod(mods []Mod, dependency Dependency) (Mod, bool) {
 	for _, mod := range mods {
 		if mod.Descriptor.ID == dependency.ID || mod.Descriptor.Name == dependency.ID {
@@ -212,16 +190,15 @@ func findMod(mods []Mod, modID string) (Mod, bool) {
 	return Mod{}, false
 }
 
-// ListDependencies returns the ids of the mods a mod depends on, directly or
-// through other mods. A mod the workspace lacks is left out.
-func (s *Session) ListDependencies(modID string) []string {
-	order := *s.Order.Load()
+// ListDependencies returns the transitive workspace mod ids that modID depends on.
+func (w *Workspace) ListDependencies(modID string) []string {
 	var dependencies []string
 	for pending := []string{modID}; len(pending) > 0; {
-		mod, _ := findMod(order, pending[0])
+		mod, _ := findMod(w.Order, pending[0])
 		pending = pending[1:]
 		for _, dependency := range mod.Descriptor.Dependencies {
-			if other, ok := FindMod(order, dependency); ok && other.ID != modID && !slices.Contains(dependencies, other.ID) {
+			other, ok := FindMod(w.Order, dependency)
+			if ok && other.ID != modID && !slices.Contains(dependencies, other.ID) {
 				dependencies = append(dependencies, other.ID)
 				pending = append(pending, other.ID)
 			}
@@ -231,28 +208,25 @@ func (s *Session) ListDependencies(modID string) []string {
 	return dependencies
 }
 
-// DescribeMod returns a mod's title, else its folder's name. It returns the
-// game's name for the game, and the id itself for a mod the workspace lacks.
-func (s *Session) DescribeMod(modID string) string {
-	mod, ok := findMod(*s.Order.Load(), modID)
+// DescribeMod returns a mod's display name (or the game's name for OriginVanilla).
+func (w *Workspace) DescribeMod(modID string) string {
+	mod, ok := findMod(w.Order, modID)
 	switch {
 	case ok:
-		return cmp.Or(mod.Descriptor.Name, filepath.Base(mod.Dir))
+		return cmp.Or(mod.Descriptor.Name, filepath.Base(mod.Folder))
+
 	case modID == files.OriginVanilla:
-		return s.Game.Name
+		return w.Game.Name
 	}
 
 	return modID
 }
 
-// ResolveWorkshopID returns the Workshop id of the mod's record, else its
-// descriptor's.
+// ResolveWorkshopID returns the Workshop item id from m's record or descriptor.
 func (m Mod) ResolveWorkshopID() string {
 	return cmp.Or(m.WorkshopID, m.Descriptor.WorkshopID)
 }
 
-// withRecord returns the mod with another record. A Workshop mod stays
-// external, whatever the record says.
 func (m Mod) withRecord(record app.Mod) Mod {
 	m.Mod = record
 	m.External = record.External || m.Workshop
@@ -260,20 +234,23 @@ func (m Mod) withRecord(record app.Mod) Mod {
 	return m
 }
 
-// AddMod adds a mod folder to a workspace and gives it a color slot.
+// AddMod adds a mod folder to a workspace and assigns it an origin color slot.
 func (s *Service) AddMod(workspaceID, dir string, external bool) (Mod, error) {
 	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
 	if err != nil {
 		return Mod{}, err
 	}
 
-	if err = checkModFolder(row, install, dir); err != nil {
+	if err = verifyModFolder(row, install, dir); err != nil {
 		return Mod{}, err
 	}
 
-	record := app.Mod{ID: rand.Text(), Dir: dir, External: external}
+	record := app.Mod{ID: rand.Text(), Folder: dir, External: external}
 	err = s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
-		if slices.ContainsFunc(workspace.Mods, func(mod app.Mod) bool { return files.ToKey(mod.Dir) == files.ToKey(dir) }) {
+		alreadyIn := slices.ContainsFunc(workspace.Mods, func(mod app.Mod) bool {
+			return files.FoldPath(mod.Folder) == files.FoldPath(dir)
+		})
+		if alreadyIn {
 			return fmt.Errorf("%s is a mod of the workspace already", dir)
 		}
 
@@ -289,21 +266,22 @@ func (s *Service) AddMod(workspaceID, dir string, external bool) (Mod, error) {
 	return readMod(row, row.ListWorkshopRoots(), record), nil
 }
 
-// ListMods returns the open workspace's mods in load order. Their records are
-// read from config.json, which may hold changes the session has not opened.
+// ListMods returns the open workspace's mods in load order merged with their latest config records.
 //
 //wails:ignore
 func (s *Service) ListMods() []Mod {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
 	record, _, _, _ := findRecords(s.Config.Config(), ws.ID)
-	order := *ws.Order.Load()
-	mods := make([]Mod, len(order))
-	for position, mod := range order {
-		if recorded := slices.IndexFunc(record.Mods, func(other app.Mod) bool { return other.ID == mod.ID }); recorded >= 0 {
+	mods := make([]Mod, len(ws.Order))
+	for position, mod := range ws.Order {
+		recorded := slices.IndexFunc(record.Mods, func(other app.Mod) bool {
+			return other.ID == mod.ID
+		})
+		if recorded >= 0 {
 			mod = mod.withRecord(record.Mods[recorded])
 		}
 
@@ -315,8 +293,6 @@ func (s *Service) ListMods() []Mod {
 
 const slotCount = 16
 
-// resolveSlot returns the first color slot that no mod has, else the slot of
-// the next place in the load order.
 func resolveSlot(mods []app.Mod) string {
 	for position := range slotCount {
 		slot := makeSlot(position)
@@ -328,20 +304,21 @@ func resolveSlot(mods []app.Mod) string {
 	return makeSlot(len(mods))
 }
 
-// makeSlot returns the color slot of a place in the load order, wrapping.
 func makeSlot(position int) string {
 	return fmt.Sprintf("o%d", position%slotCount+1)
 }
 
-// CreateMod makes a mod with a localization file and adds it to a workspace.
+// CreateMod creates a new mod skeleton with an initial localization file and adds it to
+// workspaceID.
 func (s *Service) CreateMod(workspaceID, dir, name, language string) (Mod, error) {
 	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
 	if err != nil {
 		return Mod{}, err
 	}
 
-	folder, err := createModFolder(row, resolveModDir(row, install, dir), resolveModDir(row, install, ""), name,
-		resolveVersion(row, install))
+	holder := resolveModHolder(row, install, dir)
+	launcherDir := resolveModHolder(row, install, "")
+	folder, err := createModFolder(row, holder, launcherDir, name, resolveVersion(row, install))
 	if err != nil {
 		return Mod{}, err
 	}
@@ -355,48 +332,46 @@ func (s *Service) CreateMod(workspaceID, dir, name, language string) (Mod, error
 	return s.AddMod(workspaceID, folder, false)
 }
 
-// ResolveModFolder returns the folder CreateMod would make for a name, or the
-// problem with it. With no name it returns the folder the mod goes in.
+// ResolveModFolder returns the folder CreateMod would create for name, or the error preventing it.
 func (s *Service) ResolveModFolder(installID, dir, name string) (ModFolder, error) {
 	install, row, err := findInstall(s.Config.Config(), installID)
 	if err != nil {
 		return ModFolder{}, err
 	}
 
-	parent := resolveModDir(row, install, dir)
+	parent := resolveModHolder(row, install, dir)
 	if name == "" {
 		return ModFolder{Path: parent}, nil
 	}
 
 	folder, err := resolveModFolder(parent, name)
 	if err != nil {
-		return ModFolder{Problem: err.Error()}, nil
+		return ModFolder{Error: err.Error()}, nil
 	}
 
 	return ModFolder{Path: folder}, nil
 }
 
-// resolveModDir returns the folder a mod is made in, the game's mod folder by
-// default. Some games' launchers read local mods only from that folder.
-func resolveModDir(row *game.Game, install app.Install, dir string) string {
+func resolveModHolder(row *game.Game, install app.Install, dir string) string {
 	if row.FixedModFolder {
 		dir = ""
 	}
 
-	return cmp.Or(dir, filepath.Join(row.FindUserDataDir(install.Path), game.LauncherModFolder))
+	return cmp.Or(dir, filepath.Join(row.FindUserDataFolder(install.Path), game.LauncherModFolder))
 }
 
-// RemoveMod takes a mod out of a workspace. Its folder stays.
+// RemoveMod removes modID from workspaceID without deleting its folder on disk.
 func (s *Service) RemoveMod(workspaceID, modID string) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
-		workspace.Mods = slices.DeleteFunc(workspace.Mods, func(mod app.Mod) bool { return mod.ID == modID })
+		workspace.Mods = slices.DeleteFunc(workspace.Mods, func(mod app.Mod) bool {
+			return mod.ID == modID
+		})
 
 		return nil
 	})
 }
 
-// ReorderMods sets a workspace's load order. It fails unless the ids name each
-// mod once.
+// ReorderMods updates workspaceID's load order when modIDs names every mod exactly once.
 func (s *Service) ReorderMods(workspaceID string, modIDs []string) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		ordered, err := reorderMods(workspace.Mods, modIDs, func(mod app.Mod) string { return mod.ID })
@@ -408,8 +383,6 @@ func (s *Service) ReorderMods(workspaceID string, modIDs []string) error {
 	})
 }
 
-// reorderMods returns mods in the order of the ids, and fails unless they name
-// each mod once.
 func reorderMods[T any](mods []T, modIDs []string, id func(mod T) string) ([]T, error) {
 	remaining := slices.Clone(mods)
 	var ordered []T
@@ -430,8 +403,7 @@ func reorderMods[T any](mods []T, modIDs []string, id func(mod T) string) ([]T, 
 	return ordered, nil
 }
 
-// ResetColors gives each mod the color slot of its place in the load order and
-// clears the game's color.
+// ResetColors resets each mod's origin color slot to its load-order position and clears GameColor.
 func (s *Service) ResetColors(workspaceID string) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		workspace.GameColor = ""
@@ -443,8 +415,7 @@ func (s *Service) ResetColors(workspaceID string) error {
 	})
 }
 
-// ListWorkshopMods returns the Workshop mods Steam has downloaded for an
-// install's game, by name. A mod's id is "" until it is added.
+// ListWorkshopMods lists the Steam Workshop mods downloaded locally for installID's game.
 func (s *Service) ListWorkshopMods(installID string) ([]Mod, error) {
 	_, row, err := findInstall(s.Config.Config(), installID)
 	if err != nil {
@@ -454,18 +425,20 @@ func (s *Service) ListWorkshopMods(installID string) ([]Mod, error) {
 	dirs, roots := row.ListWorkshopFolders(), row.ListWorkshopRoots()
 	mods := make([]Mod, len(dirs))
 	for position, dir := range dirs {
-		mods[position] = readMod(row, roots, app.Mod{Dir: dir})
+		mods[position] = readMod(row, roots, app.Mod{Folder: dir})
 	}
 
 	slices.SortFunc(mods, func(mod, other Mod) int {
-		return cmp.Compare(strings.ToLower(mod.Descriptor.Name), strings.ToLower(other.Descriptor.Name))
+		return cmp.Compare(
+			strings.ToLower(mod.Descriptor.Name),
+			strings.ToLower(other.Descriptor.Name),
+		)
 	})
 
 	return mods, nil
 }
 
-// SetExternal makes a mod an external mod, or one of the user's own. It fails
-// for a Workshop mod, which is always external.
+// SetExternal toggles whether modID is treated as an external read-only mod.
 func (s *Service) SetExternal(workspaceID, modID string, external bool) error {
 	_, _, row, err := findRecords(s.Config.Config(), workspaceID)
 	if err != nil {
@@ -477,7 +450,8 @@ func (s *Service) SetExternal(workspaceID, modID string, external bool) error {
 		switch {
 		case position < 0:
 			return fmt.Errorf("the workspace has no mod %s", modID)
-		case game.IsWorkshopFolder(row.ListWorkshopRoots(), workspace.Mods[position].Dir):
+
+		case game.IsWorkshopFolder(row.ListWorkshopRoots(), workspace.Mods[position].Folder):
 			return errors.New("steam's copy of a Workshop mod is always an external mod")
 		}
 
@@ -487,10 +461,13 @@ func (s *Service) SetExternal(workspaceID, modID string, external bool) error {
 	})
 }
 
-// UpdateMod replaces a mod's record.
+// UpdateMod replaces mod's record in workspaceID.
 func (s *Service) UpdateMod(workspaceID string, mod app.Mod) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
-		if position := slices.IndexFunc(workspace.Mods, func(other app.Mod) bool { return other.ID == mod.ID }); position >= 0 {
+		position := slices.IndexFunc(workspace.Mods, func(other app.Mod) bool {
+			return other.ID == mod.ID
+		})
+		if position >= 0 {
 			workspace.Mods[position] = mod
 		}
 
@@ -498,8 +475,6 @@ func (s *Service) UpdateMod(workspaceID string, mod app.Mod) error {
 	})
 }
 
-// createModFolder makes a mod's folder with its descriptor and the folders the
-// game expects, and returns it.
 func createModFolder(row *game.Game, dir, launcherDir, name, version string) (string, error) {
 	folder, err := resolveModFolder(dir, name)
 	if err != nil {
@@ -514,30 +489,35 @@ func createModFolder(row *game.Game, dir, launcherDir, name, version string) (st
 		return "", err
 	}
 
-	for _, rel := range row.ModFolders {
+	for _, rel := range row.ModFolderPaths() {
 		if err := os.MkdirAll(files.Join(folder, rel), 0o755); err != nil {
 			return "", err
 		}
 	}
 
-	descriptor := Descriptor{Name: name, Version: "1.0", SupportedVersion: ToSupportedVersion(version)}
+	descriptor := Descriptor{
+		Name:             name,
+		Version:          "1.0",
+		SupportedVersion: ToSupportedVersion(version),
+	}
 	if err := WriteDescriptor(row, folder, descriptor); err != nil {
 		return "", err
 	}
 
-	if isMetadata(row.ModDescriptor) {
+	if !row.LauncherDescriptor {
 		return folder, nil
 	}
 
-	// A script descriptor is listed by a .mod file in the launcher's folder.
 	launcher := encodeDescriptorScript("", descriptor) + `path="` + filepath.ToSlash(folder) + "\"\n"
-	err = files.WriteText(filepath.Join(launcherDir, files.ToSlug(name)+".mod"), files.Text{Text: launcher, Encoding: files.EncodingUTF8})
+	launcherPath := filepath.Join(launcherDir, files.ToSlug(name)+".mod")
 
-	return folder, err
+	return folder, files.WriteText(launcherPath, files.Text{
+		Text:     launcher,
+		Encoding: files.EncodingUTF8,
+	})
 }
 
-// FindLocalizationFile returns the path of a mod's localization file in a
-// language, the base one if empty. It returns false for a game with none.
+// FindLocalizationFile returns the default localization file path for a mod in language.
 func FindLocalizationFile(row *game.Game, folder, name, language string) (string, bool) {
 	language = cmp.Or(language, loc.BaseLanguage)
 	rel, ok := findLocalizationFolder(row)
@@ -545,11 +525,12 @@ func FindLocalizationFile(row *game.Game, folder, name, language string) (string
 		return "", false
 	}
 
-	return files.Join(folder, path.Join(rel, language, loc.ToLanguageFile(files.ToSlug(name), language))), true
+	fileName := loc.ToLanguageFile(files.ToSlug(name), language)
+
+	return files.Join(folder, path.Join(rel, language, fileName)), true
 }
 
-// CreateLocalization writes a localization file with only its header, in the
-// language its name ends in.
+// CreateLocalization writes an empty localization file with only its language header.
 func (s *Service) CreateLocalization(path string) error {
 	if _, err := s.FindWritable(path); err != nil {
 		return err
@@ -561,16 +542,19 @@ func (s *Service) CreateLocalization(path string) error {
 func createLocalization(file string) error {
 	language := loc.FindSuffixLanguage(file)
 	if language == "" {
-		return fmt.Errorf("%s does not end in a language, such as _l_%s.yml", filepath.Base(file), loc.BaseLanguage)
+		return fmt.Errorf("%s does not end in a language, such as _l_%s.yml",
+			filepath.Base(file), loc.BaseLanguage)
 	}
 
-	return files.WriteText(file, files.Text{Text: loc.Encode(language, nil), Encoding: files.EncodingUTF8BOM})
+	return files.WriteText(file, files.Text{
+		Text:     loc.Encode(language, nil),
+		Encoding: files.EncodingUTF8BOM,
+	})
 }
 
-// findLocalizationFolder returns the folder a game keeps localization in.
 func findLocalizationFolder(row *game.Game) (string, bool) {
-	for _, rel := range row.ModFolders {
-		if path.Base(rel) == lang.Localization {
+	for _, rel := range row.ModFolderPaths() {
+		if path.Base(rel) == lang.LocalizationDatabase {
 			return rel, true
 		}
 	}
@@ -578,8 +562,7 @@ func findLocalizationFolder(row *game.Game) (string, bool) {
 	return "", false
 }
 
-// ToSupportedVersion turns a game version into the release a mod supports, such
-// as 1.20.* for 1.20.1.2. It returns "" for a version without two numbers.
+// ToSupportedVersion converts a game version such as 1.20.1.2 into a wildcard mask 1.20.*.
 func ToSupportedVersion(version string) string {
 	release := game.ResolveRelease(version)
 	if release == "" {
@@ -589,8 +572,6 @@ func ToSupportedVersion(version string) string {
 	return release + ".*"
 }
 
-// resolveModFolder returns the folder for a mod, named after it. It fails for a
-// name with no letter or digit, and for a folder that exists.
 func resolveModFolder(dir, name string) (string, error) {
 	slug := files.ToSlug(name)
 	if slug == "" {
@@ -605,54 +586,40 @@ func resolveModFolder(dir, name string) (string, error) {
 	return folder, nil
 }
 
-// checkModFolder fails if a folder cannot be a mod: it is the game's own folder
-// or inside it, or lacks the game's descriptor.
-func checkModFolder(row *game.Game, install app.Install, dir string) error {
+func verifyModFolder(row *game.Game, install app.Install, dir string) error {
 	switch {
 	case !files.IsFolder(dir):
 		return fmt.Errorf("%s is not a folder", dir)
+
 	case files.IsWithin(install.Path, dir):
 		return fmt.Errorf("%s is the game's own folder; a mod is a folder of its own, such as one in %s",
-			dir, resolveModDir(row, install, ""))
-	case !files.IsFile(files.Join(dir, row.ModDescriptor)):
-		return fmt.Errorf("%s has no %s, so it is not a mod's folder", dir, row.ModDescriptor)
+			dir, resolveModHolder(row, install, ""))
+
+	case !files.IsFile(files.Join(dir, row.Descriptor)):
+		return fmt.Errorf("%s has no %s, so it is not a mod's folder", dir, row.Descriptor)
 	}
 
 	return nil
 }
 
-func resolveDescriptor(row *game.Game, dir string) string { return files.Join(dir, row.ModDescriptor) }
+func resolveDescriptor(row *game.Game, dir string) string {
+	return files.Join(dir, row.Descriptor)
+}
 
 func isMetadata(file string) bool {
 	return path.Ext(file) == ".json"
 }
 
-// descriptorKeys says what each key of a mod's descriptor is for. A .mod file
-// and metadata.json write most of them, some under another name.
-var descriptorKeys = map[string]string{
-	"name":                   "The mod's name, as the game's launcher shows it.",
-	"id":                     "The mod's own id, which another mod names to depend on it.",
-	"version":                "The mod's own version, which its author sets.",
-	"supported_version":      "The game version the mod is made for. A * stands for any number, as in 1.20.*.",
-	"supported_game_version": "The game version the mod is made for. A * stands for any number, as in 1.15.*.",
-	"tags":                   "The categories the mod is listed under.",
-	"picture":                "The mod's thumbnail, a picture in the mod's folder.",
-	"short_description":      "A line about the mod, shown where the mod is listed.",
-	"remote_file_id":         "The mod's id on the Steam Workshop, set when the mod is first uploaded.",
-	"replace_path":           "A folder whose earlier files the game does not load: its own, and those of mods loaded before.",
-	"replace_paths":          "The folders whose earlier files the game does not load: its own, and those of mods loaded before.",
-	"dependencies":           "The mods this one loads after, by name.",
-	"relationships":          "The mods this one depends on.",
-	"game_id":                "The game the mod is for.",
-	"game_custom_data":       "Settings that only this game reads, as replace_paths is.",
-}
+// FindDescriptorKey locates a descriptor key around offset and returns its description from
+// facts.
+func FindDescriptorKey(row *game.Game, text string, offset int) (jomini.Span, string, bool) {
+	if row == nil || len(row.DescriptorKeys) == 0 {
+		return jomini.Span{}, "", false
+	}
 
-// FindDescriptorKey returns where a descriptor's text has one of its keys
-// around an offset, and what that key is for. It returns false if the word
-// there is no key of a descriptor.
-func FindDescriptorKey(text string, offset int) (jomini.Span, string, bool) {
-	isKeyByte := func(char byte) bool { return char == '_' || char >= 'a' && char <= 'z' }
-	span := jomini.Span{Start: min(offset, len(text)), End: min(offset, len(text))}
+	isKeyByte := func(char byte) bool { return char == '_' || (char >= 'a' && char <= 'z') }
+	clamped := min(max(offset, 0), len(text))
+	span := jomini.Span{Start: clamped, End: clamped}
 	for span.Start > 0 && isKeyByte(text[span.Start-1]) {
 		span.Start--
 	}
@@ -661,9 +628,9 @@ func FindDescriptorKey(text string, offset int) (jomini.Span, string, bool) {
 		span.End++
 	}
 
-	blurb, ok := descriptorKeys[text[span.Start:span.End]]
+	description, ok := row.DescriptorKeys[text[span.Start:span.End]]
 
-	return span, blurb, ok
+	return span, description, ok
 }
 
 func parseDescriptorScript(text string) Descriptor {
@@ -675,18 +642,25 @@ func parseDescriptorScript(text string) Descriptor {
 		switch tree.Text(current.Key) {
 		case "name":
 			descriptor.Name = value
+
 		case "version":
 			descriptor.Version = value
+
 		case "supported_version":
 			descriptor.SupportedVersion = value
+
 		case "picture":
 			descriptor.Thumbnail = value
+
 		case "remote_file_id":
 			descriptor.WorkshopID = value
+
 		case "replace_path":
 			descriptor.ReplacePaths = append(descriptor.ReplacePaths, value)
+
 		case "tags":
 			descriptor.Tags = append(descriptor.Tags, listBlockValues(tree, statement)...)
+
 		case "dependencies":
 			for _, dependency := range listBlockValues(tree, statement) {
 				descriptor.Dependencies = append(descriptor.Dependencies, Dependency{ID: dependency})
@@ -706,8 +680,6 @@ func listBlockValues(tree *jomini.Tree, statement int32) []string {
 	return values
 }
 
-// decodeDescriptorMetadata decodes a metadata.json descriptor. A dependency on
-// anything but a mod, such as a DLC, is left out.
 func decodeDescriptorMetadata(text string) (Descriptor, error) {
 	var metadata struct {
 		ID               string   `json:"id"`
@@ -731,26 +703,26 @@ func decodeDescriptorMetadata(text string) (Descriptor, error) {
 	}
 
 	descriptor := Descriptor{
-		ID: metadata.ID, Name: metadata.Name, Version: metadata.Version, SupportedVersion: metadata.SupportedVersion,
-		Tags: metadata.Tags, ReplacePaths: metadata.GameCustomData.ReplacePaths, Thumbnail: metadata.Picture,
+		ID:               metadata.ID,
+		Name:             metadata.Name,
+		Version:          metadata.Version,
+		SupportedVersion: metadata.SupportedVersion,
+		Tags:             metadata.Tags,
+		ReplacePaths:     metadata.GameCustomData.ReplacePaths,
+		Thumbnail:        metadata.Picture,
 	}
 	for _, relationship := range metadata.Relationships {
 		if relationship.Kind == "dependency" && relationship.Resource == "mod" {
-			descriptor.Dependencies = append(descriptor.Dependencies, Dependency{ID: relationship.ID, Title: relationship.Title})
+			descriptor.Dependencies = append(descriptor.Dependencies, Dependency{
+				ID:    relationship.ID,
+				Title: relationship.Title,
+			})
 		}
 	}
 
 	return descriptor, nil
 }
 
-// scriptKeys are the keys encodeDescriptorScript writes itself. It keeps the
-// existing file's other statements as they are.
-var scriptKeys = []string{
-	"name", "version", "supported_version", "picture", "remote_file_id", "replace_path", "tags",
-}
-
-// encodeDescriptorScript returns a descriptor's text as script, followed by the
-// existing statements a Descriptor does not model.
 func encodeDescriptorScript(existing string, descriptor Descriptor) string {
 	var text strings.Builder
 	write := func(key, value string) {
@@ -788,8 +760,6 @@ func encodeDescriptorScript(existing string, descriptor Descriptor) string {
 	return text.String()
 }
 
-// encodeDescriptorMetadata returns a descriptor's text as metadata.json, with
-// the existing keys a Descriptor does not model.
 func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, error) {
 	fields := map[string]any{}
 	if strings.TrimSpace(existing) != "" {
@@ -805,7 +775,6 @@ func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, e
 		custom = map[string]any{}
 	}
 
-	// The appends write an empty list as [], not null.
 	custom["replace_paths"] = append([]string{}, descriptor.ReplacePaths...)
 	fields["game_custom_data"] = custom
 	fields["name"] = descriptor.Name

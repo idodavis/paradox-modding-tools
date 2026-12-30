@@ -179,7 +179,7 @@ func (f Format) IsText() bool {
 // Root is one folder laid out like the game's own: the game's, a DLC's or a
 // mod's.
 type Root struct {
-	Dir string `json:"dir"`
+	Folder string `json:"folder"`
 
 	// Origin is OriginVanilla for the game's own folders, else the mod's id.
 	Origin string `json:"origin"`
@@ -199,15 +199,15 @@ const OriginVanilla = "vanilla"
 type File struct {
 	Path string `json:"path"`
 
-	// Key is the path as paths are compared: lower case, with slashes.
-	Key string `json:"key"`
+	// FoldedPath is the path as paths are compared: lower case, with slashes.
+	FoldedPath string `json:"foldedPath"`
 
-	// Rel is the path below the file's root, with slashes, and Origin is that
-	// root's.
-	Rel    string `json:"rel"`
-	Origin string `json:"origin"`
+	// RelativePath is the path below the file's root, with slashes, and Origin
+	// is that root's.
+	RelativePath string `json:"relativePath"`
+	Origin       string `json:"origin"`
 
-	// Stage is the stage folder Rel opens with, or "" for none.
+	// Stage is the stage folder RelativePath opens with, or "" for none.
 	Stage string `json:"stage"`
 
 	Format Format `json:"format"`
@@ -219,11 +219,18 @@ type File struct {
 }
 
 // NewFile returns the file at a path below a root. It returns false, and a
-// file with no Rel, if the path is not below the root.
-func NewFile(root Root, path string) (File, bool) {
-	rel, ok := ToRel(root.Dir, path)
+// file with no RelativePath, if the path is not below the root.
+func NewFile(root Root, filePath string) (File, bool) {
+	rel, ok := ToRelativePath(root.Folder, filePath)
 	stage, _ := SplitStage(rel, root.Stages)
-	file := File{Path: path, Key: ToKey(path), Rel: rel, Origin: root.Origin, Stage: stage, Format: Classify(rel)}
+	file := File{
+		Path:         filePath,
+		FoldedPath:   FoldPath(filePath),
+		RelativePath: rel,
+		Origin:       root.Origin,
+		Stage:        stage,
+		Format:       Classify(rel),
+	}
 
 	return file, ok
 }
@@ -239,19 +246,19 @@ func SplitStage(rel string, stages []string) (stage, rest string) {
 	return "", rel
 }
 
-// StageRel returns the file's path below its stage folder, which is the path
-// the game reads it at. It is Rel for a file under no stage.
-func (f File) StageRel() string {
+// StageRelativePath returns the file's path below its stage folder, which is
+// the path the game reads it at. It is RelativePath for a file under no stage.
+func (f File) StageRelativePath() string {
 	if f.Stage == "" {
-		return f.Rel
+		return f.RelativePath
 	}
 
-	return f.Rel[len(f.Stage)+1:]
+	return f.RelativePath[len(f.Stage)+1:]
 }
 
-// Walk lists every file under a root, sorted by Rel. It skips hidden folders
-// and follows links to folders. It returns an error only if the root itself
-// cannot be read.
+// Walk lists every file under a root, sorted by RelativePath. It skips hidden
+// folders and follows links to folders. It returns an error only if the root
+// itself cannot be read.
 func Walk(root Root) ([]File, error) {
 	var mu sync.Mutex
 	var list []File
@@ -296,11 +303,13 @@ func Walk(root Root) ([]File, error) {
 		return nil
 	}
 
-	if err := fastwalk.Walk(&fastwalk.Config{Follow: true}, root.Dir, visitor); err != nil {
+	if err := fastwalk.Walk(&fastwalk.Config{Follow: true}, root.Folder, visitor); err != nil {
 		return nil, err
 	}
 
-	slices.SortFunc(list, func(file, other File) int { return strings.Compare(file.Rel, other.Rel) })
+	slices.SortFunc(list, func(file, other File) int {
+		return strings.Compare(file.RelativePath, other.RelativePath)
+	})
 
 	return list, nil
 }
@@ -318,9 +327,9 @@ func IsBinary(bytes []byte) bool {
 
 // Ignore is a list of ignore rules with gitignore's meaning. A nil Ignore
 // matches nothing.
-type Ignore []pattern
+type Ignore []ignoreRule
 
-type pattern struct {
+type ignoreRule struct {
 	glob string
 
 	// negates is set by a leading !, dirOnly by a trailing slash, and
@@ -342,7 +351,7 @@ func ParseIgnore(text string) Ignore {
 			continue
 		}
 
-		rule := pattern{}
+		rule := ignoreRule{}
 		rule.glob, rule.negates = strings.CutPrefix(line, "!")
 		rule.glob, rule.dirOnly = strings.CutSuffix(rule.glob, "/")
 		rule.glob, rule.anchored = strings.CutPrefix(rule.glob, "/")

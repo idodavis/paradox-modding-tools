@@ -12,7 +12,15 @@ import { useRoute, useRouter } from "vue-router";
 
 import type { Article } from "@internal/patch/models";
 import { day, describeCount, MARKS, plural } from "../../lib/format";
-import { classesQuery, notesQuery, patchQuery, reportQuery, stateQuery, tiesQuery, wikiPageQuery } from "../../queries";
+import {
+  lexiconDatabasesQuery,
+  patchesQuery,
+  patchQuery,
+  reportQuery,
+  stateQuery,
+  tiesQuery,
+  wikiPageQuery,
+} from "@/queries";
 import { useWorkspaceStore } from "../../stores/workspace";
 import DocumentView from "../../ui/DocumentView.vue";
 import FindBox from "../../ui/FindBox.vue";
@@ -39,23 +47,23 @@ const GROUPS: { title: string; has: (article: Article) => boolean }[] = [
   { title: "New features", has: (article) => article.new },
   { title: "", has: (article) => !article.breaking && !article.new },
 ];
-/** The lexicon class of the functions. Script changes lists the others. */
-const FUNCTIONS = "function";
+/** The lexicon database of the data functions. Script changes lists the others. */
+const DATA_FUNCTIONS = "data_function";
 const MODS_SHOWN = 3;
 
 const router = useRouter();
 const route = useRoute();
 const workspace = useWorkspaceStore();
 const { data: state } = useQuery(stateQuery);
-const { data: classes } = useQuery(classesQuery);
-const { data: notes } = useQuery(() => ({ ...notesQuery, enabled: workspace.isOpen() }));
+const { data: databases } = useQuery(lexiconDatabasesQuery);
+const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
 const { data: patch } = useQuery(() => ({ ...patchQuery(version), enabled: workspace.isOpen() }));
 const { data: allTies } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
 const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
-const note = computed(() => notes.value?.find((row) => row.version === version));
+const listed = computed(() => patches.value?.find((row) => row.version === version));
 const { data: page } = useQuery(() => ({
-  ...wikiPageQuery(note.value?.title ?? ""),
-  enabled: workspace.isOpen() && !!note.value?.title,
+  ...wikiPageQuery(listed.value?.title ?? ""),
+  enabled: workspace.isOpen() && !!listed.value?.title,
 }));
 
 const articles = computed(() => patch.value?.articles ?? []);
@@ -71,10 +79,10 @@ const ties = computed(() =>
 /** The mods whose file replaces a game file this version changed. */
 const replacing = computed(() =>
   groupBy(
-    (report.value?.patch.findings ?? []).filter(
-      (finding) => finding.code === "stale-copy" && finding.facts?.version === version,
+    (report.value?.patch.diagnostics ?? []).filter(
+      ({ code, facts }) => code === "game-file-changed-under-the-copy" && facts?.version === version,
     ),
-    (finding) => finding.name,
+    (diagnostic) => diagnostic.key,
   ),
 );
 const gameName = computed(() => state.value?.game?.name ?? "");
@@ -88,13 +96,13 @@ watch(
 /** The article whose line of mods is shown whole. */
 const opened = shallowRef("");
 
-const scriptClasses = computed(() => (classes.value ?? []).filter((own) => own.id !== FUNCTIONS));
-const dataClasses = computed(() => (classes.value ?? []).filter((own) => own.id === FUNCTIONS));
-const scriptKind = shallowRef("effect");
-const dataKind = shallowRef(FUNCTIONS);
-/** How many of the version's changed keys are functions, and how many not. */
+const scriptDatabases = computed(() => (databases.value ?? []).filter((own) => own.id !== DATA_FUNCTIONS));
+const dataDatabases = computed(() => (databases.value ?? []).filter((own) => own.id === DATA_FUNCTIONS));
+const scriptDatabase = shallowRef("effect");
+const dataDatabase = shallowRef(DATA_FUNCTIONS);
+/** How many of the version's changed keys are data functions, and how many not. */
 const changed = computed(() => {
-  const functions = dataClasses.value[0]?.database;
+  const functions = dataDatabases.value[0]?.database;
   const changes = patch.value?.dumpChanges ?? [];
   const data = changes.filter((change) => change.database === functions).length;
   return { data, script: changes.length - data };
@@ -111,13 +119,13 @@ const tabs = computed(() => [
 const shown = computed(() => {
   if (tabs.value.some((row) => row.value === tab)) return tab;
   if (articles.value.length) return "digest";
-  return note.value?.title ? "notes" : "script";
+  return listed.value?.title ? "notes" : "script";
 });
 /** The digest as one document: each group's heading, then its articles. */
 const digest = computed(() =>
   GROUPS.map(({ title, has }) => {
-    const listed = articles.value.filter(has);
-    return (title && listed.length ? `<h1>${title}</h1>` : "") + listed.map((article) => article.html).join("");
+    const held = articles.value.filter(has);
+    return (title && held.length ? `<h1>${title}</h1>` : "") + held.map((article) => article.html).join("");
   }).join(""),
 );
 const fileList = useTemplateRef("fileList");
@@ -125,7 +133,7 @@ const fileList = useTemplateRef("fileList");
 const found = shallowRef("");
 
 function showFile(index: number): void {
-  found.value = gameFiles.value[index]?.rel ?? "";
+  found.value = gameFiles.value[index]?.relativePath ?? "";
   fileList.value?.virtualizer?.scrollToIndex(index, { align: "center" });
 }
 
@@ -143,7 +151,7 @@ function isUntied(id: string): boolean {
   <section class="flex min-h-0 min-w-0 grow flex-col bg-(--bg-0)">
     <div class="flex h-13 shrink-0 items-center gap-3 border-b border-default px-6">
       <h1 class="truncate text-16">Update {{ version }}</h1>
-      <span v-if="note?.released" class="text-12 whitespace-nowrap text-dimmed">{{ note.released }}</span>
+      <span v-if="listed?.released" class="text-12 whitespace-nowrap text-dimmed">{{ listed.released }}</span>
       <span v-if="patch?.version" class="min-w-0 truncate text-12 text-dimmed">
         {{ patch.local ? "Compared by PMT" : `Digest by the ${gameName} Modding Co-op, compared` }}
         with {{ patch.base || "nothing before it" }}
@@ -173,7 +181,7 @@ function isUntied(id: string): boolean {
       <FindBox
         v-if="shown === 'files' && gameFiles.length"
         v-model:term="term"
-        :texts="gameFiles.map((file) => file.rel)"
+        :texts="gameFiles.map((file) => file.relativePath)"
         class="w-72"
         @hit="showFile"
         @close="((term = ''), (found = ''))"
@@ -185,7 +193,7 @@ function isUntied(id: string): boolean {
       <UEmpty
         v-else
         icon="i-lucide-newspaper"
-        :title="note?.title ? 'Reading the wiki\'s notes' : `The wiki has no notes for ${version}`"
+        :title="listed?.title ? 'Reading the wiki\'s notes' : `The wiki has no notes for ${version}`"
         size="sm"
         class="m-auto"
       />
@@ -234,18 +242,18 @@ function isUntied(id: string): boolean {
 
     <LexiconList
       v-else-if="shown === 'script'"
-      v-model:kind="scriptKind"
+      v-model:database="scriptDatabase"
       v-model:filter="term"
-      :classes="scriptClasses"
+      :databases="scriptDatabases"
       :start="patch.base"
       :end="version"
     />
 
     <LexiconList
       v-else-if="shown === 'data'"
-      v-model:kind="dataKind"
+      v-model:database="dataDatabase"
       v-model:filter="term"
-      :classes="dataClasses"
+      :databases="dataDatabases"
       :start="patch.base"
       :end="version"
     />
@@ -271,11 +279,11 @@ function isUntied(id: string): boolean {
     >
       <div
         class="flex h-7 items-center gap-3 rounded-sm px-2 font-mono text-12 text-toned"
-        :class="item.rel === found && 'bg-(--accent-soft) ring-1 ring-primary'"
+        :class="item.relativePath === found && 'bg-(--accent-soft) ring-1 ring-primary'"
       >
         <span class="w-16 shrink-0 text-11" :class="MARKS[item.status]?.color">{{ item.status }}</span>
-        <span class="min-w-0 truncate" :title="item.rel">{{ item.rel }}</span>
-        <OriginChip v-for="finding in replacing[item.rel]" :key="finding.origin" :origin="finding.origin" dot />
+        <span class="min-w-0 truncate" :title="item.relativePath">{{ item.relativePath }}</span>
+        <OriginChip v-for="{ origin } in replacing[item.relativePath]" :key="origin" :origin="origin" dot />
       </div>
     </UScrollArea>
   </section>

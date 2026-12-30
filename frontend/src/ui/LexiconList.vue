@@ -1,28 +1,28 @@
 <!--
-  The game's keys of one lexicon class, with the class tabs, a filter and a
-  letter rail. A row opens to the key's card, and says what the patches of a
-  range of versions did to it.
+  The game's keys of one lexicon database, with the database tabs, a filter
+  and a letter rail. A row opens to the key's hover card, and says what the
+  patches of a version range did to it.
 -->
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 
 import { Status } from "@internal/schema/models";
-import type { Class } from "@services/lsp/models";
+import type { LexiconDatabase } from "@services/editor/models";
 
-import { describeCount, MARKS, matchQuery } from "../lib/format";
-import { lexiconKeyQuery, lexiconQuery } from "../queries";
-import { useWorkspaceStore } from "../stores/workspace";
+import { describeCount, MARKS, matchQuery } from "@/lib/format";
+import { lexiconKeyQuery, lexiconQuery } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
 import HoverCard from "./HoverCard.vue";
 import ScriptSnippet from "./ScriptSnippet.vue";
 import SourceLink from "./SourceLink.vue";
 
 const {
-  classes,
+  databases,
   start = "",
   end = "",
 } = defineProps<{
-  classes: Class[];
+  databases: LexiconDatabase[];
   /**
    * The versions the list is of, so that it holds only the rows they changed.
    * With neither, it holds every row, unmarked.
@@ -30,23 +30,24 @@ const {
   start?: string;
   end?: string;
 }>();
-const kind = defineModel<string>("kind", { required: true });
+/** The id of the database listed. */
+const database = defineModel<string>("database", { required: true });
 const filter = defineModel<string>("filter", { default: "" });
 
 const workspace = useWorkspaceStore();
 const open = shallowRef("");
-watch(kind, () => (open.value = ""));
+watch(database, () => (open.value = ""));
 
 const { data: rows, isPending } = useQuery(() => ({
-  ...lexiconQuery({ kind: kind.value, start, end }),
+  ...lexiconQuery({ database: database.value, start, end }),
   enabled: workspace.isOpen(),
 }));
-const visible = computed(() => (rows.value ?? []).filter((row) => matchQuery(filter.value, row.name, row.blurb)));
-const label = computed(() => classes.find((own) => own.id === kind.value)?.label.toLowerCase() ?? "");
-const opened = computed(() => visible.value.find((row) => row.name === open.value));
-// A scripted effect or trigger is no key of the dumps, so it has no card.
-const { data: card } = useQuery(() => ({
-  ...lexiconKeyQuery({ kind: kind.value, name: open.value }),
+const visible = computed(() => (rows.value ?? []).filter((row) => matchQuery(filter.value, row.key, row.description)));
+const label = computed(() => databases.find((own) => own.id === database.value)?.label.toLowerCase() ?? "");
+const opened = computed(() => visible.value.find((row) => row.key === open.value));
+// A scripted effect or trigger is no key of the dumps, so it has no hover card.
+const { data: hoverCard } = useQuery(() => ({
+  ...lexiconKeyQuery({ database: database.value, key: open.value }),
   enabled: workspace.isOpen() && !!opened.value && !opened.value.defined,
 }));
 
@@ -55,7 +56,7 @@ type LetterStart = { letter: string; index: number };
 const list = useTemplateRef("list");
 const letters = computed(() =>
   visible.value.reduce<LetterStart[]>((starts, row, index) => {
-    const letter = initial(row.name);
+    const letter = initial(row.key);
     return starts.at(-1)?.letter === letter ? starts : [...starts, { letter, index }];
   }, []),
 );
@@ -78,7 +79,7 @@ function markLetter(): void {
   const jumped = letters.value.find((entry) => entry.letter === topLetter.value);
   if (atEnd && jumped && jumped.index >= first) return;
 
-  topLetter.value = initial(visible.value[first]?.name ?? "");
+  topLetter.value = initial(visible.value[first]?.key ?? "");
 }
 
 function jump(entry: LetterStart): void {
@@ -89,21 +90,21 @@ function jump(entry: LetterStart): void {
 /** estimateSize returns the height a row is drawn at before it is measured. */
 function estimateSize(index: number): number {
   const row = visible.value[index];
-  if (row?.name === open.value) return 320;
-  return row?.blurb ? 48 : 30;
+  if (row?.key === open.value) return 320;
+  return row?.description ? 48 : 30;
 }
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div v-if="classes.length > 1" class="shrink-0 px-3 pt-2">
+    <div v-if="databases.length > 1" class="shrink-0 px-3 pt-2">
       <UTabs
-        :model-value="kind"
-        :items="classes"
+        :model-value="database"
+        :items="databases"
         value-key="id"
         :content="false"
         size="xs"
-        @update:model-value="kind = String($event)"
+        @update:model-value="database = String($event)"
       />
     </div>
     <div class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
@@ -127,19 +128,19 @@ function estimateSize(index: number): number {
       >
         <div
           class="flex flex-col border-b border-default"
-          :class="item.name === open && 'm-2 rounded-lg border bg-elevated shadow-md'"
+          :class="item.key === open && 'm-2 rounded-lg border bg-elevated shadow-md'"
         >
           <button
             type="button"
             class="flex w-full flex-col gap-0.5 px-3.5 py-1.75 text-start"
-            :aria-expanded="item.name === open"
-            @click="open = item.name === open ? '' : item.name"
+            :aria-expanded="item.key === open"
+            @click="open = item.key === open ? '' : item.key"
           >
             <span class="flex min-w-0 items-center gap-2">
               <span
                 class="truncate font-mono text-13 font-medium text-highlighted"
                 :class="item.status === Status.StatusRemoved && 'text-dimmed line-through decoration-error'"
-                >{{ item.name }}</span
+                >{{ item.key }}</span
               >
               <span
                 v-if="item.status"
@@ -151,15 +152,17 @@ function estimateSize(index: number): number {
                 <span class="font-mono font-normal text-dimmed">{{ item.version }}</span>
               </span>
             </span>
-            <span v-if="item.blurb && item.name !== open" class="truncate text-12 text-dimmed">{{ item.blurb }}</span>
+            <span v-if="item.description && item.key !== open" class="truncate text-12 text-dimmed">
+              {{ item.description }}
+            </span>
           </button>
-          <template v-if="item.name === open">
-            <HoverCard v-if="card" :card="card" class="border-t border-default" />
-            <div v-if="item.defined || item.usage" class="flex flex-col gap-2 border-t border-default px-3.5 py-2.5">
+          <template v-if="item.key === open">
+            <HoverCard v-if="hoverCard" :hover-card="hoverCard" class="border-t border-default" />
+            <div v-if="item.defined || item.example" class="flex flex-col gap-2 border-t border-default px-3.5 py-2.5">
               <SourceLink v-if="item.defined" :place="item.defined.place" :line="item.defined.line" class="text-11" />
               <ScriptSnippet
-                v-if="item.usage"
-                :text="item.usage"
+                v-if="item.example"
+                :text="item.example"
                 class="rounded-md border border-default px-2.5 pb-1.5"
               />
             </div>

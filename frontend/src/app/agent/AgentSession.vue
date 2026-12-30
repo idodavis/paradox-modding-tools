@@ -10,7 +10,7 @@ import { refDebounced, until, useEventBus, useEventListener, useIntervalFn, useT
 import { groupBy } from "es-toolkit";
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
-import { State, type File } from "@services/agent/models";
+import { FileState, type File } from "@services/agent/models";
 import type { Skeleton } from "@services/app/models";
 import { ShowFolder } from "@services/app/service";
 import type { Chip } from "@services/mcp/models";
@@ -121,7 +121,7 @@ const followed = computed(() =>
 );
 // The user's own mods that joined the workspace after the session's agent started, whose files it misses.
 const joined = computed(() =>
-  session.id ? workspace.listOwnMods().filter((mod) => !session.folders.includes(mod.dir)) : [],
+  session.id ? workspace.listOwnMods().filter((mod) => !session.folders.includes(mod.folder)) : [],
 );
 // The line over what the session's agent follows shows once the agent runs, unless the user turned it off.
 const isFollowingShown = computed(
@@ -197,14 +197,14 @@ const fileGroups = computed(() => [
   {
     id: "files",
     label: "Files",
-    items: (places.value ?? []).map((place) => ({ label: place.rel, onSelect: () => pick(toChip(place)) })),
+    items: (places.value ?? []).map((place) => ({ label: place.relativePath, onSelect: () => pick(toChip(place)) })),
   },
   {
     id: "definitions",
     label: "Definitions",
     items: (definitions.value ?? []).map(({ name, database, site }) => ({
       label: name,
-      suffix: `${database} · ${site.place.rel}:${site.line}`,
+      suffix: `${database} · ${site.place.relativePath}:${site.line}`,
       onSelect: () => pick(toChip(site.place, name, site.line, site.range.endLineNumber || site.line)),
     })),
   },
@@ -432,7 +432,7 @@ function answer(optionId: string | null): void {
  * toChip returns a file as a chip: the whole file under its path in its
  * root, or the given lines of it under the given label.
  */
-function toChip(place: Place, label = place.rel || place.name, startLine = 0, endLine = 0): Chip {
+function toChip(place: Place, label = place.relativePath || place.name, startLine = 0, endLine = 0): Chip {
   return { label, path: place.path, startLine, endLine, text: "" };
 }
 
@@ -518,7 +518,7 @@ function describeFollowed(): string {
 
 /** lookupChip returns the chip of what the session's agent does with a file. */
 function lookupChip(file: File) {
-  return FILE_STATES[file.states?.[session.agent.id] ?? State.StateUnseen];
+  return FILE_STATES[file.states?.[session.agent.id] ?? FileState.StateUnseen];
 }
 
 /** createFile makes a skill, a command or a subagent in the folder of an origin, and opens it in the editor. */
@@ -592,7 +592,7 @@ function describeSource(source = ""): string {
               class="flex items-center gap-2 text-start hover:underline"
               @click="file.place.isDir ? ShowFolder(file.place.path) : editor.show(file.place)"
             >
-              <span class="font-mono">{{ file.place.rel || file.place.name }}</span>
+              <span class="font-mono">{{ file.place.relativePath || file.place.name }}</span>
               <span class="min-w-0 grow truncate text-dimmed">
                 {{ file.place.origin ? workspace.originName(file.place.origin) : "Your home folder" }}
               </span>
@@ -640,13 +640,13 @@ function describeSource(source = ""): string {
       <div v-else-if="empty" class="flex flex-col gap-2">
         <span class="text-12 text-dimmed">Ask {{ session.agent.name }} anything, or start with a task.</span>
         <UButton
-          v-for="task in toolView.tasks"
-          :key="task.name"
-          :label="task.title"
+          v-for="toolPrompt in toolView.toolPrompts"
+          :key="toolPrompt.name"
+          :label="toolPrompt.title"
           icon="i-lucide-sparkles"
           variant="outline"
           class="self-start"
-          @click="agent.prompt(session, task.text, [])"
+          @click="agent.prompt(session, toolPrompt.text, [])"
         />
       </div>
 

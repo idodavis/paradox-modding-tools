@@ -1,18 +1,18 @@
-<!-- Every difference the next upload makes on Steam, with the picked one beside Steam's copy. -->
 <script setup lang="ts">
-import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
 import { onKeyStroke } from "@vueuse/core";
+import { computed } from "vue";
 
-import { useShown } from "../../app/pages";
-import { day, describeAge, describeDifferenceLabel, MARKS, toDifferenceId, toSentence } from "../../lib/format";
-import { comparedFileQuery, fileUrl, useComparison } from "../../queries";
-import { useWorkspaceStore } from "../../stores/workspace";
-import CompareView from "../../ui/CompareView.vue";
-import StatusFacts from "../../ui/StatusFacts.vue";
-import DifferenceList from "./DifferenceList.vue";
+import { useShown } from "@/app/pages";
+import { day, describeAge, describeDifferenceLabel, MARKS, toDifferenceId, toSentence } from "@/lib/format";
+import { comparedFileQuery, fileUrl, useComparison } from "@/queries";
+import { useWorkspaceStore } from "@/stores/workspace";
+import CompareView from "@/ui/CompareView.vue";
+import StatusFacts from "@/ui/StatusFacts.vue";
 import { Format } from "@internal/files/models";
-import type { Comparison, Listing } from "@services/steam/models";
+import type { Comparison, Listing } from "@services/publish/models";
+
+import DifferenceList from "./DifferenceList.vue";
 
 /** FACTS is the status bar's hint on how to leave the compare. */
 const FACTS = [{ label: "Esc", value: "returns to the page" }];
@@ -34,7 +34,7 @@ const visible = useShown();
 
 const groups = computed(() =>
   [
-    { label: "Page", differences: comparison.page ?? [] },
+    { label: "Page", differences: comparison.listing ?? [] },
     { label: "Files", differences: comparison.files ?? [] },
   ].filter(({ differences }) => differences.length),
 );
@@ -42,11 +42,13 @@ const current = computed(() =>
   groups.value.flatMap((group) => group.differences).find((difference) => toDifferenceId(difference) === picked.value),
 );
 const file = computed(() =>
-  current.value?.field === "file" ? comparison.upload.files?.find((one) => one.rel === current.value?.rel) : undefined,
+  current.value?.field === "file"
+    ? comparison.upload.files?.find((one) => one.relativePath === current.value?.relativePath)
+    : undefined,
 );
 const textual = computed(() => file.value?.format !== Format.FormatImage && file.value?.format !== Format.FormatBinary);
 const { data: sides } = useQuery(() => ({
-  ...comparedFileQuery({ modId, key: listingKey, rel: current.value?.rel ?? "" }),
+  ...comparedFileQuery({ modId, key: listingKey, relativePath: current.value?.relativePath ?? "" }),
   enabled: enabled.value && current.value?.field === "file" && textual.value,
 }));
 const texts = computed(() => {

@@ -10,15 +10,15 @@ import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
 import { groupBy, sortBy, sumBy, uniq } from "es-toolkit";
 
-import type { Finding } from "@services/health/models";
+import type { Diagnostic } from "@services/health/models";
 import { compareWithGame } from "../../app/commands";
 import { describeCount, list, plural } from "../../lib/format";
-import { keys, notesQuery, reportQuery, stateQuery, tiesQuery, useLevels } from "../../queries";
-import { toFindingPrompt, useAgentStore } from "../../stores/agent";
+import { keys, patchesQuery, reportQuery, stateQuery, tiesQuery, useSeverities } from "@/queries";
+import { toDiagnosticPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "../../stores/editor";
 import { useWorkspaceStore } from "../../stores/workspace";
-import LevelMeter from "../../ui/LevelMeter.vue";
 import OriginChip from "../../ui/OriginChip.vue";
+import SeverityMeter from "@/ui/SeverityMeter.vue";
 import SourceLink from "../../ui/SourceLink.vue";
 import VerdictHead from "../../ui/VerdictHead.vue";
 import ImpactBlock from "./ImpactBlock.vue";
@@ -28,48 +28,48 @@ const PANES = [{ slot: "list", defaultSize: 34, minSize: 20, maxSize: 60 }, { sl
 const agent = useAgentStore();
 const workspace = useWorkspaceStore();
 const editor = useEditorStore();
-const [DefineFix, ShowFix] = createReusableTemplate<{ finding: Finding }>();
+const [DefineFix, ShowFix] = createReusableTemplate<{ diagnostic: Diagnostic }>();
 const cache = useQueryCache();
 const { data: state } = useQuery(stateQuery);
-const { findLevel } = useLevels();
-const { data: notes } = useQuery(() => ({ ...notesQuery, enabled: workspace.isOpen() }));
+const { findSeverity } = useSeverities();
+const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
 const { data: ties } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
 const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
 
 /** The game's version, where every mod's patches end. */
 const end = computed(() => state.value?.install.version ?? "");
-/** The releases with known changes, newest first. */
-const releases = computed(() =>
-  (notes.value ?? []).filter((note) => note.known && !note.beta).map((note) => note.version),
+/** The versions with known changes, newest first. */
+const versions = computed(() =>
+  (patches.value ?? []).filter((patch) => patch.known && !patch.beta).map((patch) => patch.version),
 );
 const chosen = shallowRef("");
 
 /** The mods, each with what the patches changed under it. */
 const cards = computed(() => {
-  const findings = groupBy(report.value?.patch.findings ?? [], (finding) => finding.origin);
+  const diagnostics = groupBy(report.value?.patch.diagnostics ?? [], (diagnostic) => diagnostic.origin);
   const tied = groupBy(ties.value ?? [], (tie) => tie.modId);
   return workspace.listMods().map((mod) => {
-    const codes = groupBy(findings[mod.id] ?? [], (finding) => finding.code);
-    const renamed = codes["patch-renamed"] ?? [];
-    const removed = codes["patch-removed"] ?? [];
-    const files = codes["stale-copy"] ?? [];
-    const definitions = codes["stale-definition"] ?? [];
+    const byCode = groupBy(diagnostics[mod.id] ?? [], (diagnostic) => diagnostic.code);
+    const renamed = byCode["renamed-by-a-game-patch"] ?? [];
+    const removed = byCode["removed-by-a-game-patch"] ?? [];
+    const files = byCode["game-file-changed-under-the-copy"] ?? [];
+    const definitions = byCode["game-definition-changed-under-the-copy"] ?? [];
     const breaking = (tied[mod.id] ?? []).filter((tie) => tie.breaking);
     const added = (tied[mod.id] ?? []).filter((tie) => tie.new);
     const counts = [
-      { word: "renamed", count: renamed.length, color: levelColor(renamed[0]) },
-      { word: "removed", count: removed.length, color: levelColor(removed[0]) },
-      { word: files.length === 1 ? "file" : "files", count: files.length, color: levelColor(files[0]) },
+      { word: "renamed", count: renamed.length, color: severityColor(renamed[0]) },
+      { word: "removed", count: removed.length, color: severityColor(removed[0]) },
+      { word: files.length === 1 ? "file" : "files", count: files.length, color: severityColor(files[0]) },
       {
         word: definitions.length === 1 ? "definition" : "definitions",
         count: definitions.length,
-        color: levelColor(definitions[0]),
+        color: severityColor(definitions[0]),
       },
       { word: "breaking", count: breaking.length, color: "error" },
       { word: "new", count: added.length, color: "success" },
     ].filter((row) => row.count);
     // Where the mod's descriptor names another game version than the game's.
-    const version = codes["supported-version"]?.[0]?.sites?.[0];
+    const version = byCode["made-for-another-game-version"]?.[0]?.sites?.[0];
     // Made for the game's version, as Go judged it, and nothing changed in it.
     const quiet = !!mod.start && mod.judged && !counts.length && !version;
     return { mod, renamed, removed, files, definitions, breaking, added, counts, quiet, version };
@@ -99,11 +99,10 @@ const groups = computed(() => {
 const current = computed(() => ranked.value.find((card) => card.mod.id === chosen.value) ?? groups.value[0]?.cards[0]);
 /** The user's own mods, which the panels count. */
 const owned = computed(() => cards.value.filter((card) => !card.mod.external));
-/** The chosen mod's blocks of names and of notes that name what it holds. */
-const nameBlocks = computed(() => [
-  { tone: "error", title: "Names the game renamed", findings: current.value?.renamed ?? [] },
-  { tone: "error", title: "Names the game removed", findings: current.value?.removed ?? [] },
-  { tone: "warning", title: "Game definitions your mod overrides", findings: current.value?.definitions ?? [] },
+const keyBlocks = computed(() => [
+  { tone: "error", title: "Keys the game renamed", diagnostics: current.value?.renamed ?? [] },
+  { tone: "error", title: "Keys the game removed", diagnostics: current.value?.removed ?? [] },
+  { tone: "warning", title: "Game definitions your mod overrides", diagnostics: current.value?.definitions ?? [] },
 ]);
 const tieBlocks = computed(() => [
   {
@@ -123,8 +122,8 @@ const panels = computed(() => {
   const definitionCount = sumBy(withFiles, (card) => card.definitions.length);
   const breaking = sumBy(owned.value, (card) => card.breaking.length);
   const added = sumBy(owned.value, (card) => card.added.length);
-  const versions = owned.value.flatMap((card) => [...card.breaking, ...card.added].map((tie) => tie.version));
-  const shownNames = uniq(names.map((finding) => finding.name));
+  const tieVersions = owned.value.flatMap((card) => [...card.breaking, ...card.added].map((tie) => tie.version));
+  const shownNames = uniq(names.map((diagnostic) => diagnostic.key));
   const nameMore = shownNames.length > 2 ? [`${describeCount(shownNames.length - 2)} more`] : [];
   return [
     {
@@ -141,7 +140,7 @@ const panels = computed(() => {
       note: [
         list([...shownNames.slice(0, 2), ...nameMore]),
         list(withNames.map((card) => workspace.originName(card.mod.id))),
-        list(uniq(names.map((finding) => finding.facts?.version ?? ""))),
+        list(uniq(names.map((diagnostic) => diagnostic.facts?.version ?? ""))),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -149,7 +148,7 @@ const panels = computed(() => {
     {
       icon: "i-lucide-file",
       kicker: "Game files and definitions your mods replace",
-      color: withFiles.length ? levelColor(withFiles[0]?.files[0] ?? withFiles[0]?.definitions[0]) : "success",
+      color: withFiles.length ? severityColor(withFiles[0]?.files[0] ?? withFiles[0]?.definitions[0]) : "success",
       verdict: describeVerdict(
         [
           { count: fileCount, word: fileCount === 1 ? "file changed" : "files changed" },
@@ -175,7 +174,7 @@ const panels = computed(() => {
         ],
         "Nothing names your mods",
       ),
-      note: versions.length ? `From ${list(uniq(versions))}, naming what your mods write` : "",
+      note: tieVersions.length ? `From ${list(uniq(tieVersions))}, naming what your mods write` : "",
     },
   ];
 });
@@ -188,8 +187,8 @@ const { mutate: setBase } = useMutation({
   onSuccess: refresh,
 });
 
-function levelColor(finding: Finding | undefined): string {
-  return findLevel(finding?.level)?.color ?? "info";
+function severityColor(diagnostic: Diagnostic | undefined): string {
+  return findSeverity(diagnostic?.severity)?.color ?? "info";
 }
 
 /**
@@ -221,7 +220,7 @@ function describeEmpty({ mod }: Card): string {
 <template>
   <div class="flex min-h-0 flex-col gap-3.5 px-6 py-4">
     <!-- A change under the user's own mod can be handed to the agent. -->
-    <DefineFix v-slot="{ finding }">
+    <DefineFix v-slot="{ diagnostic }">
       <UTooltip v-if="agent.current && !current?.mod.external" :text="`Fix with ${agent.current.name}`">
         <UButton
           icon="i-lucide-sparkles"
@@ -230,7 +229,7 @@ function describeEmpty({ mod }: Card): string {
           square
           class="shrink-0"
           :aria-label="`Fix with ${agent.current.name}`"
-          @click="agent.ask(toFindingPrompt(finding))"
+          @click="agent.ask(toDiagnosticPrompt(diagnostic))"
         />
       </UTooltip>
     </DefineFix>
@@ -290,7 +289,7 @@ function describeEmpty({ mod }: Card): string {
                   <span class="font-mono text-11.5 whitespace-nowrap text-dimmed">{{ describeRange(card) }}</span>
                 </span>
                 <template v-if="!card.quiet">
-                  <LevelMeter :segments="card.counts" :scale="busiest" />
+                  <SeverityMeter :segments="card.counts" :scale="busiest" />
                   <span class="flex items-center gap-2.5 text-11.5 whitespace-nowrap text-dimmed">
                     <span v-for="row in card.counts" :key="row.word">
                       <b class="font-semibold" :style="{ color: `var(--ui-${row.color})` }">
@@ -316,10 +315,10 @@ function describeEmpty({ mod }: Card): string {
               <span class="font-mono text-12 whitespace-nowrap text-dimmed">{{ describeRange(current) }}</span>
               <span class="grow" />
               <UButton
-                label="Open in the IDE"
+                label="Open in Code"
                 icon="i-lucide-code"
                 variant="ghost"
-                :to="{ name: 'workspace-ide', params: { id: workspace.activeId() } }"
+                :to="{ name: 'code', params: { id: workspace.activeId() } }"
               />
             </div>
             <!-- Someone else's mod is never patched, and one made for the -->
@@ -332,7 +331,7 @@ function describeEmpty({ mod }: Card): string {
                 <span>No version given, so PMT compares from</span>
                 <USelectMenu
                   :model-value="current.mod.base || undefined"
-                  :items="releases"
+                  :items="versions"
                   :search-input="false"
                   placeholder="Pick a version"
                   size="xs"
@@ -370,40 +369,42 @@ function describeEmpty({ mod }: Card): string {
               >
                 <div class="flex min-w-0 flex-col gap-3.5">
                   <ImpactBlock
-                    v-for="block in nameBlocks"
+                    v-for="block in keyBlocks"
                     :key="block.title"
-                    v-slot="{ row: finding }"
+                    v-slot="{ row: diagnostic }"
                     :tone="block.tone"
                     icon="i-lucide-tag"
                     :title="block.title"
-                    :rows="block.findings"
+                    :rows="block.diagnostics"
                   >
                     <div class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12">
                       <code
                         class="font-mono"
                         :class="
-                          finding.facts?.replacement ? 'text-toned line-through decoration-error' : 'text-highlighted'
+                          diagnostic.facts?.replacement
+                            ? 'text-toned line-through decoration-error'
+                            : 'text-highlighted'
                         "
-                        >{{ finding.name }}</code
+                        >{{ diagnostic.key }}</code
                       >
-                      <template v-if="finding.facts?.replacement">
+                      <template v-if="diagnostic.facts?.replacement">
                         <UIcon name="i-lucide-arrow-right" class="size-3.5 shrink-0 text-dimmed" />
-                        <code class="font-mono text-(--syn-reference)">{{ finding.facts.replacement }}</code>
+                        <code class="font-mono text-(--syn-reference)">{{ diagnostic.facts.replacement }}</code>
                       </template>
                       <span class="grow" />
-                      <span v-if="finding.count > 1" class="text-11 whitespace-nowrap text-dimmed">
-                        +{{ describeCount(finding.count - 1) }} more
+                      <span v-if="diagnostic.count > 1" class="text-11 whitespace-nowrap text-dimmed">
+                        +{{ describeCount(diagnostic.count - 1) }} more
                       </span>
                       <SourceLink
-                        v-if="finding.sites?.[0]"
-                        :place="finding.sites[0].place"
-                        :line="finding.sites[0].line"
+                        v-if="diagnostic.sites?.[0]"
+                        :place="diagnostic.sites[0].place"
+                        :line="diagnostic.sites[0].line"
                         short
                         plain
                         class="max-w-75"
                       />
-                      <span class="font-mono text-11 text-dimmed">{{ finding.facts?.version }}</span>
-                      <ShowFix :finding="finding" />
+                      <span class="font-mono text-11 text-dimmed">{{ diagnostic.facts?.version }}</span>
+                      <ShowFix :diagnostic="diagnostic" />
                     </div>
                   </ImpactBlock>
 
@@ -414,17 +415,17 @@ function describeEmpty({ mod }: Card): string {
                     title="Game files your mod replaces"
                     :rows="current.files"
                   >
-                    <!-- The finding's site is the mod's own file: its name -->
+                    <!-- The diagnostic's site is the mod's own file: its path -->
                     <!-- opens it, and the button compares it with the game's. -->
                     <div class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12">
                       <button
                         type="button"
                         class="min-w-0 truncate font-mono text-highlighted hover:underline"
-                        :title="`Open your mod's ${file.name}`"
+                        :title="`Open your mod's ${file.key}`"
                         :disabled="!file.sites?.[0]"
                         @click="file.sites?.[0] && editor.show(file.sites[0].place)"
                       >
-                        {{ file.name }}
+                        {{ file.key }}
                       </button>
                       <span class="grow" />
                       <UButton
@@ -438,7 +439,7 @@ function describeEmpty({ mod }: Card): string {
                       <span class="font-mono text-11 whitespace-nowrap text-warning">
                         {{ file.facts?.status }} {{ file.facts?.version }}
                       </span>
-                      <ShowFix :finding="file" />
+                      <ShowFix :diagnostic="file" />
                     </div>
                   </ImpactBlock>
                 </div>

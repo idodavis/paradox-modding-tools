@@ -1,6 +1,3 @@
-// review.go keeps the review of the files a coding agent edits: the text
-// each had before the agent's edits, until the user keeps or undoes them.
-
 package workspace
 
 import (
@@ -18,74 +15,45 @@ import (
 	"paradox-modding-tools/internal/jomini"
 )
 
-// A Hunk is one run of lines an edit changed in a file, an agent's or the
-// game's.
+// Hunk is one run of lines an edit changed in a file.
 type Hunk struct {
-	// Before holds the run's lines before the edit and After its lines after
-	// it.
 	Before []string `json:"before"`
 	After  []string `json:"after"`
 }
 
-// A Review is a file under review as the page lists it.
+// Review is a file under review as the Code page lists it.
 type Review struct {
 	Place
-
-	// Added and Removed count the lines the file's text adds and removes
-	// against its baseline.
 	Added   int `json:"added"`
 	Removed int `json:"removed"`
 }
 
-// A fileReview is one file's baseline: its text from before the agent's
-// edits that are not kept yet. It is written in the file's own line endings,
-// so that writing it back is exact.
 type fileReview struct {
 	path     string
 	baseline string
-
-	// isNew is true if the agent created the file.
-	isNew bool
-
-	// turns holds the file's text from before each turn of an agent that
-	// changed it since the review started, the earliest turn first.
-	turns []turnText
+	isNew    bool
+	turns    []turnText
 }
 
-// A turnText is a file's text from before one turn of an agent changed it,
-// under the page's id for that turn.
 type turnText struct {
 	turn string
 	text string
 }
 
-// unsavedText is the error of a change to a file whose text the editor
-// holds unsaved.
-const unsavedText = "it has unsaved text in the editor: save or revert it first"
+const (
+	unsavedText = "it has unsaved text in the editor: save or revert it first"
+	tabSpaces   = "  "
+)
 
-// tabSpaces is what an agent's diff can write in place of each tab of a
-// file's line.
-const tabSpaces = "  "
-
-// TrackEdits starts the review of a file an agent edits, given the edits one
-// turn's tool call made to it as hunks, earliest first. The baseline is the
-// file's text on disk with the edits undone, or "" for a file the agent
-// created that is not on disk yet. A file that has a review already keeps its
-// baseline, and that same text is kept as the file's text from before the
-// turn, unless the turn has one. A file outside the workspace is reviewed
-// like any other, and its folder is watched from then on, so that its changes
-// on disk are seen. It returns an error, and starts no review, if no
-// workspace is open, the file is the game's or an external mod's or cannot be
-// read, an edit has no hunk, or a hunk's lines are not in the file once. A
-// file under review whose edits cannot be undone keeps no text for the turn.
+// TrackEdits starts or extends the review of a file edited by a coding agent during turn.
 func (s *Service) TrackEdits(path string, edits [][]Hunk, isNew bool, turn string) error {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return err
 	}
 
-	place := ws.Locate(ws.Mods.Load(), path)
-	if err := ws.checkWritable(place); err != nil {
+	place := ws.Locate(path)
+	if err := ws.verifyWritable(place); err != nil {
 		return err
 	}
 
@@ -104,23 +72,22 @@ func (s *Service) TrackEdits(path string, edits [][]Hunk, isNew bool, turn strin
 		return err
 	}
 
-	// a review or a turn another call added meanwhile is kept
-	key := files.ToKey(path)
-	ws.reviewsMu.Lock()
-	review, isTracked = ws.reviews[key]
+	key := files.FoldPath(path)
+	ws.state.reviewsMu.Lock()
+	review, isTracked = ws.state.reviews[key]
 	if !isTracked {
 		review = fileReview{path: path, baseline: turnBaseline, isNew: isNew}
 	}
 
 	if review.findTurn(turn) < 0 {
 		review.turns = append(review.turns, turnText{turn: turn, text: turnBaseline})
-		ws.reviews[key] = review
+		ws.state.reviews[key] = review
 	}
-	ws.reviewsMu.Unlock()
+	ws.state.reviewsMu.Unlock()
 
 	if !isTracked {
-		if place.Root == "" {
-			_ = ws.watcher.notifier.Add(filepath.Dir(path))
+		if place.Root == "" && ws.state.watcher != nil {
+			_ = ws.state.watcher.notifier.Add(filepath.Dir(path))
 		}
 
 		application.Get().Event.Emit(EventReviewChanged, path)
@@ -129,39 +96,37 @@ func (s *Service) TrackEdits(path string, edits [][]Hunk, isNew bool, turn strin
 	return nil
 }
 
-// ListReviews returns the files under review, sorted by path, each with the
-// lines it adds and removes against its baseline. A file that is gone counts
-// as removing all its baseline's lines. It returns none while no workspace is
-// open.
+// ListReviews returns the files under review, sorted by path, with added and removed line counts.
 func (s *Service) ListReviews() []Review {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	ws.reviewsMu.Lock()
-	listed := slices.Collect(maps.Values(ws.reviews))
-	ws.reviewsMu.Unlock()
+	ws.state.reviewsMu.Lock()
+	listed := slices.Collect(maps.Values(ws.state.reviews))
+	ws.state.reviewsMu.Unlock()
 
-	slices.SortFunc(listed, func(first, second fileReview) int { return strings.Compare(first.path, second.path) })
+	slices.SortFunc(listed, func(first, second fileReview) int {
+		return strings.Compare(first.path, second.path)
+	})
 
-	mods := ws.Mods.Load()
 	reviews := make([]Review, len(listed))
 	for position, review := range listed {
 		text, _ := files.ReadText(review.path)
-		reviews[position] = Review{Place: ws.Locate(mods, review.path)}
+		reviews[position] = Review{Place: ws.Locate(review.path)}
 		reviews[position].Added, reviews[position].Removed = files.CountLines(
-			unifyEndings(review.baseline), unifyEndings(text.Text),
+			unifyEndings(review.baseline),
+			unifyEndings(text.Text),
 		)
 	}
 
 	return reviews
 }
 
-// Baseline returns a file's baseline. It returns an error if no workspace is
-// open or the file has no review.
+// Baseline returns a reviewed file's baseline text.
 func (s *Service) Baseline(path string) (string, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return "", err
 	}
@@ -171,11 +136,9 @@ func (s *Service) Baseline(path string) (string, error) {
 	return review.baseline, err
 }
 
-// SetBaseline replaces a file's baseline with the given text. The review ends
-// if that is the file's text on disk. It returns an error if no workspace is
-// open or the file has no review.
+// SetBaseline replaces a file's baseline text, ending the review if it matches the file on disk.
 func (s *Service) SetBaseline(path, text string) error {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return err
 	}
@@ -192,19 +155,18 @@ func (s *Service) SetBaseline(path, text string) error {
 		return nil
 	}
 
-	ws.reviewsMu.Lock()
-	ws.reviews[files.ToKey(path)] = review
-	ws.reviewsMu.Unlock()
+	ws.state.reviewsMu.Lock()
+	ws.state.reviews[files.FoldPath(path)] = review
+	ws.state.reviewsMu.Unlock()
 
 	application.Get().Event.Emit(EventReviewChanged, path)
 
 	return nil
 }
 
-// KeepFile ends a file's review and leaves the file as it is on disk. A file
-// with no review is left alone. It returns an error if no workspace is open.
+// KeepFile ends a file's review and leaves the file on disk as written.
 func (s *Service) KeepFile(path string) error {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return err
 	}
@@ -214,14 +176,7 @@ func (s *Service) KeepFile(path string) error {
 	return nil
 }
 
-// UndoFile takes back an agent's changes to a file under review. With no
-// turn it writes the file's baseline, or moves a file the agent created to
-// PMT's trash, and ends the review. With a turn's id it writes the file's
-// text from before that turn, which takes back the later turns' changes too;
-// the review goes on unless that text is the baseline. The first turn of a
-// review is undone as the whole review is. It returns an error, and changes
-// nothing, if no workspace is open, the file has no review or cannot be
-// read, the turn did not change it, or the editor holds unsaved text of it.
+// UndoFile reverts an agent's edits to path back to turn (or the full baseline when turn is "").
 func (s *Service) UndoFile(path, turn string) error {
 	ws, err := s.FindWritable(path)
 	if err != nil {
@@ -250,9 +205,9 @@ func (s *Service) UndoFile(path, turn string) error {
 		}
 
 		review.turns = review.turns[:position]
-		ws.reviewsMu.Lock()
-		ws.reviews[files.ToKey(path)] = review
-		ws.reviewsMu.Unlock()
+		ws.state.reviewsMu.Lock()
+		ws.state.reviews[files.FoldPath(path)] = review
+		ws.state.reviewsMu.Unlock()
 
 		return nil
 	}
@@ -262,6 +217,7 @@ func (s *Service) UndoFile(path, turn string) error {
 	} else {
 		err = s.Write(path, files.Text{Text: review.baseline, Encoding: text.Encoding})
 	}
+
 	if err != nil {
 		return err
 	}
@@ -271,33 +227,26 @@ func (s *Service) UndoFile(path, turn string) error {
 	return nil
 }
 
-// findTurn returns the position of a turn among the turns that changed the
-// file. It returns -1 if the turn did not change it, and for "".
 func (f fileReview) findTurn(turn string) int {
-	return slices.IndexFunc(f.turns, func(candidate turnText) bool { return turn != "" && candidate.turn == turn })
+	return slices.IndexFunc(f.turns, func(entry turnText) bool {
+		return turn != "" && entry.turn == turn
+	})
 }
 
-// readSaved returns a file's text on disk. It returns an error if the editor
-// holds other text for the file, which is unsaved; line endings do not count.
-func (s *Session) readSaved(path string) (files.Text, error) {
+func (w *Workspace) readSaved(path string) (files.Text, error) {
 	text, err := files.ReadText(path)
 	if err != nil {
 		return files.Text{}, err
 	}
 
-	draft, isOpen := s.LookupBuffer(path)
-	if isOpen && unifyEndings(draft) != unifyEndings(text.Text) {
+	unsaved, isOpen := w.LookupBuffer(path)
+	if isOpen && unifyEndings(unsaved) != unifyEndings(text.Text) {
 		return files.Text{}, errors.New(unsavedText)
 	}
 
 	return text, nil
 }
 
-// isSettled reports whether the review is over: the file's lines on disk are
-// the baseline's, whatever their line endings, or the file is gone and the
-// agent created it or its baseline is empty, as it is for a file an agent
-// reports as changed from nothing. A file that cannot be read for another
-// reason is not settled.
 func (f fileReview) isSettled() bool {
 	text, err := files.ReadText(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -307,18 +256,15 @@ func (f fileReview) isSettled() bool {
 	return err == nil && unifyEndings(text.Text) == unifyEndings(f.baseline)
 }
 
-// unifyEndings returns a text with each line ending as \n.
 func unifyEndings(text string) string {
 	return strings.ReplaceAll(text, "\r\n", "\n")
 }
 
-// findReview returns a file's review. It returns an error if the file has
-// none.
-func (s *Session) findReview(path string) (fileReview, error) {
-	s.reviewsMu.Lock()
-	defer s.reviewsMu.Unlock()
+func (w *Workspace) findReview(path string) (fileReview, error) {
+	w.state.reviewsMu.Lock()
+	defer w.state.reviewsMu.Unlock()
 
-	review, ok := s.reviews[files.ToKey(path)]
+	review, ok := w.state.reviews[files.FoldPath(path)]
 	if !ok {
 		return fileReview{}, fmt.Errorf("%s is not under review", path)
 	}
@@ -326,33 +272,28 @@ func (s *Session) findReview(path string) (fileReview, error) {
 	return review, nil
 }
 
-// endReview drops a file's review and sends review:changed. A file with no
-// review is left alone.
-func (s *Session) endReview(path string) {
-	key := files.ToKey(path)
+func (w *Workspace) endReview(path string) {
+	key := files.FoldPath(path)
 
-	s.reviewsMu.Lock()
-	_, isTracked := s.reviews[key]
-	delete(s.reviews, key)
-	s.reviewsMu.Unlock()
+	w.state.reviewsMu.Lock()
+	_, isTracked := w.state.reviews[key]
+	delete(w.state.reviews, key)
+	w.state.reviewsMu.Unlock()
 
 	if isTracked {
 		application.Get().Event.Emit(EventReviewChanged, path)
 	}
 }
 
-// settleReviews ends the review of each changed file that is settled, and
-// sends review:changed for one that is not, since its counts changed. The
-// watcher's changes include every write PMT makes.
-func (s *Session) settleReviews(changes []FileChange) {
+func (w *Workspace) settleReviews(changes []FileChange) {
 	for _, change := range changes {
-		review, err := s.findReview(change.Path)
+		review, err := w.findReview(change.Path)
 		if err != nil {
 			continue
 		}
 
 		if review.isSettled() {
-			s.endReview(change.Path)
+			w.endReview(change.Path)
 
 			continue
 		}
@@ -361,10 +302,6 @@ func (s *Session) settleReviews(changes []FileChange) {
 	}
 }
 
-// revertFile returns a file's text on disk with an agent's edits undone, in
-// the file's own line endings. It is "" for a file the agent created that is
-// not on disk yet. It returns an error if the file cannot be read or the
-// edits cannot be undone in it.
 func revertFile(path string, edits [][]Hunk, isNew bool) (string, error) {
 	if isNew && !files.IsFile(path) {
 		return "", nil
@@ -383,9 +320,6 @@ func revertFile(path string, edits [][]Hunk, isNew bool) (string, error) {
 	return strings.Join(lines, jomini.LineEnding(text.Text)), nil
 }
 
-// revertEdits returns the lines of a text with an agent's edits undone, each
-// given as its hunks, the earliest edit first. It returns an error if an edit
-// has no hunk, or a hunk's lines are not in the text once.
 func revertEdits(text string, edits [][]Hunk) ([]string, error) {
 	var lines []string
 	if text != "" {
@@ -393,8 +327,6 @@ func revertEdits(text string, edits [][]Hunk) ([]string, error) {
 	}
 
 	var err error
-
-	// the latest edit and the last hunk go back first
 	for _, hunks := range slices.Backward(edits) {
 		if len(hunks) == 0 {
 			return nil, errors.New("the agent sent no lines for one of its edits")
@@ -410,10 +342,6 @@ func revertEdits(text string, edits [][]Hunk) ([]string, error) {
 	return lines, nil
 }
 
-// revertHunk returns a file's lines with one hunk undone. The lines come back
-// unchanged if the hunk is undone already. It returns an error if the hunk's
-// lines after the edit are in the file more than once, or if neither its
-// lines after nor its lines before are there.
 func revertHunk(lines []string, hunk Hunk) ([]string, error) {
 	starts := listStarts(lines, hunk.After)
 	switch {
@@ -432,8 +360,6 @@ func revertHunk(lines []string, hunk Hunk) ([]string, error) {
 	return nil, errors.New("it changed since the agent's edit")
 }
 
-// listStarts returns every index in a file's lines where a run of a diff's
-// lines starts.
 func listStarts(lines, run []string) []int {
 	var starts []int
 	for start := range lines {
@@ -445,17 +371,10 @@ func listStarts(lines, run []string) []int {
 	return starts
 }
 
-// isSameLine reports whether a file's line equals a diff's line, reading the
-// file's tabs as two spaces.
 func isSameLine(fileLine, diffLine string) bool {
 	return fileLine == diffLine || strings.ReplaceAll(fileLine, "\t", tabSpaces) == diffLine
 }
 
-// restoreLines returns a hunk's lines from before the edit, written as the
-// file writes them. It is given the file's lines that match the hunk's lines
-// after the edit. A line that is also one after the edit is the file's own
-// copy. Any other line, in a file that writes tabs, has its leading pairs of
-// spaces turned back into tabs.
 func restoreLines(hunk Hunk, fileLines []string) []string {
 	own := make(map[string]string, len(hunk.After))
 	hasTabs := false

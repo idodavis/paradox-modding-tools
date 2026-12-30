@@ -1,29 +1,14 @@
-// Package patch holds what each version of a game changed. It keeps a game's
-// patches in a folder of the app's cache, orders the versions, and answers
-// what the patches of a range did to a name or a file.
+// Package patch holds what each version of a game changed, caches Modding Co-op digests and
+// local version snapshots on disk, and answers what a version range did to a key or game file.
 //
-// A patch comes from the game's Modding Co-op digest, from the history the
-// app ships, or from PMT comparing two versions itself. The rules it applies:
-//
-//   - A version is compared against its base: the latest earlier version
-//     that is not an open beta.
-//   - An open beta's version ends in -openbeta. Open betas count in a range
-//     only when the range ends at one.
-//   - A mod whose supported version matches the game's version has an empty
-//     range. Else the range starts at the oldest version the supported
-//     version matches, as 1.13.0 for 1.13.*, and leaves that version out.
-//   - Where no patch is of a version the supported version matches, the
-//     range starts at the base of the patch that spans the mod's version.
-//     That patch is then in the range, with what it changed before the mod's
-//     version. Where no patch spans it, the mod has no range.
-//   - Where several sources have a version, the digest's patch wins, then
-//     the shipped one, then PMT's own. An empty part is filled from the next.
+// Each version is compared against its base (the latest earlier non-open-beta version). When
+// multiple sources cover a version, the Co-op digest wins over the shipped history, which wins
+// over a local snapshot comparison, with empty sections filled from the next source.
 //
 // # Robustness
 //
-// A file of the folder that is missing or unreadable holds nothing. A
-// supported version that cannot be judged, as 1.13*, decides no range. A
-// version no patch covers is read as having changed nothing.
+// Missing or unreadable cache files return empty patches without failing. Unparseable supported
+// version masks (such as 1.13*) yield no version range, and uncovered versions report no changes.
 package patch
 
 import (
@@ -37,87 +22,64 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// Patch is what one version of a game changed against its base version.
+// Patch records what one game version changed against its Base version.
 type Patch struct {
-	Version string `json:"version"`
-
-	// Base is the version this one is compared against, "" for none.
-	Base string `json:"base"`
-
-	// Local is true where PMT compared the two versions itself.
-	Local bool `json:"local"`
-
-	// DumpChanges are the changed keys of the dumps. DefinitionChanges are
-	// the names the game's files began or stopped defining, or define with
-	// other text, which no digest lists. They are sorted by database and key.
+	Version           string             `json:"version"`
+	Base              string             `json:"base"`
+	Local             bool               `json:"local"`
 	DumpChanges       []schema.KeyChange `json:"dumpChanges"`
 	DefinitionChanges []schema.KeyChange `json:"definitionChanges"`
-
-	KeyRenames []KeyRename `json:"keyRenames"`
-
-	// GameFiles are the game's files the version changed, sorted by path.
-	GameFiles []GameFile `json:"gameFiles"`
-
-	// Articles are a digest's written notes.
-	Articles []Article `json:"articles"`
+	KeyRenames        []KeyRename        `json:"keyRenames"`
+	GameFiles         []GameFile         `json:"gameFiles"`
+	Articles          []Article          `json:"articles"`
 }
 
-// KeyRename is a key that a patch gave a new key.
+// KeyRename records a key that a game patch renamed to Replacement.
 type KeyRename struct {
 	Key         string `json:"key"`
 	Replacement string `json:"replacement"`
 }
 
-// GameFile is a file of the game that a patch added, changed or removed.
+// GameFile records a vanilla file added, changed or removed by a patch.
 type GameFile struct {
-	// Rel is the file's path from the game's folder.
-	Rel    string        `json:"rel"`
-	Status schema.Status `json:"status"`
+	RelativePath string        `json:"relativePath"`
+	Status       schema.Status `json:"status"`
 }
 
-// Article is one titled part of a digest's written notes.
+// Article is one titled section of a Modding Co-op digest's patch notes.
 type Article struct {
-	// ID is the id of the article's heading.
-	ID    string `json:"id"`
-	Title string `json:"title"`
-
-	// HTML is the article's heading and body.
-	HTML string `json:"html"`
-
-	// Breaking and New mark a breaking change and a new feature.
-	Breaking bool `json:"breaking"`
-	New      bool `json:"new"`
-
-	// Folders are the script folders the article links, and Keys the names
-	// it writes in backticks. They tie the article to a mod.
-	Folders []string `json:"folders"`
-	Keys    []string `json:"keys"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	HTML     string   `json:"html"`
+	Breaking bool     `json:"breaking"`
+	New      bool     `json:"new"`
+	Folders  []string `json:"folders"`
+	Keys     []string `json:"keys"`
 }
 
-// Patches is the patches of one game, or of one range of its versions, oldest
-// version first.
+// Patches is an ordered list of Patch values from oldest to newest version.
 type Patches []Patch
 
-// Merge returns one patch per version, oldest first, from the three sources.
-// The digest's patch wins, then the shipped one, and an empty part of the
-// winner is filled from the next.
+// Merge combines digest, shipped and local patches into one Patch per version, oldest first.
 func Merge(digest, shipped, local []Patch) Patches {
 	var merged Patches
-	for _, patches := range [][]Patch{digest, shipped, local} {
-		for _, patch := range patches {
-			position := slices.IndexFunc(merged, func(other Patch) bool { return other.Version == patch.Version })
-			if position < 0 {
-				merged = append(merged, patch)
+	for _, list := range [][]Patch{digest, shipped, local} {
+		for _, item := range list {
+			pos := slices.IndexFunc(merged, func(other Patch) bool {
+				return other.Version == item.Version
+			})
+			if pos < 0 {
+				merged = append(merged, item)
 
 				continue
 			}
 
-			target := &merged[position]
-			fillPart(&target.DumpChanges, patch.DumpChanges)
-			fillPart(&target.DefinitionChanges, patch.DefinitionChanges)
-			fillPart(&target.KeyRenames, patch.KeyRenames)
-			fillPart(&target.GameFiles, patch.GameFiles)
-			fillPart(&target.Articles, patch.Articles)
+			target := &merged[pos]
+			fillPart(&target.DumpChanges, item.DumpChanges)
+			fillPart(&target.DefinitionChanges, item.DefinitionChanges)
+			fillPart(&target.KeyRenames, item.KeyRenames)
+			fillPart(&target.GameFiles, item.GameFiles)
+			fillPart(&target.Articles, item.Articles)
 		}
 	}
 
@@ -128,35 +90,36 @@ func Merge(digest, shipped, local []Patch) Patches {
 	return merged
 }
 
-// fillPart sets an empty part of a patch from another patch.
 func fillPart[T any](part *[]T, other []T) {
 	if len(*part) == 0 {
 		*part = other
 	}
 }
 
-// Put returns the patches with one added, replacing the patch of the same
-// version.
-func Put(patches []Patch, patch Patch) []Patch {
-	patches = slices.DeleteFunc(patches, func(other Patch) bool { return other.Version == patch.Version })
+// Put returns patches with item replacing any existing entry of the same version.
+func Put(patches []Patch, item Patch) []Patch {
+	patches = slices.DeleteFunc(patches, func(other Patch) bool {
+		return other.Version == item.Version
+	})
 
-	return append(patches, patch)
+	return append(patches, item)
 }
 
-// MatchVersion reports whether a mod made for a supported version runs on a
-// game version. A * matches the rest. judged is false where the comparison
-// is not known, as for 1.13* or a build id.
+// MatchVersion reports whether a mod declaring supported runs on version, and whether supported
+// has a comparable numeric/wildcard form.
 func MatchVersion(supported, version string) (matches, judged bool) {
 	wanted, actual := strings.Split(supported, "."), strings.Split(version, ".")
 	notNumber := func(part string) bool { return jomini.Classify(part) != jomini.ClassNumber }
 	notWanted := func(part string) bool { return part != "*" && notNumber(part) }
-	judged = supported != "" && !slices.ContainsFunc(wanted, notWanted) && !slices.ContainsFunc(actual, notNumber)
+	judged = supported != "" &&
+		!slices.ContainsFunc(wanted, notWanted) &&
+		!slices.ContainsFunc(actual, notNumber)
 
-	for position, part := range wanted {
+	for pos, part := range wanted {
 		switch {
 		case part == "*":
 			return true, judged
-		case position >= len(actual) || part != actual[position]:
+		case pos >= len(actual) || part != actual[pos]:
 			return false, judged
 		}
 	}
@@ -164,16 +127,9 @@ func MatchVersion(supported, version string) (matches, judged bool) {
 	return len(wanted) == len(actual), judged
 }
 
-// ResolveStart returns the version a mod's range starts at, for a range that
-// ends at the given version, and whether the mod's supported version decided
-// it. A supported version that matches the end gives the end. Else the start
-// is the oldest version it matches, as 1.13.0 for 1.13.*. Where the patches
-// know no version it matches, as 1.13.2 between 1.13.0 and 1.13.3, the start
-// is the base of the patch that spans it, so the range holds that patch. A
-// blank or unjudged supported version gives the mod's base version. The
-// start is "" for none: no patch spans the mod's version, as where the
-// patches before it are not known, or the mod is made for a later game.
-func (p Patches) ResolveStart(supported, base, end string) (start string, judged bool) {
+// ResolveStart returns the base version at which a mod's patch range begins for an install at end,
+// and whether supported decided it.
+func (p Patches) ResolveStart(supported, base, end string) (string, bool) {
 	switch matches, judged := MatchVersion(supported, end); {
 	case !judged:
 		return base, false
@@ -181,22 +137,20 @@ func (p Patches) ResolveStart(supported, base, end string) (start string, judged
 		return end, true
 	}
 
-	// A patch's base counts too: PMT's first patch of an update is compared
-	// against a version that no patch holds.
 	skipBetas := !p.IsBeta(end)
 	beta := ""
-	for _, patch := range p {
-		for _, version := range []string{patch.Base, patch.Version} {
-			number, _, _ := strings.Cut(version, "-")
-			if matches, _ := MatchVersion(supported, number); !matches || game.CompareVersions(version, end) > 0 {
+	for _, item := range p {
+		for _, ver := range []string{item.Base, item.Version} {
+			num, _, _ := strings.Cut(ver, "-")
+			if matches, _ := MatchVersion(supported, num); !matches || game.CompareVersions(ver, end) > 0 {
 				continue
 			}
 
-			if !skipBetas || !game.IsBeta(version) {
-				return version, true
+			if !skipBetas || !game.IsBeta(ver) {
+				return ver, true
 			}
 
-			beta = cmp.Or(beta, version)
+			beta = cmp.Or(beta, ver)
 		}
 	}
 
@@ -205,78 +159,76 @@ func (p Patches) ResolveStart(supported, base, end string) (start string, judged
 	}
 
 	own, _, _ := strings.Cut(supported, ".*")
-	for _, patch := range p {
-		isSpanning := patch.Base != "" && game.CompareVersions(patch.Base, own) <= 0 &&
-			game.CompareVersions(own, patch.Version) < 0 && game.CompareVersions(patch.Version, end) <= 0
+	for _, item := range p {
+		isSpanning := item.Base != "" &&
+			game.CompareVersions(item.Base, own) <= 0 &&
+			game.CompareVersions(own, item.Version) < 0 &&
+			game.CompareVersions(item.Version, end) <= 0
 		if isSpanning {
-			return patch.Base, true
+			return item.Base, true
 		}
 	}
 
 	return "", true
 }
 
-// IsBeta reports whether a version is an open beta: one game.IsBeta names, or
-// a number the patches hold only as an open beta.
+// IsBeta reports whether version is an open beta or exists in p only with an open-beta suffix.
 func (p Patches) IsBeta(version string) bool {
 	if game.IsBeta(version) {
 		return true
 	}
 
-	isHeld := slices.ContainsFunc(p, func(patch Patch) bool { return patch.Version == version })
+	isHeld := slices.ContainsFunc(p, func(item Patch) bool { return item.Version == version })
 
-	return !isHeld && slices.ContainsFunc(p, func(patch Patch) bool {
-		return game.IsBeta(patch.Version) && strings.HasPrefix(patch.Version, version+"-")
+	return !isHeld && slices.ContainsFunc(p, func(item Patch) bool {
+		return game.IsBeta(item.Version) && strings.HasPrefix(item.Version, version+"-")
 	})
 }
 
-// ResolveBase returns the latest version before the given one that is not an
-// open beta, "" for none.
+// ResolveBase returns the latest non-beta version in p strictly earlier than version, or "".
 func (p Patches) ResolveBase(version string) string {
 	base := ""
-	for _, patch := range p {
-		if game.IsBeta(patch.Version) || game.CompareVersions(patch.Version, version) >= 0 {
+	for _, item := range p {
+		if game.IsBeta(item.Version) || game.CompareVersions(item.Version, version) >= 0 {
 			continue
 		}
 
-		if base == "" || game.CompareVersions(patch.Version, base) > 0 {
-			base = patch.Version
+		if base == "" || game.CompareVersions(item.Version, base) > 0 {
+			base = item.Version
 		}
 	}
 
 	return base
 }
 
-// ListRange returns the patches after a start version, up to and including
-// an end version. Open betas are left out unless the end is one. It returns
-// none if either version is "".
+// ListRange returns the patches strictly after start up to and including end, omitting open betas
+// unless end is an open beta.
 func (p Patches) ListRange(start, end string) Patches {
 	if start == "" || end == "" {
 		return nil
 	}
 
 	skipBetas := !p.IsBeta(end)
-	var patches Patches
-	for _, patch := range p {
-		if game.CompareVersions(patch.Version, start) <= 0 || game.CompareVersions(patch.Version, end) > 0 {
+	var list Patches
+	for _, item := range p {
+		if game.CompareVersions(item.Version, start) <= 0 || game.CompareVersions(item.Version, end) > 0 {
 			continue
 		}
 
-		if !skipBetas || !game.IsBeta(patch.Version) {
-			patches = append(patches, patch)
+		if !skipBetas || !game.IsBeta(item.Version) {
+			list = append(list, item)
 		}
 	}
 
-	return patches
+	return list
 }
 
-// Changes yields each change the patches made to a key of one database of
-// the dumps, with its patch's version, oldest patch first.
+// Changes yields every dump KeyChange for database across p from oldest to newest patch.
 func (p Patches) Changes(database string) iter.Seq2[string, schema.KeyChange] {
 	return func(yield func(string, schema.KeyChange) bool) {
-		for _, patch := range p {
-			for _, change := range patch.DumpChanges {
-				if change.Database == database && !yield(patch.Version, change) {
+		for _, item := range p {
+			for _, change := range item.DumpChanges {
+				if change.Database == database && !yield(item.Version, change) {
 					return
 				}
 			}
@@ -284,13 +236,12 @@ func (p Patches) Changes(database string) iter.Seq2[string, schema.KeyChange] {
 	}
 }
 
-// FindRename returns the key the patches gave in place of a key, and the
-// version of the oldest patch that did. It returns false if none renamed it.
-func (p Patches) FindRename(key string) (replacement, version string, ok bool) {
-	for _, patch := range p {
-		for _, rename := range patch.KeyRenames {
+// FindRename returns the replacement key and oldest patch version that renamed key, or false.
+func (p Patches) FindRename(key string) (string, string, bool) {
+	for _, item := range p {
+		for _, rename := range item.KeyRenames {
 			if rename.Key == key {
-				return rename.Replacement, patch.Version, true
+				return rename.Replacement, item.Version, true
 			}
 		}
 	}
@@ -298,50 +249,49 @@ func (p Patches) FindRename(key string) (replacement, version string, ok bool) {
 	return "", "", false
 }
 
-// FindRemoval returns the version of the oldest patch that removed a name.
-// It looks among the keys of the dumps, and with countDefined among the
-// names the game's files defined too.
+// FindRemoval returns the oldest patch version that removed name from dumps (and from defined keys
+// when countDefined is true).
 func (p Patches) FindRemoval(name string, countDefined bool) (string, bool) {
 	isRemoved := func(change schema.KeyChange) bool {
 		return change.Key == name && change.Status == schema.StatusRemoved
 	}
-	for _, patch := range p {
-		isDefined := countDefined && slices.ContainsFunc(patch.DefinitionChanges, isRemoved)
-		if isDefined || slices.ContainsFunc(patch.DumpChanges, isRemoved) {
-			return patch.Version, true
+
+	for _, item := range p {
+		isDefined := countDefined && slices.ContainsFunc(item.DefinitionChanges, isRemoved)
+		if isDefined || slices.ContainsFunc(item.DumpChanges, isRemoved) {
+			return item.Version, true
 		}
 	}
 
 	return "", false
 }
 
-// FindChange returns the version of the newest patch that changed the text of
-// a name the game's files define. It returns false if no patch did.
+// FindChange returns the newest patch version that modified the script text of name in database.
 func (p Patches) FindChange(database, name string) (string, bool) {
 	wanted := schema.KeyChange{Database: database, Key: name}
-	for _, patch := range slices.Backward(p) {
-		position, ok := slices.BinarySearchFunc(patch.DefinitionChanges, wanted, schema.CompareChanges)
-		if ok && patch.DefinitionChanges[position].Status == schema.StatusChanged {
-			return patch.Version, true
+	for _, item := range slices.Backward(p) {
+		pos, ok := slices.BinarySearchFunc(item.DefinitionChanges, wanted, schema.CompareChanges)
+		if ok && item.DefinitionChanges[pos].Status == schema.StatusChanged {
+			return item.Version, true
 		}
 	}
 
 	return "", false
 }
 
-// FindFile returns what the newest patch that lists a game file did to it,
-// and that patch's version. It returns false if no patch lists the file.
+// FindFile returns the latest GameFile entry and patch version affecting rel, or false if none.
 func (p Patches) FindFile(rel string) (GameFile, string, bool) {
-	for _, patch := range slices.Backward(p) {
-		if position, ok := slices.BinarySearchFunc(patch.GameFiles, GameFile{Rel: rel}, CompareFiles); ok {
-			return patch.GameFiles[position], patch.Version, true
+	for _, item := range slices.Backward(p) {
+		pos, ok := slices.BinarySearchFunc(item.GameFiles, GameFile{RelativePath: rel}, CompareFiles)
+		if ok {
+			return item.GameFiles[pos], item.Version, true
 		}
 	}
 
 	return GameFile{}, "", false
 }
 
-// CompareFiles orders game files by path, which is how a patch lists them.
+// CompareFiles orders GameFile entries by RelativePath.
 func CompareFiles(first, second GameFile) int {
-	return strings.Compare(first.Rel, second.Rel)
+	return strings.Compare(first.RelativePath, second.RelativePath)
 }

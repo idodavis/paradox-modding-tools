@@ -1,5 +1,3 @@
-// diff.go finds the lines a text changes from its last commit.
-
 package git
 
 import (
@@ -10,56 +8,48 @@ import (
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-// LineChange is one run of lines changed from the last commit. A removed run
-// has no line left, so it is marked on the line before it.
-type LineChange struct {
-	// Kind is "added", "changed" or "removed".
-	Kind string `json:"kind"`
-
-	// Start and End count lines from 1.
-	Start int `json:"start"`
-	End   int `json:"end"`
+// A Hunk is one contiguous run of lines changed against a file's last commit. Removed runs mark the
+// preceding line.
+type Hunk struct {
+	Kind  string `json:"kind"`
+	Start int    `json:"start"`
+	End   int    `json:"end"`
 }
 
-// DiffFile returns the runs of lines the text changes from the file's last
-// commit. A file with no committed copy, untracked or in a repository with no
-// commit yet, has none, since there is nothing to compare it with.
-func (s *Service) DiffFile(path, text string) ([]LineChange, error) {
-	// git reads a path that starts with ./ from the folder it runs in.
-	dir, rel := filepath.Dir(path), "./"+filepath.Base(path)
-	committed, err := s.ReadFile(dir, "HEAD", rel)
+// DiffFile returns the changed line hunks between text and filePath's HEAD version, or an empty
+// slice when git does not track filePath yet.
+func (s *Service) DiffFile(filePath, text string) ([]Hunk, error) {
+	folder, rel := filepath.Dir(filePath), "./"+filepath.Base(filePath)
+	committed, err := s.ReadFile(folder, "HEAD", rel)
 	if err != nil {
-		return []LineChange{}, nil
+		return []Hunk{}, nil
 	}
 
-	diff := diffmatchpatch.New()
-	// go-diff's line mode makes each line a rune, so runes count lines.
-	first, second, _ := diff.DiffLinesToRunes(
+	differ := diffmatchpatch.New()
+	first, second, _ := differ.DiffLinesToRunes(
 		strings.ReplaceAll(committed, "\r\n", "\n"),
 		strings.ReplaceAll(text, "\r\n", "\n"),
 	)
 
-	changes := []LineChange{}
+	hunks := []Hunk{}
 	line, added, removed := 1, 0, 0
-	for _, piece := range diff.DiffMainRunes(first, second, false) {
+	for _, piece := range differ.DiffMainRunes(first, second, false) {
 		count := utf8.RuneCountInString(piece.Text)
 		switch piece.Type {
 		case diffmatchpatch.DiffInsert:
 			added += count
-
 		case diffmatchpatch.DiffDelete:
 			removed += count
-
 		case diffmatchpatch.DiffEqual:
-			changes = appendRun(changes, line, added, removed)
+			hunks = appendHunk(hunks, line, added, removed)
 			line, added, removed = line+added+count, 0, 0
 		}
 	}
 
-	return appendRun(changes, line, added, removed), nil
+	return appendHunk(hunks, line, added, removed), nil
 }
 
-func appendRun(changes []LineChange, line, added, removed int) []LineChange {
+func appendHunk(hunks []Hunk, line, added, removed int) []Hunk {
 	switch {
 	case added > 0:
 		kind := "added"
@@ -67,13 +57,13 @@ func appendRun(changes []LineChange, line, added, removed int) []LineChange {
 			kind = "changed"
 		}
 
-		return append(changes, LineChange{Kind: kind, Start: line, End: line + added - 1})
+		return append(hunks, Hunk{Kind: kind, Start: line, End: line + added - 1})
 
 	case removed > 0:
 		marked := max(line-1, 1)
 
-		return append(changes, LineChange{Kind: "removed", Start: marked, End: marked})
+		return append(hunks, Hunk{Kind: "removed", Start: marked, End: marked})
 	}
 
-	return changes
+	return hunks
 }

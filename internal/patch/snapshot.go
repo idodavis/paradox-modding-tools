@@ -1,6 +1,3 @@
-// snapshot.go keeps what PMT needs of each game version to compare the next
-// one with.
-
 package patch
 
 import (
@@ -16,117 +13,110 @@ import (
 	"paradox-modding-tools/internal/schema"
 )
 
-// Snapshot is what PMT keeps of one game version to compare the next with.
-type Snapshot struct {
-	// Dumps are the install's own dumps, nil where they were older than the
-	// install.
-	Dumps *schema.Dumps
-
-	// Defined are the names the game's files define, by database. Texts run
-	// beside them: the hash of each name's definitions, 0 where it has none.
-	// Texts is nil in a snapshot that kept no hashes.
-	Defined map[string][]string
-	Texts   map[string][]uint32
-
-	// Hashes are the game files' hashes, by path from the game's folder.
-	Hashes map[string]string
-}
-
-// The snapshots' folder and file ending.
 const (
-	snapshotsDir = "snapshots"
-	snapshotExt  = ".gob"
+	snapshotsFolder = "snapshots"
+	snapshotExt     = ".gob"
 )
 
-// TakeSnapshot returns the snapshot of an install as its index was scanned.
-// A file the scan did not read, such as a picture, has no hash.
-func TakeSnapshot(dumps *schema.Dumps, install *index.Index) Snapshot {
-	hashes := map[string]string{}
-	for position, file := range install.Files {
-		if file.Hash != "" && install.IsLoaded(int32(position)) {
-			hashes[file.Rel] = file.Hash
+// Snapshot stores one game version's dumps, defined keys, statement hashes and file content hashes
+// for diffing against a subsequent update.
+type Snapshot struct {
+	Dumps   *schema.Dumps
+	Defined map[string][]string
+	Texts   map[string][]uint32
+	Hashes  map[string]string
+}
+
+// BuildSnapshot builds a Snapshot from an install's current dumps and scanned index.
+func BuildSnapshot(dumps *schema.Dumps, install *index.Index) Snapshot {
+	hashes := make(map[string]string)
+	for pos, file := range install.Files {
+		if file.Hash != "" && install.IsLoaded(int32(pos)) {
+			hashes[file.RelativePath] = file.Hash
 		}
 	}
 
 	defined, texts := install.ListDefinedKeys()
 
-	return Snapshot{Dumps: dumps, Defined: defined, Texts: texts, Hashes: hashes}
+	return Snapshot{
+		Dumps:   dumps,
+		Defined: defined,
+		Texts:   texts,
+		Hashes:  hashes,
+	}
 }
 
-// CompareSnapshots returns PMT's own patch of a version: what changed against
-// the snapshot of its base. An old snapshot with no names, as gen makes of a
-// version it never saw installed, gives the dumps' changes alone.
-func CompareSnapshots(base, version string, old, current Snapshot, language *lang.Schema) Patch {
-	patch := Patch{
-		Version: version, Base: base, Local: true,
+// CompareSnapshots diffs current against old to produce a local Patch from base to version.
+func CompareSnapshots(
+	base, version string, old, current Snapshot, language *lang.Schema,
+) Patch {
+	item := Patch{
+		Version:     version,
+		Base:        base,
+		Local:       true,
 		DumpChanges: schema.CompareDumps(old.Dumps, current.Dumps, language),
 	}
 	if old.Defined == nil {
-		return patch
+		return item
 	}
 
-	patch.DefinitionChanges = schema.CompareKeys(old.Defined, current.Defined, old.Texts, current.Texts)
+	item.DefinitionChanges = schema.CompareKeys(old.Defined, current.Defined, old.Texts, current.Texts)
 	differs := func(earlier, latest string) bool { return earlier != latest }
 	for rel, status := range schema.Compare(old.Hashes, current.Hashes, differs) {
-		patch.GameFiles = append(patch.GameFiles, GameFile{Rel: rel, Status: status})
+		item.GameFiles = append(item.GameFiles, GameFile{RelativePath: rel, Status: status})
 	}
 
-	slices.SortFunc(patch.GameFiles, CompareFiles)
+	slices.SortFunc(item.GameFiles, CompareFiles)
 
-	return patch
+	return item
 }
 
-// KeepSnapshot saves the snapshot of an install's version. If an older
-// snapshot is kept, it first saves the comparison of the two as PMT's own
-// patch.
-//
-// Older snapshots stay until one with the install's own dumps is kept, so
-// that dumps made later with script_docs can still be compared. Then the
-// snapshots of versions no install is on are deleted.
-func KeepSnapshot(dir, version string, current Snapshot, installs []string, language *lang.Schema) error {
-	folder := filepath.Join(dir, snapshotsDir)
-	others := slices.DeleteFunc(listVersions(folder, snapshotExt), func(other string) bool { return other == version })
+// WriteSnapshot persists current under folder, diffing against the latest earlier snapshot to
+// update local.gob and pruning snapshots of uninstalled versions once current carries fresh dumps.
+func WriteSnapshot(
+	folder, version string, current Snapshot, installs []string, language *lang.Schema,
+) error {
+	sub := filepath.Join(folder, snapshotsFolder)
+	others := slices.DeleteFunc(listVersions(sub, snapshotExt), func(other string) bool {
+		return other == version
+	})
 	if base, ok := findLatest(others, version); ok {
-		// A snapshot or a file of patches that cannot be read is replaced.
-		old, _ := files.LoadGob[Snapshot](filepath.Join(folder, base+snapshotExt))
-		local, _ := files.LoadGob[[]Patch](filepath.Join(dir, localFile))
+		old, _ := files.ReadGob[Snapshot](filepath.Join(sub, base+snapshotExt))
+		local, _ := files.ReadGob[[]Patch](filepath.Join(folder, localFile))
 		local = Put(local, CompareSnapshots(base, version, old, current, language))
-		if err := files.SaveGob(filepath.Join(dir, localFile), local); err != nil {
+		if err := files.WriteGob(filepath.Join(folder, localFile), local); err != nil {
 			return err
 		}
 	}
 
-	if err := files.SaveGob(filepath.Join(folder, version+snapshotExt), current); err != nil || current.Dumps == nil {
+	target := filepath.Join(sub, version+snapshotExt)
+	if err := files.WriteGob(target, current); err != nil || current.Dumps == nil {
 		return err
 	}
 
-	// A file that cannot be deleted now goes at a later open.
 	for _, other := range others {
 		if !slices.Contains(installs, other) {
-			_ = os.Remove(filepath.Join(folder, other+snapshotExt))
+			// Locked snapshot files are retried on the next workspace open.
+			_ = os.Remove(filepath.Join(sub, other+snapshotExt))
 		}
 	}
 
 	return nil
 }
 
-// listVersions returns the versions a folder holds. Each file there is named
-// for its version, before the given ending.
-func listVersions(dir, ending string) []string {
-	children, _ := os.ReadDir(dir)
+func listVersions(folder, ending string) []string {
+	children, _ := os.ReadDir(folder)
 	versions := make([]string, len(children))
-	for position, child := range children {
-		versions[position] = strings.TrimSuffix(child.Name(), ending)
+	for pos, child := range children {
+		versions[pos] = strings.TrimSuffix(child.Name(), ending)
 	}
 
 	return versions
 }
 
-// findLatest returns the latest version at or before a limit. It returns
-// false if there is none or the limit is "".
 func findLatest(versions []string, limit string) (string, bool) {
-	older := slices.DeleteFunc(slices.Clone(versions), func(version string) bool {
-		return game.CompareVersions(version, limit) > 0
+	older := slices.DeleteFunc(slices.Clone(versions), func(ver string) bool {
+		return game.CompareVersions(ver, limit) > 0
 	})
 	if limit == "" || len(older) == 0 {
 		return "", false

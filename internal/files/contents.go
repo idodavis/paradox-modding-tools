@@ -107,8 +107,8 @@ func HashContent(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// LoadText is ReadText, but a missing file gives empty text and no error.
-func LoadText(path string) (Text, error) {
+// ReadOptionalText is ReadText, but a missing file gives empty text and no error.
+func ReadOptionalText(path string) (Text, error) {
 	text, err := ReadText(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Text{}, nil
@@ -185,10 +185,10 @@ func WriteAtomic(path string, content []byte) error {
 	return nil
 }
 
-// LoadGob loads a gob cache file. It returns false if the file is missing,
-// does not decode, or was saved from another shape of the type, which gob
+// ReadGob reads a gob cache file. It returns false if the file is missing,
+// does not decode, or was written from another shape of the type, which gob
 // would fill with holes.
-func LoadGob[T any](path string) (T, bool) {
+func ReadGob[T any](path string) (T, bool) {
 	var zero, value T
 
 	content, err := os.ReadFile(path)
@@ -209,8 +209,8 @@ func LoadGob[T any](path string) (T, bool) {
 	return value, true
 }
 
-// SaveGob saves a value as a gob cache file.
-func SaveGob[T any](path string, value T) error {
+// WriteGob writes a value as a gob cache file.
+func WriteGob[T any](path string, value T) error {
 	var buffer bytes.Buffer
 	encoder := gob.NewEncoder(&buffer)
 	if err := errors.Join(encoder.Encode(hashShape(reflect.TypeFor[T]())), encoder.Encode(value)); err != nil {

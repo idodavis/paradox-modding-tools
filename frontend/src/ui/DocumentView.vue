@@ -162,9 +162,10 @@ function follow(event: MouseEvent): void {
   const href = link?.getAttribute("href");
   if (!link || !href) return;
   event.preventDefault();
-  const { page, tab } = link.dataset;
-  if (page) windows.lookUp({ title: page });
-  else if (tab) void router.replace({ query: { ...route.query, tab } });
+  // Go writes data-opens as "page:Traits" or "tab:files".
+  const [, opens, target = ""] = /^(page|tab):(.+)$/.exec(link.dataset.opens ?? "") ?? [];
+  if (opens === "page") windows.lookUp({ title: target });
+  else if (opens === "tab") void router.replace({ query: { ...route.query, tab: target } });
   else if (href.startsWith("#")) reveal(href.slice(1));
   else if (/^https?:/.test(href)) void Browser.OpenURL(href);
 }

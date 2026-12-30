@@ -1,21 +1,21 @@
-<!-- The upload button, the mod's problems before an upload, and the upload's progress. -->
 <script setup lang="ts">
-import { computed, shallowRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { createReusableTemplate, useIntervalFn, useNow } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import { isEqual, omit } from "es-toolkit";
+import { computed, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { describeCount, joinParts, list, plural, toSentence } from "../../lib/format";
-import { comparisonQuery, reportQuery, steamStatusQuery, useLevels } from "../../queries";
-import { STAGES, useUploadStore } from "../../stores/uploads";
-import { useWorkspaceStore } from "../../stores/workspace";
-import LevelCounts from "../../ui/LevelCounts.vue";
-import ProblemRow from "../../ui/ProblemRow.vue";
+import { describeCount, joinSegments, list, plural, toSentence } from "@/lib/format";
+import { comparisonQuery, reportQuery, steamStatusQuery, useSeverities } from "@/queries";
+import { UPLOAD_STEPS, useUploadStore } from "@/stores/uploads";
+import { useWorkspaceStore } from "@/stores/workspace";
+import DiagnosticRow from "@/ui/DiagnosticRow.vue";
+import SeverityCounts from "@/ui/SeverityCounts.vue";
+import type { Diagnostic } from "@services/health/models";
+import type { Listing } from "@services/publish/models";
+
 import { AGREEMENT_URL, toPageURL } from "./workshop";
-import type { Finding } from "@services/health/models";
-import type { Listing } from "@services/steam/models";
 
 const VISIBILITIES = [
   { label: "Private", value: "private" },
@@ -43,7 +43,7 @@ const {
   refetch: checkSteam,
   isLoading: checkingSteam,
 } = useQuery(() => ({ ...steamStatusQuery, enabled: enabled.value }));
-const { levels, findLevel } = useLevels();
+const { severities, findSeverity } = useSeverities();
 const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: enabled.value }));
 const { data: comparison } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
@@ -66,18 +66,15 @@ const visibility = computed({
   get: () => picked.value || comparison.value?.steam?.visibility || (listing.workshopId ? "" : "private"),
   set: (next: string) => (picked.value = next),
 });
-const sentence = computed(() =>
-  list(
-    (levels.value ?? []).filter((level) => level.problem).flatMap((level) => group.value?.phrases?.[level.id] ?? []),
-  ),
+const verdict = computed(() =>
+  list((severities.value ?? []).filter((row) => row.counts).flatMap(({ key }) => group.value?.phrases?.[key] ?? [])),
 );
-// A name a game patch removed or renamed under the mod is a fault too, and
-// is in the report's patch group, not the mod's.
-const faults = computed(() => {
-  const patched = listingKey ? [] : (report.value?.patch.findings ?? []).filter((finding) => finding.origin === modId);
-  return [...(group.value?.findings ?? []), ...patched].filter((finding) => findLevel(finding.level)?.fix);
+// A key a patch removed or renamed under the mod needs a fix too, and is in the report's patch group, not the mod's.
+const fixes = computed(() => {
+  const patched = listingKey ? [] : (report.value?.patch.diagnostics ?? []).filter(({ origin }) => origin === modId);
+  return [...(group.value?.diagnostics ?? []), ...patched].filter(({ severity }) => findSeverity(severity)?.fix);
 });
-const worst = computed(() => levels.value?.find((level) => level.problem && level.id === group.value?.worst));
+const worst = computed(() => severities.value?.find((row) => row.counts && row.key === group.value?.worst));
 const label = computed(() => {
   if (reason.value) return "Start Steam to upload";
   return listing.workshopId ? "Upload to Steam" : "Create on Steam";
@@ -86,13 +83,13 @@ const obstacle = computed(() => {
   if (!listing.title) return "Give the listing a title to upload it.";
   return uploads.active ? "Another listing is uploading. This one can start when it ends." : "";
 });
-const stage = computed(() => STAGES[attempt.value?.progress?.stage ?? "preparing"]);
+const step = computed(() => UPLOAD_STEPS[attempt.value?.progress?.step ?? "preparing"]);
 const percent = computed(() => {
   const progress = attempt.value?.progress;
   return progress?.total ? Math.round((progress.done * 100) / progress.total) : null;
 });
 const quiet = computed(() => Math.floor((now.value.getTime() - (attempt.value?.heard ?? 0)) / 60_000));
-const stalled = computed(() => quiet.value >= stage.value.stall);
+const stalled = computed(() => quiet.value >= step.value.stall);
 
 // An ended upload is cleared once the listing is edited. A new item's id from Go is not an edit.
 watch(
@@ -105,15 +102,15 @@ watch(
   },
 );
 
-/** start uploads the listing, after asking about the mod's problems if it has any. */
+/** start uploads the listing, after asking about the mod's diagnostics if it has any. */
 function start(): void {
   if (worst.value) confirming.value = true;
   else submit();
 }
 
-/** open shows a problem in Health. */
-function open(finding: Finding): void {
-  const row = String(group.value?.findings?.indexOf(finding));
+/** open shows a diagnostic in Health. */
+function open(diagnostic: Diagnostic): void {
+  const row = String(group.value?.diagnostics?.indexOf(diagnostic));
   void router.push({ ...healthRoute.value, query: { ...healthRoute.value.query, row } });
 }
 
@@ -157,7 +154,7 @@ function submit(): void {
       </template>
       <template v-else>
         <div class="flex items-center gap-2 text-12">
-          <span class="grow">{{ stage.words }}</span>
+          <span class="grow">{{ step.words }}</span>
           <span v-if="percent !== null" class="font-mono text-toned">{{ percent }}%</span>
         </div>
         <UProgress :model-value="percent" size="xs" />
@@ -166,12 +163,12 @@ function submit(): void {
             v-for="(pip, index) in PIPS"
             :key="pip"
             class="h-1 grow rounded-full"
-            :class="index < stage.pip ? 'bg-primary' : index === stage.pip ? 'bg-primary/50' : 'bg-accented'"
+            :class="index < step.pip ? 'bg-primary' : index === step.pip ? 'bg-primary/50' : 'bg-accented'"
           />
         </div>
         <span class="flex flex-wrap gap-x-1.5 text-11 text-dimmed">
           <template v-for="(pip, index) in PIPS" :key="pip">
-            <span :class="{ 'font-medium text-highlighted': index === stage.pip }">{{ pip }}</span>
+            <span :class="{ 'font-medium text-highlighted': index === step.pip }">{{ pip }}</span>
             <span v-if="index < PIPS.length - 1">·</span>
           </template>
         </span>
@@ -223,26 +220,26 @@ function submit(): void {
     <template v-else-if="confirming && worst">
       <div class="flex items-start gap-2 text-12">
         <UIcon :name="worst.icon" class="mt-0.5 size-3.5 shrink-0" :style="{ color: `var(--ui-${worst.color})` }" />
-        <span class="grow">This mod has {{ sentence }}. Steam will still take the upload.</span>
+        <span class="grow">This mod has {{ verdict }}. Steam will still take the upload.</span>
       </div>
       <ReuseFiles />
       <div
-        v-if="faults.length"
+        v-if="fixes.length"
         class="max-h-36 divide-y divide-default overflow-y-auto rounded-lg border border-default bg-default"
       >
-        <ProblemRow
-          v-for="(problem, position) in faults"
+        <DiagnosticRow
+          v-for="(diagnostic, position) in fixes"
           :key="position"
-          :level="problem.level"
-          :message="joinParts(problem.message)"
-          :detail="problem.detail"
+          :severity="diagnostic.severity"
+          :sentence="joinSegments(diagnostic.sentence)"
+          :detail="diagnostic.detail"
           mono
-          @open="open(problem)"
+          @open="open(diagnostic)"
         >
-          <template #trailing>
-            <UBadge v-if="problem.count > 1" :label="`×${describeCount(problem.count)}`" size="sm" class="shrink-0" />
+          <template v-if="diagnostic.count > 1" #trailing>
+            <UBadge :label="`×${describeCount(diagnostic.count)}`" size="sm" class="shrink-0" />
           </template>
-        </ProblemRow>
+        </DiagnosticRow>
       </div>
       <div class="flex gap-2">
         <UButton
@@ -267,7 +264,7 @@ function submit(): void {
       >
         <UIcon name="i-lucide-activity" class="size-4 shrink-0 text-dimmed" />
         <span class="grow text-start">Health</span>
-        <LevelCounts :levels="group?.counts" />
+        <SeverityCounts :counts="group?.counts" />
         <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0 text-dimmed" />
       </UButton>
       <span v-if="reason" class="flex items-center gap-2 text-11 text-dimmed">

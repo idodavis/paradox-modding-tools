@@ -9,7 +9,7 @@ export {
 export type {
     Change,
     Commit,
-    LineChange,
+    Hunk,
     Ref,
     Remote,
     Repository,

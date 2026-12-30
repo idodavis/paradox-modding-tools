@@ -1,47 +1,24 @@
-// Package workspace holds the one open workspace: a game install and the mods
-// being edited, in load order. It also keeps the records of installs,
-// workspaces and mods, reads, writes and moves the files in the mods, and
-// loads the game's patches for the session.
+// Package workspace holds the one open workspace: a game install and the mods being edited, in
+// load order. It also manages recorded installs, workspaces and mods, reads, writes and serves
+// workspace files, tracks agent file reviews, and loads the game's patches for the open workspace.
 //
-// Opening a workspace loads the install's schema and index from a cache
-// folder, or builds and saves them, then scans the mods on top and watches
-// their folders. The cache folder is named for the install's version, its
-// dumps and the app's build, so a change to any of them scans again.
+// Opening a workspace loads the install's schema and index from a cache folder (or builds and
+// writes them), scans the mods on top, and watches their folders. Every service calls
+// [Service.OpenWorkspace] for a consistent [Workspace] snapshot carrying its current mod [index.Index],
+// load order and patches.
 //
-// It applies these rules:
-//   - The game's own files and an external mod's are read only, and Steam's
-//     copy of a Workshop mod is always an external mod.
-//   - A workspace has a folder its agents start in: the one its record names,
-//     else its own mod's folder when it has exactly one, else a folder in the
-//     user's Documents. Its files that are in no mod are the workspace's own:
-//     they can be changed, the explorer lists them, and the index never reads
-//     them, since the game does not.
-//   - A mod is a folder with the game's descriptor file in it. A mod whose
-//     folder is missing is broken.
-//   - A mod's color is the first of 16 slots that no mod has.
-//   - A localization key's text comes in the workspace's language, else in
-//     the base language.
-//   - The explorer never lists .git, and hides other dot folders and binary
-//     files if the settings say so.
-//   - The watcher skips dot folders but those of coding agents and the
-//     Workshop listing.
-//
-// # Robustness
-//
-// It refuses to write outside the mods and the agent folder, to open a
-// workspace or an install that is not recorded, and to set a load order that
-// does not name each mod once. It reads past a descriptor it cannot read,
-// which leaves the mod with an empty one, and past a changed file it cannot
-// scan, which keeps its old entries until the next change.
+// The game's own files and external mods (including Steam Workshop copies) are read-only. Errors
+// encountered during background file watching or post-open install-record updates are passed over
+// or emitted as [EventFailed] / [EventFileChanged] rather than crashing the app.
 package workspace
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -54,12 +31,12 @@ import (
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/loc"
+	"paradox-modding-tools/internal/program"
 	"paradox-modding-tools/internal/schema"
 	"paradox-modding-tools/services/app"
 )
 
-// FileChange is a file of the open workspace that changed or was deleted on
-// disk.
+// FileChange is a file of the open workspace that changed or was deleted on disk.
 type FileChange struct {
 	Path    string `json:"path"`
 	Deleted bool   `json:"deleted"`
@@ -71,86 +48,71 @@ type FileChange struct {
 	Root bool `json:"root"`
 }
 
-// Service is the Wails service behind installs, workspaces and their files.
+// Service manages recorded installs and workspaces and holds the one open Workspace.
 type Service struct {
 	Config *app.ConfigFile
 
-	// Build is the app's version, which names the caches.
+	// Build is PMT's release version, which names the install caches.
 	Build string
 
-	// mu is held for the whole of an open. session is nil while none is open.
-	mu      sync.Mutex
-	session *Session
+	mu    sync.Mutex
+	state *workspaceState
 }
 
-// State is a summary of the open workspace, empty while none is open.
+// State summarizes the open workspace, empty while none is open.
 type State struct {
-	Open    bool        `json:"open"`
-	ID      string      `json:"id"`
-	Game    *game.Game  `json:"game"`
-	Install app.Install `json:"install"`
-
-	// InstallFound is false if the install's folder is missing.
-	InstallFound bool `json:"installFound"`
-
-	// UpdatedFrom is the recorded version, when opening found another.
-	UpdatedFrom string           `json:"updatedFrom"`
-	Dumps       lang.SourceState `json:"dumps"`
-
-	// Effects, Triggers and Scopes count what the schema declares.
-	Effects  int `json:"effects"`
-	Triggers int `json:"triggers"`
-	Scopes   int `json:"scopes"`
+	Open         bool             `json:"open"`
+	ID           string           `json:"id"`
+	Game         *game.Game       `json:"game"`
+	Install      app.Install      `json:"install"`
+	InstallFound bool             `json:"installFound"`
+	UpdatedFrom  string           `json:"updatedFrom"`
+	Dumps        lang.SourceState `json:"dumps"`
+	Effects      int              `json:"effects"`
+	Triggers     int              `json:"triggers"`
+	Scopes       int              `json:"scopes"`
 }
 
-// Scanning is how far an install's scan has come.
-type Scanning struct {
-	Stage string `json:"stage"`
+// ScanProgress reports how far an install or mod scan has come.
+type ScanProgress struct {
+	Step string `json:"step"`
 
-	// Percent is -1 for a stage that reports none.
+	// Percent is -1 for a step that reports no percentage.
 	Percent int `json:"percent"`
 }
 
-// Workspace is one recorded workspace as the pages list it.
-type Workspace struct {
-	Record app.Workspace `json:"record"`
-
-	// Install, Game and Mods are empty if the install is not recorded or its
-	// game is not supported.
-	Install app.Install `json:"install"`
-	Game    *game.Game  `json:"game"`
-	Mods    []Mod       `json:"mods"`
-
-	// AgentFolder is the folder the workspace's agents start in.
-	// DefaultAgentFolder is the one PMT makes where the record names none.
-	AgentFolder        string `json:"agentFolder"`
-	DefaultAgentFolder string `json:"defaultAgentFolder"`
+// ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
+type ListedWorkspace struct {
+	Record             app.Workspace `json:"record"`
+	Install            app.Install   `json:"install"`
+	Game               *game.Game    `json:"game"`
+	Mods               []Mod         `json:"mods"`
+	AgentFolder        string        `json:"agentFolder"`
+	DefaultAgentFolder string        `json:"defaultAgentFolder"`
 }
 
-// OriginAgentFolder is the origin of the files of the agent folder that are
-// in no mod.
+// OriginAgentFolder is the origin of files inside the agent folder that belong to no mod.
 const OriginAgentFolder = "agentFolder"
 
-// The events the workspace service sends. EventOpened carries the workspace's
-// id, EventFailed the error's text, EventInstallScanned the install's id and
-// EventGameExited true if the game wrote fresher dumps. EventReviewChanged
-// carries the path of a file whose review started, changed or ended.
+// Events sent by the workspace service.
 const (
 	EventOpened          = "workspace:opened"
 	EventFailed          = "workspace:failed"
 	EventClosed          = "workspace:closed"
-	EventInstallScanning = "install:scanning"
-	EventInstallScanned  = "install:scanned"
-	EventFileChanged     = "fs:changed"
-	EventGameExited      = "game:exited"
-	EventReviewChanged   = "review:changed"
+	EventInstallProgress = "workspace:install-progress"
+	EventInstallScanned  = "workspace:install-scanned"
+	EventFileChanged     = "workspace:file-changed"
+	EventGameExited      = "workspace:game-exited"
+	EventReviewChanged   = "workspace:review-changed"
 )
+
+const agentNotesFolder = "agent_notes"
 
 func init() {
 	application.RegisterEvent[string](EventOpened)
 	application.RegisterEvent[string](EventFailed)
 	application.RegisterEvent[struct{}](EventClosed)
-	application.RegisterEvent[Scanning](EventInstallScanning)
+	application.RegisterEvent[ScanProgress](EventInstallProgress)
 	application.RegisterEvent[string](EventInstallScanned)
 	application.RegisterEvent[FileChange](EventFileChanged)
 	application.RegisterEvent[bool](EventGameExited)
@@ -164,23 +126,12 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-// ListGames returns the supported games, each with whether its example's
-// database takes entry modes such as INJECT:.
+// ListGames returns the supported games in display order.
 func (s *Service) ListGames() []game.Game {
-	rows := game.ListGames()
-	for position := range rows {
-		row := &rows[position]
-		dialect := lang.LookupDialect(row.ID)
-		_, folder := files.SplitStage(row.Example.Folder, row.Stages)
-		declaration, _ := dialect.FindDeclaration(folder)
-		declaration.Folder = folder
-		row.Example.Modes = dialect.LookupPrecedence(declaration, row.Example.Database).Modes != ""
-	}
-
-	return rows
+	return game.ListGames()
 }
 
-// ListInstalls returns every recorded install of a game.
+// ListInstalls returns every recorded install of gameID.
 func (s *Service) ListInstalls(gameID string) []app.Install {
 	installs := []app.Install{}
 	for _, install := range s.Config.Config().Installs {
@@ -192,8 +143,7 @@ func (s *Service) ListInstalls(gameID string) []app.Install {
 	return installs
 }
 
-// ListReadyInstalls returns the ids of the installs whose caches are built, so
-// they open without a scan.
+// ListReadyInstalls returns the ids of recorded installs whose schema and index caches exist.
 func (s *Service) ListReadyInstalls() []string {
 	ready := []string{}
 	for _, install := range s.Config.Config().Installs {
@@ -202,7 +152,8 @@ func (s *Service) ListReadyInstalls() []string {
 			continue
 		}
 
-		folder, err := resolveCaches(s.Config.Dirs.Cache, row, install.Path, resolveVersion(row, install), s.Build)
+		version := resolveVersion(row, install)
+		folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
 		if err != nil {
 			continue
 		}
@@ -227,8 +178,7 @@ func (s *Service) DetectInstalls(gameID string) []game.DetectedInstall {
 	return row.FindInstalls()
 }
 
-// AddInstall records an install of a game. A missing name or version is filled
-// from the game and the install's files.
+// AddInstall records an install of a game, filling a missing name or version from the install.
 func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, error) {
 	row := game.LookupGame(gameID)
 	if row == nil {
@@ -236,8 +186,11 @@ func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, e
 	}
 
 	install := app.Install{
-		ID: rand.Text(), Game: gameID, Name: cmp.Or(name, row.Name), Path: path,
-		Version: cmp.Or(version, row.LoadVersion(path)),
+		ID:      rand.Text(),
+		Game:    gameID,
+		Name:    cmp.Or(name, row.Name),
+		Path:    path,
+		Version: cmp.Or(version, row.ReadVersion(path)),
 	}
 	err := s.Config.Update("installs", func(records *app.Config) error {
 		records.Installs = append(records.Installs, install)
@@ -248,15 +201,17 @@ func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, e
 	return install, err
 }
 
-// UpdateInstall moves an install to another folder and reads its version
-// again. An open workspace on the install opens again.
+// UpdateInstall moves an install to another folder and reads its version again, reopening any open
+// workspace using it.
 func (s *Service) UpdateInstall(id, path string) error {
 	if !files.IsFolder(path) {
 		return fmt.Errorf("%s is not a folder", path)
 	}
 
 	err := s.Config.Update("installs", func(records *app.Config) error {
-		position := slices.IndexFunc(records.Installs, func(install app.Install) bool { return install.ID == id })
+		position := slices.IndexFunc(records.Installs, func(install app.Install) bool {
+			return install.ID == id
+		})
 		if position < 0 {
 			return fmt.Errorf("the install %s is not recorded", id)
 		}
@@ -287,12 +242,15 @@ func (s *Service) ListLanguages(installID string) ([]loc.Language, error) {
 	}
 
 	rel, _ := findLocalizationFolder(row)
-	children, _ := os.ReadDir(filepath.Join(install.Path, game.ScriptRoot, filepath.FromSlash(rel)))
+	locPath := filepath.Join(install.Path, game.ScriptRoot, filepath.FromSlash(rel))
+	children, _ := os.ReadDir(locPath)
 	languages := []loc.Language{}
 	for _, child := range children {
 		if child.IsDir() && loc.IsLanguage(child.Name()) {
 			languages = append(languages, loc.Language{
-				Folder: child.Name(), Label: loc.DescribeLanguage(child.Name()), Base: child.Name() == loc.BaseLanguage,
+				Folder: child.Name(),
+				Label:  loc.DescribeLanguage(child.Name()),
+				Base:   child.Name() == loc.BaseLanguage,
 			})
 		}
 	}
@@ -300,21 +258,25 @@ func (s *Service) ListLanguages(installID string) ([]loc.Language, error) {
 	return languages, nil
 }
 
-// DeleteInstall removes an install's record. It fails while a workspace uses
-// the install.
+// DeleteInstall removes an install's record when no workspace uses it.
 func (s *Service) DeleteInstall(id string) error {
 	return s.Config.Update("installs", func(records *app.Config) error {
-		if slices.ContainsFunc(records.Workspaces, func(record app.Workspace) bool { return record.Install == id }) {
+		inUse := slices.ContainsFunc(records.Workspaces, func(record app.Workspace) bool {
+			return record.Install == id
+		})
+		if inUse {
 			return fmt.Errorf("a workspace uses the install %s", id)
 		}
 
-		records.Installs = slices.DeleteFunc(records.Installs, func(install app.Install) bool { return install.ID == id })
+		records.Installs = slices.DeleteFunc(records.Installs, func(install app.Install) bool {
+			return install.ID == id
+		})
 
 		return nil
 	})
 }
 
-// RescanInstall deletes an install's caches, so its next open scans it again.
+// RescanInstall deletes an install's caches so its next open scans it again.
 func (s *Service) RescanInstall(id string) error {
 	records := s.Config.Config()
 	install, row, err := findInstall(records, id)
@@ -322,7 +284,8 @@ func (s *Service) RescanInstall(id string) error {
 		return err
 	}
 
-	folder, err := resolveCaches(s.Config.Dirs.Cache, row, install.Path, resolveVersion(row, install), s.Build)
+	version := resolveVersion(row, install)
+	folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
 	if err != nil {
 		return err
 	}
@@ -336,13 +299,11 @@ func (s *Service) RescanInstall(id string) error {
 	return nil
 }
 
-// reopen opens the open workspace again if its record matches. The lock is
-// held from the close to the end of the open, so no call finds no workspace
-// open in between.
 func (s *Service) reopen(matches func(record app.Workspace) bool) {
 	s.mu.Lock()
-	if s.session != nil {
-		if record, _, _, err := findRecords(s.Config.Config(), s.session.ID); err == nil && matches(record) {
+	if s.state != nil {
+		ws := s.state.current.Load()
+		if record, _, _, err := findRecords(s.Config.Config(), ws.ID); err == nil && matches(record) {
 			s.open(record.ID)
 
 			return
@@ -352,15 +313,13 @@ func (s *Service) reopen(matches func(record app.Workspace) bool) {
 	s.mu.Unlock()
 }
 
-// ResetData closes the open workspace and removes every workspace, install
-// record and cache. Mods, game files and settings stay.
+// ResetData closes the open workspace and clears every workspace, install record and cache.
 func (s *Service) ResetData() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.closeSession()
+	s.closeOpen()
 
-	// The records go first, so no page shows a workspace that is gone.
 	err := s.Config.Update("", func(records *app.Config) error {
 		records.Installs, records.Workspaces = nil, nil
 
@@ -370,23 +329,25 @@ func (s *Service) ResetData() error {
 		return err
 	}
 
-	return removeChildren(s.Config.Dirs.Cache, "")
+	return removeChildren(s.Config.Folders.Cache, "")
 }
 
 // ListWorkspaces returns every recorded workspace with its install and mods.
-// The open workspace's mods have the range its session set.
-func (s *Service) ListWorkspaces() []Workspace {
+func (s *Service) ListWorkspaces() []ListedWorkspace {
 	records := s.Config.Config()
-	open, order := "", []Mod(nil)
-	if ws, err := s.Session(); err == nil {
-		open, order = ws.ID, *ws.Order.Load()
+	openID := ""
+	var order []Mod
+	if ws, err := s.OpenWorkspace(); err == nil {
+		openID, order = ws.ID, ws.Order
 	}
 
-	workspaces := make([]Workspace, len(records.Workspaces))
+	workspaces := make([]ListedWorkspace, len(records.Workspaces))
 	for position, record := range records.Workspaces {
 		install, row, _ := findInstall(records, record.Install)
-		workspaces[position] = Workspace{
-			Record: record, Install: install, Game: row,
+		workspaces[position] = ListedWorkspace{
+			Record:             record,
+			Install:            install,
+			Game:               row,
 			AgentFolder:        resolveAgentFolder(record, records.Workspaces),
 			DefaultAgentFolder: resolveDefaultFolder(record, records.Workspaces),
 		}
@@ -398,7 +359,7 @@ func (s *Service) ListWorkspaces() []Workspace {
 		roots := row.ListWorkshopRoots()
 		for modPosition, recorded := range record.Mods {
 			mod := readMod(row, roots, recorded)
-			if loaded, ok := findMod(order, mod.ID); ok && record.ID == open {
+			if loaded, ok := findMod(order, mod.ID); ok && record.ID == openID {
 				mod.Start, mod.Judged = loaded.Start, loaded.Judged
 			}
 
@@ -409,58 +370,43 @@ func (s *Service) ListWorkspaces() []Workspace {
 	return workspaces
 }
 
-// agentNotes is the agent folder PMT makes for a workspace, written like the
-// workspace's own folder. The pages show every agent folder as Agent Notes.
-const agentNotes = "agent_notes"
-
-// resolveAgentHome returns the folder in the user's Documents that holds a
-// folder for each workspace whose agent folder PMT makes.
 func resolveAgentHome() string {
 	home, _ := os.UserHomeDir()
 
 	return filepath.Join(home, "Documents", "Paradox Modding Tools")
 }
 
-// resolveAgentFolder returns the folder a workspace's agents start in: the
-// one its record names, else its default.
 func resolveAgentFolder(record app.Workspace, records []app.Workspace) string {
 	return cmp.Or(record.AgentFolder, resolveDefaultFolder(record, records))
 }
 
-// resolveDefaultFolder returns the agent folder PMT makes for a workspace
-// whose record names none: agent_notes in the workspace's own folder in the
-// user's Documents. That folder is called after the workspace, or after its
-// id where its name has no letter or digit, with a number after the name
-// where another workspace has recorded the agent_notes in it.
 func resolveDefaultFolder(record app.Workspace, records []app.Workspace) string {
 	base := filepath.Join(resolveAgentHome(), cmp.Or(files.ToSlug(record.Name), record.ID))
 	isRecorded := func(folder string) bool {
 		return slices.ContainsFunc(records, func(other app.Workspace) bool {
-			return other.ID != record.ID && files.ToKey(other.AgentFolder) == files.ToKey(folder)
+			return other.ID != record.ID && files.FoldPath(other.AgentFolder) == files.FoldPath(folder)
 		})
 	}
 
-	folder := filepath.Join(base, agentNotes)
+	folder := filepath.Join(base, agentNotesFolder)
 	for number := 2; isRecorded(folder); number++ {
-		folder = filepath.Join(fmt.Sprintf("%s (%d)", base, number), agentNotes)
+		folder = filepath.Join(fmt.Sprintf("%s (%d)", base, number), agentNotesFolder)
 	}
 
 	return folder
 }
 
-// CreateAgentFolder returns the open workspace's agent folder, making it if it
-// is missing. A folder it makes is recorded, so that renaming the workspace
-// leaves its folder where it is. It returns an error if no workspace is open
-// or the folder cannot be made.
+// CreateAgentFolder returns the open workspace's agent folder, creating and recording it when
+// missing.
 //
 //wails:ignore
 func (s *Service) CreateAgentFolder() (string, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return "", err
 	}
 
-	folder := *ws.AgentFolder.Load()
+	folder := ws.AgentFolder
 	isNew := !files.IsFolder(folder)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
@@ -483,24 +429,30 @@ func (s *Service) CreateAgentFolder() (string, error) {
 	})
 }
 
-// reportAgentFolder tells the pages that the agent folder came or went, if
-// the given path is that folder, and watches it where it is back. No watch
-// sees PMT make or move the folder, since the folder above it is not watched.
-func (s *Session) reportAgentFolder(path string) {
-	folder := s.AgentFolder.Load()
-	if folder == nil || files.ToKey(path) != files.ToKey(*folder) {
+func (w *Workspace) reportAgentFolder(path string) {
+	current := w.Current()
+	if current.AgentFolder == "" || files.FoldPath(path) != files.FoldPath(current.AgentFolder) {
 		return
 	}
 
-	s.watchAgentFolder()
-	change := FileChange{Path: *folder, Deleted: !files.IsFolder(*folder), Root: true}
+	current.watchAgentFolder()
+	change := FileChange{
+		Path:    current.AgentFolder,
+		Deleted: !files.IsFolder(current.AgentFolder),
+		Root:    true,
+	}
 	application.Get().Event.Emit(EventFileChanged, change)
 }
 
 // CreateWorkspace records a workspace with no mods and returns it.
 func (s *Service) CreateWorkspace(name, install, language string) (app.Workspace, error) {
 	record := app.Workspace{
-		ID: rand.Text(), Name: name, Install: install, Language: language, Mods: []app.Mod{}, IgnoredPairs: [][2]string{},
+		ID:           rand.Text(),
+		Name:         name,
+		Install:      install,
+		Language:     language,
+		Mods:         []app.Mod{},
+		IgnoredPairs: [][2]string{},
 	}
 	err := s.Config.Update("workspaces", func(records *app.Config) error {
 		records.Workspaces = append(records.Workspaces, record)
@@ -511,33 +463,30 @@ func (s *Service) CreateWorkspace(name, install, language string) (app.Workspace
 	return record, err
 }
 
-// UpdateWorkspace replaces a workspace's record but keeps its mods, settings
-// and ignored pairs. It refuses a new agent folder that checkAgentFolder
-// refuses.
+// UpdateWorkspace replaces a workspace's editable record fields while preserving its mods,
+// settings and ignored pairs.
 func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
 	return s.UpdateRecord(workspace.ID, func(record *app.Workspace) error {
 		if workspace.AgentFolder != record.AgentFolder {
-			if err := checkAgentFolder(workspace.AgentFolder, record.Mods); err != nil {
+			if err := verifyAgentFolder(workspace.AgentFolder, record.Mods); err != nil {
 				return err
 			}
 		}
 
-		workspace.Mods, workspace.Settings, workspace.IgnoredPairs = record.Mods, record.Settings, record.IgnoredPairs
+		workspace.Mods = record.Mods
+		workspace.Settings = record.Settings
+		workspace.IgnoredPairs = record.IgnoredPairs
 		*record = workspace
 
 		return nil
 	})
 }
 
-// checkAgentFolder returns an error for an agent folder that is one of the
-// given mods' folders or inside one, where the game would load what agents
-// write, or that is in the system's Temp folder, where Claude reads no
-// instruction file. A folder that holds mods is fine, and so is "", which
-// leaves the folder to PMT.
-func checkAgentFolder(folder string, mods []app.Mod) error {
+func verifyAgentFolder(folder string, mods []app.Mod) error {
 	switch {
-	case slices.ContainsFunc(mods, func(mod app.Mod) bool { return files.IsWithin(mod.Dir, folder) }):
+	case slices.ContainsFunc(mods, func(mod app.Mod) bool { return files.IsWithin(mod.Folder, folder) }):
 		return errors.New("the agent folder cannot be a mod's folder or inside one: the game would load what agents write")
+
 	case files.IsWithin(os.TempDir(), folder):
 		return errors.New("the agent folder cannot be under the system's Temp folder: Claude reads no instructions there")
 	}
@@ -545,16 +494,16 @@ func checkAgentFolder(folder string, mods []app.Mod) error {
 	return nil
 }
 
-// UpdateRecord applies a change to a workspace's record. It opens the
-// workspace again if the change alters what it opens from. If not, and the
-// workspace is open, the session reads again each mod whose record changed,
-// and takes the record's folder.
+// UpdateRecord mutates a workspace's record, reopening it if its open inputs changed or refreshing
+// its live mod descriptors and agent folder otherwise.
 //
 //wails:ignore
 func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Workspace) error) error {
 	reopens := false
 	err := s.Config.Update("workspaces", func(records *app.Config) error {
-		position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool { return record.ID == workspaceID })
+		position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool {
+			return record.ID == workspaceID
+		})
 		if position < 0 {
 			return fmt.Errorf("the workspace %s is not recorded", workspaceID)
 		}
@@ -574,19 +523,17 @@ func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Works
 
 	if reopens {
 		s.reopen(func(record app.Workspace) bool { return record.ID == workspaceID })
-	} else {
-		s.refreshSession(workspaceID)
+
+		return nil
 	}
+
+	s.refreshOpen(workspaceID)
 
 	return nil
 }
 
-// refreshSession has the open workspace's session read again the mods whose
-// records changed in the record of the given workspace, then store and watch
-// the agent folder the record now gives. It does nothing if another workspace
-// is open, or none.
-func (s *Service) refreshSession(workspaceID string) {
-	ws, err := s.Session()
+func (s *Service) refreshOpen(workspaceID string) {
+	ws, err := s.OpenWorkspace()
 	if err != nil || ws.ID != workspaceID {
 		return
 	}
@@ -595,34 +542,32 @@ func (s *Service) refreshSession(workspaceID string) {
 	if record, _, _, err := findRecords(records, workspaceID); err == nil {
 		ws.refreshChanged(record.Mods)
 		ws.storeAgentFolder(record, records.Workspaces)
-		ws.watchAgentFolder()
+		ws.Current().watchAgentFolder()
 	}
 }
 
-// makeOpenKey joins the parts of a workspace's record that opening it reads,
-// so a change to any of them opens it again.
 func makeOpenKey(record app.Workspace) string {
 	parts := []string{record.Install, record.Language}
 	for _, mod := range record.Mods {
-		parts = append(parts, mod.ID, mod.Dir)
+		parts = append(parts, mod.ID, mod.Folder)
 	}
 
 	return strings.Join(parts, "\x00")
 }
 
-// DeleteWorkspace removes a workspace's record. Its mod folders stay. With
-// agentFolder set, its agent folder goes to PMT's trash too, and it returns
-// why it kept the folder where trashAgentFolder keeps it, "" otherwise.
+// DeleteWorkspace removes a workspace's record, optionally trashing its agent folder when unshared.
 func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 	s.mu.Lock()
-	if s.session != nil && s.session.ID == id {
-		s.closeSession()
+	if s.state != nil && s.state.current.Load().ID == id {
+		s.closeOpen()
 	}
 	s.mu.Unlock()
 
 	records := s.Config.Config()
 	err := s.Config.Update("workspaces", func(next *app.Config) error {
-		next.Workspaces = slices.DeleteFunc(next.Workspaces, func(record app.Workspace) bool { return record.ID == id })
+		next.Workspaces = slices.DeleteFunc(next.Workspaces, func(record app.Workspace) bool {
+			return record.ID == id
+		})
 
 		return nil
 	})
@@ -633,13 +578,10 @@ func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 	return s.trashAgentFolder(records, id)
 }
 
-// trashAgentFolder moves a workspace's agent folder to PMT's trash, which
-// empties when PMT next starts. It keeps a folder that is, holds or is inside
-// a mod of any workspace, or that another workspace starts its agents in, and
-// says why. It leaves alone a folder that is not on disk. The folder PMT made
-// around it for the workspace is removed too once it is empty.
 func (s *Service) trashAgentFolder(records app.Config, id string) (string, error) {
-	position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool { return record.ID == id })
+	position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool {
+		return record.ID == id
+	})
 	if position < 0 {
 		return "", nil
 	}
@@ -651,13 +593,14 @@ func (s *Service) trashAgentFolder(records app.Config, id string) (string, error
 
 	for _, record := range records.Workspaces {
 		sharesMod := slices.ContainsFunc(record.Mods, func(mod app.Mod) bool {
-			return files.IsWithin(mod.Dir, folder) || files.IsWithin(folder, mod.Dir)
+			return files.IsWithin(mod.Folder, folder) || files.IsWithin(folder, mod.Folder)
 		})
 		if sharesMod {
 			return fmt.Sprintf("PMT kept the agent folder %s, since it holds a mod's files or is part of a mod.", folder), nil
 		}
 
-		if record.ID != id && files.ToKey(resolveAgentFolder(record, records.Workspaces)) == files.ToKey(folder) {
+		otherFolder := resolveAgentFolder(record, records.Workspaces)
+		if record.ID != id && files.FoldPath(otherFolder) == files.FoldPath(folder) {
 			return fmt.Sprintf("PMT kept the agent folder %s, since another workspace's agents start in it.", folder), nil
 		}
 	}
@@ -666,21 +609,19 @@ func (s *Service) trashAgentFolder(records app.Config, id string) (string, error
 		return "", err
 	}
 
-	if parent := filepath.Dir(folder); files.ToKey(filepath.Dir(parent)) == files.ToKey(resolveAgentHome()) {
+	parent := filepath.Dir(folder)
+	if files.FoldPath(filepath.Dir(parent)) == files.FoldPath(resolveAgentHome()) {
 		_ = os.Remove(parent)
 	}
 
 	return "", nil
 }
 
-// Open opens a workspace in the background, closing the open one first, and
-// sends workspace:opened or workspace:failed. The lock is held until the open
-// ends, so every call that asks for the session waits for it.
+// Open opens a workspace in the background, closing any open one first, and emits EventOpened or
+// EventFailed.
 func (s *Service) Open(workspaceID string) {
 	s.mu.Lock()
-
-	// A page that loads while the first open runs asks again.
-	if s.session != nil && s.session.ID == workspaceID {
+	if s.state != nil && s.state.current.Load().ID == workspaceID {
 		s.mu.Unlock()
 		application.Get().Event.Emit(EventOpened, workspaceID)
 
@@ -690,17 +631,15 @@ func (s *Service) Open(workspaceID string) {
 	s.open(workspaceID)
 }
 
-// open closes the open session and opens a workspace in the background. The
-// caller holds the lock, which is released when the open ends.
 func (s *Service) open(workspaceID string) {
-	s.closeSession()
+	s.closeOpen()
 	go func() {
 		defer s.mu.Unlock()
 
 		pmt := application.Get()
-		ws, err := s.openSession(workspaceID,
-			func(stage string, percent int) {
-				pmt.Event.Emit(EventInstallScanning, Scanning{Stage: stage, Percent: percent})
+		ws, err := s.openWorkspace(workspaceID,
+			func(step string, percent int) {
+				pmt.Event.Emit(EventInstallProgress, ScanProgress{Step: step, Percent: percent})
 			},
 			func(changes []FileChange) {
 				for _, change := range changes {
@@ -713,17 +652,13 @@ func (s *Service) open(workspaceID string) {
 			return
 		}
 
-		s.session = ws
-
-		// The workspace opens even if the install record cannot be written.
+		s.state = ws.state
 		_ = s.updateInstall(ws)
 		pmt.Event.Emit(EventOpened, workspaceID)
 	}()
 }
 
-// updateInstall records the version and the scan time of a session's install,
-// and sends install:scanned when the scan time changes.
-func (s *Service) updateInstall(ws *Session) error {
+func (s *Service) updateInstall(ws *Workspace) error {
 	_, install, _, err := findRecords(s.Config.Config(), ws.ID)
 	if err != nil {
 		return err
@@ -734,10 +669,13 @@ func (s *Service) updateInstall(ws *Session) error {
 		return err
 	}
 
-	// the schema keeps the version the open read
 	version, scannedAt := ws.Schema.Version, stat.ModTime()
 	if install.Version != version {
-		ws.updatedFrom = install.Version
+		ws.state.mu.Lock()
+		next := *ws.Current()
+		next.updatedFrom = install.Version
+		ws.state.current.Store(&next)
+		ws.state.mu.Unlock()
 	}
 
 	scanned := !install.ScannedAt.Equal(scannedAt)
@@ -748,7 +686,8 @@ func (s *Service) updateInstall(ws *Session) error {
 	err = s.Config.Update("installs", func(records *app.Config) error {
 		for position := range records.Installs {
 			if records.Installs[position].ID == install.ID {
-				records.Installs[position].Version, records.Installs[position].ScannedAt = version, scannedAt
+				records.Installs[position].Version = version
+				records.Installs[position].ScannedAt = scannedAt
 			}
 		}
 
@@ -761,29 +700,28 @@ func (s *Service) updateInstall(ws *Session) error {
 	return err
 }
 
-// closeSession closes the open session, if any. The caller holds the lock.
-func (s *Service) closeSession() {
-	if s.session == nil {
+func (s *Service) closeOpen() {
+	if s.state == nil {
 		return
 	}
 
-	s.session.Close()
-	s.session = nil
+	s.state.current.Load().Close()
+	s.state = nil
 	application.Get().Event.Emit(EventClosed, struct{}{})
 }
 
-// Session returns the open workspace, or an error if none is open.
+// OpenWorkspace returns the current open Workspace snapshot, or an error if none is open.
 //
 //wails:ignore
-func (s *Service) Session() (*Session, error) {
+func (s *Service) OpenWorkspace() (*Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.session == nil {
+	if s.state == nil {
 		return nil, errors.New("no workspace is open")
 	}
 
-	return s.session, nil
+	return s.state.current.Load(), nil
 }
 
 // Close closes the open workspace, if any.
@@ -791,52 +729,57 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.closeSession()
+	s.closeOpen()
 }
 
-// State returns the state of the open workspace, empty if none is open.
+// State returns the state summary of the open workspace, empty if none is open.
 func (s *Service) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	ws := s.session
-	if ws == nil {
+	if s.state == nil {
 		return State{}
 	}
 
+	ws := s.state.current.Load()
 	_, install, _, _ := findRecords(s.Config.Config(), ws.ID)
-	count := func(dump string) int { return len(ws.Schema.ListKeys(dump)) }
+	count := func(database string) int { return len(ws.Schema.ListKeys(database)) }
 
 	return State{
-		Open: true, ID: ws.ID, Game: ws.Game, Install: install, InstallFound: files.IsFolder(install.Path),
-		UpdatedFrom: ws.updatedFrom, Dumps: ws.Schema.Dumps,
-		Effects: count(lang.DumpEffects), Triggers: count(lang.DumpTriggers), Scopes: count(lang.DumpTypes),
+		Open:         true,
+		ID:           ws.ID,
+		Game:         ws.Game,
+		Install:      install,
+		InstallFound: files.IsFolder(install.Path),
+		UpdatedFrom:  ws.updatedFrom,
+		Dumps:        ws.Schema.Dumps,
+		Effects:      count(lang.EffectsDatabase),
+		Triggers:     count(lang.TriggersDatabase),
+		Scopes:       count(lang.ScopeTypesDatabase),
 	}
 }
 
-// LookupMod returns a mod of the open workspace.
+// LookupMod returns a mod of the open workspace by id.
 //
 //wails:ignore
 func (s *Service) LookupMod(modID string) (Mod, bool) {
 	return findMod(s.ListMods(), modID)
 }
 
-// ResolveFolder returns the folder a shell or a program that completes code
-// starts in, and its mod's id: the mod that holds the file, else the first mod
-// that has a folder, else the home folder with the id "".
+// ResolveFolder returns the folder a shell or completion agent starts in, paired with its mod id.
 //
 //wails:ignore
 func (s *Service) ResolveFolder(path string) (string, string) {
 	mods := s.ListMods()
 	if path != "" {
 		if mod, ok := findMod(mods, s.Locate(path).Origin); ok && !mod.Broken {
-			return mod.Dir, mod.ID
+			return mod.Folder, mod.ID
 		}
 	}
 
 	for _, mod := range mods {
 		if !mod.Broken {
-			return mod.Dir, mod.ID
+			return mod.Folder, mod.ID
 		}
 	}
 
@@ -845,33 +788,33 @@ func (s *Service) ResolveFolder(path string) (string, string) {
 	return home, ""
 }
 
-// Launch starts the game with its debug flag, as Steam starts it. When it
-// exits, game:exited says whether it wrote fresher dumps.
+// Launch starts the game detached with its debug flag and emits EventGameExited when it closes.
 func (s *Service) Launch() error {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return err
 	}
 
-	program, args, ok := ws.Game.ResolveProgram(ws.InstallPath)
+	programPath, args, ok := ws.Game.ResolveProgram(ws.InstallPath)
 	if !ok {
 		return fmt.Errorf("%s cannot be started on this system", ws.Game.Name)
 	}
 
-	// Steam tells a game it starts which app it is through SteamAppId. A game
-	// started without it cannot ask Steam which DLC the user owns, unless it
-	// ships a steam_appid.txt, which EU5 does not.
-	command := exec.Command(program, args...)
-	command.Dir = filepath.Dir(program)
-	command.Env = append(os.Environ(), "SteamAppId="+strconv.Itoa(ws.Game.SteamAppID))
-	if err := command.Start(); err != nil {
+	process, err := program.Start(context.Background(), program.Program{
+		Path:       programPath,
+		Args:       args,
+		Folder:     filepath.Dir(programPath),
+		Variables:  []string{"SteamAppId=" + strconv.Itoa(ws.Game.SteamAppID)},
+		IsDetached: true,
+	})
+	if err != nil {
 		return err
 	}
 
 	knownDumps := ws.Schema.Dumps.WrittenAt
 	go func() {
-		_ = command.Wait()
-		dumpsAt, err := schema.FindDumpsAt(ws.Game.FindDumpDirs(ws.InstallPath))
+		_ = process.Wait()
+		dumpsAt, err := schema.FindDumpsAt(ws.Game.FindDumpFolders(ws.InstallPath))
 		application.Get().Event.Emit(EventGameExited, err == nil && dumpsAt.After(knownDumps))
 	}()
 

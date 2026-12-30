@@ -10,10 +10,10 @@ import type { Events } from "@wailsio/runtime";
 import type * as mcp$0 from "../../../../../paradox-modding-tools/services/mcp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as search$0 from "../../../../../paradox-modding-tools/services/search/models.js";
+import type * as publish$0 from "../../../../../paradox-modding-tools/services/publish/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as steam$0 from "../../../../../paradox-modding-tools/services/steam/models.js";
+import type * as search$0 from "../../../../../paradox-modding-tools/services/search/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as wiki$0 from "../../../../../paradox-modding-tools/services/wiki/models.js";
@@ -25,30 +25,30 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "agent:changed": string;
-            "config:changed": string;
-            "errorlog:changed": {};
-            "fs:changed": workspace$0.FileChange;
-            "game:exited": boolean;
+            "app:config-changed": string;
+            "app:window-closed": string;
+            "app:window-closing": string;
             "git:changed": string;
             "git:output": string;
             "git:running": string;
-            "install:scanned": string;
-            "install:scanning": workspace$0.Scanning;
+            "health:error-log-changed": void;
             "mcp:show": mcp$0.Show;
-            "patch:updated": string;
-            "release:changed": string;
-            "review:changed": string;
+            "patchcenter:updated": string;
+            "publish:listing-changed": string;
+            "publish:progress": publish$0.Progress;
             "search:hits": search$0.Hits;
-            "shell:exited": string;
-            "shell:started": string;
-            "steam:progress": steam$0.Progress;
+            "terminal:shell-exited": string;
+            "terminal:shell-started": string;
             "wiki:progress": wiki$0.Progress;
             "wiki:updated": string;
-            "window:closed": string;
-            "window:closing": string;
             "workspace:closed": {};
             "workspace:failed": string;
+            "workspace:file-changed": workspace$0.FileChange;
+            "workspace:game-exited": boolean;
+            "workspace:install-progress": workspace$0.ScanProgress;
+            "workspace:install-scanned": string;
             "workspace:opened": string;
+            "workspace:review-changed": string;
         }
     }
 }

@@ -1,5 +1,3 @@
-// status.go reads a repository's status, branches and tags.
-
 package git
 
 import (
@@ -10,69 +8,69 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// Change is one changed file as git status reports it.
+var (
+	fieldCounts = map[byte]int{'1': 8, '2': 9, 'u': 10, '?': 1, '!': 1}
+	statusRows  = []struct{ letters, status string }{
+		{"A", "added"},
+		{"D", "deleted"},
+		{"MT", "modified"},
+		{"RC", "renamed"},
+	}
+	refKinds = map[string]string{
+		"refs/heads/":   "branch",
+		"refs/remotes/": "remote",
+		"refs/tags/":    "tag",
+	}
+)
+
+// A Change is one changed file entry reported by git status or git show.
 type Change struct {
-	Path string `json:"path"`
-
-	// From is a rename's old path.
-	From string `json:"from,omitempty"`
-
-	// Status is modified, added, deleted, renamed, untracked or conflict.
-	Status string `json:"status"`
-
-	// Staged and Unstaged mark a change in the index and in the working tree.
-	Staged   bool `json:"staged"`
-	Unstaged bool `json:"unstaged"`
-
-	// Place is empty while no workspace is open.
-	Place workspace.Place `json:"place"`
+	Path     string          `json:"path"`
+	From     string          `json:"from,omitempty"`
+	Status   string          `json:"status"`
+	Staged   bool            `json:"staged"`
+	Unstaged bool            `json:"unstaged"`
+	Place    workspace.Place `json:"place"`
 }
 
-// Status is what git status reports for one repository.
+// A Status summarizes one git repository's branch, ahead/behind counts, changes and ignored paths.
 type Status struct {
-	// Branch is "" when HEAD is detached.
-	Branch string `json:"branch"`
-
-	// Upstream is "" when the branch follows none.
-	Upstream string `json:"upstream"`
-
-	// Initial is set while the branch has no commit yet.
-	Initial bool `json:"initial"`
-
-	Ahead   int      `json:"ahead"`
-	Behind  int      `json:"behind"`
-	Changes []Change `json:"changes"`
-
-	// Ignored holds empty places while no workspace is open.
-	Ignored []workspace.Place `json:"ignored"`
+	Branch   string            `json:"branch"`
+	Upstream string            `json:"upstream"`
+	Initial  bool              `json:"initial"`
+	Ahead    int               `json:"ahead"`
+	Behind   int               `json:"behind"`
+	Changes  []Change          `json:"changes"`
+	Ignored  []workspace.Place `json:"ignored"`
 }
 
-// Ref is one branch, remote branch or tag.
+// A Ref is one branch, remote branch or git tag of a repository.
 type Ref struct {
-	Name string `json:"name"`
-
-	// Type is branch, remote or tag, or "" for any other name a commit carries.
-	Type string `json:"type"`
-
-	Hash string `json:"hash"`
-
-	// Date is the commit's date, or an annotated tag's own. It is the zero time
-	// without one.
-	Date time.Time `json:"date"`
-
-	Current bool `json:"current"`
+	Name    string    `json:"name"`
+	Kind    string    `json:"kind"`
+	Hash    string    `json:"hash"`
+	Date    time.Time `json:"date"`
+	Current bool      `json:"current"`
 }
 
-// ReadStatus returns the status of a repository, listing each untracked file
-// rather than its folder. It returns git's error outside a repository.
+// ReadStatus returns the porcelain status of root, expanding untracked folders into individual
+// files.
 func (s *Service) ReadStatus(root string) (Status, error) {
-	stdout, err := s.run(root, "status", "--porcelain=v2", "-z", "--branch", "--ignored", "--untracked-files=all")
+	stdout, err := s.run(
+		root,
+		"status",
+		"--porcelain=v2",
+		"-z",
+		"--branch",
+		"--ignored",
+		"--untracked-files=all",
+	)
 	if err != nil {
 		return Status{}, err
 	}
 
 	status := Status{Changes: []Change{}}
-	ignored := []string{}
+	var ignored []string
 	records := splitRecords(stdout)
 	for i := 0; i < len(records); i++ {
 		record := records[i]
@@ -85,7 +83,6 @@ func (s *Service) ReadStatus(root string) (Status, error) {
 
 		case '2':
 			change := parseChange(record)
-			// A rename's old path is the record after it.
 			i++
 			change.From = records[i]
 			status.Changes = append(status.Changes, change)
@@ -101,27 +98,39 @@ func (s *Service) ReadStatus(root string) (Status, error) {
 	return status, nil
 }
 
-// ListRefs returns the branches, remote branches and tags of a repository.
-func (s *Service) ListRefs(dir string) ([]Ref, error) {
-	stdout, err := s.run(dir, "for-each-ref",
-		"--format=%(refname)%00%(objectname)%00%(creatordate:iso-strict)%00%(HEAD)")
+// ListRefs returns the local branches, remote branches and git tags of folder.
+func (s *Service) ListRefs(folder string) ([]Ref, error) {
+	stdout, err := s.run(
+		folder,
+		"for-each-ref",
+		"--format=%(refname)%00%(objectname)%00%(creatordate:iso-strict)%00%(HEAD)",
+	)
 	if err != nil {
 		return nil, err
 	}
 
 	refs := []Ref{}
 	for line := range strings.Lines(stdout) {
-		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\x00")
+		fields := strings.Split(strings.TrimRight(line, "\r\n"), "\x00")
+		if len(fields) < 4 {
+			continue
+		}
+
 		date, _ := time.Parse(time.RFC3339, fields[2])
-		if name, refType := classifyRef(fields[0]); refType != "" {
-			refs = append(refs, Ref{Name: name, Type: refType, Hash: fields[1], Date: date, Current: fields[3] == "*"})
+		if name, kind := classifyRef(fields[0]); kind != "" {
+			refs = append(refs, Ref{
+				Name:    name,
+				Kind:    kind,
+				Hash:    fields[1],
+				Date:    date,
+				Current: fields[3] == "*",
+			})
 		}
 	}
 
 	return refs, nil
 }
 
-// splitRecords splits git's output into its records, each ended by a NUL.
 func splitRecords(stdout string) []string {
 	records := strings.Split(stdout, "\x00")
 
@@ -148,9 +157,6 @@ func parseHeader(status *Status, record string) {
 	}
 }
 
-// fieldCounts is how many fields come before the path, by a record's letter.
-var fieldCounts = map[byte]int{'1': 8, '2': 9, 'u': 10, '?': 1, '!': 1}
-
 func parseChange(record string) Change {
 	fields := strings.SplitN(record, " ", fieldCounts[record[0]]+1)
 	change := Change{Path: fields[len(fields)-1]}
@@ -170,15 +176,9 @@ func parseChange(record string) Change {
 	return change
 }
 
-var statuses = []struct{ letters, status string }{
-	{"A", "added"}, {"D", "deleted"}, {"MT", "modified"}, {"RC", "renamed"},
-}
-
-// classifyStatus returns the word for git's letters, or "" if they mark no
-// change.
 func classifyStatus(letters string) string {
 	for _, letter := range letters {
-		for _, row := range statuses {
+		for _, row := range statusRows {
 			if strings.ContainsRune(row.letters, letter) {
 				return row.status
 			}
@@ -188,16 +188,12 @@ func classifyStatus(letters string) string {
 	return ""
 }
 
-var refTypes = map[string]string{"refs/heads/": "branch", "refs/remotes/": "remote", "refs/tags/": "tag"}
-
-// classifyRef returns the short name and type of a full ref. A ref of no known
-// type comes back whole, with no type.
-func classifyRef(ref string) (string, string) {
-	for prefix, refType := range refTypes {
-		if short, ok := strings.CutPrefix(ref, prefix); ok {
-			return short, refType
+func classifyRef(fullRef string) (string, string) {
+	for prefix, kind := range refKinds {
+		if short, ok := strings.CutPrefix(fullRef, prefix); ok {
+			return short, kind
 		}
 	}
 
-	return ref, ""
+	return fullRef, ""
 }

@@ -9,8 +9,7 @@ import * as app$0 from "../app/models.js";
 import * as workspace$0 from "../workspace/models.js";
 
 /**
- * Agent is one agent as Settings lists it, with what the registry and PMT's
- * folder say of it.
+ * Agent is one offered agent with its registry metadata, installed version and launch command.
  */
 export interface Agent {
     "id": string;
@@ -19,90 +18,36 @@ export interface Agent {
     "args"?: string[] | null;
 
     /**
-     * Register is the text that registers PMT's tools with the agent outside
-     * PMT.
+     * Register is the command that registers PMT's tools with the agent outside PMT.
      */
     "register"?: string;
-
-    /**
-     * Skeletons are the kinds of file PMT makes for the agent there, none for
-     * an agent whose folders PMT does not know.
-     */
     "skeletons"?: app$0.Skeleton[] | null;
-
-    /**
-     * Guards reports whether the agent takes the folders it must not change
-     * as deny rules of its own, which hold in every mode it runs in. It
-     * takes them as program arguments where the agent takes a deny rule as
-     * one, else as the settings of each of its sessions.
-     */
     "guards"?: boolean;
-
-    /**
-     * ShellRules reports whether the agent takes the user's shell rules as its
-     * own. Any other agent asks before each command.
-     */
     "shellRules"?: boolean;
-
-    /**
-     * Steers reports whether the agent takes a prompt sent while its turn
-     * runs into that turn. For any other agent the pane holds such a prompt
-     * until the turn ends.
-     */
     "steers"?: boolean;
-
-    /**
-     * StartMode is the mode each session of the agent starts in, by the
-     * agent's own id for it; "" leaves the agent's choice. Bypasses lists
-     * what makes the agent change files and run commands without asking PMT,
-     * so that PMT cannot keep it off read-only files: a mode by its id, and a
-     * value of any other setting as "setting=value", such as "allow_all=on".
-     */
     "startMode"?: string;
     "bypasses"?: string[] | null;
-
-    /**
-     * HomePlanFolder is the folder where the agent keeps each session's plan
-     * files when that is outside the workspace, as a part of its path under
-     * the user's home; "" for an agent that keeps none there. A file in it
-     * is a plan, never a change to review.
-     */
     "homePlanFolder"?: string;
-
-    /**
-     * MissingFeatures names what the pane shows for other agents and this one
-     * never sends, as Settings words it: "subagents", "plans".
-     */
     "missingFeatures"?: string[] | null;
-
-    /**
-     * Chat is the id of the row that chats for this one, so Settings draws
-     * the two as one agent; "" if there is none. Each row starts on its own.
-     */
     "chat"?: string;
-
-    /**
-     * Completion reports whether the agent answers tab completion in the
-     * editor. Such an agent starts only for completion, never for a chat.
-     */
     "completion"?: boolean;
     "version": string;
 
     /**
-     * Installed is "" if no version is installed.
+     * Installed is "" when no version of the agent is installed.
      */
     "installed": string;
     "description": string;
 
     /**
-     * Installing is the zero time if no install runs.
+     * Installing is the zero time when no install of the agent is running.
      */
     "installing": string;
 }
 
 /**
- * File is one instruction file or skill folder that the workspace's agents
- * may follow.
+ * File describes one instruction file or skill folder in the user's home, the agent folder or a
+ * workspace mod.
  */
 export interface File {
     "place": workspace$0.Place;
@@ -110,61 +55,60 @@ export interface File {
     "warning": string;
 
     /**
-     * States holds each agent's state by its id. An agent the file is not
-     * for, such as another agent's home file, has none.
+     * States maps each chat agent's id to how it handles this file or folder.
      */
-    "states": { [_ in string]?: State } | null;
+    "states": { [_ in string]?: FileState } | null;
 
     /**
-     * Target is where a move would put the file, "" for none: a mod's
-     * instruction file goes into the agent folder, and a skill folder some
-     * agent misses goes into .agents/skills when that is not there yet.
+     * Target is the destination path moving the file or skill folder would place it at, or "" when
+     * no move applies.
      */
     "target": string;
 }
 
 /**
- * Node is the Node that PMT's agents run on.
+ * FileState describes how a coding agent handles an instruction file or skill folder.
  */
-export interface Node {
-    /**
-     * Path is "" if no Node is new enough.
-     */
-    "path": string;
-
-    /**
-     * Own is true when Path is the copy PMT downloaded.
-     */
-    "own": boolean;
-
-    /**
-     * System is "" if the system has no Node that runs.
-     */
-    "system": string;
-}
-
-/**
- * State is what an agent does with a file.
- */
-export enum State {
+export enum FileState {
     /**
      * The Go zero value for the underlying type of the enum.
      */
     $zero = "",
 
     /**
-     * StateLoaded is a file the agent loads by itself.
+     * FileState values.
+     *
+     * StateLoaded marks an instruction file or skill folder the agent loads automatically.
      */
     StateLoaded = "loaded",
 
     /**
-     * StateAsked is a file the agent does not load, which PMT names in its
-     * sessions for it to read.
+     * StateAsked marks an instruction file PMT names in session instructions for the agent to read.
      */
     StateAsked = "asked",
 
     /**
-     * StateUnseen is a file that never reaches the agent.
+     * StateUnseen marks an instruction file or skill folder that never reaches the agent.
      */
     StateUnseen = "",
 };
+
+/**
+ * Node describes the Node runtime PMT's agents run on and any system Node found on PATH.
+ */
+export interface Node {
+    /**
+     * Path is "" when neither the system nor PMT's cache has Node 22 or newer.
+     */
+    "path": string;
+
+    /**
+     * Own reports whether Path is the copy PMT downloaded into its cache folder.
+     */
+    "own": boolean;
+
+    /**
+     * System is "" when the system has no runnable Node on PATH.
+     */
+    "system": string;
+}

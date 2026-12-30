@@ -8,9 +8,9 @@ import (
 	"unicode"
 )
 
-// Call is one data call, such as Root.GetCharacter.GetName.
-type Call struct {
-	Steps []Step `json:"steps"`
+// DataCall is one data call, such as Root.GetCharacter.GetName.
+type DataCall struct {
+	Steps []CallStep `json:"steps"`
 
 	// Suffix is the format after |, such as U or %. It is "" for none.
 	Suffix string `json:"suffix,omitempty"`
@@ -18,8 +18,8 @@ type Call struct {
 	Span Span `json:"span"`
 }
 
-// Step is one step of a call, such as GetName.
-type Step struct {
+// CallStep is one step of a data call, such as GetName.
+type CallStep struct {
 	Text      string     `json:"text"`
 	Span      Span       `json:"span"`
 	Arguments []Argument `json:"arguments,omitempty"`
@@ -29,7 +29,7 @@ type Step struct {
 	Cast string `json:"cast,omitempty"`
 }
 
-// Argument is one argument of a step.
+// Argument is one argument of a call step.
 type Argument struct {
 	Text string `json:"text"`
 
@@ -38,27 +38,27 @@ type Argument struct {
 
 	Quoted bool `json:"quoted"`
 
-	// Call is the nested call, or nil for a text or a number.
-	Call *Call `json:"call,omitempty"`
+	// DataCall is the nested data call, or nil for a text or a number.
+	DataCall *DataCall `json:"dataCall,omitempty"`
 }
 
 // ParseBracketed parses a data call between brackets, such as [Root.GetName].
 // The given base is where the text starts in its file. It returns false if the
-// text is no call.
-func ParseBracketed(text string, base int) (Call, bool) {
+// text is no data call.
+func ParseBracketed(text string, base int) (DataCall, bool) {
 	inner, opens := strings.CutPrefix(text, "[")
 	inner, closes := strings.CutSuffix(inner, "]")
 	if !opens || !closes {
-		return Call{}, false
+		return DataCall{}, false
 	}
 
 	return ParseCall(inner, base+1)
 }
 
 // ParseCall parses a data call without brackets, as ParseBracketed does.
-func ParseCall(text string, base int) (Call, bool) {
+func ParseCall(text string, base int) (DataCall, bool) {
 	cursor := countSpaces(text, 0)
-	call := Call{Span: Span{Start: base + cursor}}
+	dataCall := DataCall{Span: Span{Start: base + cursor}}
 
 	for cursor < len(text) {
 		step, end, ok := parseStep(text, base, cursor)
@@ -66,13 +66,13 @@ func ParseCall(text string, base int) (Call, bool) {
 			break
 		}
 
-		call.Steps = append(call.Steps, step)
-		call.Span.End = base + end
+		dataCall.Steps = append(dataCall.Steps, step)
+		dataCall.Span.End = base + end
 		cursor = end + countSpaces(text, end)
 
 		if cursor < len(text) && text[cursor] == '|' {
-			call.Suffix = strings.TrimSpace(text[cursor+1:])
-			call.Span.End = base + len(text)
+			dataCall.Suffix = strings.TrimSpace(text[cursor+1:])
+			dataCall.Span.End = base + len(text)
 
 			break
 		}
@@ -84,11 +84,11 @@ func ParseCall(text string, base int) (Call, bool) {
 		cursor += 1 + countSpaces(text, cursor+1)
 	}
 
-	if len(call.Steps) == 0 {
-		return Call{}, false
+	if len(dataCall.Steps) == 0 {
+		return DataCall{}, false
 	}
 
-	return call, true
+	return dataCall, true
 }
 
 func countSpaces(text string, offset int) int {
@@ -97,12 +97,12 @@ func countSpaces(text string, offset int) int {
 
 // parseStep parses the step at the cursor. It returns false if no name starts
 // there.
-func parseStep(text string, base, cursor int) (Step, int, bool) {
-	var step Step
+func parseStep(text string, base, cursor int) (CallStep, int, bool) {
+	var step CallStep
 	if cursor < len(text) && text[cursor] == '(' {
 		closing := strings.IndexByte(text[cursor:], ')')
 		if closing < 0 {
-			return Step{}, cursor, false
+			return CallStep{}, cursor, false
 		}
 
 		step.Cast = text[cursor+1 : cursor+closing]
@@ -111,7 +111,7 @@ func parseStep(text string, base, cursor int) (Step, int, bool) {
 
 	end := len(text) - len(strings.TrimLeftFunc(text[cursor:], isAlphanumericRune))
 	if end == cursor {
-		return Step{}, cursor, false
+		return CallStep{}, cursor, false
 	}
 
 	step.Text, step.Span = text[cursor:end], Span{Start: base + cursor, End: base + end}
@@ -182,29 +182,29 @@ func parseArgument(text string, span Span, base int) (Argument, bool) {
 	case isNumber(raw):
 
 	default:
-		if call, ok := ParseCall(raw, base+start); ok {
-			argument.Call = &call
+		if dataCall, ok := ParseCall(raw, base+start); ok {
+			argument.DataCall = &dataCall
 		}
 	}
 
 	return argument, true
 }
 
-// SubstituteCall returns a macro's call with each parameter replaced by the
+// SubstituteCall returns a macro's data call with each parameter replaced by the
 // argument of its name. The spans of the macro's own text are emptied, as they
-// lie in another file. The given call is not changed.
-func SubstituteCall(call Call, arguments map[string]Argument) Call {
-	var steps []Step
+// lie in another file. The given data call is not changed.
+func SubstituteCall(dataCall DataCall, arguments map[string]Argument) DataCall {
+	var steps []CallStep
 
-	for _, step := range call.Steps {
+	for _, step := range dataCall.Steps {
 		argument, ok := arguments[step.Text]
 
 		switch {
-		case ok && argument.Call != nil:
-			steps = append(steps, argument.Call.Steps...)
+		case ok && argument.DataCall != nil:
+			steps = append(steps, argument.DataCall.Steps...)
 
 		case ok:
-			steps = append(steps, Step{Text: argument.Text, Span: argument.Span})
+			steps = append(steps, CallStep{Text: argument.Text, Span: argument.Span})
 
 		default:
 			step.Span = Span{}
@@ -217,7 +217,7 @@ func SubstituteCall(call Call, arguments map[string]Argument) Call {
 		}
 	}
 
-	return Call{Steps: steps, Suffix: call.Suffix}
+	return DataCall{Steps: steps, Suffix: dataCall.Suffix}
 }
 
 func substituteArgument(argument Argument, arguments map[string]Argument) Argument {
@@ -226,9 +226,9 @@ func substituteArgument(argument Argument, arguments map[string]Argument) Argume
 	}
 
 	argument.Span = Span{}
-	if argument.Call != nil {
-		call := SubstituteCall(*argument.Call, arguments)
-		argument.Call = &call
+	if argument.DataCall != nil {
+		dataCall := SubstituteCall(*argument.DataCall, arguments)
+		argument.DataCall = &dataCall
 	}
 
 	return argument

@@ -12,20 +12,20 @@ import { groupBy, isEqual, partition } from "es-toolkit";
 import { defineStore } from "pinia";
 import { computed, markRaw, reactive, shallowRef, watch } from "vue";
 
-import { State, type Agent } from "@services/agent/models";
+import type { Diagnostic } from "@internal/jomini/models";
+import { FileState, type Agent } from "@services/agent/models";
 import type { Skeleton } from "@services/app/models";
 import { FlashWindow } from "@services/app/service";
-import type { Finding } from "@services/health/models";
-import type { Diagnostic } from "@services/lsp/models";
-import { ListNewDiagnostics } from "@services/lsp/service";
+import { ListNewDiagnostics } from "@services/editor/service";
+import type { Diagnostic as HealthDiagnostic } from "@services/health/models";
 import type { Chip, Tool } from "@services/mcp/models";
 import type { Place, Review } from "@services/workspace/models";
 import { CreateAgentFile, KeepFile, Read, UndoFile } from "@services/workspace/service";
 import { confirm, reportError } from "../lib/feedback";
-import { describeCost, describeError, describeTime, joinParts, plural } from "../lib/format";
+import { describeCost, describeError, describeTime, joinSegments, plural } from "@/lib/format";
 import { openStream, type Start } from "../lib/stream";
 import { accessQuery, agentsQuery, loadQuery, placeQuery, reviewsQuery, toolsQuery } from "../queries";
-import { unsavedModels } from "../pages/ide/editor/models";
+import { unsavedModels } from "@/pages/code/editor/models";
 import {
   answerLink,
   describePermission,
@@ -246,11 +246,12 @@ export const CHOICE_CATEGORIES = ["model", "thought_level"];
 export const SHELL_ALLOWED = "agents.shellAllowed";
 export const SHELL_DENIED = "agents.shellDenied";
 /** FILE_STATES holds the chip of each thing an agent does with a file, and the legend's words for it. */
-export const FILE_STATES: Record<State, { color: "success" | "info" | "neutral"; label: string; legend: string }> = {
-  [State.StateLoaded]: { color: "success", label: "loaded", legend: "the agent loads it by itself" },
-  [State.StateAsked]: { color: "info", label: "asked to read", legend: "PMT names it in each session" },
-  [State.StateUnseen]: { color: "neutral", label: "not read", legend: "it never reaches the agent" },
-};
+export const FILE_STATES: Record<FileState, { color: "success" | "info" | "neutral"; label: string; legend: string }> =
+  {
+    [FileState.StateLoaded]: { color: "success", label: "loaded", legend: "the agent loads it by itself" },
+    [FileState.StateAsked]: { color: "info", label: "asked to read", legend: "PMT names it in each session" },
+    [FileState.StateUnseen]: { color: "neutral", label: "not read", legend: "it never reaches the agent" },
+  };
 /**
  * WHOLE_KINDS holds the kinds of tool call an agent allows always as a whole, as Claude's "allow all edits" does, with
  * the words Settings shows for each. Any other tool is allowed always by its title, such as one command.
@@ -784,7 +785,7 @@ export const useAgentStore = defineStore("agent", () => {
   /** listServers lists the MCP servers a session is given, which is PMT's own. */
   function listServers(): HttpServer[] {
     if (!access.value) return [];
-    const headers = [{ name: "Authorization", value: `Bearer ${access.value.token}` }];
+    const headers = [{ name: "Authorization", value: `Bearer ${access.value.accessToken}` }];
     return [{ type: "http", name: "pmt", url: access.value.url, headers }];
   }
 
@@ -950,9 +951,9 @@ export const useAgentStore = defineStore("agent", () => {
         isUnfinished: !isExpected,
         isUndone: false,
         paths: session.paths,
-        problems: [],
+        diagnostics: [],
       });
-      void diagnoseTurn(session.parts.at(-1));
+      void judgeTurn(session.parts.at(-1));
     }
 
     Object.assign(session, { state: "idle", startedAt: 0, isFailed: !isExpected && reason !== "cancelled" });
@@ -963,17 +964,17 @@ export const useAgentStore = defineStore("agent", () => {
   }
 
   /**
-   * diagnoseTurn fills a turn's record with the problems the turn's files
+   * judgeTurn fills a turn's record with the diagnostics the turn's files
    * have that their texts from before the agent's changes do not. A file Go
    * cannot judge, or whose review is over, adds none.
    */
-  async function diagnoseTurn(turn?: Part): Promise<void> {
+  async function judgeTurn(turn?: Part): Promise<void> {
     if (turn?.kind !== "turn") return;
 
     for (const path of turn.paths) {
-      const problems = (await ListNewDiagnostics(path).catch(() => null)) ?? [];
-      const place = problems.length ? await loadQuery(placeQuery(path)) : undefined;
-      if (place) turn.problems.push({ place, problems });
+      const diagnostics = (await ListNewDiagnostics(path).catch(() => null)) ?? [];
+      const place = diagnostics.length ? await loadQuery(placeQuery(path)) : undefined;
+      if (place) turn.diagnostics.push({ place, diagnostics });
     }
   }
 
@@ -1007,7 +1008,7 @@ export const useAgentStore = defineStore("agent", () => {
       session.parts.push({
         kind: "notice",
         id: `n${session.parts.length}`,
-        text: `Refused: ${readOnlyPlace.rel || readOnlyPlace.name} is ${owner}.`,
+        text: `Refused: ${readOnlyPlace.relativePath || readOnlyPlace.name} is ${owner}.`,
       });
       return toPermissionResponse(findOption(options, "reject_once", "reject_always")?.optionId ?? null);
     }
@@ -1592,7 +1593,7 @@ export const useAgentStore = defineStore("agent", () => {
 
   // A Markdown file written in a session's plans folder while its turn runs
   // is a plan of that session, whichever way its agent wrote it.
-  Events.On("fs:changed", ({ data }) => {
+  Events.On("workspace:file-changed", ({ data }) => {
     const { path, deleted } = data as { path: string; deleted: boolean };
     const writers = deleted
       ? []
@@ -1875,25 +1876,25 @@ function toBlocks(chip: Chip, embeds: boolean): v2.ContentBlock[] {
 }
 
 /**
- * toFindingPrompt returns the prompt that asks an agent to fix a finding of
- * Health or of the Patch Center: the check's code, what is wrong, then each
- * place the finding is at by its whole path and its line.
+ * toDiagnosticPrompt returns the prompt that asks an agent to fix a
+ * diagnostic of Health or of the Patch Center: the check's code, what is
+ * wrong, then each of its sites by the file's whole path and the line.
  */
-export function toFindingPrompt(finding: Finding): string {
-  const sites = (finding.sites ?? []).map((site) => `- ${site.place.path}:${site.line}`);
+export function toDiagnosticPrompt(diagnostic: HealthDiagnostic): string {
+  const sites = (diagnostic.sites ?? []).map((site) => `- ${site.place.path}:${site.line}`);
 
-  return [`Fix this finding (${finding.code}): ${joinParts(finding.message)}`, ...sites].join("\n");
+  return [`Fix this problem (${diagnostic.code}): ${joinSegments(diagnostic.sentence)}`, ...sites].join("\n");
 }
 
 /**
- * toFixPrompt returns the prompt that asks an agent to fix problems of one
+ * toFixPrompt returns the prompt that asks an agent to fix diagnostics of one
  * file: the file's whole path, since two mods can hold a file at one path
- * under their roots, then each problem's line, message and code.
+ * under their roots, then each diagnostic's line, sentence and code.
  */
-export function toFixPrompt(place: Place, problems: Diagnostic[]): string {
-  const subject = problems.length === 1 ? "this problem" : "these problems";
-  const lines = problems.map(
-    ({ range, message, code }) => `- line ${range.startLineNumber}: ${message}${code ? ` (${code})` : ""}`,
+export function toFixPrompt(place: Place, diagnostics: Pick<Diagnostic, "code" | "range" | "sentence">[]): string {
+  const subject = diagnostics.length === 1 ? "this problem" : "these problems";
+  const lines = diagnostics.map(
+    ({ range, sentence, code }) => `- line ${range.startLineNumber}: ${sentence}${code ? ` (${code})` : ""}`,
   );
 
   return [`Fix ${subject} in ${place.path}:`, ...lines].join("\n");

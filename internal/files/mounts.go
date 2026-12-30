@@ -20,8 +20,8 @@ type Mounts struct {
 	// keeps its position, and IsListed tells it apart.
 	Files []File
 
-	// byKey holds the position in Files of each listed file, by key.
-	byKey map[string]int32
+	// byFolded holds the position in Files of each listed file, by folded path.
+	byFolded map[string]int32
 
 	// groups holds, by lower-case path below the stage, the positions of the
 	// files at that path in load order.
@@ -30,8 +30,8 @@ type Mounts struct {
 	// placements holds where the game mounts each file, by its position.
 	placements []placement
 
-	// rootKeys holds each root's key with a trailing slash.
-	rootKeys []string
+	// rootFolded holds each root's folded path with a trailing slash.
+	rootFolded []string
 
 	// origins holds the ids of the mods Narrow kept. It is nil for every mod.
 	origins map[string]struct{}
@@ -64,7 +64,7 @@ func Mount(roots []Root) (*Mounts, error) {
 // given root is listed once, under the inner one. It returns an error if a
 // root cannot be walked.
 func (m *Mounts) Mount(roots []Root) (*Mounts, error) {
-	keys := listRootKeys(roots)
+	foldedRoots := listRootFolded(roots)
 	var list []File
 
 	for position, root := range roots {
@@ -74,7 +74,7 @@ func (m *Mounts) Mount(roots []Root) (*Mounts, error) {
 		}
 
 		for _, file := range walked {
-			if owner, ok := findRoot(keys, file.Key); ok && owner == position {
+			if owner, ok := findRoot(foldedRoots, file.FoldedPath); ok && owner == position {
 				list = append(list, file)
 			}
 		}
@@ -83,22 +83,23 @@ func (m *Mounts) Mount(roots []Root) (*Mounts, error) {
 	return NewMounts(slices.Concat(m.Roots, roots), slices.Concat(m.Files, list)), nil
 }
 
-func listRootKeys(roots []Root) []string {
-	keys := make([]string, len(roots))
+func listRootFolded(roots []Root) []string {
+	folded := make([]string, len(roots))
 	for position, root := range roots {
-		keys[position] = ToKey(root.Dir) + "/"
+		folded[position] = FoldPath(root.Folder) + "/"
 	}
 
-	return keys
+	return folded
 }
 
-// findRoot returns the position of the innermost root holding a key, or false.
-func findRoot(rootKeys []string, key string) (int, bool) {
+// findRoot returns the position of the innermost root holding a folded path, or
+// false.
+func findRoot(rootFolded []string, foldedPath string) (int, bool) {
 	position, length, ok := 0, 0, false
 
-	for candidate, rootKey := range rootKeys {
-		if len(rootKey) > length && strings.HasPrefix(key, rootKey) {
-			position, length, ok = candidate, len(rootKey), true
+	for rootIndex, rootPath := range rootFolded {
+		if len(rootPath) > length && strings.HasPrefix(foldedPath, rootPath) {
+			position, length, ok = rootIndex, len(rootPath), true
 		}
 	}
 
@@ -110,20 +111,20 @@ func findRoot(rootKeys []string, key string) (int, bool) {
 // It also rebuilds mounts loaded from a gob cache.
 func NewMounts(roots []Root, list []File) *Mounts {
 	mounts := &Mounts{
-		Roots: roots, Files: list, rootKeys: listRootKeys(roots),
-		byKey: make(map[string]int32, len(list)), groups: make(map[string][]int32, len(list)),
+		Roots: roots, Files: list, rootFolded: listRootFolded(roots),
+		byFolded: make(map[string]int32, len(list)), groups: make(map[string][]int32, len(list)),
 		placements: make([]placement, len(list)), gameFolders: map[string]struct{}{},
 	}
 
 	for position, file := range list {
-		mounts.byKey[file.Key] = int32(position)
+		mounts.byFolded[file.FoldedPath] = int32(position)
 		mounts.buildGroup(int32(position))
 
 		// A file with its path from an outer root, as a DLC's from the game's,
 		// names no game folder.
 		place := mounts.placements[position]
 		folder, _, nested := strings.Cut(place.key, "/")
-		inner := mounts.rootKeys[place.root]+strings.ToLower(file.Rel) == file.Key
+		inner := mounts.rootFolded[place.root]+strings.ToLower(file.RelativePath) == file.FoldedPath
 		if nested && inner && file.Origin == OriginVanilla {
 			mounts.gameFolders[folder] = struct{}{}
 		}
@@ -136,10 +137,14 @@ func NewMounts(roots []Root, list []File) *Mounts {
 // since a clone may read it.
 func (m *Mounts) buildGroup(position int32) {
 	file := m.Files[position]
-	root, _ := findRoot(m.rootKeys, file.Key)
+	root, _ := findRoot(m.rootFolded, file.FoldedPath)
 	stages := m.Roots[root].Stages
 
-	place := placement{root: root, key: strings.ToLower(file.StageRel()), unmounted: isUnmounted(file, stages)}
+	place := placement{
+		root:      root,
+		key:       strings.ToLower(file.StageRelativePath()),
+		unmounted: isUnmounted(file, stages),
+	}
 	if file.Stage != "" {
 		place.stage = 1 + slices.IndexFunc(stages, func(stage string) bool { return strings.EqualFold(stage, file.Stage) })
 	}
@@ -166,22 +171,22 @@ func (m *Mounts) compareLoaded(first, second int32) int {
 }
 
 // FindFile returns the position of the listed file at a path, or false.
-func (m *Mounts) FindFile(path string) (int32, bool) {
-	position, ok := m.byKey[ToKey(path)]
+func (m *Mounts) FindFile(filePath string) (int32, bool) {
+	position, ok := m.byFolded[FoldPath(filePath)]
 
 	return position, ok
 }
 
 // IsListed reports whether Unlist has not dropped a file.
 func (m *Mounts) IsListed(position int32) bool {
-	listed, ok := m.byKey[m.Files[position].Key]
+	listed, ok := m.byFolded[m.Files[position].FoldedPath]
 
 	return ok && listed == position
 }
 
 // FindRoot returns the innermost root that holds a path, or false.
-func (m *Mounts) FindRoot(path string) (Root, bool) {
-	position, ok := findRoot(m.rootKeys, ToKey(path)+"/")
+func (m *Mounts) FindRoot(filePath string) (Root, bool) {
+	position, ok := findRoot(m.rootFolded, FoldPath(filePath)+"/")
 	if !ok {
 		return Root{}, false
 	}
@@ -389,7 +394,7 @@ func (m *Mounts) CompareRoots(first, second int32) int {
 
 // ComparePaths orders two files by path below their stages.
 func (m *Mounts) ComparePaths(first, second int32) int {
-	return CompareLoadOrder(m.Files[first].StageRel(), m.Files[second].StageRel())
+	return CompareLoadOrder(m.Files[first].StageRelativePath(), m.Files[second].StageRelativePath())
 }
 
 // CompareLoadOrder orders two paths as the game loads them: a folder's files
@@ -435,7 +440,9 @@ func (m *Mounts) Narrow(origins []string) *Mounts {
 // Add lists a file and returns its position in Files. A path listed before and
 // unlisted since takes its old position again; any other goes at the end.
 func (m *Mounts) Add(file File) int32 {
-	position := int32(slices.IndexFunc(m.Files, func(other File) bool { return other.Key == file.Key }))
+	position := int32(slices.IndexFunc(m.Files, func(other File) bool {
+		return other.FoldedPath == file.FoldedPath
+	}))
 	if position < 0 {
 		m.Files = append(m.Files, file)
 		m.placements = append(m.placements, placement{})
@@ -443,15 +450,15 @@ func (m *Mounts) Add(file File) int32 {
 		m.buildGroup(position)
 	}
 
-	m.byKey[file.Key] = position
+	m.byFolded[file.FoldedPath] = position
 
 	return position
 }
 
-// Unlist drops the file with a key from the listed files. It keeps its
+// Unlist drops the file with a folded path from the listed files. It keeps its
 // position in Files.
-func (m *Mounts) Unlist(key string) {
-	delete(m.byKey, key)
+func (m *Mounts) Unlist(foldedPath string) {
+	delete(m.byFolded, foldedPath)
 }
 
 // Clone returns a copy that Add and Unlist can change while the original is
@@ -460,7 +467,7 @@ func (m *Mounts) Clone() *Mounts {
 	next := *m
 	next.Files = slices.Clone(m.Files)
 	next.placements = slices.Clone(m.placements)
-	next.byKey = maps.Clone(m.byKey)
+	next.byFolded = maps.Clone(m.byFolded)
 	next.groups = maps.Clone(m.groups)
 
 	return &next

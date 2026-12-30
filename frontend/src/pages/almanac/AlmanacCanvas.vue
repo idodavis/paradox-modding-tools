@@ -1,15 +1,15 @@
-<!-- The one canvas: a subject's nodes and wires drawn by Vue Flow, with its minimap, legend, zoom and selection. -->
 <script setup lang="ts">
-import { computed, markRaw, nextTick, shallowRef, watch } from "vue";
-import { BaseEdge, MarkerType, useVueFlow, VueFlow, type Edge as Wire, type Node as Box } from "@vue-flow/core";
+import { BaseEdge, MarkerType, useVueFlow, VueFlow, type Edge as FlowEdge, type Node as Box } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
+import { computed, markRaw, nextTick, shallowRef, watch } from "vue";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/minimap/dist/style.css";
 
-import { Relation } from "@internal/index/models";
-import type { Canvas, Condition, Edge, Node } from "@services/almanac/models";
-import { useSettingsStore } from "../../stores/settings";
-import AlmanacNode, { GOODS, shapeOf, type Kind, type Shape } from "./AlmanacNode.vue";
+import { useSettingsStore } from "@/stores/settings";
+import { RelationKind } from "@internal/index/models";
+import type { Canvas, Condition, Node, Wire } from "@services/almanac/models";
+
+import AlmanacNode, { GOODS, shapeOf, type CanvasKind, type Shape } from "./AlmanacNode.vue";
 import { describeConditions } from "./ConditionPhrase.vue";
 import {
   BLOCK,
@@ -33,10 +33,10 @@ const {
   full = false,
 } = defineProps<{
   canvas: Canvas;
-  kind: Kind;
+  kind: CanvasKind;
   /** The selected node's id, "" for none. */
   selected?: string;
-  /** The id of the level of the subject's line that the canvas draws, "" for the whole line. */
+  /** The id of the level of the subject building that the canvas draws, "" for all its levels. */
   level?: string;
   /** The ids of the folds and groups the filter opens. */
   opened?: readonly string[];
@@ -66,7 +66,7 @@ type Drawn = {
   audience: string;
   mark: string;
   isOpen: boolean;
-  when: Condition[];
+  conditions: Condition[];
 };
 /** A Heading is the words over a column of a good's or a building's canvas, wrapped to the room its column leaves. */
 type Heading = { title: string; summary: string; width: number };
@@ -81,7 +81,7 @@ const FADED_BELOW = 70;
 const MINIMAP = { width: 150, height: 96 };
 const ARROW = { type: MarkerType.ArrowClosed, width: 9, height: 9 };
 /** The room between the layers of each canvas. */
-const LAYER_GAPS: Record<Kind, number> = { event: 120, good: 130, building: 130, tree: 0 };
+const LAYER_GAPS: Record<CanvasKind, number> = { event: 120, good: 130, building: 130, tree: 0 };
 /**
  * In rem: how far over the top node of its column a heading's last line stands, the room it leaves before the next
  * column, and the most it takes where no column follows.
@@ -92,16 +92,20 @@ const COLUMN = "column:";
 const LINE = "line:";
 const SUBJECT = { label: "Subject", sample: "h-2.5 w-5 rounded-full border border-secondary" };
 const SELECTED = { label: "Selected", sample: "h-2.5 w-5 rounded-full border border-primary" };
-const LINKS = [
+const GOOD_LEGEND = [
   SUBJECT,
   SELECTED,
-  { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)", mark: Relation.RelationProduces },
-  { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)", mark: Relation.RelationBoost },
-  { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)", mark: Relation.RelationConsumes },
-  { label: "Under a condition", sample: "h-3 w-5.5 rounded-sm border border-dashed border-(--line-2)", mark: "when" },
+  { label: "Produces", sample: "h-0.5 w-3.5 bg-(--blue)", mark: RelationKind.RelationProduces },
+  { label: "Boosts or gives", sample: "h-0.5 w-3.5 bg-(--purple)", mark: RelationKind.RelationBoost },
+  { label: "Consumes", sample: "h-0.5 w-3.5 bg-(--line-2)", mark: RelationKind.RelationConsumes },
+  {
+    label: "Under a condition",
+    sample: "h-3 w-5.5 rounded-sm border border-dashed border-(--line-2)",
+    mark: "conditions",
+  },
 ];
 /** LEGENDS holds a row for each mark of a canvas, with a sample. A row with a mark shows where that mark is drawn. */
-const LEGENDS: Record<Kind, { label: string; sample: string; mark?: string }[]> = {
+const LEGENDS: Record<CanvasKind, { label: string; sample: string; mark?: string }[]> = {
   event: [
     { label: "Event", sample: "h-3 w-5.5 rounded-xs border border-inverted/40 bg-(--bg-3)", mark: "window" },
     {
@@ -122,9 +126,9 @@ const LEGENDS: Record<Kind, { label: string; sample: string; mark?: string }[]> 
     { label: "Delayed", sample: "w-5 border-t-[1.5px] border-dashed border-(--fg-3)", mark: "delayed" },
     { label: "Through a macro", sample: "w-5 border-t-2 border-dotted border-(--fg-3)", mark: "via" },
   ],
-  good: LINKS,
+  good: GOOD_LEGEND,
   building: [
-    ...LINKS,
+    ...GOOD_LEGEND,
     { label: "Runs", sample: "h-3 w-5.5 rounded-xs bg-(--bg-4)", mark: "methods" },
     { label: "Employs fewer", sample: "h-0.5 w-3.5 bg-(--red)", mark: "fewer" },
     { label: "Unlocked after the era you chose", sample: "h-3 w-5.5 rounded-xs bg-(--bg-3) opacity-45", mark: "late" },
@@ -148,21 +152,21 @@ const isDown = computed(() => isTree.value && direction !== "right");
 /** The nodes drawn: every node of the answer but a tree's blocks, which are regions. */
 const nodes = computed(() => (canvas.nodes ?? []).filter((node) => !node.id.startsWith(BLOCK)));
 const byId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
-const edges = computed(() =>
-  (canvas.edges ?? []).filter((edge) => byId.value.has(edge.from) && byId.value.has(edge.to)),
+const wires = computed(() =>
+  (canvas.wires ?? []).filter((wire) => byId.value.has(wire.from) && byId.value.has(wire.to)),
 );
 const audiences = computed(() => new Map((canvas.audiences ?? []).map((audience) => [audience.id, audience.title])));
 /** How much each node's wires carry, where they all say the same: a pill several lines take differently says none. */
 const amounts = computed(() => {
   const said = new Map<string, string>();
-  for (const edge of edges.value) {
-    for (const end of [edge.from, edge.to]) {
-      said.set(end, (said.get(end) ?? edge.amount) === edge.amount ? (edge.amount ?? "") : "");
+  for (const wire of wires.value) {
+    for (const end of [wire.from, wire.to]) {
+      said.set(end, (said.get(end) ?? wire.amount) === wire.amount ? (wire.amount ?? "") : "");
     }
   }
   return said;
 });
-/** The selected node where the canvas draws it, "" for none and for a level of the subject's own line. */
+/** The selected node where the canvas draws it, "" for none and for a level of the subject building. */
 const picked = computed(() => (selected !== canvas.root && byId.value.has(selected) ? selected : ""));
 /**
  * The path that is lit. On a tree it runs from the roots to the selection, else to the subject: that technology and
@@ -177,7 +181,7 @@ const path = computed(() => {
   }
   const ids = new Set([picked.value || canvas.root]);
   for (const id of ids) {
-    for (const edge of edges.value) if (edge.to === id) ids.add(edge.from);
+    for (const wire of wires.value) if (wire.to === id) ids.add(wire.from);
   }
   return ids;
 });
@@ -186,28 +190,29 @@ const lines = computed(() => {
   const runs = new Map<string, string>();
   let last = "";
   for (const node of kind === "building" ? nodes.value : []) {
-    if (node.distance >= 0 || !node.summary || !GOODS.includes(node.type)) continue;
+    if (node.distance >= 0 || !node.summary || !GOODS.includes(node.kind)) continue;
     if (node.summary !== last) runs.set(node.id, node.summary);
     last = node.summary;
   }
   return runs;
 });
 /** The conditions a good's needs are written under, by the good. */
-const whens = computed(
-  () => new Map(edges.value.filter((edge) => edge.when?.length).map((edge) => [edge.from, edge.when ?? []] as const)),
+const conditions = computed(
+  () =>
+    new Map(wires.value.flatMap((wire) => (wire.conditions?.length ? [[wire.from, wire.conditions] as const] : []))),
 );
 /** The marks the canvas draws, which pick the rows of its legend. A wire that gives is drawn as one that boosts. */
 const marks = computed(() => {
-  const line = byId.value.get(canvas.root)?.line;
-  const methods = (line?.groups ?? []).flatMap((group) => group.methods ?? []);
-  return new Set([
+  const building = byId.value.get(canvas.root)?.building;
+  const methods = (building?.groups ?? []).flatMap((group) => group.methods ?? []);
+  return new Set<string>([
     ...nodes.value.map((node) => node.display ?? ""),
-    ...edges.value.flatMap((edge) => [
-      edge.relation === Relation.RelationGives ? Relation.RelationBoost : (edge.relation ?? ""),
-      edge.delay ? "delayed" : "",
-      edge.via?.length ? "via" : "",
+    ...wires.value.flatMap((wire) => [
+      wire.relation === RelationKind.RelationGives ? RelationKind.RelationBoost : (wire.relation ?? ""),
+      wire.delay ? "delayed" : "",
+      wire.via?.length ? "via" : "",
     ]),
-    whens.value.size ? "when" : "",
+    conditions.value.size ? "conditions" : "",
     audiences.value.size ? "audience" : "",
     methods.length ? "methods" : "",
     methods.some((method) => method.employs?.some((amount) => amount.text.startsWith("-"))) ? "fewer" : "",
@@ -219,16 +224,16 @@ const legend = computed(() => LEGENDS[kind].filter((row) => !row.mark || marks.v
 const unlocks = computed(() =>
   isTree.value
     ? []
-    : edges.value
-        .filter((edge) => edge.relation === Relation.RelationUnlock && edge.to === canvas.root)
-        .map((edge) => edge.from),
+    : wires.value
+        .filter((wire) => wire.relation === RelationKind.RelationUnlock && wire.to === canvas.root)
+        .map((wire) => wire.from),
 );
 /**
  * The ties the layered layout places: the drawn wires first, then one between a fold and its parent, which no wire
  * joins, and one from each line of words to the subject, which keeps the line in its pills' column.
  */
 const ties = computed<Tie[]>(() => {
-  const drawn = edges.value.map(({ from, to }) => ({ from, to }));
+  const drawn = wires.value.map(({ from, to }) => ({ from, to }));
   const joined = new Set(drawn.flatMap(({ from, to }) => [from, to]));
   const folds = nodes.value
     .filter((node) => node.parent && !joined.has(node.id))
@@ -298,7 +303,7 @@ const boxes = computed<Box[]>(() => {
       audience: audiences.value.get(node.audience ?? "") ?? "",
       mark: describeMark(node),
       isOpen: opened.includes(node.id),
-      when: whens.value.get(node.id) ?? [],
+      conditions: conditions.value.get(node.id) ?? [],
     };
     drawn.push({
       id: node.id,
@@ -311,26 +316,27 @@ const boxes = computed<Box[]>(() => {
   return [...drawn, ...columns.value.map((heading) => ({ ...heading, type: "words", selectable: false }))];
 });
 
-const wires = computed<Wire[]>(() => {
+/** The wires as Vue Flow draws them. */
+const drawnWires = computed<FlowEdge[]>(() => {
   const seen = new Set<string>();
-  return edges.value.map((edge, position) => {
-    const isSecond = isTree.value && seen.has(edge.to);
-    seen.add(edge.to);
-    const lit = path.value.has(edge.from) && path.value.has(edge.to);
+  return wires.value.map((wire, position) => {
+    const isSecond = isTree.value && seen.has(wire.to);
+    seen.add(wire.to);
+    const lit = path.value.has(wire.from) && path.value.has(wire.to);
     return {
-      id: `${edge.from}>${edge.to}#${position}`,
-      source: edge.from,
-      target: edge.to,
+      id: `${wire.from}>${wire.to}#${position}`,
+      source: wire.from,
+      target: wire.to,
       type: "wire",
       markerEnd: ARROW,
-      data: { conditions: describeSteps(edge), path: drawRoute(layout.value.routes[position] ?? []) },
+      data: { conditions: describeBlocks(wire), path: drawRoute(layout.value.routes[position] ?? []) },
       class: [
         lit ? "lit" : (isTree.value || picked.value) && "dim",
-        edge.delay && "delayed",
-        edge.via?.length && "via",
+        wire.delay && "delayed",
+        wire.via?.length && "via",
         isSecond && "second",
-        edge.relation === Relation.RelationProduces && "produces",
-        (edge.relation === Relation.RelationBoost || edge.relation === Relation.RelationGives) && "boosts",
+        wire.relation === RelationKind.RelationProduces && "produces",
+        (wire.relation === RelationKind.RelationBoost || wire.relation === RelationKind.RelationGives) && "boosts",
       ]
         .filter(Boolean)
         .join(" "),
@@ -389,12 +395,12 @@ async function arrange(): Promise<void> {
   const layered = new Map([...sizes].filter(([id]) => !unlocks.value.includes(id)));
   const next =
     isTree.value && card
-      ? await placeTree({ ...canvas, nodes: [...nodes.value, ...blocks], edges: edges.value }, card, isDown.value)
+      ? await placeTree({ ...canvas, nodes: [...nodes.value, ...blocks], wires: wires.value }, card, isDown.value)
       : { ...(await placeLayers(layered, ties.value, { gap: LAYER_GAPS[kind], hub: root })), regions: [] };
   if (root !== canvas.root) return;
   const over = placeOver(next.points, sizes, root, unlocks.value);
-  for (const [position, edge] of edges.value.entries())
-    next.routes[position] = over.get(edge.from) ?? next.routes[position];
+  for (const [position, wire] of wires.value.entries())
+    next.routes[position] = over.get(wire.from) ?? next.routes[position];
   const grown = scaleLayout(next, textScale);
   const before = layout.value;
   layout.value = { root, ...grown };
@@ -422,7 +428,7 @@ function frame(): void {
   const root = canvas.root;
   const tied = new Set([
     root,
-    ...edges.value.flatMap(({ from, to }) => (from === root ? [to] : to === root ? [from] : [])),
+    ...wires.value.flatMap(({ from, to }) => (from === root ? [to] : to === root ? [from] : [])),
   ]);
   const near = drawn.filter((box) => tied.has(box.id));
   const room = 1 - 2 * FIT_PADDING;
@@ -468,18 +474,18 @@ function describeMark(node: Node): string {
   return node.count > 0 ? "root" : "";
 }
 
-/** describeSteps returns the blocks a firing sits in as lines of words, for the wire's hover text. */
-function describeSteps(edge: Edge): string {
-  return (edge.steps ?? []).flatMap((step) => describeConditions(step.conditions)).join("\n");
+/** describeBlocks returns the blocks a firing sits in as lines of words, for the wire's hover text. */
+function describeBlocks(wire: Wire): string {
+  return (wire.blocks ?? []).flatMap((block) => describeConditions(block.conditions)).join("\n");
 }
 
 function hasLevels(node: Node): boolean {
-  return (node.line?.levels?.length ?? 0) > 1;
+  return (node.building?.levels?.length ?? 0) > 1;
 }
 
 /** isSelected reports whether a node is the selection, or a building one of whose levels is. */
 function isSelected(node: Node): boolean {
-  return node.id === selected || !!node.line?.levels?.some((level) => level.level.id === selected);
+  return node.id === selected || !!node.building?.levels?.some(({ building }) => building.id === selected);
 }
 
 /**
@@ -494,7 +500,7 @@ function click(id: string): void {
   if (id === canvas.root) emit("select", hasLevels(node) ? level || id : "");
   else if (shape === "fold" || shape === "loop") open(id, node.parent);
   else if (shape === "rest") emit("select", node.parent);
-  else if (shape === "marker") emit("select", `${node.database}:${node.name}`);
+  else if (shape === "marker") emit("select", `${node.database}:${node.key}`);
   else if (shape === "group" || node.deep) open(id, id);
   else emit("select", id);
 }
@@ -508,7 +514,7 @@ function open(id: string, anchor: string): void {
 /** ask makes a node the subject, where Almanac draws a canvas of it, and otherwise asks for its detail. */
 function ask(id: string): void {
   const node = byId.value.get(id);
-  if (node?.canvas && id !== canvas.root) emit("ask", `${node.database}:${node.name}`);
+  if (node?.canvas && id !== canvas.root) emit("ask", `${node.database}:${node.key}`);
   else emit("detail");
 }
 
@@ -520,7 +526,7 @@ defineExpose({ fit });
     <VueFlow
       id="almanac"
       :nodes="boxes"
-      :edges="wires"
+      :edges="drawnWires"
       :nodes-draggable="false"
       :nodes-connectable="false"
       :elements-selectable="false"

@@ -15,9 +15,9 @@ import { COMMAND_BUS } from "../../stores/windows";
 import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
 import FirstModChecklist from "../../ui/FirstModChecklist.vue";
 import GameInstalls from "../../ui/GameInstalls.vue";
-import LevelCounts from "../../ui/LevelCounts.vue";
 import ModAvatar from "../../ui/ModAvatar.vue";
 import OriginChip from "../../ui/OriginChip.vue";
+import SeverityCounts from "@/ui/SeverityCounts.vue";
 import StatusFacts from "../../ui/StatusFacts.vue";
 import TermInfo from "../../ui/TermInfo.vue";
 import * as workspace from "@services/workspace/service";
@@ -145,7 +145,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
               <h2 class="text-16">Make a new mod</h2>
               <p class="text-13 text-toned">
                 Pick the game and name your mod. PMT makes its folders, its descriptor and a localization file, then
-                opens it in the IDE.
+                opens it in Code.
               </p>
             </div>
             <div class="flex flex-wrap gap-3.5">
@@ -215,12 +215,12 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
           </div>
           <span class="grow" />
           <UButton
-            label="Open IDE"
+            label="Open Code"
             icon="i-lucide-code"
             color="primary"
             variant="solid"
             size="md"
-            :to="{ name: 'workspace-ide', params: { id: active.record.id } }"
+            :to="{ name: 'code', params: { id: active.record.id } }"
           />
           <UButton label="Health" size="md" :to="{ name: 'health', params: { id: active.record.id } }" />
           <UButton label="Settings" size="md" @click="openSettings(active.record)" />
@@ -273,15 +273,15 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
                 @click="commandBus.emit('docs.guide')"
               />
             </span>
-            <span v-else class="text-12 text-dimmed">{{ dumps ? lexicon : "Read when you open the IDE." }}</span>
+            <span v-else class="text-12 text-dimmed">{{ dumps ? lexicon : "Read when you open Code." }}</span>
           </div>
           <div class="flex min-w-0 flex-col gap-2">
             <span class="text-12 font-medium text-toned">Health</span>
             <template v-if="report">
-              <LevelCounts :levels="report.counts" />
+              <SeverityCounts :counts="report.counts" />
               <span class="text-12 text-dimmed">From the last scan.</span>
             </template>
-            <span v-else class="text-12 text-dimmed">Counted when you open the IDE.</span>
+            <span v-else class="text-12 text-dimmed">Counted when you open Code.</span>
           </div>
         </div>
         <FirstModChecklist />

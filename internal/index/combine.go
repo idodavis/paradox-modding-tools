@@ -1,7 +1,3 @@
-// combine.go finds which definition the game keeps when several compete, by
-// the database's lang.Precedence, and keeps the answer for each name asked
-// about.
-
 package index
 
 import (
@@ -12,98 +8,80 @@ import (
 	"paradox-modding-tools/internal/lang"
 )
 
-// Winner is the definition the game keeps when several share a name, and the
-// reason it wins. Where the sources do not say which copy the game keeps, the
-// reason is unsettled and the winner is one of the copies in question.
+// Winner identifies the winning copy of a key among competing copies, any merged copies, and why.
 type Winner struct {
-	Site Site `json:"site"`
-
-	// Reason is why the game keeps the copy. It is "" for a lone copy.
-	Reason lang.Reason `json:"reason"`
-
-	// Cause is what leaves an unsettled choice open, and Prefix the entry
-	// mode's prefix that does, as INJECT: is. Each is "" where it does not
-	// apply.
-	Cause  lang.Cause `json:"cause,omitempty"`
-	Prefix string     `json:"prefix,omitempty"`
-
-	// Merged holds the copies the game reads into the one definition: the
-	// winner and those merged into it. It may be empty where none merge.
-	Merged []Site `json:"merged,omitempty"`
-
-	// Beaten holds the other copies of the name, in load order: those the
-	// game reads and passes over, and those in files it does not read. Where
-	// the choice is unsettled, a copy in a file the game reads is not one.
-	Beaten []Site `json:"beaten,omitempty"`
+	Site   Site                 `json:"site"`
+	Reason lang.WinnerReasonKey `json:"reason"`
+	Cause  lang.WinnerCause     `json:"cause,omitempty"`
+	Prefix string               `json:"prefix,omitempty"`
+	Merged []Site               `json:"merged,omitempty"`
+	Beaten []Site               `json:"beaten,omitempty"`
 }
 
-// Outcome is what the game does with one copy of a name.
-type Outcome struct {
-	// Kept is set for a copy the game keeps: the winner, or a copy merged
-	// into it.
-	Kept bool
-
-	// Reason is why the game keeps the copy, or that no source says which
-	// copy it keeps. It is "" for a lone winner, for a copy the game reads
-	// but does not keep, and for a copy in a file the game does not read.
-	Reason lang.Reason
+// CopyStatus reports whether one copy of a key is kept by the game and why.
+type CopyStatus struct {
+	Kept   bool
+	Reason lang.WinnerReasonKey
 }
 
-// decision is what FindKeptLocal keeps for one name: its winner, and whether
-// the game keeps a copy at all.
-type decision struct {
+type cachedWinner struct {
 	winner Winner
 	kept   bool
 }
 
-// decisionKey is a database and a name in it, by their ordinals, and for a
-// name a start sets up, the starts it is seen from.
-type decisionKey struct {
+type winnerCacheKey struct {
 	database uint16
 	key      uint32
-	starts   string
+	setups   string
 }
 
-// FindWinner returns the definition the game keeps among the definitions of
-// one name, with the copies it beats. It returns false if the game keeps
-// none, and every copy is then beaten.
-func (i *Index) FindWinner(sites []Site, precedence lang.Precedence) (Winner, bool) {
-	every := i.listLoadOrder(sites, precedence)
-	winner, ok := i.findMounted(every, precedence)
-	winner.Beaten = slices.DeleteFunc(every, func(site Site) bool { return ok && i.isActing(winner, site) })
+// FindWinner returns the winning definition among sites according to rule, along with beaten
+// copies.
+func (i *Index) FindWinner(sites []Site, rule lang.WinnerRule) (Winner, bool) {
+	every := i.listLoadOrder(sites, rule)
+	winner, ok := i.findMountedWinner(every, rule)
+	winner.Beaten = slices.DeleteFunc(every, func(site Site) bool {
+		return ok && i.isActing(winner, site)
+	})
 
 	return winner, ok
 }
 
-// findMounted returns the winner among copies in load order. A copy in a
-// file the game does not read wins nothing, and changes only why the winner
-// wins.
-func (i *Index) findMounted(every []Site, precedence lang.Precedence) (Winner, bool) {
-	ordered := slices.DeleteFunc(slices.Clone(every), func(site Site) bool { return i.IsUnmounted(site.File) })
-	loaded := slices.DeleteFunc(slices.Clone(ordered), func(site Site) bool { return !i.IsLoaded(site.File) })
+func (i *Index) findMountedWinner(every []Site, rule lang.WinnerRule) (Winner, bool) {
+	ordered := slices.DeleteFunc(slices.Clone(every), func(site Site) bool {
+		return i.IsUnmounted(site.File)
+	})
+	loaded := slices.DeleteFunc(slices.Clone(ordered), func(site Site) bool {
+		return !i.IsLoaded(site.File)
+	})
 
-	winner, ok := i.resolveWinner(loaded, precedence)
-	if !ok || winner.Reason == lang.ReasonUnsettled || precedence.KeepsEvery() {
+	winner, ok := i.resolveWinner(loaded, rule)
+	if !ok || winner.Reason == lang.ReasonUnsettled || rule.KeepsEvery() {
 		return winner, ok
 	}
 
 	if len(loaded) < len(ordered) {
-		winner.Reason = i.resolveReason(winner, ordered, precedence)
+		winner.Reason = i.resolveHiddenReason(winner, ordered, rule)
 	}
 
-	if i.isReplaceOpen(loaded, winner, precedence) {
+	if i.isReplaceOpen(loaded, winner, rule) {
 		winner.Reason, winner.Cause = lang.ReasonUnsettled, lang.CauseReplace
 	}
 
 	return winner, true
 }
 
-// listLoadOrder returns sites in the order the game loads their definitions:
-// by path, or by root where the playset decides, and within a file as
-// written.
-func (i *Index) listLoadOrder(sites []Site, precedence lang.Precedence) []Site {
+func (i *Index) listLoadOrder(sites []Site, rule lang.WinnerRule) []Site {
 	return slices.SortedStableFunc(slices.Values(sites), func(first, second Site) int {
-		if precedence.ByPlayset {
+		if len(rule.Above) > 0 {
+			r1 := findAboveRank(rule.Above, i.Files[first.File].StageRelativePath())
+			r2 := findAboveRank(rule.Above, i.Files[second.File].StageRelativePath())
+			if r1 != r2 {
+				return cmp.Compare(r1, r2)
+			}
+		}
+
+		if rule.ByLoadOrder() {
 			return cmp.Or(i.CompareRoots(first.File, second.File), compareSites(first, second))
 		}
 
@@ -111,119 +89,128 @@ func (i *Index) listLoadOrder(sites []Site, precedence lang.Precedence) []Site {
 	})
 }
 
-// resolveWinner returns the winner the precedence picks among copies in load
-// order. It returns false if there are none, or if entry modes find nothing
-// to act on.
-func (i *Index) resolveWinner(ordered []Site, precedence lang.Precedence) (Winner, bool) {
-	modes, priorities := make([]string, len(ordered)), make([]int, len(ordered))
-	for position, site := range ordered {
-		occurrence := i.Occurrence(site)
-		modes[position], priorities[position] = i.Modes.Texts[occurrence.Mode], int(occurrence.Priority)
+func findAboveRank(above []string, stageRel string) int {
+	clean := strings.ToLower(strings.Trim(strings.ReplaceAll(stageRel, "\\", "/"), "/"))
+	for idx, folder := range above {
+		f := strings.ToLower(strings.Trim(strings.ReplaceAll(folder, "\\", "/"), "/"))
+		if f != "" && (clean == f || strings.HasPrefix(clean, f+"/")) {
+			return idx
+		}
 	}
 
-	placed, ok := precedence.FindWinner(modes, priorities)
+	return len(above)
+}
+
+func (i *Index) resolveWinner(ordered []Site, rule lang.WinnerRule) (Winner, bool) {
+	modes, priorities := make([]string, len(ordered)), make([]int, len(ordered))
+	for pos, site := range ordered {
+		occ := i.Occurrence(site)
+		modes[pos], priorities[pos] = i.Modes.Texts[occ.Mode], int(occ.Priority)
+	}
+
+	placed, ok := rule.FindWinner(modes, priorities)
 	if !ok {
 		return Winner{}, false
 	}
 
-	winner := Winner{Site: ordered[placed.Copy], Reason: placed.Reason, Cause: placed.Cause, Prefix: placed.Prefix}
-	for _, position := range placed.Merged {
-		winner.Merged = append(winner.Merged, ordered[position])
+	winner := Winner{
+		Site:   ordered[placed.Copy],
+		Reason: placed.Reason,
+		Cause:  placed.Cause,
+		Prefix: placed.Prefix,
+	}
+	for _, pos := range placed.Merged {
+		winner.Merged = append(winner.Merged, ordered[pos])
 	}
 
 	return winner, true
 }
 
-// resolveReason returns why a winner wins when some copies lie in files the
-// game does not read: by replace if a copy a replace_path drops would win
-// without it, by path if a shadowed copy would, else its own reason.
-func (i *Index) resolveReason(winner Winner, ordered []Site, precedence lang.Precedence) lang.Reason {
+func (i *Index) resolveHiddenReason(
+	winner Winner, ordered []Site, rule lang.WinnerRule,
+) lang.WinnerReasonKey {
 	copies := slices.DeleteFunc(slices.Clone(ordered), func(site Site) bool {
 		_, ok := i.FindReplacingMod(site.File)
 
 		return !ok && !i.IsLoaded(site.File)
 	})
 
-	if other, ok := i.resolveWinner(copies, precedence); ok && other.Site != winner.Site {
+	if other, ok := i.resolveWinner(copies, rule); ok && other.Site != winner.Site {
 		return lang.ReasonReplace
 	}
 
-	if other, ok := i.resolveWinner(ordered, precedence); ok && other.Site != winner.Site {
+	if other, ok := i.resolveWinner(ordered, rule); ok && other.Site != winner.Site {
 		return lang.ReasonPath
 	}
 
 	return winner.Reason
 }
 
-// isReplaceOpen reports whether a later mod's replace_path may change which
-// copy the game keeps. No source says whether a replace_path drops another
-// mod's files.
-func (i *Index) isReplaceOpen(loaded []Site, winner Winner, precedence lang.Precedence) bool {
-	rest := slices.DeleteFunc(slices.Clone(loaded), func(site Site) bool { return i.IsReplacedLater(site.File) })
+func (i *Index) isReplaceOpen(loaded []Site, winner Winner, rule lang.WinnerRule) bool {
+	rest := slices.DeleteFunc(slices.Clone(loaded), func(site Site) bool {
+		return i.IsReplacedLater(site.File)
+	})
 	if len(rest) == len(loaded) {
 		return false
 	}
 
-	other, ok := i.resolveWinner(rest, precedence)
+	other, ok := i.resolveWinner(rest, rule)
 
 	return !ok || other.Site != winner.Site
 }
 
-// FindKept returns the definition the game keeps of a name in a database,
-// local definitions aside. It returns false if the game keeps none, or the
-// schema has no such database.
+// FindKept returns the winning non-local definition of reference.
 func (i *Index) FindKept(schema *lang.Schema, reference lang.Reference) (Winner, bool) {
 	return i.FindKeptLocal(schema, reference, -1)
 }
 
-// FindKeptLocal is FindKept for a reference written in a file: that file's
-// local definitions count too. A file the index does not list has the
-// position -1, which counts none.
-//
-// The answer for a name with several copies, none of them local to the
-// file, is worked out once and kept until the next scan.
-func (i *Index) FindKeptLocal(schema *lang.Schema, reference lang.Reference, file int32) (Winner, bool) {
-	database, ok := schema.Databases[reference.Database]
+// FindKeptLocal returns the winning definition of reference as seen from file (including file's
+// local definitions when file >= 0), caching multi-copy non-local winners.
+func (i *Index) FindKeptLocal(
+	schema *lang.Schema, reference lang.Reference, file int32,
+) (Winner, bool) {
+	reference = i.resolveAlias(schema, reference, file)
+	db, ok := schema.Databases[reference.Database]
 	if !ok {
 		return Winner{}, false
 	}
 
-	sites := i.listDefining(database.Name, reference.Name, file)
-	if len(sites) < 2 || slices.ContainsFunc(sites, func(site Site) bool { return i.Occurrence(site).Local }) {
-		return i.FindWinner(sites, database.Precedence)
+	sites := i.listDefining(schema, db.Name, reference.Name, file)
+	hasLocal := slices.ContainsFunc(sites, func(site Site) bool { return i.Occurrence(site).Local })
+	if len(sites) < 2 || hasLocal {
+		return i.FindWinner(sites, db.WinnerRule)
 	}
 
 	first := i.Occurrence(sites[0])
-	key := decisionKey{database: first.Database, key: first.Name}
-	if lang.IsStartDatabase(database.Name) {
-		key.starts = strings.Join(i.fileStarts[file], " ")
+	cacheKey := winnerCacheKey{database: first.Database, key: first.Name}
+	if schema.IsSetupDatabase(db.Name) {
+		cacheKey.setups = strings.Join(i.fileSetups[file], " ")
 	}
 
-	if stored, ok := i.winners.Load(key); ok {
-		return stored.(decision).winner, stored.(decision).kept
+	if stored, found := i.winners.Load(cacheKey); found {
+		cached := stored.(cachedWinner)
+
+		return cached.winner, cached.kept
 	}
 
-	winner, ok := i.FindWinner(sites, database.Precedence)
-	i.winners.Store(key, decision{winner: winner, kept: ok})
+	winner, ok := i.FindWinner(sites, db.WinnerRule)
+	i.winners.Store(cacheKey, cachedWinner{winner: winner, kept: ok})
 
 	return winner, ok
 }
 
-// ListKept returns the definition the game keeps of each name in a database,
-// one for each name, in load order. A local definition never counts. It is
-// empty if the schema has no such database.
+// ListKept returns one winning non-local definition per defined key in database in load order.
 func (i *Index) ListKept(schema *lang.Schema, database string) []Winner {
 	var winners []Winner
-	listed := map[string]bool{}
-
+	listed := make(map[string]bool)
 	for _, site := range i.ListDefinitions(database) {
-		reference := i.ToReference(site)
-		if listed[reference.Name] {
+		ref := i.ToReference(site)
+		if listed[ref.Name] {
 			continue
 		}
 
-		listed[reference.Name] = true
-		if winner, ok := i.FindKept(schema, reference); ok {
+		listed[ref.Name] = true
+		if winner, ok := i.FindKept(schema, ref); ok {
 			winners = append(winners, winner)
 		}
 	}
@@ -231,24 +218,23 @@ func (i *Index) ListKept(schema *lang.Schema, database string) []Winner {
 	return winners
 }
 
-// ResolveSite returns what the game does with a copy of a winner's name:
-// whether it keeps the copy, and why. An unsettled winner keeps none, and a
-// copy in a file the game does not read is never kept.
-func (i *Index) ResolveSite(winner Winner, site Site) Outcome {
+// ResolveSite returns the CopyStatus of site relative to winner.
+func (i *Index) ResolveSite(winner Winner, site Site) CopyStatus {
 	unsettled := winner.Reason == lang.ReasonUnsettled
 	switch {
 	case !unsettled && site == winner.Site:
-		return Outcome{Kept: true, Reason: winner.Reason}
+		return CopyStatus{Kept: true, Reason: winner.Reason}
 
 	case !unsettled && slices.Contains(winner.Merged, site) && i.Occurrence(site).Mode != 0:
-		return Outcome{Kept: true, Reason: lang.ReasonInjected}
+		return CopyStatus{Kept: true, Reason: lang.ReasonInjected}
 
 	case !unsettled && slices.Contains(winner.Merged, site):
-		return Outcome{Kept: true, Reason: lang.ReasonCombined}
+		return CopyStatus{Kept: true, Reason: lang.ReasonCombined}
 
 	case unsettled && i.IsLoaded(site.File):
-		return Outcome{Reason: lang.ReasonUnsettled}
-	}
+		return CopyStatus{Reason: lang.ReasonUnsettled}
 
-	return Outcome{}
+	default:
+		return CopyStatus{}
+	}
 }

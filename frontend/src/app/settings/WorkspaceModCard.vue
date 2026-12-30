@@ -4,7 +4,7 @@ import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 
 import { removeMod } from "../commands";
-import { describePicture, joinParts } from "../../lib/format";
+import { describePicture, joinSegments } from "@/lib/format";
 import { headerQuery, listingQuery, reportQuery } from "../../queries";
 import { SLOT_SWATCHES, useWorkspaceStore } from "../../stores/workspace";
 import FileSelector from "../../ui/FileSelector.vue";
@@ -12,7 +12,7 @@ import ColorPicker from "../../ui/ColorPicker.vue";
 import ModAvatar from "../../ui/ModAvatar.vue";
 import OriginChip from "../../ui/OriginChip.vue";
 import * as app from "@services/app/service";
-import * as steam from "@services/steam/service";
+import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";
 import type { Era, Mod as ModRecord } from "@services/app/models";
 import type { Mod } from "@services/workspace/models";
@@ -36,8 +36,8 @@ const { data: report } = useQuery(() => ({
 const eras = computed(() => mod.calendar.eras ?? []);
 const months = computed(() => Array.from({ length: 12 }, (_, index) => mod.calendar.months?.[index] ?? ""));
 const dependencies = computed(() =>
-  (report.value?.compatibility.findings ?? []).filter(
-    (finding) => finding.code === "missing-dependency" && finding.origin === mod.id,
+  (report.value?.conflicts.diagnostics ?? []).filter(
+    (diagnostic) => diagnostic.code === "missing-dependency" && diagnostic.origin === mod.id,
   ),
 );
 
@@ -45,17 +45,17 @@ const { mutate: update } = useMutation({
   mutation: (changes: Partial<ModRecord>) => store.updateMod(workspaceId, mod.id, changes),
 });
 const { mutate: rename } = useMutation({
-  mutation: async (title: string) => listing.value && steam.WriteListing(mod.id, "", { ...listing.value, title }),
+  mutation: async (title: string) => listing.value && publish.WriteListing(mod.id, "", { ...listing.value, title }),
 });
 const { mutate: link, isLoading: linking } = useMutation({
-  mutation: (text: string) => steam.LinkItem(mod.id, "", text),
+  mutation: (text: string) => publish.LinkItem(mod.id, "", text),
   onSuccess: () => (item.value = ""),
 });
 const { mutate: setExternal } = useMutation({
   mutation: (external: boolean) => workspace.SetExternal(workspaceId, mod.id, external),
 });
 const { mutate: remove } = useMutation({ mutation: () => removeMod(workspaceId, mod.id, mod.descriptor.name) });
-const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(mod.dir) });
+const { mutate: showFolder } = useMutation({ mutation: () => app.ShowFolder(mod.folder) });
 
 /** updateEras saves the mod's calendar with a new list of eras. */
 function updateEras(next: Era[]): void {
@@ -86,7 +86,7 @@ function updateMonth(index: number, text: string): void {
       <ModAvatar :mod="mod" size="xl" />
       <div class="flex min-w-48 grow basis-0 flex-col gap-0.5">
         <span class="truncate text-16">{{ mod.descriptor.name }}</span>
-        <span class="truncate font-mono text-12 text-dimmed">{{ mod.dir }}</span>
+        <span class="truncate font-mono text-12 text-dimmed">{{ mod.folder }}</span>
         <span v-if="mod.broken" class="text-12 text-error">Its folder was not found. Pick where it is now.</span>
         <span v-if="mod.external" class="text-12 text-dimmed">
           External mod · {{ mod.workshop ? "Steam's copy, read only" : "read only" }}
@@ -121,7 +121,7 @@ function updateMonth(index: number, text: string): void {
             />
           </UFormField>
           <UFormField label="Folder">
-            <FileSelector :path="mod.dir" :filter="[]" folder @update:path="update({ dir: $event })" />
+            <FileSelector :path="mod.folder" :filter="[]" folder @update:path="update({ folder: $event })" />
           </UFormField>
         </section>
 
@@ -143,7 +143,7 @@ function updateMonth(index: number, text: string): void {
             <div class="flex min-w-0 flex-col items-start gap-1.5">
               <span class="truncate font-mono text-12 text-toned">{{ mod.thumbnail || "No thumbnail" }}</span>
               <span v-if="header" class="text-12 text-dimmed">{{ describePicture(header) }}</span>
-              <UButton label="Change in Publish" :to="{ name: 'release', params: { id: workspaceId } }" />
+              <UButton label="Change in Publish" :to="{ name: 'publish', params: { id: workspaceId } }" />
             </div>
           </div>
         </section>
@@ -209,7 +209,7 @@ function updateMonth(index: number, text: string): void {
               variant="link"
               color="secondary"
               class="ms-auto h-auto p-0 text-12"
-              :to="{ name: 'release', params: { id: workspaceId } }"
+              :to="{ name: 'publish', params: { id: workspaceId } }"
             />
           </div>
           <UFormField label="Workshop item">
@@ -236,16 +236,16 @@ function updateMonth(index: number, text: string): void {
             />
           </div>
           <p
-            v-for="finding in dependencies"
-            :key="finding.code + finding.name"
+            v-for="diagnostic in dependencies"
+            :key="diagnostic.code + diagnostic.key"
             class="flex items-center gap-2 text-12 text-toned"
           >
             <OriginChip
-              v-for="other in finding.mods?.filter((modId) => modId !== mod.id) ?? []"
+              v-for="other in diagnostic.mods?.filter((modId) => modId !== mod.id) ?? []"
               :key="other"
               :origin="other"
             />
-            {{ joinParts(finding.message) }}
+            {{ joinSegments(diagnostic.sentence) }}
           </p>
           <p v-if="!dependencies.length" class="text-12 text-dimmed">No missing dependency.</p>
         </section>

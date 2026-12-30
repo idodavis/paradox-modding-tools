@@ -26,8 +26,8 @@ linters:
     nestif:
       min-complexity: 4
     funlen:
-      lines: 80
-      statements: 40
+      lines: 100
+      statements: -1
       ignore-comments: true
     misspell:
       locale: US
@@ -36,6 +36,9 @@ linters:
     paths:
       - frontend
     rules:
+      # table-driven tests repeat paths, databases, keys and scope types as test data
+      - path: (internal|services)/.+_test\.go
+        linters: [goconst, funlen]
       # the registry's rows repeat a word as data: two rows naming one database are two facts
       - path: internal/(lang/(declarations|keywords|keep|gui|model)|schema/(dumps|docs|commands)|index/(fires|links))\.go
         linters: [goconst]

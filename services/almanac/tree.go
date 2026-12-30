@@ -1,7 +1,3 @@
-// tree.go draws a technology's tree: the game's trees and eras, the
-// technologies of the subject's tree with what each requires, and whom an EU5
-// advance is for.
-
 package almanac
 
 import (
@@ -16,124 +12,86 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// Tree is one of a game's technology trees.
-type Tree struct {
-	// ID is what its technologies share: the id of the group they are
-	// listed under. Title is its name in the game's words.
-	ID    string `json:"id"`
-	Title string `json:"title"`
-
-	// Painting is the file of the painting behind its head, "" for none.
+// SubjectTree summarizes one technology, innovation or advance tree for the open game.
+type SubjectTree struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
 	Painting string `json:"painting,omitempty"`
-
-	// Count is how many technologies it holds. First is the id of the one
-	// that opens it: the first every country can have, else the first.
-	Count int    `json:"count"`
-	First string `json:"first"`
+	Count    int    `json:"count"`
+	First    string `json:"first"`
 }
 
-// Audience is one row of the list of whom an age's advances are for: a group,
-// or one country, religion or culture in it.
+// Audience is one selectable audience filter row for EU5 age advances.
 type Audience struct {
-	// ID is the filter's Potential that draws the row's advances: the id of
-	// a definition. A group's own row has its Group as its ID.
-	ID string `json:"id"`
-
-	// Group is the id of the group the row is in.
+	ID    string `json:"id"`
 	Group string `json:"group"`
-
 	Title string `json:"title"`
-
-	// Count is how many advances the row draws.
-	Count int `json:"count"`
+	Count int    `json:"count"`
 }
 
-// rootedTrees are the games whose tree is several, each from a technology
-// that requires none: EU5 writes depth = 0 on such an advance. joinedTrees
-// are the games drawn as one grid of era by group, since no technology
-// requires another: no CK3 innovation writes a requirement.
-var (
-	rootedTrees = []string{game.EU5}
-	joinedTrees = []string{game.CK3}
-)
-
-// eraYears holds the key of the year an era starts in: CK3 writes year =
-// 843. eraTitles holds how a game names an era by its number where eras have
-// no text: Vic3 writes Era [Era.GetNumber].
-var (
-	eraYears  = map[string]string{game.CK3: "year"}
-	eraTitles = map[string]string{game.Vic3: "Era %d"}
-)
-
-// audienceGroup is a group of whom an advance can be for: the definitions of
-// its databases that a potential names.
 type audienceGroup struct {
-	ID, Title string
+	ID        string
+	Title     string
 	Databases []string
 }
 
-// audienceGroups are whom an EU5 advance can be for, narrowest first: an
-// advance for a Catholic country is a country's. otherAudience is for an
-// advance whose potential names nobody, as one that asks for a region.
-var audienceGroups = []audienceGroup{
-	{ID: "countries", Title: "Countries", Databases: []string{lang.SetupCountries}},
-	{ID: "cultures", Title: "Cultures", Databases: []string{"cultures", "culture_groups", "languages"}},
-	{ID: "religions", Title: "Religions", Databases: []string{"religions", "religion_groups"}},
-}
-
-var otherAudience = audienceGroup{ID: "other", Title: "Other conditions"}
-
-// potentialKey is the block of an advance that says whom it is for, as
-// has_or_had_tag = BYZ. scriptedTriggers is the database of the triggers it
-// can call, as is_protestant = yes.
 const (
-	potentialKey     = "potential"
-	scriptedTriggers = "scripted_triggers"
+	potentialKey       = "potential"
+	scriptedTriggersDB = "scripted_triggers"
+	looseHeading       = "For every country"
+	inTreeOfKey        = "in_tree_of"
+	maxTriggerDepth    = 3
 )
 
-// potentialParents holds, by database, the keys that say what a definition
-// belongs to and the database each names: a country's culture and religion,
-// a culture's language and groups, a religion's group.
-var potentialParents = map[string]map[string]string{
-	lang.SetupCountries: {"culture_definition": "cultures", "religion_definition": "religions"},
-	"cultures":          {"language": "languages", "culture_groups": "culture_groups"},
-	"religions":         {"group": "religion_groups"},
-}
+var (
+	rootedTrees = []string{game.EU5}
+	joinedTrees = []string{game.CK3}
 
-// advanceLimits are the keys that limit an EU5 advance beside its potential,
-// with the words of each value the game does not name
-// (in_game/common/advances/readme.txt).
-var advanceLimits = []struct {
-	Key   string
-	Words map[string]string
+	eraYears  = map[string]string{game.CK3: "year"}
+	eraTitles = map[string]string{game.Vic3: "Era %d"}
 
-	// Heading is what the advances the key limits stand under, "" for the
-	// value's own words.
-	Heading string
-}{
-	{Key: "for", Words: map[string]string{
-		"adm": "Administrative specialization", "dip": "Diplomatic specialization", "mil": "Military specialization",
-	}},
-	{Key: "government", Heading: "For one government"},
-	{Key: "country_type", Heading: "For one country type"},
-}
+	audienceGroups = []audienceGroup{
+		{ID: "countries", Title: "Countries", Databases: []string{"countries", "setup_countries"}},
+		{ID: "cultures", Title: "Cultures", Databases: []string{"cultures", "culture_groups", "languages"}},
+		{ID: "religions", Title: "Religions", Databases: []string{"religions", "religion_groups"}},
+	}
+	otherAudience = audienceGroup{ID: "other", Title: "Other conditions"}
 
-// looseHeading is what the advances the game does not limit stand under where
-// no requirement ties them to a tree.
-const looseHeading = "For every country"
+	potentialParents = map[string]map[string]string{
+		"countries":       {"culture_definition": "cultures", "religion_definition": "religions"},
+		"setup_countries": {"culture_definition": "cultures", "religion_definition": "religions"},
+		"cultures":        {"language": "languages", "culture_groups": "culture_groups"},
+		"religions":       {"group": "religion_groups"},
+	}
 
-// listEras returns the game's eras or ages in the order its files define
-// them, each with its year where the game writes one.
-func listEras(ws *workspace.Session, mods *index.Index) []Node {
+	advanceLimits = []struct {
+		Key     string
+		Words   map[string]string
+		Heading string
+	}{
+		{
+			Key: "for",
+			Words: map[string]string{
+				"adm": "Administrative specialization",
+				"dip": "Diplomatic specialization",
+				"mil": "Military specialization",
+			},
+		},
+		{Key: "government", Heading: "For one government"},
+		{Key: "country_type", Heading: "For one country type"},
+	}
+)
+
+func listEras(ws *workspace.Workspace) []Node {
 	var eras []Node
-	for name, database := range ws.Schema.Databases {
-		if database.Declaration.Type != lang.TypeEra {
+	for dbName, database := range ws.Schema.Databases {
+		if database.Rule.Kind != lang.KindEra {
 			continue
 		}
 
-		for position, winner := range mods.ListKept(ws.Schema, name) {
-			era := makeNode(ws, mods, winner.Site)
-			if tree, statement, err := ws.FindStatement(mods, winner.Site); err == nil {
+		for position, winner := range ws.Index.ListKept(ws.Schema, dbName) {
+			era := makeNode(ws, winner.Site)
+			if tree, statement, err := ws.FindStatement(winner.Site); err == nil {
 				era.Year, _ = tree.FindChildValue(statement, eraYears[ws.Game.ID])
 			}
 
@@ -141,7 +99,7 @@ func listEras(ws *workspace.Session, mods *index.Index) []Node {
 				era.Title = fmt.Sprintf(pattern, position+1)
 			}
 
-			era.Painting = ws.FindPainting(mods, winner.Site)
+			era.Painting = ws.FindPainting(winner.Site)
 			eras = append(eras, era)
 		}
 	}
@@ -149,137 +107,146 @@ func listEras(ws *workspace.Session, mods *index.Index) []Node {
 	return eras
 }
 
-// findEra returns the id of a technology's era or age, "" for none.
-func findEra(ws *workspace.Session, mods *index.Index, technology index.Site) string {
-	if eras := pickLinks(ws, mods, technology, index.RelationEra, true); len(eras) > 0 {
-		return mods.ToReference(eras[0].Target).ToID()
+func findEra(ws *workspace.Workspace, subject index.Site) string {
+	if eras := pickRelations(ws, subject, index.RelationEra, true); len(eras) > 0 {
+		return ws.Index.ToReference(eras[0].Target).ToID()
 	}
 
 	return ""
 }
 
-// buildTree returns the canvas of a technology: its tree, with an edge to
-// each technology from what it requires. A game whose trees are joined gets
-// every tree. An EU5 age draws the advances of every country, of the picked
-// audience and of the subject's own, with whatever those require.
-func buildTree(ws *workspace.Session, mods *index.Index, subject index.Site, filter Filter) Canvas {
-	database := mods.ToReference(subject).Database
-	isJoined, isRooted := slices.Contains(joinedTrees, ws.Game.ID), slices.Contains(rootedTrees, ws.Game.ID)
-	r := &reach{
-		ws: ws, mods: mods, filter: filter, sites: map[string]index.Site{}, positions: map[string]int{},
-		walked: map[string]bool{},
+func buildSubjectTree(ws *workspace.Workspace, subject index.Site, filter Filter) Canvas {
+	database := ws.Index.ToReference(subject).Database
+	isJoined := slices.Contains(joinedTrees, ws.Game.ID)
+	isRooted := slices.Contains(rootedTrees, ws.Game.ID)
+	flow := &canvasFlow{
+		ws:        ws,
+		filter:    filter,
+		sites:     make(map[string]index.Site),
+		positions: make(map[string]int),
+		walked:    make(map[string]bool),
 	}
-	r.canvas.Root, r.canvas.Eras = mods.ToReference(subject).ToID(), listEras(ws, mods)
+	flow.canvas.Root = ws.Index.ToReference(subject).ToID()
+	flow.canvas.Eras = listEras(ws)
 
-	own := findTree(ws, mods, subject)
-	drawn := listAudienceIDs(ws, mods, filter.Potential)
-	audiences := map[string]int{}
+	ownTree := findTreeGroup(ws, subject)
+	drawn := listAudienceIDs(ws, filter.Potential)
+	audiences := make(map[string]int)
 	var subjectAudience string
 	if isRooted {
-		subjectAudience, _ = findAudience(ws, mods, subject)
+		subjectAudience, _ = findAudience(ws, subject)
 	}
 
 	var members []Node
-	for _, winner := range mods.ListKept(ws.Schema, database) {
+	for _, winner := range ws.Index.ListKept(ws.Schema, database) {
 		var audience, limit string
 		if isRooted {
-			audience, limit = findAudience(ws, mods, winner.Site)
+			audience, limit = findAudience(ws, winner.Site)
 		}
 
-		group := findTree(ws, mods, winner.Site)
-		r.countTree(group, winner.Site, audience == "")
-		if group.ID != own.ID && !isJoined {
+		group := findTreeGroup(ws, winner.Site)
+		flow.countSubjectTree(group, winner.Site, audience == "")
+		if group.ID != ownTree.ID && !isJoined {
 			continue
 		}
 
-		node := r.describeTechnology(winner.Site, group.ID)
+		node := flow.describeTreeNode(winner.Site, group.ID)
 		if isRooted {
-			node.Audience, node.Limit, node.Root = audience, limit, findRoot(ws, mods, winner.Site)
+			node.Audience = audience
+			node.Limit = limit
+			node.Root = findTreeRoot(ws, winner.Site)
 		}
 
 		audiences[audience]++
 		if audience == "" || audience == subjectAudience || slices.Contains(drawn, audience) {
-			r.put(node, winner.Site)
+			flow.put(node, winner.Site)
 		}
 
 		members = append(members, node)
 	}
 
-	r.addRequired(members)
-	r.linkRequired()
+	flow.addRequired(members)
+	flow.connectRequired()
 	if isRooted {
-		r.placeLoose()
+		flow.placeLooseAdvances()
 	}
 
-	r.canvas.Audiences = listAudiences(ws, mods, audiences)
-	r.canvas.Requires = len(pickLinks(ws, mods, subject, index.RelationRequires, true))
-	r.canvas.Leads = len(pickLinks(ws, mods, subject, index.RelationRequires, false))
-	r.canvas.Total = len(members)
+	flow.canvas.Audiences = listAudiences(ws, audiences)
+	flow.canvas.Requires = len(pickRelations(ws, subject, index.RelationRequires, true))
+	flow.canvas.Leads = len(pickRelations(ws, subject, index.RelationRequires, false))
+	flow.canvas.Total = len(members)
 	if isJoined {
-		r.canvas.Unlocks = countUnlocks(r.ws, r.mods, r.canvas.Nodes)
+		flow.canvas.Unlocks = countUnlocks(ws, flow.canvas.Nodes)
 	}
 
-	r.settleEras()
+	flow.settleEras()
 
-	return r.canvas
+	return flow.canvas
 }
 
-// settleEras counts each era's drawn technologies, and puts the trees that
-// are eras, as EU5's ages, in the eras' order.
-func (r *reach) settleEras() {
-	for position, era := range r.canvas.Eras {
-		r.canvas.Eras[position].Count = len(slices.DeleteFunc(slices.Clone(r.canvas.Nodes), func(node Node) bool {
-			return node.Era != era.ID
-		}))
+func (f *canvasFlow) settleEras() {
+	for position, era := range f.canvas.Eras {
+		f.canvas.Eras[position].Count = len(slices.DeleteFunc(
+			slices.Clone(f.canvas.Nodes),
+			func(node Node) bool { return node.Era != era.ID },
+		))
 	}
 
-	place := func(tree Tree) int {
-		position := slices.IndexFunc(r.canvas.Eras, func(era Node) bool { return era.ID == tree.ID })
+	place := func(subjectTree SubjectTree) int {
+		position := slices.IndexFunc(f.canvas.Eras, func(era Node) bool {
+			return era.ID == subjectTree.ID
+		})
 
-		return cmp.Or(position+1, len(r.canvas.Eras)+1)
+		return cmp.Or(position+1, len(f.canvas.Eras)+1)
 	}
-	slices.SortStableFunc(r.canvas.Trees, func(first, second Tree) int { return place(first) - place(second) })
+	slices.SortStableFunc(f.canvas.SubjectTrees, func(first, second SubjectTree) int {
+		return place(first) - place(second)
+	})
 }
 
-// findTree returns the group a technology's tree is, as a Vic3 category or
-// an EU5 age. A technology in no group is in a tree with no id.
-func findTree(ws *workspace.Session, mods *index.Index, technology index.Site) Node {
-	group, _, _ := findGroup(ws, mods, technology)
+func findTreeGroup(ws *workspace.Workspace, subject index.Site) Node {
+	group, _, _ := findGroup(ws, subject)
 
 	return group
 }
 
-// countTree counts one technology into its tree, adding the tree on its
-// first. A tree opens on the first technology every country can have.
-func (r *reach) countTree(group Node, technology index.Site, isShared bool) {
-	position := slices.IndexFunc(r.canvas.Trees, func(tree Tree) bool { return tree.ID == group.ID })
+func (f *canvasFlow) countSubjectTree(
+	group Node, subject index.Site, isShared bool,
+) {
+	position := slices.IndexFunc(f.canvas.SubjectTrees, func(subjectTree SubjectTree) bool {
+		return subjectTree.ID == group.ID
+	})
 	isFirst := position < 0
 	if isFirst {
-		position, r.canvas.Trees = len(r.canvas.Trees), append(r.canvas.Trees, Tree{ID: group.ID, Title: group.Title})
+		position = len(f.canvas.SubjectTrees)
+		f.canvas.SubjectTrees = append(f.canvas.SubjectTrees, SubjectTree{
+			ID:    group.ID,
+			Title: group.Title,
+		})
 	}
 
-	tree := &r.canvas.Trees[position]
-	tree.Count++
-	if isFirst || isShared && !r.walked[tree.ID] {
-		tree.First, r.walked[tree.ID] = r.mods.ToReference(technology).ToID(), isShared
-		tree.Painting = cmp.Or(group.Painting, r.ws.FindPainting(r.mods, technology))
+	subjectTree := &f.canvas.SubjectTrees[position]
+	subjectTree.Count++
+	if isFirst || (isShared && !f.walked[subjectTree.ID]) {
+		subjectTree.First = f.ws.Index.ToReference(subject).ToID()
+		f.walked[subjectTree.ID] = isShared
+		subjectTree.Painting = cmp.Or(group.Painting, f.ws.FindPainting(subject))
 	}
 }
 
-// describeTechnology returns the node of one technology of a tree: its era,
-// its tree, and what it gives and unlocks as its line.
-func (r *reach) describeTechnology(technology index.Site, group string) Node {
-	node := makeNode(r.ws, r.mods, technology)
-	node.Group, node.Era = group, findEra(r.ws, r.mods, technology)
+func (f *canvasFlow) describeTreeNode(subject index.Site, group string) Node {
+	node := makeNode(f.ws, subject)
+	node.Group, node.Era = group, findEra(f.ws, subject)
 
 	var parts []string
-	for _, given := range listGives(r.ws, r.mods, technology) {
+	for _, given := range listGives(f.ws, subject) {
 		parts = append(parts, strings.TrimSpace(given.Label+" "+given.Text))
 	}
 
-	counts, order := map[string]int{}, []string{}
-	for _, link := range pickLinks(r.ws, r.mods, technology, index.RelationUnlock, true) {
-		unlocked := makeNode(r.ws, r.mods, link.Target)
+	counts := make(map[string]int)
+	var order []string
+	for _, rel := range pickRelations(f.ws, subject, index.RelationUnlock, true) {
+		unlocked := makeNode(f.ws, rel.Target)
 		node.Unlocks = append(node.Unlocks, unlocked)
 		if counts[unlocked.Database]++; counts[unlocked.Database] == 1 {
 			order = append(order, unlocked.Database)
@@ -287,7 +254,9 @@ func (r *reach) describeTechnology(technology index.Site, group string) Node {
 	}
 
 	for position, database := range order {
-		order[position] = describeNumber(float64(counts[database])) + " " + describeKind(r.ws, r.mods, database, counts[database] > 1)
+		count := counts[database]
+		noun := describeDatabaseKind(f.ws, database, count > 1)
+		order[position] = describeNumber(float64(count)) + " " + noun
 	}
 
 	if len(order) > 0 {
@@ -299,128 +268,120 @@ func (r *reach) describeTechnology(technology index.Site, group string) Node {
 	return node
 }
 
-// findRoot returns the id of the technology a rooted tree starts from: the
-// one a technology's first requirements lead back to, through the trees that
-// advances join. It returns "" for a technology that stands under none.
-func findRoot(ws *workspace.Session, mods *index.Index, technology index.Site) string {
-	root := technology
-	for seen := map[index.Site]bool{}; !seen[root]; {
+func findTreeRoot(ws *workspace.Workspace, subject index.Site) string {
+	root := subject
+	for seen := make(map[index.Site]bool); !seen[root]; {
 		seen[root] = true
-		root = findAbove(ws, mods, root)
+		root = findAbove(ws, root)
 	}
 
-	if root == technology {
+	if root == subject {
 		return ""
 	}
 
-	return mods.ToReference(root).ToID()
+	return ws.Index.ToReference(root).ToID()
 }
 
-// treeKey is the key by which an EU5 advance that requires none joins the
-// tree of another: in_tree_of = enlightenment_advance. The game's readme
-// leaves it out; 32 advances write it.
-const treeKey = "in_tree_of"
-
-// findAbove returns the technology another stands under in its tree: its
-// first requirement, else the advance whose tree it joins, else itself.
-func findAbove(ws *workspace.Session, mods *index.Index, technology index.Site) index.Site {
-	if required := pickLinks(ws, mods, technology, index.RelationRequires, true); len(required) > 0 {
+func findAbove(ws *workspace.Workspace, subject index.Site) index.Site {
+	if required := pickRelations(ws, subject, index.RelationRequires, true); len(required) > 0 {
 		return required[0].Target
 	}
 
-	tree, statement, err := ws.FindStatement(mods, technology)
+	tree, statement, err := ws.FindStatement(subject)
 	if err != nil {
-		return technology
+		return subject
 	}
 
-	name, joins := tree.FindChildValue(statement, treeKey)
+	key, joins := tree.FindChildValue(statement, inTreeOfKey)
 	if !joins {
-		return technology
+		return subject
 	}
 
-	joined, err := findSubject(ws, mods, mods.ToReference(technology).Database+":"+name)
+	joined, err := findSubject(ws, ws.Index.ToReference(subject).Database+":"+key)
 	if err != nil {
-		return technology
+		return subject
 	}
 
 	return joined
 }
 
-// addRequired draws whatever a drawn technology requires that the audience
-// left out, until none is missing. The members are every technology of the
-// tree.
-func (r *reach) addRequired(members []Node) {
-	for position := 0; position < len(r.canvas.Nodes); position++ {
-		for _, link := range pickLinks(r.ws, r.mods, r.sites[r.canvas.Nodes[position].ID], index.RelationRequires, true) {
-			id := r.mods.ToReference(link.Target).ToID()
+func (f *canvasFlow) addRequired(members []Node) {
+	for position := 0; position < len(f.canvas.Nodes); position++ {
+		site := f.sites[f.canvas.Nodes[position].ID]
+		for _, rel := range pickRelations(f.ws, site, index.RelationRequires, true) {
+			id := f.ws.Index.ToReference(rel.Target).ToID()
 			member := slices.IndexFunc(members, func(node Node) bool { return node.ID == id })
-			if _, drawn := r.positions[id]; !drawn && member >= 0 {
-				r.put(members[member], link.Target)
+			if _, drawn := f.positions[id]; !drawn && member >= 0 {
+				f.put(members[member], rel.Target)
 			}
 		}
 	}
 }
 
-// linkRequired adds an edge to each drawn technology from each one it
-// requires, and counts into each root how many advances its tree holds.
-func (r *reach) linkRequired() {
-	for _, node := range r.canvas.Nodes {
-		for _, link := range pickLinks(r.ws, r.mods, r.sites[node.ID], index.RelationRequires, true) {
-			required := r.mods.ToReference(link.Target).ToID()
-			if _, drawn := r.positions[required]; drawn {
-				r.canvas.Edges = append(r.canvas.Edges, Edge{From: required, To: node.ID, Relation: index.RelationRequires})
+func (f *canvasFlow) connectRequired() {
+	for _, node := range f.canvas.Nodes {
+		for _, rel := range pickRelations(f.ws, f.sites[node.ID], index.RelationRequires, true) {
+			required := f.ws.Index.ToReference(rel.Target).ToID()
+			if _, drawn := f.positions[required]; drawn {
+				f.canvas.Wires = append(f.canvas.Wires, Wire{
+					From:     required,
+					To:       node.ID,
+					Relation: index.RelationRequires,
+				})
 			}
 		}
 
-		if position, drawn := r.positions[node.Root]; drawn {
-			root := &r.canvas.Nodes[position]
+		if position, drawn := f.positions[node.Root]; drawn {
+			root := &f.canvas.Nodes[position]
 			root.Count = max(root.Count, 1) + 1
 		}
 	}
 }
 
-// placeLoose puts each drawn advance that is in no tree under a block with
-// its heading. An advance is in a tree where a requirement ties it to
-// another, or where its tree's root is drawn. The blocks stand in the order
-// of the game's limits.
-func (r *reach) placeLoose() {
-	rooted := map[string]bool{}
-	for _, edge := range r.canvas.Edges {
-		rooted[edge.From], rooted[edge.To] = true, true
+func (f *canvasFlow) placeLooseAdvances() {
+	rooted := make(map[string]bool)
+	for _, wire := range f.canvas.Wires {
+		rooted[wire.From], rooted[wire.To] = true, true
 	}
 
-	for _, node := range r.canvas.Nodes {
-		if _, drawn := r.positions[node.Root]; drawn {
+	for _, node := range f.canvas.Nodes {
+		if _, drawn := f.positions[node.Root]; drawn {
 			rooted[node.ID], rooted[node.Root] = true, true
 		}
 	}
 
-	counts, ranks := map[string]int{}, map[string]int{}
+	counts := make(map[string]int)
+	ranks := make(map[string]int)
 	var headings []string
-	for position := range r.canvas.Nodes {
-		node := &r.canvas.Nodes[position]
+	for position := range f.canvas.Nodes {
+		node := &f.canvas.Nodes[position]
 		if rooted[node.ID] {
 			continue
 		}
 
-		heading, rank := findBlock(r.ws, r.mods, r.sites[node.ID])
+		heading, rank := findLooseHeading(f.ws, f.sites[node.ID])
 		if counts[heading]++; counts[heading] == 1 {
-			headings, ranks[heading] = append(headings, heading), rank
+			headings = append(headings, heading)
+			ranks[heading] = rank
 		}
 
 		node.Parent = blockPrefix + heading
 	}
 
-	slices.SortStableFunc(headings, func(first, second string) int { return ranks[first] - ranks[second] })
+	slices.SortStableFunc(headings, func(first, second string) int {
+		return ranks[first] - ranks[second]
+	})
 	for _, heading := range headings {
-		r.put(Node{ID: blockPrefix + heading, Title: heading, Count: counts[heading]}, noSite)
+		f.put(Node{
+			ID:    blockPrefix + heading,
+			Title: heading,
+			Count: counts[heading],
+		}, noSite)
 	}
 }
 
-// findBlock returns the heading an advance stands under where no requirement
-// ties it to a tree, and the heading's place among the headings.
-func findBlock(ws *workspace.Session, mods *index.Index, advance index.Site) (string, int) {
-	tree, statement, err := ws.FindStatement(mods, advance)
+func findLooseHeading(ws *workspace.Workspace, advance index.Site) (string, int) {
+	tree, statement, err := ws.FindStatement(advance)
 	if err != nil {
 		return looseHeading, len(advanceLimits)
 	}
@@ -434,18 +395,21 @@ func findBlock(ws *workspace.Session, mods *index.Index, advance index.Site) (st
 	return looseHeading, len(advanceLimits)
 }
 
-// countUnlocks returns what a joined tree's technologies unlock, as a node
-// for each database with how many technologies unlock one of it.
-func countUnlocks(ws *workspace.Session, mods *index.Index, technologies []Node) []Node {
+func countUnlocks(ws *workspace.Workspace, nodes []Node) []Node {
 	var unlocks []Node
-	for _, technology := range technologies {
+	for _, node := range nodes {
 		var counted []string
-		for _, unlocked := range technology.Unlocks {
-			position := slices.IndexFunc(unlocks, func(node Node) bool { return node.ID == unlocked.Database })
+		for _, unlocked := range node.Unlocks {
+			position := slices.IndexFunc(unlocks, func(node Node) bool {
+				return node.ID == unlocked.Database
+			})
 			if position < 0 {
-				words := describeKind(ws, mods, unlocked.Database, true)
+				words := describeDatabaseKind(ws, unlocked.Database, true)
 				position = len(unlocks)
-				unlocks = append(unlocks, Node{ID: unlocked.Database, Title: strings.ToUpper(words[:1]) + words[1:]})
+				unlocks = append(unlocks, Node{
+					ID:    unlocked.Database,
+					Title: strings.ToUpper(words[:1]) + words[1:],
+				})
 			}
 
 			if !slices.Contains(counted, unlocked.Database) {
@@ -458,11 +422,8 @@ func countUnlocks(ws *workspace.Session, mods *index.Index, technologies []Node)
 	return unlocks
 }
 
-// findAudience returns the id of whom an EU5 advance is for, the narrowest
-// its potential names, and what else limits it, in words. The audience is ""
-// for every country, and otherAudience where the potential names nobody.
-func findAudience(ws *workspace.Session, mods *index.Index, advance index.Site) (audience, limit string) {
-	document, statement, ok := walkStatement(ws, mods, advance)
+func findAudience(ws *workspace.Workspace, advance index.Site) (audience, limit string) {
+	document, statement, ok := walkStatement(ws, advance)
 	if !ok {
 		return "", ""
 	}
@@ -470,9 +431,9 @@ func findAudience(ws *workspace.Session, mods *index.Index, advance index.Site) 
 	var limits []string
 	for _, row := range advanceLimits {
 		value, written := document.Tree.FindChildValue(statement, row.Key)
-		title, _, _ := ws.LookupText(mods, value)
 		if written {
-			limits = append(limits, cmp.Or(row.Words[value], ws.FlattenText(mods, title), toWords(value)))
+			locText, _, _ := ws.LookupLocalization(value)
+			limits = append(limits, cmp.Or(row.Words[value], ws.PlainText(locText), toWords(value)))
 		}
 	}
 
@@ -481,7 +442,7 @@ func findAudience(ws *workspace.Session, mods *index.Index, advance index.Site) 
 		return "", strings.Join(limits, ", ")
 	}
 
-	named := listNamed(ws, mods, document, potential, 0)
+	named := listNamedReferences(ws, document, potential, 0)
 	for _, group := range audienceGroups {
 		for _, reference := range named {
 			if slices.Contains(group.Databases, reference.Database) {
@@ -493,33 +454,32 @@ func findAudience(ws *workspace.Session, mods *index.Index, advance index.Site) 
 	return otherAudience.ID, strings.Join(limits, ", ")
 }
 
-// maxTriggerDepth is how many scripted triggers a potential is followed
-// through.
-const maxTriggerDepth = 3
-
-// listNamed returns the definitions a block of triggers names, itself or
-// through the scripted triggers it calls. A name inside a negating block
-// says whom the block is not for, and is left out.
-func listNamed(ws *workspace.Session, mods *index.Index, document lang.Document, block int32, depth int) []lang.Reference {
+func listNamedReferences(
+	ws *workspace.Workspace, document lang.Document, block int32, depth int,
+) []lang.Reference {
 	var named []lang.Reference
 	tree := document.Tree
 	for statement := block + 1; statement < tree.Statements[block].Last; statement++ {
-		context := &document.Contexts[statement]
+		record := &document.Records[statement]
 		isNegated := tree.Unquoted(tree.Statements[statement].Value) == lang.No
 		for above := statement; above != block && !isNegated; above = tree.Statements[above].Parent {
-			keyword := document.Contexts[above].Keyword
-			isNegated = keyword != nil && keyword.Negates
+			construct := document.Records[above].Construct
+			isNegated = construct != nil && construct.Negates
 		}
 
-		for _, reference := range context.References {
-			winner, kept := mods.FindKept(ws.Schema, reference)
+		for _, reference := range record.References {
+			winner, kept := ws.Index.FindKept(ws.Schema, reference)
 			switch {
 			case isNegated || !kept:
-			case reference.Database != scriptedTriggers:
+
+			case reference.Database != scriptedTriggersDB:
 				named = append(named, reference)
+
 			case depth < maxTriggerDepth:
-				if called, trigger, ok := walkStatement(ws, mods, winner.Site); ok {
-					named = append(named, listNamed(ws, mods, called, trigger, depth+1)...)
+				if called, triggerStmt, ok := walkStatement(ws, winner.Site); ok {
+					named = append(
+						named, listNamedReferences(ws, called, triggerStmt, depth+1)...,
+					)
 				}
 			}
 		}
@@ -528,35 +488,49 @@ func listNamed(ws *workspace.Session, mods *index.Index, document lang.Document,
 	return named
 }
 
-// listAudienceIDs returns a picked audience with what it belongs to, as a
-// country's culture and religion. It returns none for no pick.
-func listAudienceIDs(ws *workspace.Session, mods *index.Index, picked string) []string {
+func listAudienceIDs(ws *workspace.Workspace, picked string) []string {
 	if picked == "" {
 		return nil
 	}
 
 	ids := []string{picked}
 	for position := 0; position < len(ids); position++ {
-		definition, err := findSubject(ws, mods, ids[position])
-		tree, statement, failure := ws.FindStatement(mods, definition)
-		if err != nil || failure != nil {
+		definition, err := findSubject(ws, ids[position])
+		if err != nil {
 			continue
 		}
 
-		for key, database := range potentialParents[mods.ToReference(definition).Database] {
-			for child := range tree.Children(statement) {
-				if tree.Text(tree.Statements[child].Key) != key {
-					continue
-				}
+		database, key, _ := strings.Cut(ids[position], ":")
+		sites := []index.Site{definition}
+		if database == "countries" {
+			if setupSite, setupErr := findSubject(ws, "setup_countries:"+key); setupErr == nil {
+				sites = append(sites, setupSite)
+			}
+		}
 
-				values := []string{tree.Unquoted(tree.Statements[child].Value)}
-				for held := range tree.Children(child) {
-					values = append(values, tree.Unquoted(tree.Statements[held].Value))
-				}
+		for _, site := range sites {
+			tree, statement, findErr := ws.FindStatement(site)
+			if findErr != nil {
+				continue
+			}
 
-				for _, value := range values {
-					if id := database + ":" + value; value != "" && !slices.Contains(ids, id) {
-						ids = append(ids, id)
+			siteDB := ws.Index.ToReference(site).Database
+			for fieldKey, targetDB := range potentialParents[siteDB] {
+				for child := range tree.Children(statement) {
+					if tree.Text(tree.Statements[child].Key) != fieldKey {
+						continue
+					}
+
+					values := []string{tree.Unquoted(tree.Statements[child].Value)}
+					for held := range tree.Children(child) {
+						values = append(values, tree.Unquoted(tree.Statements[held].Value))
+					}
+
+					for _, value := range values {
+						nextID := targetDB + ":" + value
+						if value != "" && !slices.Contains(ids, nextID) {
+							ids = append(ids, nextID)
+						}
 					}
 				}
 			}
@@ -566,30 +540,46 @@ func listAudienceIDs(ws *workspace.Session, mods *index.Index, picked string) []
 	return ids
 }
 
-// listAudiences returns whom an age's advances are for: each group with its
-// count of advances, then its names by title. A group with none has no row.
-func listAudiences(ws *workspace.Session, mods *index.Index, counts map[string]int) []Audience {
+func listAudiences(ws *workspace.Workspace, counts map[string]int) []Audience {
 	var rows []Audience
-	for _, group := range append(slices.Clone(audienceGroups), otherAudience) {
-		var names []Audience
+	allGroups := append(slices.Clone(audienceGroups), otherAudience)
+	for _, group := range allGroups {
+		var entries []Audience
 		total := counts[group.ID]
 		for id, count := range counts {
 			database, _, _ := strings.Cut(id, ":")
-			definition, err := findSubject(ws, mods, id)
-			if !slices.Contains(group.Databases, database) || err != nil {
+			if !slices.Contains(group.Databases, database) {
+				continue
+			}
+
+			definition, err := findSubject(ws, id)
+			if err != nil {
 				continue
 			}
 
 			total += count
-			names = append(names, Audience{ID: id, Group: group.ID, Title: ws.LookupTitle(mods, definition), Count: count})
+			entries = append(entries, Audience{
+				ID:    id,
+				Group: group.ID,
+				Title: ws.LookupTitle(definition),
+				Count: count,
+			})
 		}
 
 		if total == 0 {
 			continue
 		}
 
-		slices.SortFunc(names, func(first, second Audience) int { return strings.Compare(first.Title, second.Title) })
-		rows = append(append(rows, Audience{ID: group.ID, Group: group.ID, Title: group.Title, Count: total}), names...)
+		slices.SortFunc(entries, func(first, second Audience) int {
+			return strings.Compare(first.Title, second.Title)
+		})
+		rows = append(rows, Audience{
+			ID:    group.ID,
+			Group: group.ID,
+			Title: group.Title,
+			Count: total,
+		})
+		rows = append(rows, entries...)
 	}
 
 	return rows

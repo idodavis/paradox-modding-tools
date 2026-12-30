@@ -38,10 +38,10 @@ export interface Install {
  */
 export interface Mod {
     "id": string;
-    "dir": string;
+    "folder": string;
 
     /**
-     * Color is a slot o1 to o16, or a CSS color.
+     * Color is an origin color slot o1 to o16, or a CSS color.
      */
     "color": string;
     "calendar": Calendar;
@@ -57,29 +57,26 @@ export interface Mod {
     "leftOut": boolean;
 
     /**
-     * External is someone else's mod, which the workspace checks its own mods
-     * against and never changes.
+     * External is someone else's mod, which PMT never changes or publishes.
      */
     "external": boolean;
 
     /**
-     * Base is the game version a patch's changes are counted from for a mod
-     * whose descriptor gives no supported version that can be read, "" for
-     * none.
+     * Base is the game version a patch's changes are counted from when the mod's descriptor gives
+     * no readable supported version, or "" for none.
      */
     "base": string;
 }
 
 /**
- * Release is one published version of the app, with its notes.
+ * Release is one published release of PMT, with its notes rendered as safe HTML.
  */
 export interface Release {
     "version": string;
     "date": string;
 
     /**
-     * Notes are the release's notes as a document the pages show: a heading
-     * that reads the version and has ID as its id, then what GitHub holds.
+     * Notes holds a heading with ID for the release version followed by its sanitized notes.
      */
     "id": string;
     "notes": string;
@@ -87,8 +84,8 @@ export interface Release {
     "older": boolean;
 
     /**
-     * Installable is false for a release older than firstInstallable, whose
-     * zip the updater cannot install.
+     * Installable is false for a release older than firstInstallable, whose archive the updater
+     * cannot install.
      */
     "installable": boolean;
 }
@@ -98,62 +95,37 @@ export interface Release {
  */
 export interface Setting {
     /**
-     * Key is written area.noun, such as ide.minimap.
+     * Key is written area.noun, such as code.minimap.
      */
     "key": string;
     "label": string;
     "help": string;
-
-    /**
-     * Section is appearance, terminal, or an IDE area such as editor or checks.
-     */
     "section": string;
-
-    /**
-     * Workspace is true for a setting kept per workspace.
-     */
     "workspace": boolean;
-
-    /**
-     * Type is switch, choice, number, port (a number written as its digits) or
-     * text.
-     */
     "type": string;
     "default": string;
     "choices"?: string[] | null;
-
-    /**
-     * Min and Max are a number's range, both 0 for none.
-     */
     "min"?: number;
     "max"?: number;
-
-    /**
-     * Words are what the palette's search also matches.
-     */
     "words": string;
 }
 
 /**
- * A Skeleton is the first text of one kind of file PMT makes for an agent in
- * the agent folder: a skill, a command or a subagent.
+ * Skeleton is the initial text of one kind of instruction file PMT makes for an agent in the
+ * agent folder: a skill, a command or a subagent.
  */
 export interface Skeleton {
-    /**
-     * Label is what the file is, as its button names it.
-     */
     "label": string;
 
     /**
-     * Path is the file's path under the agent folder, and Text is what the
-     * new file holds. Each has %s where the name the user gives goes.
+     * Path is the file's path under the agent folder, and Text is what the new file holds. Each
+     * has %s where the name the user gives goes.
      */
     "path": string;
     "text": string;
 
     /**
-     * InMods reports whether a mod's folder may hold the file too, since every
-     * agent loads it there.
+     * InMods reports whether a mod's folder may hold the file too.
      */
     "inMods"?: boolean;
 }
@@ -170,9 +142,8 @@ export interface Workspace {
     "homePage": string;
 
     /**
-     * AgentFolder is the folder the workspace's agents start in and keep their
-     * files in. It is "" until the user picks one or an agent first starts
-     * in a folder made for the workspace.
+     * AgentFolder is the folder the workspace's agents start in. It is "" until the user picks one
+     * or an agent first starts in a folder made for the workspace.
      */
     "agentFolder": string;
     "agentFolderColor": string;

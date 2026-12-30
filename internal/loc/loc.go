@@ -1,10 +1,10 @@
 // Package loc reads and writes the games' localization files. It parses a
-// file into its messages, decides which language the file is for, splits a
-// message's text into its markup and gives the plain text a player sees.
+// file into its entries, decides which language the file is for, splits an
+// entry's text into its markup and gives the plain text a player sees.
 //
-// It knows no game and no index: what a key names, and which message of a
-// key the game keeps, are the index's. Its spans, line index and problems are
-// jomini's, so a localization file and a script file share their offsets.
+// It knows no game and no index: what a key names, and which entry of a
+// key the game keeps, are the index's. Its spans, line index and diagnostics
+// are jomini's, so a localization file and a script file share their offsets.
 //
 // # The format
 //
@@ -59,19 +59,19 @@
 //
 // # Robustness
 //
-// Parse never fails. It keeps every message it could read, and reports each
-// problem as a jomini.Problem with one of these codes:
+// Parse never fails. It keeps every entry it could read, and reports each
+// diagnostic as a jomini.Diagnostic with one of these codes:
 //
-//   - loc-content-before-header: a line above the header, which is not read.
-//   - malformed-line: a line that is no header, comment or message.
-//   - loc-unterminated-value: a message with no closing quote, whose text
-//     runs to the end of its line.
+//   - line-above-header: a line above the header, which is not read.
+//   - malformed-line: a line that is no header, comment or entry.
+//   - unclosed-string: an entry with no closing quote, whose text runs to the
+//     end of its line.
 //
 // Segments reads a marker that opens nothing as plain text, as the $ of
-// cost $5 or a [ ] with only blanks inside. ListMarkupFaults reports two
-// mistakes in the plain text with the code loc-markup: a [ that starts a call
-// and is never closed on its line, and a format ended with #. or #, where
-// the game ends one with #!.
+// cost $5 or a [ ] with only blanks inside. ListMarkupDiagnostics reports two
+// mistakes in the plain text with the code unknown-text-markup: a [ that
+// starts a data call and is never closed on its line, and a format ended with
+// #. or #, where the game ends one with #!.
 package loc
 
 import (
@@ -81,13 +81,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/jomini"
 )
 
-// Message is one message of a localization file.
-type Message struct {
+// Entry is one localization entry of a localization file.
+type Entry struct {
 	Key  string `json:"key"`
 	Text string `json:"text"`
 
@@ -109,9 +111,9 @@ type File struct {
 	// nor the path names one.
 	Language string `json:"language"`
 
-	Messages []Message        `json:"messages"`
-	Problems []jomini.Problem `json:"problems"`
-	Lines    jomini.Lines     `json:"-"`
+	Entries     []Entry             `json:"entries"`
+	Diagnostics []jomini.Diagnostic `json:"diagnostics"`
+	Lines       jomini.Lines        `json:"-"`
 }
 
 // Language is one localization language.
@@ -129,15 +131,27 @@ const BaseLanguage = "english"
 // languageSuffix matches a name ending in _l_<language>.yml, in any case.
 var languageSuffix = regexp.MustCompile(`(?i)^(.*_l_)([a-z_]+)(\.yml)$`)
 
-// languageLabels holds each language's English name, by folder.
-var languageLabels = map[string]string{
-	"english": "English", "french": "French", "german": "German", "spanish": "Spanish", "russian": "Russian",
-	"korean": "Korean", "simp_chinese": "Simplified Chinese", "polish": "Polish", "turkish": "Turkish",
-	"braz_por": "Brazilian Portuguese", "japanese": "Japanese",
-}
+var loadLanguageLabels = sync.OnceValue(func() map[string]string {
+	type languageRow struct {
+		Key   string `yaml:"key"`
+		Label string `yaml:"label"`
+	}
 
-// Parse parses a localization file's text. It keeps the messages it can read
-// and reports the rest as Problems. The language is the header's, else the
+	rows, err := facts.App[languageRow]("", "languages")
+	if err != nil {
+		return nil
+	}
+
+	labels := make(map[string]string, len(rows))
+	for _, row := range rows {
+		labels[row.Key] = row.Label
+	}
+
+	return labels
+})
+
+// Parse parses a localization file's text. It keeps the entries it can read
+// and reports the rest as Diagnostics. The language is the header's, else the
 // file name's, else the folder's.
 func Parse(text, path string) *File {
 	file := &File{Lines: jomini.NewLines(text)}
@@ -158,26 +172,26 @@ func Parse(text, path string) *File {
 			continue
 		}
 
-		message, ok := ParseMessage(content, span.Start)
+		entry, ok := ParseEntry(content, span.Start)
 
 		switch {
 		case header == "":
-			file.Problems = append(file.Problems, problem("loc-content-before-header",
+			file.Diagnostics = append(file.Diagnostics, makeDiagnostic("line-above-header",
 				"line is above the header; it is not read", span))
 
 		case !ok:
-			file.Problems = append(file.Problems, problem("malformed-line",
-				"line is not a header, a comment or a message; it is not read", span))
+			file.Diagnostics = append(file.Diagnostics, makeDiagnostic("malformed-line",
+				"line is not a header, a comment or a localization entry; it is not read", span))
 
-		// A message with no closing quote ends where its text does.
-		case message.Span.End == message.TextSpan.End:
-			unclosed := jomini.Span{Start: message.TextSpan.Start - 1, End: span.End}
-			file.Messages = append(file.Messages, message)
-			file.Problems = append(file.Problems, problem("loc-unterminated-value",
-				"message has no closing quote; its text runs to the end of the line", unclosed))
+		// An entry with no closing quote ends where its text does.
+		case entry.Span.End == entry.TextSpan.End:
+			unclosed := jomini.Span{Start: entry.TextSpan.Start - 1, End: span.End}
+			file.Entries = append(file.Entries, entry)
+			file.Diagnostics = append(file.Diagnostics, makeDiagnostic("unclosed-string",
+				"localization entry has no closing quote; its text runs to the end of the line", unclosed))
 
 		default:
-			file.Messages = append(file.Messages, message)
+			file.Entries = append(file.Entries, entry)
 		}
 	}
 
@@ -216,20 +230,20 @@ func isBlank(r rune) bool { return r == ' ' || r == '\t' }
 
 func isLanguageRune(r rune) bool { return r == '_' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' }
 
-// ParseMessage parses one message line with its markup. Spans are offset by
-// base, where the line starts in its file. It returns false if the line is no
-// message.
-func ParseMessage(line string, base int) (Message, bool) {
+// ParseEntry parses one localization entry line with its markup. Spans are
+// offset by base, where the line starts in its file. It returns false if the
+// line is no entry.
+func ParseEntry(line string, base int) (Entry, bool) {
 	start := skip(line, 0, isBlank)
 	colon := skip(line, start, isKeyRune)
 	if colon == start || !strings.HasPrefix(line[colon:], ":") {
-		return Message{}, false
+		return Entry{}, false
 	}
 
 	digits := line[colon+1 : skip(line, colon+1, isDigit)]
 	opening := skip(line, colon+1+len(digits), isBlank)
 	if !strings.HasPrefix(line[opening:], `"`) {
-		return Message{}, false
+		return Entry{}, false
 	}
 
 	// The text runs to the last quote, or to the line's end if that is the
@@ -242,7 +256,7 @@ func ParseMessage(line string, base int) (Message, bool) {
 	version, _ := strconv.Atoi(digits)
 	text, textStart := line[opening+1:closing], base+opening+1
 
-	return Message{
+	return Entry{
 		Key:      line[start:colon],
 		Text:     text,
 		Version:  version,
@@ -259,8 +273,8 @@ func isKeyRune(r rune) bool {
 
 func isDigit(r rune) bool { return '0' <= r && r <= '9' }
 
-func problem(code, message string, span jomini.Span) jomini.Problem {
-	return jomini.Problem{Code: code, Message: message, Span: span}
+func makeDiagnostic(code, sentence string, span jomini.Span, args ...string) jomini.Diagnostic {
+	return jomini.Diagnostic{Code: code, Sentence: sentence, Span: span, Args: args}
 }
 
 // FindSuffixLanguage returns the language in a file name's _l_<language>.yml
@@ -311,10 +325,10 @@ func findLanguageFolder(folders []string) (int, bool) {
 // the one they do.
 var MisspelledFolders = map[string]string{"localisation": "localization"}
 
-// ToLanguageRel returns the path of the file with the same messages in a
-// language, setting it in the language folder and the _l_<language>.yml
-// ending where the path has them.
-func ToLanguageRel(rel, language string) string {
+// ToLanguageRelativePath returns the relative path of the file with the same
+// entries in a language, setting it in the language folder and the
+// _l_<language>.yml ending where the path has them.
+func ToLanguageRelativePath(rel, language string) string {
 	folders := strings.Split(rel, "/")
 	last := len(folders) - 1
 
@@ -336,32 +350,32 @@ func ToLanguageFile(stem, language string) string {
 }
 
 // Encode returns a localization file's text for one language.
-func Encode(language string, messages []Message) string {
-	return ToLanguageKey(language) + ":\n" + EncodeMessages(messages, "\n")
+func Encode(language string, entries []Entry) string {
+	return ToLanguageKey(language) + ":\n" + EncodeEntries(entries, "\n")
 }
 
-// EncodeMessages returns a line for each message, as ` my_key:0 "My text"`,
+// EncodeEntries returns a line for each entry, as ` my_key:0 "My text"`,
 // each ended by the given ending.
-func EncodeMessages(messages []Message, ending string) string {
+func EncodeEntries(entries []Entry, ending string) string {
 	var text strings.Builder
 
-	for _, message := range messages {
-		fmt.Fprintf(&text, " %s:%d \"%s\"%s", message.Key, message.Version, message.Text, ending)
+	for _, entry := range entries {
+		fmt.Fprintf(&text, " %s:%d \"%s\"%s", entry.Key, entry.Version, entry.Text, ending)
 	}
 
 	return text.String()
 }
 
-// EncodeAddition returns the text that adds messages to the end of a
+// EncodeAddition returns the text that adds entries to the end of a
 // localization text, in its own line ending. It starts with one unless the
 // text is empty or ends in \n.
-func EncodeAddition(text string, messages []Message) string {
+func EncodeAddition(text string, entries []Entry) string {
 	ending := jomini.LineEnding(text)
 	if text == "" || strings.HasSuffix(text, "\n") {
-		return EncodeMessages(messages, ending)
+		return EncodeEntries(entries, ending)
 	}
 
-	return ending + EncodeMessages(messages, ending)
+	return ending + EncodeEntries(entries, ending)
 }
 
 // ToLanguageKey returns the key a language's header writes, as l_english for
@@ -373,7 +387,7 @@ func ToLanguageKey(language string) string {
 // DescribeLanguage returns a language's English name, as Simplified Chinese
 // for simp_chinese, or the folder if it is unknown.
 func DescribeLanguage(folder string) string {
-	if label, ok := languageLabels[folder]; ok {
+	if label, ok := loadLanguageLabels()[folder]; ok {
 		return label
 	}
 
@@ -383,7 +397,7 @@ func DescribeLanguage(folder string) string {
 // IsLanguage reports whether a folder holds a language, not something such as
 // jomini that the games keep beside them.
 func IsLanguage(folder string) bool {
-	_, ok := languageLabels[folder]
+	_, ok := loadLanguageLabels()[folder]
 
 	return ok
 }

@@ -32,10 +32,10 @@ const items = computed(() =>
   (mods.value ?? [])
     .filter((mod) => matchQuery(search.value, mod.descriptor.name))
     .map((mod) => ({
-      value: mod.dir,
-      label: mod.descriptor.name || mod.dir,
-      detail: taken.includes(mod.dir) ? "Already in the workspace" : mod.descriptor.version,
-      disabled: taken.includes(mod.dir),
+      value: mod.folder,
+      label: mod.descriptor.name || mod.folder,
+      detail: taken.includes(mod.folder) ? "Already in the workspace" : mod.descriptor.version,
+      disabled: taken.includes(mod.folder),
       mod,
     })),
 );
@@ -59,7 +59,7 @@ watch(open, (opened) => {
 function add(): void {
   emit(
     "add",
-    (mods.value ?? []).filter((mod) => picked.value.includes(mod.dir)),
+    (mods.value ?? []).filter((mod) => picked.value.includes(mod.folder)),
   );
   open.value = false;
 }

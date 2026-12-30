@@ -1,12 +1,7 @@
-<!--
-  A pan and zoom viewport over a picture. A bar under it holds the zoom, a toolbar slot and, when asked, the backdrop
-  and an Export PNG button.
--->
+<!-- A pan and zoom viewport over a picture. A bar under it holds the zoom, the backdrop and Export PNG. -->
 <script lang="ts">
 /** How far a press must move, in pixels, to be a drag rather than a click. */
 export const DRAG = 4;
-/** How much of the pane a fitted picture leaves free, in pixels. */
-export const MARGIN = 32;
 </script>
 
 <script setup lang="ts">
@@ -16,12 +11,13 @@ import { useDebounceFn, useResizeObserver } from "@vueuse/core";
 import { Dialogs } from "@wailsio/runtime";
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
 
-import * as draw from "@services/draw/service";
-
-import { useDrawStore } from "../stores/draw";
+import { useVisualStore } from "@/stores/visual";
+import * as visual from "@services/visual/service";
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 32;
+/** How much of the pane a fitted picture leaves free, in pixels. */
+const MARGIN = 32;
 const CHECKS = "repeating-conic-gradient(var(--bg-0) 0 25%, var(--bg-4) 0 50%) 0 0 / 16px 16px";
 // Any backdrop value not listed here is a color.
 const BACKDROPS = [
@@ -30,37 +26,22 @@ const BACKDROPS = [
   { value: "checks", label: "Checks", paint: CHECKS },
 ];
 
-const {
-  backdrop = false,
-  ground = "",
-  snapshot = null,
-  title = "picture",
-} = defineProps<{
-  /**
-   * A CSS background behind the content, in place of the checks and the
-   * backdrop.
-   */
-  ground?: string;
-  /** Whether the picture sits on the backdrop chosen in the bar instead of on checks. */
-  backdrop?: boolean;
-  /** Makes the PNG that Export writes. With none, there is no Export. */
-  snapshot?: (() => Promise<Blob | null>) | null;
+const { snapshot, title } = defineProps<{
+  /** Makes the PNG that Export writes. */
+  snapshot: () => Promise<Blob | null>;
   /** The name an exported PNG is offered under, without its extension. */
-  title?: string;
+  title: string;
 }>();
 
-const store = useDrawStore();
+const store = useVisualStore();
 const toast = useToast();
 const pane = useTemplateRef("pane");
 const content = useTemplateRef("content");
-const paint = computed(
-  () =>
-    ground || (backdrop ? (BACKDROPS.find(({ value }) => value === store.backdrop)?.paint ?? store.backdrop) : CHECKS),
-);
+const paint = computed(() => BACKDROPS.find(({ value }) => value === store.backdrop)?.paint ?? store.backdrop);
 
 const { mutate: exportPng, isLoading: isExporting } = useMutation({
   mutation: async () => {
-    const blob = await snapshot?.();
+    const blob = await snapshot();
     if (!blob) return "";
     const target = await Dialogs.SaveFile({
       Filename: `${title}.png`,
@@ -68,7 +49,7 @@ const { mutate: exportPng, isLoading: isExporting } = useMutation({
     });
     if (!target) return "";
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    await draw.ExportPNG(target, bytes.toBase64());
+    await visual.ExportPNG(target, bytes.toBase64());
     return target;
   },
   onSuccess: (target) => target && toast.add({ title: "PNG saved", description: target, color: "success" }),
@@ -195,50 +176,46 @@ defineExpose({ fit, reveal, pane });
     >
       <slot name="toolbar" />
       <span class="grow" />
-      <template v-if="backdrop">
-        <UFieldGroup size="xs">
-          <UButton
-            v-for="option in BACKDROPS"
-            :key="option.value"
-            :label="option.label"
-            color="neutral"
-            :variant="store.backdrop === option.value ? 'soft' : 'ghost'"
-            @click="store.backdrop = option.value"
-          />
-        </UFieldGroup>
-        <UPopover>
-          <UButton
-            aria-label="A backdrop color"
-            color="neutral"
-            :variant="store.backdrop.startsWith('#') ? 'soft' : 'ghost'"
-            size="xs"
-            square
-          >
-            <span class="size-3.5 rounded-sm ring-1 ring-default" :style="{ background: paint }" />
-          </UButton>
-          <template #content>
-            <UColorPicker
-              class="p-2"
-              :model-value="store.backdrop.startsWith('#') ? store.backdrop : '#5b6b4a'"
-              @update:model-value="(color) => color && (store.backdrop = color)"
-            />
-          </template>
-        </UPopover>
-        <USeparator orientation="vertical" class="mx-1 h-3.5" />
-      </template>
-      <template v-if="snapshot">
-        <slot name="export" />
+      <UFieldGroup size="xs">
         <UButton
-          label="Export PNG"
-          icon="i-lucide-download"
-          variant="ghost"
+          v-for="option in BACKDROPS"
+          :key="option.value"
+          :label="option.label"
           color="neutral"
-          size="xs"
-          :loading="isExporting"
-          @click="exportPng()"
+          :variant="store.backdrop === option.value ? 'soft' : 'ghost'"
+          @click="store.backdrop = option.value"
         />
-        <USeparator orientation="vertical" class="mx-1 h-3.5" />
-      </template>
+      </UFieldGroup>
+      <UPopover>
+        <UButton
+          aria-label="A backdrop color"
+          color="neutral"
+          :variant="store.backdrop.startsWith('#') ? 'soft' : 'ghost'"
+          size="xs"
+          square
+        >
+          <span class="size-3.5 rounded-sm ring-1 ring-default" :style="{ background: paint }" />
+        </UButton>
+        <template #content>
+          <UColorPicker
+            class="p-2"
+            :model-value="store.backdrop.startsWith('#') ? store.backdrop : '#5b6b4a'"
+            @update:model-value="(color) => color && (store.backdrop = color)"
+          />
+        </template>
+      </UPopover>
+      <USeparator orientation="vertical" class="mx-1 h-3.5" />
+      <slot name="export" />
+      <UButton
+        label="Export PNG"
+        icon="i-lucide-download"
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        :loading="isExporting"
+        @click="exportPng()"
+      />
+      <USeparator orientation="vertical" class="mx-1 h-3.5" />
       <UButton
         icon="i-lucide-minus"
         variant="ghost"

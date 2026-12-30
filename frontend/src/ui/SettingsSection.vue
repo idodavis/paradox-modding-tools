@@ -13,7 +13,7 @@ import { range } from "es-toolkit";
 
 import { TOOL_CHOICES } from "../app/pages";
 import { matchQuery } from "../lib/format";
-import { codesQuery, settingsCatalogQuery, topicsQuery } from "../queries";
+import { checksQuery, settingsCatalogQuery, topicsQuery } from "@/queries";
 import { useSettingsStore } from "../stores/settings";
 import ValueField from "./ValueField.vue";
 import type { Setting } from "@services/app/models";
@@ -38,22 +38,22 @@ const {
 
 const settings = useSettingsStore();
 const { data: catalog } = useQuery(settingsCatalogQuery);
-const { data: codes } = useQuery(codesQuery);
+const { data: checks } = useQuery(checksQuery);
 const { data: topics } = useQuery(topicsQuery);
 const rows = computed(() =>
   catalog.value?.filter(
     (row) => row.section === section && (keys.length ? keys.includes(row.key) : !DRAWN_APART.includes(row.key)),
   ),
 );
-const off = computed(() => settings.value("ide.checks").split(",").filter(Boolean));
-/** The checks' switches that the search finds by name or id, grouped by topic. */
+const off = computed(() => settings.value("code.checks").split(",").filter(Boolean));
+/** The checks that the search finds by title or code, grouped by topic. */
 const groups = computed(() =>
   (topics.value ?? [])
-    .map((topic) => ({
-      title: topic.label,
-      codes: (codes.value ?? []).filter((code) => code.topic === topic.id && matchQuery(search, code.label, code.id)),
+    .map(({ key, label }) => ({
+      label,
+      checks: (checks.value ?? []).filter(({ topic, title, code }) => topic === key && matchQuery(search, title, code)),
     }))
-    .filter((group) => group.codes.length),
+    .filter((group) => group.checks.length),
 );
 
 /** markRow returns the attributes of a setting's row: the id Settings scrolls to, and any highlight. */
@@ -103,23 +103,23 @@ function describeScales(row: Setting) {
         />
       </UFormField>
       <UFormField
-        v-else-if="row.key === 'ide.checks'"
+        v-else-if="row.key === 'code.checks'"
         v-bind="markRow(row.key)"
         :label="row.label"
         :description="row.help"
         class="pt-3"
       >
-        <div v-for="group in groups" :key="group.title" class="mt-3">
-          <p class="text-13 font-medium text-highlighted">{{ group.title }}</p>
+        <div v-for="group in groups" :key="group.label" class="mt-3">
+          <p class="text-13 font-medium text-highlighted">{{ group.label }}</p>
           <div class="mt-1 flex flex-col divide-y divide-accented *:px-0">
             <ValueField
-              v-for="code in group.codes"
-              :key="code.id"
+              v-for="check in group.checks"
+              :key="check.code"
               kind="switch"
-              :value="String(!off.includes(code.id))"
-              :label="code.label"
-              :help="code.description"
-              @update:value="settings.writeItem('ide.checks', code.id, $event !== 'true')"
+              :value="String(!off.includes(check.code))"
+              :label="check.title"
+              :help="check.description"
+              @update:value="settings.writeItem('code.checks', check.code, $event !== 'true')"
             />
           </div>
         </div>

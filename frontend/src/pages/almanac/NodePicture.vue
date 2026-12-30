@@ -1,6 +1,4 @@
-<!-- A node's picture: the game's image, a tinted picture as a shape in the text color, else the icon of what it is. -->
 <script lang="ts">
-import { Type } from "@internal/lang/models";
 import type { Node } from "@services/almanac/models";
 
 /** A Look is how the nodes of one display are drawn in an event's canvas. */
@@ -21,15 +19,15 @@ export const QUIET: Look = { shape: "pill", filled: false, color: "var(--fg-3)",
 /** HIDDEN is the display of an event the player never sees. */
 export const HIDDEN = "hidden";
 
-/** TYPE_ICONS holds the icon of each type of definition, shown where it has no picture. */
-export const TYPE_ICONS: Record<string, string> = {
-  [Type.TypeGood]: "i-lucide-package",
-  [Type.TypeGoodCategory]: "i-lucide-boxes",
-  [Type.TypeBuilding]: "i-lucide-factory",
-  [Type.TypeProductionMethod]: "i-lucide-cog",
-  [Type.TypeProductionMethodGroup]: "i-lucide-layers",
-  [Type.TypeTechnology]: "i-lucide-lightbulb",
-  [Type.TypeEvent]: "i-lucide-app-window",
+/** KIND_ICONS holds the icon of each kind of definition, shown where it has no picture. */
+const KIND_ICONS: Record<string, string> = {
+  good: "i-lucide-package",
+  good_category: "i-lucide-boxes",
+  building: "i-lucide-factory",
+  production_method: "i-lucide-cog",
+  production_method_group: "i-lucide-layers",
+  technology: "i-lucide-lightbulb",
+  event: "i-lucide-app-window",
 };
 /** FAMILY_ICONS holds the icon of each family of kinds, shown for a kind with no icon of its own. */
 const FAMILY_ICONS: Record<string, string> = {
@@ -47,16 +45,16 @@ const FAMILY_ICONS: Record<string, string> = {
 };
 
 /**
- * FILLED holds the types whose pictures fill their box, cropped: an event's scene and a CK3 innovation's 3:2
+ * FILLED holds the kinds whose pictures fill their box, cropped: an event's scene and a CK3 innovation's 3:2
  * painting. Vic3's and EU5's technology pictures are square, so filling changes nothing for them.
  */
-const FILLED: string[] = [Type.TypeEvent, Type.TypeTechnology];
+const FILLED = ["event", "technology"];
 /** MASK draws a picture the game tints as a shape in the text's color. */
 const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" };
 
-/** labelOf returns what a node is called: its title, else its name. */
-export function labelOf(node: Pick<Node, "title" | "name">): string {
-  return node.title || node.name;
+/** labelOf returns what a node is called: its title, else its key. */
+export function labelOf(node: Pick<Node, "title" | "key">): string {
+  return node.title || node.key;
 }
 
 /** tintOf returns the color of a family of kinds, undefined for no family. */
@@ -68,10 +66,10 @@ export function tintOf(family: string | undefined): string | undefined {
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl, PICTURE_SIDES } from "../../queries";
+import { fileUrl, PICTURE_SIDES } from "@/queries";
 
 const { node, side = PICTURE_SIDES.icon } = defineProps<{
-  node: Pick<Node, "picture" | "silhouette" | "type" | "display" | "family">;
+  node: Pick<Node, "picture" | "silhouette" | "kind" | "display" | "family">;
   /** The longest side the picture is drawn at, in CSS pixels. */
   side?: number;
 }>();
@@ -80,7 +78,7 @@ const url = computed(() => (node.picture ? fileUrl(node.picture, side) : ""));
 const look = computed(() => LOOKS[node.display ?? ""]);
 const icon = computed(() => {
   if (node.display === HIDDEN) return "i-lucide-eye-off";
-  return look.value?.icon ?? TYPE_ICONS[node.type ?? ""] ?? FAMILY_ICONS[node.family ?? ""] ?? QUIET.icon;
+  return look.value?.icon ?? KIND_ICONS[node.kind ?? ""] ?? FAMILY_ICONS[node.family ?? ""] ?? QUIET.icon;
 });
 </script>
 
@@ -95,7 +93,7 @@ const icon = computed(() => {
     :src="url"
     alt=""
     class="shrink-0"
-    :class="look || FILLED.includes(node.type ?? '') ? 'rounded-xs object-cover' : 'object-contain'"
+    :class="look || FILLED.includes(node.kind ?? '') ? 'rounded-xs object-cover' : 'object-contain'"
   />
   <span
     v-else

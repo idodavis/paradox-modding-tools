@@ -1,12 +1,11 @@
-<!-- One node of any canvas: an event's frame, a toast, a pill, a card, a group, a fold, a technology or a building. -->
 <script lang="ts">
-import { Relation } from "@internal/index/models";
-import { KeywordClass, Type } from "@internal/lang/models";
+import { RelationKind } from "@internal/index/models";
 import type { Condition, Fact, Node } from "@services/almanac/models";
+
 import { HIDDEN, labelOf, LOOKS, QUIET } from "./NodePicture.vue";
 
-/** A Kind is what a canvas is about, by its subject's type. */
-export type Kind = "event" | "good" | "building" | "tree";
+/** A CanvasKind is what a canvas is about, by its subject's kind. */
+export type CanvasKind = "event" | "good" | "building" | "tree";
 /** A Shape is how a node is drawn. */
 export type Shape =
   | "frame"
@@ -29,8 +28,8 @@ export const FOLD = "more";
 export const LOOP = "loop:";
 export const MARKER = "back:";
 const GROUPS = ["in:", "out:"];
-/** GOODS are the types of a good and of a category of goods. */
-export const GOODS: (Type | undefined)[] = [Type.TypeGood, Type.TypeGoodCategory];
+/** GOODS are the kinds of a good and of a category of goods. */
+export const GOODS: (string | undefined)[] = ["good", "good_category"];
 
 /** isGroup reports whether an id is a group's on a good's canvas. */
 export function isGroup(id: string): boolean {
@@ -39,28 +38,28 @@ export function isGroup(id: string): boolean {
 
 /**
  * shapeOf returns how a node of a canvas is drawn. It reads the payload alone: the start of the node's id, its
- * display, its type, and whether it is the subject or a group's member.
+ * display, its kind, and whether it is the subject or a group's member.
  */
-export function shapeOf(node: Node, kind: Kind, root: string): Shape {
+export function shapeOf(node: Node, kind: CanvasKind, root: string): Shape {
   if (node.id.startsWith(LOOP)) return "loop";
   if (node.id.startsWith(MARKER)) return "marker";
   if (node.id.startsWith(FOLD)) return kind === "event" ? "fold" : "rest";
   if (isGroup(node.id)) return "group";
   if (kind === "tree") return "technology";
   if (kind === "event") return (LOOKS[node.display ?? ""] ?? QUIET).shape;
-  if (node.id === root) return node.line ? "building" : "subject";
-  if (GOODS.includes(node.type)) return "good";
-  if (node.type === Type.TypeTechnology) return "technology";
+  if (node.id === root) return node.building ? "building" : "subject";
+  if (GOODS.includes(node.kind)) return "good";
+  if (node.kind === "technology") return "technology";
   return isGroup(node.parent) ? "member" : "card";
 }
 
 /** RELATIONS holds what a wire of each relation says before its amount, and the color of what it makes. */
-export const RELATIONS: Partial<Record<Relation, { words: string; color: string }>> = {
-  [Relation.RelationProduces]: { words: "produces", color: "text-(--blue)" },
-  [Relation.RelationBoost]: { words: "boosts", color: "text-(--purple)" },
-  [Relation.RelationGives]: { words: "gives", color: "text-(--purple)" },
-  [Relation.RelationConsumes]: { words: "consumes", color: "" },
-  [Relation.RelationUnlock]: { words: "unlocks", color: "" },
+export const RELATIONS: Partial<Record<RelationKind, { words: string; color: string }>> = {
+  [RelationKind.RelationProduces]: { words: "produces", color: "text-(--blue)" },
+  [RelationKind.RelationBoost]: { words: "boosts", color: "text-(--purple)" },
+  [RelationKind.RelationGives]: { words: "gives", color: "text-(--purple)" },
+  [RelationKind.RelationConsumes]: { words: "consumes", color: "" },
+  [RelationKind.RelationUnlock]: { words: "unlocks", color: "" },
 };
 
 /** colorOf returns the color of a fact's amount, by the wire that says the same words. */
@@ -70,12 +69,13 @@ export function colorOf(fact: Fact): string {
 </script>
 
 <script setup lang="ts">
-import { computed } from "vue";
 import { Handle, Position } from "@vue-flow/core";
+import { computed } from "vue";
 
-import { describeCount, toSentence } from "../../lib/format";
-import { fileUrl, PICTURE_SIDES } from "../../queries";
-import OriginChip from "../../ui/OriginChip.vue";
+import { describeCount, toSentence } from "@/lib/format";
+import { fileUrl, PICTURE_SIDES } from "@/queries";
+import OriginChip from "@/ui/OriginChip.vue";
+
 import AlmanacBuilding from "./AlmanacBuilding.vue";
 import { describeConditions, describeGate } from "./ConditionPhrase.vue";
 import ConditionPill from "./ConditionPill.vue";
@@ -91,7 +91,7 @@ const {
   isSubject = false,
   isSelected = false,
   isOpen = false,
-  when = [],
+  conditions = [],
   isDown = false,
 } = defineProps<{
   node: Node;
@@ -110,7 +110,7 @@ const {
   /** Whether a group is opened. */
   isOpen?: boolean;
   /** The conditions a good's needs are written under, each under its need's heading. They dash its pill. */
-  when?: Condition[];
+  conditions?: Condition[];
   /** Whether the canvas reads top to bottom. */
   isDown?: boolean;
 }>();
@@ -128,7 +128,7 @@ const state = computed(() => {
 });
 /** What a good's pill shows: one need's own conditions, since the words over the good are its heading. */
 const gates = computed(() =>
-  when.length === 1 && when[0]?.class === KeywordClass.KeywordClassConditional ? (when[0].conditions ?? []) : when,
+  conditions.length === 1 && conditions[0]?.class === "conditional" ? (conditions[0].conditions ?? []) : conditions,
 );
 const HATCHED = "bg-[repeating-linear-gradient(135deg,var(--bg-2)_0_6px,var(--bg-1)_6px_12px)]";
 const DASHED =
@@ -219,9 +219,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         :class="node.title ? 'text-(--fg-1)' : 'text-(--fg-3)'"
         >{{ caption }}</b
       >
-      <code class="truncate font-mono text-[0.625rem] leading-3.5 whitespace-nowrap text-(--fg-3)">{{
-        node.name
-      }}</code>
+      <code class="truncate font-mono text-[0.625rem] leading-3.5 whitespace-nowrap text-(--fg-3)">{{ node.key }}</code>
     </div>
   </div>
   <div
@@ -249,13 +247,13 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     <UIcon v-if="node.hardcoded" name="i-lucide-cog" class="ms-auto size-3 shrink-0 text-dimmed" />
   </div>
   <div
-    v-else-if="shape === 'building' && node.line"
-    :class="[state, node.line.groups?.length ? 'w-190' : 'w-max min-w-140']"
+    v-else-if="shape === 'building' && node.building"
+    :class="[state, node.building.groups?.length ? 'w-190' : 'w-max min-w-140']"
     class="overflow-hidden rounded-tile border border-(--line-2) bg-(--bg-2)"
   >
     <AlmanacBuilding
       :node="node"
-      :line="node.line"
+      :table="node.building"
       :selected="selected"
       @pick="emit('pick', $event)"
       @select="emit('select', $event)"
@@ -310,7 +308,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     v-else-if="shape === 'good'"
     :class="[
       state,
-      when.length ? 'border-dashed' : 'bg-(--bg-3)',
+      conditions.length ? 'border-dashed' : 'bg-(--bg-3)',
       gates.length ? 'rounded-2xl pb-1.5' : 'rounded-full',
     ]"
     class="w-max max-w-64 min-w-41 border border-(--line-2) ps-1.5 pe-2.5 text-12"
@@ -366,9 +364,9 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
       <span
         v-for="fact in node.facts.slice(0, CHIPS)"
         :key="`${fact.label}|${fact.text}`"
-        :title="describeConditions(fact.when).join('\n') || undefined"
+        :title="describeConditions(fact.conditions).join('\n') || undefined"
         class="flex flex-col items-end rounded-md border px-1.75 py-0.5 tabular-nums"
-        :class="fact.when?.length ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
+        :class="fact.conditions?.length ? 'border-dashed border-(--line-2)' : 'border-transparent bg-(--bg-1)'"
       >
         <b class="text-12 leading-4 font-semibold" :class="colorOf(fact)">{{ fact.text }}</b>
         <small class="text-tiny leading-3.25 text-(--fg-3)">{{ fact.label }}</small>

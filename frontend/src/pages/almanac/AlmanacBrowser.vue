@@ -1,21 +1,21 @@
-<!-- The browser: the game's goods, buildings, technologies and events, a tab each, under the game's own headings. -->
 <script setup lang="ts">
-import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { refDebounced } from "@vueuse/core";
+import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import type { CatalogSection, Node } from "@services/almanac/models";
-import { describeCount } from "../../lib/format";
-import { catalogQuery, catalogsQuery, fileUrl, PICTURE_SIDES } from "../../queries";
-import { useSettingsStore } from "../../stores/settings";
-import { useWorkspaceStore, VANILLA } from "../../stores/workspace";
-import OriginChip from "../../ui/OriginChip.vue";
-import SidePanel from "../../ui/SidePanel.vue";
+import { describeCount } from "@/lib/format";
+import { browserQuery, browserTabsQuery, fileUrl, PICTURE_SIDES } from "@/queries";
+import { useSettingsStore } from "@/stores/settings";
+import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import OriginChip from "@/ui/OriginChip.vue";
+import SidePanel from "@/ui/SidePanel.vue";
+import type { BrowserSection, Node } from "@services/almanac/models";
+
 import NodePicture, { labelOf } from "./NodePicture.vue";
 
-/** A Line is a heading or a row with the name the tree's typing search reads, and a heading with what is under it. */
-type Line = (CatalogSection & { label: string; children: Line[] }) | (Node & { label: string });
+/** A Line is a heading or a subject with the label the tree's typing search reads. */
+type Line = (BrowserSection & { label: string; children: Line[] }) | (Node & { label: string });
 
 const SEARCH_DEBOUNCE_MS = 200;
 /**
@@ -46,20 +46,20 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const settings = useSettingsStore();
 const tree = useTemplateRef("tree");
-const { data: catalogs } = useQuery(() => ({ ...catalogsQuery, enabled: workspace.isOpen() }));
+const { data: browserTabs } = useQuery(() => ({ ...browserTabsQuery, enabled: workspace.isOpen() }));
 /** The tab the user picked. It is "" while the list follows the subject. */
 const picked = shallowRef("");
 const current = computed(
   () =>
-    catalogs.value?.find((catalog) => catalog.label === picked.value) ??
-    catalogs.value?.find((catalog) => subject?.canvas && catalog.canvas === subject.canvas) ??
-    catalogs.value?.[0],
+    browserTabs.value?.find((tab) => tab.label === picked.value) ??
+    browserTabs.value?.find((tab) => subject?.canvas && tab.canvas === subject.canvas) ??
+    browserTabs.value?.[0],
 );
 const tabs = computed(() =>
-  (catalogs.value ?? []).map((catalog) => ({
-    label: catalog.label,
-    value: catalog.label,
-    picture: { picture: catalog.picture, silhouette: catalog.silhouette, type: catalog.types?.[0] },
+  (browserTabs.value ?? []).map(({ label, picture, silhouette, kinds }) => ({
+    label,
+    value: label,
+    picture: { picture, silhouette, kind: kinds?.[0] },
   })),
 );
 const term = shallowRef("");
@@ -71,9 +71,9 @@ const {
   isPending,
   isPlaceholderData,
 } = useQuery(() => ({
-  ...catalogQuery({
-    types: current.value?.types ?? [],
-    query: search.value,
+  ...browserQuery({
+    kinds: current.value?.kinds ?? [],
+    search: search.value,
     subject: subject?.id ?? "",
     open: [...opened.value].sort(),
   }),
@@ -110,16 +110,16 @@ watch([sections, () => subject?.id], async ([listed, id]) => {
 // A page shown again comes back scrolled to its top, so the tree brings the subject's row back.
 onActivated(() => subject && showRow(subject.id));
 
-function makeHeading(section: CatalogSection): Line {
-  const rows = (section.rows ?? []).map((row) => ({ ...row, label: labelOf(row) }));
+function makeHeading(section: BrowserSection): Line {
+  const subjects = (section.subjects ?? []).map((node) => ({ ...node, label: labelOf(node) }));
   return {
     ...section,
     label: labelOf(section.group),
-    children: [...(section.sections ?? []).map(makeHeading), ...rows],
+    children: [...(section.sections ?? []).map(makeHeading), ...subjects],
   };
 }
 
-function listKeys(listed: CatalogSection[], predicate: (section: CatalogSection) => boolean): string[] {
+function listKeys(listed: BrowserSection[], predicate: (section: BrowserSection) => boolean): string[] {
   return listed.flatMap((section) =>
     predicate(section) ? [section.key, ...listKeys(section.sections ?? [], predicate)] : [],
   );

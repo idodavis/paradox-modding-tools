@@ -6,7 +6,7 @@ import { useQuery } from "@pinia/colada";
 import { useLocalStorage } from "@vueuse/core";
 import { computed } from "vue";
 
-import { notesQuery, reportQuery, tiesQuery } from "../queries";
+import { patchesQuery, reportQuery, tiesQuery } from "@/queries";
 import { useWorkspaceStore } from "./workspace";
 
 /**
@@ -15,7 +15,7 @@ import { useWorkspaceStore } from "./workspace";
  */
 export function useSeenPatch() {
   const workspace = useWorkspaceStore();
-  const { data: notes } = useQuery(() => ({ ...notesQuery, enabled: workspace.isOpen() }));
+  const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
   const { data: ties } = useQuery(() => ({ ...tiesQuery, enabled: workspace.isOpen() }));
   const { data: report } = useQuery(() => ({ ...reportQuery(workspace.listModIds()), enabled: workspace.isOpen() }));
   const shown = useLocalStorage(() => `pmt.patchCenter.shown.${workspace.activeId()}`, "");
@@ -25,14 +25,14 @@ export function useSeenPatch() {
     const own = new Set(workspace.listOwnMods().map((mod) => mod.id));
     const touching = new Set([
       ...(ties.value ?? []).filter((tie) => own.has(tie.modId)).map((tie) => tie.version),
-      ...(report.value?.patch.findings ?? [])
-        .filter((finding) => own.has(finding.origin))
-        .map((finding) => finding.facts?.version ?? ""),
+      ...(report.value?.patch.diagnostics ?? [])
+        .filter((diagnostic) => own.has(diagnostic.origin))
+        .map((diagnostic) => diagnostic.facts?.version ?? ""),
     ]);
-    return notes.value?.find((note) => touching.has(note.version))?.version ?? "";
+    return patches.value?.find((patch) => touching.has(patch.version))?.version ?? "";
   });
   const isNew = computed(() => {
-    const position = (version: string) => notes.value?.findIndex((note) => note.version === version) ?? -1;
+    const position = (version: string) => patches.value?.findIndex((patch) => patch.version === version) ?? -1;
     return !!newest.value && (!shown.value || position(newest.value) < position(shown.value));
   });
 

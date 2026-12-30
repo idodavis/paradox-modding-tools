@@ -88,22 +88,25 @@ func TestParseList(t *testing.T) {
 	}
 }
 
-func TestParseProblems(t *testing.T) {
+func TestParseDiagnostics(t *testing.T) {
 	tests := []struct {
 		text  string
-		want  []Problem
+		want  []Diagnostic
 		shape []string
 	}{
-		{"a = { b = 1", []Problem{{Code: "unclosed-block", Message: "{ is not closed; its block runs to the end of the text", Span: Span{Start: 4, End: 5}}}, []string{"0:a = {}", "1:  b = 1"}},
-		{"a = 1 }\nb = 2", []Problem{{Code: "unexpected-brace", Message: "} has no { to close; it is skipped", Span: Span{Start: 6, End: 7}}}, []string{"0:a = 1", "1:b = 2"}},
+		{"a = { b = 1", []Diagnostic{{Code: "unclosed-block", Sentence: "{ is not closed; its block runs to the end of the text", Span: Span{Start: 4, End: 5}}}, []string{"0:a = {}", "1:  b = 1"}},
+		{"a = 1 }\nb = 2", []Diagnostic{{Code: "unexpected-brace", Sentence: "} has no { to close; it is skipped", Span: Span{Start: 6, End: 7}}}, []string{"0:a = 1", "1:b = 2"}},
 		{"a = \"one\ntwo\"\nb = 2", nil, []string{"0:a = \"one\ntwo\"", "1:b = 2"}},
-		{"a = \"open\nb = 2", []Problem{{Code: "unclosed-string", Message: "string is not closed; it runs to the end of the text", Span: Span{Start: 4, End: 15}}}, []string{"0:a = \"open\nb = 2"}},
-		{"a = \"", []Problem{{Code: "unclosed-string", Message: "string is not closed; it runs to the end of the text", Span: Span{Start: 4, End: 5}}}, []string{`0:a = "`}},
+		{"a = \"open\nb = 2", []Diagnostic{{Code: "unclosed-string", Sentence: "string is not closed; it runs to the end of the text", Span: Span{Start: 4, End: 15}}}, []string{"0:a = \"open\nb = 2"}},
+		{"a = \"", []Diagnostic{{Code: "unclosed-string", Sentence: "string is not closed; it runs to the end of the text", Span: Span{Start: 4, End: 5}}}, []string{`0:a = "`}},
 	}
 	for _, test := range tests {
 		tree := Parse(test.text)
-		if !slices.Equal(tree.Problems, test.want) {
-			t.Errorf("Parse(%q).Problems = %+v, want %+v", test.text, tree.Problems, test.want)
+		same := func(got, want Diagnostic) bool {
+			return got.Code == want.Code && got.Sentence == want.Sentence && got.Span == want.Span
+		}
+		if !slices.EqualFunc(tree.Diagnostics, test.want, same) {
+			t.Errorf("Parse(%q).Diagnostics = %+v, want %+v", test.text, tree.Diagnostics, test.want)
 		}
 		if got := outline(tree); !slices.Equal(got, test.shape) {
 			t.Errorf("Parse(%q) = %q, want %q", test.text, got, test.shape)
@@ -260,7 +263,7 @@ func TestParseDate(t *testing.T) {
 	}
 }
 
-func TestLinks(t *testing.T) {
+func TestSteps(t *testing.T) {
 	chains := []struct {
 		text string
 		want []string
@@ -274,11 +277,11 @@ func TestLinks(t *testing.T) {
 	}
 	for _, test := range chains {
 		var got []string
-		for _, link := range Links(test.text, 10) {
-			got = append(got, test.text[link.Span.Start-10:link.Span.End-10])
+		for _, step := range Steps(test.text, 10) {
+			got = append(got, test.text[step.Span.Start-10:step.Span.End-10])
 		}
 		if !slices.Equal(got, test.want) {
-			t.Errorf("Links(%q) = %q, want %q", test.text, got, test.want)
+			t.Errorf("Steps(%q) = %q, want %q", test.text, got, test.want)
 		}
 	}
 	prefixed := []struct {
@@ -292,10 +295,10 @@ func TestLinks(t *testing.T) {
 		{"scope:", "", ""},
 	}
 	for _, test := range prefixed {
-		link := Links(test.text, 0)[0]
-		prefix, name := test.text[link.Prefix.Start:link.Prefix.End], test.text[link.Name.Start:link.Name.End]
+		step := Steps(test.text, 0)[0]
+		prefix, name := test.text[step.Prefix.Start:step.Prefix.End], test.text[step.Name.Start:step.Name.End]
 		if prefix != test.prefix || name != test.name {
-			t.Errorf("Links(%q) splits into %q and %q, want %q and %q", test.text, prefix, name, test.prefix, test.name)
+			t.Errorf("Steps(%q) splits into %q and %q, want %q and %q", test.text, prefix, name, test.prefix, test.name)
 		}
 	}
 }
@@ -331,38 +334,38 @@ func TestColorParts(t *testing.T) {
 }
 
 func TestParseCall(t *testing.T) {
-	call, ok := ParseCall("Root.GetCharacter.GetName", 10)
-	if !ok || len(call.Steps) != 3 || call.Steps[2].Text != "GetName" || call.Steps[2].Span != (Span{Start: 28, End: 35}) || call.Span != (Span{Start: 10, End: 35}) {
-		t.Errorf("plain call = %+v %v", call, ok)
+	dataCall, ok := ParseCall("Root.GetCharacter.GetName", 10)
+	if !ok || len(dataCall.Steps) != 3 || dataCall.Steps[2].Text != "GetName" || dataCall.Steps[2].Span != (Span{Start: 28, End: 35}) || dataCall.Span != (Span{Start: 10, End: 35}) {
+		t.Errorf("plain call = %+v %v", dataCall, ok)
 	}
-	call, ok = ParseCall("Concat( 'a', GetPlayer.GetName, 5 )", 0)
-	if !ok || len(call.Steps) != 1 || len(call.Steps[0].Arguments) != 3 {
-		t.Fatalf("call with arguments = %+v %v", call, ok)
+	dataCall, ok = ParseCall("Concat( 'a', GetPlayer.GetName, 5 )", 0)
+	if !ok || len(dataCall.Steps) != 1 || len(dataCall.Steps[0].Arguments) != 3 {
+		t.Fatalf("call with arguments = %+v %v", dataCall, ok)
 	}
-	arguments := call.Steps[0].Arguments
+	arguments := dataCall.Steps[0].Arguments
 	if arguments[0] != (Argument{Text: "a", Span: Span{Start: 9, End: 10}, Quoted: true}) {
 		t.Errorf("quoted argument = %+v", arguments[0])
 	}
-	if arguments[1].Call == nil || len(arguments[1].Call.Steps) != 2 || arguments[1].Call.Steps[1].Span != (Span{Start: 23, End: 30}) || arguments[1].Text != "GetPlayer.GetName" {
+	if arguments[1].DataCall == nil || len(arguments[1].DataCall.Steps) != 2 || arguments[1].DataCall.Steps[1].Span != (Span{Start: 23, End: 30}) || arguments[1].Text != "GetPlayer.GetName" {
 		t.Errorf("nested call argument = %+v", arguments[1])
 	}
 	if arguments[2] != (Argument{Text: "5", Span: Span{Start: 32, End: 33}}) {
 		t.Errorf("number argument = %+v", arguments[2])
 	}
-	if call.Span != (Span{Start: 0, End: 35}) {
-		t.Errorf("call span = %+v", call.Span)
+	if dataCall.Span != (Span{Start: 0, End: 35}) {
+		t.Errorf("call span = %+v", dataCall.Span)
 	}
-	call, ok = ParseCall("(int_bool)GetPlayer.IsAlive", 0)
-	if !ok || call.Steps[0].Cast != "int_bool" || call.Steps[0].Text != "GetPlayer" || call.Steps[0].Span != (Span{Start: 10, End: 19}) {
-		t.Errorf("cast call = %+v %v", call, ok)
+	dataCall, ok = ParseCall("(int_bool)GetPlayer.IsAlive", 0)
+	if !ok || dataCall.Steps[0].Cast != "int_bool" || dataCall.Steps[0].Text != "GetPlayer" || dataCall.Steps[0].Span != (Span{Start: 10, End: 19}) {
+		t.Errorf("cast call = %+v %v", dataCall, ok)
 	}
-	call, ok = ParseCall("Character.GetName|U", 0)
-	if !ok || len(call.Steps) != 2 || call.Suffix != "U" || call.Span != (Span{Start: 0, End: 19}) {
-		t.Errorf("suffixed call = %+v %v", call, ok)
+	dataCall, ok = ParseCall("Character.GetName|U", 0)
+	if !ok || len(dataCall.Steps) != 2 || dataCall.Suffix != "U" || dataCall.Span != (Span{Start: 0, End: 19}) {
+		t.Errorf("suffixed call = %+v %v", dataCall, ok)
 	}
-	call, ok = ParseCall("Not( GetPlayer.IsAlive )", 0)
-	if !ok || len(call.Steps[0].Arguments) != 1 || call.Steps[0].Arguments[0].Call == nil || len(call.Steps[0].Arguments[0].Call.Steps) != 2 {
-		t.Errorf("spaced arguments = %+v %v", call, ok)
+	dataCall, ok = ParseCall("Not( GetPlayer.IsAlive )", 0)
+	if !ok || len(dataCall.Steps[0].Arguments) != 1 || dataCall.Steps[0].Arguments[0].DataCall == nil || len(dataCall.Steps[0].Arguments[0].DataCall.Steps) != 2 {
+		t.Errorf("spaced arguments = %+v %v", dataCall, ok)
 	}
 	for _, text := range []string{"", "   ", "|U", "'x'"} {
 		if _, ok := ParseCall(text, 0); ok {
@@ -429,9 +432,9 @@ func parseFiles(t *testing.T, root string) (failures []string, count int) {
 			return err
 		}
 		count++
-		if tree := Parse(string(text)); len(tree.Problems) > 0 {
-			position := tree.Lines.ToPosition(tree.Problems[0].Span.Start)
-			failures = append(failures, fmt.Sprintf("%s:%d:%d: %s", path, position.Line+1, position.Column+1, tree.Problems[0].Code))
+		if tree := Parse(string(text)); len(tree.Diagnostics) > 0 {
+			position := tree.Lines.ToPosition(tree.Diagnostics[0].Span.Start)
+			failures = append(failures, fmt.Sprintf("%s:%d:%d: %s", path, position.Line+1, position.Column+1, tree.Diagnostics[0].Code))
 		}
 		return nil
 	})
@@ -493,5 +496,45 @@ func TestColorOf(t *testing.T) {
 		if want != "" || isColor && known {
 			t.Errorf("%s: no color, want %q", key, want)
 		}
+	}
+}
+
+func TestStatementEdits(t *testing.T) {
+	tree := Parse("coat = {\n\tpattern = \"a.dds\"\n\tcolor1 = hsv { 0 1 1 }\n\tsub = { parent = x }\n}\n")
+
+	recolored, ok := tree.Recolor(3, RGBA{B: 1, A: 1})
+	if !ok {
+		t.Fatal("Recolor(hsv) = false, want true")
+	}
+
+	setTex, ok := tree.SetValue(2, "b.dds")
+	if !ok {
+		t.Fatal("SetValue(pattern) = false, want true")
+	}
+
+	got, err := Apply(tree.Src, []Edit{setTex, recolored})
+	if err != nil {
+		t.Fatalf("Apply() returned error: %v", err)
+	}
+
+	want := "coat = {\n\tpattern = \"b.dds\"\n\tcolor1 = hsv { 0.67 1 1 }\n\tsub = { parent = x }\n}\n"
+	if got != want {
+		t.Errorf("Apply() = %q, want %q", got, want)
+	}
+
+	subStmt, _ := tree.FindChild(1, "sub")
+	moved, ok := tree.Move(subStmt, 2)
+	if !ok {
+		t.Fatal("Move() = false, want true")
+	}
+
+	afterMove, err := Apply(tree.Src, moved)
+	if err != nil {
+		t.Fatalf("Apply(Move) returned error: %v", err)
+	}
+
+	wantMove := "coat = {\n\tsub = { parent = x }\n\tpattern = \"a.dds\"\n\tcolor1 = hsv { 0 1 1 }\n}\n"
+	if afterMove != wantMove {
+		t.Errorf("Apply(Move) = %q, want %q", afterMove, wantMove)
 	}
 }

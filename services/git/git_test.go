@@ -13,158 +13,197 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// createApp makes the Wails app the service sends its events through, once for all the tests.
-var createApp = sync.OnceFunc(func() { application.New(application.Options{}) })
-
-// The fixture's branch and the file the tests change.
 const (
-	branch = "main"
-	file   = "a.txt"
+	testBranch = "main"
+	testFile   = "a.txt"
 )
 
-// TestReadStatus reads the status through a file's life: untracked, staged, committed, modified, renamed and
-// deleted.
-func TestReadStatus(t *testing.T) {
-	git, dir := createRepository(t)
-	check := func(want ...Change) {
+var startApp = sync.OnceFunc(func() { application.New(application.Options{}) })
+
+func TestService_ReadStatus(t *testing.T) {
+	service, folder := createRepository(t)
+	verify := func(want ...Change) {
 		t.Helper()
-		status, err := git.ReadStatus(dir)
+
+		status, err := service.ReadStatus(folder)
 		must(t, err)
-		if status.Branch != branch || !slices.Equal(status.Changes, want) {
-			t.Fatalf("status %+v, want changes %+v", status, want)
+		if status.Branch != testBranch || !slices.Equal(status.Changes, want) {
+			t.Fatalf("ReadStatus() = %+v, want changes %+v", status, want)
 		}
 	}
-	writeFile(t, dir, file, "one\n")
-	check(Change{Path: file, Status: "untracked", Unstaged: true})
-	mustRun(t, git, dir, "add", "--", file)
-	check(Change{Path: file, Status: "added", Staged: true})
-	mustRun(t, git, dir, "commit", "-m", "add")
-	check()
-	writeFile(t, dir, file, "two\n")
-	check(Change{Path: file, Status: "modified", Unstaged: true})
-	mustRun(t, git, dir, "add", "--", file)
-	mustRun(t, git, dir, "commit", "-m", "change")
+
+	writeFile(t, folder, testFile, "one\n")
+	verify(Change{Path: testFile, Status: "untracked", Unstaged: true})
+
+	mustRun(t, service, folder, "add", "--", testFile)
+	verify(Change{Path: testFile, Status: "added", Staged: true})
+
+	mustRun(t, service, folder, "commit", "-m", "add")
+	verify()
+
+	writeFile(t, folder, testFile, "two\n")
+	verify(Change{Path: testFile, Status: "modified", Unstaged: true})
+
+	mustRun(t, service, folder, "add", "--", testFile)
+	mustRun(t, service, folder, "commit", "-m", "change")
+
 	target := "b.txt"
-	mustRun(t, git, dir, "mv", file, target)
-	check(Change{Path: target, From: file, Status: "renamed", Staged: true})
-	mustRun(t, git, dir, "commit", "-m", "move")
-	must(t, os.Remove(filepath.Join(dir, target)))
-	check(Change{Path: target, Status: "deleted", Unstaged: true})
+	mustRun(t, service, folder, "mv", testFile, target)
+	verify(Change{Path: target, From: testFile, Status: "renamed", Staged: true})
+
+	mustRun(t, service, folder, "commit", "-m", "move")
+	must(t, os.Remove(filepath.Join(folder, target)))
+	verify(Change{Path: target, Status: "deleted", Unstaged: true})
 }
 
-// TestReadFile reads the staged and the committed version of a file, and fails on a path no revision holds.
-func TestReadFile(t *testing.T) {
-	git, dir := createRepository(t)
-	writeFile(t, dir, file, "old\n")
-	mustRun(t, git, dir, "add", "--", file)
-	mustRun(t, git, dir, "commit", "-m", "old")
-	writeFile(t, dir, file, "new\n")
-	mustRun(t, git, dir, "add", "--", file)
-	for revision, want := range map[string]string{":0": "new\n", "HEAD": "old\n"} {
-		text, err := git.ReadFile(dir, revision, file)
+func TestService_ReadFileAndDiffFile(t *testing.T) {
+	service, folder := createRepository(t)
+	writeFile(t, folder, testFile, "old\nkeep\n")
+	mustRun(t, service, folder, "add", "--", testFile)
+	mustRun(t, service, folder, "commit", "-m", "old")
+
+	writeFile(t, folder, testFile, "new\nkeep\nadded\n")
+	mustRun(t, service, folder, "add", "--", testFile)
+
+	for revision, want := range map[string]string{
+		":0":   "new\nkeep\nadded\n",
+		"HEAD": "old\nkeep\n",
+	} {
+		text, err := service.ReadFile(folder, revision, testFile)
 		must(t, err)
 		if text != want {
-			t.Fatalf("%s holds %q, want %q", revision, text, want)
+			t.Fatalf("ReadFile(%q) = %q, want %q", revision, text, want)
 		}
 	}
-	if _, err := git.ReadFile(dir, "HEAD", "missing.txt"); err == nil {
-		t.Fatal("a path no revision holds read without an error")
+
+	if _, err := service.ReadFile(folder, "HEAD", "missing.txt"); err == nil {
+		t.Fatal("ReadFile(missing.txt) = nil error, want error")
+	}
+
+	hunks, err := service.DiffFile(filepath.Join(folder, testFile), "new\nkeep\nadded\n")
+	must(t, err)
+	wantHunks := []Hunk{
+		{Kind: "changed", Start: 1, End: 1},
+		{Kind: "added", Start: 3, End: 3},
+	}
+	if !slices.Equal(hunks, wantHunks) {
+		t.Errorf("DiffFile() = %+v, want %+v", hunks, wantHunks)
 	}
 }
 
-// TestListRefs lists the branches after a second one is created, the new one current, each with its commit's date.
-func TestListRefs(t *testing.T) {
-	git, dir := createRepository(t)
-	writeFile(t, dir, file, "one\n")
-	mustRun(t, git, dir, "add", "--", file)
-	mustRun(t, git, dir, "commit", "-m", "first")
-	mustRun(t, git, dir, "switch", "-c", "feature")
-	commits, err := git.ListCommits(dir, 1, nil)
+func TestService_ListRefs(t *testing.T) {
+	service, folder := createRepository(t)
+	writeFile(t, folder, testFile, "one\n")
+	mustRun(t, service, folder, "add", "--", testFile)
+	mustRun(t, service, folder, "commit", "-m", "first")
+	mustRun(t, service, folder, "switch", "-c", "feature")
+
+	commits, err := service.ListCommits(folder, 1, nil)
 	must(t, err)
-	head := commits[0]
-	refs, err := git.ListRefs(dir)
+	latest := commits[0]
+
+	refs, err := service.ListRefs(folder)
 	must(t, err)
 	want := []Ref{
-		{Name: "feature", Type: "branch", Hash: head.Hash, Date: head.Date, Current: true},
-		{Name: branch, Type: "branch", Hash: head.Hash, Date: head.Date},
+		{Name: "feature", Kind: "branch", Hash: latest.Hash, Date: latest.Date, Current: true},
+		{Name: testBranch, Kind: "branch", Hash: latest.Hash, Date: latest.Date},
 	}
 	if !slices.Equal(refs, want) {
-		t.Fatalf("refs %+v, want %+v", refs, want)
+		t.Fatalf("ListRefs() = %+v, want %+v", refs, want)
 	}
 }
 
-// TestListCommits lists nothing before the first commit, then two commits newest first, the newer one's parent
-// the older, and honors the limit.
-func TestListCommits(t *testing.T) {
-	git, dir := createRepository(t)
-	commits, err := git.ListCommits(dir, 10, []string{branch})
+func TestService_ListCommits(t *testing.T) {
+	service, folder := createRepository(t)
+	commits, err := service.ListCommits(folder, 10, []string{testBranch})
 	must(t, err)
 	if len(commits) != 0 {
-		t.Fatalf("commits %+v before the first commit, want none", commits)
+		t.Fatalf("ListCommits(empty) = %+v, want empty", commits)
 	}
+
 	subjects := []string{"first", "second"}
 	for _, subject := range subjects {
-		writeFile(t, dir, file, subject)
-		mustRun(t, git, dir, "add", "--", file)
-		mustRun(t, git, dir, "commit", "-m", subject)
+		writeFile(t, folder, testFile, subject)
+		mustRun(t, service, folder, "add", "--", testFile)
+		mustRun(t, service, folder, "commit", "-m", subject)
 	}
-	commits, err = git.ListCommits(dir, 10, []string{branch})
+
+	commits, err = service.ListCommits(folder, 10, []string{testBranch})
 	must(t, err)
 	if len(commits) != 2 {
-		t.Fatalf("commits %+v, want two", commits)
+		t.Fatalf("ListCommits() = %+v, want 2 commits", commits)
 	}
+
 	newest, oldest := commits[0], commits[1]
-	if newest.Subject != subjects[1] || !slices.Equal(newest.Parents, []string{oldest.Hash}) ||
-		newest.Date.IsZero() || !strings.HasPrefix(newest.Hash, newest.Short) ||
-		!slices.Equal(newest.Refs, []Ref{{Name: branch, Type: refTypes["refs/heads/"], Current: true}}) {
-		t.Fatalf("newest commit %+v", newest)
+	wantRefs := []Ref{{Name: testBranch, Kind: refKinds["refs/heads/"], Current: true}}
+	if newest.Subject != subjects[1] ||
+		!slices.Equal(newest.Parents, []string{oldest.Hash}) ||
+		newest.Date.IsZero() ||
+		!strings.HasPrefix(newest.Hash, newest.Short) ||
+		!slices.Equal(newest.Refs, wantRefs) {
+		t.Fatalf("newest commit = %+v", newest)
 	}
+
 	if oldest.Subject != subjects[0] || len(oldest.Parents) != 0 || len(oldest.Refs) != 0 {
-		t.Fatalf("oldest commit %+v", oldest)
+		t.Fatalf("oldest commit = %+v", oldest)
 	}
-	commits, err = git.ListCommits(dir, 1, []string{branch})
+
+	commits, err = service.ListCommits(folder, 1, []string{testBranch})
 	must(t, err)
 	if len(commits) != 1 || commits[0].Hash != newest.Hash {
-		t.Fatalf("commits %+v, want the newest alone", commits)
+		t.Fatalf("ListCommits(limit 1) = %+v, want newest alone", commits)
 	}
 }
 
-// createRepository makes a throwaway repository on the fixture's branch and returns the service and the repository's
-// folder. The test is skipped when git is not installed.
 func createRepository(t *testing.T) (*Service, string) {
 	t.Helper()
-	if _, err := findGit(); err != nil {
-		t.Skip(err)
+
+	startApp()
+	service := &Service{Workspace: &workspace.Service{}}
+	if !service.IsInstalled() {
+		t.Skip("git is not installed")
 	}
+
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	createApp()
-	git := &Service{Workspace: &workspace.Service{}}
-	dir := t.TempDir()
-	mustRun(t, git, dir, "init", "-q", "-b", branch)
-	settings := [][2]string{{"user.name", "Tester"}, {"user.email", "tester@example.com"}, {"core.autocrlf", "false"}}
-	for _, setting := range settings {
-		mustRun(t, git, dir, "config", setting[0], setting[1])
+	folder := t.TempDir()
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(filepath.Join(folder, ".git"), func(entryPath string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				_ = os.Chmod(entryPath, 0o666)
+			}
+
+			return nil
+		})
+	})
+	mustRun(t, service, folder, "init", "-q", "-b", testBranch)
+	for _, pair := range [][2]string{
+		{"user.name", "Tester"},
+		{"user.email", "tester@example.com"},
+		{"core.autocrlf", "false"},
+	} {
+		mustRun(t, service, folder, "config", pair[0], pair[1])
 	}
-	return git, dir
+
+	return service, folder
 }
 
-// writeFile writes a file's text under the repository's folder.
-func writeFile(t *testing.T, dir, rel, text string) {
+func writeFile(t *testing.T, folder, rel, text string) {
 	t.Helper()
-	must(t, os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o644))
+
+	must(t, os.WriteFile(filepath.Join(folder, rel), []byte(text), 0o644))
 }
 
-// mustRun runs the given git command through the service in the repository's folder. It ends the test if git fails.
-func mustRun(t *testing.T, git *Service, dir string, args ...string) {
+func mustRun(t *testing.T, service *Service, folder string, args ...string) {
 	t.Helper()
-	_, err := git.Run(dir, args...)
+
+	_, err := service.Run(folder, args...)
 	must(t, err)
 }
 
-// must ends the test when a step of its setup fails.
 func must(t *testing.T, err error) {
 	t.Helper()
+
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,21 +3,44 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as lsp$0 from "../lsp/models.js";
+import * as editor$0 from "../editor/models.js";
 
 /**
- * Link is a file name in a line of a shell's output, with its place and line.
+ * An OutputSite is a file path and line number detected in one line of a shell's output.
  */
-export interface Link {
-    /**
-     * Start and End are where the name and its line start and end, in UTF-16
-     * code units.
-     */
+export interface OutputSite {
     "start": number;
     "end": number;
+    "site": editor$0.Site;
+}
+
+/**
+ * A Screen is what a window drew of a shell, sent to the next window that attaches to its stream.
+ */
+export interface Screen {
+    "text": string;
 
     /**
-     * Site is the empty range at the column the line names, or the zero range.
+     * how much of all the shell wrote the text shows, in bytes
      */
-    "site": lsp$0.Site;
+    "offset": number;
+    "columns": number;
+    "rows": number;
+}
+
+/**
+ * A Shell describes one running shell in the Terminal panel.
+ */
+export interface Shell {
+    "id": string;
+
+    /**
+     * Name is the program's file name without its extension, such as pwsh.
+     */
+    "name": string;
+    "program": string;
+    "args": string[] | null;
+    "folder": string;
+    "origin": string;
+    "build": number;
 }

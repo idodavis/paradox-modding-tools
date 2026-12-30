@@ -1,4 +1,3 @@
-<!-- The frame of a detail in Health: a fixed head over a body of sections that scrolls. -->
 <script setup lang="ts">
 const {
   icon,
@@ -7,9 +6,9 @@ const {
 } = defineProps<{
   /** The icon before the title. */
   icon: string;
-  /** The words in the pill under the title, such as the finding's level. */
+  /** The words in the pill under the title, such as the diagnostic's severity. */
   label: string;
-  /** The color of the icon and the pill, such as a level's. Unset, both are neutral. */
+  /** The color of the icon and the pill, such as a severity's. Unset, both are neutral. */
   color?: string;
 }>();
 </script>

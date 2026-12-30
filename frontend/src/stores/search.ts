@@ -7,14 +7,14 @@ import { groupBy } from "es-toolkit";
 import { shallowRef, triggerRef } from "vue";
 
 import * as searchApi from "@services/search/service";
-import type { Site } from "@services/lsp/models";
-import type { Hits, Query } from "@services/search/models";
+import type { Site } from "@services/editor/models";
+import type { Hits, TextSearch } from "@services/search/models";
 import { THIS_WINDOW } from "./windows";
 
 /** Results is the standing of a search, which the window that started it sends to the others. */
 type Results = {
   type: "results";
-  query: Query | null;
+  query: TextSearch | null;
   title: string;
   running: boolean;
   capped: boolean;
@@ -23,7 +23,7 @@ type Results = {
 };
 
 export const useSearchStore = defineStore("search", () => {
-  const query = shallowRef<Query | null>(null);
+  const query = shallowRef<TextSearch | null>(null);
   const title = shallowRef("");
   const running = shallowRef(false);
   const capped = shallowRef(false);
@@ -32,7 +32,7 @@ export const useSearchStore = defineStore("search", () => {
   let started = false;
   const { channel, post } = useBroadcastChannel<Results, Results>({ name: "pmt.windows" });
   const { mutate } = useMutation({
-    mutation: async (next: Query) => {
+    mutation: async (next: TextSearch) => {
       await searchApi.StopSearch();
       files.value = [];
       arrived = [];
@@ -47,7 +47,7 @@ export const useSearchStore = defineStore("search", () => {
     },
   });
   const { mutate: searchFile } = useMutation({
-    mutation: ({ asked, path }: { asked: Query; path: string }) => searchApi.SearchFile(asked, path),
+    mutation: ({ asked, path }: { asked: TextSearch; path: string }) => searchApi.SearchFile(asked, path),
     onSuccess: (found, { asked }) => {
       if (asked === query.value && !running.value) replaceHits(found);
     },
@@ -65,7 +65,7 @@ export const useSearchStore = defineStore("search", () => {
    * no hits left drops out, and a file with hits it did not have goes last.
    */
   function replaceHits(found: Hits): void {
-    const index = files.value.findIndex((file) => file.place.key === found.place.key);
+    const index = files.value.findIndex((file) => file.place.foldedPath === found.place.foldedPath);
     if (index < 0 && !found.hits?.length) return;
     if (index < 0) files.value.push(found);
     else if (found.hits?.length) files.value[index] = found;
@@ -84,7 +84,13 @@ export const useSearchStore = defineStore("search", () => {
   }
 
   /** current returns the results: the query or title, the search's state, and the hits. */
-  const current = (): { query: Query | null; title: string; running: boolean; capped: boolean; files: Hits[] } => ({
+  const current = (): {
+    query: TextSearch | null;
+    title: string;
+    running: boolean;
+    capped: boolean;
+    files: Hits[];
+  } => ({
     query: query.value,
     title: title.value,
     running: running.value,
@@ -93,7 +99,7 @@ export const useSearchStore = defineStore("search", () => {
   });
 
   /** search starts a search and stops the last one. The hits arrive through the search:hits event. */
-  const search = (next: Query): void => {
+  const search = (next: TextSearch): void => {
     started = false;
     query.value = next;
     title.value = "";
@@ -116,7 +122,7 @@ export const useSearchStore = defineStore("search", () => {
     title.value = heading;
     running.value = false;
     capped.value = false;
-    files.value = Object.values(groupBy(sites, (site) => site.place.key)).flatMap(([first, ...rest]) =>
+    files.value = Object.values(groupBy(sites, (site) => site.place.foldedPath)).flatMap(([first, ...rest]) =>
       first ? [{ place: first.place, hits: [first, ...rest] }] : [],
     );
     sendResults({ reset: true, hits: files.value });
@@ -132,7 +138,7 @@ export const useSearchStore = defineStore("search", () => {
       if (!arrived.length) requestAnimationFrame(takeArrived);
       arrived.push(data);
     });
-    if (THIS_WINDOW === "main") Events.On("fs:changed", ({ data }) => refresh(data.path));
+    if (THIS_WINDOW === "main") Events.On("workspace:file-changed", ({ data }) => refresh(data.path));
     useEventListener(channel, "message", ({ data }: MessageEvent<Results>) => {
       if (data.type !== "results") return;
       started = false;

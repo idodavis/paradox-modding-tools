@@ -1,17 +1,15 @@
-<!-- Health's view of what the game's patches changed under the mods. -->
 <script setup lang="ts">
-import type { Finding } from "@services/health/models";
-import OriginChip from "../../ui/OriginChip.vue";
+import OriginChip from "@/ui/OriginChip.vue";
+import type { Diagnostic } from "@services/health/models";
+
 import HealthDetail from "./HealthDetail.vue";
 import HealthList from "./HealthList.vue";
 
-const { findings, opened = undefined } = defineProps<{
-  /** The findings of the patch question. */
-  findings: Finding[];
-  /** The open finding, or undefined for none. */
-  opened?: Finding;
+const { diagnostics, opened = undefined } = defineProps<{
+  diagnostics: Diagnostic[];
+  opened?: Diagnostic;
 }>();
-const emit = defineEmits<{ open: [finding: Finding] }>();
+const emit = defineEmits<{ open: [diagnostic: Diagnostic] }>();
 const filter = defineModel<string>("filter", { default: "" });
 const checks = defineModel<string[]>("checks", { default: () => [] });
 </script>
@@ -28,19 +26,19 @@ const checks = defineModel<string[]>("checks", { default: () => [] });
     <HealthList
       v-model:filter="filter"
       v-model:checks="checks"
-      :findings="findings"
+      :diagnostics="diagnostics"
       empty="No patch changed anything the mods use."
       :opened="opened"
       class="grow"
       @open="emit('open', $event)"
     >
-      <template #trailing="{ finding }">
+      <template #trailing="{ diagnostic }">
         <span class="flex shrink-0 gap-0.75">
-          <OriginChip v-for="mod in finding.mods" :key="mod" :origin="mod" dot />
+          <OriginChip v-for="mod in diagnostic.mods" :key="mod" :origin="mod" dot />
         </span>
       </template>
       <template #detail>
-        <HealthDetail v-if="opened" :finding="opened" />
+        <HealthDetail v-if="opened" :diagnostic="opened" />
         <p v-else class="p-4 text-12 text-dimmed">Select a row.</p>
       </template>
     </HealthList>

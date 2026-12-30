@@ -11,174 +11,252 @@ import (
 	"testing"
 	"time"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/game"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/schema"
 )
 
-// scanInstall builds the schema of an install, scans the install with it, and
-// returns both and the scan's time.
-func scanInstall(t *testing.T, gameID, install string) (*lang.Schema, *Index, time.Duration) {
-	t.Helper()
-
-	row := game.LookupGame(gameID)
-	roots, err := row.ListInstallRoots(install)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mounts, err := files.Mount(roots)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	built, _, err := schema.Build(lang.LookupDialect(gameID), row.FindDumpDirs(install), nil, install, "", mounts.Files, ParseFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	start := time.Now()
-	scanned := Scan(built, mounts, func(string, int) {})
-
-	return built, scanned, time.Since(start)
-}
-
-// scanFixture scans the CK3 fixture install.
-func scanFixture(t *testing.T) (*lang.Schema, *Index) {
-	t.Helper()
-
-	install, err := filepath.Abs(filepath.Join("..", "testdata", "ck3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	built, scanned, _ := scanInstall(t, "ck3", install)
-
-	return built, scanned
-}
-
-// findFile returns the position of the file with the given relative path.
-func findFile(t *testing.T, index *Index, rel string) int32 {
-	t.Helper()
-
-	position := slices.IndexFunc(index.Files, func(file files.File) bool { return file.Rel == rel })
-	if position < 0 {
-		t.Fatalf("no file %s", rel)
-	}
-
-	return int32(position)
-}
-
-// TestScanFixtureIndexesFiles checks that the fixture's files are listed once
-// each, and that a script file's definitions, a localization message and a
-// table's rows are found.
 func TestScanFixtureIndexesFiles(t *testing.T) {
 	_, scanned := scanFixture(t)
 
-	keys := map[string]bool{}
+	folded := make(map[string]bool)
 	for _, file := range scanned.Files {
-		if keys[file.Key] {
+		if folded[file.FoldedPath] {
 			t.Errorf("%s is listed twice", file.Path)
 		}
 
-		keys[file.Key] = true
+		folded[file.FoldedPath] = true
 	}
 
 	events := findFile(t, scanned, "events/v_events.txt")
 	if count := scanned.CountDefinitions(events)["events"]; count < 2 {
-		t.Errorf("events defined in events/v_events.txt: %d", count)
+		t.Errorf("events defined in events/v_events.txt = %d, want >= 2", count)
 	}
 
-	messages := scanned.ListMessages("v.1.t")
-	if len(messages) != 1 || scanned.Text(messages[0]) != "Hello" {
-		t.Errorf("message v.1.t: %v", messages)
+	entries := scanned.ListLocalizations("v.1.t")
+	if len(entries) != 1 || scanned.Text(entries[0]) != "Hello" {
+		t.Errorf("localization v.1.t = %v", entries)
 	}
 
 	rows := findFile(t, scanned, "map_data/definition.csv")
-	if scanned.CountDefinitions(rows)["map_data/definition"] == 0 {
-		t.Errorf("rows of map_data/definition.csv: %v", scanned.CountDefinitions(rows))
+	if scanned.CountDefinitions(rows)["province"] == 0 {
+		t.Errorf("rows of map_data/definition.csv = %v", scanned.CountDefinitions(rows))
 	}
 }
 
-// TestResolveReferenceFindsDefinition checks that a reference to an event
-// resolves to the event's definition, with its database written and without,
-// and that an unknown name resolves to nothing.
 func TestResolveReferenceFindsDefinition(t *testing.T) {
 	_, scanned := scanFixture(t)
 
 	for _, database := range []string{"events", ""} {
 		sites := scanned.Resolve(lang.Reference{Database: database, Name: "v.2"})
-		if len(sites) != 1 || scanned.File(sites[0]).Rel != "events/v_events.txt" {
-			t.Errorf("v.2 in %q: %v", database, sites)
+		if len(sites) != 1 || scanned.File(sites[0]).RelativePath != "events/v_events.txt" {
+			t.Errorf("Resolve(v.2 in %q) = %v", database, sites)
 		}
 	}
 
 	if sites := scanned.Resolve(lang.Reference{Database: "events", Name: "v.404"}); len(sites) != 0 {
-		t.Errorf("v.404: %v", sites)
+		t.Errorf("Resolve(v.404) = %v, want empty", sites)
 	}
 }
 
-// TestListUsesFindsReferences checks that the references to an event are the
-// places the fixture names it, each inside a definition.
-func TestListUsesFindsReferences(t *testing.T) {
-	_, scanned := scanFixture(t)
+func TestListReferencesToFindsReferences(t *testing.T) {
+	built, scanned := scanFixture(t)
 
-	uses := scanned.ListUses("events", "v.2")
-	if len(uses) < 3 {
-		t.Fatalf("uses of v.2: %v", uses)
+	refs := scanned.ListReferencesTo(built, "events", "v.2")
+	if len(refs) < 3 {
+		t.Fatalf("ListReferencesTo(events, v.2) = %v, want >= 3", refs)
 	}
 
-	for _, use := range uses {
-		if parent, ok := scanned.FindDefinition(use); !ok || scanned.Occurrence(parent).Role != RoleDefines {
-			t.Errorf("use %v sits inside %v", use, parent)
+	for _, refSite := range refs {
+		if parent, ok := scanned.FindDefinition(refSite); !ok || scanned.Occurrence(parent).Role != RoleDefines {
+			t.Errorf("reference %v sits inside %v", refSite, parent)
 		}
 	}
 }
 
-// TestLoadIndexLoadsSavedIndexEqual checks that an index saved and loaded
-// again has the same files, occurrences, texts and tables, and answers the
-// same lookups.
 func TestLoadIndexLoadsSavedIndexEqual(t *testing.T) {
-	_, scanned := scanFixture(t)
+	built, scanned := scanFixture(t)
 
-	path := filepath.Join(t.TempDir(), "ck3", "index.gob")
-	if err := files.SaveGob(path, scanned); err != nil {
+	cachePath := filepath.Join(t.TempDir(), "ck3", "index.gob")
+	if err := files.WriteGob(cachePath, scanned); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, ok := LoadIndex(path)
+	loaded, ok := LoadIndex(cachePath)
 	if !ok {
-		t.Fatal("the saved index did not load")
+		t.Fatal("LoadIndex returned false")
 	}
 
-	if !slices.Equal(loaded.Files, scanned.Files) || !slices.Equal(loaded.Databases.Texts, scanned.Databases.Texts) ||
+	if !slices.Equal(loaded.Files, scanned.Files) ||
+		!slices.Equal(loaded.Databases.Texts, scanned.Databases.Texts) ||
 		!slices.Equal(loaded.Names.Texts, scanned.Names.Texts) {
-		t.Error("files or tables differ")
+		t.Error("files or tables differ after LoadIndex")
 	}
 
-	for position := range scanned.Files {
-		if !slices.Equal(loaded.Occurrences[position], scanned.Occurrences[position]) ||
-			!slices.Equal(loaded.Texts[position], scanned.Texts[position]) {
-			t.Errorf("%s differs", scanned.Files[position].Rel)
+	for pos := range scanned.Files {
+		if !slices.Equal(loaded.Occurrences[pos], scanned.Occurrences[pos]) ||
+			!slices.Equal(loaded.Texts[pos], scanned.Texts[pos]) {
+			t.Errorf("%s differs", scanned.Files[pos].RelativePath)
 		}
 	}
 
-	if !slices.Equal(loaded.ListUses("events", "v.2"), scanned.ListUses("events", "v.2")) {
-		t.Error("the loaded index finds other uses")
+	if !slices.Equal(loaded.ListReferencesTo(built, "events", "v.2"), scanned.ListReferencesTo(built, "events", "v.2")) {
+		t.Error("loaded index returned different references")
 	}
 
-	if position, ok := loaded.FindFile(scanned.Files[3].Path); !ok || position != 3 {
-		t.Errorf("file 3 found at %d, %v", position, ok)
+	if pos, ok := loaded.FindFile(scanned.Files[3].Path); !ok || pos != 3 {
+		t.Errorf("FindFile(file 3) = %d, %v, want 3, true", pos, ok)
 	}
 }
 
-// TestScanInstalls scans each real install that PMT_TEST_INSTALL_<GAME>
-// names, and prints the scan's time, its occurrences by role and the cache's
-// size and times. The counts are read, not asserted. Where PMT_TEST_DUMP_DIR
-// names a folder, it also writes the install's schema and index there, to
-// compare with another run's.
+func TestFindWinnerKeepsByWinnerRule(t *testing.T) {
+	_, install, mods := scanFixtureMods(t)
+
+	sites := mods.Resolve(lang.Reference{Database: "traits", Name: "brave"})
+	if len(sites) != 2 ||
+		mods.File(sites[0]).RelativePath != "common/traits/v_traits.txt" ||
+		mods.File(sites[1]).RelativePath != "common/traits/m_traits.txt" {
+		t.Fatalf("brave is defined at %v", sites)
+	}
+
+	vanilla, modded := sites[0], sites[1]
+	last, ok := mods.FindWinner(sites, lang.WinnerRule{Keep: lang.PolicyLast})
+	if !ok || last.Site != vanilla || last.Reason != lang.ReasonLast {
+		t.Errorf("PolicyLast = %+v, %v", last, ok)
+	}
+
+	first, ok := mods.FindWinner(sites, lang.WinnerRule{Keep: lang.PolicyFirst})
+	if !ok || first.Site != modded || first.Reason != lang.ReasonFirst {
+		t.Errorf("PolicyFirst = %+v, %v", first, ok)
+	}
+
+	mods.Occurrences[modded.File][modded.Occurrence].Priority = 5
+	highest, ok := mods.FindWinner(sites, lang.WinnerRule{Keep: lang.PolicyPriority})
+	if !ok || highest.Site != modded || highest.Reason != lang.ReasonPriority {
+		t.Errorf("PolicyPriority = %+v, %v", highest, ok)
+	}
+
+	install.Occurrences[vanilla.File][vanilla.Occurrence].Priority = 9
+	if highest, ok = mods.FindWinner(sites, lang.WinnerRule{Keep: lang.PolicyPriority}); !ok || highest.Site != vanilla {
+		t.Errorf("PolicyPriority with higher install = %+v, %v", highest, ok)
+	}
+
+	mods.Occurrences[modded.File][modded.Occurrence].Mode = uint8(mods.Modes.Intern("INJECT"))
+	modeRule := lang.WinnerRule{Keep: lang.PolicyFirst, Modes: lang.AllEntryModes()}
+	injected, ok := mods.FindWinner(sites, modeRule)
+	if !ok || injected.Site != vanilla || injected.Reason != lang.ReasonFirst || len(injected.Merged) != 2 {
+		t.Errorf("INJECT = %+v, %v", injected, ok)
+	}
+
+	mods.Occurrences[modded.File][modded.Occurrence].Mode = uint8(mods.Modes.Intern("REPLACE"))
+	replaced, ok := mods.FindWinner(sites, modeRule)
+	if !ok || replaced.Site != modded || replaced.Reason != lang.ReasonEntryMode {
+		t.Errorf("REPLACE = %+v, %v", replaced, ok)
+	}
+}
+
+func TestFindLoadedDropsReplacedFolder(t *testing.T) {
+	_, _, mods := scanFixtureMods(t)
+
+	loaded, hidden, ok := mods.FindLoaded("common/opinion_modifiers/v.txt")
+	if ok || len(hidden) != 1 || hidden[0].RelativePath != "common/opinion_modifiers/v.txt" {
+		t.Errorf("replaced folder file = %v, %v, %v", loaded.RelativePath, hidden, ok)
+	}
+
+	if loaded, _, ok = mods.FindLoaded("common/traits/v_traits.txt"); !ok || loaded.Origin != files.OriginVanilla {
+		t.Errorf("install trait file = %v, %v", loaded.RelativePath, ok)
+	}
+
+	if loaded, _, ok = mods.FindLoaded("common/traits/m_traits.txt"); !ok || loaded.Origin != "fixture-mod" {
+		t.Errorf("mod trait file = %v, %v", loaded.RelativePath, ok)
+	}
+
+	dropped, _ := mods.FindFile(hidden[0].Path)
+	modded, _ := mods.FindFile(loaded.Path)
+	if mods.IsLoaded(dropped) || !mods.IsLoaded(modded) {
+		t.Error("IsLoaded disagrees with FindLoaded")
+	}
+}
+
+func TestListFiresNamesEvents(t *testing.T) {
+	built, install := scanFixture(t)
+	first := findDefinition(t, install, "events", "v.1")
+	second := findDefinition(t, install, "events", "v.2")
+	onAction := findDefinition(t, install, "on_actions", "on_birth")
+
+	fires := install.ListFires(built, onAction, false)
+	if len(fires) != 2 || fires[0].Target != first || fires[1].Target != second {
+		t.Errorf("ListFires(on_birth) = %+v", fires)
+	}
+
+	if fires = install.ListFires(built, first, true); len(fires) < 3 || fires[0].Target != second {
+		t.Errorf("ListFires(v.1) = %+v", fires)
+	}
+
+	sources := make(map[Site]bool)
+	for _, fire := range install.ListFiredBy(built, second, true) {
+		sources[fire.Source] = true
+	}
+
+	if !sources[first] || !sources[onAction] {
+		t.Errorf("ListFiredBy(v.2) sources = %v", sources)
+	}
+}
+
+func TestEngineCheckCodesExistInFacts(t *testing.T) {
+	expected := []struct {
+		code string
+		args int
+	}{
+		{lang.CheckUnknownKey, 2},
+		{lang.CheckWrongScope, 3},
+		{lang.CheckWrongValue, 3},
+		{lang.CheckElseWithoutIf, 3},
+		{lang.CheckWrongNamespace, 2},
+		{lang.CheckMisplacedEntryMode, 2},
+		{lang.CheckParameterMismatch, 3},
+		{CheckUnresolved, 2},
+		{CheckUnknownLocKey, 1},
+		{CheckLiteralText, 1},
+		{CheckUnknownTextMarkup, 1},
+		{CheckDuplicateLocKey, 3},
+		{CheckMissingKey, 2},
+		{CheckOrphanEntryMode, 2},
+		{CheckConflictingPriority, 2},
+		{CheckMissingTitleLoc, 2},
+		{CheckUnknownDataFunction, 2},
+		{CheckMissingBOM, 0},
+		{"unclosed-block", 0},
+		{"unexpected-brace", 0},
+		{"unclosed-string", 0},
+		{"missing-value", 0},
+		{"too-deep", 0},
+		{"malformed-line", 0},
+		{"line-above-header", 0},
+	}
+
+	for _, item := range expected {
+		check, ok := facts.LookupCheck(item.code)
+		if !ok {
+			t.Errorf("facts.LookupCheck(%q) = false, want check in pmt.yaml", item.code)
+
+			continue
+		}
+
+		if got := facts.CountPlaceholders(check.Sentence); got != item.args {
+			t.Errorf("CountPlaceholders(%q) = %d, want %d (sentence: %q)",
+				item.code, got, item.args, check.Sentence)
+		}
+	}
+}
+
 func TestScanInstalls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-install scan in short mode")
+	}
+
 	for _, gameID := range []string{"ck3", "vic3", "eu5"} {
 		t.Run(gameID, func(t *testing.T) {
 			variable := "PMT_TEST_INSTALL_" + strings.ToUpper(gameID)
@@ -192,43 +270,45 @@ func TestScanInstalls(t *testing.T) {
 				dumpInstall(t, filepath.Join(dir, gameID), built, scanned)
 			}
 
-			roles := map[Role]int{}
+			roles := make(map[Role]int)
 			for _, occurrences := range scanned.Occurrences {
-				for _, occurrence := range occurrences {
-					roles[occurrence.Role]++
+				for _, occ := range occurrences {
+					roles[occ.Role]++
 				}
 			}
 
-			t.Logf("%d files in %s: %d definitions, %d references, %d messages", len(scanned.Files),
-				elapsed.Round(time.Millisecond), roles[RoleDefines], roles[RoleRefers], roles[RoleLocalizes])
+			t.Logf("%d files in %s: %d definitions, %d references, %d localizations",
+				len(scanned.Files), elapsed.Round(time.Millisecond),
+				roles[RoleDefines], roles[RoleRefers], roles[RoleLocalizes])
 
-			path := filepath.Join(t.TempDir(), "index.gob")
+			cachePath := filepath.Join(t.TempDir(), "index.gob")
 			start := time.Now()
-			if err := files.SaveGob(path, scanned); err != nil {
+			if err := files.WriteGob(cachePath, scanned); err != nil {
 				t.Fatal(err)
 			}
 
 			saved := time.Since(start)
-			stat, err := os.Stat(path)
+			stat, err := os.Stat(cachePath)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			start = time.Now()
-			if _, ok := LoadIndex(path); !ok {
-				t.Fatal("the saved index did not load")
+			if _, ok := LoadIndex(cachePath); !ok {
+				t.Fatal("LoadIndex returned false")
 			}
 
-			t.Logf("cache: %d bytes, saved in %s, loaded in %s", stat.Size(), saved.Round(time.Millisecond),
-				time.Since(start).Round(time.Millisecond))
+			t.Logf("cache: %d bytes, saved in %s, loaded in %s",
+				stat.Size(), saved.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 		})
 	}
 }
 
-// TestLinkRowsReadInstalls scans each real install that
-// PMT_TEST_INSTALL_<GAME> names and fails naming each link row of the game
-// that reads nothing there. It logs how much each row reads.
-func TestLinkRowsReadInstalls(t *testing.T) {
+func TestRelationRowsReadInstalls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping real-install relations check in short mode")
+	}
+
 	for _, gameID := range []string{"ck3", "vic3", "eu5"} {
 		t.Run(gameID, func(t *testing.T) {
 			variable := "PMT_TEST_INSTALL_" + strings.ToUpper(gameID)
@@ -238,117 +318,85 @@ func TestLinkRowsReadInstalls(t *testing.T) {
 			}
 
 			built, scanned, _ := scanInstall(t, gameID, install)
-			counts := make([]int, len(linkRows))
+			counts := make([]int, len(built.Relations))
 			for _, occurrences := range scanned.Occurrences {
-				for _, occurrence := range occurrences {
-					if occurrence.Link > 0 {
-						counts[occurrence.Link-1]++
+				for _, occ := range occurrences {
+					if occ.Relation > 0 && int(occ.Relation-1) < len(counts) {
+						counts[occ.Relation-1]++
 					}
 				}
 			}
 
-			for position, row := range linkRows {
-				if !scanned.dialect().Matches(row.Games) {
-					continue
-				}
-
-				for _, definition := range scanned.ListDefinitions(row.Database) {
-					if row.Nested || row.Named {
-						counts[position] += len(scanned.listPlaced(built, definition, nil, nil))
+			for pos, row := range built.Relations {
+				if row.Nested || row.Named {
+					for _, def := range scanned.ListDefinitions(row.Database) {
+						counts[pos] += len(scanned.listPlacedRelations(built, def, nil, nil))
 					}
 				}
 
 				name := fmt.Sprintf("%s of %s at %q%s", row.Relation, row.Database, row.KeyPath, row.Pattern)
-				t.Logf("%d: %s reads %d", position, name, counts[position])
-				if counts[position] == 0 {
-					t.Errorf("row %d, %s, reads nothing", position, name)
+				t.Logf("%d: %s reads %d", pos, name, counts[pos])
+				if counts[pos] == 0 {
+					t.Errorf("relation row %d (%s) reads nothing", pos, name)
 				}
 			}
 		})
 	}
 }
 
-// dumpInstall writes an install's schema and index to two files whose paths
-// start with the given prefix: the schema as indented JSON, and the index as
-// one line per file. Two dumps of one install differ only where the schema or
-// the index does.
-func dumpInstall(t *testing.T, prefix string, built *lang.Schema, scanned *Index) {
+func scanInstall(t *testing.T, gameID, install string) (*lang.Schema, *Index, time.Duration) {
 	t.Helper()
+	row := game.LookupGame(gameID)
+	if row == nil {
+		t.Fatalf("game.LookupGame(%q) = nil", gameID)
+	}
 
-	text, err := json.MarshalIndent(built, "", " ")
+	roots, err := row.ListInstallRoots(install)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	lines := make([]string, len(scanned.Files))
-	for position, file := range scanned.Files {
-		// An install's index drops and narrows nothing, so the files at a
-		// path are the one the game reads and the ones it hides.
-		loaded, hidden, _ := scanned.FindLoaded(file.Rel)
-		rank := slices.IndexFunc(append(hidden, loaded), func(other files.File) bool { return other.Key == file.Key })
-		place := fmt.Sprintf("%s %d", strings.ToLower(file.StageRel()), rank)
-		lines[position] = describeFile(scanned, int32(position)) + "\t" + place
+	mounts, err := files.Mount(roots)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	slices.Sort(lines)
+	built, _, err := schema.Build(gameID, row.FindDumpFolders(install), nil, install, "", mounts.Files, ParseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	dumps := map[string][]byte{
-		prefix + "-schema.json": text,
-		prefix + "-index.txt":   []byte(strings.Join(lines, "\n") + "\n"),
-	}
-	for path, content := range dumps {
-		if err := os.WriteFile(path, content, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	start := time.Now()
+	scanned := Scan(built, mounts, func(string, int) {})
+
+	return built, scanned, time.Since(start)
 }
 
-// describeFile returns the dump's line for one file of an index: its key, its
-// origin, its counts, and a hash of its occurrences and texts. An ordinal is
-// hashed as the text it stands for, since the scan interns texts in no fixed
-// order.
-func describeFile(scanned *Index, position int32) string {
-	hash, counts := fnv.New64a(), map[Role]int{}
-	for _, occurrence := range scanned.Occurrences[position] {
-		counts[occurrence.Role]++
-
-		mode, language := "", ""
-		if occurrence.Role == RoleDefines {
-			mode = scanned.Modes.Texts[occurrence.Mode]
-		}
-
-		if occurrence.Role == RoleLocalizes {
-			language = scanned.Languages.Texts[occurrence.Language]
-		}
-
-		_, _ = fmt.Fprintln(hash, occurrence.Role, scanned.Databases.Texts[occurrence.Database],
-			scanned.Names.Texts[occurrence.Name], occurrence.Span, occurrence.Line, mode, occurrence.Priority, language,
-			occurrence.Local, occurrence.Own, occurrence.Parent >= 0, occurrence.Firing, max(occurrence.Parent, 0),
-			occurrence.Statement)
+func scanFixture(t *testing.T) (*lang.Schema, *Index) {
+	t.Helper()
+	install, err := filepath.Abs(filepath.Join("..", "testdata", "ck3"))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, text := range scanned.Texts[position] {
-		_, _ = fmt.Fprintln(hash, text)
-	}
+	built, scanned, _ := scanInstall(t, "ck3", install)
 
-	file := scanned.Files[position]
-
-	return fmt.Sprintf("%s\t%s\t%d %d %d\t%x", file.Key, file.Origin, counts[RoleDefines], counts[RoleRefers],
-		counts[RoleLocalizes], hash.Sum64())
+	return built, scanned
 }
 
-// scanFixtureMods scans the CK3 fixture mod over the fixture install, the mod
-// replacing the opinion modifiers folder.
 func scanFixtureMods(t *testing.T) (*lang.Schema, *Index, *Index) {
 	t.Helper()
-
 	built, install := scanFixture(t)
 	dir, err := filepath.Abs(filepath.Join("..", "testdata", "mods", "ck3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	roots := []files.Root{{Dir: dir, Origin: "fixture-mod", ReplacePaths: []string{"common/opinion_modifiers"}}}
+	roots := []files.Root{{
+		Folder:       dir,
+		Origin:       "fixture-mod",
+		ReplacePaths: []string{"common/opinion_modifiers"},
+	}}
 	mods, err := ScanMods(built, install, roots, func(int) {})
 	if err != nil {
 		t.Fatal(err)
@@ -357,12 +405,21 @@ func scanFixtureMods(t *testing.T) (*lang.Schema, *Index, *Index) {
 	return built, install, mods
 }
 
-// findDefinition returns the site of the definition with the given name in a
-// database.
-func findDefinition(t *testing.T, index *Index, database, name string) Site {
+func findFile(t *testing.T, idx *Index, rel string) int32 {
 	t.Helper()
+	pos := slices.IndexFunc(idx.Files, func(file files.File) bool {
+		return file.RelativePath == rel
+	})
+	if pos < 0 {
+		t.Fatalf("no file %s", rel)
+	}
 
-	sites := index.Resolve(lang.Reference{Database: database, Name: name})
+	return int32(pos)
+}
+
+func findDefinition(t *testing.T, idx *Index, database, name string) Site {
+	t.Helper()
+	sites := idx.Resolve(lang.Reference{Database: database, Name: name})
 	if len(sites) == 0 {
 		t.Fatalf("no %s %s", database, name)
 	}
@@ -370,105 +427,81 @@ func findDefinition(t *testing.T, index *Index, database, name string) Site {
 	return sites[0]
 }
 
-// TestFindWinnerKeepsByPrecedence checks the definition kept of a trait that
-// the install and the mod both define: the last or the first loaded by file
-// name, the highest priority, and an entry mode.
-func TestFindWinnerKeepsByPrecedence(t *testing.T) {
-	_, install, mods := scanFixtureMods(t)
-
-	sites := mods.Resolve(lang.Reference{Database: "traits", Name: "brave"})
-	if len(sites) != 2 || mods.File(sites[0]).Rel != "common/traits/v_traits.txt" ||
-		mods.File(sites[1]).Rel != "common/traits/m_traits.txt" {
-		t.Fatalf("brave is defined at %v", sites)
+func dumpInstall(t *testing.T, prefix string, built *lang.Schema, scanned *Index) {
+	t.Helper()
+	text, err := json.MarshalIndent(built, "", " ")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	vanilla, modded := sites[0], sites[1]
-	last, ok := mods.FindWinner(sites, lang.Precedence{Keeps: lang.KeepLast})
-	if !ok || last.Site != vanilla || last.Reason != lang.ReasonLast {
-		t.Errorf("last: %+v %v", last, ok)
+	lines := make([]string, len(scanned.Files))
+	for pos, file := range scanned.Files {
+		loaded, hidden, _ := scanned.FindLoaded(file.RelativePath)
+		rank := slices.IndexFunc(append(hidden, loaded), func(other files.File) bool {
+			return other.FoldedPath == file.FoldedPath
+		})
+		place := fmt.Sprintf("%s %d", strings.ToLower(file.StageRelativePath()), rank)
+		lines[pos] = describeFile(scanned, int32(pos)) + "\t" + place
 	}
 
-	first, ok := mods.FindWinner(sites, lang.Precedence{Keeps: lang.KeepFirst})
-	if !ok || first.Site != modded || first.Reason != lang.ReasonFirst {
-		t.Errorf("first: %+v %v", first, ok)
+	slices.Sort(lines)
+	dumps := map[string][]byte{
+		prefix + "-schema.json": text,
+		prefix + "-index.txt":   []byte(strings.Join(lines, "\n") + "\n"),
 	}
-
-	mods.Occurrences[modded.File][modded.Occurrence].Priority = 5
-	highest, ok := mods.FindWinner(sites, lang.Precedence{Keeps: lang.KeepHighest})
-	if !ok || highest.Site != modded || highest.Reason != lang.ReasonPriority {
-		t.Errorf("highest: %+v %v", highest, ok)
-	}
-
-	install.Occurrences[vanilla.File][vanilla.Occurrence].Priority = 9
-	if highest, ok = mods.FindWinner(sites, lang.Precedence{Keeps: lang.KeepHighest}); !ok || highest.Site != vanilla {
-		t.Errorf("a higher priority in the other: %+v %v", highest, ok)
-	}
-
-	mods.Occurrences[modded.File][modded.Occurrence].Mode = uint8(mods.Modes.Intern("INJECT"))
-	modes := lang.Precedence{Keeps: lang.KeepFirst, Modes: lang.ModePlaceEntry}
-
-	// The mod's file loads before the install's, but its mode acts after the
-	// install's plain definition.
-	injected, ok := mods.FindWinner(sites, modes)
-	if !ok || injected.Site != vanilla || injected.Reason != lang.ReasonFirst || len(injected.Merged) != 2 {
-		t.Errorf("inject: %+v %v", injected, ok)
-	}
-
-	mods.Occurrences[modded.File][modded.Occurrence].Mode = uint8(mods.Modes.Intern("REPLACE"))
-	if replaced, ok := mods.FindWinner(sites, modes); !ok || replaced.Site != modded || replaced.Reason != lang.ReasonMode {
-		t.Errorf("replace: %+v %v", replaced, ok)
+	for filePath, content := range dumps {
+		if err := os.WriteFile(filePath, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-// TestFindLoadedDropsReplacedFolder checks that the mod's replace_path drops
-// the install's files in that folder and no others, and that a file in a
-// folder it does not replace is read.
-func TestFindLoadedDropsReplacedFolder(t *testing.T) {
-	_, _, mods := scanFixtureMods(t)
+func describeFile(scanned *Index, pos int32) string {
+	hash := fnv.New64a()
+	counts := make(map[Role]int)
+	for _, occ := range scanned.Occurrences[pos] {
+		counts[occ.Role]++
+		mode, language := "", ""
+		if occ.Role == RoleDefines {
+			mode = scanned.Modes.Texts[occ.Mode]
+		}
 
-	loaded, hidden, ok := mods.FindLoaded("common/opinion_modifiers/v.txt")
-	if ok || len(hidden) != 1 || hidden[0].Rel != "common/opinion_modifiers/v.txt" {
-		t.Errorf("a replaced folder's file: %v %v %v", loaded.Rel, hidden, ok)
+		if occ.Role == RoleLocalizes {
+			language = scanned.Languages.Texts[occ.Language]
+		}
+
+		_, _ = fmt.Fprintln(
+			hash,
+			occ.Role,
+			scanned.Databases.Texts[occ.Database],
+			scanned.Names.Texts[occ.Name],
+			occ.Span,
+			occ.Line,
+			mode,
+			occ.Priority,
+			language,
+			occ.Local,
+			occ.Own,
+			occ.Parent >= 0,
+			occ.Firing,
+			max(occ.Parent, 0),
+			occ.Statement,
+		)
 	}
 
-	if loaded, _, ok = mods.FindLoaded("common/traits/v_traits.txt"); !ok || loaded.Origin != files.OriginVanilla {
-		t.Errorf("the install's trait file: %v %v", loaded.Rel, ok)
+	for _, text := range scanned.Texts[pos] {
+		_, _ = fmt.Fprintln(hash, text)
 	}
 
-	if loaded, _, ok = mods.FindLoaded("common/traits/m_traits.txt"); !ok || loaded.Origin != "fixture-mod" {
-		t.Errorf("the mod's trait file: %v %v", loaded.Rel, ok)
-	}
+	file := scanned.Files[pos]
 
-	dropped, _ := mods.FindFile(hidden[0].Path)
-	modded, _ := mods.FindFile(loaded.Path)
-	if mods.IsLoaded(dropped) || !mods.IsLoaded(modded) {
-		t.Error("IsLoaded disagrees with FindLoaded")
-	}
-}
-
-// TestListFiresNamesEvents checks what an on_action and an event fire, and
-// what fires an event.
-func TestListFiresNamesEvents(t *testing.T) {
-	built, install := scanFixture(t)
-	first := findDefinition(t, install, "events", "v.1")
-	second := findDefinition(t, install, "events", "v.2")
-	onAction := findDefinition(t, install, "on_action", "on_birth")
-
-	fires := install.ListFires(built, onAction, false)
-	if len(fires) != 2 || fires[0].Target != first || fires[1].Target != second {
-		t.Errorf("on_birth fires: %+v", fires)
-	}
-
-	if fires = install.ListFires(built, first, true); len(fires) < 3 || fires[0].Target != second {
-		t.Errorf("v.1 fires: %+v", fires)
-	}
-
-	sources := map[Site]bool{}
-	for _, fire := range install.ListFiredBy(built, second, true) {
-		sources[fire.Source] = true
-	}
-
-	if !sources[first] || !sources[onAction] {
-		t.Errorf("v.2 is fired by %v", sources)
-	}
+	return fmt.Sprintf(
+		"%s\t%s\t%d %d %d\t%x",
+		file.FoldedPath,
+		file.Origin,
+		counts[RoleDefines],
+		counts[RoleRefers],
+		counts[RoleLocalizes],
+		hash.Sum64(),
+	)
 }

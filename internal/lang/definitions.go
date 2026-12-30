@@ -1,5 +1,3 @@
-// definitions.go finds what a statement defines during the walk.
-
 package lang
 
 import (
@@ -8,147 +6,100 @@ import (
 	"strconv"
 	"strings"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 )
 
-// findDefinition returns the name a statement defines, if it defines one.
-func (w *walker) findDefinition(statement int32, level int) (Copy, bool) {
-	if label := w.frames[level].label; strings.HasPrefix(label, "@") {
-		return Copy{Database: Constant, Name: label, Span: w.frames[level].span, Statement: statement, Local: true}, true
-	}
+var guiDeclaringLeads = map[string]string{
+	"type":           GUITypesDatabase,
+	"local_type":     GUITypesDatabase,
+	"template":       GUITemplatesDatabase,
+	"local_template": GUITemplatesDatabase,
+	"block":          GUIBlocksDatabase,
+}
 
-	if definition, ok := w.findNested(statement, level); ok {
-		return definition, true
+func (w *walker) findDefinition(stmt int32, depth int) (Copy, bool) {
+	label, span := w.frames[depth].label, w.frames[depth].span
+	if strings.HasPrefix(label, "@") {
+		return Copy{
+			Database:  ConstantsDatabase,
+			Name:      label,
+			Span:      span,
+			Statement: stmt,
+			Local:     true,
+		}, true
 	}
 
 	switch w.file.Format {
 	case files.FormatGUI:
-		return w.findGUIDefinition(statement, level)
+		return w.findGUIDefinition(stmt, depth)
+
 	case files.FormatAsset, files.FormatFont:
-		return w.findAssetDefinition(statement, level)
+		return w.findAssetDefinition(stmt, depth)
 	}
 
-	return w.findScriptDefinition(statement, level)
+	return w.findScriptDefinition(stmt, depth)
 }
 
-// findNested returns the definition a statement makes inside another, as a
-// policy inside an EU5 law. Where the database writes a separator, the name
-// starts with its holder's name, as NAI|X. A key listed as a field makes
-// none: special_parameters = { number_of_spouses = 1 } in a CK3 doctrine.
-func (w *walker) findNested(statement int32, level int) (Copy, bool) {
-	current := w.tree.Statements[statement]
-	label, span := w.frames[level].label, w.frames[level].span
-	if label == "" && current.IsListed() {
-		span = w.tree.UnquotedSpan(current.Value)
-		label = w.tree.Text(span)
+func (w *walker) findGUIDefinition(stmt int32, depth int) (Copy, bool) {
+	current := w.tree.Statements[stmt]
+	label, span := w.frames[depth].label, w.frames[depth].span
+	lead := w.findLead(stmt)
+
+	if dbName, ok := guiDeclaringLeads[lead]; ok && label != "" {
+		return w.makeGUIDefinition(dbName, label, span, stmt, strings.HasPrefix(lead, "local_"))
 	}
 
-	if label == "" || w.database == nil || w.database.declares(w.frames[level-1].path, label) {
+	if dbName, ok := guiDeclaringLeads[label]; ok && !current.Tag.IsEmpty() {
+		tagSpan := w.tree.UnquotedSpan(current.Tag)
+		tagText := w.tree.Text(tagSpan)
+
+		return w.makeGUIDefinition(dbName, tagText, tagSpan, stmt, strings.HasPrefix(label, "local_"))
+	}
+
+	if def, ok := w.matchFileSources(stmt, depth); ok {
+		return def, true
+	}
+
+	if depth == 1 && !current.Key.IsEmpty() && current.IsBlock() && label != "types" && label != "template" {
+		winName := w.findWindowLabel(stmt)
+
+		return w.makeGUIDefinition(GUIWindowsDatabase, winName, span, stmt, false)
+	}
+
+	return Copy{}, false
+}
+
+func (w *walker) makeGUIDefinition(
+	database, key string, span jomini.Span, stmt int32, local bool,
+) (Copy, bool) {
+	if key == "" {
 		return Copy{}, false
 	}
 
-	for _, nesting := range w.database.Declaration.Nestings {
-		if !jomini.MatchKeyPath(nesting.KeyPath, w.frames[level-1].path) {
-			continue
-		}
-
-		database, isOwn := nesting.Label(), nesting.Database == ""
-		hasHolder := w.frames[level-1].context.Definition != nil || w.database.Declaration.DefinedBy == DefinedByNothing
-		if !hasHolder && (isOwn || path.Ext(nesting.Parent) == "") {
-			continue
-		}
-
-		if nesting.KeyPath == "" && !w.isNested(label, nesting, isOwn) {
-			continue
-		}
-
-		definition := Copy{Database: database, Name: label, Span: span, Statement: statement, Sets: nesting.Sets}
-		if nesting.NameKey != "" {
-			name, ok := w.findNameSpan(statement, nesting.NameKey)
-			if !ok {
-				continue
-			}
-
-			definition.Name, definition.Span = w.tree.Text(name), name
-		}
-
-		if holder := w.frames[level-1].context.Definition; holder != nil {
-			definition.Name = w.schema.JoinNested(database, holder.Name, definition.Name)
-		}
-
-		return definition, true
-	}
-
-	return Copy{}, false
-}
-
-// isNested reports whether a key written directly in a definition opens a
-// nested definition.
-func (w *walker) isNested(key string, nesting Nesting, isOwn bool) bool {
-	fits, _ := path.Match(nesting.Keys, key)
-
-	return fits || !isOwn && nesting.Keys == ""
-}
-
-// findNameSpan returns where a block writes its name as the value of the
-// given key, without quotes.
-func (w *walker) findNameSpan(statement int32, nameKey string) (jomini.Span, bool) {
-	child, ok := w.tree.FindChild(statement, nameKey)
-
-	return w.tree.UnquotedSpan(w.tree.Statements[child].Value), ok
-}
-
-// findGUIDefinition returns the definition a statement of a GUI file makes:
-// a declared type, template or block, as type my_button = button { }, a text
-// format or icon named inside its block, or a top window.
-func (w *walker) findGUIDefinition(statement int32, level int) (Copy, bool) {
-	current := w.tree.Statements[statement]
-	label, span := w.frames[level].label, w.frames[level].span
-	lead := w.findLead(statement)
-
-	switch nameKey := GUINameKeyOf[label]; {
-	case slices.Contains(GUIDeclares, lead) && label != "":
-		return w.makeGUIDefinition(GUIDatabasePrefix+lead, label, span, statement)
-
-	case slices.Contains(GUIDeclares, label) && !current.Tag.IsEmpty():
-		return w.makeGUIDefinition(GUIDatabasePrefix+label, w.tree.Text(current.Tag), current.Tag, statement)
-
-	case nameKey != "":
-		name, _ := w.findNameSpan(statement, nameKey)
-
-		return w.makeGUIDefinition(GUIDatabasePrefix+label, w.tree.Text(name), name, statement)
-
-	case level == 1 && !current.Key.IsEmpty() && current.IsBlock():
-		return w.makeGUIDefinition(GUIWidgetDatabase, w.findWindowLabel(statement), span, statement)
-	}
-
-	return Copy{}, false
-}
-
-// makeGUIDefinition returns a definition of a GUI database. A local one, as
-// a local_type, is also kept so that the rest of the file can call it.
-func (w *walker) makeGUIDefinition(database, label string, span jomini.Span, statement int32) (Copy, bool) {
 	owner := w.schema.Databases[database]
-	isLocal := owner != nil && owner.Declaration.Local
-	if isLocal && label != "" {
-		w.inline[label], _ = makeScripted(owner, label, w.tree, statement)
+	if local && owner != nil {
+		w.inline[key], _ = w.schema.makeScripted(owner, key, w.tree, stmt)
 	}
 
-	return Copy{Database: database, Name: label, Span: span, Statement: statement, Local: isLocal}, label != ""
+	return Copy{
+		Database:  database,
+		Name:      key,
+		Span:      span,
+		Statement: stmt,
+		Local:     local,
+	}, true
 }
 
-// findWindowLabel returns the name of a top window of a GUI file: the name
-// its block writes, else the file's own name where the file holds no other
-// top block.
-func (w *walker) findWindowLabel(statement int32) string {
-	if value, _ := w.tree.FindChildValue(statement, GUIWidgetKey); value != "" {
+func (w *walker) findWindowLabel(stmt int32) string {
+	if value, _ := w.tree.FindChildValue(stmt, GUIWidgetKey); value != "" {
 		return value
 	}
 
 	for child := range w.tree.Children(0) {
 		current := w.tree.Statements[child]
-		if child != statement && !current.Key.IsEmpty() && current.IsBlock() {
+		if child != stmt && !current.Key.IsEmpty() && current.IsBlock() {
 			return ""
 		}
 	}
@@ -156,123 +107,338 @@ func (w *walker) findWindowLabel(statement int32) string {
 	return w.stem
 }
 
-// findAssetDefinition returns the definition a top block of an asset or a
-// font file makes. Its database is the extension and the block's key, as
-// asset.entity, and its name the value of the key the file type names.
-func (w *walker) findAssetDefinition(statement int32, level int) (Copy, bool) {
-	current := w.tree.Statements[statement]
-	key, span := w.frames[level].label, w.frames[level].span
-	if level != 1 || key == "" || !current.IsBlock() {
+func (w *walker) findAssetDefinition(stmt int32, depth int) (Copy, bool) {
+	if def, ok := w.matchFileSources(stmt, depth); ok {
+		return def, true
+	}
+
+	current := w.tree.Statements[stmt]
+	key, span := w.frames[depth].label, w.frames[depth].span
+	if depth != 1 || key == "" || !current.IsBlock() {
 		return Copy{}, false
 	}
 
-	label := key
-	if w.fileType.NameKey != "" {
-		label, _ = w.tree.FindChildValue(statement, w.fileType.NameKey)
+	nameKey := ""
+	if strings.EqualFold(path.Ext(w.rel), ".asset") || strings.EqualFold(path.Ext(w.rel), ".font") {
+		nameKey = "name"
 	}
 
-	database := strings.TrimPrefix(strings.ToLower(path.Ext(w.rel)), ".") + "." + key
+	defName := key
+	if nameKey != "" {
+		if val, ok := w.tree.FindChildValue(stmt, nameKey); ok && val != "" {
+			defName = val
+		}
+	}
 
-	return Copy{Database: database, Name: label, Span: span, Statement: statement}, label != ""
+	ext := strings.TrimPrefix(strings.ToLower(path.Ext(w.rel)), ".")
+
+	return Copy{
+		Database:  ext + "_" + key,
+		Name:      defName,
+		Span:      span,
+		Statement: stmt,
+	}, defName != ""
 }
 
-// findScriptDefinition returns the definition a statement of a script file
-// makes: one declared inline in an events file, as scripted_effect x = { },
-// or a top block of the file's database. An entry mode before the name, as
-// in REPLACE:x, is split off.
-func (w *walker) findScriptDefinition(statement int32, level int) (Copy, bool) {
-	label, span := w.frames[level].label, w.frames[level].span
-	if owner := w.schema.Databases[w.declaring[w.findLead(statement)]]; owner != nil && label != "" {
-		return Copy{Database: owner.Name, Name: label, Span: span, Statement: statement, Local: true}, true
+func (w *walker) findScriptDefinition(stmt int32, depth int) (Copy, bool) {
+	label, span := w.frames[depth].label, w.frames[depth].span
+	if lead := w.findLead(stmt); lead != "" {
+		if owner := w.schema.Databases[w.declaring[lead]]; owner != nil && label != "" {
+			return Copy{
+				Database:  owner.Name,
+				Name:      label,
+				Span:      span,
+				Statement: stmt,
+				Local:     true,
+			}, true
+		}
 	}
 
-	database := w.database
-	if database == nil || !w.frames[level-1].wraps {
+	return w.matchFileSources(stmt, depth)
+}
+
+func (w *walker) matchFileSources(stmt int32, depth int) (Copy, bool) {
+	current := w.tree.Statements[stmt]
+	label, span := w.frames[depth].label, w.frames[depth].span
+	insidePath := w.frames[depth-1].filePath
+
+	isField := label != "" && len(insidePath) > 0 && w.database.DeclaresField(w.frames[depth-1].path, label)
+	for _, source := range w.fileSources {
+		if isField && source.db != w.database && !IsFieldSourceKey(source.src.Key) {
+			continue
+		}
+
+		definition, ok := w.extractSourceCopy(
+			source.db, source.src, current, stmt, depth, label, span, insidePath,
+		)
+		if ok {
+			return definition, true
+		}
+	}
+
+	return Copy{}, false
+}
+
+func (w *walker) extractSourceCopy(
+	db *Database, src DatabaseSource, current jomini.Statement,
+	stmt int32, depth int, label string, span jomini.Span, insidePath []string,
+) (Copy, bool) {
+	switch src.Key {
+	case SourceKeyNone, SourceKeyFile, SourceKeyRow:
+		return Copy{}, false
+
+	case SourceKeyValue:
+		if !current.IsListed() || !jomini.MatchKeyPath(src.Inside, insidePath) {
+			return Copy{}, false
+		}
+
+		valSpan := w.tree.UnquotedSpan(current.Value)
+		valText := w.tree.Text(valSpan)
+		if valText == "" || slices.Contains(src.Not, valText) {
+			return Copy{}, false
+		}
+
+		return Copy{
+			Database:  db.Name,
+			Name:      valText,
+			Span:      valSpan,
+			Statement: stmt,
+			Local:     src.Local,
+			Sets:      len(src.Sets) > 0 && db.Rule.Kind == "",
+		}, true
+
+	case SourceKeyBlockStmt:
+		if label == "" || slices.Contains(src.Not, label) {
+			return Copy{}, false
+		}
+
+		if depth == 1 && src.Inside == "*" && current.IsBlock() {
+			return Copy{Database: db.Name, Name: label, Span: span, Statement: stmt, Sets: true}, true
+		}
+
+		if !jomini.MatchKeyPath(src.Inside, insidePath) || len(insidePath) == 0 {
+			return Copy{}, false
+		}
+
+		holder := insidePath[len(insidePath)-1]
+		joined := w.schema.JoinNested(db.Name, holder, label)
+
+		return Copy{
+			Database:  db.Name,
+			Name:      joined,
+			Span:      span,
+			Statement: stmt,
+			Local:     src.Local,
+		}, true
+
+	case "", SourceKeyStmt:
+		return w.extractStmtCopy(db, src, stmt, label, span, insidePath)
+
+	default:
+		return w.extractFieldCopy(db, src, current, stmt, depth, label, insidePath)
+	}
+}
+
+func (w *walker) extractStmtCopy(
+	db *Database, src DatabaseSource, stmt int32, label string, span jomini.Span, insidePath []string,
+) (Copy, bool) {
+	if label == "" || !jomini.MatchKeyPath(src.Inside, insidePath) {
 		return Copy{}, false
 	}
 
-	switch {
-	case database.Declaration.DefinedBy != "":
+	mode, cleanName := SplitEntryMode(label, w.schema.EntryModes)
+	if slices.Contains(src.Not, cleanName) || slices.Contains(src.Not, label) {
 		return Copy{}, false
+	}
 
-	case database.Declaration.NameKey != "":
-		name, ok := w.findNameSpan(statement, database.Declaration.NameKey)
+	if fits, _ := path.Match(src.Only, cleanName); src.Only != "" && !fits {
+		return Copy{}, false
+	}
+
+	if db.Rule.Kind == KindEvent && !w.isDeclaredEvent(cleanName, stmt) {
+		return Copy{}, false
+	}
+
+	if mode != "" {
+		span.Start = span.End - len(cleanName)
+	}
+
+	priorityVal, _ := w.tree.FindChildValue(stmt, db.WinnerRule.PriorityKey)
+	priority, _ := strconv.Atoi(priorityVal)
+
+	return Copy{
+		Database:  db.Name,
+		Name:      cleanName,
+		Span:      span,
+		Statement: stmt,
+		Mode:      mode,
+		Priority:  priority,
+		Local:     src.Local,
+		Sets:      len(src.Sets) > 0 && db.Name != "characters",
+	}, true
+}
+
+func (w *walker) extractFieldCopy(
+	db *Database, src DatabaseSource, current jomini.Statement,
+	stmt int32, depth int, label string, insidePath []string,
+) (Copy, bool) {
+	if blockKey, fieldKey, hasDot := strings.Cut(src.Key, "."); hasDot {
+		if !current.IsBlock() || label != blockKey {
+			return Copy{}, false
+		}
+
+		if src.Inside != "" && !jomini.MatchKeyPath(src.Inside, insidePath) {
+			return Copy{}, false
+		}
+
+		nameSpan, ok := w.findNameSpan(stmt, fieldKey)
 		if !ok {
 			return Copy{}, false
 		}
 
-		// a macro's name comes before its parameters
-		label, _, _ = strings.Cut(w.tree.Text(name), "(")
-		span = jomini.Span{Start: name.Start, End: name.Start + len(label)}
+		nameText := w.tree.Text(nameSpan)
+
+		return Copy{
+			Database:  db.Name,
+			Name:      nameText,
+			Span:      nameSpan,
+			Statement: stmt,
+			Local:     src.Local,
+		}, nameText != ""
 	}
 
-	if label == "" || slices.Contains(database.Declaration.WrapperKeys, label) {
-		return Copy{}, false
+	if current.IsBlock() && jomini.MatchKeyPath(src.Inside, insidePath) {
+		nameSpan, ok := w.findNameSpan(stmt, src.Key)
+		if !ok {
+			return Copy{}, false
+		}
+
+		rawName := w.tree.Text(nameSpan)
+		cleanName, _, _ := strings.Cut(rawName, "(")
+		if cleanName == "" {
+			return Copy{}, false
+		}
+
+		trimmedSpan := jomini.Span{Start: nameSpan.Start, End: nameSpan.Start + len(cleanName)}
+
+		return Copy{
+			Database:  db.Name,
+			Name:      cleanName,
+			Span:      trimmedSpan,
+			Statement: stmt,
+			Local:     src.Local,
+		}, true
 	}
 
-	mode, label := w.dialect.SplitMode(label)
-	if database.Declaration.Type == TypeEvent && !w.isEvent(label, statement) {
-		return Copy{}, false
+	if !current.IsBlock() && src.Inside == "" && depth == 2 && label == src.Key {
+		valSpan := w.tree.UnquotedSpan(current.Value)
+		valText := w.tree.Text(valSpan)
+		if valText == "" {
+			return Copy{}, false
+		}
+
+		return Copy{
+			Database:  db.Name,
+			Name:      valText,
+			Span:      valSpan,
+			Statement: stmt,
+			Alias:     true,
+		}, true
 	}
 
-	// the name follows the mode and its colon
-	span.Start = span.End - len(label)
-
-	value, _ := w.tree.FindChildValue(statement, database.Precedence.PriorityKey)
-	priority, _ := strconv.Atoi(value)
-
-	return Copy{
-		Database: database.Name, Name: label, Span: span, Statement: statement, Mode: mode,
-		Priority: priority, Local: database.Declaration.Local,
-	}, true
+	return Copy{}, false
 }
 
-// isEvent reports whether a top key is an event's name: a namespace the file
-// declares above it, a dot and an id, as my_events.1.
-func (w *walker) isEvent(label string, statement int32) bool {
-	return slices.ContainsFunc(w.frames[0].context.Namespaces, func(declaring int32) bool {
-		namespace := w.tree.Unquoted(w.tree.Statements[declaring].Value)
+func (w *walker) findNameSpan(stmt int32, nameKey string) (jomini.Span, bool) {
+	child, ok := w.tree.FindChild(stmt, nameKey)
+	if !ok {
+		return jomini.Span{}, false
+	}
 
-		return declaring < statement && strings.HasPrefix(label, namespace+".") && len(label) > len(namespace)+1
+	return w.tree.UnquotedSpan(w.tree.Statements[child].Value), true
+}
+
+func (w *walker) isDeclaredEvent(key string, stmt int32) bool {
+	return slices.ContainsFunc(w.frames[0].record.Namespaces, func(decl int32) bool {
+		ns := w.tree.Unquoted(w.tree.Statements[decl].Value)
+
+		return decl < stmt && strings.HasPrefix(key, ns+".") && len(key) > len(ns)+1
 	})
 }
 
-// judgeMode records a problem for an entry mode written where the database
-// does not read one: at the top of a file where modes go inside a wrapping
-// block, or the other way round.
-func (w *walker) judgeMode(statement int32, definition Copy) {
-	database := w.schema.Databases[definition.Database]
-	if database == nil || definition.Mode == "" || !definition.IsOwn() {
+func (w *walker) judgeEntryMode(definition Copy) {
+	if definition.Mode == "" || !definition.IsOwn() {
 		return
 	}
 
-	isTop, place := w.tree.Statements[statement].Parent == 0, database.Precedence.Modes
-	if place == "" || place == ModePlaceEntry && isTop || place == ModePlaceWrapped && !isTop {
+	db := w.schema.Databases[definition.Database]
+	if db == nil {
 		return
 	}
 
-	facts := DescribeReference(Reference{Database: definition.Database, Name: definition.Name})
-	facts["mode"] = definition.Mode
-	mode := jomini.Span{Start: definition.Span.Start - len(definition.Mode) - 1, End: definition.Span.Start}
-	w.record(ProblemMode, mode, facts)
+	if len(db.WinnerRule.Modes) > 0 {
+		return
+	}
+
+	if !db.WinnerRule.ModesKnown {
+		return
+	}
+
+	modeSpan := jomini.Span{
+		Start: definition.Span.Start - len(definition.Mode) - 1,
+		End:   definition.Span.Start,
+	}
+	w.addMisplacedMode(modeSpan, Reference{Database: db.Name, Name: definition.Name}, definition.Mode)
 }
 
-// FindTextKey returns the statement that writes the localization key of one
-// of a definition's texts, as title = my_event.t does. In a block that picks
-// the text, as a triggered description, it is the first key in the block. A
-// quoted sentence is no key.
-func FindTextKey(tree *jomini.Tree, statement int32, key string) (int32, bool) {
-	child, ok := tree.FindChild(statement, key)
+func (w *walker) addMisplacedMode(span jomini.Span, reference Reference, mode string) {
+	// Whether a database takes modes is sure, whatever its row's other facts rest on.
+	src := facts.Source{Kind: facts.SourceFacts, Certainty: facts.CertaintyCertain}
+	diag := jomini.MakeDiagnostic(CheckMisplacedEntryMode, span, src, reference.Name, mode)
+	diag.Facts = DescribeReference(reference)
+	diag.Facts["mode"] = mode
+	w.diagnostics = append(w.diagnostics, diag)
+}
+
+func (w *walker) judgeWrapperEntryMode(depth int) {
+	if len(w.schema.EntryModes) == 0 || len(w.fileDatabases) == 0 {
+		return
+	}
+
+	label, span := w.frames[depth].label, w.frames[depth].span
+	mode, cleanName := SplitEntryMode(label, w.schema.EntryModes)
+	if mode == "" {
+		return
+	}
+
+	// If every database owning this file expects definitions deeper than depth (e.g. inside: "*"),
+	// an entry mode written on the outer wrapper block is misplaced.
+	wrapped := slices.IndexFunc(w.fileDatabases, func(db *Database) bool {
+		return len(db.WinnerRule.Modes) > 0 && slices.ContainsFunc(db.Rule.Sources, func(s DatabaseSource) bool {
+			return s.Inside != "" && s.Inside != "**"
+		})
+	})
+	if wrapped < 0 {
+		return
+	}
+
+	modeSpan := jomini.Span{Start: span.Start, End: span.Start + len(mode) + 1}
+	w.addMisplacedMode(modeSpan, Reference{Database: w.fileDatabases[wrapped].Name, Name: cleanName}, mode)
+}
+
+// FindTextKey returns the child statement writing a definition's title or desc localization key.
+func FindTextKey(tree *jomini.Tree, stmt int32, key string) (int32, bool) {
+	child, ok := tree.FindChild(stmt, key)
 	if !ok {
 		return 0, false
 	}
 
-	for position := child; position < tree.Statements[child].Last; position++ {
-		current := tree.Statements[position]
+	for pos := child; pos < tree.Statements[child].Last; pos++ {
+		current := tree.Statements[pos]
 		field := tree.Text(current.Key)
-		isText := field == DescriptionKey || field == LabelKey && current.Parent == child
-		if (position == child || isText) && current.ValueClass.IsIdentifier() {
-			return position, true
+		isText := field == DescriptionKey || (field == LabelKey && current.Parent == child)
+		if (pos == child || isText) && current.ValueClass.IsIdentifier() {
+			return pos, true
 		}
 	}
 

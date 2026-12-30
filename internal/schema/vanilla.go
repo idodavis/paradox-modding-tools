@@ -1,6 +1,3 @@
-// vanilla.go counts what the game's own files write and, from the counts,
-// fills in what no dump and no doc states.
-
 package schema
 
 import (
@@ -8,163 +5,141 @@ import (
 	"errors"
 	"iter"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
+	"paradox-modding-tools/internal/facts"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/jomini"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/loc"
 )
 
-// counter is what one worker has counted. Each worker counts into fields of
-// its own, which are added together once every file is walked.
+const shapeAmbiguous lang.Shape = "ambiguous"
+
+const dumpLiteral = "flag"
+
+var (
+	countedSource = facts.Source{Kind: facts.SourceCounted, Certainty: facts.CertaintyPossible}
+	demotedSource = facts.Source{Kind: facts.SourceDemoted, Certainty: facts.CertaintyUnknown}
+
+	countedValueTests = []lang.ValueKind{
+		lang.ValueBool,
+		lang.ValueNumber,
+		lang.ValueDate,
+		lang.ValueDataCall,
+		lang.ValueScope,
+		lang.ValueString,
+	}
+
+	literalValueKinds = []lang.ValueKind{
+		lang.ValueBool,
+		lang.ValueNumber,
+		lang.ValueDate,
+	}
+)
+
 type counter struct {
-	builder *builder
-
-	// contexts is the walk of the file being counted, and holders where the
-	// keys of each statement's block are counted. Both are reused from file
-	// to file.
-	contexts []lang.Context
-	holders  []holder
-
-	// colorSuffix is how a key of the file being counted ends when its block
-	// of plain numbers is a color, "" if it has no such keys.
+	builder     *builder
+	records     []lang.Record
+	holders     []holder
 	colorSuffix string
-
-	// isGUI is whether the file being counted is a GUI file.
-	isGUI bool
-
-	// fields maps a field of the schema to the worker's own copy, which it
-	// counts into.
-	fields map[*lang.Field]*lang.Field
-
-	// tallies holds the counts of a field that only decide what it takes and
-	// that the schema does not keep.
-	tallies map[*lang.Field]*tally
-
-	// arguments maps a command to the field the keys of its block are
-	// counted into.
-	arguments map[*lang.Definition]*lang.Field
-
-	// definitions maps a database to the field its definitions' keys are
-	// counted into. defined holds the names each database's files define.
+	isGUI       bool
+	fields      map[*lang.Field]*lang.Field
+	values      map[*lang.Field]map[string]int
+	tallies     map[*lang.Field]*fieldTally
+	arguments   map[*lang.Symbol]*lang.Field
 	definitions map[string]*lang.Field
 	defined     map[string]map[string]bool
-
-	// messages holds the key of every localization message, in any language.
-	messages map[string]bool
-
-	// unlisted holds the steps of data calls a text writes that no dump
-	// declares for their type, each as Type.step.
-	unlisted map[string]bool
-
-	// prefixed counts, for each link that takes a name after a colon, each
-	// name written after it.
-	prefixed map[string]map[string]int
+	locKeys     map[string]bool
+	unlisted    map[string]bool
+	prefixed    map[string]map[string]int
 }
 
-// holder says where the keys written inside one statement are counted.
 type holder struct {
-	// field is where the keys are counted, nil where they are no fields.
-	field *lang.Field
-
-	// isShaped is whether the keys are evidence of what the block holds, as
-	// an effect among them says it holds effects.
+	field    *lang.Field
 	isShaped bool
-
-	// keys holds the keys a definition has written so far, so a key written
-	// twice counts once. It is nil for a statement that is no plain
-	// definition.
-	keys map[string]bool
+	keys     map[string]bool
 }
 
-// tally holds the counts that only decide what a field takes. The schema
-// does not keep them.
-type tally struct {
-	// colors is how many of the field's blocks are colors, and definitions
-	// how many definitions write the field.
+type fieldTally struct {
 	colors      int
 	definitions int
-
-	// shapes counts the keys of each kind of script in the field's blocks.
-	shapes map[lang.Shape]int
-
-	// proof is the kinds of block every scripted definition called in the
-	// field's blocks may be called from.
-	proof proof
+	shapes      map[lang.Shape]int
+	proof       shapeProof
 }
 
-// proof is the kinds of block a set of scripted definitions may all be
-// called from. isSet is false until the first is added; shapes is then empty
-// when they share no kind.
-type proof struct {
+type shapeProof struct {
 	shapes []lang.Shape
 	isSet  bool
 }
 
-// shapeAmbiguous marks a key that is no evidence of what its block holds,
-// because it fits more than one kind of block. No block has this shape.
-const shapeAmbiguous lang.Shape = "ambiguous"
-
-// countVanilla walks every file the game ships and gives the schema what the
-// counts show. Several workers parse at once, so parse must be safe to call
-// concurrently. It fails only if no script file could be parsed.
-func (b *builder) countVanilla(listing []files.File, parse func(path string) (*jomini.Tree, error)) error {
+func (b *builder) countVanilla(
+	listing []files.File, parse func(path string) (*jomini.Tree, error),
+) error {
 	localizing := slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool {
 		return file.Format != files.FormatLocalization
 	})
-	listing = slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool { return !file.Format.IsScript() })
+	listing = slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool {
+		return !file.Format.IsScript()
+	})
 
-	// the files that declare scripted definitions are read first, so that a
-	// key that calls one is counted as a call
-	declaring := slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool { return !b.Declares(file) })
+	declaring := slices.DeleteFunc(slices.Clone(listing), func(file files.File) bool {
+		return !b.Declares(file)
+	})
 	b.ResolveRelays(b.DeclareFiles(declaring, parse), nil)
 
 	counters := make([]*counter, files.Workers)
 	for worker := range counters {
 		counters[worker] = &counter{
-			builder: b, fields: map[*lang.Field]*lang.Field{}, tallies: map[*lang.Field]*tally{},
-			arguments: map[*lang.Definition]*lang.Field{}, definitions: map[string]*lang.Field{},
-			defined: map[string]map[string]bool{}, messages: map[string]bool{}, unlisted: map[string]bool{},
-			prefixed: map[string]map[string]int{},
+			builder:     b,
+			fields:      make(map[*lang.Field]*lang.Field),
+			values:      make(map[*lang.Field]map[string]int),
+			tallies:     make(map[*lang.Field]*fieldTally),
+			arguments:   make(map[*lang.Symbol]*lang.Field),
+			definitions: make(map[string]*lang.Field),
+			defined:     make(map[string]map[string]bool),
+			locKeys:     make(map[string]bool),
+			unlisted:    make(map[string]bool),
+			prefixed:    make(map[string]map[string]int),
 		}
 	}
 
-	lang.EachParsed(localizing, func(path string) (*loc.File, error) {
-		text, err := files.ReadText(path)
+	lang.EachParsed(localizing, func(filePath string) (*loc.File, error) {
+		text, err := files.ReadText(filePath)
 		if err != nil {
 			return nil, err
 		}
 
-		return loc.Parse(text.Text, path), nil
+		return loc.Parse(text.Text, filePath), nil
 	}, func(worker, _ int, file *loc.File) {
-		for _, message := range file.Messages {
-			// the copy keeps the key from holding the file's text in memory
-			if !counters[worker].messages[message.Key] {
-				counters[worker].messages[strings.Clone(message.Key)] = true
+		for _, entry := range file.Entries {
+			if !counters[worker].locKeys[entry.Key] {
+				counters[worker].locKeys[strings.Clone(entry.Key)] = true
 			}
 
-			counters[worker].countUnlisted(message.Segments, "")
+			counters[worker].countUnlisted(entry.Segments, "")
 		}
 	})
 
-	failures := lang.EachParsed(listing, parse, func(worker, index int, tree *jomini.Tree) {
-		counter, file := counters[worker], listing[index]
-		counter.isGUI = file.Format == files.FormatGUI
-		counter.colorSuffix = lang.FileTypes[strings.ToLower(path.Ext(file.Rel))].ColorSuffix
-		counter.count(tree, file)
+	failures := lang.EachParsed(listing, parse, func(worker, idx int, tree *jomini.Tree) {
+		c, file := counters[worker], listing[idx]
+		c.isGUI = file.Format == files.FormatGUI
+		if c.isGUI {
+			c.colorSuffix = "color"
+		} else {
+			c.colorSuffix = ""
+		}
+
+		c.countFile(tree, file)
 	})
 
 	for _, other := range counters[1:] {
-		counters[0].add(other)
+		counters[0].mergeFrom(other)
 	}
 
-	counters[0].resolveCounts()
+	counters[0].finalizeCounts()
 
-	// the declaring files are read again, now that the fields are counted,
-	// to work out what each parameter takes
 	winners := b.DeclareFiles(declaring, parse)
 	b.TypeParameters(winners)
 	b.ResolveRelays(winners, nil)
@@ -176,131 +151,115 @@ func (b *builder) countVanilla(listing []files.File, parse func(path string) (*j
 	return nil
 }
 
-// count walks one file and counts each of its statements. The file's own
-// statement is counted only where the file is one definition.
-func (c *counter) count(tree *jomini.Tree, file files.File) {
-	c.contexts, _ = c.builder.Walk(tree, file, c.contexts)
-	c.holders = slices.Grow(c.holders[:0], len(c.contexts))[:len(c.contexts)]
+func (c *counter) countFile(tree *jomini.Tree, file files.File) {
+	c.records, _ = c.builder.Walk(tree, file, c.records)
+	c.holders = slices.Grow(c.holders[:0], len(c.records))[:len(c.records)]
 	c.holders[0] = holder{}
 
-	for position := range c.contexts {
-		statement, context := int32(position), &c.contexts[position]
-		if statement > 0 || context.Definition != nil {
-			c.countStatement(tree, statement, context)
+	for pos := range c.records {
+		stmt, rec := int32(pos), &c.records[pos]
+		if stmt > 0 || rec.Definition != nil || c.isKeylessFrame(rec) {
+			c.countStatement(tree, stmt, rec)
 		}
 	}
 }
 
-// countStatement counts one statement and settles where the keys inside it
-// are counted.
-func (c *counter) countStatement(tree *jomini.Tree, statement int32, context *lang.Context) {
-	current := tree.Statements[statement]
-
-	// nothing is around the file's own statement
+func (c *counter) countStatement(tree *jomini.Tree, stmt int32, rec *lang.Record) {
+	current := tree.Statements[stmt]
 	var parent holder
-	if statement > 0 {
+	if stmt > 0 && !isAroundArgument(rec) {
 		parent = c.holders[current.Parent]
 	}
 
-	c.countDefinition(context)
+	c.countDefinition(rec)
 	c.countPrefixes(tree, current)
-	if value := tree.Unquoted(current.Value); c.isGUI && strings.Contains(value, "[") {
-		c.countUnlisted(loc.Segments(value, 0), context.Datacontext)
+	if val := tree.Unquoted(current.Value); c.isGUI && strings.Contains(val, "[") {
+		c.countUnlisted(loc.Segments(val, 0), rec.DataContext)
 	}
 
 	if parent.isShaped {
-		c.countShape(parent.field, tree, statement, context)
+		c.countShape(parent.field, tree, stmt, rec)
 	}
 
 	var next holder
 	block := current.IsBlock()
-	field := c.countField(parent, tree, statement, context)
-	if valueField := c.findValueField(parent, field, current, context); valueField != nil {
-		valueField.Vanilla.Values = addCounts(valueField.Vanilla.Values, map[string]int{tree.Text(current.Value): 1})
+	field := c.countField(parent, tree, stmt, rec)
+	if valField := c.findValueField(parent, field, current, rec); valField != nil {
+		c.values[valField] = addCounts(c.values[valField], map[string]int{tree.Text(current.Value): 1})
 	}
 
 	switch {
-	// the numbers in a color's block are its parts, not values
-	case field != nil && (!block || !c.isColor(tree, statement, tree.Text(current.Key))):
+	case field != nil && (!block || !c.isColor(tree, stmt, tree.Text(current.Key))):
 		next.field = field
 
-	// the keys inside a keyword such as if are counted where the keys
-	// around it are
-	case context.Keyword != nil && context.Keyword.Shape == lang.ShapeEnclosing:
-		c.holders[statement] = parent
+	case holdsAround(rec):
+		c.holders[stmt] = parent
 
 		return
 
-	case context.Defines && context.Category == lang.CategoryDefinition && context.Definition.Mode == "":
-		next = holder{field: mirror(c.definitions, context.Database), keys: map[string]bool{}}
+	case rec.Defines && rec.Category == lang.CategoryDefinition && rec.Definition.Mode == "":
+		next = holder{field: mirror(c.definitions, rec.Database), keys: make(map[string]bool)}
 		mirror(c.tallies, next.field).definitions++
 
-	case context.Defines && context.Category == lang.CategoryDefinition, c.isFrame(context):
-		next.field = mirror(c.definitions, context.Database)
+	case (rec.Defines && rec.Category == lang.CategoryDefinition) || c.isKeylessFrame(rec):
+		next.field = mirror(c.definitions, rec.Database)
 
-	// the keys in a command's block are its arguments, and no evidence of
-	// what the block holds
-	case context.Category == lang.CategoryCommand && block:
-		next.field = mirror(c.arguments, context.Command)
+	case rec.Category == lang.CategorySymbol && block && rec.Symbol != nil:
+		next.field = mirror(c.arguments, rec.Symbol)
 		block = false
 
-	// the keys in the block of a keyword that has a field, such as a
-	// random_list's branch, are counted into that field
-	case context.Category == lang.CategoryKeyword && block && context.Field != nil:
-		next.field = mirror(c.fields, context.Field)
+	case rec.Category == lang.CategoryKeyword && block && rec.Field != nil:
+		next.field = mirror(c.fields, rec.Field)
 		block = false
 	}
 
 	next.isShaped = next.field != nil && block
-	c.holders[statement] = next
+	c.holders[stmt] = next
 }
 
-// countDefinition records the name a statement defines in its database, and
-// also a second name a key gives a definition, as a trait's group does.
-func (c *counter) countDefinition(context *lang.Context) {
-	if !context.Defines || context.Category != lang.CategoryDefinition && !context.Definition.Alias {
+func holdsAround(rec *lang.Record) bool {
+	return rec != nil && rec.Construct != nil && rec.Construct.Field != nil &&
+		rec.Construct.Field.Shape == lang.ShapeAround
+}
+
+// isAroundArgument reports whether rec is an argument of a construct such as custom_description,
+// whose block otherwise holds what the block around it does.
+func isAroundArgument(rec *lang.Record) bool {
+	return holdsAround(rec.Parent) && rec.Parent.Construct.Field.Child(rec.Label) != nil
+}
+
+func (c *counter) countDefinition(rec *lang.Record) {
+	if !rec.Defines || (rec.Category != lang.CategoryDefinition && !rec.Definition.Alias) {
 		return
 	}
 
-	mirrorSet(c.defined, context.Definition.Database)[context.Definition.Name] = true
+	mirrorSet(c.defined, rec.Definition.Database)[rec.Definition.Name] = true
 }
 
-// countPrefixes counts the names a statement writes after a link's colon,
-// as norse in culture:norse, for links whose database is not known yet.
 func (c *counter) countPrefixes(tree *jomini.Tree, current jomini.Statement) {
 	for _, span := range []jomini.Span{tree.UnquotedSpan(current.Key), tree.UnquotedSpan(current.Value)} {
-		// most keys and values have no colon, and need no splitting
 		if !strings.Contains(tree.Text(span), ":") {
 			continue
 		}
 
-		for _, link := range jomini.Links(tree.Text(span), span.Start) {
-			prefix := tree.Text(link.Prefix)
-			if !link.Prefix.IsEmpty() && c.builder.isVoted(prefix) {
-				c.prefixed[prefix] = addCounts(c.prefixed[prefix], map[string]int{tree.Text(link.Name): 1})
+		for _, step := range jomini.Steps(tree.Text(span), span.Start) {
+			prefix := tree.Text(step.Prefix)
+			if !step.Prefix.IsEmpty() && c.builder.isVotedPrefix(prefix) {
+				c.prefixed[prefix] = addCounts(c.prefixed[prefix], map[string]int{tree.Text(step.Name): 1})
 			}
 		}
 	}
 }
 
-// dumpLiteral is what the dumps give as the scope of a link whose name is
-// just a word and names nothing, as the_boss in flag:the_boss.
-const dumpLiteral = "flag"
-
-// isVoted reports whether the names written after a link's colon are
-// counted to find their database: the link takes a name, its database is
-// not known yet, and its name is not just a word.
-func (b *builder) isVoted(prefix string) bool {
+func (b *builder) isVotedPrefix(prefix string) bool {
 	database, exists := b.LookupPrefix(prefix)
 
-	return exists && database == "" && b.LookupLink(prefix, true).Target != dumpLiteral
+	return exists && database == "" && b.LookupEventTarget(prefix, true).Target != dumpLiteral
 }
 
-// addCounts adds each count of the second map to the first, made if it is
-// nil, and returns the first.
 func addCounts[K comparable](total, added map[K]int) map[K]int {
 	if len(added) > 0 && total == nil {
-		total = map[K]int{}
+		total = make(map[K]int, len(added))
 	}
 
 	for key, count := range added {
@@ -310,30 +269,25 @@ func addCounts[K comparable](total, added map[K]int) map[K]int {
 	return total
 }
 
-// countUnlisted records the steps of a text's data calls that no dump
-// declares.
-func (c *counter) countUnlisted(segments []loc.Segment, datacontext string) {
-	for _, segment := range segments {
-		if segment.Call == nil {
+func (c *counter) countUnlisted(segments []loc.Segment, dataContext string) {
+	for _, seg := range segments {
+		if seg.DataCall == nil {
 			continue
 		}
 
-		if step, before, ok := c.builder.FindUnlisted(*segment.Call, datacontext); ok {
-			c.unlisted[before+"."+segment.Call.Steps[step].Text] = true
+		if step, before, ok := c.builder.FindUnlisted(*seg.DataCall, dataContext); ok {
+			c.unlisted[before+"."+seg.DataCall.Steps[step].Text] = true
 		}
 	}
 }
 
-// countShape counts one key as evidence of what the block around it holds:
-// an effect of effects, a trigger of triggers, and a call of a scripted
-// definition of the blocks it may be called from.
-func (c *counter) countShape(field *lang.Field, tree *jomini.Tree, statement int32, context *lang.Context) {
-	if tree.Statements[statement].Key.IsEmpty() {
+func (c *counter) countShape(field *lang.Field, tree *jomini.Tree, stmt int32, rec *lang.Record) {
+	if tree.Statements[stmt].Key.IsEmpty() {
 		return
 	}
 
-	key := c.builder.FindCallee(tree, statement)
-	if context.Category == lang.CategoryCall {
+	key := c.builder.FindCallee(tree, stmt)
+	if rec.Category == lang.CategoryDataCall {
 		if called := c.resolveProof(key); called.isSet {
 			if len(called.shapes) > 0 {
 				mirror(c.tallies, field).proof.narrow(called.shapes)
@@ -343,135 +297,139 @@ func (c *counter) countShape(field *lang.Field, tree *jomini.Tree, statement int
 		}
 	}
 
-	if shape := c.resolveKeyShape(key, context); shape != "" {
+	if shape := c.resolveKeyShape(key, rec); shape != "" {
 		counts := mirror(c.tallies, field)
 		counts.shapes = addCounts(counts.shapes, map[lang.Shape]int{shape: 1})
 	}
 }
 
-// resolveProof returns the kinds of block a scripted name may be called
-// from: those every database that defines it allows. It is unset if no
-// database defines the name.
-func (c *counter) resolveProof(key string) proof {
-	var called proof
-	for _, database := range lang.Called {
-		if c.builder.LookupScripted(nil, database, key) != nil {
-			called.narrow(c.builder.Databases[database].Declaration.Proves())
+func (c *counter) resolveProof(key string) shapeProof {
+	var called shapeProof
+	for _, dbName := range c.builder.CallableDatabases {
+		if c.builder.LookupScripted(nil, dbName, key) != nil && c.builder.Databases[dbName] != nil {
+			called.narrow(provesShapes(c.builder.Databases[dbName]))
 		}
 	}
 
 	return called
 }
 
-// narrow keeps of the proof's kinds of block only those also given.
-func (p *proof) narrow(shapes []lang.Shape) {
+func provesShapes(db *lang.Database) []lang.Shape {
+	var shapes []lang.Shape
+	for _, caller := range db.Callers {
+		switch caller {
+		case lang.CallEffect:
+			shapes = append(shapes, lang.ShapeEffects)
+		case lang.CallTrigger:
+			shapes = append(shapes, lang.ShapeTriggers)
+		case lang.CallValue:
+			shapes = append(shapes, lang.ShapeSteps)
+		}
+	}
+
+	return shapes
+}
+
+func (p *shapeProof) narrow(shapes []lang.Shape) {
 	if !p.isSet {
 		p.shapes, p.isSet = slices.Clone(shapes), true
 
 		return
 	}
 
-	p.shapes = slices.DeleteFunc(p.shapes, func(shape lang.Shape) bool { return !slices.Contains(shapes, shape) })
+	p.shapes = slices.DeleteFunc(p.shapes, func(shape lang.Shape) bool {
+		return !slices.Contains(shapes, shape)
+	})
 }
 
-// resolveKeyShape returns what a key says about the block it is written in,
-// or "" where it is no evidence: a link, a list's iterator, a parameter or a
-// call. A key that can only be a field says modifiers for a modifier's name,
-// else fields; a name that is both a modifier's and a command's is
-// ambiguous.
-func (c *counter) resolveKeyShape(key string, context *lang.Context) lang.Shape {
-	if shape, ok := c.resolveKeywordShape(strings.ToLower(key)); ok {
+func (c *counter) resolveKeyShape(key string, rec *lang.Record) lang.Shape {
+	if shape, ok := c.resolveConstructShape(strings.ToLower(key)); ok {
 		return shape
 	}
 
 	switch {
-	case context.Category == lang.CategoryKeyword, context.Category == lang.CategoryParameter:
+	case rec.Category == lang.CategoryKeyword || rec.Category == lang.CategoryParameter:
 		return ""
-	case context.Category == lang.CategoryCommand && context.Command != nil:
-		return c.resolveCommandShape(key, context.Command)
-	case !c.isUnexplained(key, context):
+	case rec.Category == lang.CategorySymbol && rec.Symbol != nil:
+		return c.resolveSymbolShape(key, rec.Symbol)
+	case !c.isUnexplainedKey(key, rec):
 		return ""
 	case !c.builder.DeclaresModifier(key):
 		return lang.ShapeFields
-	case c.builder.FindCommand(key) != nil:
+	case c.builder.FindSymbol(key) != nil:
 		return shapeAmbiguous
+	default:
+		return lang.ShapeModifiers
 	}
-
-	return lang.ShapeModifiers
 }
 
-// resolveKeywordShape returns what a keyword, given in lower case, says
-// about its block: the one kind of block it is written in, or what its
-// command says. A keyword with no class says nothing, since its key is a
-// common field too. It returns false if the key is no keyword that may be
-// written in any block.
-func (c *counter) resolveKeywordShape(key string) (lang.Shape, bool) {
-	dialect := lang.LookupDialect(c.builder.Game)
-	for _, keyword := range lang.Keywords {
-		if keyword.Key != key || keyword.Parent != "" || !dialect.Matches(keyword.Games) {
-			continue
-		}
-
-		command := c.builder.FindCommand(key)
-		switch {
-		case keyword.Class == "":
-		case len(keyword.Holders) == 1:
-			return keyword.Holders[0], true
-		case len(keyword.Holders) == 0 && command != nil:
-			return c.resolveCommandShape(key, command), true
-		}
-
-		return "", true
+func (c *counter) resolveConstructShape(key string) (lang.Shape, bool) {
+	isKey := func(sym *lang.Symbol) bool { return strings.EqualFold(sym.Key, key) }
+	symbols, pos := c.builder.Constructs, slices.IndexFunc(c.builder.Constructs, isKey)
+	if pos < 0 {
+		symbols, pos = c.builder.StepSymbols, slices.IndexFunc(c.builder.StepSymbols, isKey)
 	}
 
-	return "", false
-}
-
-// resolveCommandShape returns what a command says about its block: triggers
-// for a trigger, effects for an effect. An iterator, a link or a name that
-// is both says nothing. A name that is also a modifier's, or written in a
-// letter case the dumps do not use, is ambiguous.
-func (c *counter) resolveCommandShape(key string, command *lang.Definition) lang.Shape {
-	if _, isIterator := lang.MatchListIterator(key); isIterator {
-		return ""
+	if pos < 0 || symbols[pos].Plain {
+		return "", pos >= 0
 	}
 
-	effects, triggers := c.builder.Databases[lang.DumpEffects].Definitions, c.builder.Databases[lang.DumpTriggers].Definitions
+	shapes := slices.DeleteFunc(slices.Clone(symbols[pos].Shapes), lang.Shape.HoldsSteps)
 	switch {
-	case command.Database == lang.DumpLinks, effects[command.Key] != nil && triggers[command.Key] != nil:
-		return ""
-	case c.builder.DeclaresModifier(key), effects[key] == nil && triggers[key] == nil:
-		return shapeAmbiguous
-	case command.Database == lang.DumpTriggers:
-		return lang.ShapeTriggers
+	case len(shapes) == 1:
+		return shapes[0], true
+
+	case len(shapes) == 0 && len(symbols[pos].Shapes) > 0:
+		return lang.ShapeSteps, true
+
+	case len(shapes) == 0:
+		if found := c.builder.FindSymbol(key); found != nil {
+			return c.resolveSymbolShape(key, found), true
+		}
 	}
 
-	return lang.ShapeEffects
+	return "", true
 }
 
-// isUnexplained reports whether a key can only be a field of the block
-// around it: the walk found nothing else it could be, took it for a field,
-// or took it for a call of a name nothing defines.
-func (c *counter) isUnexplained(key string, context *lang.Context) bool {
-	switch context.Category {
+func (c *counter) resolveSymbolShape(key string, sym *lang.Symbol) lang.Shape {
+	if _, _, isList := c.builder.MatchListWord(key); isList {
+		return ""
+	}
+
+	effects := c.builder.Databases[lang.EffectsDatabase].Symbols
+	triggers := c.builder.Databases[lang.TriggersDatabase].Symbols
+	switch {
+	case sym.Database == lang.EventTargetsDatabase || (effects[sym.Key] != nil && triggers[sym.Key] != nil):
+		return ""
+	case c.builder.DeclaresModifier(key) || (effects[key] == nil && triggers[key] == nil):
+		return shapeAmbiguous
+	case sym.Database == lang.TriggersDatabase:
+		return lang.ShapeTriggers
+	default:
+		return lang.ShapeEffects
+	}
+}
+
+func (c *counter) isUnexplainedKey(key string, rec *lang.Record) bool {
+	switch rec.Category {
 	case lang.CategoryNone, lang.CategoryField, lang.CategoryReference:
 		return true
 
-	case lang.CategoryCall:
-		_, isIterator := lang.MatchListIterator(key)
+	case lang.CategoryDataCall:
+		_, _, isList := c.builder.MatchListWord(key)
 
-		return context.Field == nil && (!isIterator || c.builder.Lists == "")
+		return rec.Field == nil && (!isList || c.builder.Lists == "")
 	}
 
 	return false
 }
 
-// countField counts a statement's key as a field of the block around it and
-// returns that field, or nil where the key is no field there.
-func (c *counter) countField(parent holder, tree *jomini.Tree, statement int32, context *lang.Context) *lang.Field {
-	current := tree.Statements[statement]
+func (c *counter) countField(
+	parent holder, tree *jomini.Tree, stmt int32, rec *lang.Record,
+) *lang.Field {
+	current := tree.Statements[stmt]
 	key := tree.Unquoted(current.Key)
-	if parent.field == nil || current.Key.IsEmpty() || isOwnDefinition(context) || !c.isUnexplained(key, context) {
+	if parent.field == nil || current.Key.IsEmpty() || isOwnDefinition(rec) || !c.isUnexplainedKey(key, rec) {
 		return nil
 	}
 
@@ -480,16 +438,16 @@ func (c *counter) countField(parent holder, tree *jomini.Tree, statement int32, 
 		key = jomini.NumberKey
 	}
 
-	field := parent.field.BuildChild(key, lang.SourceNone)
-	field.Vanilla.Count++
+	field := parent.field.BuildChild(key, countedSource)
+	field.SeenCount++
 	if parent.keys != nil && !parent.keys[key] {
 		parent.keys[key] = true
 		mirror(c.tallies, field).definitions++
 	}
 
 	if current.IsBlock() {
-		field.Vanilla.Blocks++
-		if c.isColor(tree, statement, rawKey) {
+		field.BlockCount++
+		if c.isColor(tree, stmt, rawKey) {
 			mirror(c.tallies, field).colors++
 		}
 	}
@@ -497,42 +455,34 @@ func (c *counter) countField(parent holder, tree *jomini.Tree, statement int32, 
 	return field
 }
 
-// isOwnDefinition reports whether a statement makes a definition. A key that
-// only gives a definition a second name, as a trait's group does, does not.
-func isOwnDefinition(context *lang.Context) bool {
-	return context.Defines && !context.Definition.Alias
+func isOwnDefinition(rec *lang.Record) bool {
+	return rec.Defines && !rec.Definition.Alias
 }
 
-// isColor reports whether a block is a color. A block with a color tag, as
-// rgb { 255 0 0 }, is one. A block of three or four plain numbers is one
-// only under a key that ends as the file's kind says a color's key does.
-func (c *counter) isColor(tree *jomini.Tree, statement int32, key string) bool {
-	_, ok := jomini.ToColor(tree, statement)
+func (c *counter) isColor(tree *jomini.Tree, stmt int32, key string) bool {
+	_, ok := jomini.ToColor(tree, stmt)
 
-	return ok && (!tree.Statements[statement].Tag.IsEmpty() || c.colorSuffix != "" && strings.HasSuffix(key, c.colorSuffix))
+	return ok && (!tree.Statements[stmt].Tag.IsEmpty() ||
+		(c.colorSuffix != "" && strings.HasSuffix(key, c.colorSuffix)))
 }
 
-// findValueField returns the field a statement's value is counted at: its
-// key's field, its command's arguments, or for a value written alone in a
-// block, that block's field. It returns nil for a block, a definition or a
-// statement with no value.
-func (c *counter) findValueField(parent holder, field *lang.Field, current jomini.Statement, context *lang.Context) *lang.Field {
+func (c *counter) findValueField(
+	parent holder, field *lang.Field, current jomini.Statement, rec *lang.Record,
+) *lang.Field {
 	switch {
-	case current.IsBlock() || current.Value.IsEmpty() || isOwnDefinition(context):
+	case current.IsBlock() || current.Value.IsEmpty() || isOwnDefinition(rec):
 		return nil
 	case field != nil:
 		return field
-	case context.Category == lang.CategoryCommand && context.Command != nil:
-		return mirror(c.arguments, context.Command)
+	case rec.Category == lang.CategorySymbol && rec.Symbol != nil:
+		return mirror(c.arguments, rec.Symbol)
 	case current.IsListed():
 		return parent.field
+	default:
+		return nil
 	}
-
-	return nil
 }
 
-// mirror returns what a map holds under a key, putting a new value there
-// first if it has none.
 func mirror[K comparable, V any](values map[K]*V, key K) *V {
 	if values[key] == nil {
 		values[key] = new(V)
@@ -541,80 +491,66 @@ func mirror[K comparable, V any](values map[K]*V, key K) *V {
 	return values[key]
 }
 
-// mirrorSet returns the set a map holds under a key, putting an empty set
-// there first if it has none.
 func mirrorSet(sets map[string]map[string]bool, key string) map[string]bool {
 	if sets[key] == nil {
-		sets[key] = map[string]bool{}
+		sets[key] = make(map[string]bool)
 	}
 
 	return sets[key]
 }
 
-// lookupTally returns what the count kept for a field, the empty tally if
-// nothing.
-func (c *counter) lookupTally(field *lang.Field) tally {
+func (c *counter) lookupTally(field *lang.Field) fieldTally {
 	if counts := c.tallies[field]; counts != nil {
 		return *counts
 	}
 
-	return tally{}
+	return fieldTally{}
 }
 
-// isFrame reports whether a statement is the block of a definition with no
-// name, in a database whose definitions have none. Its keys are fields of
-// the database's definition.
-func (c *counter) isFrame(context *lang.Context) bool {
-	database := c.builder.Databases[context.Database]
+func (c *counter) isKeylessFrame(rec *lang.Record) bool {
+	db := c.builder.Databases[rec.Database]
 
-	return database != nil && context.Field == database.Field && context.Definition == nil
+	return db != nil && rec.Field == db.Field && rec.Definition == nil
 }
 
-// add adds everything another worker counted to what this one counted.
-func (c *counter) add(other *counter) {
+func (c *counter) mergeFrom(other *counter) {
 	for field, counted := range other.fields {
-		c.addField(mirror(c.fields, field), counted, other)
+		c.mergeCountedField(mirror(c.fields, field), counted, other)
 	}
 
-	for command, counted := range other.arguments {
-		c.addField(mirror(c.arguments, command), counted, other)
+	for sym, counted := range other.arguments {
+		c.mergeCountedField(mirror(c.arguments, sym), counted, other)
 	}
 
-	for database, counted := range other.definitions {
-		c.addField(mirror(c.definitions, database), counted, other)
+	for dbName, counted := range other.definitions {
+		c.mergeCountedField(mirror(c.definitions, dbName), counted, other)
 	}
 
-	for database, labels := range other.defined {
-		maps.Copy(mirrorSet(c.defined, database), labels)
+	for dbName, labels := range other.defined {
+		maps.Copy(mirrorSet(c.defined, dbName), labels)
 	}
 
-	maps.Copy(c.messages, other.messages)
+	maps.Copy(c.locKeys, other.locKeys)
 	maps.Copy(c.unlisted, other.unlisted)
-
 	for prefix, labels := range other.prefixed {
 		c.prefixed[prefix] = addCounts(c.prefixed[prefix], labels)
 	}
 }
 
-// addField adds what was counted at one field, and at every field inside
-// it, to another field. The tallies come from the given counter. A key no
-// source declared is marked as known from the game's files alone.
-func (c *counter) addField(field, counted *lang.Field, other *counter) {
-	addVanilla(&field.Vanilla, counted.Vanilla)
-	mirror(c.tallies, field).add(mirror(other.tallies, counted))
+func (c *counter) mergeCountedField(dst, counted *lang.Field, other *counter) {
+	dst.SeenCount += counted.SeenCount
+	dst.BlockCount += counted.BlockCount
+	if vals := other.values[counted]; len(vals) > 0 {
+		c.values[dst] = addCounts(c.values[dst], vals)
+	}
 
-	for key, child := range counted.Children {
-		c.addField(field.BuildChild(key, lang.SourceVanilla), child, other)
+	mirror(c.tallies, dst).add(mirror(other.tallies, counted))
+	for key, child := range counted.Fields {
+		c.mergeCountedField(dst.BuildChild(key, countedSource), child, other)
 	}
 }
 
-func addVanilla(vanilla *lang.Vanilla, counted lang.Vanilla) {
-	vanilla.Count += counted.Count
-	vanilla.Blocks += counted.Blocks
-	vanilla.Values = addCounts(vanilla.Values, counted.Values)
-}
-
-func (t *tally) add(counted *tally) {
+func (t *fieldTally) add(counted *fieldTally) {
 	t.colors += counted.colors
 	t.definitions += counted.definitions
 	t.shapes = addCounts(t.shapes, counted.shapes)
@@ -623,112 +559,120 @@ func (t *tally) add(counted *tally) {
 	}
 }
 
-// resolveCounts adds the count to the schema, makes a database for each
-// that the files define and the schema lacks, and then decides from the
-// counts what each field, star key and link takes.
-func (c *counter) resolveCounts() {
-	dialect := lang.LookupDialect(c.builder.Game)
-
+func (c *counter) finalizeCounts() {
 	for field, counted := range c.fields {
-		c.addField(field, counted, c)
+		c.mergeCountedField(field, counted, c)
 	}
 
-	for command, counted := range c.arguments {
-		c.addField(makeField(command, lang.SourceVanilla), counted, c)
+	for sym, counted := range c.arguments {
+		c.mergeCountedField(ensureSymbolField(sym, countedSource), counted, c)
 	}
 
-	for _, database := range slices.Sorted(maps.Keys(c.defined)) {
-		c.builder.buildDatabase(dialect, database, lang.Declaration{})
+	for _, dbName := range slices.Sorted(maps.Keys(c.defined)) {
+		c.ensureDatabase(dbName)
 	}
 
-	for database, counted := range c.definitions {
-		c.builder.buildDatabase(dialect, database, lang.Declaration{})
-		c.addField(c.builder.Databases[database].Field, counted, c)
+	for dbName, counted := range c.definitions {
+		c.ensureDatabase(dbName)
+		c.mergeCountedField(c.builder.Databases[dbName].Field, counted, c)
 	}
 
-	c.resolvePatterns()
-	c.builder.walkFields(c.resolveClaims)
+	c.resolveStarKeys()
+	c.builder.walkFields(c.resolveCountedField)
+	for field, vals := range c.values {
+		if field.Database != "" {
+			continue // one odd value must not hide every missing definition
+		}
 
-	// in a fixed order, since two spellings of one link may each claim it
+		for val := range vals {
+			field.OpenRef = field.OpenRef || !c.builder.MatchValue(field, val)
+		}
+	}
+
 	for _, prefix := range slices.Sorted(maps.Keys(c.prefixed)) {
 		c.resolvePrefix(prefix, c.prefixed[prefix])
 	}
 
-	for _, database := range c.builder.Databases {
-		c.demoteRequired(database.Field)
+	for _, db := range c.builder.Databases {
+		c.demoteRequired(db.Field)
 	}
 
+	c.discoverKeyPatterns()
 	c.builder.UnlistedCalls = c.unlisted
 }
 
-// resolvePatterns finds the star keys, as has_relation_*. A database makes
-// one where the dumps list a command for each of its definitions, at least
-// two, whose names differ only by the definition's name.
-func (c *counter) resolvePatterns() {
-	owners := map[string][]string{}
-	for database, labels := range c.defined {
+func (c *counter) ensureDatabase(name string) {
+	if c.builder.Databases[name] != nil {
+		return
+	}
+
+	c.builder.Databases[name] = &lang.Database{
+		Name:       name,
+		Rule:       lang.DatabaseRule{Name: name},
+		Field:      &lang.Field{Source: countedSource},
+		WinnerRule: lang.WinnerRule{Keep: cmp.Or(c.builder.overlay.Keep, lang.PolicyLast)},
+	}
+}
+
+func (c *counter) resolveStarKeys() {
+	owners := make(map[string][]string)
+	for dbName, labels := range c.defined {
 		for label := range labels {
-			owners[label] = append(owners[label], database)
+			owners[label] = append(owners[label], dbName)
 		}
 	}
 
-	type patternKey struct{ dump, pattern, database string }
-
-	// the commands of one dump that fit each star key, by the database whose
-	// names fill the star
-	members := map[patternKey][]*lang.Definition{}
-	for _, dump := range lang.CommandDatabases {
+	type starGroupKey struct{ dump, starKey, database string }
+	members := make(map[starGroupKey][]*lang.Symbol)
+	for _, dump := range lang.SymbolDatabases {
 		owner := c.builder.Databases[dump]
-		for _, command := range owner.Keys {
-			for pattern, label := range splitPattern(command) {
-				for _, database := range owners[label] {
-					key := patternKey{dump, pattern, database}
-					members[key] = append(members[key], owner.Definitions[command])
+		for _, symKey := range owner.Keys {
+			for starKey, label := range splitStarKey(symKey) {
+				for _, dbName := range owners[label] {
+					gk := starGroupKey{dump: dump, starKey: starKey, database: dbName}
+					members[gk] = append(members[gk], owner.Symbols[symKey])
 				}
 			}
 		}
 	}
 
-	for key, commands := range members {
-		// a name defined twice, or with an entry mode, is not counted as a
-		// definition
-		definitions := c.lookupTally(c.builder.Databases[key.database].Field).definitions
-		if len(commands) < 2 || len(commands) != definitions {
+	for gk, syms := range members {
+		definitions := c.lookupTally(c.builder.Databases[gk.database].Field).definitions
+		if len(syms) < 2 || len(syms) != definitions {
 			continue
 		}
 
-		// the star key takes its scopes and its keys from the first command
-		pattern := *commands[0]
-		pattern.Key, pattern.Star, pattern.Patterns = key.pattern, []string{key.database}, nil
-		owner := c.builder.Databases[key.dump]
-		owner.Patterns = append(owner.Patterns, &pattern)
-		for _, command := range commands {
-			command.Patterns = append(command.Patterns, &pattern)
+		starSym := *syms[0]
+		starSym.Key = gk.starKey
+		starSym.StarDatabases = []string{gk.database}
+		starSym.StarKeys = nil
+		owner := c.builder.Databases[gk.dump]
+		owner.StarKeys = append(owner.StarKeys, &starSym)
+		for _, sym := range syms {
+			sym.StarKeys = append(sym.StarKeys, &starSym)
 		}
 	}
 
-	order := func(first, second *lang.Definition) int {
-		return cmp.Or(strings.Compare(first.Key, second.Key), strings.Compare(first.Star[0], second.Star[0]))
+	order := func(a, b *lang.Symbol) int {
+		return cmp.Or(strings.Compare(a.Key, b.Key), strings.Compare(a.StarDatabases[0], b.StarDatabases[0]))
 	}
-	for _, dump := range lang.CommandDatabases {
+
+	for _, dump := range lang.SymbolDatabases {
 		owner := c.builder.Databases[dump]
-		slices.SortFunc(owner.Patterns, order)
-		for _, command := range owner.Definitions {
-			slices.SortFunc(command.Patterns, order)
+		slices.SortFunc(owner.StarKeys, order)
+		for _, sym := range owner.Symbols {
+			slices.SortFunc(sym.StarKeys, order)
 		}
 	}
 }
 
-// splitPattern yields every way to put a star in a command's name in place
-// of one or more of its parts between underscores, each with the parts the
-// star stands for. The whole name is never the star.
-func splitPattern(command string) iter.Seq2[string, string] {
+func splitStarKey(symKey string) iter.Seq2[string, string] {
 	return func(yield func(string, string) bool) {
-		parts := strings.Split(command, "_")
+		parts := strings.Split(symKey, "_")
 		for first := range parts {
 			for last := first + 1; last <= len(parts); last++ {
-				pattern := slices.Concat(parts[:first], []string{"*"}, parts[last:])
-				if len(pattern) > 1 && !yield(strings.Join(pattern, "_"), strings.Join(parts[first:last], "_")) {
+				star := slices.Concat(parts[:first], []string{"*"}, parts[last:])
+				if len(star) > 1 && !yield(strings.Join(star, "_"), strings.Join(parts[first:last], "_")) {
 					return
 				}
 			}
@@ -736,127 +680,135 @@ func splitPattern(command string) iter.Seq2[string, string] {
 	}
 }
 
-// walkFields calls visit once for every field of the schema: the fields of
-// each database's definitions, then the arguments of each command.
 func (b *builder) walkFields(visit func(field *lang.Field, isArgument bool)) {
 	each := func(root *lang.Field, isArgument bool) {
+		if root == nil {
+			return
+		}
+
 		visit(root, isArgument)
-		lang.WalkField(root, func(_ string, field *lang.Field) { visit(field, isArgument) })
-	}
-	for _, database := range b.Databases {
-		each(database.Field, false)
+		lang.WalkField(root, func(_ string, child *lang.Field) { visit(child, isArgument) })
 	}
 
-	// an effect and a trigger of one name share one field
-	visited := map[*lang.Field]bool{}
-	for _, dump := range lang.CommandDatabases {
-		for _, command := range b.Databases[dump].Definitions {
-			if command.Field != nil && !visited[command.Field] {
-				visited[command.Field] = true
-				each(command.Field, true)
+	for _, db := range b.Databases {
+		each(db.Field, false)
+	}
+
+	visited := make(map[*lang.Field]bool)
+	for _, dump := range lang.SymbolDatabases {
+		for _, sym := range b.Databases[dump].Symbols {
+			if sym.Field != nil && !visited[sym.Field] {
+				visited[sym.Field] = true
+				each(sym.Field, true)
 			}
 		}
 	}
 }
 
-// valueTests are the kinds of value the counts can show a field takes, in
-// the order they are tried.
-var valueTests = []lang.ValueType{
-	lang.ValueTypeBool, lang.ValueTypeNumber, lang.ValueTypeDate, lang.ValueTypeCall, lang.ValueTypeTarget,
-	lang.ValueTypeText,
-}
-
-// resolveClaims decides from the counts what one field takes. What another
-// source states is kept, except where it says only that the value is some
-// name, a block or a text: there the database the game's files show is
-// taken.
-func (c *counter) resolveClaims(field *lang.Field, isArgument bool) {
-	vanilla, counts := field.Vanilla, c.lookupTally(field)
-	if shape := resolveShapeClaim(counts); shape != "" {
-		field.Shape.Resolve(shape, lang.SourceVanilla)
+func (c *counter) resolveCountedField(field *lang.Field, isArgument bool) {
+	counts := c.lookupTally(field)
+	vals := c.values[field]
+	if shape := resolveCountedShape(counts); shape != "" && field.Shape == "" {
+		field.Shape = shape
+		if field.Source.Kind == 0 {
+			field.Source = countedSource
+		}
 	}
 
-	// a command's own block holds its arguments and the effects or triggers
-	// it runs, so its keys name no database unless a source says so
-	if !isArgument || field.Keys.IsStated() && field.Shape.IsStated() {
-		c.resolveKeys(field)
+	if !isArgument || (field.KeysDatabase != "" && field.Shape != "") {
+		c.resolveKeysDatabase(field)
 	}
 
-	claim, labels := field.Value.Value, c.listLabels(vanilla.Values)
-	// a doc names the kind of thing a value is, as <production method>, but
-	// the game may keep such things in another database, as EU5 does the
-	// unique production methods of its buildings; the files settle where
-	isDocKind := claim.ValueType == lang.ValueTypeReference && field.Value.Source == lang.SourceDocs &&
-		claim.Database != lang.File && !hasAll(labels, c.defined[claim.Database])
-	isOpen := claim.ValueType == lang.ValueTypeReference && claim.Database == "" || claim.ValueType == lang.ValueTypeBlock ||
-		claim.ValueType == lang.ValueTypeText || isDocKind
+	labels := c.listLabels(vals)
+	isDocRef := field.ValueKind == lang.ValueReference && field.Source.Kind == facts.SourceDocs &&
+		field.Database != lang.FilesDatabase && !hasAllValues(labels, c.defined[field.Database])
+	isOpen := (field.ValueKind == lang.ValueReference && field.Database == "") ||
+		field.ValueKind == lang.ValueBlock || field.ValueKind == lang.ValueString || isDocRef
 
-	// a source that says the value may name a database is trusted only if
-	// that database defines every name the game's files write there
-	if claim.ValueType == lang.ValueTypeTarget && claim.Database != "" && !hasAll(labels, c.defined[claim.Database]) {
-		field.Value.Source = lang.SourceVanilla
+	if field.ValueKind == lang.ValueScope && field.Database != "" &&
+		field.Source.Kind != facts.SourceFacts && !hasAllValues(labels, c.defined[field.Database]) {
+		field.Database = ""
+		if field.Source.Kind == facts.SourceDocs {
+			field.Source = demotedSource
+		}
 	}
 
-	// a field given numbers and script values takes a script value, and so
-	// does a field a source says takes a number where the game's files give
-	// it a script value
-	takesValue := (vanilla.Blocks == 0 || field.Shape.Value == lang.ShapeValue) && c.takesValues(vanilla.Values)
-	if field.Value.IsStated() && claim.ValueType == lang.ValueTypeNumber && takesValue {
-		field.Value.Value.Values = true
+	takesValue := (field.BlockCount == 0 || field.Shape == lang.ShapeSteps) && c.takesScriptValues(vals)
+	if field.HasValue() && field.ValueKind == lang.ValueNumber && takesValue {
+		field.TakesScriptValues = true
 	}
 
-	if field.Value.IsStated() && !isOpen {
+	if field.HasValue() && !isOpen {
 		return
 	}
 
-	// a number is the name of a definition where the same field is also
-	// given names that are no numbers, as character ids are
-	expected, ok := c.resolveReference(labels)
+	c.inferFieldValue(field, counts, vals, labels, takesValue)
+}
+
+func (c *counter) inferFieldValue(
+	field *lang.Field, counts fieldTally, vals, labels map[string]int, takesValue bool,
+) {
+	refDB, isNested, ok := c.resolveReferenceDatabase(labels)
 	namesNumbers := ok && slices.ContainsFunc(slices.Collect(maps.Keys(labels)), func(label string) bool {
 		return jomini.Classify(label) != jomini.ClassNumber
 	})
-	hasLiteral := slices.ContainsFunc(slices.Collect(maps.Keys(vanilla.Values)), func(value string) bool {
-		isName := namesNumbers && jomini.Classify(value) == jomini.ClassNumber && c.defined[expected.Database][value]
+	hasLiteral := slices.ContainsFunc(slices.Collect(maps.Keys(vals)), func(val string) bool {
+		isName := namesNumbers && jomini.Classify(val) == jomini.ClassNumber && c.defined[refDB][val]
 
-		return c.isLiteral(value) && !isName
+		return c.isLiteralValue(val) && !isName
 	})
 
-	// the names of game concepts and of GUI definitions are common words, so
-	// a field a source says takes a block or a text is not taken to name one
-	isConcept := expected.Database == c.builder.Concepts
-	isGUI := strings.HasPrefix(expected.Database, lang.GUIDatabasePrefix)
-	if ok && !hasLiteral && !isGUI && (!field.Value.IsStated() || claim.ValueType == lang.ValueTypeReference || !isConcept) {
-		field.Value = lang.Claim[lang.Expected]{Value: expected, Source: lang.SourceVanilla}
+	// A key another source declares keeps that source, and its counted value accuses nothing.
+	infer := func(kind lang.ValueKind) {
+		field.ValueKind = kind
+		field.OpenRef = field.OpenRef || field.Source.Outranks(countedSource)
+		field.Source.SetSource(countedSource)
+	}
 
+	isConcept := refDB == c.builder.Concepts
+	isGUI := strings.HasPrefix(refDB, "gui_")
+	if ok && !hasLiteral && !isGUI && (!field.HasValue() || field.ValueKind == lang.ValueReference || !isConcept) {
+		infer(lang.ValueReference)
+		field.Database = refDB
+		field.Nested = isNested
+
+		return
+	}
+
+	if field.HasValue() && field.Source.Outranks(countedSource) {
 		return
 	}
 
 	if takesValue {
-		field.Value.Resolve(lang.Expected{ValueType: lang.ValueTypeNumber, Values: true}, lang.SourceVanilla)
+		infer(lang.ValueNumber)
+		field.TakesScriptValues = true
 
 		return
 	}
 
 	switch {
-	// the arguments of a command have their values counted, but not how
-	// often they are written
-	case vanilla.Count == 0:
+	case field.SeenCount == 0:
 
-	case vanilla.Blocks == vanilla.Count && counts.colors == vanilla.Count:
-		field.Value.Resolve(lang.Expected{ValueType: lang.ValueTypeColor}, lang.SourceVanilla)
+	case field.BlockCount == field.SeenCount && counts.colors == field.SeenCount:
+		infer(lang.ValueColor)
 
-	case vanilla.Blocks == vanilla.Count:
-		field.Value.Resolve(lang.Expected{ValueType: lang.ValueTypeBlock}, lang.SourceVanilla)
+	case field.BlockCount == field.SeenCount:
+		infer(lang.ValueBlock)
 
-	case vanilla.Blocks == 0:
-		for _, valueType := range valueTests {
-			fits := len(vanilla.Values) > 0
-			for value := range vanilla.Values {
-				fits = fits && c.builder.MatchValue(lang.Expected{ValueType: valueType}, value)
+	case field.BlockCount == 0 && len(vals) > 0:
+		for _, kind := range countedValueTests {
+			probe := &lang.Field{ValueKind: kind}
+			fits := true
+			for val := range vals {
+				if !c.builder.MatchValue(probe, val) {
+					fits = false
+
+					break
+				}
 			}
 
 			if fits {
-				field.Value.Resolve(lang.Expected{ValueType: valueType}, lang.SourceVanilla)
+				infer(kind)
 
 				return
 			}
@@ -864,29 +816,23 @@ func (c *counter) resolveClaims(field *lang.Field, isArgument bool) {
 	}
 }
 
-// resolveShapeClaim returns what the blocks of a field hold, as the keys
-// counted in them show. Where some keys are math and others effects or
-// triggers, the block computes a number. It returns the unknown shape where
-// the keys disagree, and "" where they are evidence of nothing.
-func resolveShapeClaim(counts tally) lang.Shape {
-	_, hasValue := counts.shapes[lang.ShapeValue]
+func resolveCountedShape(counts fieldTally) lang.Shape {
+	_, hasSteps := counts.shapes[lang.ShapeSteps]
 	var shapes []lang.Shape
 	switch {
 	case counts.proof.isSet:
 		shapes = slices.Clone(counts.proof.shapes)
-		if hasValue {
-			shapes = slices.DeleteFunc(shapes, func(shape lang.Shape) bool { return shape != lang.ShapeValue })
+		if hasSteps {
+			shapes = slices.DeleteFunc(shapes, func(s lang.Shape) bool { return s != lang.ShapeSteps })
 		} else if len(shapes) > 1 {
-			shapes = slices.DeleteFunc(shapes, func(shape lang.Shape) bool { return shape == lang.ShapeValue })
+			shapes = slices.DeleteFunc(shapes, func(s lang.Shape) bool { return s == lang.ShapeSteps })
 		}
 
 	case len(counts.shapes) > 0:
 		shapes = slices.Sorted(maps.Keys(counts.shapes))
-		if hasValue {
-			// a block that computes a number may hold triggers and effects
-			// too
-			shapes = slices.DeleteFunc(shapes, func(shape lang.Shape) bool {
-				return shape == lang.ShapeTriggers || shape == lang.ShapeEffects
+		if hasSteps {
+			shapes = slices.DeleteFunc(shapes, func(s lang.Shape) bool {
+				return s == lang.ShapeTriggers || s == lang.ShapeEffects
 			})
 		}
 
@@ -905,115 +851,118 @@ func resolveShapeClaim(counts tally) lang.Shape {
 	return shapes[0]
 }
 
-// resolveKeys finds the database the keys of a field's block name, as the
-// keys of a culture's opinions block name cultures, where every key only
-// the game's files write there is a definition of one database. Those keys
-// are then counted together as one field that stands for any key. Where a
-// source states the database, only the keys that database defines in the
-// game's files are counted so, and every other key keeps its own field,
-// marked plain.
-func (c *counter) resolveKeys(field *lang.Field) {
-	takes := lang.ShapeRows[field.Shape.Value].Takes
-	if slices.Contains(takes, lang.DumpEffects) || slices.Contains(takes, lang.DumpTriggers) {
+func (c *counter) resolveKeysDatabase(field *lang.Field) {
+	if field.Shape.TakesDatabase(lang.EffectsDatabase, false) ||
+		field.Shape.TakesDatabase(lang.TriggersDatabase, false) {
 		return
 	}
 
-	isStated := field.Keys.IsStated()
-	keys := map[string]int{}
-	for key, child := range field.Children {
+	isStated := field.KeysDatabase != "" && !field.KeysInferred
+	keys := make(map[string]int)
+	for key, child := range field.Fields {
 		if key == lang.AnyKey || key == jomini.NumberKey {
 			continue
 		}
 
-		isDefined := c.defined[field.Keys.Value][key]
+		isDefined := c.defined[field.KeysDatabase][key]
 		child.Plain = isStated && !isDefined
-		if child.Source == lang.SourceVanilla && (!isStated || isDefined) {
-			keys[key] = child.Vanilla.Count
+		if child.Source.Kind == facts.SourceCounted && (!isStated || isDefined) {
+			keys[key] = child.SeenCount
 		}
 	}
 
-	expected, ok := lang.Expected{Database: field.Keys.Value}, len(keys) > 0
+	dbName, isNested, ok := field.KeysDatabase, false, len(keys) > 0
 	if !isStated {
-		expected, ok = c.resolveReference(c.listLabels(keys))
+		dbName, isNested, ok = c.resolveReferenceDatabase(c.listLabels(keys))
 	}
 
-	// keys never name game concepts, localization keys, GUI definitions
-	// (whose names are common words such as value) or a database with others
-	// nested in it
-	if !ok || expected.Nested || expected.Database == c.builder.Concepts || expected.Database == lang.Localization ||
-		strings.HasPrefix(expected.Database, lang.GUIDatabasePrefix) {
+	if !ok || isNested || dbName == c.builder.Concepts || dbName == lang.LocalizationDatabase ||
+		strings.HasPrefix(dbName, "gui_") {
 		return
 	}
 
-	merged := field.BuildChild(lang.AnyKey, lang.SourceVanilla)
+	merged := field.BuildChild(lang.AnyKey, countedSource)
 	for key := range keys {
-		c.addField(merged, field.Children[key], c)
-		delete(field.Children, key)
+		c.mergeCountedField(merged, field.Fields[key], c)
+		delete(field.Fields, key)
 	}
 
-	field.Keys.Resolve(expected.Database, lang.SourceVanilla)
+	if !isStated {
+		field.KeysDatabase = dbName
+		field.KeysInferred = true
+	}
 }
 
-// resolveReference returns what a set of names, as listLabels gives them,
-// all name: the one database that defines every one of them, or a database
-// that defines them with the databases nested in it. The game concepts count
-// only if no other database does, and the localization only if not even
-// they do. It returns false if no database or several define them all.
-func (c *counter) resolveReference(labels map[string]int) (lang.Expected, bool) {
+func (c *counter) resolveReferenceDatabase(labels map[string]int) (string, bool, bool) {
 	if len(labels) == 0 {
-		return lang.Expected{}, false
+		return "", false, false
 	}
 
-	var candidates []string
-	for database, names := range c.defined {
-		if hasAll(labels, names) {
-			candidates = append(candidates, database)
+	var matched []string
+	for dbName, names := range c.defined {
+		if hasAllValues(labels, names) {
+			matched = append(matched, dbName)
 		}
 	}
 
-	databases := slices.DeleteFunc(slices.Clone(candidates), func(database string) bool {
-		return database == c.builder.Concepts || c.isNamedFor(database, candidates)
+	databases := slices.DeleteFunc(slices.Clone(matched), func(dbName string) bool {
+		return dbName == c.builder.Concepts || c.isDuplicate(dbName, matched)
 	})
+	if len(databases) == 0 {
+		databases = c.listDatabasesWith(labels, func(db *lang.Database) []string { return db.AliasedBy })
+	}
+
 	isNested := false
 	if len(databases) == 0 {
-		for label, database := range c.builder.Databases {
-			members := []map[string]bool{c.defined[label]}
-			for _, member := range database.Nested {
-				members = append(members, c.defined[member])
-			}
-
-			if len(database.Nested) > 0 && hasAll(labels, members...) {
-				databases = append(databases, label)
-			}
-		}
-
+		databases = c.listDatabasesWith(labels, func(db *lang.Database) []string { return db.Nested })
 		isNested = len(databases) > 0
 	}
 
-	if len(databases) == 0 && slices.Contains(candidates, c.builder.Concepts) {
+	if len(databases) == 0 && slices.Contains(matched, c.builder.Concepts) {
 		databases = append(databases, c.builder.Concepts)
 	}
 
-	if len(databases) == 0 && hasAll(labels, c.messages) {
-		databases = append(databases, lang.Localization)
+	if len(databases) == 0 && hasAllValues(labels, c.locKeys) {
+		databases = append(databases, lang.LocalizationDatabase)
 	}
 
 	if len(databases) != 1 {
-		return lang.Expected{}, false
+		return "", false, false
 	}
 
-	return lang.Expected{ValueType: lang.ValueTypeReference, Database: databases[0], Nested: isNested}, true
+	return databases[0], isNested, true
 }
 
-// listLabels returns the names among a set of written values, each with how
-// often it is written. A quoted value counts as the name inside its quotes.
-// A value with a parameter, and a link, which names no definition, are left
-// out.
+// listDatabasesWith returns the databases that define every label together with their members.
+func (c *counter) listDatabasesWith(
+	labels map[string]int, listMembers func(db *lang.Database) []string,
+) []string {
+	var databases []string
+	for dbName, db := range c.builder.Databases {
+		members := listMembers(db)
+		if len(members) == 0 {
+			continue
+		}
+
+		sets := []map[string]bool{c.defined[dbName]}
+		for _, member := range members {
+			sets = append(sets, c.defined[member])
+		}
+
+		if hasAllValues(labels, sets...) {
+			databases = append(databases, dbName)
+		}
+	}
+
+	return databases
+}
+
 func (c *counter) listLabels(values map[string]int) map[string]int {
-	labels := map[string]int{}
+	labels := make(map[string]int)
 	for value, count := range values {
 		label := strings.Trim(value, `"`)
-		if jomini.Classify(label) != jomini.ClassParameter && !c.builder.IsLink(label) {
+		if jomini.Classify(label) != jomini.ClassParameter && !c.builder.IsEventTarget(label) &&
+			!slices.Contains(c.builder.EmptyValues, label) {
 			labels[label] += count
 		}
 	}
@@ -1021,8 +970,7 @@ func (c *counter) listLabels(values map[string]int) map[string]int {
 	return labels
 }
 
-// hasAll reports whether each value is in one of the sets.
-func hasAll(values map[string]int, sets ...map[string]bool) bool {
+func hasAllValues(values map[string]int, sets ...map[string]bool) bool {
 	for value := range values {
 		if !slices.ContainsFunc(sets, func(set map[string]bool) bool { return set[value] }) {
 			return false
@@ -1032,34 +980,41 @@ func hasAll(values map[string]int, sets ...map[string]bool) bool {
 	return true
 }
 
-// isNamedFor reports whether a database's definitions only repeat the names
-// of another of the candidates, so the other is the one a value names: it
-// sets one of them up, as history/titles does landed titles, or it is named
-// after several and is not the only candidate.
-func (c *counter) isNamedFor(label string, others []string) bool {
-	database := c.builder.Databases[label]
+// isDuplicate reports whether the keys of a database only repeat those of another match.
+func (c *counter) isDuplicate(dbName string, others []string) bool {
+	db := c.builder.Databases[dbName]
+	if db == nil {
+		return false
+	}
 
-	return database != nil && (database.Declaration.Target != "" && slices.Contains(others, database.Declaration.Target) ||
-		database.Declaration.Mirrors && len(others) > 1)
+	if db.Rule.Mirrors && len(others) > 1 {
+		return true
+	}
+
+	for _, src := range db.Rule.Sources {
+		for _, target := range src.Sets {
+			if slices.Contains(others, target) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
-// takesValues reports whether the values the game's files give a field show
-// it takes a number a script value may stand for: one value at least names
-// a script value, and every other is a number, a parameter, a link or a
-// command.
-func (c *counter) takesValues(values map[string]int) bool {
+func (c *counter) takesScriptValues(values map[string]int) bool {
 	names := c.defined[c.builder.Values]
 	hasValue := false
 	for value := range values {
 		text := strings.Trim(value, `"`)
 		class := jomini.Classify(text)
-		isCommand := c.builder.FindCommand(text) != nil
+		isSym := c.builder.FindSymbol(text) != nil
 		_, _, isCall := c.builder.FindKeyCall(text, 0)
 		switch {
 		case names[text]:
 			hasValue = true
-		case class == jomini.ClassNumber || class == jomini.ClassParameter || c.builder.IsLink(text) || isCommand || isCall:
-			// allowed
+		case class == jomini.ClassNumber || class == jomini.ClassParameter ||
+			c.builder.IsEventTarget(text) || isSym || isCall:
 		default:
 			return false
 		}
@@ -1068,73 +1023,153 @@ func (c *counter) takesValues(values map[string]int) bool {
 	return hasValue
 }
 
-// literalTypes are the kinds of value that name nothing.
-var literalTypes = []lang.ValueType{lang.ValueTypeBool, lang.ValueTypeNumber, lang.ValueTypeDate}
-
-// isLiteral reports whether a value is yes or no, a number or a date.
-func (c *counter) isLiteral(value string) bool {
-	return slices.ContainsFunc(literalTypes, func(valueType lang.ValueType) bool {
-		return c.builder.MatchValue(lang.Expected{ValueType: valueType}, value)
+func (c *counter) isLiteralValue(value string) bool {
+	return slices.ContainsFunc(literalValueKinds, func(kind lang.ValueKind) bool {
+		return c.builder.MatchValue(&lang.Field{ValueKind: kind}, value)
 	})
 }
 
-// resolvePrefix finds the database of the names written after one spelling
-// of a link's colon: the one that defines every such name the game's files
-// write, trying first the database of the scope the link leads to. The names
-// and their counts are kept on the link only for the dumps' own spelling;
-// another, as a GUI text's "Age:", is mostly prose.
 func (c *counter) resolvePrefix(prefix string, labels map[string]int) {
-	names, database := c.listLabels(labels), c.builder.findScopeDatabase(prefix)
-	expected, ok := lang.Expected{ValueType: lang.ValueTypeReference, Database: database}, database != ""
-	if !ok || !hasAll(names, c.defined[database]) {
-		expected, ok = c.resolveReference(names)
+	names, dbName := c.listLabels(labels), c.builder.findScopeDatabase(prefix)
+	ok := dbName != "" && hasAllValues(names, c.defined[dbName])
+	isNested := false
+	if !ok {
+		dbName, isNested, ok = c.resolveReferenceDatabase(names)
 	}
 
-	link := c.builder.LookupLink(prefix, true)
-	arguments := makeField(link, lang.SourceVanilla)
-	if link.Key == prefix+":" {
-		arguments.Vanilla = lang.Vanilla{Values: labels}
+	target := c.builder.LookupEventTarget(prefix, true)
+	if target == nil {
+		return
+	}
+
+	argField := ensureSymbolField(target, countedSource)
+	if target.Key == prefix+":" {
 		for _, count := range labels {
-			arguments.Vanilla.Count += count
+			argField.SeenCount += count
 		}
 	}
 
-	if ok {
-		arguments.Value.Resolve(expected, lang.SourceVanilla)
+	if ok && !argField.HasValue() {
+		argField.ValueKind = lang.ValueReference
+		argField.Database = dbName
+		argField.Nested = isNested
+		argField.Source = countedSource
 	}
 }
 
-// findScopeDatabase returns the database of the names written after a link
-// that may be written in any scope and leads to one, as title:x leads to a
-// landed title. It returns "" for any other link, and where no database
-// fits.
 func (b *builder) findScopeDatabase(prefix string) string {
-	command := b.LookupLink(prefix, true)
-	if command == nil || len(command.Scopes) > 0 || !b.IsScope(command.Target) {
+	target := b.LookupEventTarget(prefix, true)
+	if target == nil || len(target.Scopes) > 0 || !b.IsScope(target.Target) {
 		return ""
 	}
 
 	getters := b.DataTypes[lang.AnyScopeType].Functions
 	for _, name := range slices.Sorted(maps.Keys(getters)) {
-		database, ok := b.ResolveTypeDatabase(getters[name].Returns)
-		if ok && lang.ToPhrase(lang.DropGetter(name)) == lang.ToPhrase(command.Target) {
-			return database
+		dbName, ok := b.ResolveTypeDatabase(getters[name].Returns)
+		if ok && lang.ToPhrase(lang.DropGetter(name)) == lang.ToPhrase(target.Target) {
+			return dbName
 		}
 	}
 
-	database, _ := b.ResolveTypeDatabase(command.Target)
+	dbName, _ := b.ResolveTypeDatabase(target.Target)
 
-	return database
+	return dbName
 }
 
-// demoteRequired stops a key from being required of a mod where the game's
-// own files leave it out: a key a source calls required stays required only
-// if every definition the game ships in the database writes it.
 func (c *counter) demoteRequired(root *lang.Field) {
+	if root == nil {
+		return
+	}
+
 	definitions := c.lookupTally(root).definitions
-	for _, field := range root.Children {
-		if field.Required.Value == lang.RequirementAlways && c.lookupTally(field).definitions != definitions {
-			field.Required.Source = lang.SourceVanilla
+	for _, child := range root.Fields {
+		if child.Required == lang.RequirementAlways && c.lookupTally(child).definitions < definitions {
+			child.Required = lang.RequirementOptional
 		}
 	}
+}
+
+func (c *counter) discoverKeyPatterns() {
+	databases := make(map[string][]string)
+	for dbName, keys := range c.defined {
+		if _, exists := c.builder.KeyPatterns[dbName]; exists || len(keys) < 5 {
+			continue
+		}
+
+		for key := range keys {
+			databases[key] = append(databases[key], dbName)
+		}
+	}
+
+	common := c.builder.KeyPatterns["*"]
+	for dbName, counts := range countKeyPatterns(c.locKeys, databases) {
+		need := (len(c.defined[dbName])*9 + 9) / 10
+		titles, descs := listKeyPatterns(counts, need)
+		if len(titles) > 0 {
+			titles = append(titles, common.Title...)
+		}
+
+		if len(descs) > 0 {
+			descs = append(descs, common.Description...)
+		}
+
+		c.builder.KeyPatterns[dbName] = lang.KeyPattern{
+			Name:        dbName,
+			Title:       titles,
+			Description: descs,
+			Source:      countedSource,
+		}
+	}
+}
+
+// countKeyPatterns returns, for each database, how many localization keys each key pattern makes
+// from its definition keys. The databases come by definition key.
+func countKeyPatterns(
+	locKeys map[string]bool, databases map[string][]string,
+) map[string]map[string]int {
+	counts := make(map[string]map[string]int)
+	add := func(defKey, before, after string) {
+		for _, dbName := range databases[defKey] {
+			if counts[dbName] == nil {
+				counts[dbName] = make(map[string]int)
+			}
+
+			counts[dbName][before+"%s"+after]++
+		}
+	}
+
+	for locKey := range locKeys {
+		add(locKey, "", "")
+		for cut := 1; cut < len(locKey); cut++ {
+			add(locKey[:cut], "", locKey[cut:])
+			if !strings.HasPrefix(locKey, locKey[cut:]) {
+				add(locKey[cut:], locKey[:cut], "")
+			}
+		}
+	}
+
+	return counts
+}
+
+func listKeyPatterns(counts map[string]int, need int) (titles, descs []string) {
+	for tmpl, count := range counts {
+		switch {
+		case count < need:
+
+		case strings.Contains(strings.ToLower(tmpl), lang.DescriptionKey):
+			descs = append(descs, tmpl)
+
+		default:
+			titles = append(titles, tmpl)
+		}
+	}
+
+	// the longer keys are of buttons, plurals and tooltips
+	order := func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+	}
+	slices.SortFunc(titles, order)
+	slices.SortFunc(descs, order)
+
+	return titles, descs
 }

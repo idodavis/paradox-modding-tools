@@ -18,7 +18,7 @@ import { useTerminalStore } from "./stores/terminal";
 import { useToolViewStore } from "./stores/toolView";
 import { useWindowsStore } from "./stores/windows";
 import { useWorkspaceStore } from "./stores/workspace";
-import { setupMonaco } from "./pages/ide/editor/monaco";
+import { setupMonaco } from "./pages/code/editor/monaco";
 import "./styles/nuxt-ui.css";
 
 window.addEventListener("error", (event) => {

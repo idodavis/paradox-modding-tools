@@ -1,8 +1,7 @@
-<!-- A band with a game's painting behind what it holds, dimmed toward the start so the words stay readable. -->
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { fileUrl, PICTURE_SIDES } from "../../queries";
+import { fileUrl, PICTURE_SIDES } from "@/queries";
 
 const { painting = "" } = defineProps<{
   /** The painting's file, "" for a band with none. */

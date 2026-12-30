@@ -12,7 +12,7 @@ export type {
     Lookup,
     Page,
     Show,
-    Task,
     Tool,
+    ToolPrompt,
     View
 } from "./models.js";

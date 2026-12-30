@@ -1,12 +1,11 @@
-<!-- A listing as players see it on its Workshop page, with each part edited where it shows. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useQuery } from "@pinia/colada";
+import { computed, shallowRef } from "vue";
 
-import { list, plural } from "../../lib/format";
-import { dlcQuery, fileUrl, tagsQuery } from "../../queries";
-import FileSelector, { IMAGES } from "../../ui/FileSelector.vue";
-import type { Listing } from "@services/steam/models";
+import { list, plural } from "@/lib/format";
+import { dlcQuery, fileUrl, tagsQuery } from "@/queries";
+import FileSelector, { IMAGES } from "@/ui/FileSelector.vue";
+import type { Listing } from "@services/publish/models";
 
 const listing = defineModel<Listing>("listing", { required: true });
 

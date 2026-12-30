@@ -1,6 +1,3 @@
-// files.go says where a file sits in the workspace, and reads, writes, moves
-// and serves the workspace's files.
-
 package workspace
 
 import (
@@ -21,55 +18,51 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/game"
-	"paradox-modding-tools/internal/index"
 	"paradox-modding-tools/internal/lang"
 	"paradox-modding-tools/internal/texture"
 	"paradox-modding-tools/services/app"
 )
 
-// Place is where one file sits in the workspace, with the root it is under
-// and what the workspace knows about it.
+// Place describes where one file sits in the workspace, its owning root and database, and whether
+// it is read-only, drawable or hidden.
 type Place struct {
 	files.File
 	Name string `json:"name"`
 
-	// Folder is "" for a file at its root.
+	// Folder is "" for a file directly at its root.
 	Folder   string `json:"folder"`
 	Root     string `json:"root"`
 	Database string `json:"database"`
 	ReadOnly bool   `json:"readOnly"`
 
-	// Position is where the index lists the file, -1 if it does not.
+	// Position is where the index lists the file, or -1 if unlisted.
 	Position int32 `json:"-"`
 	IsDir    bool  `json:"isDir"`
 
-	// Missing is true for a path that is not on disk. Only Service.Locate
-	// sets it.
+	// Missing is true when path is absent on disk (populated by Service.Locate).
 	Missing bool `json:"missing"`
 
-	// Drawable is true for a file the Visual view draws.
+	// Drawable is true for Coat of Arms files drawn by the Visual view.
 	Drawable bool `json:"drawable"`
 
-	// Readme is the path of the readme of the file's database, "" if none.
+	// Readme is the doc file path of the file's database, or "" if none.
 	Readme string `json:"readme"`
 
-	// Language is the editor language, plain text for a format with none.
+	// Language is Monaco's editor language id.
 	Language string `json:"language"`
 
-	// Hiding is why the game does not read the file, "" for a file it reads.
-	// Hider is the id of the mod that hides it, "" where no mod does.
+	// Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
+	// id, or "".
 	Hiding files.Hiding `json:"hiding"`
 	Hider  string       `json:"hider"`
 }
 
-// FileText is a file's text with its place in the workspace.
+// FileText pairs a file's Place with its decoded text and any unsaved editor buffer text.
 type FileText struct {
-	Place Place      `json:"place"`
-	Text  files.Text `json:"text"`
-
-	// Draft is the editor's unsaved text, "" if none or the same as the disk.
-	Draft  string `json:"draft"`
-	Binary bool   `json:"binary"`
+	Place  Place      `json:"place"`
+	Text   files.Text `json:"text"`
+	Draft  string     `json:"draft"`
+	Binary bool       `json:"binary"`
 }
 
 const (
@@ -80,87 +73,89 @@ const (
 )
 
 var editorLanguages = map[files.Format]string{
-	files.FormatScript: scriptLanguage, files.FormatAsset: scriptLanguage, files.FormatFont: scriptLanguage,
-	files.FormatGFX: scriptLanguage, files.FormatGUI: "paradox-gui", files.FormatLocalization: "paradox-localization",
-	files.FormatReadme: "paradox-readme", files.FormatMarkdown: "markdown",
+	files.FormatScript:       scriptLanguage,
+	files.FormatAsset:        scriptLanguage,
+	files.FormatFont:         scriptLanguage,
+	files.FormatGFX:          scriptLanguage,
+	files.FormatGUI:          "paradox-gui",
+	files.FormatLocalization: "paradox-localization",
+	files.FormatReadme:       "paradox-readme",
+	files.FormatMarkdown:     "markdown",
 }
 
-// descriptorLanguages are the editor languages of a mod's descriptor, by its
-// file's ending: a .mod file is written as script and metadata.json as JSON.
-var descriptorLanguages = map[string]string{".mod": "paradox-descriptor", ".json": "json"}
+var descriptorLanguages = map[string]string{
+	".mod":  "paradox-descriptor",
+	".json": "json",
+}
 
-// extensionLanguages are the editor languages of the scripts a modder or a
-// coding agent writes beside a mod, by the file's ending. The game reads
-// none of them, so they get colors and nothing else.
 var extensionLanguages = map[string]string{
-	".js": javascriptLanguage, ".mjs": javascriptLanguage, ".cjs": javascriptLanguage,
-	".ts": typescriptLanguage, ".mts": typescriptLanguage, ".cts": typescriptLanguage,
-	".py": "python",
+	".js":  javascriptLanguage,
+	".mjs": javascriptLanguage,
+	".cjs": javascriptLanguage,
+	".ts":  typescriptLanguage,
+	".mts": typescriptLanguage,
+	".cts": typescriptLanguage,
+	".py":  "python",
 }
 
-// Locate returns the place of a file in an index of the mods. A path under no
-// root is placed in the agent folder if it is there, and else gets only its
-// path, key, name and language. A file whose format has no editor language
-// takes the one of its ending, else plain text.
-func (s *Session) Locate(mods *index.Index, path string) Place {
+// Locate resolves path to its Place inside w.
+func (w *Workspace) Locate(path string) Place {
+	extLanguage := extensionLanguages[strings.ToLower(filepath.Ext(path))]
 	place := Place{
-		File: files.File{Path: path, Key: files.ToKey(path)}, Name: filepath.Base(path), Position: -1,
-		Language: cmp.Or(extensionLanguages[strings.ToLower(filepath.Ext(path))], plainLanguage),
+		File:     files.File{Path: path, FoldedPath: files.FoldPath(path)},
+		Name:     filepath.Base(path),
+		Position: -1,
+		Language: cmp.Or(extLanguage, plainLanguage),
 	}
-	root, ok := mods.FindRoot(path)
+	root, ok := w.Index.FindRoot(path)
 	if !ok {
-		return s.locateAgentFile(place)
+		return w.locateAgentFile(place)
 	}
 
-	// A root's own folder has no rel.
 	place.File, _ = files.NewFile(root, path)
 	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
 	if place.Format == files.FormatDescriptor {
 		place.Language = descriptorLanguages[filepath.Ext(path)]
 	}
-	if folder, _, ok := strings.CutLast(place.Rel, "/"); ok {
+
+	if folder, _, ok := strings.CutLast(place.RelativePath, "/"); ok {
 		place.Folder = folder
 	}
 
-	place.Root = root.Dir
+	place.Root = root.Folder
 	place.ReadOnly = root.Origin == files.OriginVanilla ||
-		slices.ContainsFunc(*s.Order.Load(), func(mod Mod) bool { return mod.ID == root.Origin && mod.External })
-	if database, ok := s.Schema.FindDatabase(place.File); ok {
+		slices.ContainsFunc(w.Order, func(mod Mod) bool {
+			return mod.ID == root.Origin && mod.External
+		})
+	if database, ok := w.Schema.FindDatabase(place.File); ok {
 		place.Database = database.Name
 		if database.Readme != "" {
-			place.Readme = files.Join(s.InstallPath, database.Readme)
+			place.Readme = files.Join(w.InstallPath, database.Readme)
 		}
 	}
 
-	place.Drawable = place.Format == files.FormatGUI || place.Database == lang.CoatDatabase
-	if position, ok := mods.FindFile(path); ok {
-		hiding, hider := mods.FindHiding(position)
+	place.Drawable = place.Database == lang.CoatDatabase
+	if position, ok := w.Index.FindFile(path); ok {
+		hiding, hider := w.Index.FindHiding(position)
 		place.Position, place.Hiding, place.Hider = position, hiding, hider.Origin
 	}
 
 	return place
 }
 
-// locateAgentFile places a file of the agent folder: the folder is its root
-// and its origin is the folder's. The game reads nothing there, so a file
-// written as script or localization is plain text, and one at a path the game
-// would load in a mod is unmounted, which the pages show as a file to move. A
-// path outside the folder is returned as it came, and so is every path in a
-// session with no folder.
-func (s *Session) locateAgentFile(place Place) Place {
-	folder := s.AgentFolder.Load()
-	if folder == nil {
+func (w *Workspace) locateAgentFile(place Place) Place {
+	if w.AgentFolder == "" {
 		return place
 	}
 
-	rel, ok := files.ToRel(*folder, place.Path)
-	if !ok && files.ToKey(*folder) != place.Key {
+	rel, ok := files.ToRelativePath(w.AgentFolder, place.Path)
+	if !ok && files.FoldPath(w.AgentFolder) != place.FoldedPath {
 		return place
 	}
 
-	place.Rel, place.Origin, place.Root = rel, OriginAgentFolder, *folder
+	place.RelativePath, place.Origin, place.Root = rel, OriginAgentFolder, w.AgentFolder
 	place.Format = files.Classify(rel)
-	_, hasDatabase := s.Schema.FindDatabase(place.File)
+	_, hasDatabase := w.Schema.FindDatabase(place.File)
 	if hasDatabase || place.Format == files.FormatLocalization || place.Format == files.FormatGUI {
 		place.Hiding = files.HidingUnmounted
 	}
@@ -177,63 +172,62 @@ func (s *Session) locateAgentFile(place Place) Place {
 	return place
 }
 
-// Locate returns the place of a file or folder, empty if no workspace is open.
-// It reads the disk for IsDir and Missing.
+// Locate returns the Place of a file or folder on disk, or an empty Place when no workspace is
+// open.
 func (s *Service) Locate(path string) Place {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return Place{}
 	}
 
-	place := ws.Locate(ws.Mods.Load(), path)
+	place := ws.Locate(path)
 	stat, err := os.Stat(path)
-	place.IsDir, place.Missing = err == nil && stat.IsDir(), errors.Is(err, os.ErrNotExist)
+	place.IsDir = err == nil && stat.IsDir()
+	place.Missing = errors.Is(err, os.ErrNotExist)
 
 	return place
 }
 
-// ListCopies returns every copy of a file in load order, the game's first.
+// ListCopies returns every copy of a file across roots in load order, vanilla first.
 func (s *Service) ListCopies(path string) []Place {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	mods := ws.Mods.Load()
-	loaded, copies, ok := mods.FindLoaded(ws.Locate(mods, path).Rel)
+	loaded, copies, ok := ws.Index.FindLoaded(ws.Locate(path).RelativePath)
 	if ok {
 		copies = append(slices.Clip(copies), loaded)
 	}
 
 	places := make([]Place, len(copies))
 	for position, file := range copies {
-		places[position] = ws.Locate(mods, file.Path)
+		places[position] = ws.Locate(file.Path)
 	}
 
 	return places
 }
 
-// ListRoots returns the places of the workspace's roots: the agent folder if
-// that is on disk, the mods' in load order, then the game's own folder.
+// ListRoots returns the explorer roots of the open workspace: the agent folder when present on
+// disk, the mods in load order, then the game's own script root.
 func (s *Service) ListRoots() []Place {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	mods := ws.Mods.Load()
-	dirs := []string{}
-	if folder := *ws.AgentFolder.Load(); files.IsFolder(folder) {
-		dirs = append(dirs, folder)
+	var dirs []string
+	if files.IsFolder(ws.AgentFolder) {
+		dirs = append(dirs, ws.AgentFolder)
 	}
 
-	for _, root := range mods.Roots[len(ws.Install.Roots):] {
-		dirs = append(dirs, root.Dir)
+	for _, root := range ws.Index.Roots[len(ws.Install.Roots):] {
+		dirs = append(dirs, root.Folder)
 	}
 
 	for _, root := range ws.Install.Roots {
-		if filepath.Base(root.Dir) == game.ScriptRoot {
-			dirs = append(dirs, root.Dir)
+		if filepath.Base(root.Folder) == game.ScriptRoot {
+			dirs = append(dirs, root.Folder)
 
 			break
 		}
@@ -241,17 +235,16 @@ func (s *Service) ListRoots() []Place {
 
 	places := make([]Place, len(dirs))
 	for position, dir := range dirs {
-		places[position] = ws.Locate(mods, dir)
+		places[position] = ws.Locate(dir)
 		places[position].IsDir = true
 	}
 
 	return places
 }
 
-// ListFolder returns the places of what a folder holds, folders first, without
-// what the settings hide.
+// ListFolder returns the visible children of dir, folders first.
 func (s *Service) ListFolder(dir string) ([]Place, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -261,16 +254,16 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 		return nil, err
 	}
 
-	hideBinaries, _ := s.Config.LookupSetting(ws.ID, "ide.hideBinaries")
-	hideDots, _ := s.Config.LookupSetting(ws.ID, "ide.hideDotFolders")
-	mods := ws.Mods.Load()
+	hideBinaries, _ := s.Config.LookupSetting(ws.ID, "code.hideBinaries")
+	hideDots, _ := s.Config.LookupSetting(ws.ID, "code.hideDotFolders")
 	folders, others := []Place{}, []Place{}
 	for _, child := range children {
-		place := ws.Locate(mods, filepath.Join(dir, child.Name()))
+		place := ws.Locate(filepath.Join(dir, child.Name()))
 		place.IsDir = child.IsDir()
 		switch {
 		case place.IsDir && isListed(child.Name(), hideDots == "true"):
 			folders = append(folders, place)
+
 		case !place.IsDir && (hideBinaries != "true" || place.Format.IsText()):
 			others = append(others, place)
 		}
@@ -283,15 +276,14 @@ func isListed(name string, hideDots bool) bool {
 	return name != ".git" && (!hideDots || !files.IsHiddenDir(name))
 }
 
-// Read returns a file's text, its place and the editor's draft of it. A file
-// that is not text comes back as binary.
+// Read returns path's decoded text, its Place and any unsaved buffer text, marking binary files.
 func (s *Service) Read(path string) (FileText, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return FileText{}, err
 	}
 
-	place := ws.Locate(ws.Mods.Load(), path)
+	place := ws.Locate(path)
 	text, err := files.ReadText(path)
 	if errors.Is(err, files.ErrBinary) {
 		return FileText{Place: place, Binary: true}, nil
@@ -301,48 +293,45 @@ func (s *Service) Read(path string) (FileText, error) {
 		text.Encoding = place.Format.DefaultEncoding()
 	}
 
-	draft, open := ws.LookupBuffer(path)
-	if !open || draft == text.Text {
-		draft = ""
+	unsaved, open := ws.LookupBuffer(path)
+	if !open || unsaved == text.Text {
+		unsaved = ""
 	}
 
-	return FileText{Place: place, Text: text, Draft: draft}, err
+	return FileText{Place: place, Text: text, Draft: unsaved}, err
 }
 
-// ReadHeader returns an image file's header.
+// ReadHeader returns an image file's decoded header when path lies inside the open workspace.
 func (s *Service) ReadHeader(path string) (texture.Header, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return texture.Header{}, err
 	}
 
-	if ws.Locate(ws.Mods.Load(), path).Root == "" {
+	if ws.Locate(path).Root == "" {
 		return texture.Header{}, fmt.Errorf("%s is outside the workspace", path)
 	}
 
 	return texture.ReadHeader(path)
 }
 
-// FindWritable returns the open session if every path is in one of the user's
-// own mods or in the agent folder, is an agent's own instructions file in the
-// user's home, or is a file under review, which an agent the user allowed has
-// changed already. It fails for the game's own files and an external mod's.
+// FindWritable verifies that every path lies in a writable mod, the agent folder, an agent's home
+// instruction file or an active review, returning the open Workspace.
 //
 //wails:ignore
-func (s *Service) FindWritable(paths ...string) (*Session, error) {
-	ws, err := s.Session()
+func (s *Service) FindWritable(paths ...string) (*Workspace, error) {
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
 
-	mods := ws.Mods.Load()
 	for _, path := range paths {
-		place := ws.Locate(mods, path)
+		place := ws.Locate(path)
 		if _, err := ws.findReview(path); place.Root == "" && err != nil && !isAgentHome(place) {
 			return nil, fmt.Errorf("%s is outside the workspace", path)
 		}
 
-		if err := ws.checkWritable(place); err != nil {
+		if err := ws.verifyWritable(place); err != nil {
 			return nil, err
 		}
 	}
@@ -350,11 +339,9 @@ func (s *Service) FindWritable(paths ...string) (*Session, error) {
 	return ws, nil
 }
 
-// isAgentHome reports whether a file is an agent's own instructions file in
-// the user's home.
 func isAgentHome(place Place) bool {
 	for _, loads := range app.AgentFiles {
-		if files.ToKey(loads.ResolveHome()) == place.Key {
+		if files.FoldPath(loads.ResolveHome()) == place.FoldedPath {
 			return true
 		}
 	}
@@ -362,31 +349,27 @@ func isAgentHome(place Place) bool {
 	return false
 }
 
-// ListReadOnlyFolders returns the folders of the open workspace that nothing
-// may change: the install's, then each external mod's that has a folder. It
-// returns none while no workspace is open.
+// ListReadOnlyFolders returns the install folder and every external mod folder in the open
+// workspace.
 //
 //wails:ignore
 func (s *Service) ListReadOnlyFolders() []files.Root {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	roots := []files.Root{{Dir: ws.InstallPath, Origin: files.OriginVanilla}}
-	for _, mod := range *ws.Order.Load() {
+	roots := []files.Root{{Folder: ws.InstallPath, Origin: files.OriginVanilla}}
+	for _, mod := range ws.Order {
 		if mod.External && !mod.Broken {
-			roots = append(roots, files.Root{Dir: mod.Dir, Origin: mod.ID})
+			roots = append(roots, files.Root{Folder: mod.Folder, Origin: mod.ID})
 		}
 	}
 
 	return roots
 }
 
-// FindReadOnlyOrigin returns the origin of the read-only folder that a text
-// names, such as a shell command an agent asks to run, or "" if it names
-// none. A folder is found written with either slash, with a doubled one, and
-// in any letter case. What the text does in the folder is not known.
+// FindReadOnlyOrigin returns the origin of any read-only folder mentioned inside text, or "".
 func (s *Service) FindReadOnlyOrigin(text string) string {
 	text = strings.ToLower(strings.ReplaceAll(text, `\`, "/"))
 	for strings.Contains(text, "//") {
@@ -394,7 +377,7 @@ func (s *Service) FindReadOnlyOrigin(text string) string {
 	}
 
 	for _, root := range s.ListReadOnlyFolders() {
-		if strings.Contains(text, files.ToKey(root.Dir)) {
+		if strings.Contains(text, files.FoldPath(root.Folder)) {
 			return root.Origin
 		}
 	}
@@ -402,37 +385,37 @@ func (s *Service) FindReadOnlyOrigin(text string) string {
 	return ""
 }
 
-// checkWritable returns why a place is never changed: it is one of the game's
-// own files, or an external mod's. It returns nil for any other place.
-func (s *Session) checkWritable(place Place) error {
+func (w *Workspace) verifyWritable(place Place) error {
 	switch {
 	case place.Origin == files.OriginVanilla:
 		return errors.New("the game's own files are not changed")
+
 	case place.ReadOnly:
-		return fmt.Errorf("%s is an external mod, which PMT does not change", s.DescribeMod(place.Origin))
+		return fmt.Errorf("%s is an external mod, which PMT does not change", w.DescribeMod(place.Origin))
 	}
 
 	return nil
 }
 
-// Write writes a file's text. It fails outside the workspace's mods.
-func (s *Service) Write(path string, text files.Text) error { return s.WriteBytes(path, text.Encode()) }
+// Write writes text to path in its encoding.
+func (s *Service) Write(path string, text files.Text) error {
+	return s.WriteBytes(path, text.Encode())
+}
 
-// WriteBytes writes a file's bytes. It fails outside the workspace's mods.
+// WriteBytes writes raw bytes atomically to a writable workspace path.
 //
 //wails:ignore
-func (s *Service) WriteBytes(path string, bytes []byte) error {
+func (s *Service) WriteBytes(path string, content []byte) error {
 	if _, err := s.FindWritable(path); err != nil {
 		return err
 	}
 
-	return files.WriteAtomic(path, bytes)
+	return files.WriteAtomic(path, content)
 }
 
-// CreateCopy copies a file to the same place in a mod and returns the copy's
-// path. It fails if the mod has a file there.
+// CreateCopy copies path to the matching relative path inside modID and returns the new path.
 func (s *Service) CreateCopy(path, modID string) (string, error) {
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return "", err
 	}
@@ -442,28 +425,27 @@ func (s *Service) CreateCopy(path, modID string) (string, error) {
 		return "", fmt.Errorf("the mod %s is not in the workspace or has no folder", modID)
 	}
 
-	place := ws.Locate(ws.Mods.Load(), path)
+	place := ws.Locate(path)
 	if place.Root == "" {
 		return "", fmt.Errorf("%s is outside the workspace", path)
 	}
 
-	target := files.Join(mod.Dir, place.Rel)
+	target := files.Join(mod.Folder, place.RelativePath)
 	if files.IsFile(target) {
-		return "", fmt.Errorf("%s has %s already", ws.DescribeMod(modID), place.Rel)
+		return "", fmt.Errorf("%s has %s already", ws.DescribeMod(modID), place.RelativePath)
 	}
 
-	bytes, err := os.ReadFile(path)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
 
-	return target, s.WriteBytes(target, bytes)
+	return target, s.WriteBytes(target, content)
 }
 
-// CreateFile makes an empty file and the folders it goes in. It fails if the
-// file exists.
+// CreateFile creates an empty file and its parent folders, failing if path already exists.
 func (s *Service) CreateFile(path string) error {
-	if err := s.makeParent(path); err != nil {
+	if err := s.createParentFolder(path); err != nil {
 		return err
 	}
 
@@ -475,13 +457,8 @@ func (s *Service) CreateFile(path string) error {
 	return file.Close()
 }
 
-// CreateAgentFile returns the place of a file a coding agent reads, given its
-// path, such as AGENTS.md or .agents/skills/review/SKILL.md, under the folder
-// of the given origin: the agent folder's, or one of the user's own mods'. A
-// file that is missing is made with the given text, and so is the agent
-// folder. It returns an error if no workspace is open, the origin is no own
-// mod with a folder, the path leads out of the folder, or the file cannot be
-// made.
+// CreateAgentFile ensures an instruction or skill file exists under origin (OriginAgentFolder or a
+// writable mod id) and returns its Place.
 func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 	folder, err := s.CreateAgentFolder()
 	if err != nil {
@@ -494,7 +471,7 @@ func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 			return Place{}, fmt.Errorf("the mod %s is not one of your own with a folder", origin)
 		}
 
-		folder = mod.Dir
+		folder = mod.Folder
 	}
 
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
@@ -503,7 +480,7 @@ func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 
 	path := files.Join(folder, rel)
 	if !files.IsFile(path) {
-		if err := s.makeParent(path); err != nil {
+		if err := s.createParentFolder(path); err != nil {
 			return Place{}, err
 		}
 
@@ -512,27 +489,24 @@ func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 		}
 	}
 
-	ws, err := s.Session()
+	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return Place{}, err
 	}
 
-	return ws.Locate(ws.Mods.Load(), path), nil
+	return ws.Locate(path), nil
 }
 
-// CreateFolder makes a folder and the folders it goes in. It fails if the
-// folder exists.
+// CreateFolder creates a folder and its parent folders, failing if path already exists.
 func (s *Service) CreateFolder(path string) error {
-	if err := s.makeParent(path); err != nil {
+	if err := s.createParentFolder(path); err != nil {
 		return err
 	}
 
 	return os.Mkdir(path, 0o755)
 }
 
-// makeParent makes the folder a new file or folder goes in. It fails outside
-// the workspace's mods.
-func (s *Service) makeParent(path string) error {
+func (s *Service) createParentFolder(path string) error {
 	if _, err := s.FindWritable(path); err != nil {
 		return err
 	}
@@ -540,18 +514,18 @@ func (s *Service) makeParent(path string) error {
 	return os.MkdirAll(filepath.Dir(path), 0o755)
 }
 
-// Rename moves a file or a folder. It fails if the target exists.
+// Rename moves a file or folder to target, failing if target already exists.
 func (s *Service) Rename(source, target string) error {
 	ws, err := s.FindWritable(source, target)
 	if err != nil {
 		return err
 	}
 
-	return ws.watcher.Move(source, target)
+	return ws.state.watcher.Move(source, target)
 }
 
-// Delete moves a file or a folder to PMT's trash and returns where it went. A
-// mod's folder takes the mod out of the workspace too.
+// Delete moves a file or folder to PMT's trash and returns the trash path, removing a deleted mod
+// folder from the workspace record as well.
 func (s *Service) Delete(path string) (string, error) {
 	ws, err := s.FindWritable(path)
 	if err != nil {
@@ -559,13 +533,13 @@ func (s *Service) Delete(path string) (string, error) {
 	}
 
 	trashed := s.trashPath(path)
-	if err := ws.watcher.Move(path, trashed); err != nil {
+	if err := ws.state.watcher.Move(path, trashed); err != nil {
 		return "", err
 	}
 
 	ws.reportAgentFolder(path)
-	for _, mod := range *ws.Order.Load() {
-		if files.ToKey(mod.Dir) == files.ToKey(path) {
+	for _, mod := range ws.Order {
+		if files.FoldPath(mod.Folder) == files.FoldPath(path) {
 			return trashed, s.RemoveMod(ws.ID, mod.ID)
 		}
 	}
@@ -573,15 +547,15 @@ func (s *Service) Delete(path string) (string, error) {
 	return trashed, nil
 }
 
-// trashPath returns where PMT's trash keeps a file or folder moved there now.
 func (s *Service) trashPath(path string) string {
-	return filepath.Join(s.Config.Dirs.Trash, strconv.FormatInt(time.Now().UnixNano(), 10), filepath.Base(path))
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
+
+	return filepath.Join(s.Config.Folders.Trash, stamp, filepath.Base(path))
 }
 
-// Restore moves a file or a folder back from PMT's trash. It fails if the
-// target exists.
+// Restore moves a trashed file or folder back to path.
 func (s *Service) Restore(trashed, path string) error {
-	if !files.IsUnder(s.Config.Dirs.Trash, trashed) {
+	if !files.IsUnder(s.Config.Folders.Trash, trashed) {
 		return fmt.Errorf("%s is not in the trash", trashed)
 	}
 
@@ -590,7 +564,7 @@ func (s *Service) Restore(trashed, path string) error {
 		return err
 	}
 
-	if err := ws.watcher.Move(trashed, path); err != nil {
+	if err := ws.state.watcher.Move(trashed, path); err != nil {
 		return err
 	}
 
@@ -599,9 +573,6 @@ func (s *Service) Restore(trashed, path string) error {
 	return nil
 }
 
-// move moves a file or a folder, making the folder it goes into. It fails if
-// the target exists, since Linux would replace a file there. Across drives it
-// copies, then deletes the original.
 func move(source, target string) error {
 	if _, err := os.Lstat(target); err == nil {
 		return fmt.Errorf("%s exists already", target)
@@ -612,7 +583,8 @@ func move(source, target string) error {
 	}
 
 	err := os.Rename(source, target)
-	crossesDrives := errors.Is(err, syscall.EXDEV) || filepath.VolumeName(source) != filepath.VolumeName(target)
+	crossesDrives := errors.Is(err, syscall.EXDEV) ||
+		filepath.VolumeName(source) != filepath.VolumeName(target)
 	if err == nil || !crossesDrives {
 		return err
 	}
@@ -633,14 +605,11 @@ func move(source, target string) error {
 	return os.RemoveAll(source)
 }
 
-// ServeHTTP serves the file a request names. A DDS or TGA, or a request for a
-// frame or a mip level, is served as PNG, as servePicture says. A file outside
-// the installs, mods and Workshop folders is refused.
+// ServeHTTP serves recorded install, mod and Workshop files at /files, decoding DDS/TGA textures
+// and sprite-sheet frames to PNG.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records := s.Config.Config()
-
-	// Cleaned first, so that `..` cannot leave an allowed folder.
 	path := filepath.Clean(query.Get("path"))
 
 	var dirs []string
@@ -650,14 +619,12 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 
 	for _, record := range records.Workspaces {
 		for _, mod := range record.Mods {
-			dirs = append(dirs, mod.Dir)
+			dirs = append(dirs, mod.Folder)
 		}
 	}
 
-	// The Workshop picker shows a mod's thumbnail before the mod is added. The
-	// Workshop folders are looked up last, since that reads Steam's files.
 	isServed := slices.ContainsFunc(dirs, func(dir string) bool {
-		_, ok := files.ToRel(dir, path)
+		_, ok := files.ToRelativePath(dir, path)
 
 		return ok
 	}) || slices.ContainsFunc(records.Installs, func(install app.Install) bool {
@@ -681,10 +648,6 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	servePicture(writer, request, path)
 }
 
-// servePicture serves a picture as PNG: the mip level a request asks for, or
-// where it asks for a size, as small as the size allows, and of a sprite sheet
-// the frame it asks for. A picture unchanged since the page last read it is
-// answered as unchanged, so the page keeps its copy.
 func servePicture(writer http.ResponseWriter, request *http.Request, path string) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -702,7 +665,7 @@ func servePicture(writer http.ResponseWriter, request *http.Request, path string
 		return
 	}
 
-	bytes, err := os.ReadFile(path)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusNotFound)
 
@@ -710,7 +673,7 @@ func servePicture(writer http.ResponseWriter, request *http.Request, path string
 	}
 
 	query := request.URL.Query()
-	picture, err := decodePicture(bytes, query)
+	picture, err := decodePicture(content, query)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusUnprocessableEntity)
 
@@ -722,21 +685,16 @@ func servePicture(writer http.ResponseWriter, request *http.Request, path string
 	_ = encoder.Encode(writer, cutFrame(picture, query))
 }
 
-// decodePicture decodes a picture as a query asks: at a size, else a mip
-// level, the full size where it asks neither.
-func decodePicture(data []byte, query url.Values) (image.Image, error) {
+func decodePicture(content []byte, query url.Values) (image.Image, error) {
 	if size, _ := strconv.Atoi(query.Get("size")); size > 0 {
-		return texture.DecodeFitting(data, size)
+		return texture.DecodeFitting(content, size)
 	}
 
-	level, _ := strconv.Atoi(query.Get("level"))
+	mipLevel, _ := strconv.Atoi(query.Get("level"))
 
-	return texture.Decode(data, level)
+	return texture.Decode(content, mipLevel)
 }
 
-// cutFrame returns the frame of a sprite sheet that a query names, counted from
-// 1 across and then down. A frame past the end is the last. It returns the
-// whole image if the query gives no usable frame size.
 func cutFrame(picture image.Image, query url.Values) image.Image {
 	bounds := picture.Bounds()
 	var width, height, columns, rows float64

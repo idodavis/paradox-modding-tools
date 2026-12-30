@@ -9,9 +9,9 @@ import { useRoute, useRouter } from "vue-router";
 import type { Chip, Show } from "@services/mcp/models";
 import * as mcp from "@services/mcp/service";
 import { isPage, isWorkspacePage, PAGES } from "../app/pages";
-import { drawablesQuery, loadQuery, placeQuery, tasksQuery } from "../queries";
-import { useDrawStore } from "./draw";
+import { coatsQuery, loadQuery, placeQuery, toolPromptsQuery } from "@/queries";
 import { useEditorStore } from "./editor";
+import { useVisualStore } from "./visual";
 import { THIS_WINDOW, useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
@@ -25,18 +25,18 @@ export const useToolViewStore = defineStore("toolView", () => {
   const chip = computed(() => chips.get(String(route.name)) ?? null);
   const chipLeftOut = shallowRef(false);
   const promptChip = computed(() => (chipLeftOut.value ? null : chip.value));
-  const { data: starters } = useQuery(tasksQuery);
+  const { data: allPrompts } = useQuery(toolPromptsQuery);
   /**
-   * The starter tasks the page shown offers. A task that names pages is offered only on those. A file's task needs a
-   * file open, and one that edits the file needs one the user can change. A mod's task needs a mod of the user's own,
-   * and the event's an event open in Almanac.
+   * The tool prompts the page shown offers. One that names pages is offered only on those. A file's needs a file open,
+   * and one that edits the file needs one the user can change. A mod's needs a mod of the user's own, and an event's
+   * an event open in Almanac.
    */
-  const tasks = computed(() =>
-    (starters.value ?? []).filter((task) => {
-      if (task.pages?.length && !task.pages.includes(String(route.name))) return false;
-      if (task.chip === "file") return !!chip.value?.path && !(task.edits && editor.activeFile()?.readOnly);
-      if (task.chip === "mod") return workspace.listOwnMods().length > 0;
-      if (task.chip === "event") return route.name === "almanac" && !!chip.value;
+  const toolPrompts = computed(() =>
+    (allPrompts.value ?? []).filter((prompt) => {
+      if (prompt.pages?.length && !prompt.pages.includes(String(route.name))) return false;
+      if (prompt.chip === "file") return !!chip.value?.path && !(prompt.edits && editor.activeFile()?.readOnly);
+      if (prompt.chip === "mod") return workspace.listOwnMods().length > 0;
+      if (prompt.chip === "event") return route.name === "almanac" && !!chip.value;
       return true;
     }),
   );
@@ -89,23 +89,23 @@ export const useToolViewStore = defineStore("toolView", () => {
       const start = request.startLine ?? 1;
       const end = { endLineNumber: request.endLine ?? start, endColumn: Number.MAX_SAFE_INTEGER };
       const range = { startLineNumber: start, startColumn: 1, ...end };
-      if (request.drawable) {
-        // The window's own lines are selected, so the caret is in the window Visual draws.
-        const entry = (await loadQuery(drawablesQuery(place.path)))?.find(({ name }) => name === request.drawable);
-        editor.showVisual(place, entry?.range ?? range);
-        useDrawStore().draw(place.path, request.drawable);
-        if (request.picks) useDrawStore().pick(request.picks);
+      if (request.coat) {
+        // The coat's own lines are selected, so the caret is in the coat the Visual view draws.
+        const coat = (await loadQuery(coatsQuery(place.path)))?.find(({ key }) => key === request.coat);
+        editor.showVisual(place, coat?.range ?? range);
+        useVisualStore().showCoat(place.path, request.coat);
+        if (request.picks) useVisualStore().pick(request.picks);
       } else {
         editor.show(place, range);
       }
     }
-    if (request.lookUp) {
-      const { title = "", class: kind = "", name = "" } = request.lookUp;
-      windows.lookUp(title ? { title } : { class: kind, name });
+    if (request.lookup) {
+      const { title = "", database = "", key = "" } = request.lookup;
+      windows.lookUp(title ? { title } : { database, key });
     }
   }
 
-  return { chip, chipLeftOut, promptChip, tasks, setChip, followFile };
+  return { chip, chipLeftOut, promptChip, toolPrompts, setChip, followFile };
 });
 
 /** useChip sets the chip the calling page offers a prompt, and updates it when the source changes. */

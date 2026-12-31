@@ -15,7 +15,7 @@ localization key in them, which effects and triggers work in which scope, and wh
 changes something vanilla has. You write, check, patch and publish your mod in one window.
 
 - **New to modding?** PMT makes the mod for you, with its folders and its descriptor. It explains how a mod changes
-  the game, and gives you a checklist for your first one.
+  the game, and shows tips until you turn them off.
 - **Already have a mod?** Point PMT at its folder and keep working.
 
 **This is an alpha, so expect bugs.** It runs on Windows and Linux, and is tested on CK3 1.21.1, Victoria 3 1.15.2

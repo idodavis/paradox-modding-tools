@@ -96,8 +96,6 @@ Code** to start working. The PMT logo in the top bar comes back here.
 - **Launch the game**, in a workspace's menu, starts the game in debug mode (CK3 with `-develop` too, so it reloads
   files as you save them). When the game closes, PMT says what your mods wrote to `error.log`.
 - The active card counts your mods' problems and says whether the [script docs](#the-games-script-docs) are current.
-- A new modder gets a checklist on the card: make the mod, write a file, clear its errors, get the script docs, write
-  its Workshop page. Settings can turn it off.
 - **Remove from PMT** takes a workspace out of PMT. Your mod folders stay on disk.
 - **Reset all PMT data**, in the status bar, removes every workspace, install record and cache. Your mods, the game's
   files and your settings stay.
@@ -109,15 +107,17 @@ release, or to install an older one.
 
 ![New workspace](images/new-workspace.png)
 
-Pick the game, its install and the mods you work on, put them in load order, and name the workspace. PMT finds the
-games Steam installed, and you can add one by hand. Add a mod folder you have or make a new mod. A second list is for
-mods that are not yours, to check yours against: see [External mods](#external-mods). You can change all of it later in
-Settings.
+Pick the game, add mods, put them in load order, and name the workspace. PMT finds the games Steam installed, and you can
+add an install by hand. What you fill in is kept for each game until the workspace is made. You can change all of it
+later, in Settings and in Load Order.
 
-**Make a New Mod** is the short way in. Pick the game, name the mod and choose the language of its text. PMT shows the
-folder it will make, then makes the descriptor, the game's mod folders and a localization file, and opens Code. The
-mod goes in the game's mod folder. CK3 can read a mod from any other folder too; Victoria 3 and EU5 read local mods
-only from there.
+- **Add mods** lists the playsets of the game's launcher, the mods in the game's mod folder, and the Workshop mods Steam
+  has downloaded. You can also browse for a mod's folder. Mark a mod that is not yours as External: see
+  [External mods](#external-mods).
+- **New mod** makes one with the workspace. Name it, and give it a description, a thumbnail and the mods it needs.
+  **Files Created** lists what PMT puts on the disk, and you can leave out the folders you do not want. The mod goes in the
+  game's mod folder. CK3 can read a mod from any other folder too; Victoria 3 and EU5 read local mods only from there.
+- **Warnings** lists the mods made for another version of the game, and those a playset has off or that are missing.
 
 **How a mod works** explains, with your game's own files as the example, how the game reads a mod beside vanilla and
 whose copy it keeps.
@@ -547,8 +547,7 @@ public on its Workshop page, which PMT opens in the Steam app. PMT never uploads
 Open it from the gear menu in the top bar, or with Ctrl ,. The gear menu also switches the theme, lists the keyboard
 shortcuts and opens Help.
 
-- **General:** the pages shown, what a workspace opens with, messages about errors, a simple interface that hides Code's
-  advanced parts, and guidance for new modders.
+- **General:** tips for new modders, the pages shown, what a workspace opens with, and messages about errors.
 - **Appearance:** the theme (PMT, VS Code Modern, Catppuccin, One, Pierre Soft, JetBrains, or one for each game), light or
   dark, with high contrast or without, and the size of everything.
 - **Editor:** its font, how you type, what it suggests and what it shows.

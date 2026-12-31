@@ -32,6 +32,7 @@ import { stateQuery, useRescan } from "@/queries/workspace";
 import { describeLimit, useAgentStore } from "@/stores/agent";
 import { useCompletionStore } from "@/stores/completion";
 import { useEditorStore } from "@/stores/editor";
+import { useSettingsStore } from "@/stores/settings";
 import { useUploadStore } from "@/stores/uploads";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 
@@ -48,6 +49,7 @@ const windows = useWindowsStore();
 const agent = useAgentStore();
 const completion = useCompletionStore();
 const editor = useEditorStore();
+const settings = useSettingsStore();
 const uploads = useUploadStore();
 
 const page = computed<Page | undefined>(() => (route.name ? PAGES[route.name] : undefined));
@@ -85,6 +87,25 @@ const installMenu = computed<DropdownMenuItem[]>(() => [
     icon: "i-lucide-book-open",
     onSelect: () => (guiding.value = true),
   },
+]);
+const hasTips = computed(() => settings.isOn("general.tips"));
+const tipsMenu = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: "Tips",
+      type: "checkbox",
+      checked: hasTips.value,
+      onUpdateChecked: (checked) => settings.write("general.tips", String(checked)),
+    },
+  ],
+  [
+    { label: "Help", icon: "i-lucide-circle-help", onSelect: () => (helping.value = true) },
+    {
+      label: "How a mod works",
+      icon: "i-lucide-layers",
+      onSelect: () => (explaining.value = true),
+    },
+  ],
 ]);
 const agentDot = computed(() => {
   if (!agent.active) return "";
@@ -558,6 +579,11 @@ const launchHint = computed(() =>
       variant="soft"
       @click="restart()"
     />
+    <UDropdownMenu :items="tipsMenu" :content="{ side: 'top', align: 'end' }">
+      <button type="button" :class="[STATUS_ITEM, hasTips && 'text-primary']">
+        <UIcon name="i-lucide-lightbulb" class="size-3" />{{ hasTips ? "Tips on" : "Tips off" }}
+      </button>
+    </UDropdownMenu>
     <UModal
       v-model:open="isListingReleases"
       title="Releases"

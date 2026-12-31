@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { mapValues, sumBy } from "es-toolkit";
 import { computed, onDeactivated, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { findCommand, LAUNCHES } from "@/app/commands";
-import AddModMenu from "@/components/AddModMenu.vue";
+import { findCommand, LAUNCHES, openPage } from "@/app/commands";
 import FactText from "@/components/FactText.vue";
 import FileSelector from "@/components/FileSelector.vue";
 import LeftOutMark from "@/components/LeftOutMark.vue";
@@ -49,7 +49,6 @@ const PANES = [
 ];
 // A warning's sign, the version, the date and the problems.
 const COLUMNS = "1rem 5.5rem 5.5rem 4.5rem";
-const MORE = [findCommand("mod.create")].filter((command) => !!command);
 
 const router = useRouter();
 const workspace = useWorkspaceStore();
@@ -163,8 +162,14 @@ const pickedMod = computed(() => mods.value.find((row) => row.id === mod));
 
 const gameName = computed(() => state.value?.game?.name ?? "");
 const otherVersions = computed(() => mods.value.filter((row) => row.otherVersion).length);
-/** Whether PMT can write the list of mods this game starts with. */
-const setsMods = computed(() => !!state.value?.game?.loadOrderFile);
+const more = computed<DropdownMenuItem[]>(() => [
+  ...[findCommand("mod.create")].filter((command) => !!command),
+  {
+    label: "Copy to a new workspace",
+    icon: "i-lucide-copy",
+    onSelect: () => openPage("new-workspace", { from: id }),
+  },
+]);
 
 function discard(): void {
   isPreview.value = false;
@@ -198,12 +203,9 @@ function describeSign(modId: string): string {
           <span v-if="otherVersions" class="text-warning"
             >· {{ otherVersions }} made for another version</span
           >
-          <template v-if="state?.game && !setsMods">
-            · Launch starts the mods that the Paradox Launcher last ran</template
-          >
         </p>
       </div>
-      <UDropdownMenu :items="MORE" :content="{ align: 'end' }">
+      <UDropdownMenu :items="more" :content="{ align: 'end' }">
         <UButton
           icon="i-lucide-ellipsis"
           variant="ghost"
@@ -213,9 +215,13 @@ function describeSign(modId: string): string {
           :disabled="isPreview"
         />
       </UDropdownMenu>
-      <AddModMenu>
-        <UButton label="Add mods" icon="i-lucide-plus" size="md" :disabled="isPreview" />
-      </AddModMenu>
+      <UButton
+        label="Add mods"
+        icon="i-lucide-plus"
+        size="md"
+        :disabled="isPreview"
+        @click="findCommand('mod.add')?.onSelect?.()"
+      />
       <UFieldGroup size="md">
         <UButton
           label="Launch"

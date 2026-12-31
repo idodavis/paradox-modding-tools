@@ -449,23 +449,42 @@ func (w *Workspace) reportAgentFolder(path string) {
 	application.Get().Event.Emit(EventFileChanged, []FileChange{change})
 }
 
-// CreateWorkspace records a workspace with no mods and returns it.
-func (s *Service) CreateWorkspace(name, install, language string) (app.Workspace, error) {
+// CreateWorkspace records a workspace with mods, makes those that are new, and returns the record,
+// which has them in the order given. After an error nothing is recorded, and the disk is as it was.
+func (s *Service) CreateWorkspace(
+	name, installID, language string, mods []AddedMod,
+) (app.Workspace, error) {
 	record := app.Workspace{
 		ID:           rand.Text(),
-		Name:         name,
-		Install:      install,
+		Name:         strings.TrimSpace(name),
+		Install:      installID,
 		Language:     language,
-		Mods:         []app.Mod{},
 		IgnoredPairs: [][2]string{},
 	}
+	made := madeFiles{launchers: map[string][]byte{}}
 	err := s.Config.Update("workspaces", func(records *app.Config) error {
+		isTaken := slices.ContainsFunc(records.Workspaces, func(other app.Workspace) bool {
+			return strings.EqualFold(strings.TrimSpace(other.Name), record.Name)
+		})
+		if isTaken {
+			return fmt.Errorf("there is a workspace named %s already; pick another name", record.Name)
+		}
+
+		install, row, err := findInstall(*records, installID)
+		if err != nil {
+			return err
+		}
+
+		record.Mods, err = made.addMods(row, install, nil, mods)
 		records.Workspaces = append(records.Workspaces, record)
 
-		return nil
+		return err
 	})
+	if err != nil {
+		return app.Workspace{}, made.takeBack(err)
+	}
 
-	return record, err
+	return record, nil
 }
 
 // UpdateWorkspace replaces a workspace's editable record fields while preserving its mods,
@@ -846,9 +865,11 @@ func (s *Service) ResolveFolder(path string) (string, string) {
 	return home, ""
 }
 
+// ownPlayset begins the name of each playset that Launch writes.
+const ownPlayset = "PMT: "
+
 // Launch starts the game with its debug flag, and with the open workspace's mods or with none, and
-// emits EventGameExited when it closes. A game with no LoadOrderFile starts with the mods its
-// launcher ran last.
+// emits EventGameExited when it closes.
 func (s *Service) Launch(withMods bool) error {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
@@ -860,10 +881,8 @@ func (s *Service) Launch(withMods bool) error {
 		return fmt.Errorf("%s cannot be started on this system", ws.Game.Name)
 	}
 
-	if ws.Game.LoadOrderFile != "" {
-		if err := s.writeLoadOrder(ws, programPath, withMods); err != nil {
-			return err
-		}
+	if err := s.writeLoadOrder(ws, programPath, withMods); err != nil {
+		return err
 	}
 
 	process, err := program.Start(context.Background(), program.Program{
@@ -902,7 +921,7 @@ func (s *Service) writeLoadOrder(ws *Workspace, programPath string, withMods boo
 
 	userFolder := ws.Game.FindUserDataFolder(ws.InstallPath)
 	if !withMods {
-		return ws.Game.WriteLoadOrder(userFolder, "PMT: without mods", nil)
+		return ws.Game.WriteLoadOrder(userFolder, ownPlayset+"without mods", nil)
 	}
 
 	var folders []string
@@ -917,5 +936,5 @@ func (s *Service) writeLoadOrder(ws *Workspace, programPath string, withMods boo
 		return err
 	}
 
-	return ws.Game.WriteLoadOrder(userFolder, "PMT: "+record.Name, folders)
+	return ws.Game.WriteLoadOrder(userFolder, ownPlayset+record.Name, folders)
 }

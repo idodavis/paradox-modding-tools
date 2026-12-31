@@ -15,7 +15,7 @@ export const SETTINGS_PAGES: readonly (readonly SettingsPage[])[] = [
       value: "general",
       label: "General",
       icon: "i-lucide-settings",
-      about: "Help for new modders, what a workspace opens with, and messages about errors.",
+      about: "Tips for new modders, what a workspace opens with, and messages about errors.",
     },
     {
       value: "appearance",

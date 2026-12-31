@@ -89,8 +89,8 @@ type folderDatabase struct {
 }
 
 const (
-	defaultLimit    = 50
-	settingGuidance = "guidance.newModders"
+	defaultLimit = 50
+	settingTips  = "general.tips"
 
 	guideTopics = `PMT's guide has four topics:
 - pages: each page of PMT and its controls, and what show can bring to the front on it.
@@ -662,11 +662,8 @@ func (s *Service) describeWorkspace() (string, error) {
 		ws.Language, loc.BaseLanguage,
 	)
 
-	if guided, _ := s.Workspace.Config.LookupSetting(ws.ID, settingGuidance); guided == "true" {
-		guide.WriteString(
-			"The user has Guidance for New Modders on: explain the game's terms when you use " +
-				"them.\n",
-		)
+	if tips, _ := s.Workspace.Config.LookupSetting(ws.ID, settingTips); tips == "true" {
+		guide.WriteString("The user has Tips on: explain the game's terms when you use them.\n")
 	}
 
 	guide.WriteString("\nMods in load order:\n")

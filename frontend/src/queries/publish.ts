@@ -31,8 +31,6 @@ export const PUBLISH_QUERY_KEYS = {
     [...PUBLISH_QUERY_KEYS.modUploads(modId), "comparison", key] as const,
   comparedFile: ({ modId, key }: ListingId, relativePath: string) =>
     [...PUBLISH_QUERY_KEYS.modUploads(modId), "file", key, relativePath] as const,
-  ownListings: () => [...PUBLISH_QUERY_KEYS.root, "own-listings"] as const,
-  ownListingsOf: (modIds: string[]) => [...PUBLISH_QUERY_KEYS.ownListings(), modIds] as const,
   dlc: () => [...PUBLISH_QUERY_KEYS.root, "dlc"] as const,
   tags: () => [...PUBLISH_QUERY_KEYS.root, "tags"] as const,
   steamStatus: () => [...PUBLISH_QUERY_KEYS.root, "steam-status"] as const,
@@ -60,11 +58,6 @@ export async function writeListing(
   const current = await publish.ReadListing(modId, key);
   await publish.WriteListing(modId, key, { ...current, ...changes });
 }
-
-export const ownListingsQuery = defineQueryOptions((modIds: string[]) => ({
-  key: PUBLISH_QUERY_KEYS.ownListingsOf(modIds),
-  query: () => Promise.all(modIds.map((modId) => publish.ReadListing(modId, ""))),
-}));
 
 /** Lists what an upload sends. An older listing's files are in a zip that may stand anywhere. */
 export const uploadQuery = defineQueryOptions((listing: ListingId) => ({

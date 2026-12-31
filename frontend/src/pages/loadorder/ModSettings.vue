@@ -5,7 +5,7 @@ import { computed, ref, shallowRef } from "vue";
 import ColorPicker from "@/components/ColorPicker.vue";
 import FileSelector from "@/components/FileSelector.vue";
 import { describePicture } from "@/lib/format";
-import { listingQuery } from "@/queries/publish";
+import { listingQuery, writeListing } from "@/queries/publish";
 import { headerQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Era, Mod as ModRecord } from "@services/app/models";
@@ -38,8 +38,7 @@ const { data: listing } = useQuery(() => ({
   enabled: workspace.isOpen(),
 }));
 const { mutate: rename } = useMutation({
-  mutation: async (title: string) =>
-    listing.value && publish.WriteListing(mod.id, "", { ...listing.value, title }),
+  mutation: (title: string) => writeListing({ modId: mod.id, key: "" }, { title }),
 });
 const item = shallowRef("");
 const { mutate: link, isLoading: linking } = useMutation({

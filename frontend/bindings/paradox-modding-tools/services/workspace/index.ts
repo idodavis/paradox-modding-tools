@@ -7,15 +7,18 @@ export {
 };
 
 export type {
+    AddedMod,
     AppliedEdits,
     Edit,
     FileChange,
     FileEdit,
     FileText,
     Hunk,
+    KnownMods,
     ListedWorkspace,
     Mod,
     ModFolder,
+    NewMod,
     Place,
     Review,
     Site,

@@ -7,10 +7,9 @@ import { CODE_HELP, CODE_START } from "@/pages/code/help";
 import { HEALTH_HELP, HEALTH_START } from "@/pages/health/help";
 import { LIBRARY_HELP, LIBRARY_START } from "@/pages/library/help";
 import { LOAD_ORDER_HELP, LOAD_ORDER_START } from "@/pages/loadorder/help";
-import { NEW_MOD_HELP } from "@/pages/newmod/help";
+import { NEW_WORKSPACE_HELP } from "@/pages/newworkspace/help";
 import { PATCH_CENTER_HELP, PATCH_CENTER_START } from "@/pages/patch/help";
 import { PUBLISH_HELP, PUBLISH_START } from "@/pages/publish/help";
-import { WIZARD_HELP } from "@/pages/wizard/help";
 import { useSettingsStore } from "@/stores/settings";
 
 /** One topic of a page's help: a heading and the text under it. */
@@ -74,15 +73,10 @@ export const PAGES = {
     start: LIBRARY_START,
     help: LIBRARY_HELP,
   },
-  "new-mod": {
-    title: "Make a New Mod",
-    component: () => import("@/pages/newmod/NewModPage.vue"),
-    help: NEW_MOD_HELP,
-  },
-  wizard: {
+  "new-workspace": {
     title: "New Workspace",
-    component: () => import("@/pages/wizard/WizardPage.vue"),
-    help: WIZARD_HELP,
+    component: () => import("@/pages/newworkspace/NewWorkspacePage.vue"),
+    help: NEW_WORKSPACE_HELP,
   },
   code: {
     title: "Code",

@@ -4,9 +4,8 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { useLocalStorage } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import { shallowRef } from "vue";
-import { useRouter, type LocationQueryRaw } from "vue-router";
+import { useRouter } from "vue-router";
 
-import type { WorkspacePage } from "@/app/pages";
 import { confirm } from "@/lib/feedback";
 import { nameOf } from "@/lib/file";
 import { loadQuery } from "@/lib/query";
@@ -16,7 +15,7 @@ import { placeQuery, stateQuery, workspacesQuery } from "@/queries/workspace";
 import { Hiding } from "@internal/engine/game/models";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import * as app from "@services/app/service";
-import type { Mod, Place } from "@services/workspace/models";
+import type { AddedMod, Mod, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
 import { useSettingsStore } from "./settings";
@@ -180,31 +179,22 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   /**
-   * Records a workspace with its mods, opens it and shows a page. If a mod fails, it deletes the
-   * workspace. Nothing is made if the user cancels to keep the unsaved text of the open one.
+   * Makes a workspace with its mods, opens it and shows Code. Returns false, with nothing made, if
+   * the user cancels to keep the unsaved text of the open workspace.
    */
   async function create(
-    record: Pick<Workspace, "name" | "install" | "language">,
-    mods: { dir?: string; folder?: string; title: string; external?: boolean }[],
-    page: { name: WorkspacePage; query?: LocationQueryRaw },
-  ): Promise<void> {
-    if (!(await saveUnsaved(`Opening ${record.name}`))) return;
-    const row = await workspace.CreateWorkspace(record.name, record.install, record.language);
-    try {
-      for (const mod of mods) {
-        if (mod.dir) await workspace.AddMod(row.id, mod.dir, mod.external ?? false);
-        else await workspace.CreateMod(row.id, mod.folder ?? "", mod.title, record.language);
-      }
-    } catch (error) {
-      await workspace.DeleteWorkspace(row.id, false);
-      throw error;
-    }
-
-    open(row.id);
-    // Another app window may show that page.
+    { name, install, language }: Pick<Workspace, "name" | "install" | "language">,
+    mods: AddedMod[],
+  ): Promise<boolean> {
+    if (!(await saveUnsaved(`Opening ${name}`))) return false;
+    const record = await workspace.CreateWorkspace(name, install, language, mods);
+    open(record.id);
+    // Another app window may show Code.
     void router
-      .replace({ ...page, params: { id: row.id } })
+      .replace({ name: "code", params: { id: record.id } })
       .then((failure) => failure && useWindowsStore().showFreePage());
+
+    return true;
   }
 
   /** updateMod writes some fields of a mod's record. It rejects if the mod has no record. */

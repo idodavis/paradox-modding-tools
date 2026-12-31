@@ -102,13 +102,11 @@ const (
 	previewImage = "image"
 	previewVideo = "video"
 
-	workshopFolder  = ".workshop"
-	descriptionFile = "description.bbcode"
-	changelogFile   = "changelog.bbcode"
-	dlcFile         = "dlc.txt"
-	previewsFolder  = "previews"
-	videosFile      = previewsFolder + "/videos.txt"
-	listingFile     = "listing.json"
+	changelogFile  = "changelog.bbcode"
+	dlcFile        = "dlc.txt"
+	previewsFolder = "previews"
+	videosFile     = previewsFolder + "/videos.txt"
+	listingFile    = "listing.json"
 
 	gitignoreFile = ".gitignore"
 	ignoreFile    = ".workshop-ignore"
@@ -225,7 +223,7 @@ func describeExcess(subject string, over, limit int) string {
 }
 
 func resolveListingFolder(modFolder, listingKey string) string {
-	return files.Join(modFolder, path.Join(workshopFolder, listingKey))
+	return files.Join(modFolder, path.Join(workspace.WorkshopFolder, listingKey))
 }
 
 func findListingFolder(modFolder, listingKey string) (string, error) {
@@ -280,9 +278,9 @@ func toRecord(listing Listing) Listing {
 func loadListingFiles(dir string, listing Listing) (Listing, error) {
 	var dlc string
 	texts := map[string]*string{
-		descriptionFile: &listing.Description,
-		changelogFile:   &listing.Changelog,
-		dlcFile:         &dlc,
+		workspace.DescriptionFile: &listing.Description,
+		changelogFile:             &listing.Changelog,
+		dlcFile:                   &dlc,
 	}
 	for file, target := range texts {
 		content, err := files.ReadOptionalText(files.Join(dir, file))
@@ -394,7 +392,7 @@ func (s *Service) writeChanges(
 		text    string
 		differs bool
 	}{
-		{descriptionFile, listing.Description, listing.Description != current.Description},
+		{workspace.DescriptionFile, listing.Description, listing.Description != current.Description},
 		{changelogFile, listing.Changelog, listing.Changelog != current.Changelog},
 		{dlcFile, strings.Join(listing.DLC, "\n") + "\n", !slices.Equal(listing.DLC, current.DLC)},
 	}
@@ -470,7 +468,7 @@ func (s *Service) ListListings(modID string) ([]Listing, error) {
 		return nil, err
 	}
 
-	children, err := os.ReadDir(files.Join(mod.Folder, workshopFolder))
+	children, err := os.ReadDir(files.Join(mod.Folder, workspace.WorkshopFolder))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}

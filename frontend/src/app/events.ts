@@ -110,11 +110,7 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
     ],
   },
   "publish:listing-changed": {
-    stale: (modId) => [
-      PUBLISH_QUERY_KEYS.mod(modId),
-      PUBLISH_QUERY_KEYS.modUploads(modId),
-      PUBLISH_QUERY_KEYS.ownListings(),
-    ],
+    stale: (modId) => [PUBLISH_QUERY_KEYS.mod(modId), PUBLISH_QUERY_KEYS.modUploads(modId)],
   },
   "workspace:review-changed": {
     stale: (path) => [WORKSPACE_QUERY_KEYS.reviewList(), WORKSPACE_QUERY_KEYS.baseline(path)],
@@ -162,11 +158,7 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
     // A listing is files of its mod too.
     ...(changes?.some(({ descriptor }) => descriptor)
       ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
-      : [
-          PUBLISH_QUERY_KEYS.uploads(),
-          PUBLISH_QUERY_KEYS.mods(),
-          PUBLISH_QUERY_KEYS.ownListings(),
-        ]),
+      : [PUBLISH_QUERY_KEYS.uploads(), PUBLISH_QUERY_KEYS.mods()]),
     ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
     GIT_QUERY_KEYS.repositoryWork(),
   ];

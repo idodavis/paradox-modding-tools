@@ -328,7 +328,6 @@ export interface Workspace {
      * GameColor is a slot or a CSS color, or "" for the game's own.
      */
     "gameColor": string;
-    "hideChecklist": boolean;
 
     /**
      * Settings are the workspace's own values, each of which stands over the app's.

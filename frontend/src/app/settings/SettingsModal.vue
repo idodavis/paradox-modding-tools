@@ -41,7 +41,7 @@ import ShortcutRow from "./ShortcutRow.vue";
 
 /** What the open workspace's page holds that is no setting, as its name. */
 interface Field {
-  field: "name" | "language" | "install" | "mods" | "colors" | "gameColor" | "checklist" | "remove";
+  field: "name" | "language" | "install" | "mods" | "colors" | "gameColor" | "remove";
   section: string;
   heading: string;
   label: string;
@@ -98,12 +98,6 @@ const FIELDS: readonly Field[] = (
       label: "Game Color",
       description: "The color of the game's own files beside those of your mods.",
       words: "vanilla origin",
-    },
-    {
-      field: "checklist",
-      label: "Show the First-Mod Checklist",
-      description: "On the Library's card while a step is left, with Guidance for New Modders on.",
-      words: "tutorial beginner",
     },
     {
       field: "remove",
@@ -585,11 +579,6 @@ function openLoadOrder(): void {
                   label="Reset all to automatic"
                   :disabled="!isCustom"
                   @click="resetColors()"
-                />
-                <USwitch
-                  v-else-if="row.field === 'checklist'"
-                  :model-value="!record.hideChecklist"
-                  @update:model-value="update({ ...record, hideChecklist: !$event })"
                 />
                 <UButton
                   v-else

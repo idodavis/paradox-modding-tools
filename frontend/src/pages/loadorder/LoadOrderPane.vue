@@ -88,12 +88,6 @@ const workshopId = computed(
     // Steam names the folder of its copy by the item's id.
     (mod?.workshop && nameOf(mod.dir)),
 );
-const offHint = computed(() => {
-  // PMT cannot set the mods of every game it launches.
-  const isLaunched = !!workspace.active()?.game?.loadOrderFile;
-
-  return `A mod that is off is left out of the checks between mods${isLaunched ? " and of Launch" : ""}. Code and Almanac still read it.`;
-});
 
 const { mutate: openFile } = useMutation({
   mutation: async (path: string) => useEditorStore().show(await workspaceApi.Locate(path)),
@@ -283,7 +277,9 @@ function pathIn(modId: string, relativePath: string): string {
           icon="i-lucide-external-link"
           @click="openItem(workshopId)"
         />
-        <UTooltip :text="offHint">
+        <UTooltip
+          text="A mod that is off is left out of the checks between mods and of Launch. Code and Almanac still read it."
+        >
           <UButton :label="mod.leftOut ? 'Turn on' : 'Turn off'" @click="turn(mod)" />
         </UTooltip>
         <UTooltip text="Remove from the workspace">

@@ -45,18 +45,6 @@ const THEMES: readonly Choice[] = [
   { value: "vic3", label: "Victoria" },
 ];
 
-/** What the simple interface hides, by id: a setting's key, or a name of its own. */
-const SIMPLE_HIDES = new Set([
-  "code.minimap",
-  "code.predict",
-  "code.signature",
-  "git",
-  "entries",
-  "output",
-  "terminal",
-  "hover.details",
-]);
-
 /** Returns the full name a row is shown by, as "Theme: Color Mode", with its colon and without. */
 function listNames(row: { prefix?: string; heading?: string; label?: string }): string[] {
   const name = `${row.prefix || `${row.heading ?? ""}:`} ${row.label}`;
@@ -135,18 +123,9 @@ export const useSettingsStore = defineStore("settings", () => {
     return [value(setting.key), appValue(setting.key)].some((text) => text !== setting.default);
   }
 
-  /** Tells whether the simple interface is on and hides the part with an id. */
-  function isHidden(id: string): boolean {
-    return value("appearance.simple") === "true" && SIMPLE_HIDES.has(id);
-  }
-
-  /** Tells whether a switch is on. One that the simple interface hides is off. */
+  /** Tells whether a switch is on. */
   function isOn(key: string): boolean {
-    return value(key) === "true" && !isHidden(key);
-  }
-
-  function isGuided(): boolean {
-    return isOn("guidance.newModders");
+    return value(key) === "true";
   }
 
   /** Changes the value in force, or that of the workspace with an id, or the app's for "". */
@@ -234,9 +213,7 @@ export const useSettingsStore = defineStore("settings", () => {
     list,
     isOwn,
     isChanged,
-    isHidden,
     isOn,
-    isGuided,
     write,
     writeItem,
     reset,

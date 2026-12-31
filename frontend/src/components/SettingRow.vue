@@ -63,11 +63,9 @@ const isChanged = computed(() =>
     ? value.value !== setting.value?.default
     : !!setting.value && settings.isChanged(setting.value),
 );
-const isHidden = computed(() => settings.isHidden(settingKey));
 const workspaceName = computed(() => workspace.active()?.record.name ?? "");
 const description = computed(() =>
   [
-    isHidden.value && "Off in the simple interface.",
     isOwn.value && !isCompared && `Set for ${workspaceName.value} alone.`,
     isCompared ? `All workspaces:${describeEverywhere()}` : setting.value?.description,
   ]
@@ -197,10 +195,9 @@ function describeEverywhere(): string {
       v-if="FIELD_KINDS[setting.type]"
       :class="BESIDE"
       :kind="FIELD_KINDS[setting.type]!"
-      :value="isHidden ? 'false' : value"
+      :value="value"
       :label="name"
       :help="description"
-      :disabled="isHidden"
       :min="setting.min"
       :max="setting.max"
       @update:value="write"

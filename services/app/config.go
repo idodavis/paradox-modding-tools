@@ -97,8 +97,6 @@ type Workspace struct {
 	// GameColor is a slot or a CSS color, or "" for the game's own.
 	GameColor string `json:"gameColor"`
 
-	HideChecklist bool `json:"hideChecklist"`
-
 	// Settings are the workspace's own values, each of which stands over the app's.
 	Settings map[string]string `json:"settings"`
 
@@ -187,15 +185,10 @@ type ConfigFile struct {
 
 // settings lists every setting, in the order Settings shows them.
 var settings = []Setting{
-	{Key: "appearance.simple", Label: "Simple Interface",
-		Section: "general", Heading: "New Modders", Type: "switch", Default: "false",
-		Description: "Hides Source Control, Definitions, Git Output, Terminal, the minimap, inline suggestions and " +
-			"parameter hints, and keeps hover cards short.",
-		Words: "beginner novice minimal clutter hide advanced everything"},
-	{Key: "guidance.newModders", Label: "Guidance for New Modders",
-		Section: "general", Heading: "New Modders", Type: "switch", Default: "true",
-		Description: "Shows the first-mod checklist, and the button How a mod works on Make a New Mod.",
-		Words:       "tutorial onboarding beginner learn checklist"},
+	{Key: "general.tips", Label: "Tips",
+		Section: "general", Heading: "Onboarding", Type: "switch", Default: "true",
+		Description: "Shows short explanations for new modders at the bottom of pages.",
+		Words:       "guidance for new modders simple interface beginner novice tutorial learn help hints"},
 	// It lists the pages that are hidden, so that a new page shows for everybody.
 	{Key: "appearance.hiddenPages", Label: "Visible Pages",
 		Section: "general", Heading: "Startup", Type: "pages", Default: "",

@@ -238,9 +238,7 @@ function listRecent(): Row[] {
 }
 
 function listSettings(): Row[] {
-  const listed = settings.rows.filter(({ key }) => !settings.isHidden(key));
-
-  return listed.flatMap(({ type, ...setting }) => {
+  return settings.rows.flatMap(({ type, ...setting }) => {
     const { key, heading } = setting;
     const act = "Show in Settings";
     const onSelect = () => commandBus.emit("settings.open", key);
@@ -285,7 +283,7 @@ function listSettings(): Row[] {
 
 function listCommands(): Row[] {
   const tools = workspace.activeId() ? listShownTools() : [];
-  const pages: PageName[] = ["library", "new-mod", "wizard", ...tools];
+  const pages: PageName[] = ["library", "new-workspace", ...tools];
   // With nothing typed, those used last stand above.
   const listed = commands.COMMANDS.filter(
     (row) => row.when() && (words.value || !recent.value.includes(row.id)),

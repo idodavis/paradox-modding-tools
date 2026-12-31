@@ -1,13 +1,13 @@
 import { defineQueryOptions, useMutation } from "@pinia/colada";
 
 import { UNWATCHED_STALE_TIME } from "@/lib/query";
+import type { NewMod } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
-/** Names a mod's folder of an install, by the folder it stands in and the mod's name. */
-interface ModFolderId {
+/** Names the mods to make for an install. */
+interface NewModsId {
   installId: string;
-  dir: string;
-  name: string;
+  mods: NewMod[];
 }
 
 export const WORKSPACE_QUERY_KEYS = {
@@ -18,12 +18,17 @@ export const WORKSPACE_QUERY_KEYS = {
   readyInstalls: () => [...WORKSPACE_QUERY_KEYS.installs(), "ready"] as const,
   languages: (installId: string) =>
     [...WORKSPACE_QUERY_KEYS.installs(), "languages", installId] as const,
-  workshopMods: (installId: string) =>
-    [...WORKSPACE_QUERY_KEYS.installs(), "workshop-mods", installId] as const,
+  knownMods: (installId: string, dirs: string[]) =>
+    [...WORKSPACE_QUERY_KEYS.installs(), "known-mods", installId, dirs] as const,
   detectedInstalls: (gameId: string) =>
     [...WORKSPACE_QUERY_KEYS.root, "detected-installs", gameId] as const,
-  modFolder: ({ installId, dir, name }: ModFolderId) =>
-    [...WORKSPACE_QUERY_KEYS.root, "mod-folder", installId, dir, name] as const,
+  modFolders: ({ installId, mods }: NewModsId) =>
+    [
+      ...WORKSPACE_QUERY_KEYS.root,
+      "mod-folders",
+      installId,
+      mods.map((mod) => ({ ...mod })),
+    ] as const,
   workspaces: () => [...WORKSPACE_QUERY_KEYS.root, "workspaces"] as const,
   suggestedOrder: () => [...WORKSPACE_QUERY_KEYS.workspaces(), "suggested-order"] as const,
   state: () => [...WORKSPACE_QUERY_KEYS.root, "state"] as const,
@@ -64,11 +69,15 @@ export const languagesQuery = defineQueryOptions((installId: string) => ({
   staleTime: UNWATCHED_STALE_TIME,
 }));
 
-export const workshopModsQuery = defineQueryOptions((installId: string) => ({
-  key: WORKSPACE_QUERY_KEYS.workshopMods(installId),
-  query: async () => (await workspace.ListWorkshopMods(installId)) ?? [],
-  staleTime: UNWATCHED_STALE_TIME,
-}));
+/** Reads the mods and playsets on this computer, with the mods of the folders browsed to. */
+export const knownModsQuery = defineQueryOptions(
+  ({ installId, dirs }: { installId: string; dirs: string[] }) => ({
+    key: WORKSPACE_QUERY_KEYS.knownMods(installId, dirs),
+    query: () => workspace.ListKnownMods(installId, dirs),
+    // The launcher may have saved its playsets by the next time, and Steam downloaded a mod.
+    refetchOnMount: "always" as const,
+  }),
+);
 
 export const detectedInstallsQuery = defineQueryOptions((gameId: string) => ({
   key: WORKSPACE_QUERY_KEYS.detectedInstalls(gameId),
@@ -76,9 +85,10 @@ export const detectedInstallsQuery = defineQueryOptions((gameId: string) => ({
   staleTime: UNWATCHED_STALE_TIME,
 }));
 
-export const modFolderQuery = defineQueryOptions((folder: ModFolderId) => ({
-  key: WORKSPACE_QUERY_KEYS.modFolder(folder),
-  query: () => workspace.ResolveModFolder(folder.installId, folder.dir, folder.name),
+/** Reads the folder that each new mod would get, or why it cannot be made. */
+export const modFoldersQuery = defineQueryOptions((id: NewModsId) => ({
+  key: WORKSPACE_QUERY_KEYS.modFolders(id),
+  query: () => Promise.all(id.mods.map((mod) => workspace.ResolveModFolder(id.installId, mod))),
   staleTime: UNWATCHED_STALE_TIME,
 }));
 

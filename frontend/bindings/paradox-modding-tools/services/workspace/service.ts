@@ -38,10 +38,12 @@ export function AddInstall(gameID: string, path: string, name: string, version: 
 }
 
 /**
- * AddMod adds a mod folder to a workspace and assigns it an origin color slot.
+ * AddMods adds mods to the end of a workspace's load order, makes those that are new, and returns
+ * their records in the order given, each with a new id. After an error nothing is recorded, and
+ * the disk is as it was.
  */
-export function AddMod(workspaceID: string, dir: string, external: boolean): $CancellablePromise<$models.Mod> {
-    return $Call.ByID(4245476076, workspaceID, dir, external);
+export function AddMods(workspaceID: string, mods: $models.AddedMod[] | null): $CancellablePromise<app$0.Mod[] | null> {
+    return $Call.ByID(4197421133, workspaceID, mods);
 }
 
 /**
@@ -89,18 +91,11 @@ export function CreateFolder(path: string): $CancellablePromise<void> {
 }
 
 /**
- * CreateMod creates a new mod skeleton with an initial localization file and adds it to
- * workspaceID.
+ * CreateWorkspace records a workspace with mods, makes those that are new, and returns the record,
+ * which has them in the order given. After an error nothing is recorded, and the disk is as it was.
  */
-export function CreateMod(workspaceID: string, dir: string, name: string, language: string): $CancellablePromise<$models.Mod> {
-    return $Call.ByID(186126879, workspaceID, dir, name, language);
-}
-
-/**
- * CreateWorkspace records a workspace with no mods and returns it.
- */
-export function CreateWorkspace(name: string, install: string, language: string): $CancellablePromise<app$0.Workspace> {
-    return $Call.ByID(217270578, name, install, language);
+export function CreateWorkspace(name: string, installID: string, language: string, mods: $models.AddedMod[] | null): $CancellablePromise<app$0.Workspace> {
+    return $Call.ByID(217270578, name, installID, language, mods);
 }
 
 /**
@@ -149,8 +144,7 @@ export function KeepFile(path: string): $CancellablePromise<void> {
 
 /**
  * Launch starts the game with its debug flag, and with the open workspace's mods or with none, and
- * emits EventGameExited when it closes. A game with no LoadOrderFile starts with the mods its
- * launcher ran last.
+ * emits EventGameExited when it closes.
  */
 export function Launch(withMods: boolean): $CancellablePromise<void> {
     return $Call.ByID(931374282, withMods);
@@ -182,6 +176,14 @@ export function ListGames(): $CancellablePromise<game$0.Game[] | null> {
  */
 export function ListInstalls(gameID: string): $CancellablePromise<app$0.Install[] | null> {
     return $Call.ByID(924143505, gameID);
+}
+
+/**
+ * ListKnownMods returns Steam's copies, the mods that the launcher knows for installID's game, and
+ * those in dirs, the folders that the user picked. A folder of dirs that is no mod's is an error.
+ */
+export function ListKnownMods(installID: string, dirs: string[] | null): $CancellablePromise<$models.KnownMods> {
+    return $Call.ByID(1921679825, installID, dirs);
 }
 
 /**
@@ -218,13 +220,6 @@ export function ListRoots(): $CancellablePromise<$models.Place[] | null> {
  */
 export function ListUnsaved(): $CancellablePromise<$models.Place[] | null> {
     return $Call.ByID(1578427905);
-}
-
-/**
- * ListWorkshopMods lists the Steam Workshop mods downloaded locally for installID's game.
- */
-export function ListWorkshopMods(installID: string): $CancellablePromise<$models.Mod[] | null> {
-    return $Call.ByID(3154882433, installID);
 }
 
 /**
@@ -317,10 +312,11 @@ export function ResolveCopy(path: string, modID: string): $CancellablePromise<st
 }
 
 /**
- * ResolveModFolder returns the folder CreateMod would create for name, or the error preventing it.
+ * ResolveModFolder returns what CreateWorkspace and AddMods write for a new mod, or Dir alone where
+ * it has no name yet.
  */
-export function ResolveModFolder(installID: string, dir: string, name: string): $CancellablePromise<$models.ModFolder> {
-    return $Call.ByID(3355031669, installID, dir, name);
+export function ResolveModFolder(installID: string, mod: $models.NewMod): $CancellablePromise<$models.ModFolder> {
+    return $Call.ByID(3355031669, installID, mod);
 }
 
 /**

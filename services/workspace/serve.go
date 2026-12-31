@@ -18,8 +18,8 @@ import (
 	"paradox-modding-tools/services/app"
 )
 
-// ServeHTTP serves the files of recorded installs and mods and of the Workshop at /files, with DDS
-// and TGA textures decoded to PNG.
+// ServeHTTP serves the files of recorded installs and mods, of the Workshop and of the launchers'
+// mod folders at /files, with DDS and TGA textures decoded to PNG.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records := s.Config.Config()
@@ -43,7 +43,8 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}) || slices.ContainsFunc(records.Installs, func(install app.Install) bool {
 		row := game.LookupGame(install.Game)
 
-		return row != nil && game.IsWorkshopFolder(row.ListWorkshopRoots(), path)
+		return row != nil && (game.IsWorkshopFolder(row.ListWorkshopRoots(), path) ||
+			files.IsWithin(resolveLauncherDir(row, install), path))
 	})
 	if !isServed {
 		http.Error(writer, "the path is outside every recorded install and mod", http.StatusForbidden)

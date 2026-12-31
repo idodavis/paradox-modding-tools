@@ -48,6 +48,14 @@ const (
 	dlcJSON   = ".dlc.json"
 )
 
+// The names that a mod's dependencies have in a descriptor.
+const (
+	dependenciesKey  = "dependencies"
+	relationshipsKey = "relationships"
+	dependencyKind   = "dependency"
+	modResource      = "mod"
+)
+
 var scriptKeys = []string{
 	"name", "version", "supported_version", "picture", "remote_file_id", "replace_path", "tags",
 }
@@ -82,7 +90,8 @@ func ParseDescriptor(file, text string) (Descriptor, error) {
 	return parseDescriptorScript(text), nil
 }
 
-// WriteDescriptor writes a mod's descriptor in its game's format, preserving unmodeled fields.
+// WriteDescriptor writes a mod's descriptor in its game's format, preserving unmodeled fields. The
+// dependencies are written only where the file on the disk names none.
 func WriteDescriptor(row *Game, dir string, descriptor Descriptor) error {
 	file := resolveDescriptor(row, dir)
 	existing, err := files.ReadOptionalText(file)
@@ -113,7 +122,7 @@ func WriteDescriptor(row *Game, dir string, descriptor Descriptor) error {
 }
 
 // EncodeDescriptor encodes descriptor into its game's format, keeping unmodeled fields from
-// existing.
+// existing, and its dependencies where it names any.
 func EncodeDescriptor(file, existing string, descriptor Descriptor) (string, error) {
 	if isMetadata(file) {
 		return encodeDescriptorMetadata(existing, descriptor)
@@ -242,7 +251,7 @@ func parseDescriptorScript(text string) Descriptor {
 		case "tags":
 			descriptor.Tags = append(descriptor.Tags, listBlockValues(tree, statement)...)
 
-		case "dependencies":
+		case dependenciesKey:
 			for _, dependency := range listBlockValues(tree, statement) {
 				descriptor.Dependencies = append(descriptor.Dependencies, Dependency{ID: dependency})
 			}
@@ -293,7 +302,7 @@ func decodeDescriptorMetadata(text string) (Descriptor, error) {
 		Thumbnail:        metadata.Picture,
 	}
 	for _, relationship := range metadata.Relationships {
-		if relationship.Kind == "dependency" && relationship.Resource == "mod" {
+		if relationship.Kind == dependencyKind && relationship.Resource == modResource {
 			descriptor.Dependencies = append(descriptor.Dependencies, Dependency{
 				ID:    relationship.ID,
 				Title: relationship.Title,
@@ -321,16 +330,23 @@ func encodeDescriptorScript(existing string, descriptor Descriptor) string {
 		write("replace_path", replaced)
 	}
 
-	if len(descriptor.Tags) > 0 {
-		text.WriteString("tags={\n")
-		for _, tag := range descriptor.Tags {
-			fmt.Fprintf(&text, "\t\"%s\"\n", tag)
+	writeBlock := func(key string, values []string) {
+		if len(values) > 0 {
+			fmt.Fprintf(&text, "%s={\n\t\"%s\"\n}\n", key, strings.Join(values, "\"\n\t\""))
 		}
-
-		text.WriteString("}\n")
 	}
+	writeBlock("tags", descriptor.Tags)
 
 	tree := jomini.Parse(existing)
+	if _, ok := tree.FindChild(0, dependenciesKey); !ok {
+		names := make([]string, len(descriptor.Dependencies))
+		for pos, dependency := range descriptor.Dependencies {
+			names[pos] = dependency.ID
+		}
+
+		writeBlock(dependenciesKey, names)
+	}
+
 	for statement := range tree.Children(0) {
 		current := tree.Statements[statement]
 		if !slices.Contains(scriptKeys, tree.Text(current.Key)) {
@@ -366,6 +382,22 @@ func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, e
 		fields["picture"] = descriptor.Thumbnail
 	} else {
 		delete(fields, "picture")
+	}
+
+	present, _ := fields[relationshipsKey].([]any)
+	if len(present) == 0 && len(descriptor.Dependencies) > 0 {
+		relationships := make([]map[string]string, len(descriptor.Dependencies))
+		for pos, dependency := range descriptor.Dependencies {
+			relationships[pos] = map[string]string{
+				"rel_type":      dependencyKind,
+				"id":            dependency.ID,
+				"display_name":  dependency.Title,
+				"resource_type": modResource,
+				"version":       "*",
+			}
+		}
+
+		fields[relationshipsKey] = relationships
 	}
 
 	return encodeFields(fields)

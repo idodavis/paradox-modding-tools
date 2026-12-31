@@ -8,7 +8,6 @@ import type { DropdownMenuItem } from "@nuxt/ui";
 
 import { findCommand, LAUNCHES } from "@/app/commands";
 import { homeRoute, useShown } from "@/app/pages";
-import FirstModChecklist from "@/components/FirstModChecklist.vue";
 import GameInstalls from "@/components/GameInstalls.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import OriginChip from "@/components/OriginChip.vue";
@@ -108,16 +107,10 @@ function openSettings(record: Workspace): Promise<void> {
   return open(record, () => commandBus.emit("settings.open", "workspace"));
 }
 
-/** openModDialog opens the new mod dialog, or Make a new mod if no workspace is open. */
-function openModDialog(): void {
-  if (state.value?.open) findCommand("mod.create")?.onSelect?.();
-  else void router.push({ name: "new-mod" });
-}
-
 /** Returns a workspace's menu: the ways to launch the game, Settings and Remove. */
-function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
+function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
   return [
-    ...LAUNCHES.slice(0, game?.loadOrderFile ? undefined : 1).map(({ label, icon, onSelect }) => ({
+    ...LAUNCHES.map(({ label, icon, onSelect }) => ({
       label,
       icon,
       onSelect: () => void open(record, () => onSelect?.()),
@@ -148,14 +141,14 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
           </p>
         </div>
         <span class="grow" />
-        <UButton label="New mod" size="md" @click="openModDialog" />
+        <UButton label="New mod" size="md" @click="findCommand('mod.create')?.onSelect?.()" />
         <UButton
           label="New workspace"
           icon="i-lucide-plus"
           color="primary"
           variant="solid"
           size="md"
-          :to="{ name: 'wizard' }"
+          :to="{ name: 'new-workspace' }"
         />
       </div>
 
@@ -188,7 +181,7 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
               variant="solid"
               size="md"
               class="self-start"
-              :to="{ name: 'new-mod' }"
+              :to="{ name: 'new-workspace', query: { mods: 'new' } }"
             />
           </div>
           <div class="flex flex-col gap-3.5 rounded-lg border border-default bg-muted p-6">
@@ -204,7 +197,7 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
               label="Choose a mod folder"
               size="md"
               class="mt-auto self-start"
-              :to="{ name: 'wizard' }"
+              :to="{ name: 'new-workspace' }"
             />
           </div>
         </section>
@@ -241,7 +234,7 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
           </div>
           <p class="text-12 text-dimmed">
             To pick an install, its language and several mods yourself, use
-            <RouterLink :to="{ name: 'wizard' }" class="text-secondary hover:underline"
+            <RouterLink :to="{ name: 'new-workspace' }" class="text-secondary hover:underline"
               >New workspace</RouterLink
             >.
           </p>
@@ -346,7 +339,6 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
             <span v-else class="text-12 text-dimmed">Counted when you open Code.</span>
           </div>
         </div>
-        <FirstModChecklist />
       </section>
 
       <section v-for="group in groups" :key="group.game?.id ?? ''" class="flex flex-col gap-3">
@@ -365,7 +357,7 @@ function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
             icon="i-lucide-plus"
             variant="ghost"
             size="xs"
-            :to="{ name: 'wizard', query: { game: group.game?.id } }"
+            :to="{ name: 'new-workspace', query: { game: group.game?.id } }"
           />
         </div>
         <div class="grid grid-cols-3 gap-4">

@@ -22,7 +22,7 @@ type Watcher struct {
 	done     chan struct{}
 }
 
-var watchedFolders = []string{".claude", ".codex", ".github", ".workshop"}
+var watchedFolders = []string{".claude", ".codex", ".github", WorkshopFolder}
 
 func startWatcher(dirs []string, change func(changes []FileChange)) (*Watcher, error) {
 	notifier, err := fsnotify.NewWatcher()

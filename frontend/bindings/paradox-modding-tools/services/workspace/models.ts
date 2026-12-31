@@ -18,6 +18,46 @@ import * as files$0 from "../../internal/files/models.js";
 import * as app$0 from "../app/models.js";
 
 /**
+ * AddedMod is a mod to add to a workspace: the one in Folder, or New, which is made first.
+ */
+export interface AddedMod {
+    "id": string;
+
+    /**
+     * Folder is saved as dir. Under another name, every recorded mod would lose its folder.
+     */
+    "dir": string;
+
+    /**
+     * Color is an origin color slot o1 to o16, or a CSS color.
+     */
+    "color": string;
+    "calendar": app$0.Calendar;
+
+    /**
+     * WorkshopID is "" for an unpublished mod.
+     */
+    "workshopId": string;
+
+    /**
+     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
+     */
+    "leftOut": boolean;
+
+    /**
+     * External is someone else's mod, which PMT never changes or publishes.
+     */
+    "external": boolean;
+
+    /**
+     * Base is the game version a patch's changes are counted from when the mod's descriptor gives
+     * no readable supported version, or "" for none.
+     */
+    "base": string;
+    "new": NewMod | null;
+}
+
+/**
  * AppliedEdits is what ApplyEdits did.
  */
 export interface AppliedEdits {
@@ -99,6 +139,27 @@ export interface Hunk {
 }
 
 /**
+ * KnownMods are the mods on this computer, and the launcher's playsets of them.
+ */
+export interface KnownMods {
+    /**
+     * Mods has each folder once, by the mods' names. One that a playset names is Broken where its
+     * folder is missing.
+     */
+    "mods": Mod[] | null;
+
+    /**
+     * Playsets name each folder as Mods has it. The ones that Launch writes are left out.
+     */
+    "playsets": game$0.Playset[] | null;
+
+    /**
+     * why they could not be read, or ""
+     */
+    "playsetsError": string;
+}
+
+/**
  * ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
  */
 export interface ListedWorkspace {
@@ -176,11 +237,58 @@ export interface Mod {
 }
 
 /**
- * ModFolder is the folder a new mod would be created in, or the error preventing it.
+ * ModFolder is what making a new mod writes, or the error preventing it.
  */
 export interface ModFolder {
+    /**
+     * the folder that Path is made in, also beside an Error
+     */
+    "dir": string;
     "path": string;
+
+    /**
+     * Launcher is the launcher's own file of the mod, or "" for a game without one.
+     */
+    "launcher": string;
+    "supportedVersion": string;
+
+    /**
+     * These files are below Path, and "" where the mod gets none.
+     */
+    "localization": string;
+    "description": string;
+    "thumbnail": string;
     "error": string;
+}
+
+/**
+ * NewMod is a mod to make.
+ */
+export interface NewMod {
+    "name": string;
+
+    /**
+     * Dir is the folder that the mod's own folder is made in, or "" for the game's mod folder.
+     */
+    "dir": string;
+    "language": string;
+
+    /**
+     * Folders are those of the game's ModFolders to make. The first localization file is made with
+     * the localization folder.
+     */
+    "folders": string[] | null;
+    "dependencies": game$0.Dependency[] | null;
+
+    /**
+     * Description starts the mod's Workshop listing.
+     */
+    "description": string;
+
+    /**
+     * a picture anywhere, which is copied into the mod
+     */
+    "thumbnail": string;
 }
 
 /**

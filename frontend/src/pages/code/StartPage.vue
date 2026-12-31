@@ -7,7 +7,6 @@ import type { RouteLocationRaw } from "vue-router";
 
 import { findCommand, findKbds } from "@/app/commands";
 import OriginChip from "@/components/OriginChip.vue";
-import SettingRow from "@/components/SettingRow.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { findOwner, list, plural } from "@/lib/format";
 import { repositoryWorkQuery } from "@/queries/git";
@@ -213,8 +212,6 @@ function countChanges(mod: Mod): number {
           }}</span>
         </div>
       </div>
-
-      <SettingRow setting-key="appearance.simple" />
 
       <section v-if="lines.length" class="flex flex-col rounded-lg border border-default bg-muted">
         <div class="flex h-10 items-center gap-2 border-b border-default px-3.5">

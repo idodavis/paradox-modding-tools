@@ -1,66 +1,40 @@
-<!--
-  The app's one dialog that makes a mod and adds it to the open workspace, opened by the mod.create command over any
-  page or dialog. It closes when the mod is made.
--->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
+import { computed, shallowRef } from "vue";
 
-import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
-import { fileUrl } from "@/lib/file";
-import { toSentence } from "@/lib/format";
-import { languagesQuery, modFolderQuery, workspacesQuery } from "@/queries/workspace";
+import ModForm from "@/components/ModForm.vue";
+import { makeFields, toAddedMod, toNewMod } from "@/lib/modFields";
+import { languagesQuery, modFoldersQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
-import * as publish from "@services/publish/service";
 import * as workspace from "@services/workspace/service";
 
 const emit = defineEmits<{ close: [] }>();
 
 const store = useWorkspaceStore();
-/** The id of the workspace the mod goes into, the open one. */
-const workspaceId = computed(() => store.activeId());
-const title = shallowRef("");
-const description = shallowRef("");
-const folder = shallowRef("");
-const language = shallowRef<string>();
-const thumbnail = shallowRef("");
+const installId = computed(() => store.active()?.record.install ?? "");
+const game = computed(() => store.active()?.game);
+const fields = shallowRef(makeFields(game.value));
+/** The language's folder, or "" for the game's base language. */
+const language = shallowRef("");
+/** The workspace's mods, which the new one may need. */
+const rows = computed(() =>
+  store.listMods().map((mod) => ({ id: mod.id, name: store.originName(mod.id), mod })),
+);
+const newMod = computed(() => toNewMod(fields.value, language.value, rows.value));
 
-const { data: workspaces } = useQuery(workspacesQuery);
-/** install returns the id of the workspace's install, or "" before the workspaces are read. */
-const install = () =>
-  workspaces.value?.find((row) => row.record.id === workspaceId.value)?.record.install ?? "";
 const { data: languages } = useQuery(() => ({
-  ...languagesQuery(install()),
-  enabled: !!install(),
+  ...languagesQuery(installId.value),
+  enabled: !!installId.value,
 }));
-const { data: parent } = useQuery(() => ({
-  ...modFolderQuery({ installId: install(), dir: folder.value, name: "" }),
-  enabled: !!install(),
+const { data: folders } = useQuery(() => ({
+  ...modFoldersQuery({ installId: installId.value, mods: [newMod.value] }),
+  enabled: !!installId.value,
+  placeholderData: (previous) => previous,
 }));
-const { data: modFolder } = useQuery(() => ({
-  ...modFolderQuery({ installId: install(), dir: folder.value, name: title.value.trim() }),
-  enabled: !!install() && !!title.value.trim(),
-}));
+const folder = computed(() => folders.value?.[0]);
 
-const { mutate: create, isLoading: creating } = useMutation({
-  mutation: async () => {
-    const mod = await workspace.CreateMod(
-      workspaceId.value,
-      folder.value,
-      title.value.trim(),
-      language.value ?? "",
-    );
-    if (description.value || thumbnail.value) {
-      const listing = await publish.ReadListing(mod.id, "");
-      await publish.WriteListing(mod.id, "", {
-        ...listing,
-        description: description.value,
-        thumbnail: thumbnail.value || listing.thumbnail,
-      });
-    }
-
-    return mod;
-  },
+const { mutate: create, isLoading: isCreating } = useMutation({
+  mutation: () => workspace.AddMods(store.activeId(), [toAddedMod(undefined, newMod.value)]),
   onSuccess: () => emit("close"),
 });
 </script>
@@ -68,42 +42,13 @@ const { mutate: create, isLoading: creating } = useMutation({
 <template>
   <UModal
     title="Create a Mod"
-    description="A descriptor, the game's mod folders and a localization file."
+    :ui="{ content: 'sm:max-w-2xl' }"
     @update:open="(open) => !open && emit('close')"
   >
     <template #body>
-      <form id="create-mod" class="flex flex-col gap-4" @submit.prevent="create()">
-        <UFormField label="Name" required>
-          <UInput
-            v-model="title"
-            placeholder="Shown in the launcher and on Steam"
-            class="w-full"
-            autofocus
-          />
-        </UFormField>
-        <UFormField label="Description" hint="Optional">
-          <UTextarea
-            v-model="description"
-            placeholder="Starts the listing's description"
-            :rows="2"
-            autoresize
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField
-          label="Folder"
-          :help="modFolder?.path && `Creates ${modFolder.path}`"
-          :error="modFolder?.error ? toSentence(modFolder.error) : undefined"
-        >
-          <FileSelector
-            :path="folder || parent?.path"
-            folder
-            :filter="[]"
-            @update:path="folder = $event"
-          />
-        </UFormField>
-        <div class="grid grid-cols-2 gap-4">
-          <UFormField label="Localization Language">
+      <form id="create-mod" @submit.prevent="create()">
+        <ModForm v-if="game" v-model="fields" :game="game" :folder="folder" :rows="rows">
+          <UFormField label="Language">
             <USelect
               v-model="language"
               :items="languages ?? []"
@@ -112,21 +57,11 @@ const { mutate: create, isLoading: creating } = useMutation({
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Thumbnail" hint="Optional">
-            <div class="flex items-center gap-2">
-              <UAvatar
-                v-if="thumbnail"
-                :src="fileUrl(thumbnail)"
-                class="rounded-md border border-accented"
-              />
-              <FileSelector v-model:path="thumbnail" :filter="IMAGES" class="flex-1" />
-            </div>
-          </UFormField>
-        </div>
+        </ModForm>
       </form>
     </template>
     <template #footer="{ close }">
-      <span class="grow" />
+      <span class="min-w-0 grow truncate font-mono text-12 text-dimmed">{{ folder?.path }}</span>
       <UButton label="Cancel" @click="close" />
       <UButton
         type="submit"
@@ -134,8 +69,8 @@ const { mutate: create, isLoading: creating } = useMutation({
         label="Create mod"
         color="primary"
         variant="solid"
-        :disabled="!title.trim() || !!modFolder?.error"
-        :loading="creating"
+        :disabled="!fields.name.trim() || !!folder?.error"
+        :loading="isCreating"
       />
     </template>
   </UModal>

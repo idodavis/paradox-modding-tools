@@ -13,5 +13,7 @@ export type {
     Example,
     File,
     Game,
-    Guide
+    Guide,
+    ModFolder,
+    Playset
 } from "./models.js";

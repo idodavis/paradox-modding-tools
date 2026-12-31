@@ -186,7 +186,7 @@ const switcher = computed(
           ],
         ];
       }),
-      [{ label: "New workspace", icon: "i-lucide-plus", to: { name: "wizard" as const } }],
+      [{ label: "New workspace", icon: "i-lucide-plus", to: { name: "new-workspace" as const } }],
     ] satisfies DropdownMenuItem[][],
 );
 
@@ -324,8 +324,7 @@ function styleButton(region: string): string[] {
       class="-my-px flex shrink-0 items-center gap-1.5 self-stretch border-y-2 border-transparent px-1 text-13 font-semibold text-highlighted"
       :class="[
         IS_MAIN_WINDOW && 'hover:bg-accented',
-        (route.name === 'library' || route.name === 'new-mod' || route.name === 'wizard') &&
-          'border-b-primary',
+        (route.name === 'library' || route.name === 'new-workspace') && 'border-b-primary',
       ]"
       data-art
     >

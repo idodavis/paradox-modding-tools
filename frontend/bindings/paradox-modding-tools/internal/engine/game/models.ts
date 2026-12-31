@@ -133,14 +133,9 @@ export interface Game {
     "descriptor"?: string;
     "fixedModFolder": boolean;
     "digests": string;
+    "modFolders": ModFolder[] | null;
     "guide": Guide;
     "example": Example;
-
-    /**
-     * LoadOrderFile is the file, in the user-data folder, that the game reads its mods from when it
-     * starts. It is "" where PMT cannot write one, and the launcher's last mods are then used.
-     */
-    "loadOrderFile": string;
 }
 
 /**
@@ -177,3 +172,28 @@ export enum Hiding {
      */
     HidingUnmounted = "unmounted",
 };
+
+/**
+ * ModFolder describes one standard folder created inside a new mod.
+ */
+export interface ModFolder {
+    "folder": string;
+    "holds": string;
+}
+
+/**
+ * Playset is one of the launcher's playsets.
+ */
+export interface Playset {
+    /**
+     * its place in a file that gives its playsets no id
+     */
+    "id": string;
+    "name": string;
+
+    /**
+     * Folders are those of the mods that are on, in load order, and OffFolders those of the rest.
+     */
+    "folders": string[] | null;
+    "offFolders": string[] | null;
+}

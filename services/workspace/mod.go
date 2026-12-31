@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,10 +44,234 @@ type Mod struct {
 	OtherVersion bool `json:"otherVersion"`
 }
 
-// ModFolder is the folder a new mod would be created in, or the error preventing it.
+// NewMod is a mod to make.
+type NewMod struct {
+	Name string `json:"name"`
+
+	// Dir is the folder that the mod's own folder is made in, or "" for the game's mod folder.
+	Dir      string `json:"dir"`
+	Language string `json:"language"`
+
+	// Folders are those of the game's ModFolders to make. The first localization file is made with
+	// the localization folder.
+	Folders      []string          `json:"folders"`
+	Dependencies []game.Dependency `json:"dependencies"`
+
+	// Description starts the mod's Workshop listing.
+	Description string `json:"description"`
+	Thumbnail   string `json:"thumbnail"` // a picture anywhere, which is copied into the mod
+}
+
+// The files of a mod's Workshop listing.
+const (
+	WorkshopFolder  = ".workshop"
+	DescriptionFile = "description.bbcode"
+)
+
+// AddedMod is a mod to add to a workspace: the one in Folder, or New, which is made first.
+type AddedMod struct {
+	app.Mod
+	New *NewMod `json:"new"`
+}
+
+// ModFolder is what making a new mod writes, or the error preventing it.
 type ModFolder struct {
-	Path  string `json:"path"`
+	Dir  string `json:"dir"` // the folder that Path is made in, also beside an Error
+	Path string `json:"path"`
+
+	// Launcher is the launcher's own file of the mod, or "" for a game without one.
+	Launcher         string `json:"launcher"`
+	SupportedVersion string `json:"supportedVersion"`
+
+	// These files are below Path, and "" where the mod gets none.
+	Localization string `json:"localization"`
+	Description  string `json:"description"`
+	Thumbnail    string `json:"thumbnail"`
+
 	Error string `json:"error"`
+}
+
+// KnownMods are the mods on this computer, and the launcher's playsets of them.
+type KnownMods struct {
+	// Mods has each folder once, by the mods' names. One that a playset names is Broken where its
+	// folder is missing.
+	Mods []Mod `json:"mods"`
+
+	// Playsets name each folder as Mods has it. The ones that Launch writes are left out.
+	Playsets      []game.Playset `json:"playsets"`
+	PlaysetsError string         `json:"playsetsError"` // why they could not be read, or ""
+}
+
+// madeFiles are the folders and the launcher's files that one act has written to the disk.
+type madeFiles struct {
+	folders   []string
+	launchers map[string][]byte // what each file held before, nil for one that is new
+}
+
+// addMods returns the records of mods that join existing, and makes those that are new. All that
+// can be refused is refused before anything is made. After an error, takeBack undoes what is made.
+func (m *madeFiles) addMods(
+	row *game.Game, install app.Install, existing []app.Mod, mods []AddedMod,
+) ([]app.Mod, error) {
+	workshopRoots := row.ListWorkshopRoots()
+	added := make([]app.Mod, len(mods))
+	folders := make([]ModFolder, len(mods)) // of the mods that are new
+	for position, mod := range mods {
+		var err error
+		if mod.New != nil {
+			folders[position], err = verifyNewMod(row, install, *mod.New)
+			mod.Folder = folders[position].Path
+		} else {
+			err = verifyModFolder(row, install, mod.Folder)
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		// Also where Dir differs: the launcher's file of a mod has that name.
+		name := filepath.Base(mod.Folder)
+		isNamesake := func(other ModFolder) bool {
+			return other.Path != "" && filepath.Base(other.Path) == name
+		}
+		if mod.New != nil && slices.ContainsFunc(folders[:position], isNamesake) {
+			return nil, fmt.Errorf("two new mods have the folder name %s", name)
+		}
+
+		isTaken := func(other app.Mod) bool {
+			return files.FoldPath(other.Folder) == files.FoldPath(mod.Folder)
+		}
+		if slices.ContainsFunc(existing, isTaken) || slices.ContainsFunc(added[:position], isTaken) {
+			return nil, fmt.Errorf("%s is already in the workspace", mod.Folder)
+		}
+
+		mod.ID = rand.Text()
+		mod.External = mod.External || game.IsWorkshopFolder(workshopRoots, mod.Folder)
+		added[position] = mod.Mod
+	}
+
+	for position, mod := range mods {
+		if mod.New != nil {
+			if err := m.createModFolder(row, folders[position], *mod.New); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	pickColors(existing, added)
+
+	return added, nil
+}
+
+// createModFolder makes a new mod in the folder that resolveModFolder gives it.
+func (m *madeFiles) createModFolder(row *game.Game, folder ModFolder, mod NewMod) error {
+	if err := m.makeFolder(folder.Path); err != nil {
+		return err
+	}
+
+	for _, rel := range row.ModFolderPaths() {
+		if slices.Contains(mod.Folders, rel) {
+			if err := os.MkdirAll(files.Join(folder.Path, rel), 0o755); err != nil {
+				return err
+			}
+		}
+	}
+
+	descriptor := game.Descriptor{
+		Name:             mod.Name,
+		Version:          "1.0",
+		SupportedVersion: folder.SupportedVersion,
+		Dependencies:     mod.Dependencies,
+	}
+	if folder.Thumbnail != "" {
+		content, err := os.ReadFile(mod.Thumbnail)
+		if err != nil {
+			return err
+		}
+
+		descriptor.Thumbnail = files.Join(folder.Path, folder.Thumbnail)
+		if err := files.WriteAtomic(descriptor.Thumbnail, content); err != nil {
+			return err
+		}
+	}
+
+	if err := game.WriteDescriptor(row, folder.Path, descriptor); err != nil {
+		return err
+	}
+
+	if folder.Localization != "" {
+		if err := createLocalization(files.Join(folder.Path, folder.Localization)); err != nil {
+			return err
+		}
+	}
+
+	if folder.Description != "" {
+		text := files.Text{Text: mod.Description, Encoding: files.EncodingUTF8}
+		if err := files.WriteText(files.Join(folder.Path, folder.Description), text); err != nil {
+			return err
+		}
+	}
+
+	if folder.Launcher == "" {
+		return nil
+	}
+
+	return m.writeLauncher(row, folder)
+}
+
+func (m *madeFiles) writeLauncher(row *game.Game, folder ModFolder) error {
+	before, err := os.ReadFile(folder.Launcher)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	if dir := filepath.Dir(folder.Launcher); !files.IsFolder(dir) {
+		if err := m.makeFolder(dir); err != nil {
+			return err
+		}
+	}
+
+	if err := row.WriteLauncherDescriptor(folder.Launcher, folder.Path); err != nil {
+		return err
+	}
+
+	m.launchers[folder.Launcher] = before
+
+	return nil
+}
+
+// makeFolder makes dir with the folders above it that are missing. One that exists is an error.
+func (m *madeFiles) makeFolder(dir string) error {
+	if parent := filepath.Dir(dir); parent != dir && !files.IsFolder(parent) {
+		if err := m.makeFolder(parent); err != nil {
+			return err
+		}
+	}
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+
+	m.folders = append(m.folders, dir)
+
+	return nil
+}
+
+// takeBack leaves the disk as it was before m, and returns err, joined by what it could not undo.
+func (m *madeFiles) takeBack(err error) error {
+	for file, before := range m.launchers {
+		if before == nil {
+			err = errors.Join(err, os.Remove(file))
+		} else {
+			err = errors.Join(err, files.WriteAtomic(file, before))
+		}
+	}
+
+	for _, folder := range slices.Backward(m.folders) {
+		err = errors.Join(err, os.RemoveAll(folder))
+	}
+
+	return err
 }
 
 func findThumbnail(row *game.Game, dir, picture string) string {
@@ -145,7 +370,7 @@ func (w *Workspace) DescribeMod(modID string) string {
 	mod, err := findMod(w.Order, modID)
 	switch {
 	case err == nil:
-		return cmp.Or(mod.Descriptor.Name, filepath.Base(mod.Folder))
+		return mod.name()
 
 	case modID == game.OriginVanilla:
 		return w.Game.Name
@@ -159,6 +384,10 @@ func (m Mod) ResolveWorkshopID() string {
 	return cmp.Or(m.WorkshopID, m.Descriptor.WorkshopID)
 }
 
+func (m Mod) name() string {
+	return cmp.Or(m.Descriptor.Name, filepath.Base(m.Folder))
+}
+
 func (m Mod) withRecord(record app.Mod) Mod {
 	m.Mod = record
 	m.External = record.External || m.Workshop
@@ -166,36 +395,29 @@ func (m Mod) withRecord(record app.Mod) Mod {
 	return m
 }
 
-// AddMod adds a mod folder to a workspace and assigns it an origin color slot.
-func (s *Service) AddMod(workspaceID, dir string, external bool) (Mod, error) {
+// AddMods adds mods to the end of a workspace's load order, makes those that are new, and returns
+// their records in the order given, each with a new id. After an error nothing is recorded, and
+// the disk is as it was.
+func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error) {
 	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
 	if err != nil {
-		return Mod{}, err
+		return nil, err
 	}
 
-	if err = verifyModFolder(row, install, dir); err != nil {
-		return Mod{}, err
-	}
-
-	record := app.Mod{ID: rand.Text(), Folder: dir, External: external}
+	var added []app.Mod
+	made := madeFiles{launchers: map[string][]byte{}}
 	err = s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
-		alreadyIn := slices.ContainsFunc(workspace.Mods, func(mod app.Mod) bool {
-			return files.FoldPath(mod.Folder) == files.FoldPath(dir)
-		})
-		if alreadyIn {
-			return fmt.Errorf("%s is a mod of the workspace already", dir)
-		}
+		var err error
+		added, err = made.addMods(row, install, workspace.Mods, mods)
+		workspace.Mods = append(workspace.Mods, added...)
 
-		record.Color = resolveSlot(workspace.Mods)
-		workspace.Mods = append(workspace.Mods, record)
-
-		return nil
+		return err
 	})
 	if err != nil {
-		return Mod{}, err
+		return nil, made.takeBack(err)
 	}
 
-	return readMods(row, resolveVersion(row, install), []app.Mod{record})[0], nil
+	return added, nil
 }
 
 // ListMods returns the open workspace's mods in load order merged with their latest config records.
@@ -229,6 +451,19 @@ var colorSlots = []string{
 	"o9", "o10", "o11", "o12", "o13", "o14", "o15", "o16",
 }
 
+// pickColors gives each added mod without a color a slot that no other mod has, while there is one.
+func pickColors(existing, added []app.Mod) {
+	colored := slices.DeleteFunc(slices.Concat(existing, added), func(mod app.Mod) bool {
+		return mod.Color == ""
+	})
+	for position := range added {
+		if added[position].Color == "" {
+			added[position].Color = resolveSlot(colored)
+			colored = append(colored, added[position])
+		}
+	}
+}
+
 func resolveSlot(mods []app.Mod) string {
 	for _, slot := range colorSlots {
 		if !slices.ContainsFunc(mods, func(mod app.Mod) bool { return mod.Color == slot }) {
@@ -239,56 +474,28 @@ func resolveSlot(mods []app.Mod) string {
 	return colorSlots[len(mods)%len(colorSlots)]
 }
 
-// CreateMod creates a new mod skeleton with an initial localization file and adds it to
-// workspaceID.
-func (s *Service) CreateMod(workspaceID, dir, name, language string) (Mod, error) {
-	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
-	if err != nil {
-		return Mod{}, err
-	}
-
-	holder := resolveModHolder(row, install, dir)
-	launcherDir := resolveModHolder(row, install, "")
-	folder, err := createModFolder(row, holder, launcherDir, name, resolveVersion(row, install))
-	if err != nil {
-		return Mod{}, err
-	}
-
-	if file, ok := FindLocalizationFile(row, folder, name, language); ok {
-		if err := createLocalization(file); err != nil {
-			return Mod{}, err
-		}
-	}
-
-	return s.AddMod(workspaceID, folder, false)
-}
-
-// ResolveModFolder returns the folder CreateMod would create for name, or the error preventing it.
-func (s *Service) ResolveModFolder(installID, dir, name string) (ModFolder, error) {
+// ResolveModFolder returns what CreateWorkspace and AddMods write for a new mod, or Dir alone where
+// it has no name yet.
+func (s *Service) ResolveModFolder(installID string, mod NewMod) (ModFolder, error) {
 	install, row, err := findInstall(s.Config.Config(), installID)
 	if err != nil {
 		return ModFolder{}, err
 	}
 
-	parent := resolveModHolder(row, install, dir)
-	if name == "" {
-		return ModFolder{Path: parent}, nil
+	folder, err := verifyNewMod(row, install, mod)
+	switch {
+	case mod.Name == "":
+		return ModFolder{Dir: folder.Dir}, nil
+
+	case err != nil:
+		return ModFolder{Dir: folder.Dir, Error: err.Error()}, nil
 	}
 
-	folder, err := resolveModFolder(parent, name)
-	if err != nil {
-		return ModFolder{Error: err.Error()}, nil
-	}
-
-	return ModFolder{Path: folder}, nil
+	return folder, nil
 }
 
-func resolveModHolder(row *game.Game, install app.Install, dir string) string {
-	if row.FixedModFolder {
-		dir = ""
-	}
-
-	return cmp.Or(dir, filepath.Join(row.FindUserDataFolder(install.Path), game.LauncherModFolder))
+func resolveLauncherDir(row *game.Game, install app.Install) string {
+	return filepath.Join(row.FindUserDataFolder(install.Path), game.LauncherModFolder)
 }
 
 // RemoveMod removes modID from workspaceID without deleting its folder on disk.
@@ -378,27 +585,60 @@ func (s *Service) ResetColors(workspaceID string) error {
 	})
 }
 
-// ListWorkshopMods lists the Steam Workshop mods downloaded locally for installID's game.
-func (s *Service) ListWorkshopMods(installID string) ([]Mod, error) {
+// ListKnownMods returns Steam's copies, the mods that the launcher knows for installID's game, and
+// those in dirs, the folders that the user picked. A folder of dirs that is no mod's is an error.
+func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, error) {
 	install, row, err := findInstall(s.Config.Config(), installID)
 	if err != nil {
-		return nil, err
+		return KnownMods{}, err
+	}
+
+	for _, dir := range dirs {
+		if err := verifyModFolder(row, install, dir); err != nil {
+			return KnownMods{}, err
+		}
 	}
 
 	var records []app.Mod
-	for _, dir := range row.ListWorkshopFolders() {
-		records = append(records, app.Mod{Folder: dir})
+	spellings := map[string]string{}
+	add := func(folders []string) {
+		for position, folder := range folders {
+			key := files.FoldPath(folder)
+			if _, ok := spellings[key]; !ok {
+				spellings[key] = folder
+				records = append(records, app.Mod{Folder: folder})
+			}
+
+			folders[position] = spellings[key]
+		}
 	}
 
-	mods := readMods(row, resolveVersion(row, install), records)
-	slices.SortFunc(mods, func(mod, other Mod) int {
-		return cmp.Compare(
-			strings.ToLower(mod.Descriptor.Name),
-			strings.ToLower(other.Descriptor.Name),
-		)
+	userFolder := row.FindUserDataFolder(install.Path)
+	add(row.ListWorkshopFolders())
+	add(row.ListModFolders(userFolder))
+
+	var known KnownMods
+	if known.Playsets, err = row.ReadPlaysets(userFolder); err != nil {
+		known.PlaysetsError = err.Error()
+	}
+
+	known.Playsets = slices.DeleteFunc(known.Playsets, func(playset game.Playset) bool {
+		return strings.HasPrefix(playset.Name, ownPlayset)
 	})
 
-	return mods, nil
+	for _, playset := range known.Playsets {
+		add(playset.Folders)
+		add(playset.OffFolders)
+	}
+
+	add(dirs)
+
+	known.Mods = readMods(row, resolveVersion(row, install), records)
+	slices.SortFunc(known.Mods, func(mod, other Mod) int {
+		return cmp.Compare(strings.ToLower(mod.name()), strings.ToLower(other.name()))
+	})
+
+	return known, nil
 }
 
 // SetExternal toggles whether modID is treated as an external read-only mod.
@@ -436,42 +676,6 @@ func (s *Service) UpdateMod(workspaceID string, mod app.Mod) error {
 
 		return nil
 	})
-}
-
-func createModFolder(row *game.Game, dir, launcherDir, name, version string) (string, error) {
-	folder, err := resolveModFolder(dir, name)
-	if err != nil {
-		return "", err
-	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-
-	if err := os.Mkdir(folder, 0o755); err != nil {
-		return "", err
-	}
-
-	for _, rel := range row.ModFolderPaths() {
-		if err := os.MkdirAll(files.Join(folder, rel), 0o755); err != nil {
-			return "", err
-		}
-	}
-
-	descriptor := game.Descriptor{
-		Name:             name,
-		Version:          "1.0",
-		SupportedVersion: ToSupportedVersion(version),
-	}
-	if err := game.WriteDescriptor(row, folder, descriptor); err != nil {
-		return "", err
-	}
-
-	if row.LauncherDescriptor {
-		_, err = row.WriteLauncherDescriptor(launcherDir, folder)
-	}
-
-	return folder, err
 }
 
 // FindLocalizationFile returns the default localization file path for a mod in language.
@@ -520,31 +724,79 @@ func ToSupportedVersion(version string) string {
 	return release + ".*"
 }
 
-func resolveModFolder(dir, name string) (string, error) {
-	slug := files.ToSlug(name)
-	if slug == "" {
-		return "", errors.New("use a letter A to Z or a digit in the name; the mod's folder is named from it")
+// resolveModFolder decides what a new mod's making writes, for a game of the given version whose
+// launcher keeps its mods in launcherDir. It returns Dir with an error too.
+func resolveModFolder(
+	row *game.Game, launcherDir, version string, mod NewMod,
+) (ModFolder, error) {
+	folder := ModFolder{Dir: cmp.Or(mod.Dir, launcherDir)}
+	if row.FixedModFolder {
+		folder.Dir = launcherDir
 	}
 
-	folder := filepath.Join(dir, slug)
-	if _, err := os.Stat(folder); err == nil {
-		return "", fmt.Errorf("%s exists already; pick another name", folder)
+	slug := files.ToSlug(mod.Name)
+	if slug == "" {
+		return folder, errors.New("use a letter A to Z or a digit in the name; the mod's folder is named from it")
 	}
+
+	folder.Path = filepath.Join(folder.Dir, slug)
+	if _, err := os.Stat(folder.Path); err == nil {
+		return folder, fmt.Errorf("%s exists already; pick another name", folder.Path)
+	}
+
+	if row.LauncherDescriptor {
+		folder.Launcher = row.ResolveLauncherDescriptor(launcherDir, folder.Path)
+	}
+
+	if rel, ok := findLocalizationFolder(row); ok && slices.Contains(mod.Folders, rel) {
+		localization, _ := FindLocalizationFile(row, "", mod.Name, mod.Language)
+		folder.Localization = filepath.ToSlash(localization)
+	}
+
+	if mod.Description != "" {
+		folder.Description = path.Join(WorkshopFolder, DescriptionFile)
+	}
+
+	if mod.Thumbnail != "" {
+		folder.Thumbnail = path.Join(row.ThumbnailFolder, filepath.Base(mod.Thumbnail))
+	}
+
+	folder.SupportedVersion = ToSupportedVersion(version)
 
 	return folder, nil
 }
 
+// verifyNewMod returns what making a mod for install writes, or why it cannot be made.
+func verifyNewMod(row *game.Game, install app.Install, mod NewMod) (ModFolder, error) {
+	launcherDir, version := resolveLauncherDir(row, install), resolveVersion(row, install)
+	folder, err := resolveModFolder(row, launcherDir, version, mod)
+	if err != nil {
+		return folder, err
+	}
+
+	return folder, verifyOutsideGame(row, install, folder.Dir)
+}
+
 func verifyModFolder(row *game.Game, install app.Install, dir string) error {
-	switch {
-	case !files.IsFolder(dir):
+	if !files.IsFolder(dir) {
 		return fmt.Errorf("%s is not a folder", dir)
+	}
 
-	case files.IsWithin(install.Path, dir):
-		return fmt.Errorf("%s is the game's own folder; a mod is a folder of its own, such as one in %s",
-			dir, resolveModHolder(row, install, ""))
+	if err := verifyOutsideGame(row, install, dir); err != nil {
+		return err
+	}
 
-	case !files.IsFile(files.Join(dir, row.Descriptor)):
+	if !files.IsFile(files.Join(dir, row.Descriptor)) {
 		return fmt.Errorf("%s has no %s, so it is not a mod's folder", dir, row.Descriptor)
+	}
+
+	return nil
+}
+
+func verifyOutsideGame(row *game.Game, install app.Install, dir string) error {
+	if files.IsWithin(install.Path, dir) {
+		return fmt.Errorf("%s is the game's own folder; a mod is a folder of its own, such as one in %s",
+			dir, resolveLauncherDir(row, install))
 	}
 
 	return nil

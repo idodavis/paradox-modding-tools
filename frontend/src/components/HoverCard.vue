@@ -5,7 +5,6 @@ import { computed } from "vue";
 import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 import { SYNTAX } from "@/lib/syntax";
 import { checksQuery } from "@/queries/health";
-import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { HoverCard } from "@services/editor/models";
@@ -28,11 +27,9 @@ const SITES_SHOWN = 4;
 /** Draws a picture the game tints as a shape in the text's color. */
 const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" };
 
-const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 const { data: checks } = useQuery(checksQuery);
 const { findSeverity } = useSeverities();
-const isShort = computed(() => settings.isHidden("hover.details"));
 const sites = computed(() => (hoverCard?.sites ?? []).slice(0, SITES_SHOWN));
 // The kind takes the color the editor gives the word, on a faint wash of it.
 const tint = computed(() => {
@@ -123,7 +120,7 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           </UTooltip>
         </div>
       </div>
-      <div v-if="!isShort && (hoverCard.rows?.length || hoverCard.color)" class="px-3.5 py-2.5">
+      <div v-if="hoverCard.rows?.length || hoverCard.color" class="px-3.5 py-2.5">
         <div
           class="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 text-12"
         >
@@ -146,7 +143,7 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
         </div>
       </div>
       <div
-        v-if="hoverCard.quote || hoverCard.description || (!isShort && hoverCard.comment)"
+        v-if="hoverCard.quote || hoverCard.description || hoverCard.comment"
         class="flex flex-col gap-1.5 px-3.5 py-2.5"
       >
         <blockquote
@@ -159,7 +156,7 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           {{ hoverCard.description }}
         </p>
         <p
-          v-if="!isShort && hoverCard.comment"
+          v-if="hoverCard.comment"
           class="font-mono text-11 whitespace-pre-line text-(--syn-comment) italic"
         >
           {{ hoverCard.comment }}
@@ -205,11 +202,11 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           </template>
         </div>
       </div>
-      <p v-if="!isShort && hoverCard.inferred" class="px-3.5 py-1.5 text-end text-tiny text-dimmed">
+      <p v-if="hoverCard.inferred" class="px-3.5 py-1.5 text-end text-tiny text-dimmed">
         Learned from the game's own files
       </p>
       <div
-        v-if="!isShort && $slots.footer"
+        v-if="$slots.footer"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-muted px-3.5 py-1.5 text-tiny whitespace-nowrap text-dimmed"
       >
         <slot name="footer" />

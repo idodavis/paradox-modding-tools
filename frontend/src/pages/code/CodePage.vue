@@ -12,10 +12,9 @@ import { countBy } from "es-toolkit";
 import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
-import { step } from "@/app/commands";
+import { findCommand, step } from "@/app/commands";
 import { PAGES, useShown } from "@/app/pages";
 import { THIS_ROW, THIS_WINDOW } from "@/app/windows";
-import AddModMenu from "@/components/AddModMenu.vue";
 import CompareView from "@/components/CompareView.vue";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import OriginChip from "@/components/OriginChip.vue";
@@ -105,10 +104,6 @@ const workspace = useWorkspaceStore();
 const coatDialog = useOverlay().create(CoatDialog);
 const saveDds = useOverlay().create(SaveDdsModal);
 const sidebar = useLocalStorage("pmt.code.sidebar", "explorer");
-// The simple interface leaves out the tabs it hides, unless one is the open one.
-const tabs = computed(() =>
-  SIDEBAR.filter((tab) => tab.value === sidebar.value || !settings.isHidden(tab.value)),
-);
 const gameOpen = useLocalStorage("pmt.code.gameOpen", true);
 const externalOpen = useLocalStorage("pmt.code.externalOpen", true);
 /** filtering says which trees show their filter box. */
@@ -312,14 +307,12 @@ const explorerPanes = computed<SplitterItem[]>(() => [
       ? [{ id: "game", slot: "game", order: 3, minSize: 12 }]
       : [foldPane("folded", "game", 3)]),
 ]);
-// The terminal's own window shows the Terminal tab alone. The simple interface leaves out the tabs it hides, unless
-// one is the open one.
+// The terminal's own window shows the Terminal tab alone.
 const panelTabs = computed(() =>
   PANEL.filter((tab) =>
     layout === "terminal"
       ? tab.value === "terminal"
-      : tab.value === editor.panel ||
-        (!settings.isHidden(tab.value) && (!("git" in tab) || git.repositories.length > 0)),
+      : tab.value === editor.panel || !("git" in tab) || git.repositories.length > 0,
   ),
 );
 const panelTab = computed(() =>
@@ -580,7 +573,7 @@ function collapseAll(): void {
       <template #sidebar="{ collapsed, collapse }">
         <SidePanel
           v-if="layout === 'full'"
-          :tabs="tabs"
+          :tabs="SIDEBAR"
           :shown="sidebar"
           :collapsed="collapsed"
           class="text-(length:--code-ui-font)"
@@ -622,17 +615,16 @@ function collapseAll(): void {
                     }}</span>
                     <span class="grow" />
                     <FilterButton tree="mods" />
-                    <AddModMenu>
-                      <UTooltip text="Add a mod">
-                        <UButton
-                          icon="i-lucide-plus"
-                          variant="ghost"
-                          size="xs"
-                          square
-                          aria-label="Add a mod"
-                        />
-                      </UTooltip>
-                    </AddModMenu>
+                    <UTooltip text="Add mods">
+                      <UButton
+                        icon="i-lucide-plus"
+                        variant="ghost"
+                        size="xs"
+                        square
+                        aria-label="Add mods"
+                        @click="findCommand('mod.add')?.onSelect?.()"
+                      />
+                    </UTooltip>
                   </div>
                   <p v-if="!modCount" class="px-2.5 py-1 text-12 text-dimmed">
                     No mods yet. Add one with +.

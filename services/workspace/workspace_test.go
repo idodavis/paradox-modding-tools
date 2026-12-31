@@ -590,10 +590,17 @@ func TestCreateModFolderMakesSkeleton(t *testing.T) {
 		row := game.LookupGame(gameID)
 		holder := filepath.Join(t.TempDir(), "mod")
 		launcherDir := filepath.Join(t.TempDir(), "launcher")
-		made, err := createModFolder(row, holder, launcherDir, "My New Mod", versions[gameID])
-		folder := filepath.Join(holder, "my_new_mod")
-		if err != nil || made != folder {
-			t.Fatalf("%s: %q, %v", gameID, made, err)
+		// EU5 reads mods from its launcher's mod folder alone, whatever Dir is.
+		folder := filepath.Join(map[string]string{ck3: holder, eu5: launcherDir}[gameID], "my_new_mod")
+		mod := NewMod{Name: "My New Mod", Dir: holder, Folders: row.ModFolderPaths()}
+		written := madeFiles{launchers: map[string][]byte{}}
+		resolved, err := resolveModFolder(row, launcherDir, versions[gameID], mod)
+		if err != nil || resolved.Path != folder {
+			t.Fatalf("%s: %q, %v", gameID, resolved.Path, err)
+		}
+
+		if err := written.createModFolder(row, resolved, mod); err != nil {
+			t.Fatalf("%s: %v", gameID, err)
 		}
 
 		for _, rel := range row.ModFolderPaths() {
@@ -617,7 +624,7 @@ func TestCreateModFolderMakesSkeleton(t *testing.T) {
 			t.Errorf("%s: launcher file %q, %v", gameID, launcher, err)
 		}
 
-		if _, err := createModFolder(row, holder, launcherDir, "My New Mod", versions[gameID]); err == nil {
+		if err := written.createModFolder(row, resolved, mod); err == nil {
 			t.Errorf("%s: a folder that exists was made again", gameID)
 		}
 	}

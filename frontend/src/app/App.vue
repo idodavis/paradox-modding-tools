@@ -60,7 +60,7 @@ const panes = computed<SplitterItem[]>(() => [
             <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
               <RouterView v-slot="{ Component, route: current }">
                 <!-- a workspace switch drops the kept pages, so none asks the new workspace for the old one's names -->
-                <KeepAlive :key="workspace.activeId()" exclude="WizardPage">
+                <KeepAlive :key="workspace.activeId()" exclude="NewWorkspacePage">
                   <component :is="Component" :key="current.name" />
                 </KeepAlive>
               </RouterView>

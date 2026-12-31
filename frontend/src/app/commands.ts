@@ -16,8 +16,10 @@ import * as git from "@services/git/service";
 import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
+import AddModsDialog from "@/components/AddModsDialog.vue";
 import { confirm, copyText, reportError, toast } from "@/lib/feedback";
-import { plural } from "@/lib/format";
+import { list, plural } from "@/lib/format";
+import { toAddedMod } from "@/lib/modFields";
 import { loadQuery } from "@/lib/query";
 import {
   ask,
@@ -43,6 +45,8 @@ import { BACK_LABEL, IS_MAIN_WINDOW, THIS_ROW, THIS_WINDOW } from "./windows";
 
 /** createMod is the app's one Create a mod dialog, shown over whatever page or dialog is open. */
 const createMod = useOverlay().create(CreateModForm);
+/** Asks which mods on this computer to add, and answers with them, or with nothing if cancelled. */
+export const addModsDialog = useOverlay().create(AddModsDialog);
 
 /** The headings that Settings lists the commands under, in its order. */
 export const HEADINGS = ["Files and Tabs", "Views", "Workspaces and Mods", "PMT"] as const;
@@ -624,8 +628,19 @@ export const COMMANDS: readonly Command[] = [
     heading: "Workspaces and Mods",
     label: "Create a new mod",
     icon: "i-lucide-folder-plus",
+    when: () => true,
+    onSelect: () => {
+      if (isOpen()) void createMod.open();
+      else openPage("new-workspace", { mods: "new" });
+    },
+  },
+  {
+    id: "mod.add",
+    heading: "Workspaces and Mods",
+    label: "Add mods",
+    icon: "i-lucide-plus",
     when: isOpen,
-    onSelect: () => void createMod.open(),
+    onSelect: () => run(addMods),
   },
   {
     id: "help.open",
@@ -665,7 +680,7 @@ export const COMMANDS: readonly Command[] = [
     heading: "Workspaces and Mods",
     label: "Launch without mods",
     icon: "i-lucide-play",
-    when: () => isOpen() && !!useWorkspaceStore().active()?.game?.loadOrderFile,
+    when: isOpen,
     onSelect: () => run(() => workspaceApi.Launch(false)),
   },
   {
@@ -1156,7 +1171,27 @@ function compareSelection(): void {
 export function openPage(name: PageName, query?: LocationQueryRaw): void {
   void (isWorkspacePage(name)
     ? router.push({ name, params: { id: useWorkspaceStore().activeId() }, query })
-    : router.push({ name }));
+    : router.push({ name, query }));
+}
+
+/** Asks which mods to add to the open workspace, and tells which of a playset's were not added. */
+async function addMods(): Promise<void> {
+  const workspace = useWorkspaceStore();
+  const installId = workspace.active()?.record.install ?? "";
+  const taken = workspace.listMods().map((mod) => mod.dir);
+  const picked = await addModsDialog.open({ installId, taken });
+  if (!picked) return;
+  const added = picked.mods.map((mod) => toAddedMod(mod));
+  await workspaceApi.AddMods(workspace.activeId(), added);
+  if (picked.skipped.length) {
+    const title = `${plural(picked.skipped.length, "mod")} not added`;
+    const names = list(picked.skipped.map((mod) => mod.descriptor.name || mod.dir));
+    toast?.add({
+      title,
+      description: `Off in the playset, or missing: ${names}`,
+      color: "warning",
+    });
+  }
 }
 
 /** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */

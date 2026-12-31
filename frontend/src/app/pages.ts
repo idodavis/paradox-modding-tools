@@ -31,6 +31,11 @@ export const TERMS: readonly { term: string; meaning: string }[] = [
       "The order the game reads your mods in, after its own files. When two mods have the same file, the later one's copy is used.",
   },
   {
+    term: "collection",
+    meaning:
+      "A Workshop item that lists other Workshop items. PMT publishes a workspace's mods as one, in load order.",
+  },
+  {
     term: "game files",
     meaning:
       "The game's own files. They are read only; a mod changes them by overriding. Modders call them vanilla.",

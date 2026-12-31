@@ -419,6 +419,10 @@ function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
               Every workspace is removed from PMT, and every install record: add your installs
               again.
             </li>
+            <li>
+              The workspaces' own folders stay in Documents, under Paradox Modding Tools, with their
+              agents' files and the text and pictures of their collections.
+            </li>
             <li>The caches are cleared, so the next open scans the game again.</li>
           </ul>
           <UFormField label="Type RESET to confirm" class="mt-4">

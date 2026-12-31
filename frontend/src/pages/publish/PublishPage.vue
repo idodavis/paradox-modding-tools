@@ -14,14 +14,17 @@ import StatusFacts from "@/components/StatusFacts.vue";
 import { toDifferenceId } from "@/lib/format";
 import { workspaceKey } from "@/lib/storage";
 import {
+  COLLECTION,
   comparisonQuery,
   hasSteamQuery,
   listingQuery,
   listingsQuery,
   openItem,
+  PUBLISH_QUERY_KEYS,
   writeListing,
 } from "@/queries/publish";
 import { stateQuery } from "@/queries/workspace";
+import { useUndoStore } from "@/stores/undo";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as app from "@services/app/service";
 import type { Listing } from "@services/publish/models";
@@ -36,7 +39,7 @@ import SteamCompareView from "./SteamCompareView.vue";
 import UpdateRail from "./UpdateRail.vue";
 import UploadFiles from "./UploadFiles.vue";
 import WorkshopPage from "./WorkshopPage.vue";
-import { AGREEMENT_URL, useZip } from "./workshop";
+import { AGREEMENT_URL, groupListing, useZip } from "./workshop";
 
 /** Unsaved is the fields of a listing as typed, not yet written to its mod. */
 interface Unsaved {
@@ -68,12 +71,12 @@ interface Notice {
   title: string;
   why: string;
   how: string;
-  /** The button that makes the mod an external mod; none if the mod is one already. */
+  /** The button that makes the mod an external mod, or unlinks a collection; none if the mod is one already. */
   button?: string;
 }
 
 /** NOTICES holds the notice of each case. */
-const NOTICES: Record<"steam" | "external" | "foreign", Notice> = {
+const NOTICES: Record<"steam" | "external" | "foreign" | "collection", Notice> = {
   steam: {
     title: "Steam's Copy of a Workshop Mod",
     why: "This is Steam's copy of a Workshop mod you subscribe to. PMT never publishes it.",
@@ -89,6 +92,12 @@ const NOTICES: Record<"steam" | "external" | "foreign", Notice> = {
     why: "This mod's Workshop item belongs to another Steam user, so PMT cannot update it.",
     how: "To publish it as your own, give it a new name.",
     button: "Make it an external mod",
+  },
+  collection: {
+    title: "Someone Else's Collection",
+    why: "This collection belongs to another Steam user, so PMT cannot update it.",
+    how: "To publish one of your own, unlink it. The next upload then creates a new collection.",
+    button: "Unlink it",
   },
 };
 /** TWO_LINES lets a picker row grow to show its second line. */
@@ -108,8 +117,9 @@ const {
 const workspace = useWorkspaceStore();
 const router = useRouter();
 const queryCache = useQueryCache();
+const undo = useUndoStore();
 const visible = useShown();
-/** The mod last picked in the workspace, here or by a route. */
+/** The mod last picked in the workspace, here or by a route, or COLLECTION. */
 const shownMod = useLocalStorage(() => workspaceKey(id, "publish.mod"), "", {
   writeDefaults: false,
 });
@@ -143,11 +153,13 @@ const { data: state } = useQuery(stateQuery);
 const mods = computed(() => workspace.listMods().filter((workspaceMod) => !workspaceMod.broken));
 const ownMods = computed(() => workspace.listOwnMods());
 const externalMods = computed(() => mods.value.filter((workspaceMod) => workspaceMod.external));
+const isCollection = computed(() => selectedMod.value === COLLECTION);
 const modId = computed(() =>
-  mods.value.some((candidate) => candidate.id === selectedMod.value)
+  isCollection.value || mods.value.some((candidate) => candidate.id === selectedMod.value)
     ? selectedMod.value
     : ((ownMods.value[0] ?? mods.value[0])?.id ?? ""),
 );
+/** The mod shown, or undefined for the collection. */
 const current = computed(() => mods.value.find((candidate) => candidate.id === modId.value));
 const target = computed(() => ({ modId: modId.value, key: listingKey.value }));
 const enabled = computed(() => workspace.isOpen() && !!modId.value);
@@ -161,17 +173,22 @@ const {
 } = useQuery(() => ({ ...listingQuery(target.value), enabled: enabled.value }));
 const { data: listings } = useQuery(() => ({
   ...listingsQuery(modId.value),
-  enabled: publishable.value,
+  enabled: publishable.value && !isCollection.value,
 }));
 const { data: comparison, isLoading: asking } = useQuery(() => ({
   ...comparisonQuery(target.value),
   enabled: publishable.value && visible.value,
 }));
 
+// No watcher sees the collection's files, and the undo takes a picture of them out or back.
+watch(
+  () => undo.steps,
+  () => queryCache.invalidateQueries({ key: PUBLISH_QUERY_KEYS.mod(COLLECTION) }),
+);
+
 const shown = computed(() => {
-  const ids = [...(comparison.value?.listing ?? []), ...(comparison.value?.files ?? [])].map(
-    toDifferenceId,
-  );
+  const page = groupListing(comparison.value?.listing ?? []).flatMap((row) => row.differences);
+  const ids = [...page, ...(comparison.value?.files ?? [])].map(toDifferenceId);
 
   return ids.includes(picked.value) ? picked.value : (ids[0] ?? "");
 });
@@ -194,26 +211,39 @@ const notice = computed(() => {
   if (current.value?.workshop) return NOTICES.steam;
   if (current.value?.external) return NOTICES.external;
 
-  return comparison.value?.steam?.owned === false ? NOTICES.foreign : undefined;
+  if (comparison.value?.steam?.owned !== false) return undefined;
+
+  return isCollection.value ? NOTICES.collection : NOTICES.foreign;
 });
 const showCompare = computed(() => comparing.value && !!comparison.value);
+/** Whether there is a mod to pick in place of what is shown. */
+const hasOthers = computed(() => mods.value.length > (isCollection.value ? 0 : 1));
 const picker = computed(
   () =>
     [
-      ...(mods.value.length > 1
+      ...(hasOthers.value
+        ? [[{ type: "label" as const, label: "Your Mods" }, ...ownMods.value.map(toModItem)]]
+        : []),
+      [
+        { type: "label" as const, label: "Collection" },
+        {
+          label: workspace.active()?.record.name,
+          description: describeStatus(COLLECTION) || "The workspace's mods in load order",
+          icon: "i-lucide-layers",
+          class: TWO_LINES,
+          active: isCollection.value,
+          onSelect: () => openListing(COLLECTION, ""),
+        },
+      ],
+      ...(hasOthers.value && externalMods.value.length
         ? [
-            [{ type: "label" as const, label: "Your Mods" }, ...ownMods.value.map(toModItem)],
-            ...(externalMods.value.length
-              ? [
-                  [
-                    { type: "label" as const, label: "External Mods · never published" },
-                    ...externalMods.value.map(toModItem),
-                  ],
-                ]
-              : []),
+            [
+              { type: "label" as const, label: "External Mods · never published" },
+              ...externalMods.value.map(toModItem),
+            ],
           ]
         : []),
-      ...(current.value?.external
+      ...(!current.value || current.value.external
         ? []
         : [
             [
@@ -265,20 +295,32 @@ const menu = computed<DropdownMenuItem[][]>(() => [
       icon: "i-lucide-link",
       onSelect: () => (linking.value = true),
     },
-    {
-      label: "New listing for an older game version…",
-      icon: "i-lucide-history",
-      onSelect: () => openOlder("create"),
-    },
+    ...(isCollection.value
+      ? []
+      : [
+          {
+            label: "New listing for an older game version…",
+            icon: "i-lucide-history",
+            onSelect: () => openOlder("create"),
+          },
+        ]),
   ],
-  [
-    {
-      label: "Save the mod as a zip…",
-      icon: "i-lucide-file-archive",
-      onSelect: () => writeZip(current.value?.descriptor.name ?? ""),
-    },
-    { label: "Open the mod's folder", icon: "i-lucide-folder-open", onSelect: () => showFolder() },
-  ],
+  ...(isCollection.value
+    ? []
+    : [
+        [
+          {
+            label: "Save the mod as a zip…",
+            icon: "i-lucide-file-archive",
+            onSelect: () => writeZip(current.value?.descriptor.name ?? ""),
+          },
+          {
+            label: "Open the mod's folder",
+            icon: "i-lucide-folder-open",
+            onSelect: () => showFolder(),
+          },
+        ],
+      ]),
   [
     {
       label: "Steam Workshop agreement",
@@ -287,6 +329,12 @@ const menu = computed<DropdownMenuItem[][]>(() => [
     },
   ],
 ]);
+
+const menuHint = computed(() =>
+  isCollection.value
+    ? "Steam page and links"
+    : "Steam page, links, older versions, a zip and the mod's folder",
+);
 
 const { start: schedule, stop: cancel } = useTimeoutFn(save, SAVE_DELAY, { immediate: false });
 // What was written is cached at once, so the page keeps its text. The listing is then read again, in
@@ -386,11 +434,17 @@ function toModItem(workspaceMod: Mod) {
 /** describeMod returns a mod's second line in the picker: its kind if external, else its version and state on Steam. */
 function describeMod(workspaceMod: Mod): string {
   if (workspaceMod.external) return workspaceMod.workshop ? "Steam's copy" : "External mod";
-  const asked = queryCache.getQueryData(comparisonQuery({ modId: workspaceMod.id, key: "" }).key);
 
-  return [workspaceMod.descriptor.version, asked && STATUSES[asked.status]?.label]
+  return [workspaceMod.descriptor.version, describeStatus(workspaceMod.id)]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** describeStatus returns how a listing stands against Steam, or "" while Steam was not asked. */
+function describeStatus(listed: string): string {
+  const asked = queryCache.getQueryData(comparisonQuery({ modId: listed, key: "" }).key);
+
+  return (asked && STATUSES[asked.status]?.label) ?? "";
 }
 
 /** describeListing returns a listing's second line in the picker. */
@@ -415,7 +469,7 @@ function openCompare(differenceId: string): void {
 
 <template>
   <div class="flex h-full min-h-0 overflow-hidden">
-    <template v-if="current">
+    <template v-if="modId">
       <section class="flex min-w-0 grow flex-col">
         <header class="flex h-14 shrink-0 items-center gap-2.5 border-b border-default ps-4.5 pe-5">
           <UDropdownMenu
@@ -439,14 +493,16 @@ function openCompare(differenceId: string): void {
               trailing-icon="i-lucide-chevron-down"
               class="h-9 min-w-0 gap-2.5 ps-1"
             >
-              <ModAvatar :mod="current" />
+              <ModAvatar v-if="current" :mod="current" />
+              <UIcon v-else name="i-lucide-layers" class="ms-1.5 size-4.5 text-dimmed" />
               <span class="flex min-w-0 flex-col items-start">
                 <span class="truncate text-13 font-semibold text-highlighted">
-                  {{ draft?.title ?? current.descriptor.name }}
+                  {{ draft?.title ?? current?.descriptor.name }}
                 </span>
                 <span v-if="listingKey && draft" class="text-11 font-normal text-dimmed">
                   For game {{ draft.supportedVersion }} · an older version
                 </span>
+                <span v-if="isCollection" class="text-11 font-normal text-dimmed">Collection</span>
               </span>
             </UButton>
           </UDropdownMenu>
@@ -460,25 +516,20 @@ function openCompare(differenceId: string): void {
           />
           <span class="grow" />
           <UButton
-            v-if="!current.external"
+            v-if="current && !current.external"
             label="Review files"
             icon="i-lucide-files"
             class="shrink-0"
             @click="filesOpen = true"
           />
           <UDropdownMenu
-            v-if="!current.external"
+            v-if="!current?.external"
             :items="menu"
             :content="{ align: 'end', onCloseAutoFocus: keepFocus }"
             :ui="{ content: 'w-80', itemDescription: 'whitespace-normal' }"
           >
-            <UTooltip text="Steam page, links, older versions, a zip and the mod's folder">
-              <UButton
-                icon="i-lucide-ellipsis"
-                square
-                class="shrink-0"
-                aria-label="Steam page, links, older versions, a zip and the mod's folder"
-              />
+            <UTooltip :text="menuHint">
+              <UButton icon="i-lucide-ellipsis" square class="shrink-0" :aria-label="menuHint" />
             </UTooltip>
           </UDropdownMenu>
         </header>
@@ -559,16 +610,16 @@ function openCompare(differenceId: string): void {
               </template>
               <p class="text-13 text-toned">{{ notice.why }}</p>
               <p class="text-13 text-toned">{{ notice.how }}</p>
-              <p v-if="state?.game?.id === 'ck3'" class="text-12 text-dimmed italic">
+              <p v-if="current && state?.game?.id === 'ck3'" class="text-12 text-dimmed italic">
                 In CK3, also delete the <code class="font-mono">remote_file_id</code> line from its
                 <code class="font-mono">descriptor.mod</code> file.
               </p>
               <UButton
                 v-if="notice.button"
                 :label="notice.button"
-                icon="i-lucide-package"
+                :icon="isCollection ? 'i-lucide-unlink' : 'i-lucide-package'"
                 class="self-start"
-                @click="makeExternal()"
+                @click="isCollection ? link('') : makeExternal()"
               />
               <p class="border-t border-default pt-3 text-12 text-dimmed">
                 Pick one of your mods in the menu above to publish it.
@@ -579,7 +630,7 @@ function openCompare(differenceId: string): void {
       </section>
 
       <div
-        v-if="draft && !current.external"
+        v-if="draft && !current?.external"
         class="h-full shrink-0"
         :class="notice && BLURRED"
         :inert="!!notice"

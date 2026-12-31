@@ -52,7 +52,7 @@ var (
 		publishFlag:  runPublish,
 		downloadFlag: runDownload,
 		detailsFlag: func(client *Client, request CopyRequest) error {
-			details, err := client.FetchDetails(request.WorkshopID)
+			details, err := client.FetchDetails(request.WorkshopID, request.Listing.Collection)
 			if err != nil {
 				return err
 			}
@@ -162,9 +162,13 @@ func runCopy(work func(client *Client, request CopyRequest) error) error {
 }
 
 func runPublish(client *Client, request CopyRequest) error {
+	if request.Listing.Collection && !canChangeDependencies() {
+		return errors.New("the game's copy of Steam's library is too old to fill a collection")
+	}
+
 	workshopID := request.WorkshopID
 	if workshopID == "" {
-		created, err := client.CreateItem()
+		created, err := client.CreateItem(request.Listing.Collection)
 		if created != "" {
 			fmt.Println(created)
 		}

@@ -216,6 +216,11 @@ export interface Mod {
     "judged": boolean;
 
     /**
+     * ItemID is what ResolveWorkshopID returned when the mod was read.
+     */
+    "itemId": string;
+
+    /**
      * UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
      */
     "updatedAt": string;
@@ -289,6 +294,14 @@ export interface NewMod {
      * a picture anywhere, which is copied into the mod
      */
     "thumbnail": string;
+}
+
+/**
+ * OwnFolders are the folders on the disk that a workspace alone uses, each "" where there is none.
+ */
+export interface OwnFolders {
+    "agents": string;
+    "collection": string;
 }
 
 /**

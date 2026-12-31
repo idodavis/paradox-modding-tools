@@ -5,6 +5,9 @@ import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import type { Listing } from "@services/publish/models";
 import * as publish from "@services/publish/service";
 
+/** Go's CollectionID, which stands in place of a mod's id for the workspace's collection. */
+export const COLLECTION = "collection";
+
 /** Names one listing of a mod. The key is "" for the mod's own listing. */
 interface ListingId {
   modId: string;
@@ -35,7 +38,7 @@ export const PUBLISH_QUERY_KEYS = {
   tags: () => [...PUBLISH_QUERY_KEYS.root, "tags"] as const,
   steamStatus: () => [...PUBLISH_QUERY_KEYS.root, "steam-status"] as const,
   hasSteam: () => [...PUBLISH_QUERY_KEYS.root, "has-steam"] as const,
-  uploadSteps: () => [...PUBLISH_QUERY_KEYS.root, "upload-steps"] as const,
+  uploadSteps: (modId: string) => [...PUBLISH_QUERY_KEYS.root, "upload-steps", modId] as const,
   html: (bbcode: string) => [...PUBLISH_QUERY_KEYS.root, "html", bbcode] as const,
   bbcode: (html: string) => [...PUBLISH_QUERY_KEYS.root, "bbcode", html] as const,
 };
@@ -138,10 +141,10 @@ export async function openItem(workshopId: string): Promise<void> {
   );
 }
 
-export const uploadStepsQuery = defineQueryOptions({
-  key: PUBLISH_QUERY_KEYS.uploadSteps(),
-  query: async () => (await publish.ListUploadSteps()) ?? [],
-});
+export const uploadStepsQuery = defineQueryOptions((modId: string) => ({
+  key: PUBLISH_QUERY_KEYS.uploadSteps(modId),
+  query: async () => (await publish.ListUploadSteps(modId)) ?? [],
+}));
 
 export const htmlQuery = defineQueryOptions((bbcode: string) => ({
   key: PUBLISH_QUERY_KEYS.html(bbcode),

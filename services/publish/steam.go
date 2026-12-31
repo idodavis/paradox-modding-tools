@@ -25,15 +25,19 @@ type Progress struct {
 	Step  UploadStep `json:"step"`
 	Done  int64      `json:"done"`
 	Total int64      `json:"total"`
+
+	// Missing are the Workshop ids of the mods that a collection still lacks, during UploadMods.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // UploadStep is what an upload is at, in the words the user reads.
 type UploadStep string
 
-// The steps of an upload, in their order.
+// The steps of an upload, in their order. A mod's has UploadSending, and a collection's UploadMods.
 const (
 	UploadPreparing UploadStep = "Preparing the upload"
 	UploadSending   UploadStep = "Sending files to Steam"
+	UploadMods      UploadStep = "Updating the collection's mods"
 	UploadSaving    UploadStep = "Saving the page and note"
 	UploadFinishing UploadStep = "Finishing"
 )
@@ -48,11 +52,12 @@ type Client struct {
 }
 
 const (
-	resultOK         = 1
-	resultNotFound   = 9
-	modFileType      = 0
-	imagePreviewType = 0
-	videoPreviewType = 1
+	resultOK           = 1
+	resultNotFound     = 9
+	modFileType        = 0
+	collectionFileType = 2
+	imagePreviewType   = 0
+	videoPreviewType   = 1
 
 	// invalidHandle and invalidPending are what Steam returns when it could not create a handle or
 	// start a request.
@@ -279,28 +284,18 @@ func (c *Client) Close() {
 }
 
 // FetchDetails queries Steam for workshopID's metadata, gallery previews, required items and DLCs.
-func (c *Client) FetchDetails(workshopID string) (Details, error) {
+// A collection has its mods for required items, with their titles, and no DLC.
+func (c *Client) FetchDetails(workshopID string, isCollection bool) (Details, error) {
 	id, err := toItemID(workshopID)
 	if err != nil {
 		return Details{}, err
 	}
 
-	query := api.createQuery(c.ugc, &id, 1)
-	if query == invalidHandle {
-		return Details{}, errors.New("steam did not start the query")
-	}
-	defer api.releaseQuery(c.ugc, query)
-
-	api.setLongDescription(c.ugc, query, true)
-	api.setPreviewsReturned(c.ugc, query, true)
-	if api.setChildrenReturned != nil {
-		api.setChildrenReturned(c.ugc, query, true)
-	}
-
-	pending := api.sendQuery(c.ugc, query)
-	if _, err := c.fetchResult(pending, queryCompletedID, queryCompletedBytes, nil); err != nil {
+	query, err := c.runQuery([]uint64{id})
+	if err != nil {
 		return Details{}, err
 	}
+	defer api.releaseQuery(c.ugc, query)
 
 	raw := make([]byte, detailsBytes)
 	if !api.getQueryResult(c.ugc, query, 0, unsafe.Pointer(&raw[0])) {
@@ -315,7 +310,7 @@ func (c *Client) FetchDetails(workshopID string) (Details, error) {
 		return Details{}, err
 	}
 
-	if err := verifyItem(raw, workshopID, c.appID); err != nil {
+	if err := verifyItem(raw, workshopID, c.appID, isCollection); err != nil {
 		return Details{}, err
 	}
 
@@ -326,15 +321,55 @@ func (c *Client) FetchDetails(workshopID string) (Details, error) {
 	details.Owned = user != 0 && binary.LittleEndian.Uint64(raw[detailsOwner:]) == api.steamID(user)
 	details.Previews = c.listQueryPreviews(query)
 	details.Dependencies = c.listChildren(query, raw)
+	if isCollection {
+		if details.Dependencies == nil {
+			return Details{}, errors.New("steam did not give the collection's mods: try again")
+		}
+
+		details.Description = cutLoadOrder(details.Description)
+		details.Titles = c.fetchTitles(details.Dependencies)
+
+		return details, nil
+	}
+
 	details.DLC, details.DLCCount, err = c.fetchDLC(id)
 
 	return details, err
 }
 
-// CreateItem creates a new Steam Workshop item and returns its id, returning errAgreement alongside
-// the created id when the Workshop legal agreement still needs acceptance.
-func (c *Client) CreateItem() (string, error) {
-	pending := api.createItem(c.ugc, uint32(c.appID), modFileType)
+// runQuery asks Steam for the details of Workshop items, and returns the handle to read them by,
+// which the caller releases.
+func (c *Client) runQuery(ids []uint64) (uint64, error) {
+	query := api.createQuery(c.ugc, unsafe.SliceData(ids), uint32(len(ids)))
+	if query == invalidHandle {
+		return 0, errors.New("steam did not start the query")
+	}
+
+	api.setLongDescription(c.ugc, query, true)
+	api.setPreviewsReturned(c.ugc, query, true)
+	if api.setChildrenReturned != nil {
+		api.setChildrenReturned(c.ugc, query, true)
+	}
+
+	pending := api.sendQuery(c.ugc, query)
+	if _, err := c.fetchResult(pending, queryCompletedID, queryCompletedBytes, nil); err != nil {
+		api.releaseQuery(c.ugc, query)
+
+		return 0, err
+	}
+
+	return query, nil
+}
+
+// CreateItem creates a new Steam Workshop item, a mod or a collection, and returns its id. It
+// returns errAgreement alongside the id when the Workshop legal agreement still needs acceptance.
+func (c *Client) CreateItem(isCollection bool) (string, error) {
+	fileType := int32(modFileType)
+	if isCollection {
+		fileType = collectionFileType
+	}
+
+	pending := api.createItem(c.ugc, uint32(c.appID), fileType)
 	result, err := c.fetchOK(pending, createItemResultID, createItemResultBytes, nil)
 	if err != nil {
 		return "", err
@@ -365,7 +400,7 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 	}
 
 	if request.WorkshopID != "" {
-		if details, err = c.FetchDetails(workshopID); err != nil {
+		if details, err = c.FetchDetails(workshopID, request.Listing.Collection); err != nil {
 			return err
 		}
 
@@ -377,6 +412,12 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 	}
 
 	listing := request.Listing
+	if listing.Collection {
+		// Without a text of the user's own, the one on Steam stays above the new list.
+		text := cmp.Or(listing.Description, details.Description)
+		listing.Description = addLoadOrder(text, listing.Dependencies)
+	}
+
 	update := api.startUpdate(c.ugc, uint32(c.appID), id)
 	if update == invalidHandle {
 		return errors.New("steam did not start the update")
@@ -392,15 +433,25 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 	}
 
 	// Steam changes these at once, and the rest only when it is submitted.
-	progress(Progress{Step: UploadSending})
-	if err := c.setDependencies(id, request, details); err != nil {
-		return err
+	var modsErr error
+	if listing.Collection {
+		// A mod that Steam refuses keeps back neither the others nor the page.
+		modsErr = c.setMods(id, request, details.Dependencies, progress)
+	} else {
+		progress(Progress{Step: UploadSending})
+		if err := c.setDependencies(id, request, details); err != nil {
+			return err
+		}
 	}
 
 	var done, total uint64
 	report := func() {
 		if status := api.getProgress(c.ugc, update, &done, &total); status > 0 {
 			step := updateSteps[min(int(status), len(updateSteps)-1)]
+			if listing.Collection {
+				step = UploadSaving
+			}
+
 			progress(Progress{Step: step, Done: int64(done), Total: int64(total)})
 		}
 	}
@@ -411,7 +462,7 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 		err = errAgreement
 	}
 
-	if err != nil {
+	if err := errors.Join(modsErr, err); err != nil {
 		return err
 	}
 
@@ -529,15 +580,16 @@ func (c *Client) fetchFolder(workshopID string, updatedAt time.Time) (string, er
 }
 
 func (c *Client) setDependencies(id uint64, request CopyRequest, details Details) error {
+	const subject = "the dependency on"
 	listing, names := request.Listing, request.Names
 	var errs []error
 	if details.DLC != nil {
 		added, removed := diffDLC(listing.DLC, details)
 		errs = append(errs,
-			c.applyChanges(removed, names, func(dlc uint64) uint64 {
+			c.applyChanges(removed, subject, names, func(dlc uint64) uint64 {
 				return api.removeAppDependency(c.ugc, id, uint32(dlc))
 			}, removeAppDependencyResultID, appDependencyResultBytes),
-			c.applyChanges(added, names, func(dlc uint64) uint64 {
+			c.applyChanges(added, subject, names, func(dlc uint64) uint64 {
 				return api.addAppDependency(c.ugc, id, uint32(dlc))
 			}, addAppDependencyResultID, appDependencyResultBytes),
 		)
@@ -548,10 +600,10 @@ func (c *Client) setDependencies(id uint64, request CopyRequest, details Details
 			listing.Dependencies, details.Dependencies, request.ModWorkshopIDs,
 		)
 		errs = append(errs,
-			c.applyChanges(removed, names, func(child uint64) uint64 {
+			c.applyChanges(removed, subject, names, func(child uint64) uint64 {
 				return api.removeDependency(c.ugc, id, child)
 			}, removeDependencyResultID, dependencyResultBytes),
-			c.applyChanges(added, names, func(child uint64) uint64 {
+			c.applyChanges(added, subject, names, func(child uint64) uint64 {
 				return api.addDependency(c.ugc, id, child)
 			}, addDependencyResultID, dependencyResultBytes),
 		)
@@ -561,7 +613,8 @@ func (c *Client) setDependencies(id uint64, request CopyRequest, details Details
 }
 
 func (c *Client) applyChanges(
-	ids []string, names map[string]string, change func(id uint64) uint64, callbackID, size int32,
+	ids []string, subject string, names map[string]string, change func(id uint64) uint64,
+	callbackID, size int32,
 ) error {
 	for _, steamID := range ids {
 		number, err := strconv.ParseUint(steamID, 10, 64)
@@ -571,7 +624,7 @@ func (c *Client) applyChanges(
 
 		if _, err := c.fetchOK(change(number), callbackID, size, nil); err != nil {
 			return fmt.Errorf(
-				"the dependency on %s was not changed: %w", cmp.Or(names[steamID], steamID), err,
+				"%s %s was not changed: %w", subject, cmp.Or(names[steamID], steamID), err,
 			)
 		}
 	}
@@ -625,7 +678,12 @@ func sendsGallery(request CopyRequest, details Details) bool {
 
 func (c *Client) setFiles(update uint64, request CopyRequest, details Details) error {
 	listing := request.Listing
-	errs := []error{toError(api.setContent(c.ugc, update, request.UploadFolder), "content folder")}
+	var errs []error
+	if !listing.Collection {
+		isSet := api.setContent(c.ugc, update, request.UploadFolder)
+		errs = append(errs, toError(isSet, "content folder"))
+	}
+
 	if listing.Thumbnail != "" {
 		errs = append(errs, toError(api.setPreview(c.ugc, update, listing.Thumbnail), "thumbnail"))
 	}
@@ -710,13 +768,18 @@ func canChangeDependencies() bool {
 		api.addDependency != nil && api.removeDependency != nil
 }
 
-// verifyItem fails for an item that is no mod of the game, whose upload Steam would refuse.
-func verifyItem(raw []byte, workshopID string, appID int) error {
+// verifyItem fails for an item that is no mod of the game, or no collection where one is asked for,
+// whose upload Steam would refuse.
+func verifyItem(raw []byte, workshopID string, appID int, isCollection bool) error {
+	fileType := binary.LittleEndian.Uint32(raw[detailsType:])
 	switch {
 	case binary.LittleEndian.Uint32(raw[detailsApp:]) != uint32(appID):
 		return fmt.Errorf("workshop item %s is for another game", workshopID)
 
-	case binary.LittleEndian.Uint32(raw[detailsType:]) != modFileType:
+	case isCollection && fileType != collectionFileType:
+		return fmt.Errorf("workshop item %s is a mod, not a collection", workshopID)
+
+	case !isCollection && fileType != modFileType:
 		return fmt.Errorf("workshop item %s is a collection, not a mod", workshopID)
 	}
 
@@ -762,14 +825,7 @@ func diffDLC(dlc []string, details Details) (added, removed []string) {
 
 // diffRequired removes only required Workshop items that belong to mods in the open workspace.
 func diffRequired(dependencies []Dependency, steam, modIDs []string) (added, removed []string) {
-	required := []string{}
-	for _, dependency := range dependencies {
-		if dependency.WorkshopID != "" {
-			required = append(required, dependency.WorkshopID)
-		}
-	}
-
-	added, removed = diffLists(required, steam)
+	added, removed = diffLists(listWorkshopIDs(dependencies), steam)
 
 	own := []string{}
 	for _, id := range removed {

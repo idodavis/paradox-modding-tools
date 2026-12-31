@@ -1,6 +1,7 @@
 // Package publish is the service of the Publish page.
 //
-// It gives the frontend a mod's Workshop listings ([Service.ListListings], [Service.ReadListing],
+// It gives the frontend the Workshop listings of a mod, and the one of the workspace's collection
+// for [CollectionID] in place of a mod's id ([Service.ListListings], [Service.ReadListing],
 // [Service.WriteListing], [Service.CreateListing], [Service.ImportListing], [Service.LinkItem]),
 // gallery preview management ([Service.AddPreview], [Service.RemoveVideo],
 // [Service.FetchPreviews]), BBCode and HTML conversion ([Service.ToBBCode], [Service.ToHTML]),
@@ -24,7 +25,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,7 +44,8 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// EventListingChanged is sent when a listing was edited or uploaded. It carries the mod's id.
+// EventListingChanged is sent when a listing was edited or uploaded. It carries the mod's id, or
+// [CollectionID].
 const EventListingChanged = "publish:listing-changed"
 
 const (
@@ -109,7 +110,12 @@ func (s *Service) findMod(modID string) (*workspace.Workspace, workspace.Mod, er
 		return nil, workspace.Mod{}, err
 	}
 
-	mod, err := s.Workspace.LookupMod(modID)
+	var mod workspace.Mod
+	if modID == CollectionID {
+		mod, err = s.findCollection(ws)
+	} else {
+		mod, err = workspace.LookupMod(s.Workspace.ListModsOf(ws), modID)
+	}
 
 	return ws, mod, err
 }
@@ -123,12 +129,16 @@ func verifyChoice(text string, choices []string, kind string) error {
 }
 
 func (s *Service) changeListing(modID, listingKey string, change func(dir string) error) error {
+	if err := s.recordFolder(modID); err != nil {
+		return err
+	}
+
 	_, mod, err := s.findMod(modID)
 	if err != nil {
 		return err
 	}
 
-	dir, err := findListingFolder(mod.Folder, listingKey)
+	dir, err := findListingFolder(mod, listingKey)
 	if err != nil {
 		return err
 	}
@@ -175,6 +185,10 @@ func (s *Service) Publish(
 		}
 	}
 
+	if err := s.recordFolder(modID); err != nil {
+		return false, err
+	}
+
 	ws, mod, listing, err := s.findListing(modID, listingKey)
 	if err != nil {
 		return false, err
@@ -184,24 +198,10 @@ func (s *Service) Publish(
 		return false, errors.New(strings.Join(listing.Obstacles, "\n"))
 	}
 
-	gallery := loadGallery(s.Workspace.Config.Folders.Cache, listing.WorkshopID)
-	replaced, err := listReplaced(gallery, listing.Previews)
+	request, err := s.buildUploadRequest(ws, listing, visibility)
 	if err != nil {
 		return false, err
 	}
-
-	request, err := s.buildCopyRequest(ws)
-	if err != nil {
-		return false, err
-	}
-
-	request.Replaced = replaced
-	request.GalleryAt = gallery.SentAt
-	request.Names = s.listSteamNames()
-	request.WorkshopID = listing.WorkshopID
-	request.Listing = listing
-	request.Visibility = visibility
-	request.ModWorkshopIDs = slices.Collect(maps.Keys(s.listModTitles()))
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -231,16 +231,31 @@ func (s *Service) Publish(
 		close(ended)
 	}()
 
-	isSending := false
+	step := UploadPreparing
+	var missing []string
 	err = s.Jobs.Run(app.Job{
 		ID:    strings.Join([]string{ws.ID, modID, listingKey}, ":"),
 		Kind:  app.JobUpload,
 		Title: strings.TrimSpace(listing.Title + " " + listing.Version),
 	}, func(report func(step string, percent int)) error {
-		return s.upload(ctx, ws, mod, request, func(step UploadStep, percent int) {
-			isSending = isSending || step != UploadPreparing
+		err := s.upload(ctx, ws, mod, request, func(progress Progress) {
+			step = progress.Step
+			if step == UploadMods {
+				missing = progress.Missing
+			}
+
+			percent := -1
+			if progress.Total > 0 {
+				percent = int(100 * progress.Done / progress.Total)
+			}
+
 			report(string(step), percent)
 		})
+		if err != nil && len(missing) > 0 {
+			err = fmt.Errorf("%w\n%s", err, describeMissing(missing, request.Names))
+		}
+
+		return err
 	})
 
 	s.removeAnswer(listing.WorkshopID)
@@ -250,12 +265,38 @@ func (s *Service) Publish(
 		return err == nil, err
 	}
 
-	stopped = "No files were sent."
-	if isSending {
-		stopped = "Steam may already have applied part of it."
+	stopped = "Nothing was sent."
+	if step != UploadPreparing {
+		stopped = strings.TrimSpace("Steam may already have applied part of it. " +
+			describeMissing(missing, request.Names))
 	}
 
 	return false, nil
+}
+
+func (s *Service) buildUploadRequest(
+	ws *workspace.Workspace, listing Listing, visibility string,
+) (CopyRequest, error) {
+	gallery := loadGallery(s.Workspace.Config.Folders.Cache, listing.WorkshopID)
+	replaced, err := listReplaced(gallery, listing.Previews)
+	if err != nil {
+		return CopyRequest{}, err
+	}
+
+	request, err := s.buildCopyRequest(ws)
+	if err != nil {
+		return CopyRequest{}, err
+	}
+
+	request.Replaced = replaced
+	request.GalleryAt = gallery.SentAt
+	request.Names = s.listSteamNames(ws)
+	request.WorkshopID = listing.WorkshopID
+	request.Listing = listing
+	request.Visibility = visibility
+	request.ModWorkshopIDs = s.listRemovable(ws)
+
+	return request, nil
 }
 
 // StopUpload stops the running upload and waits for its end, which for a new item comes once its id
@@ -272,27 +313,26 @@ func (s *Service) StopUpload() string {
 	return stop()
 }
 
-// ListUploadSteps returns the steps of an upload in their order.
-func (s *Service) ListUploadSteps() []UploadStep {
+// ListUploadSteps returns the steps of an upload of modID's listing in their order.
+func (s *Service) ListUploadSteps(modID string) []UploadStep {
+	if modID == CollectionID {
+		return []UploadStep{UploadPreparing, UploadMods, UploadSaving, UploadFinishing}
+	}
+
 	return []UploadStep{UploadPreparing, UploadSending, UploadSaving, UploadFinishing}
 }
 
 func (s *Service) upload(
 	ctx context.Context, ws *workspace.Workspace, mod workspace.Mod, request CopyRequest,
-	report func(step UploadStep, percent int),
+	report func(progress Progress),
 ) error {
-	report(UploadPreparing, -1)
+	report(Progress{Step: UploadPreparing})
 
-	src, err := s.openArchive(ws, mod, request.Listing)
+	src, upload, err := s.openUpload(ws, mod, request.Listing)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = src.close() }()
-
-	upload, err := s.buildUpload(mod, src)
-	if err != nil {
-		return err
-	}
 
 	hashes, err := hashPictures(request.Listing.Previews)
 	if err != nil {
@@ -310,11 +350,13 @@ func (s *Service) upload(
 		return err
 	}
 
-	request.UploadFolder, err = copyUploadFiles(ctx, cacheFolder, src, upload.Files)
-	if err != nil {
-		return err
+	if !request.Listing.Collection {
+		request.UploadFolder, err = copyUploadFiles(ctx, cacheFolder, src, upload.Files)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = removeCacheFolder(cacheFolder, request.UploadFolder) }()
 	}
-	defer func() { _ = removeCacheFolder(cacheFolder, request.UploadFolder) }()
 
 	var linkErr error
 	workshopID := request.WorkshopID
@@ -322,7 +364,7 @@ func (s *Service) upload(
 		if _, parseErr := strconv.ParseUint(line, 10, 64); parseErr == nil {
 			workshopID = line
 			if err := s.writeWorkshopID(ws, mod, request.Listing.Key, line); err != nil {
-				linkErr = fmt.Errorf("link the mod to its new Workshop item %s yourself: %w", line, err)
+				linkErr = fmt.Errorf("link the listing to its new Workshop item %s yourself: %w", line, err)
 			}
 
 			return
@@ -344,12 +386,7 @@ func (s *Service) upload(
 			request.Replaced = nil
 		}
 
-		percent := -1
-		if progress.Total > 0 {
-			percent = int(100 * progress.Done / progress.Total)
-		}
-
-		report(progress.Step, percent)
+		report(progress)
 	})
 	if err != nil && ctx.Err() != nil {
 		// A stopped job goes, and would take the id of an item that is not linked with it.
@@ -375,15 +412,17 @@ func (s *Service) HasSteam() bool {
 	return s.isUploaded || game.HasSteam()
 }
 
-func (s *Service) listModTitles() map[string]string {
-	titles := make(map[string]string)
-	for _, mod := range s.Workspace.ListMods() {
-		if workshopID := mod.ResolveWorkshopID(); workshopID != "" {
-			titles[workshopID] = mod.Descriptor.Name
+// listRemovable returns the Workshop ids of a workspace's mods that an upload may take out of the
+// required items. One that only the folder of Steam's copy gives may have been put in on Steam.
+func (s *Service) listRemovable(ws *workspace.Workspace) []string {
+	workshopIDs := []string{}
+	for _, mod := range s.Workspace.ListModsOf(ws) {
+		if workshopID := cmp.Or(mod.WorkshopID, mod.Descriptor.WorkshopID); workshopID != "" {
+			workshopIDs = append(workshopIDs, workshopID)
 		}
 	}
 
-	return titles
+	return workshopIDs
 }
 
 func (s *Service) buildCopyRequest(ws *workspace.Workspace) (CopyRequest, error) {

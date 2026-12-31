@@ -114,11 +114,11 @@ export function DeleteInstall(id: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteWorkspace removes a workspace's record and layout, optionally trashing its agent folder
- * when unshared.
+ * DeleteWorkspace removes a workspace's record and layout, and moves its own folders to PMT's trash
+ * where withFolders is set. It returns why it kept one of them, or "".
  */
-export function DeleteWorkspace(id: string, agentFolder: boolean): $CancellablePromise<string> {
-    return $Call.ByID(2766637015, id, agentFolder);
+export function DeleteWorkspace(id: string, withFolders: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2766637015, id, withFolders);
 }
 
 /**
@@ -126,6 +126,13 @@ export function DeleteWorkspace(id: string, agentFolder: boolean): $CancellableP
  */
 export function DetectInstalls(gameID: string): $CancellablePromise<game$0.DetectedInstall[] | null> {
     return $Call.ByID(3307033194, gameID);
+}
+
+/**
+ * FindOwnFolders returns what [Service.DeleteWorkspace] can move to PMT's trash.
+ */
+export function FindOwnFolders(id: string): $CancellablePromise<$models.OwnFolders> {
+    return $Call.ByID(3158954143, id);
 }
 
 /**
@@ -297,7 +304,7 @@ export function ResetColors(workspaceID: string): $CancellablePromise<void> {
 
 /**
  * ResetData closes the open workspace and clears every workspace, install record, layout and
- * cache.
+ * cache. The workspaces' own folders stay.
  */
 export function ResetData(): $CancellablePromise<void> {
     return $Call.ByID(1355240916);
@@ -386,8 +393,8 @@ export function UpdateMod(workspaceID: string, mod: app$0.Mod): $CancellableProm
 }
 
 /**
- * UpdateWorkspace replaces a workspace's editable record fields while preserving its mods,
- * settings and ignored pairs.
+ * UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, own
+ * folder, settings and ignored pairs.
  */
 export function UpdateWorkspace(workspace: app$0.Workspace): $CancellablePromise<void> {
     return $Call.ByID(3617229917, workspace);

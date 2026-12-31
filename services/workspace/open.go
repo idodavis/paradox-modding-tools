@@ -38,6 +38,9 @@ type Workspace struct {
 	Language    string
 	Patches     patch.Patches
 
+	// CollectionFolder holds the listing of the workspace's Workshop collection, once there is one.
+	CollectionFolder string
+
 	updatedFrom     string
 	patchFolder     string
 	installVersions []string
@@ -89,15 +92,16 @@ func (s *Service) openWorkspace(
 		reviews:   make(map[string]fileReview),
 	}
 	ws := &Workspace{
-		ID:              workspaceID,
-		Game:            row,
-		InstallPath:     install.Path,
-		Language:        record.Language,
-		AgentFolder:     resolveAgentFolder(record, records.Workspaces),
-		caches:          folder,
-		patchFolder:     patch.ResolveFolder(s.Config.Folders.Cache, row),
-		installVersions: ListInstallVersions(records, row),
-		state:           state,
+		ID:               workspaceID,
+		Game:             row,
+		InstallPath:      install.Path,
+		Language:         record.Language,
+		AgentFolder:      resolveAgentFolder(record, records.Workspaces),
+		CollectionFolder: resolveCollectionFolder(record, records.Workspaces),
+		caches:           folder,
+		patchFolder:      patch.ResolveFolder(s.Config.Folders.Cache, row),
+		installVersions:  ListInstallVersions(records, row),
+		state:            state,
 	}
 	if err := ws.loadInstall(install.Path, version, progress); err != nil {
 		return nil, err
@@ -177,13 +181,13 @@ func (w *Workspace) Edits() int64 {
 	return w.state.edits.Load()
 }
 
-func (w *Workspace) storeAgentFolder(record app.Workspace, records []app.Workspace) {
-	folder := resolveAgentFolder(record, records)
+func (w *Workspace) storeFolders(record app.Workspace, records []app.Workspace) {
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
 	next := *w.Current()
-	next.AgentFolder = folder
+	next.AgentFolder = resolveAgentFolder(record, records)
+	next.CollectionFolder = resolveCollectionFolder(record, records)
 	w.state.current.Store(&next)
 }
 
@@ -355,7 +359,7 @@ func resolveOrderRanges(order []Mod, patches patch.Patches, installVersion strin
 
 // ListModPatches returns the patches in modID's version range up to the install's version.
 func (w *Workspace) ListModPatches(modID string) patch.Patches {
-	mod, _ := findMod(w.Order, modID)
+	mod, _ := LookupMod(w.Order, modID)
 
 	return w.Patches.ListRange(mod.Start, w.Schema.Version)
 }
@@ -430,6 +434,7 @@ func readMods(row *game.Game, version string, records []app.Mod) []Mod {
 
 		matches, judged := patch.MatchVersion(mod.Descriptor.SupportedVersion, version)
 		mod.OtherVersion = judged && !matches
+		mod.ItemID = mod.ResolveWorkshopID()
 		mods[position] = mod
 	}
 
@@ -474,7 +479,7 @@ func (w *Workspace) refreshChanged(records []app.Mod) {
 
 	order := w.Current().Order
 	isChanged := slices.ContainsFunc(records, func(record app.Mod) bool {
-		mod, err := findMod(order, record.ID)
+		mod, err := LookupMod(order, record.ID)
 
 		return err == nil && !reflect.DeepEqual(mod.Mod, record)
 	})

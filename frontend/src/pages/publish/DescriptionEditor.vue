@@ -22,8 +22,6 @@ interface Export {
   write: (bbcode: string) => Promise<string>;
 }
 
-const PLACEHOLDER =
-  "Describe the mod for players. While this is empty, an upload leaves Steam's description as it is.";
 /** The description's two views. */
 const VIEWS: TabsItem[] = [
   { label: "Visual", value: "visual" },
@@ -74,6 +72,11 @@ const visual = useTemplateRef("visual");
 const editor = computed(() => visual.value?.editor);
 const toolbarSpot = useTemplateRef<HTMLElement>("toolbarSpot");
 
+const placeholder = computed(() =>
+  listing.value.collection
+    ? "Describe the collection for players. While this is empty, an upload changes only the load order in Steam's description."
+    : "Describe the mod for players. While this is empty, an upload leaves Steam's description as it is.",
+);
 const description = computed({
   get: () => listing.value.description,
   set: (text) => (listing.value = { ...listing.value, description: text }),
@@ -84,6 +87,9 @@ const words = computed(
       .replace(/\[\/?[^\]]*\]/g, " ")
       .split(/\s+/)
       .filter(Boolean).length,
+);
+const onWorkshop = computed(() =>
+  (listing.value.dependencies ?? []).filter((mod) => mod.workshopId),
 );
 const steamText = computed(() => (description.value ? "" : (comparison?.steam?.description ?? "")));
 const exportItems = computed<DropdownMenuItem[][]>(() => [
@@ -224,20 +230,32 @@ function copySteamText(): void {
       ref="visual"
       :model-value="html"
       content-type="html"
-      :placeholder="PLACEHOLDER"
+      :placeholder="placeholder"
       :toolbar="toolbarSpot"
-      :ui="{ content: 'min-h-96 px-5.5 py-4' }"
+      :ui="{ content: [listing.collection ? 'min-h-24' : 'min-h-96', 'px-5.5 py-4'] }"
       @update:model-value="change(String($event))"
     />
     <UTextarea
       v-else-if="view === 'bbcode'"
       v-model="description"
       autoresize
-      :rows="20"
+      :rows="listing.collection ? 5 : 20"
       :maxrows="0"
       variant="none"
-      :placeholder="PLACEHOLDER"
+      :placeholder="placeholder"
       class="w-full [&_textarea]:px-5.5 [&_textarea]:py-4 [&_textarea]:font-mono [&_textarea]:text-12"
     />
+    <section v-if="listing.collection" class="px-5.5 pb-5 text-14">
+      <!-- The visual editor's own column. -->
+      <div :class="view === 'visual' && 'mx-auto w-159.75 max-w-full'">
+        <h3 class="flex items-baseline gap-2.5 text-18 font-semibold text-highlighted">
+          Load Order
+          <span class="text-11 font-normal text-dimmed">PMT writes this list at each upload.</span>
+        </h3>
+        <ol class="mt-2 list-decimal ps-6 leading-6 text-toned">
+          <li v-for="mod in onWorkshop" :key="mod.workshopId">{{ mod.name }}</li>
+        </ol>
+      </div>
+    </section>
   </div>
 </template>

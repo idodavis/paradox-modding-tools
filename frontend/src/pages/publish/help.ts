@@ -30,6 +30,10 @@ export const PUBLISH_HELP = [
     text: "A mod can have a separate Workshop item for an older game version. Pick it from the mod's name at the top, or add one from the same menu.",
   },
   {
+    heading: "Collections",
+    text: "Pick the workspace's collection from the mod's name at the top, or Publish as a collection in the menu of Load Order. Each upload puts its mods in load order and writes the order under the description. A mod that is turned off or not on the Workshop is not in it, and a mod added on Steam's page is taken out.",
+  },
+  {
     heading: "Paradox Mods",
     text: "Paradox Mods has no API: copy the description with Export › Copy as BBCode and paste it in the Paradox Launcher's Upload Mod.",
   },

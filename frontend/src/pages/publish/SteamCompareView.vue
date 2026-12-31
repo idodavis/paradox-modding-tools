@@ -22,6 +22,7 @@ import { Format } from "@internal/engine/game/models";
 import type { Comparison, Listing } from "@services/publish/models";
 
 import DifferenceList from "./DifferenceList.vue";
+import { groupListing } from "./workshop";
 
 /** FACTS is the status bar's hint on how to leave the compare. */
 const FACTS = [{ label: "Esc", value: "returns to the page" }];
@@ -43,7 +44,7 @@ const visible = useShown();
 
 const groups = computed(() =>
   [
-    { label: "Page", differences: comparison.listing ?? [] },
+    ...groupListing(comparison.listing),
     { label: "Files", differences: comparison.files ?? [] },
   ].filter(({ differences }) => differences.length),
 );
@@ -78,7 +79,7 @@ const pictures = computed(() => [
     missing: "Not on Steam",
   },
   {
-    label: `Local · ${listing.version}`,
+    label: ["Local", listing.version].filter(Boolean).join(" · "),
     color: "success" as const,
     url: file.value && fileUrl(file.value.path),
     missing: "Not in the upload",
@@ -90,11 +91,12 @@ const { data: sides } = useQuery(() => ({
   enabled: enabled.value && !!place.value && textual.value,
 }));
 const texts = computed(() => {
-  const difference = current.value;
-  if (!difference) return ["", ""];
-  if (difference.field === "file") return [sides.value?.[0] ?? "", sides.value?.[1] ?? ""];
+  const field = current.value?.field;
+  if (field === "file") return [sides.value?.[0] ?? "", sides.value?.[1] ?? ""];
+  // Each mod of a collection shows in the whole load order.
+  const difference = comparison.listing?.find((row) => row.field === field) ?? current.value;
 
-  return [difference.before ?? "", difference.after ?? ""];
+  return [difference?.before ?? "", difference?.after ?? ""];
 });
 
 // Escape goes back, unless a dialog is open over the page or something has used the key.
@@ -147,7 +149,9 @@ onKeyStroke("Escape", (event) => {
         class="flex w-65 shrink-0 flex-col overflow-y-auto border-e border-default bg-muted py-2"
       >
         <DifferenceList :groups="groups" :lit="picked" @pick="picked = $event" />
-        <p class="px-3 pt-3 text-11 text-dimmed">Ignored files are not in this list.</p>
+        <p v-if="!listing.collection" class="px-3 pt-3 text-11 text-dimmed">
+          Ignored files are not in this list.
+        </p>
       </nav>
 
       <CompareView

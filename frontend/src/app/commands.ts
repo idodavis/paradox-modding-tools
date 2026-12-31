@@ -29,6 +29,7 @@ import {
   unsavedModels,
   type Model,
 } from "@/pages/code/editor/models";
+import { COLLECTION } from "@/queries/publish";
 import { copiesQuery, placeQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
@@ -499,6 +500,14 @@ export const COMMANDS: readonly Command[] = [
       const params = { id: useWorkspaceStore().activeId() };
       void router.push({ name: "publish", params, query: { mod: place.origin, compare: "steam" } });
     }),
+  },
+  {
+    id: "publish.collection",
+    heading: "Workspaces and Mods",
+    label: "Publish as a collection",
+    icon: "i-lucide-upload",
+    when: isOpen,
+    onSelect: () => openPage("publish", { mod: COLLECTION }),
   },
   {
     id: "code.mode",

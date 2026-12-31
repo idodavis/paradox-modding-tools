@@ -3,6 +3,7 @@ import { useQuery } from "@pinia/colada";
 import { computed, shallowRef } from "vue";
 
 import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
+import ModTitle from "@/components/ModTitle.vue";
 import { fileUrl } from "@/lib/file";
 import { list, plural } from "@/lib/format";
 import { dlcQuery, tagsQuery } from "@/queries/publish";
@@ -18,8 +19,17 @@ const { data: dlc } = useQuery(dlcQuery);
 const categories = computed(() => [
   ...new Set([...(tags.value?.categories ?? []), ...(listing.value.tags ?? [])]),
 ]);
+/** What the listing requires in a few words, or the mods of a collection. */
 const dependencies = computed(() => {
-  const mods = (listing.value.dependencies ?? []).map((dependency) => dependency.name);
+  const listed = listing.value.dependencies ?? [];
+  if (listing.value.collection) {
+    const lacking = listed.filter((dependency) => !dependency.workshopId).length;
+    const others = lacking ? ` · ${lacking} not on the Workshop` : "";
+
+    return `${plural(listed.length - lacking, "mod")}${others}`;
+  }
+
+  const mods = listed.map((dependency) => dependency.name);
   const count = listing.value.dlc?.length ?? 0;
   const needs = [...mods, ...(count ? [plural(count, "DLC", "DLC")] : [])];
 
@@ -151,7 +161,23 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
             class="rounded-full"
           />
           <template #content>
-            <div class="flex max-h-96 w-96 flex-col gap-1 overflow-y-auto p-2.5">
+            <div
+              v-if="listing.collection"
+              class="flex max-h-96 w-96 flex-col gap-1.5 overflow-y-auto p-2.5 text-13"
+            >
+              <span class="text-11 font-medium text-dimmed">Mods</span>
+              <div v-for="mod in listing.dependencies ?? []" :key="mod.mod" class="flex flex-col">
+                <ModTitle :origin="mod.mod" />
+                <span v-if="!mod.workshopId" class="text-11 text-warning"
+                  >Not on the Workshop, so not in the collection</span
+                >
+              </div>
+              <span class="text-11 text-dimmed"
+                >The workspace's mods, without those that are turned off. Change them in Load
+                Order.</span
+              >
+            </div>
+            <div v-else class="flex max-h-96 w-96 flex-col gap-1 overflow-y-auto p-2.5">
               <span class="text-11 font-medium text-dimmed">Required Mods</span>
               <p v-if="!listing.dependencies?.length" class="text-12 text-dimmed">
                 The descriptor names none.

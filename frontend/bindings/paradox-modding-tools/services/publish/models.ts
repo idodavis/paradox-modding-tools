@@ -45,11 +45,20 @@ export interface DLC {
 }
 
 /**
- * Dependency is one mod dependency declared by a listing's mod.
+ * Dependency is one mod that a listing's mod needs, or that a collection holds.
  */
 export interface Dependency {
+    /**
+     * its id, or "" for one that is not in the workspace
+     */
+    "mod": string;
     "name": string;
     "workshopId": string;
+
+    /**
+     * MissingFolder is the folder of a collection's mod that is no longer on the disk, or "".
+     */
+    "missingFolder"?: string;
 }
 
 /**
@@ -66,6 +75,11 @@ export interface Details {
     "dlc": string[] | null;
     "dlcCount": number;
     "dependencies": string[] | null;
+
+    /**
+     * Titles are of the mods of a collection, by their id.
+     */
+    "titles"?: { [_ in string]?: string } | null;
 }
 
 /**
@@ -99,9 +113,14 @@ export interface IgnoreRules {
 
 /**
  * Listing holds one Workshop listing stored in a mod's files (key "" for the primary listing, or a
- * game version for an older listing).
+ * game version for an older listing), or the one of a workspace's collection.
  */
 export interface Listing {
+    /**
+     * Collection is true for a collection, whose Dependencies are its mods in load order. It has no
+     * files, versions or DLC.
+     */
+    "collection": boolean;
     "key": string;
     "workshopId": string;
     "title": string;
@@ -171,10 +190,11 @@ export enum UploadStep {
     $zero = "",
 
     /**
-     * The steps of an upload, in their order.
+     * The steps of an upload, in their order. A mod's has UploadSending, and a collection's UploadMods.
      */
     UploadPreparing = "Preparing the upload",
     UploadSending = "Sending files to Steam",
+    UploadMods = "Updating the collection\'s mods",
     UploadSaving = "Saving the page and note",
     UploadFinishing = "Finishing",
 };

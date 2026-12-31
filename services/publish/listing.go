@@ -41,15 +41,23 @@ type Preview struct {
 	Position uint32 `json:"-"`
 }
 
-// Dependency is one mod dependency declared by a listing's mod.
+// Dependency is one mod that a listing's mod needs, or that a collection holds.
 type Dependency struct {
+	Mod        string `json:"mod"` // its id, or "" for one that is not in the workspace
 	Name       string `json:"name"`
 	WorkshopID string `json:"workshopId"`
+
+	// MissingFolder is the folder of a collection's mod that is no longer on the disk, or "".
+	MissingFolder string `json:"missingFolder,omitempty"`
 }
 
 // Listing holds one Workshop listing stored in a mod's files (key "" for the primary listing, or a
-// game version for an older listing).
+// game version for an older listing), or the one of a workspace's collection.
 type Listing struct {
+	// Collection is true for a collection, whose Dependencies are its mods in load order. It has no
+	// files, versions or DLC.
+	Collection bool `json:"collection"`
+
 	Key              string       `json:"key"`
 	WorkshopID       string       `json:"workshopId"`
 	Title            string       `json:"title"`
@@ -114,7 +122,8 @@ const (
 
 var listingVersionRegexp = regexp.MustCompile(`^\d+\.\d+(\.\d+){0,2}(\.\*)?$`)
 
-// ReadListing returns modID's primary listing ("") or older version listing.
+// ReadListing returns modID's primary listing ("") or older version listing. For [CollectionID] it
+// is the listing of the workspace's collection, as in every call that takes a mod's id.
 func (s *Service) ReadListing(modID, listingKey string) (Listing, error) {
 	_, _, listing, err := s.findListing(modID, listingKey)
 
@@ -135,7 +144,7 @@ func (s *Service) findListing(
 		mod.Descriptor = descriptor
 	}
 
-	dir, err := findListingFolder(mod.Folder, listingKey)
+	dir, err := findListingFolder(mod, listingKey)
 	if err != nil {
 		return nil, workspace.Mod{}, Listing{}, err
 	}
@@ -150,14 +159,19 @@ func (s *Service) findListing(
 	listing.Release = game.ResolveRelease(listing.SupportedVersion)
 	listing.VersionTag = resolveVersionTag(versions, listing.SupportedVersion)
 
-	mods := s.Workspace.ListMods()
+	mods := s.Workspace.ListModsOf(ws)
 	listing.Dependencies = make([]Dependency, len(mod.Descriptor.Dependencies))
 	for position, dependency := range mod.Descriptor.Dependencies {
 		required, _ := workspace.FindMod(mods, dependency)
 		listing.Dependencies[position] = Dependency{
+			Mod:        required.ID,
 			Name:       cmp.Or(required.Descriptor.Name, dependency.ID),
 			WorkshopID: required.ResolveWorkshopID(),
 		}
+	}
+
+	if listing.Collection {
+		listing.Dependencies = listCollectionMods(mods)
 	}
 
 	listing, err = loadListingFiles(dir, listing)
@@ -172,6 +186,22 @@ func listObstacles(listing Listing) []string {
 		obstacles = append(obstacles, "Give the listing a title to upload it.")
 	}
 
+	description, subject := listing.Description, "The description is"
+	if listing.Collection {
+		description = addLoadOrder(description, listing.Dependencies)
+		subject = "The description with the load order is"
+		for _, mod := range listing.Dependencies {
+			if mod.MissingFolder != "" {
+				obstacles = append(obstacles, "The mod folder "+mod.MissingFolder+
+					" was not found. Locate or remove the mod in Load Order.")
+			}
+		}
+
+		if len(listWorkshopIDs(listing.Dependencies)) == 0 {
+			obstacles = append(obstacles, "None of the workspace's mods is on the Workshop.")
+		}
+	}
+
 	// Steam's limits are in bytes, here without the end mark of a text.
 	limits := []struct {
 		subject string
@@ -179,7 +209,7 @@ func listObstacles(listing Listing) []string {
 		bytes   int
 	}{
 		{"The title is", listing.Title, 128},
-		{"The description is", listing.Description, 7999},
+		{subject, description, 7999},
 		{"The change note is", listing.Changelog, 7999},
 		{"The tags are", strings.Join(toSentTags(listing), ","), 1024},
 	}
@@ -222,28 +252,49 @@ func describeExcess(subject string, over, limit int) string {
 	)
 }
 
-func resolveListingFolder(modFolder, listingKey string) string {
-	return files.Join(modFolder, path.Join(workspace.WorkshopFolder, listingKey))
+func resolveListingFolder(mod workspace.Mod, listingKey string) string {
+	if mod.ID == CollectionID {
+		return mod.Folder
+	}
+
+	return files.Join(mod.Folder, path.Join(workspace.WorkshopFolder, listingKey))
 }
 
-func findListingFolder(modFolder, listingKey string) (string, error) {
-	dir := resolveListingFolder(modFolder, listingKey)
-	if listingKey != "" && !isListing(modFolder, listingKey) {
+func findListingFolder(mod workspace.Mod, listingKey string) (string, error) {
+	if listingKey != "" && !isListing(mod, listingKey) {
 		return "", fmt.Errorf("the mod has no listing for game %s", listingKey)
 	}
 
-	return dir, nil
+	return resolveListingFolder(mod, listingKey), nil
 }
 
-func isListing(modFolder, listingKey string) bool {
-	return files.IsFile(files.Join(resolveListingFolder(modFolder, listingKey), listingFile))
+func isListing(mod workspace.Mod, listingKey string) bool {
+	return files.IsFile(files.Join(resolveListingFolder(mod, listingKey), listingFile))
+}
+
+// hasRecord reports whether a listing has a listing.json of its own. A mod's listing is in the
+// mod's descriptor.
+func hasRecord(mod workspace.Mod, listingKey string) bool {
+	return listingKey != "" || mod.ID == CollectionID
+}
+
+// readRecord reads the listing.json in dir. A collection that has none yet takes the name of its
+// workspace as its title.
+func readRecord(mod workspace.Mod, dir string) (Listing, error) {
+	file := filepath.Join(dir, listingFile)
+	if mod.ID == CollectionID && !files.IsFile(file) {
+		return Listing{Title: mod.Descriptor.Name}, nil
+	}
+
+	return app.ReadJSON[Listing](file)
 }
 
 func loadListingRecord(mod workspace.Mod, dir, listingKey string) (Listing, error) {
-	if listingKey != "" {
-		listing, err := app.ReadJSON[Listing](filepath.Join(dir, listingFile))
+	if hasRecord(mod, listingKey) {
+		listing, err := readRecord(mod, dir)
 		listing = toRecord(listing)
 		listing.Key = listingKey
+		listing.Collection = mod.ID == CollectionID
 		for _, field := range []*string{&listing.Thumbnail, &listing.Archive} {
 			if *field != "" && !filepath.IsAbs(*field) {
 				*field = files.Join(mod.Folder, *field)
@@ -344,6 +395,10 @@ func listVideos(dir string) ([]string, error) {
 // WriteListing writes changed listing fields (excluding gallery previews and Workshop id) to disk
 // and emits [EventListingChanged].
 func (s *Service) WriteListing(modID, listingKey string, listing Listing) error {
+	if err := s.recordFolder(modID); err != nil {
+		return err
+	}
+
 	ws, mod, current, err := s.findListing(modID, listingKey)
 	if err != nil {
 		return err
@@ -363,7 +418,7 @@ func (s *Service) writeChanges(
 	ws *workspace.Workspace, mod workspace.Mod, current, listing Listing,
 ) error {
 	listing.Key = current.Key
-	dir := resolveListingFolder(mod.Folder, listing.Key)
+	dir := resolveListingFolder(mod, listing.Key)
 	if listing.Thumbnail != "" && !files.IsUnder(mod.Folder, listing.Thumbnail) {
 		content, err := os.ReadFile(listing.Thumbnail)
 		if err != nil {
@@ -371,7 +426,7 @@ func (s *Service) writeChanges(
 		}
 
 		folder := dir
-		if listing.Key == "" {
+		if !hasRecord(mod, listing.Key) {
 			folder = files.Join(mod.Folder, ws.Game.ThumbnailFolder)
 		}
 
@@ -416,7 +471,7 @@ func (s *Service) writeRecord(
 		return nil
 	}
 
-	if listing.Key != "" {
+	if hasRecord(mod, listing.Key) {
 		record := toRecord(listing)
 		for _, field := range []*string{&record.Thumbnail, &record.Archive} {
 			if rel, ok := files.ToRelativePath(mod.Folder, *field); ok {
@@ -429,7 +484,7 @@ func (s *Service) writeRecord(
 			return err
 		}
 
-		target := files.Join(resolveListingFolder(mod.Folder, listing.Key), listingFile)
+		target := files.Join(resolveListingFolder(mod, listing.Key), listingFile)
 
 		return s.writeFile(target, string(content)+"\n")
 	}
@@ -475,7 +530,7 @@ func (s *Service) ListListings(modID string) ([]Listing, error) {
 
 	var keys []string
 	for _, child := range children {
-		if isListing(mod.Folder, child.Name()) {
+		if isListing(mod, child.Name()) {
 			keys = append(keys, child.Name())
 		}
 	}
@@ -504,7 +559,7 @@ func (s *Service) CreateListing(modID, supportedVersion, zipPath string) (Listin
 		return Listing{}, err
 	}
 
-	listingKey, supported, err := resolveListingVersion(mod.Folder, supportedVersion)
+	listingKey, supported, err := resolveListingVersion(mod, supportedVersion)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -531,7 +586,9 @@ func (s *Service) CreateListing(modID, supportedVersion, zipPath string) (Listin
 	})
 }
 
-func resolveListingVersion(modFolder, version string) (listingKey, supported string, err error) {
+func resolveListingVersion(
+	mod workspace.Mod, version string,
+) (listingKey, supported string, err error) {
 	supported = strings.TrimSpace(version)
 	if !listingVersionRegexp.MatchString(supported) {
 		return "", "", fmt.Errorf(
@@ -544,7 +601,7 @@ func resolveListingVersion(modFolder, version string) (listingKey, supported str
 	}
 
 	listingKey = strings.TrimSuffix(supported, ".*")
-	if isListing(modFolder, listingKey) {
+	if isListing(mod, listingKey) {
 		return "", "", fmt.Errorf("the mod has a listing for game %s already", listingKey)
 	}
 
@@ -558,7 +615,7 @@ func (s *Service) createListing(
 		return Listing{}, err
 	}
 
-	dir := resolveListingFolder(mod.Folder, listing.Key)
+	dir := resolveListingFolder(mod, listing.Key)
 	if err := s.addPreviews(dir, listing.WorkshopID, listing.Previews); err != nil {
 		return Listing{}, err
 	}
@@ -584,7 +641,7 @@ func (s *Service) ImportListing(modID, item, zipPath string) (Listing, error) {
 	}
 
 	s.removeAnswer(workshopID)
-	answer := s.resolveAnswer(ws, workshopID)
+	answer := s.resolveAnswer(ws, Listing{WorkshopID: workshopID})
 	if answer.Reason != "" {
 		return Listing{}, errors.New(answer.Reason)
 	}
@@ -599,7 +656,7 @@ func (s *Service) ImportListing(modID, item, zipPath string) (Listing, error) {
 		return Listing{}, fmt.Errorf("the item holds no descriptor of a mod: %w", err)
 	}
 
-	listingKey, supported, err := resolveListingVersion(mod.Folder, descriptor.SupportedVersion)
+	listingKey, supported, err := resolveListingVersion(mod, descriptor.SupportedVersion)
 	if err != nil {
 		return Listing{}, fmt.Errorf(
 			"PMT cannot make a listing for the game version the item supports: %w", err,
@@ -639,6 +696,10 @@ func (s *Service) LinkItem(modID, listingKey, item string) error {
 		return err
 	}
 
+	if err := s.recordFolder(modID); err != nil {
+		return err
+	}
+
 	ws, mod, current, err := s.findListing(modID, listingKey)
 	if err != nil {
 		return err
@@ -648,6 +709,8 @@ func (s *Service) LinkItem(modID, listingKey, item string) error {
 		return err
 	}
 
+	// What Steam said of the item may be the refusal of a collection where a mod is linked.
+	s.removeAnswer(workshopID)
 	if current.WorkshopID != workshopID {
 		cacheFolder := s.Workspace.Config.Folders.Cache
 		_ = removeCacheFolder(cacheFolder, resolveSnapshotPath(cacheFolder, current.WorkshopID))
@@ -663,16 +726,22 @@ func (s *Service) LinkItem(modID, listingKey, item string) error {
 func (s *Service) writeWorkshopID(
 	ws *workspace.Workspace, mod workspace.Mod, listingKey, workshopID string,
 ) error {
-	if listingKey != "" {
-		file := files.Join(resolveListingFolder(mod.Folder, listingKey), listingFile)
-		listing, err := app.ReadJSON[Listing](file)
+	if mod.ID == CollectionID {
+		if _, err := s.findCollection(ws); err != nil {
+			return err
+		}
+	}
+
+	if hasRecord(mod, listingKey) {
+		dir := resolveListingFolder(mod, listingKey)
+		listing, err := readRecord(mod, dir)
 		if err != nil {
 			return err
 		}
 
 		listing.WorkshopID = workshopID
 
-		return app.WriteJSON(file, toRecord(listing))
+		return app.WriteJSON(files.Join(dir, listingFile), toRecord(listing))
 	}
 
 	descriptor, err := game.ReadDescriptor(ws.Game, mod.Folder)
@@ -720,13 +789,34 @@ func (s *Service) ListUpload(modID, listingKey string) (Upload, error) {
 		return Upload{}, err
 	}
 
-	src, err := s.openArchive(ws, mod, listing)
+	src, upload, err := s.openUpload(ws, mod, listing)
 	if err != nil {
 		return Upload{}, err
 	}
-	defer func() { _ = src.close() }()
 
-	return s.buildUpload(mod, src)
+	return upload, src.close()
+}
+
+// openUpload lists a listing's next upload and opens where its files are read from, which the
+// caller closes. A collection has no files.
+func (s *Service) openUpload(
+	ws *workspace.Workspace, mod workspace.Mod, listing Listing,
+) (uploadArchive, Upload, error) {
+	if listing.Collection {
+		return uploadArchive{}, Upload{}, nil
+	}
+
+	src, err := s.openArchive(ws, mod, listing)
+	if err != nil {
+		return uploadArchive{}, Upload{}, err
+	}
+
+	upload, err := s.buildUpload(mod, src)
+	if err != nil {
+		return uploadArchive{}, Upload{}, errors.Join(err, src.close())
+	}
+
+	return src, upload, nil
 }
 
 func (s *Service) buildUpload(mod workspace.Mod, src uploadArchive) (Upload, error) {

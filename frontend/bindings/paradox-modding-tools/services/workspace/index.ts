@@ -19,6 +19,7 @@ export type {
     Mod,
     ModFolder,
     NewMod,
+    OwnFolders,
     Place,
     Review,
     Site,

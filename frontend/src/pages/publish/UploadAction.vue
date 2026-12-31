@@ -69,6 +69,8 @@ const { data: comparison } = useQuery(() => ({
 const group = computed(() =>
   listingKey ? undefined : report.value?.mods?.find((modGroup) => modGroup.mod === modId),
 );
+/** The counts of the mod's diagnostics, or of the whole workspace's for a collection. */
+const tally = computed(() => (listing.collection ? report.value : group.value));
 
 const sentCount = computed(() => comparison.value?.upload.files?.length ?? 0);
 const exclusionCount = computed(() => Object.keys(comparison.value?.upload.excluded ?? {}).length);
@@ -79,7 +81,7 @@ const job = computed(() => uploads.jobs.find(({ id }) => id === jobId.value));
 const healthRoute = computed(() => ({
   name: "health" as const,
   params: { id: workspace.activeId() },
-  query: { view: "mod", mod: modId },
+  query: listing.collection ? {} : { view: "mod", mod: modId },
 }));
 const visibility = computed({
   get: () =>
@@ -90,7 +92,7 @@ const verdict = computed(() =>
   list(
     (severities.value ?? [])
       .filter((row) => row.counts)
-      .flatMap(({ key }) => group.value?.phrases?.[key] ?? []),
+      .flatMap(({ key }) => tally.value?.phrases?.[key] ?? []),
   ),
 );
 // A key a patch removed or renamed under the mod needs a fix too, and is in the report's patch group, not the mod's.
@@ -104,7 +106,7 @@ const fixes = computed(() => {
   );
 });
 const worst = computed(() =>
-  severities.value?.find((row) => row.counts && row.key === group.value?.worst),
+  severities.value?.find((row) => row.counts && row.key === tally.value?.worst),
 );
 const label = computed(() => {
   if (reason.value) return "Start Steam to upload";
@@ -116,7 +118,7 @@ const obstacle = computed(() =>
     ? "Another listing is uploading. This one can start when it ends."
     : (listing.obstacles?.[0] ?? ""),
 );
-const { data: steps } = useQuery(uploadStepsQuery);
+const { data: steps } = useQuery(() => uploadStepsQuery(modId));
 const stepAt = computed(() => steps.value?.findIndex((step) => step === job.value?.step) ?? 0);
 
 // When the upload last came further, or the user chose to wait. One tried again may be at the step
@@ -162,7 +164,10 @@ function submit(): void {
 <template>
   <div class="flex shrink-0 flex-col gap-2 border-t border-default px-4.5 py-3.5">
     <DefineFiles>
-      <div v-if="comparison" class="flex items-center gap-2 text-12 text-dimmed">
+      <div
+        v-if="comparison && !listing.collection"
+        class="flex items-center gap-2 text-12 text-dimmed"
+      >
         <UIcon name="i-lucide-files" class="size-3.5 shrink-0" />
         <span class="grow truncate">
           Uploads
@@ -239,7 +244,7 @@ function submit(): void {
     <template v-else-if="uploads.sentVersions[jobId] !== undefined">
       <div class="flex items-center gap-2 text-12">
         <UIcon name="i-lucide-check" class="size-3.5 shrink-0 text-success" />
-        <span class="grow">{{ uploads.sentVersions[jobId] }} is on Steam</span>
+        <span class="grow">{{ uploads.sentVersions[jobId] || listing.title }} is on Steam</span>
         <UButton
           label="View"
           icon="i-lucide-external-link"
@@ -262,14 +267,18 @@ function submit(): void {
         </UTooltip>
       </div>
       <span class="text-11 text-dimmed"
-        >Steam confirmed the files, the page and the change note.</span
+        >Steam confirmed the {{ listing.collection ? "mods" : "files" }}, the page and the change
+        note.</span
       >
     </template>
 
     <template v-else-if="confirming && worst">
       <div class="flex items-start gap-2 text-12">
         <UIcon :name="worst.icon" class="mt-0.5 size-3.5 shrink-0" :class="`text-${worst.color}`" />
-        <span class="grow">This mod has {{ verdict }}. Steam will still take the upload.</span>
+        <span class="grow">
+          {{ listing.collection ? "These mods have" : "This mod has" }} {{ verdict }}. Steam will
+          still take the upload.
+        </span>
       </div>
       <ReuseFiles />
       <div
@@ -320,7 +329,7 @@ function submit(): void {
       >
         <UIcon name="i-lucide-activity" class="size-4 shrink-0 text-dimmed" />
         <span class="grow text-start">Health</span>
-        <SeverityCounts :counts="group?.counts" />
+        <SeverityCounts :counts="tally?.counts" />
         <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0 text-dimmed" />
       </UButton>
       <div v-if="job" class="flex items-start gap-2 text-12">

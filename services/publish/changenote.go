@@ -64,7 +64,7 @@ func (s *Service) draftGitNote(
 		return ChangeNote{}, false, err
 	}
 
-	cutoff := s.resolveSince(ws, listing.WorkshopID)
+	cutoff := s.resolveSince(ws, listing)
 	subjects, err := s.Git.ListSubjects(dir, cutoff)
 	if err != nil {
 		return ChangeNote{}, false, err
@@ -84,16 +84,16 @@ func (s *Service) draftGitNote(
 	}, true, nil
 }
 
-func (s *Service) resolveSince(ws *workspace.Workspace, workshopID string) time.Time {
-	if workshopID == "" {
+func (s *Service) resolveSince(ws *workspace.Workspace, listing Listing) time.Time {
+	if listing.WorkshopID == "" {
 		return time.Time{}
 	}
 
-	if answer := s.resolveAnswer(ws, workshopID); answer.Steam != nil {
+	if answer := s.resolveAnswer(ws, listing); answer.Steam != nil {
 		return answer.Steam.UpdatedAt
 	}
 
-	snapshot, _ := lookupSnapshot(s.Workspace.Config.Folders.Cache, workshopID)
+	snapshot, _ := lookupSnapshot(s.Workspace.Config.Folders.Cache, listing.WorkshopID)
 
 	return snapshot.UpdatedAt
 }

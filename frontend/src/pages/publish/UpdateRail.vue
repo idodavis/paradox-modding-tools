@@ -23,6 +23,7 @@ import type { Listing } from "@services/publish/models";
 
 import DifferenceList from "./DifferenceList.vue";
 import UploadAction from "./UploadAction.vue";
+import { groupListing } from "./workshop";
 
 /** RELEASE matches the major, minor and hotfix numbers a version starts with. The last two are optional. */
 const RELEASE = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/;
@@ -46,7 +47,7 @@ const { data: state } = useQuery(stateQuery);
 const { data: tags } = useQuery(() => ({ ...tagsQuery, enabled: enabled.value }));
 const { data: notes } = useQuery(() => ({
   ...changeNotesQuery({ modId, key: listingKey }),
-  enabled: enabled.value,
+  enabled: enabled.value && !listing.value.collection,
 }));
 const { data: comparison, error: unreachable } = useQuery(() => ({
   ...comparisonQuery({ modId, key: listingKey }),
@@ -89,14 +90,12 @@ const hint = computed(() => {
 });
 
 const groups = computed(() => {
-  const page = comparison.value?.listing ?? [];
+  const page = groupListing(comparison.value?.listing ?? []);
+  if (listing.value.collection) return page;
   const files = comparison.value?.files ?? [];
   const version = files.filter((difference) => difference.field === "version");
 
-  return [
-    ...(page.length ? [{ label: "Page", differences: page }] : []),
-    { label: "Files", differences: version, count: files.length },
-  ];
+  return [...page, { label: "Files", differences: version, count: files.length }];
 });
 const fileSummary = computed(() => {
   const changes = (comparison.value?.files ?? []).filter(
@@ -130,7 +129,7 @@ function change(changes: Partial<Listing>): void {
     <div class="flex min-h-0 grow flex-col gap-3.5 overflow-y-auto px-4.5 py-4">
       <span class="text-13 font-semibold text-highlighted">Update</span>
 
-      <div class="grid grid-cols-2 items-start gap-5">
+      <div v-if="!listing.collection" class="grid grid-cols-2 items-start gap-5">
         <div class="flex min-w-0 flex-col gap-1.5">
           <UFormField label="Version" :ui="{ label: 'text-12 text-toned' }">
             <UInput
@@ -203,7 +202,7 @@ function change(changes: Partial<Listing>): void {
           :maxrows="10"
           autoresize
           size="sm"
-          placeholder="What changed in this version. Steam shows it under Change Notes."
+          placeholder="What changed in this update. Steam shows it under Change Notes."
           class="w-full"
           @update:model-value="change({ changelog: `${$event}` })"
         />
@@ -275,7 +274,11 @@ function change(changes: Partial<Listing>): void {
               :lit="comparing ? picked : ''"
               @pick="emit('compare', $event)"
             />
+            <p v-if="!groups.length" class="px-3 pt-2 pb-1 text-12 text-dimmed">
+              Nothing differs from Steam.
+            </p>
             <button
+              v-if="!listing.collection"
               type="button"
               :disabled="!fileSummary.id"
               class="flex h-7 w-full items-center gap-2 ps-3 pe-2.5 text-start text-12 enabled:hover:bg-accented"

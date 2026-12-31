@@ -9,7 +9,6 @@ import ModAvatar from "@/components/ModAvatar.vue";
 import ModTitle from "@/components/ModTitle.vue";
 import PaneSection from "@/components/PaneSection.vue";
 import { useSeverities } from "@/components/useSeverities";
-import { nameOf } from "@/lib/file";
 import { countWinners, describeCount, ordinal, plural, shortDay } from "@/lib/format";
 import type { Moved } from "@/lib/order";
 import { openItem } from "@/queries/publish";
@@ -81,14 +80,6 @@ const line = computed(() => {
     .filter(Boolean)
     .join(", ");
 });
-const workshopId = computed(
-  () =>
-    mod?.workshopId ||
-    mod?.descriptor.workshopId ||
-    // Steam names the folder of its copy by the item's id.
-    (mod?.workshop && nameOf(mod.dir)),
-);
-
 const { mutate: openFile } = useMutation({
   mutation: async (path: string) => useEditorStore().show(await workspaceApi.Locate(path)),
 });
@@ -202,7 +193,7 @@ function describeStanding(own: Mod): string {
   if (own.workshop) return "Steam's copy";
   if (own.external) return "external mod";
 
-  return workshopId.value ? "on Steam" : "not published";
+  return own.itemId ? "on Steam" : "not published";
 }
 
 /** Returns the place a mod has in Auto-order. */
@@ -272,10 +263,10 @@ function pathIn(modId: string, relativePath: string): string {
           @click="openFile(mod.descriptor.path)"
         />
         <UButton
-          v-if="workshopId"
+          v-if="mod.itemId"
           label="Workshop page"
           icon="i-lucide-external-link"
-          @click="openItem(workshopId)"
+          @click="openItem(mod.itemId)"
         />
         <UTooltip
           text="A mod that is off is left out of the checks between mods and of Launch. Code and Almanac still read it."

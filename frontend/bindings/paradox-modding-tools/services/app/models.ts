@@ -318,8 +318,14 @@ export interface Workspace {
     "language": string;
 
     /**
-     * AgentFolder is the folder the workspace's agents start in. It is "" until the user picks one
-     * or an agent first starts in a folder made for the workspace.
+     * Folder is the workspace's own folder in Documents. It is "" until PMT first writes there, and
+     * stays when the workspace gets another name.
+     */
+    "folder": string;
+
+    /**
+     * AgentFolder is the folder that the user picked for the workspace's agents to start in, or ""
+     * for the one in Folder.
      */
     "agentFolder": string;
     "agentFolderColor": string;

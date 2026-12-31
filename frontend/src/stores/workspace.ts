@@ -8,6 +8,7 @@ import { useRouter } from "vue-router";
 
 import { confirm } from "@/lib/feedback";
 import { nameOf } from "@/lib/file";
+import { list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { saveUnsaved } from "@/pages/code/editor/models";
@@ -62,8 +63,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     mutation: (record: Workspace) => workspace.UpdateWorkspace(record),
   });
   const { mutate: deleteWorkspace } = useMutation({
-    mutation: ({ record, agentFolder }: { record: Workspace; agentFolder: boolean }) =>
-      workspace.DeleteWorkspace(record.id, agentFolder),
+    mutation: ({ record, withFolders }: { record: Workspace; withFolders: boolean }) =>
+      workspace.DeleteWorkspace(record.id, withFolders),
     onSuccess: (kept, { record }) => {
       toast.add({
         title: `${record.name} removed`,
@@ -216,21 +217,26 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       onSelect: () => moveToMod({ path, modId: mod.id }),
     }));
 
-  /** remove asks, then removes a workspace, and its agent folder if the user says so. It returns whether it went. */
+  /** remove asks, then removes a workspace, and its own files if the user says so. It returns whether it went. */
   async function remove(record: Workspace): Promise<boolean> {
-    const folder = record.agentFolder
-      ? ` Its agent folder, ${record.agentFolder}, keeps its agents' instructions, skills and plans: keep it, or delete it.`
+    const { agents, collection } = await workspace.FindOwnFolders(record.id);
+    const owned = [
+      agents && `its agents' instructions, skills and plans in ${agents}`,
+      collection && `the text and pictures of its collection in ${collection}`,
+    ].filter(Boolean);
+    const files = owned.length
+      ? ` It also has ${list(owned)}. Keep them, or move them to PMT's trash, which is emptied when PMT next starts.`
       : "";
     const choice = await confirm.open({
       title: `Remove ${record.name}?`,
-      body: `The workspace leaves PMT. Its mod folders stay on disk, and you can add them to another workspace.${folder}`,
-      confirm: folder ? "Remove, keep the folder" : "Remove workspace",
-      alternative: folder && "Remove and delete the folder",
+      body: `The workspace leaves PMT. Its mod folders stay on disk, and you can add them to another workspace.${files}`,
+      confirm: files ? "Remove, keep the files" : "Remove workspace",
+      alternative: files && "Remove and delete the files",
       destructive: true,
     });
     if (!choice) return false;
     if (record.id === id.value && !(await saveUnsaved(`Removing ${record.name}`))) return false;
-    deleteWorkspace({ record, agentFolder: choice === "alternative" });
+    deleteWorkspace({ record, withFolders: choice === "alternative" });
 
     return true;
   }

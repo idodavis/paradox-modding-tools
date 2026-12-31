@@ -31,6 +31,9 @@ type Mod struct {
 	Start      string          `json:"start"`
 	Judged     bool            `json:"judged"`
 
+	// ItemID is what ResolveWorkshopID returned when the mod was read.
+	ItemID string `json:"itemId"`
+
 	// UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
 	UpdatedAt time.Time `json:"updatedAt"`
 
@@ -300,7 +303,7 @@ func findThumbnail(row *game.Game, dir, picture string) string {
 
 // WriteDescriptor writes modID's descriptor and publishes an updated Workspace snapshot.
 func (w *Workspace) WriteDescriptor(modID string, descriptor game.Descriptor) error {
-	mod, err := findMod(w.Order, modID)
+	mod, err := LookupMod(w.Order, modID)
 	if err != nil {
 		return err
 	}
@@ -328,7 +331,8 @@ func FindMod(mods []Mod, dependency game.Dependency) (Mod, bool) {
 	return Mod{}, false
 }
 
-func findMod(mods []Mod, modID string) (Mod, error) {
+// LookupMod returns the mod of the given id.
+func LookupMod(mods []Mod, modID string) (Mod, error) {
 	for _, mod := range mods {
 		if mod.ID == modID {
 			return mod, nil
@@ -342,7 +346,7 @@ func findMod(mods []Mod, modID string) (Mod, error) {
 func (w *Workspace) ListDependencies(modID string) []string {
 	var dependencies []string
 	for pending := []string{modID}; len(pending) > 0; {
-		mod, _ := findMod(w.Order, pending[0])
+		mod, _ := LookupMod(w.Order, pending[0])
 		pending = pending[1:]
 		for _, id := range mod.Needs {
 			if id != modID && !slices.Contains(dependencies, id) {
@@ -367,10 +371,10 @@ func (w *Workspace) ModIndex(modID string) *index.Index {
 
 // DescribeMod returns a mod's display name (or the game's name for OriginVanilla).
 func (w *Workspace) DescribeMod(modID string) string {
-	mod, err := findMod(w.Order, modID)
+	mod, err := LookupMod(w.Order, modID)
 	switch {
 	case err == nil:
-		return mod.name()
+		return mod.Name()
 
 	case modID == game.OriginVanilla:
 		return w.Game.Name
@@ -379,12 +383,19 @@ func (w *Workspace) DescribeMod(modID string) string {
 	return modID
 }
 
-// ResolveWorkshopID returns the Workshop item id from m's record or descriptor.
+// ResolveWorkshopID returns the Workshop item id from m's record or descriptor, or from the folder
+// of Steam's copy.
 func (m Mod) ResolveWorkshopID() string {
-	return cmp.Or(m.WorkshopID, m.Descriptor.WorkshopID)
+	folderID := ""
+	if m.Workshop {
+		folderID = filepath.Base(m.Folder)
+	}
+
+	return cmp.Or(m.WorkshopID, m.Descriptor.WorkshopID, folderID)
 }
 
-func (m Mod) name() string {
+// Name returns the name in m's descriptor, or that of its folder.
+func (m Mod) Name() string {
 	return cmp.Or(m.Descriptor.Name, filepath.Base(m.Folder))
 }
 
@@ -429,6 +440,13 @@ func (s *Service) ListMods() []Mod {
 		return nil
 	}
 
+	return s.ListModsOf(ws)
+}
+
+// ListModsOf is ListMods for a workspace that may no longer be the open one.
+//
+//wails:ignore
+func (s *Service) ListModsOf(ws *Workspace) []Mod {
 	record, _, _, _ := findRecords(s.Config.Config(), ws.ID)
 	mods := make([]Mod, len(ws.Order))
 	for position, mod := range ws.Order {
@@ -635,7 +653,7 @@ func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, err
 
 	known.Mods = readMods(row, resolveVersion(row, install), records)
 	slices.SortFunc(known.Mods, func(mod, other Mod) int {
-		return cmp.Compare(strings.ToLower(mod.name()), strings.ToLower(other.name()))
+		return cmp.Compare(strings.ToLower(mod.Name()), strings.ToLower(other.Name()))
 	})
 
 	return known, nil

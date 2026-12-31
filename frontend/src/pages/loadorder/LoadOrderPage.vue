@@ -163,7 +163,7 @@ const pickedMod = computed(() => mods.value.find((row) => row.id === mod));
 const gameName = computed(() => state.value?.game?.name ?? "");
 const otherVersions = computed(() => mods.value.filter((row) => row.otherVersion).length);
 const more = computed<DropdownMenuItem[]>(() => [
-  ...[findCommand("mod.create")].filter((command) => !!command),
+  ...["mod.create", "publish.collection"].flatMap((command) => findCommand(command) ?? []),
   {
     label: "Copy to a new workspace",
     icon: "i-lucide-copy",

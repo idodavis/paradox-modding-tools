@@ -387,15 +387,15 @@ func (s *Service) ReadHeader(path string) (texture.Header, error) {
 		return texture.Header{}, err
 	}
 
-	if ws.Locate(path).Root == "" {
+	if ws.Locate(path).Root == "" && !files.IsUnder(ws.CollectionFolder, path) {
 		return texture.Header{}, fmt.Errorf("%s is outside the workspace", path)
 	}
 
 	return texture.ReadHeader(path)
 }
 
-// FindWritable verifies that every path lies in a writable mod, the agent folder, an agent's home
-// instruction file or an active review, returning the open Workspace.
+// FindWritable verifies that every path lies in a writable mod, the agent folder, the workspace's
+// collection, an agent's home instruction file or an active review, returning the open Workspace.
 //
 //wails:ignore
 func (s *Service) FindWritable(paths ...string) (*Workspace, error) {
@@ -405,6 +405,10 @@ func (s *Service) FindWritable(paths ...string) (*Workspace, error) {
 	}
 
 	for _, path := range paths {
+		if files.IsUnder(ws.CollectionFolder, path) {
+			continue
+		}
+
 		place := ws.Locate(path)
 		if _, err := ws.findReview(path); place.Root == "" && err != nil && !isAgentHome(place) {
 			return nil, fmt.Errorf("%s is outside the workspace", path)

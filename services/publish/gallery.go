@@ -90,7 +90,7 @@ func (s *Service) RemoveVideo(modID, listingKey, videoURL string) (workspace.Fil
 		return workspace.FileEdit{}, err
 	}
 
-	file := files.Join(resolveListingFolder(mod.Folder, listingKey), videosFile)
+	file := files.Join(resolveListingFolder(mod, listingKey), videosFile)
 	text, err := files.ReadText(file)
 	if err != nil {
 		return workspace.FileEdit{}, err
@@ -122,7 +122,7 @@ func (s *Service) FetchPreviews(modID, listingKey string) error {
 	}
 
 	s.removeAnswer(listing.WorkshopID)
-	answer := s.resolveAnswer(ws, listing.WorkshopID)
+	answer := s.resolveAnswer(ws, listing)
 	if answer.Steam == nil {
 		return errors.New(answer.Reason)
 	}

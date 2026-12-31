@@ -11,7 +11,7 @@ export const LIBRARY_HELP = [
   },
   {
     heading: "Removing a Workspace",
-    text: "Remove from PMT, in a workspace's menu, takes it out of PMT. Mod folders on disk stay.",
+    text: "Remove from PMT, in a workspace's menu, takes it out of PMT. Mod folders on disk stay. PMT asks whether to keep the agents' files and the collection's text and pictures.",
   },
   {
     heading: "New Mod and New Workspace",
@@ -23,6 +23,6 @@ export const LIBRARY_HELP = [
   },
   {
     heading: "Reset All PMT Data",
-    text: "Reset all PMT data, in the status bar, removes every workspace, install record and cache. Mods, game files and your settings stay.",
+    text: "Reset all PMT data, in the status bar, removes every workspace, install record and cache. Mods, game files, your settings and the workspaces' own folders in Documents stay.",
   },
 ];

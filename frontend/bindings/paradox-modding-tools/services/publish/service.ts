@@ -139,10 +139,10 @@ export function ListUpload(modID: string, listingKey: string): $CancellablePromi
 }
 
 /**
- * ListUploadSteps returns the steps of an upload in their order.
+ * ListUploadSteps returns the steps of an upload of modID's listing in their order.
  */
-export function ListUploadSteps(): $CancellablePromise<$models.UploadStep[] | null> {
-    return $Call.ByID(735334945);
+export function ListUploadSteps(modID: string): $CancellablePromise<$models.UploadStep[] | null> {
+    return $Call.ByID(735334945, modID);
 }
 
 /**
@@ -163,7 +163,8 @@ export function ReadIgnore(modID: string): $CancellablePromise<string> {
 }
 
 /**
- * ReadListing returns modID's primary listing ("") or older version listing.
+ * ReadListing returns modID's primary listing ("") or older version listing. For [CollectionID] it
+ * is the listing of the workspace's collection, as in every call that takes a mod's id.
  */
 export function ReadListing(modID: string, listingKey: string): $CancellablePromise<$models.Listing> {
     return $Call.ByID(3353839245, modID, listingKey);

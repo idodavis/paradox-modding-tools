@@ -318,11 +318,12 @@ export function toDifferenceId({ field, relativePath = "" }: Difference): string
 
 /** describeDifferenceLabel returns the label of what a difference changes. */
 export function describeDifferenceLabel({ field, relativePath = "" }: Difference): string {
-  return field === "file" ? relativePath : (DIFFERENCE_FIELDS[field] ?? field);
+  return relativePath || (DIFFERENCE_FIELDS[field] ?? field);
 }
 
 /** describeDifference summarizes a difference in a few characters. */
 export function describeDifference({
+  field,
   added,
   removed,
   gained,
@@ -335,7 +336,9 @@ export function describeDifference({
     ...(removed ?? []).map((item) => `−${item}`),
   ];
   const lines = [gained ? `+${gained}` : "", lost ? `−${lost}` : ""].filter(Boolean);
-  const values = before || after ? `${before ?? ""} → ${after ?? ""}` : "";
+  // A mod put in a collection has a place only after the upload.
+  const start = field === "mods" && !before ? "" : `${before ?? ""} → `;
+  const values = before || after ? `${start}${after ?? ""}` : "";
 
   return (items.length ? items : lines).join(" ") || values;
 }

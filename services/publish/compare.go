@@ -45,6 +45,9 @@ type Details struct {
 	DLC          []string  `json:"dlc"`
 	DLCCount     int       `json:"dlcCount"`
 	Dependencies []string  `json:"dependencies"`
+
+	// Titles are of the mods of a collection, by their id.
+	Titles map[string]string `json:"titles,omitempty"`
 }
 
 // Difference describes one listing metadata or file difference between the next upload and Steam.
@@ -93,16 +96,11 @@ func (s *Service) CompareUpload(modID, listingKey string) (Comparison, error) {
 		return Comparison{}, err
 	}
 
-	src, err := s.openArchive(ws, mod, listing)
+	src, upload, err := s.openUpload(ws, mod, listing)
 	if err != nil {
 		return Comparison{}, err
 	}
 	defer func() { _ = src.close() }()
-
-	upload, err := s.buildUpload(mod, src)
-	if err != nil {
-		return Comparison{}, err
-	}
 
 	comparison := Comparison{
 		Listing: []Difference{},
@@ -114,7 +112,7 @@ func (s *Service) CompareUpload(modID, listingKey string) (Comparison, error) {
 		return comparison, nil
 	}
 
-	answer := s.resolveAnswer(ws, listing.WorkshopID)
+	answer := s.resolveAnswer(ws, listing)
 	comparison.Steam = answer.Steam
 	comparison.Reason = answer.Reason
 	comparison.CheckedAt = answer.CheckedAt
@@ -129,13 +127,13 @@ func (s *Service) CompareUpload(modID, listingKey string) (Comparison, error) {
 			return Comparison{}, err
 		}
 
-		modIDs := slices.Collect(maps.Keys(s.listModTitles()))
+		names := sync.OnceValue(func() map[string]string { return s.listSteamNames(ws) })
 		comparison.Listing = compareListing(
-			listing, *answer.Steam, modIDs, replaced, sync.OnceValue(s.listSteamNames),
+			listing, *answer.Steam, s.listRemovable(ws), replaced, names,
 		)
 	}
 
-	if answer.Reason == "" {
+	if answer.Reason == "" && !listing.Collection {
 		comparison.Files, comparison.Folder, err = s.compareFiles(ws, listing, src, upload)
 		if err != nil {
 			return Comparison{}, err
@@ -190,27 +188,27 @@ func (s *Service) CompareFile(modID, listingKey, rel string) ([]string, error) {
 	return []string{steamText.Text, text.Text}, nil
 }
 
-func (s *Service) resolveAnswer(ws *workspace.Workspace, workshopID string) Comparison {
+func (s *Service) resolveAnswer(ws *workspace.Workspace, listing Listing) Comparison {
 	s.mu.Lock()
-	answer, ok := s.answers[workshopID]
+	answer, ok := s.answers[listing.WorkshopID]
 	s.mu.Unlock()
 	if ok {
 		return answer
 	}
 
-	shared, _, _ := s.flight.Do(workshopID, func() (any, error) {
-		return s.fetchAnswer(ws, workshopID), nil
+	shared, _, _ := s.flight.Do(listing.WorkshopID, func() (any, error) {
+		return s.fetchAnswer(ws, listing), nil
 	})
 	answer, _ = shared.(Comparison)
 
 	return answer
 }
 
-func (s *Service) fetchAnswer(ws *workspace.Workspace, workshopID string) Comparison {
+func (s *Service) fetchAnswer(ws *workspace.Workspace, listing Listing) Comparison {
 	answer := Comparison{CheckedAt: time.Now()}
 	request, err := s.buildCopyRequest(ws)
 	if err == nil {
-		request.WorkshopID = workshopID
+		request.WorkshopID, request.Listing = listing.WorkshopID, listing
 
 		var details Details
 		err = startCopy(context.Background(), detailsFlag, request, func(line string) {
@@ -219,6 +217,9 @@ func (s *Service) fetchAnswer(ws *workspace.Workspace, workshopID string) Compar
 		if err == nil {
 			answer.Steam = &details
 			request.UpdatedAt = details.UpdatedAt
+		}
+
+		if err == nil && !listing.Collection {
 			err = refreshSnapshot(s.Workspace.Config.Folders.Cache, request)
 		}
 	}
@@ -234,7 +235,7 @@ func (s *Service) fetchAnswer(ws *workspace.Workspace, workshopID string) Compar
 		s.answers = make(map[string]Comparison)
 	}
 
-	s.answers[workshopID] = answer
+	s.answers[listing.WorkshopID] = answer
 
 	return answer
 }
@@ -255,8 +256,12 @@ func refreshSnapshot(cacheFolder string, request CopyRequest) error {
 	return startCopy(context.Background(), downloadFlag, request, nil)
 }
 
-func (s *Service) listSteamNames() map[string]string {
-	names := s.listModTitles()
+func (s *Service) listSteamNames(ws *workspace.Workspace) map[string]string {
+	names := make(map[string]string)
+	for _, mod := range s.Workspace.ListModsOf(ws) {
+		names[mod.ResolveWorkshopID()] = mod.Name()
+	}
+
 	dlcs, _ := s.ListDLC()
 	for _, dlc := range dlcs {
 		names[dlc.ID] = dlc.Name
@@ -302,6 +307,13 @@ func compareLists(
 	dlcAdded, dlcRemoved := diffDLC(listing.DLC, details)
 	requiredAdded, requiredRemoved := diffRequired(listing.Dependencies, details.Dependencies, modIDs)
 
+	// The mods of a collection have an order, and all that are not in the list go.
+	requiredField, order := "dependencies", []string(nil)
+	if listing.Collection {
+		requiredField, order = "mods", listWorkshopIDs(listing.Dependencies)
+		requiredAdded, requiredRemoved = diffLists(order, details.Dependencies)
+	}
+
 	var dlcExtra []string
 	if missing := details.DLCCount - len(details.DLC); missing > 0 {
 		dlcExtra = []string{fmt.Sprintf("and %d more that Steam did not list", missing)}
@@ -310,12 +322,13 @@ func compareLists(
 	lists := []struct {
 		field                                  string
 		steam, added, removed, replaced, extra []string
+		order                                  []string // nil for a list without one
 		known, named                           bool
 	}{
-		{"tags", details.Tags, tagsAdded, tagsRemoved, nil, nil, true, false},
-		{"previews", listPreviewLabels(details.Previews), labelsAdded, labelsRemoved, replaced, nil, true, false},
-		{"dlc", details.DLC, dlcAdded, dlcRemoved, nil, dlcExtra, details.DLC != nil, true},
-		{"dependencies", details.Dependencies, requiredAdded, requiredRemoved, nil, nil, details.Dependencies != nil, true},
+		{"tags", details.Tags, tagsAdded, tagsRemoved, nil, nil, nil, true, false},
+		{"previews", listPreviewLabels(details.Previews), labelsAdded, labelsRemoved, replaced, nil, nil, true, false},
+		{"dlc", details.DLC, dlcAdded, dlcRemoved, nil, dlcExtra, nil, details.DLC != nil, true},
+		{requiredField, details.Dependencies, requiredAdded, requiredRemoved, nil, nil, order, details.Dependencies != nil, true},
 	}
 
 	differences := []Difference{}
@@ -333,12 +346,22 @@ func compareLists(
 
 		after := slices.Concat(kept, row.added)
 		row.added = slices.Concat(renamed, row.added)
-		if !row.known || len(row.added)+len(row.removed) == 0 {
+		isMoved := row.order != nil && !slices.Equal(row.steam, row.order)
+		if !row.known || len(row.added)+len(row.removed) == 0 && !isMoved {
 			continue
 		}
 
+		if row.order != nil {
+			after = row.order
+		}
+
 		if row.named {
-			lookup := names()
+			// Steam names the mods of a collection that are not in the workspace.
+			lookup := maps.Clone(names())
+			for id, title := range details.Titles {
+				lookup[id] = cmp.Or(lookup[id], title)
+			}
+
 			row.steam, after = toNames(row.steam, lookup), toNames(after, lookup)
 			row.added, row.removed = toNames(row.added, lookup), toNames(row.removed, lookup)
 		}

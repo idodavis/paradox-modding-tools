@@ -96,9 +96,10 @@ Code** to start working. The PMT logo in the top bar comes back here.
 - **Launch the game**, in a workspace's menu, starts the game in debug mode (CK3 with `-develop` too, so it reloads
   files as you save them). When the game closes, PMT says what your mods wrote to `error.log`.
 - The active card counts your mods' problems and says whether the [script docs](#the-games-script-docs) are current.
-- **Remove from PMT** takes a workspace out of PMT. Your mod folders stay on disk.
+- **Remove from PMT** takes a workspace out of PMT. Your mod folders stay on disk. PMT asks whether to keep the files in
+  the workspace's own folder, `Documents/Paradox Modding Tools/<workspace>`: its agents' notes and its collection's page.
 - **Reset all PMT data**, in the status bar, removes every workspace, install record and cache. Your mods, the game's
-  files and your settings stay.
+  files, your settings and the workspaces' own folders stay.
 
 The status bar shows the game's version and when PMT last scanned it. Click PMT's own version to check for a newer
 release, or to install an older one.
@@ -533,6 +534,10 @@ change them. What you change is saved in your mod as you type, and reaches Steam
   closes over one, and before it leaves out text you have not saved. It says beforehand what Steam would refuse, such as
   a description that is too long, and says in words what Steam refused.
 - **Older versions:** a mod can have a second Workshop item for players on an older game version.
+- **A collection** holds the mods of a workspace as one Workshop item. Pick it from the mod's name at the top, or
+  **Publish as a collection** in Load Order's menu. Each upload puts the mods in load order and writes that order under
+  the description. A mod that is turned off or not on the Workshop is not in it. The collection's page is in
+  `Documents/Paradox Modding Tools/<workspace>/collection`. Removing the workspace leaves the collection on Steam.
 - **Paradox Mods** gives tools no way in. Copy the description with Export › Copy as BBCode, and paste it in the
   Paradox Launcher.
 

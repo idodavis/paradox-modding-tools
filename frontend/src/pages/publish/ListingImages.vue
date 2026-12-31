@@ -68,7 +68,9 @@ const hint = computed(() => {
   if (!listing.thumbnail) return `${count} No thumbnail yet.`;
   const size = header.value ? `, ${describePicture(header.value)},` : "";
 
-  return `${count} The thumbnail${size} shows in the launcher and on Steam.`;
+  const places = listing.collection ? "on Steam" : "in the launcher and on Steam";
+
+  return `${count} The thumbnail${size} shows ${places}.`;
 });
 const thumbnailWarning = computed(() =>
   header.value ? describeSize(listing.thumbnail, header.value.bytes) : "",

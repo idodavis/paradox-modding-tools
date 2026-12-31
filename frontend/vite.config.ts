@@ -127,7 +127,7 @@ export default defineConfig({
           twMergeConfig: {
             extend: {
               theme: {
-                text: ["11", "11.5", "12", "13", "14", "16", "18", "20", "28", "tiny"],
+                text: ["11", "11.5", "12", "13", "14", "16", "18", "20", "tiny"],
                 radius: ["chip", "tile"],
               },
             },
@@ -452,7 +452,7 @@ export default defineConfig({
             { color: "info", variant: "soft", class: "bg-(--blue-soft) text-info" },
             { color: "warning", variant: "soft", class: "bg-(--orange-soft) text-warning" },
             { color: "error", variant: "soft", class: "bg-(--red-soft) text-error" },
-            { color: "yellow", variant: "soft", class: "bg-(--yellow-soft) text-(--yellow)" },
+            { color: "yellow", variant: "soft", class: "bg-(--yellow-soft) text-yellow" },
           ],
           defaultVariants: { color: "neutral", variant: "soft" },
         },

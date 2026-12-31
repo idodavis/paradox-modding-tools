@@ -172,7 +172,7 @@ const menu = computed(() => {
           onSelect: () => agent.start(row.id),
         })),
       },
-      { label: "Agents and tools", icon: "i-lucide-settings", onSelect: openSettings },
+      { label: "Agent settings", icon: "i-lucide-settings", onSelect: openSettings },
     ],
     shown
       ? [
@@ -325,13 +325,13 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
           @click="agent.start(session.agent.id)"
         />
       </UTooltip>
-      <UTooltip text="Agents and tools">
+      <UTooltip text="Agent settings">
         <UButton
           icon="i-lucide-settings"
           variant="ghost"
           size="sm"
           square
-          aria-label="Agents and tools"
+          aria-label="Agent settings"
           @click="openSettings"
         />
       </UTooltip>

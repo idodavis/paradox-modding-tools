@@ -16,11 +16,6 @@ import { createAgentFile, FILE_STATES } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
 import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 
-const emit = defineEmits<{
-  /** A file was opened in the editor, which the dialog covers. */
-  opened: [];
-}>();
-
 const workspace = useWorkspaceStore();
 const editor = useEditorStore();
 const { data: listed } = useQuery(() => ({ ...agentFilesQuery, enabled: workspace.isOpen() }));
@@ -52,7 +47,6 @@ const skillName = shallowRef("");
 const { mutate: open } = useMutation({
   mutation: async (path: string) => {
     editor.show(await workspaceApi.Locate(path));
-    emit("opened");
   },
 });
 const { mutate: make } = useMutation({
@@ -69,7 +63,6 @@ const { mutate: create } = useMutation({
         : await workspaceApi.CreateAgentFile(origin, "AGENTS.md", ""),
     );
     skillName.value = "";
-    emit("opened");
   },
 });
 const { mutate: move } = useMutation({
@@ -78,7 +71,6 @@ const { mutate: move } = useMutation({
     if (!held) return workspaceApi.Rename(file.place.path, file.target);
 
     compare(held.place, file.place);
-    emit("opened");
   },
 });
 

@@ -191,7 +191,7 @@ function estimateSize(index: number): number {
         </div>
       </UScrollArea>
       <nav
-        class="text-10 flex w-6 shrink-0 flex-col items-center overflow-y-auto border-s border-default py-1"
+        class="flex w-6 shrink-0 flex-col items-center overflow-y-auto border-s border-default py-1 text-tiny"
       >
         <button
           v-for="entry in letters"

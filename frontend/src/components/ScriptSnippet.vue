@@ -160,17 +160,9 @@ function colorLines(source: string[], tokens: number[], types: string[]): Piece[
   });
 }
 
-/**
- * paint returns the color a piece is drawn in and the weight the theme gives
- * that color. Plain text takes neither.
- */
-function paint(piece: Piece): Record<string, string> | undefined {
-  if (!piece.color) return undefined;
-
-  return {
-    color: `var(--syn-${piece.color})`,
-    fontWeight: `var(--syn-${piece.color}-weight, inherit)`,
-  };
+/** Returns the color a piece is drawn in, none for plain text. */
+function paint({ color }: Piece): { color: string } | undefined {
+  return color ? { color: `var(--syn-${color})` } : undefined;
 }
 </script>
 

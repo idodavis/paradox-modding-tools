@@ -16,6 +16,7 @@ import { useEditorStore } from "@/stores/editor";
 import { useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
+import { Severity } from "@internal/facts/models";
 import type { Encoding } from "@internal/files/models";
 import * as editorApi from "@services/editor/service";
 import type { Edit, FileText, Place } from "@services/workspace/models";
@@ -32,6 +33,8 @@ export interface Model {
   /** The selected lines, or null when nothing is selected. */
   lines: { start: number; end: number } | null;
   diagnostics: Diagnostic[];
+  /** Monaco's ids of the decorations of the critical ones. */
+  criticalDecorations: string[];
   /** The hash of the disk's text that the model's was typed on. */
   hash: string;
   /** The file on the disk, where it changed under unsaved text, else null. */
@@ -48,12 +51,29 @@ export interface Model {
   isDiskEdit: boolean;
 }
 
-/** Monaco's marker severity of each severity. It has one for both critical and error. */
+/**
+ * Monaco's marker severity of each severity. Its fourth, the hint, is no use to us: F8 passes over a
+ * hint, and the scrollbar and the minimap have no mark for one.
+ */
 const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
   critical: monaco.MarkerSeverity.Error,
   error: monaco.MarkerSeverity.Error,
   warning: monaco.MarkerSeverity.Warning,
   info: monaco.MarkerSeverity.Info,
+};
+
+/** Draws a critical diagnostic in red, over what Monaco draws for its marker. */
+const CRITICAL_DECORATION: monaco.editor.IModelDecorationOptions = {
+  className: "pmt-critical",
+  showIfCollapsed: true,
+  stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+  // Monaco's own marks go up to 30.
+  zIndex: 40,
+  overviewRuler: {
+    color: { id: "pmt.critical" },
+    position: monaco.editor.OverviewRulerLane.Right,
+  },
+  minimap: { color: { id: "pmt.critical" }, position: monaco.editor.MinimapPosition.Inline },
 };
 
 // Each map and set is by folded path.
@@ -375,6 +395,7 @@ function buildModel(
     caret: start.caret,
     lines: null,
     diagnostics: [],
+    criticalDecorations: [],
     hash: start.hash,
     diskFile: start.diskFile,
     savedVersion: start.unsaved ? -1 : textModel.getAlternativeVersionId(),
@@ -504,4 +525,19 @@ async function judge(model: Model): Promise<void> {
     code: diagnostic.code,
   }));
   monaco.editor.setModelMarkers(model.model, "pmt", markers);
+  model.criticalDecorations = model.model.deltaDecorations(
+    model.criticalDecorations,
+    diagnostics
+      .filter(({ severity }) => severity === Severity.SeverityCritical)
+      .map(({ range }) => ({ range: widen(model, range), options: CRITICAL_DECORATION })),
+  );
+}
+
+/** Returns the word at an empty range, which Monaco underlines whole, and any other range as it is. */
+function widen(model: Model, range: monaco.IRange): monaco.IRange {
+  if (!monaco.Range.isEmpty(range)) return range;
+  const start = { lineNumber: range.startLineNumber, column: range.startColumn };
+  const word = model.model.getWordAtPosition(start);
+
+  return word ? { ...range, startColumn: word.startColumn, endColumn: word.endColumn } : range;
 }

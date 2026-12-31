@@ -43,7 +43,7 @@ function isRefused(condition: Condition): boolean {
         <span
           v-if="isGranter(condition)"
           class="shrink-0 leading-6 whitespace-nowrap"
-          :class="isRefused(condition) ? 'text-(--red)' : 'text-(--green)'"
+          :class="isRefused(condition) ? 'text-(--red-text)' : 'text-(--green-text)'"
           >{{ describeHaving(condition, isRefused(condition)) }}</span
         >
         <span

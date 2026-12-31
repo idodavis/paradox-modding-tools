@@ -27,6 +27,7 @@ import {
   versionQuery,
 } from "@/queries/app";
 import { severitiesQuery } from "@/queries/health";
+import { shellVariablesQuery } from "@/queries/terminal";
 import { stateQuery, useRescan } from "@/queries/workspace";
 import { describeLimit, useAgentStore } from "@/stores/agent";
 import { useCompletionStore } from "@/stores/completion";
@@ -64,6 +65,11 @@ commandBus.on((command) => {
   if (command === "help.licenses") licensing.value = true;
 });
 const { data: notices } = useQuery(() => ({ ...noticesQuery, enabled: licensing.value }));
+const hasShells = computed(() => route.name === "code");
+const { data: shellVariables } = useQuery(() => ({
+  ...shellVariablesQuery,
+  enabled: helping.value && hasShells.value,
+}));
 const { mutate: rescan } = useRescan();
 const installMenu = computed<DropdownMenuItem[]>(() => [
   {
@@ -444,6 +450,19 @@ const LAUNCH = findCommand("game.launch");
           <section v-for="section in sections" :key="section.heading" class="flex flex-col gap-1">
             <h3 class="text-13 font-semibold text-highlighted">{{ section.heading }}</h3>
             <p>{{ section.text }}</p>
+          </section>
+          <section v-if="hasShells" class="flex flex-col gap-1">
+            <h3 class="text-13 font-semibold text-highlighted">What every shell is given</h3>
+            <dl
+              class="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-12"
+            >
+              <template v-for="row in shellVariables ?? []" :key="row.name">
+                <dt class="font-mono text-highlighted">
+                  {{ row.value ? `${row.name}=${row.value}` : row.name }}
+                </dt>
+                <dd class="text-dimmed">{{ row.help }}</dd>
+              </template>
+            </dl>
           </section>
           <UButton
             label="How a mod works"

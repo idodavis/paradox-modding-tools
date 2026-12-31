@@ -276,11 +276,7 @@ function submit(): void {
 
     <template v-else-if="confirming && worst">
       <div class="flex items-start gap-2 text-12">
-        <UIcon
-          :name="worst.icon"
-          class="mt-0.5 size-3.5 shrink-0"
-          :style="{ color: `var(--ui-${worst.color})` }"
-        />
+        <UIcon :name="worst.icon" class="mt-0.5 size-3.5 shrink-0" :class="`text-${worst.color}`" />
         <span class="grow">This mod has {{ verdict }}. Steam will still take the upload.</span>
       </div>
       <ReuseFiles />

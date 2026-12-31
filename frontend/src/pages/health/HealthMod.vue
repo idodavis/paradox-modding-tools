@@ -241,7 +241,7 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
           name="i-lucide-chevron-right"
           class="size-3.5 shrink-0 text-dimmed transition-transform group-data-[state=open]:rotate-90"
         />
-        <UIcon name="i-lucide-info" class="size-3.5 shrink-0" style="color: var(--ui-info)" />
+        <UIcon name="i-lucide-info" class="size-3.5 shrink-0 text-info" />
         Languages
         <span class="text-dimmed tabular-nums">{{ describeCount(coverage.length) }}</span>
       </button>

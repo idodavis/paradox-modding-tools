@@ -35,8 +35,8 @@ const emit = defineEmits<{
 }>();
 
 const TONES: Record<string, string> = {
-  [Tone.ToneGain]: "text-(--green)",
-  [Tone.ToneLoss]: "text-(--red)",
+  [Tone.ToneGain]: "text-(--green-text)",
+  [Tone.ToneLoss]: "text-(--red-text)",
 };
 const CELL = "h-7 border-t border-(--line-1) px-3";
 const BAND =
@@ -71,9 +71,9 @@ function describeUnlock(unlocks: Node[] | null): string {
         class="inline-flex items-center gap-1 tabular-nums"
         :class="
           amount.text.startsWith('-')
-            ? 'text-(--red)'
+            ? 'text-(--red-text)'
             : produced
-              ? 'font-semibold text-(--blue)'
+              ? 'font-semibold text-(--blue-text)'
               : 'text-(--fg-2)'
         "
       >

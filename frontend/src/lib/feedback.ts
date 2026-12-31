@@ -3,6 +3,7 @@ import { Clipboard } from "@wailsio/runtime";
 
 import { Error as logError } from "../../bindings/github.com/wailsapp/wails/v3/pkg/services/log/logservice";
 import ConfirmModal from "@/components/ConfirmModal.vue";
+import { useSettingsStore } from "@/stores/settings";
 
 import { splitError } from "./format";
 
@@ -25,8 +26,9 @@ export function writeLog(error: unknown, source: string): void {
   void logError(failure.message, "source", source, "stack", failure.stack ?? "");
 }
 
-/** showError shows an error as a toast. */
-export function showError(error: unknown): void {
+/** Shows an error as a toast, unless the user turned these off. */
+function showError(error: unknown): void {
+  if (useSettingsStore().value("general.errorMessages") === "false") return;
   const [summary, details] = splitError(error, TOAST_LINES);
   toast?.add({
     title: summary,

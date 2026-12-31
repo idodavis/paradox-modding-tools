@@ -5,7 +5,7 @@ import * as app from "@services/app/service";
 export const APP_QUERY_KEYS = {
   root: ["app"] as const,
   version: () => [...APP_QUERY_KEYS.root, "version"] as const,
-  catalog: () => [...APP_QUERY_KEYS.root, "catalog"] as const,
+  settingsList: () => [...APP_QUERY_KEYS.root, "settings-list"] as const,
   settings: () => [...APP_QUERY_KEYS.root, "settings"] as const,
   settingsOf: (workspaceId: string) => [...APP_QUERY_KEYS.settings(), workspaceId] as const,
   update: () => [...APP_QUERY_KEYS.root, "update"] as const,
@@ -22,11 +22,12 @@ export const versionQuery = defineQueryOptions({
   query: () => app.Version(),
 });
 
-export const settingsCatalogQuery = defineQueryOptions({
-  key: APP_QUERY_KEYS.catalog(),
+export const settingsListQuery = defineQueryOptions({
+  key: APP_QUERY_KEYS.settingsList(),
   query: async () => (await app.ListSettings()) ?? [],
 });
 
+/** Reads every setting's value in a workspace, or for the app for "". */
 export const settingsQuery = defineQueryOptions((workspaceId: string) => ({
   key: APP_QUERY_KEYS.settingsOf(workspaceId),
   query: () => app.ReadSettings(workspaceId),

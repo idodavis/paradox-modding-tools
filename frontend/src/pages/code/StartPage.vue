@@ -7,7 +7,7 @@ import type { RouteLocationRaw } from "vue-router";
 
 import { findCommand, findKbds } from "@/app/commands";
 import OriginChip from "@/components/OriginChip.vue";
-import SettingsSection from "@/components/SettingsSection.vue";
+import SettingRow from "@/components/SettingRow.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { findOwner, list, plural } from "@/lib/format";
 import { repositoryWorkQuery } from "@/queries/git";
@@ -15,7 +15,7 @@ import { reportQuery } from "@/queries/health";
 import { stateQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { useGitStore } from "@/stores/git";
-import { gameIcon } from "@/stores/settings";
+import { gameIcon, useSettingsStore } from "@/stores/settings";
 import { useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Mod } from "@services/workspace/models";
@@ -58,6 +58,7 @@ const editor = useEditorStore();
 const git = useGitStore();
 const windows = useWindowsStore();
 const workspace = useWorkspaceStore();
+const settings = useSettingsStore();
 const GUIDE = findCommand("docs.guide");
 
 const row = computed(() => workspace.active());
@@ -213,7 +214,7 @@ function countChanges(mod: Mod): number {
         </div>
       </div>
 
-      <SettingsSection section="appearance" :keys="['appearance.simple']" />
+      <SettingRow setting-key="appearance.simple" />
 
       <section v-if="lines.length" class="flex flex-col rounded-lg border border-default bg-muted">
         <div class="flex h-10 items-center gap-2 border-b border-default px-3.5">
@@ -304,9 +305,9 @@ function countChanges(mod: Mod): number {
 
       <UCheckbox
         v-if="row"
-        :model-value="!row.record.hideStartPage"
+        :model-value="settings.isOn('general.startPage')"
         label="Open this when the workspace opens"
-        @update:model-value="workspace.update({ ...row.record, hideStartPage: $event !== true })"
+        @update:model-value="settings.write('general.startPage', String($event === true))"
       />
     </div>
   </div>

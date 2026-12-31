@@ -42,7 +42,6 @@ const tint = computed(() => {
 
   return {
     color,
-    fontWeight: `var(--syn-${syntax}-weight, inherit)`,
     backgroundColor: `color-mix(in oklab, ${color} 12%, transparent)`,
     "--tw-ring-color": `color-mix(in oklab, ${color} 30%, transparent)`,
   };

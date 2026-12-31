@@ -67,7 +67,7 @@
     padding-left: 0;
   }
   .art a {
-    color: var(--link);
+    color: var(--link-text);
   }
   .art a:hover {
     text-decoration: underline;

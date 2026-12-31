@@ -19,8 +19,7 @@ const {
       <UIcon
         :name="icon"
         class="mt-0.75 size-4 shrink-0"
-        :class="{ 'text-dimmed': !color }"
-        :style="color && { color: `var(--ui-${color})` }"
+        :class="color ? `text-${color}` : 'text-dimmed'"
       />
       <span class="flex min-w-0 grow flex-col gap-1.75">
         <span class="line-clamp-2 text-13 leading-5 font-semibold wrap-anywhere text-highlighted">

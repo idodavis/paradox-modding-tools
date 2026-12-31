@@ -54,8 +54,7 @@ const file = computed(() => detail.slice(folder.value.length));
       v-if="mark"
       :name="mark.icon"
       class="size-3.5 shrink-0"
-      :class="{ 'mt-0.75': !dense }"
-      :style="{ color: `var(--ui-${mark.color})` }"
+      :class="[`text-${mark.color}`, { 'mt-0.75': !dense }]"
     />
     <span class="flex min-w-0 grow" :class="dense ? 'items-center gap-2' : 'flex-col'">
       <span

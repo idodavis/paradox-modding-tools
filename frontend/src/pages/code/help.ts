@@ -57,4 +57,8 @@ export const CODE_HELP = [
     heading: "Definitions",
     text: "Definitions, the sidebar's fourth view, lists the active file's definitions grouped by database, with their titles and their keys. Find a definition searches both, and a click opens a definition at its line.",
   },
+  {
+    heading: "Terminal",
+    text: "New shell asks which mod's folder to open in when the workspace has more than one mod; with one it opens there, and with none in your home folder. The shell that starts when Terminal opens is in the active file's mod. Settings, Code, picks the shell.",
+  },
 ];

@@ -282,7 +282,7 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
               <UIcon
                 :name="marks[check.severity]?.icon ?? 'i-lucide-info'"
                 class="size-3.5 shrink-0"
-                :style="{ color: `var(--ui-${marks[check.severity]?.color})` }"
+                :class="`text-${marks[check.severity]?.color}`"
               />
               <span class="min-w-0 grow truncate">{{ check.label }}</span>
               <span class="shrink-0 font-semibold tabular-nums">{{

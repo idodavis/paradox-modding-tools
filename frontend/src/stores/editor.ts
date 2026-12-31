@@ -1,6 +1,6 @@
 /** The editor store: this window's groups of tabs, its mode, and the history of places the user jumped between. */
 import { defineStore } from "pinia";
-import { useMutation, useQuery } from "@pinia/colada";
+import { useMutation } from "@pinia/colada";
 import { StorageSerializers, until, useLocalStorage, watchDebounced } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import { partition, uniqBy } from "es-toolkit";
@@ -24,7 +24,8 @@ import {
   unsavedModels,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
-import { placeQuery, workspacesQuery } from "@/queries/workspace";
+import { settingsQuery } from "@/queries/app";
+import { placeQuery } from "@/queries/workspace";
 import { Format } from "@internal/engine/game/models";
 import type { LayoutPart } from "@services/app/models";
 import * as app from "@services/app/service";
@@ -103,7 +104,6 @@ const SOURCES: Record<Source, { preview?: true; record?: false; follow?: true }>
 export const useEditorStore = defineStore("editor", () => {
   const workspace = useWorkspaceStore();
   const windows = useWindowsStore();
-  const { data: records } = useQuery(workspacesQuery);
   const router = useRouter();
   const wiki = useLocalStorage("pmt.code.wiki", false);
   const panel = useLocalStorage("pmt.code.panel", "");
@@ -241,9 +241,7 @@ export const useEditorStore = defineStore("editor", () => {
     state.value = makeLayout();
     activeId.value = state.value.rows[0]?.columns[0]?.id ?? "";
     if (!workspaceId || !name) return;
-    const { record } = await until(() =>
-      records.value?.find((row) => row.record.id === workspaceId),
-    ).toBeTruthy();
+    const settings = await loadQuery(settingsQuery(workspaceId));
     // Go finds a file's place only once the workspace is open.
     await until(() => workspace.isOpen() && windows.layout?.workspaceId === workspaceId).toBe(true);
     if (load !== loads) return;
@@ -260,7 +258,7 @@ export const useEditorStore = defineStore("editor", () => {
     }
 
     const isOpening = !part || part.restored;
-    if (name === "code" && isOpening && !record.hideStartPage) showStart();
+    if (name === "code" && isOpening && settings?.["general.startPage"] === "true") showStart();
     loaded.value = { workspaceId, part: name };
     await handIn();
   }

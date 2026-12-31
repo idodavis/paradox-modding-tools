@@ -291,7 +291,7 @@ function markReview(row: string): FileTreeRowDecoration | null {
 
   return {
     text: "●",
-    parts: [{ text: "●", color: "var(--accent)" }],
+    parts: [{ text: "●", color: "var(--accent-text)" }],
     title: "An agent changed this file. It is under review.",
   };
 }
@@ -308,7 +308,7 @@ function markUnmounted(row: string): FileTreeRowDecoration | null {
 
   return {
     text: words,
-    parts: [{ text: words, color: "var(--orange)" }],
+    parts: [{ text: words, color: "var(--orange-text)" }],
     title: "The game won't load this file here. Move it to the same path in a mod.",
   };
 }
@@ -997,11 +997,11 @@ function resume(event: Event): void {
             '--trees-focus-ring-color-override': 'var(--accent)',
             '--trees-font-family-override': 'var(--font-sans)',
             '--trees-font-size-override': 'var(--code-ui-font)',
-            '--trees-status-added-override': 'var(--green)',
-            '--trees-status-untracked-override': 'var(--green)',
-            '--trees-status-modified-override': 'var(--orange)',
-            '--trees-status-deleted-override': 'var(--red)',
-            '--trees-status-renamed-override': 'var(--blue)',
+            '--trees-status-added-override': 'var(--green-text)',
+            '--trees-status-untracked-override': 'var(--green-text)',
+            '--trees-status-modified-override': 'var(--orange-text)',
+            '--trees-status-deleted-override': 'var(--red-text)',
+            '--trees-status-renamed-override': 'var(--blue-text)',
           }"
           @contextmenu.capture="pick"
           @keydown="step"

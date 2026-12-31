@@ -25,7 +25,7 @@ const mark = computed(() => findSeverity(severity));
     <UIcon
       :name="mark?.icon ?? 'i-lucide-info'"
       class="mt-0.75 size-3.5 shrink-0"
-      :style="{ color: `var(--ui-${mark?.color})` }"
+      :class="mark && `text-${mark.color}`"
     />
     <span class="grow"><FactText :segments="sentence" /></span>
     <UIcon name="i-lucide-chevron-right" class="mt-0.75 size-3.5 shrink-0 text-dimmed" />

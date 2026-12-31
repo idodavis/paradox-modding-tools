@@ -433,8 +433,9 @@ func (s *Service) format(request formatRequest) (any, error) {
 		return s.confirm(request.AccessToken)
 	}
 
-	size, _ := s.Workspace.Config.LookupSetting("", "code.indentation")
-	unit, _ := s.Workspace.Config.LookupSetting("", "code.indentWith")
+	workspaceID := s.Workspace.State().ID
+	size, _ := s.Workspace.Config.LookupSetting(workspaceID, "code.indentation")
+	unit, _ := s.Workspace.Config.LookupSetting(workspaceID, "code.indentWith")
 	tabSize, _ := strconv.Atoi(size)
 
 	edits, err := s.Editor.Format(request.Path, tabSize, unit == "spaces")

@@ -18,6 +18,14 @@ export interface Calendar {
 }
 
 /**
+ * Choice is one value a setting can have.
+ */
+export interface Choice {
+    "value": string;
+    "label": string;
+}
+
+/**
  * Era is one era of a mod's calendar.
  */
 export interface Era {
@@ -192,7 +200,7 @@ export interface Release {
 
     /**
      * Installable is false for a release older than firstInstallable, whose archive the updater
-     * cannot install.
+     * cannot install, and for every release in a dev build.
      */
     "installable": boolean;
 }
@@ -218,7 +226,7 @@ export interface ScreenPlace {
 }
 
 /**
- * Setting is one row of the catalog of settings.
+ * Setting is one row of the list of settings.
  */
 export interface Setting {
     /**
@@ -226,14 +234,35 @@ export interface Setting {
      */
     "key": string;
     "label": string;
-    "help": string;
+    "description": string;
+
+    /**
+     * Section is the page of Settings it stands on: general, appearance, code, keyboard or agents.
+     */
     "section": string;
-    "workspace": boolean;
+    "heading": string;
+
+    /**
+     * AppOnly means that no workspace may have a value of its own.
+     */
+    "appOnly": boolean;
+
+    /**
+     * Type picks the control: switch, choice, number, port, or one that few settings have.
+     */
     "type": string;
     "default": string;
-    "choices"?: string[] | null;
+
+    /**
+     * Choices are none for a type whose choices the frontend has, as the themes and the pages.
+     */
+    "choices"?: Choice[] | null;
     "min"?: number;
     "max"?: number;
+
+    /**
+     * Words are what else a search finds the setting by.
+     */
     "words": string;
 }
 
@@ -281,7 +310,6 @@ export interface Workspace {
     "install": string;
     "mods": Mod[] | null;
     "language": string;
-    "homePage": string;
 
     /**
      * AgentFolder is the folder the workspace's agents start in. It is "" until the user picks one
@@ -294,9 +322,11 @@ export interface Workspace {
      * GameColor is a slot or a CSS color, or "" for the game's own.
      */
     "gameColor": string;
-    "resetTabs": boolean;
     "hideChecklist": boolean;
-    "hideStartPage": boolean;
+
+    /**
+     * Settings are the workspace's own values, each of which stands over the app's.
+     */
     "settings": { [_ in string]?: string } | null;
 
     /**

@@ -89,11 +89,11 @@ const MOST_ROWS = 8;
 const MOST_PILLS = 6;
 const LETTERS = "ABCDEFGHIJKL";
 const TONES: Record<string, string> = {
-  [Tone.ToneGain]: "text-(--green)",
-  [Tone.ToneLoss]: "text-(--red)",
+  [Tone.ToneGain]: "text-(--green-text)",
+  [Tone.ToneLoss]: "text-(--red-text)",
 };
 const STRONG = "font-semibold text-highlighted";
-const MADE = "font-semibold text-(--blue)";
+const MADE = "font-semibold text-(--blue-text)";
 /** ROLES holds what a wire of each relation is called: at the end it runs from, then at the end it runs to. */
 const ROLES: Record<string, [own: string, other: string]> = {
   part: ["Part of", "Holds"],
@@ -115,8 +115,8 @@ const NAMES = "names";
 /** What a good's canvas draws of it, with the color of each one's amounts. Its own pane leaves them out. */
 const GOOD_RELATIONS: [label: string, tone: string][] = [
   ["Produced by", MADE],
-  ["Boosted by", "font-semibold text-(--purple)"],
-  ["Given by", "font-semibold text-(--purple)"],
+  ["Boosted by", "font-semibold text-(--purple-text)"],
+  ["Given by", "font-semibold text-(--purple-text)"],
   ["Consumed by", STRONG],
 ];
 /** The relations About says in pills, for a production method and for a building selected on another canvas. */
@@ -129,10 +129,10 @@ const PAIRS =
   "grid grid-cols-[minmax(0,17rem)_auto] justify-start gap-x-5 text-12 leading-6 text-toned";
 const FACTS = "grid grid-cols-[9.5rem_minmax(0,1fr)] gap-x-3 text-12 leading-5.5";
 /** The colors of a section's icon: what a node does, what it says, when it happens, and what it is tied to. */
-const DOES = "text-(--green)";
-const SAYS = "text-(--blue)";
-const WHEN = "text-(--orange)";
-const TIES = "text-(--purple)";
+const DOES = "text-(--green-text)";
+const SAYS = "text-(--blue-text)";
+const WHEN = "text-(--orange-text)";
+const TIES = "text-(--purple-text)";
 /** SECTIONS holds every section of the pane, the same for each game: its title, its icon and the icon's color. */
 const SECTIONS = {
   group: { title: "", icon: "i-lucide-box", color: TIES },
@@ -716,7 +716,7 @@ function showText({ localization, line }: TextVariant): void {
           :title="labelOf(amount.good)"
         >
           <NodePicture :node="amount.good" class="size-4" />
-          <b :class="/^[-−]/.test(amount.text) ? 'font-semibold text-(--red)' : tone">{{
+          <b :class="/^[-−]/.test(amount.text) ? 'font-semibold text-(--red-text)' : tone">{{
             amount.text
           }}</b>
         </span>
@@ -1317,7 +1317,7 @@ function showText({ localization, line }: TextVariant): void {
                   <button
                     v-if="(modifier.definitions?.length ?? 0) > 1 && !opened.has(modifier.label)"
                     type="button"
-                    class="cursor-pointer text-(--blue)"
+                    class="cursor-pointer text-(--blue-text)"
                     @click="open(modifier.label)"
                   >
                     ▸ {{ describeCount((modifier.definitions?.length ?? 1) - 1) }} more

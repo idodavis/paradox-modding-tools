@@ -107,7 +107,17 @@ Go carries. [The editor](#the-editor) holds the review of an agent's edits and t
 makes one lazily loaded route per page, and the top bar shows the catalog's tabs.
 
 `app/commands.ts` is the table of every command: its id, its label, its shortcut and a `when` that says whether it
-applies now. The command palette, the menus and the shortcuts all read it, so a command is written once.
+applies now. The command palette, the menus and the shortcuts all read it, so a command is written once. Its heading is
+the one Settings' Keyboard page lists it under.
+
+## Settings
+
+Go lists the settings, each with its page, its heading, its default and the type that picks its control, so a new setting
+is a row in `services/app/config.go` alone. `app/settings/SettingsModal.vue` draws a page from the rows and finds them by
+their words. `components/SettingRow.vue` draws one, there and on a page, and `ShortcutRow.vue` a command with its keys.
+
+`stores/settings.ts` reads and writes them. A workspace may have its own value, which stands over the app's; `value` gives
+the one in force, and `write` changes that one. `valueIn` reads a workspace that is not open.
 
 ## Windows
 
@@ -147,8 +157,9 @@ closing another, goes through the app service, since Wails' runtime acts only on
   and selects, rather than built from `v-if` and `v-model`. Table filters live in `UTable`'s column state.
 - **One palette.** `styles/themes.css` is the only place colors are set: a block of tokens for each `data-theme`, a
   dark and a light one per family, bridged to Nuxt UI's `--ui-*` variables. Code is colored by twelve `--syn-<category>`
-  tokens, which `lib/syntax.ts` maps each token type to; Go gives every key, value and piece of markup its type. A
-  theme may draw one of them in bold (`--syn-<category>-weight`).
+  tokens, which `lib/syntax.ts` maps each token type to; Go gives every key, value and piece of markup its type. Words
+  in a color take its `--<color>-text`, which can be read on every theme's ground. `data-contrast="high"` beside
+  `data-theme` draws any theme in high contrast.
 - **Dense where content fills the screen.** Editors, diffs and merges get the space; path and config chrome stays
   compact.
 

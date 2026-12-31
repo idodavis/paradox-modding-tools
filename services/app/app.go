@@ -7,6 +7,9 @@
 // left config.json unreadable, opens folders in the file manager, and copies bug-report
 // diagnostics.
 //
+// A setting has one value for the app, and a workspace may have its own, which stands over it.
+// [Service.WriteSetting] and [Service.ResetSettings] take the workspace, or "" for the app.
+//
 // [Service.OpenLayout] opens what a workspace had open when it was left. Each app window changes
 // its own tabs and hands them in with [Service.SetLayoutPart], and [Service.Layout] says what every
 // app window has open, which [EventLayoutChanged] makes stale. What one app window asks of another
@@ -160,34 +163,59 @@ func (s *Service) Version() string {
 	return s.Build
 }
 
-// ListSettings returns the catalog of settings.
+// ListSettings returns every setting, in the order Settings shows them.
 func (s *Service) ListSettings() []Setting {
-	return Catalog
+	return settings
 }
 
-// ReadSettings returns every setting's value by key, falling back to the catalog's default.
+// ReadSettings returns every setting's value in a workspace by key: its own, else the app's, else
+// the default. No workspace is "", which gives the app's values.
 func (s *Service) ReadSettings(workspaceID string) map[string]string {
 	config := s.Config.Config()
-	values := make(map[string]string, len(Catalog))
-	for _, setting := range Catalog {
+	values := make(map[string]string, len(settings))
+	for _, setting := range settings {
 		values[setting.Key] = config.readSetting(workspaceID, setting)
 	}
 
 	return values
 }
 
-// WriteSetting sets one setting, in the workspace's record when kept per workspace.
+// WriteSetting sets a setting for one workspace alone, or for the app where workspaceID is "".
 func (s *Service) WriteSetting(workspaceID, key, value string) error {
-	row := slices.IndexFunc(Catalog, func(setting Setting) bool { return setting.Key == key })
-	if row < 0 {
-		return fmt.Errorf("the catalog has no setting %q", key)
+	setting, ok := findSetting(key)
+	if !ok {
+		return fmt.Errorf("there is no setting %q", key)
 	}
 
-	setting := Catalog[row]
+	if workspaceID != "" && setting.AppOnly {
+		return fmt.Errorf("%s cannot be set for one workspace", setting.Label)
+	}
 
+	return s.changeSettings(workspaceID, func(values map[string]string) {
+		if workspaceID == "" && value == setting.Default {
+			delete(values, key)
+
+			return
+		}
+
+		values[key] = value
+	})
+}
+
+// ResetSettings takes back what was set for one workspace alone, or for the app where workspaceID
+// is "".
+func (s *Service) ResetSettings(workspaceID string, keys []string) error {
+	return s.changeSettings(workspaceID, func(values map[string]string) {
+		for _, key := range keys {
+			delete(values, key)
+		}
+	})
+}
+
+func (s *Service) changeSettings(workspaceID string, change func(values map[string]string)) error {
 	return s.Config.Update("settings", func(config *Config) error {
 		values := &config.Settings
-		if setting.Workspace {
+		if workspaceID != "" {
 			position := slices.IndexFunc(config.Workspaces, func(record Workspace) bool {
 				return record.ID == workspaceID
 			})
@@ -202,7 +230,7 @@ func (s *Service) WriteSetting(workspaceID, key, value string) error {
 			*values = map[string]string{}
 		}
 
-		(*values)[key] = value
+		change(*values)
 
 		return nil
 	})

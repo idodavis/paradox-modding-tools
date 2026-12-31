@@ -47,6 +47,8 @@ const SECTIONS: Record<string, readonly EntryKey[]> = {
   // Two of the settings change what a folder lists, and the event does not say which one changed.
   settings: [
     APP_QUERY_KEYS.settings(),
+    // A workspace's record holds its own values.
+    WORKSPACE_QUERY_KEYS.workspaces(),
     WORKSPACE_QUERY_KEYS.folders(),
     // One of the settings is the port of PMT's tools.
     MCP_QUERY_KEYS.access(),

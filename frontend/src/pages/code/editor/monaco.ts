@@ -143,11 +143,7 @@ export function setupMonaco(): void {
   registerConflicts();
   setupModels();
   const settings = useSettingsStore();
-  watch(
-    () => settings.theme(),
-    ({ family, dark }) => applyTheme(family, dark),
-    { immediate: true },
-  );
+  watch(() => settings.theme(), applyTheme, { immediate: true });
   void loadQuery(legendQuery).then((legend) => {
     const ids = LANGUAGES.map(({ id }) => id);
     registerProviders(ids, {
@@ -174,12 +170,15 @@ export function describeLanguage(id: string): string {
   );
 }
 
-/** applyTheme applies Monaco's theme for the given page theme, defining the theme first if it is new. */
-function applyTheme(family: string, dark: boolean): void {
-  const id = `pmt-${family}-${dark ? "dark" : "light"}`;
+type Theme = ReturnType<ReturnType<typeof useSettingsStore>["theme"]>;
+
+/** Applies Monaco's theme for the given page theme, and defines it first where it is new. */
+function applyTheme(theme: Theme): void {
+  const { family, dark, contrast } = theme;
+  const id = `pmt-${family}-${dark ? "dark" : "light"}${contrast ? "-contrast" : ""}`;
   if (!defined.has(id)) {
     defined.add(id);
-    monaco.editor.defineTheme(id, makeTheme(`${family}-${dark ? "dark" : "light"}`, dark));
+    monaco.editor.defineTheme(id, makeTheme(theme));
   }
 
   monaco.editor.setTheme(id);
@@ -225,12 +224,13 @@ export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
 }
 
 /**
- * makeTheme makes a Monaco theme from the given page theme's tokens. Monaco takes no CSS variables, so it reads them
- * from a temporary element under that page theme.
+ * Makes a Monaco theme from the given page theme's tokens. Monaco takes no CSS variables, so they are
+ * read from a temporary element under that page theme.
  */
-function makeTheme(pageTheme: string, dark: boolean): editor.IStandaloneThemeData {
+function makeTheme({ family, dark, contrast }: Theme): editor.IStandaloneThemeData {
   const probe = document.body.appendChild(document.createElement("div"));
-  probe.dataset.theme = pageTheme;
+  probe.dataset.theme = `${family}-${dark ? "dark" : "light"}`;
+  probe.dataset.contrast = contrast ? "high" : "";
   const style = getComputedStyle(probe);
   // A token written as a mix of other tokens is worked out by the browser.
   // Every token is written out as six or eight hex digits: a built app's
@@ -244,13 +244,10 @@ function makeTheme(pageTheme: string, dark: boolean): editor.IStandaloneThemeDat
     return new Color(style.color).to("srgb").toString({ format: "hex", collapse: false });
   };
 
-  // A theme may give a syntax color a weight, which Monaco takes as a font
-  // style.
   const rules = Object.entries(SYNTAX).map(([type, syntax]) => ({
     token: type,
     foreground: token(`syn-${syntax}`),
-    fontStyle:
-      type === "comment" ? "italic" : style.getPropertyValue(`--syn-${syntax}-weight`).trim(),
+    fontStyle: type === "comment" ? "italic" : "",
   }));
   const theme: editor.IStandaloneThemeData = {
     base: dark ? "vs-dark" : "vs",
@@ -279,7 +276,7 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
     "editorLineNumber.activeForeground": token("fg-1"),
     "editorCursor.foreground": accent,
     "editor.lineHighlightBackground": token("bg-3"),
-    "editor.lineHighlightBorder": clear,
+    "editor.lineHighlightBorder": token("caret-line"),
     "editor.selectionBackground": `${accent}40`,
     "editor.inactiveSelectionBackground": `${accent}26`,
     "editor.selectionHighlightBackground": `${accent}1f`,
@@ -294,16 +291,21 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
     "editorBracketHighlight.foreground3": token("bracket-3"),
     "editorBracketMatch.background": `${accent}26`,
     "editorBracketMatch.border": `${accent}80`,
-    "editorError.foreground": token("red"),
-    "editorWarning.foreground": token("orange"),
+    // Monaco has three severities, so a critical diagnostic has a decoration of ours over its error.
+    "pmt.critical": token("red"),
+    "editorError.foreground": token("orange"),
+    "editorWarning.foreground": token("yellow"),
     "editorInfo.foreground": token("blue"),
+    // The scrollbar and the minimap take the two other colors from the lines above by themselves.
+    "editorOverviewRuler.errorForeground": token("orange"),
+    "minimap.errorHighlight": token("orange"),
     "editorInlayHint.foreground": token("fg-3"),
     "editorInlayHint.background": new Color(token("bg-0"))
       .set("oklch.l", (lightness: number) => lightness - 0.04)
       .to("srgb")
       .toString({ format: "hex" }),
     "editorGhostText.foreground": token("fg-3"),
-    "editorLink.activeForeground": token("link"),
+    "editorLink.activeForeground": token("link-text"),
     "editorLightBulb.foreground": token("orange"),
     "editorOverviewRuler.border": clear,
     "editorStickyScroll.background": token("bg-0"),
@@ -314,8 +316,8 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
     "editorSuggestWidget.background": token("bg-3"),
     "editorSuggestWidget.border": token("line-2"),
     "editorSuggestWidget.selectedBackground": `${accent}26`,
-    "editorSuggestWidget.highlightForeground": accent,
-    "editorSuggestWidget.focusHighlightForeground": accent,
+    "editorSuggestWidget.highlightForeground": token("accent-text"),
+    "editorSuggestWidget.focusHighlightForeground": token("accent-text"),
     "peekView.border": accent,
     "peekViewTitle.background": token("bg-2"),
     "peekViewTitleLabel.foreground": token("fg-1"),
@@ -339,7 +341,7 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
     "list.activeSelectionBackground": `${accent}26`,
     "list.activeSelectionForeground": token("fg-1"),
     "list.focusBackground": `${accent}26`,
-    "list.highlightForeground": accent,
+    "list.highlightForeground": token("accent-text"),
     "scrollbarSlider.background": `${token("line-2")}99`,
     "scrollbarSlider.hoverBackground": token("line-2"),
     "scrollbarSlider.activeBackground": token("fg-3"),

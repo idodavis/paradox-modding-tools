@@ -12,6 +12,7 @@ export {
 
 export type {
     Calendar,
+    Choice,
     Era,
     Install,
     Job,

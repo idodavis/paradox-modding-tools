@@ -105,10 +105,10 @@ defineProps<{ pieces: Piece[] }>();
 
 const TONES: Record<Tone, string> = {
   logic: "text-(--syn-keyword)",
-  list: "text-(--orange)",
+  list: "text-(--orange-text)",
   scope: "text-(--syn-link)",
-  required: "text-(--green)",
-  refused: "text-(--red)",
+  required: "text-(--green-text)",
+  refused: "text-(--red-text)",
   value: "text-highlighted",
   aside: "text-dimmed",
 };

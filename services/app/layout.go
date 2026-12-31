@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -146,10 +147,8 @@ func ResolveLayout(folders Folders, workspaceID string) string {
 
 func (s *Service) readLayout(workspaceID string) Layout {
 	var layout Layout
-	resetsTabs := slices.ContainsFunc(s.Config.Config().Workspaces, func(record Workspace) bool {
-		return record.ID == workspaceID && record.ResetTabs
-	})
-	if !resetsTabs {
+	setting, _ := s.Config.LookupSetting(workspaceID, "general.reopenTabs")
+	if reopens, _ := strconv.ParseBool(setting); reopens {
 		// A layout that cannot be read starts anew.
 		layout, _ = ReadJSON[Layout](ResolveLayout(s.Config.Folders, workspaceID))
 	}

@@ -110,7 +110,7 @@ export function ListReleases(): $CancellablePromise<$models.Release[] | null> {
 }
 
 /**
- * ListSettings returns the catalog of settings.
+ * ListSettings returns every setting, in the order Settings shows them.
  */
 export function ListSettings(): $CancellablePromise<$models.Setting[] | null> {
     return $Call.ByID(3500055190);
@@ -119,6 +119,7 @@ export function ListSettings(): $CancellablePromise<$models.Setting[] | null> {
 /**
  * OpenLayout closes the app windows of the workspace that is left, which keep their parts, and
  * opens those of another, with every app window that was open when PMT closed. No workspace is "".
+ * The failed jobs of the one that is left go, but a release's stays.
  */
 export function OpenLayout(workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(1220620885, workspaceID);
@@ -134,10 +135,19 @@ export function OpenWindow(name: string, url: string, part: $models.LayoutPart |
 }
 
 /**
- * ReadSettings returns every setting's value by key, falling back to the catalog's default.
+ * ReadSettings returns every setting's value in a workspace by key: its own, else the app's, else
+ * the default. No workspace is "", which gives the app's values.
  */
 export function ReadSettings(workspaceID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(3577250346, workspaceID);
+}
+
+/**
+ * ResetSettings takes back what was set for one workspace alone, or for the app where workspaceID
+ * is "".
+ */
+export function ResetSettings(workspaceID: string, keys: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1356809223, workspaceID, keys);
 }
 
 /**
@@ -178,7 +188,7 @@ export function Version(): $CancellablePromise<string> {
 }
 
 /**
- * WriteSetting sets one setting, in the workspace's record when kept per workspace.
+ * WriteSetting sets a setting for one workspace alone, or for the app where workspaceID is "".
  */
 export function WriteSetting(workspaceID: string, key: string, value: string): $CancellablePromise<void> {
     return $Call.ByID(512932610, workspaceID, key, value);

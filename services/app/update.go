@@ -33,7 +33,7 @@ type Release struct {
 	Older   bool `json:"older"`
 
 	// Installable is false for a release older than firstInstallable, whose archive the updater
-	// cannot install.
+	// cannot install, and for every release in a dev build.
 	Installable bool `json:"installable"`
 }
 
@@ -308,7 +308,7 @@ func (s *Service) ListReleases() ([]Release, error) {
 				Notes:       heading + article.HTML,
 				Running:     version == running,
 				Older:       isOlder(version, running),
-				Installable: semver.Compare("v"+version, "v"+firstInstallable) >= 0,
+				Installable: s.Build != DevBuild && semver.Compare("v"+version, "v"+firstInstallable) >= 0,
 			})
 		}
 

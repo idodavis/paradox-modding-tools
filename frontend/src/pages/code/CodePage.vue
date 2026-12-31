@@ -1026,11 +1026,13 @@ function collapseAll(): void {
       >
         <button
           :class="STATUS_ITEM"
-          :style="{ color: `var(--ui-${severity.color})` }"
           :aria-label="describeSeverity(severity)"
           @click="toggleProblems"
         >
-          <UIcon :name="severity.icon" class="size-3" />{{ counts[severity.key] ?? 0 }}
+          <!-- Inside the button, so that its hover does not take the color. -->
+          <span class="contents" :class="`text-${severity.color}`">
+            <UIcon :name="severity.icon" class="size-3" />{{ counts[severity.key] ?? 0 }}
+          </span>
         </button>
       </UTooltip>
       <UTooltip v-if="healthWorst" :text="healthWorst.text">

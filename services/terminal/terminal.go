@@ -243,7 +243,7 @@ func (s *Service) resolveShellProgram(programPath string) (string, []string, err
 	const settingShell = "terminal.shell"
 
 	if programPath == "" && s.Config != nil {
-		programPath, _ = s.Config.LookupSetting("", settingShell)
+		programPath, _ = s.Config.LookupSetting(s.Workspace.State().ID, settingShell)
 	}
 
 	installed := s.ListInstalledShells()

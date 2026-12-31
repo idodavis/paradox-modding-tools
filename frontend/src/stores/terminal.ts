@@ -15,7 +15,7 @@ import { Browser, Clipboard, Stream } from "@wailsio/runtime";
 import { upperFirst } from "es-toolkit";
 import { computed, markRaw, shallowReactive, shallowRef, watch } from "vue";
 
-import { findBinding, listPressedKeys } from "@/app/commands";
+import { findByShortcut, listPressedKeys } from "@/app/commands";
 import { shellsQuery } from "@/queries/terminal";
 import type { Screen, Shell } from "@services/terminal/models";
 import * as terminal from "@services/terminal/service";
@@ -326,7 +326,7 @@ function resolveTheme(): ITheme {
 
 /** isAppKey reports whether a key is the shortcut of a command that reaches the app from a terminal. */
 function isAppKey(event: KeyboardEvent): boolean {
-  const command = findBinding(listPressedKeys(event));
+  const command = findByShortcut(listPressedKeys(event));
 
   return !!command && APP_COMMANDS.includes(command.id);
 }

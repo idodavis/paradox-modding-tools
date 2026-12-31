@@ -28,7 +28,7 @@ func TestWriteJSON(t *testing.T) {
 			Install: "ck3-steam",
 			Mods:    []Mod{{ID: "m1", Folder: `C:\Mods\m1`}},
 		}},
-		Settings: map[string]string{"appearance.dark": "false"},
+		Settings: map[string]string{"appearance.colorMode": "light"},
 	}
 	if err := WriteJSON(path, sample); err != nil {
 		t.Fatal(err)

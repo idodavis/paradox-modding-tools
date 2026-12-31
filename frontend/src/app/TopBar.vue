@@ -12,6 +12,7 @@ import { computed, onScopeDispose, reactive, shallowRef, useTemplateRef, watch }
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import logoIcon from "@assets/PMT-Logo-Icon.svg?url";
+import type { Workspace } from "@services/app/models";
 import * as health from "@services/health/service";
 import { useSeverities } from "@/components/useSeverities";
 import { countDiagnostics, list, plural } from "@/lib/format";
@@ -76,7 +77,7 @@ const active = computed(() =>
   workspaces.value?.find((row) => row.record.id === workspace.activeId()),
 );
 const activeGame = computed(() => active.value?.game?.id ?? "");
-const tools = computed(listShownTools);
+const tools = computed(() => listShownTools());
 const activeIcon = computed(() => gameIcon(activeGame.value));
 const { mutate: rescan } = useRescan();
 
@@ -146,7 +147,7 @@ const gearMenu = computed(
         {
           label: "Keyboard shortcuts",
           icon: "i-lucide-keyboard",
-          onSelect: () => commandBus.emit("settings.open", "shortcuts"),
+          onSelect: () => commandBus.emit("settings.open", "keyboard"),
         },
       ],
       [
@@ -178,7 +179,7 @@ const switcher = computed(
                 label: record.name,
                 slot: "workspace" as const,
                 active,
-                to: resolveLink(record.id),
+                to: resolveLink(record),
                 class: active ? "ps-8.5 font-medium" : "ps-8.5",
               };
             }),
@@ -189,20 +190,20 @@ const switcher = computed(
     ] satisfies DropdownMenuItem[][],
 );
 
-/** toggleDark switches between light and dark. */
 function toggleDark(): void {
-  settings.write("appearance.dark", String(!settings.theme().dark));
+  const { dark, contrast } = settings.theme();
+  settings.write(
+    "appearance.colorMode",
+    `${dark ? "light" : "dark"}${contrast ? "-contrast" : ""}`,
+  );
 }
 
-/** resolveLink returns the switcher's link to a workspace, on the page shown now or else home. */
-function resolveLink(id: string) {
+/** Returns the switcher's link to a workspace, on the page shown now or else the one it opens on. */
+function resolveLink(record: Workspace) {
   const name = route.name;
-  if (name && isWorkspacePage(name)) return { name, params: { id } };
+  if (name && isWorkspacePage(name)) return { name, params: { id: record.id } };
 
-  return homeRoute(
-    id,
-    workspaces.value?.find((row) => row.record.id === id)?.record.homePage ?? "",
-  );
+  return homeRoute(record);
 }
 
 /** resolveTabLink returns the link of a page's tab: where the page was last shown, or its start if it is shown now. */

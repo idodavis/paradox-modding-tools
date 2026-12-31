@@ -52,9 +52,9 @@ export function shapeOf(node: Node, kind: CanvasKind, root: string): Shape {
 
 /** RELATIONS holds what a wire of each relation says before its amount, and the color of what it makes. */
 export const RELATIONS: Partial<Record<RelationKind, { words: string; color: string }>> = {
-  [RelationKind.RelationProduces]: { words: "produces", color: "text-(--blue)" },
-  [RelationKind.RelationBoost]: { words: "boosts", color: "text-(--purple)" },
-  [RelationKind.RelationGives]: { words: "gives", color: "text-(--purple)" },
+  [RelationKind.RelationProduces]: { words: "produces", color: "text-(--blue-text)" },
+  [RelationKind.RelationBoost]: { words: "boosts", color: "text-(--purple-text)" },
+  [RelationKind.RelationGives]: { words: "gives", color: "text-(--purple-text)" },
   [RelationKind.RelationConsumes]: { words: "consumes", color: "" },
   [RelationKind.RelationUnlock]: { words: "unlocks", color: "" },
 };
@@ -341,7 +341,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
         :title="[labelOf(node), node.summary].filter(Boolean).join('\n')"
         >{{ labelOf(node) }}</b
       >
-      <span class="shrink-0 font-semibold text-(--blue) tabular-nums">{{ amount }}</span>
+      <span class="shrink-0 font-semibold text-(--blue-text) tabular-nums">{{ amount }}</span>
     </div>
     <ConditionPill
       v-if="gates.length"
@@ -366,7 +366,7 @@ const caption = computed(() => node.title || (isHidden.value ? "hidden event" : 
     </span>
     <span
       v-if="node.limit"
-      class="max-w-20 shrink-0 truncate rounded-sm bg-(--purple)/16 px-1.25 text-tiny leading-4 text-(--purple)"
+      class="max-w-20 shrink-0 truncate rounded-sm bg-(--purple)/16 px-1.25 text-tiny leading-4 text-(--purple-text)"
       :title="node.limit"
     >
       {{ node.limit }}

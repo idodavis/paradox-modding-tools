@@ -20,7 +20,7 @@
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
-  /* The type scale: 11 caption, 12 dense, 13 body, 14 reading, 16 section, 18 heading, 20 page, 28 stat. */
+  /* The type scale: 11 caption, 12 dense, 13 body, 14 reading, 16 section, 18 heading, 20 page. */
   --text-11: 0.6875rem;
   --text-11--line-height: 1rem;
   --text-11\.5: 0.71875rem;
@@ -49,12 +49,27 @@
   --radius-tile: 0.625rem;
 }
 
+/* Words in a color are drawn in the darker or lighter one that is made for words below. */
+@theme inline {
+  --text-color-primary: var(--accent-text);
+  --text-color-secondary: var(--link-text);
+  --text-color-success: var(--green-text);
+  --text-color-info: var(--blue-text);
+  --text-color-warning: var(--orange-text);
+  --text-color-error: var(--red-text);
+  --text-color-yellow: var(--yellow-text);
+}
+
 /* The code colors a theme takes from its palette unless it sets its own. A theme sets its own keyword, field and
    operator. A call of a scripted definition and a reference to a definition are each a mix of two of the theme's
-   own colors, so every theme has them. */
+   own colors, so every theme has them. The two limits are the Lab lightness of words in a color, which alone decides
+   their contrast: these give 4.5 on the app's ground. */
 [data-theme] {
+  --text-darkest: 58;
+  --text-lightest: 100;
+  --kind-lightness: var(--ol);
   --syn-name: var(--purple);
-  --syn-macro: var(--red);
+  --syn-macro: #e88fb5;
   --syn-string: var(--green);
   --syn-number: var(--orange);
   --syn-command: var(--blue);
@@ -64,12 +79,19 @@
   --syn-reference: color-mix(in oklab, var(--syn-name) 60%, var(--fg-1));
 
   /* The colors of nested bracket pairs, outermost first: the punctuation's
-     own color, a tint of it toward the macros' red, and a dimmer one toward
+     own color, a tint of it toward the macros' color, and a dimmer one toward
      the comments' gray. None is a token's color, so a bracket never reads
      as a number or a reference. */
   --bracket-1: var(--syn-operator);
   --bracket-2: color-mix(in oklab, var(--syn-operator) 62%, var(--syn-macro));
   --bracket-3: color-mix(in oklab, var(--syn-operator) 55%, var(--syn-comment));
+}
+
+[data-theme$="-light"] {
+  --text-darkest: 0;
+  --text-lightest: 43;
+  --kind-lightness: 0.5;
+  --syn-macro: #a3407a;
 }
 
 /* PMT; its terminal's colors and the three games' are the design system's. Its code colors are its own palette's. */
@@ -136,7 +158,7 @@
   --line-2: #cfd4dd;
   --fg-1: #1a1f27;
   --fg-2: #4d5866;
-  --fg-3: #636e7c;
+  --fg-3: #626d7b;
   --accent: #b8860b;
   --accent-ink: #1a1405;
   --link: #138a66;
@@ -227,7 +249,7 @@
   --line-2: #bcc0cc;
   --fg-1: #4c4f69;
   --fg-2: #5c5f77;
-  --fg-3: #6c6f85;
+  --fg-3: #5f6278;
   --accent: #8839ef;
   --accent-ink: #ffffff;
   --link: #1e66f5;
@@ -243,7 +265,8 @@
   --syn-field: #5d6fd8;
   --syn-link: #179299;
   --syn-macro: #e64553;
-  --syn-comment: #8c8fa1;
+  --syn-string: #3d9d27;
+  --syn-comment: #86899b;
   --ansi-black: #5c5f77;
   --ansi-red: #d20f39;
   --ansi-green: #40a02b;
@@ -277,7 +300,7 @@
   --line-2: #3e4451;
   --fg-1: #d7dae0;
   --fg-2: #abb2bf;
-  --fg-3: #7f848e;
+  --fg-3: #8e939d;
   --accent: #61afef;
   --accent-ink: #10141a;
   --link: #56b6c2;
@@ -292,10 +315,11 @@
   --syn-operator: #d7dae0;
   --syn-field: #abb2bf;
   --syn-link: #56b6c2;
+  --syn-comment: #7f848e;
   --ansi-black: #3f4451;
   --ansi-red: #e05561;
   --ansi-green: #8cc265;
-  --ansi-yellow: #d18f52;
+  --ansi-yellow: #e5c07b;
   --ansi-blue: #4aa5f0;
   --ansi-magenta: #c162de;
   --ansi-cyan: #42b3c2;
@@ -324,7 +348,7 @@
   --line-2: #c6c6c8;
   --fg-1: #383a42;
   --fg-2: #4f525d;
-  --fg-3: #656873;
+  --fg-3: #646772;
   --accent: #2f62d6;
   --accent-ink: #ffffff;
   --link: #0f73a0;
@@ -374,7 +398,7 @@
   --line-2: #2c2c2c;
   --fg-1: #d4d4d4;
   --fg-2: #8a8a8a;
-  --fg-3: #737373;
+  --fg-3: #7f7f7f;
   --accent: #69b1ff;
   --accent-ink: #171717;
   --link: #68cdf2;
@@ -393,7 +417,7 @@
   --syn-link: #ffba82;
   --syn-string: #8cda94;
   --syn-number: #96d9f6;
-  --syn-comment: #636363;
+  --syn-comment: #656565;
   --ansi-black: #171717;
   --ansi-red: #ff2e3f;
   --ansi-green: #0dbe4e;
@@ -424,9 +448,9 @@
   --bg-4: #e5e5e5;
   --line-1: #ededed;
   --line-2: #d4d4d4;
-  --fg-1: #525252;
-  --fg-2: #737373;
-  --fg-3: #8a8a8a;
+  --fg-1: #3d3d3d;
+  --fg-2: #5c5c5c;
+  --fg-3: #6e6e6e;
   --accent: #009fff;
   --accent-ink: #ffffff;
   --link: #1a85d4;
@@ -442,10 +466,11 @@
   --syn-name: #9d6afb;
   --syn-operator: #00877c;
   --syn-field: #2a4e7d;
-  --syn-link: #fe8c2c;
+  --syn-link: #e57500;
   --syn-macro: #e5243b;
-  --syn-string: #0dbe4e;
-  --syn-number: #08c0ef;
+  --syn-string: #00ab3a;
+  --syn-number: #009fcd;
+  --syn-comment: #8a8a8a;
   --ansi-black: #1d1d1d;
   --ansi-red: #ff2e3f;
   --ansi-green: #0dbe4e;
@@ -478,9 +503,10 @@
   --bg-4: #4e5254;
   --line-1: #323232;
   --line-2: #515151;
-  --fg-1: #a9b7c6;
-  --fg-2: #919aa6;
-  --fg-3: #8c9096;
+  --text-darkest: 74;
+  --fg-1: #bbc7d4;
+  --fg-2: #a9b7c6;
+  --fg-3: #a6aab1;
   --accent: #4a88c7;
   --accent-ink: #0d1722;
   --link: #589df6;
@@ -530,7 +556,7 @@
   --line-2: #c9ccd6;
   --fg-1: #080808;
   --fg-2: #4e5157;
-  --fg-3: #6c707e;
+  --fg-3: #666a78;
   --accent: #3574f0;
   --accent-ink: #ffffff;
   --link: #2470b3;
@@ -582,12 +608,12 @@
   --line-2: #3c3c3c;
   --fg-1: #cccccc;
   --fg-2: #9d9d9d;
-  --fg-3: #6e7681;
+  --fg-3: #7f8792;
   --accent: #0078d4;
   --accent-ink: #ffffff;
   --link: #9cdcfe;
   --red: #f14c4c;
-  --orange: #ce9178;
+  --orange: #cca700;
   --blue: #4daafc;
   --green: #89d185;
   --purple: #c586c0;
@@ -635,12 +661,12 @@
   --line-2: #cecece;
   --fg-1: #3b3b3b;
   --fg-2: #616161;
-  --fg-3: #767676;
+  --fg-3: #727272;
   --accent: #005fb8;
   --accent-ink: #ffffff;
   --link: #001080;
   --red: #cd3131;
-  --orange: #a31515;
+  --orange: #bf8803;
   --blue: #0451a5;
   --green: #098658;
   --purple: #af00db;
@@ -900,7 +926,6 @@
   --syn-operator: #a8b8b0;
   --syn-field: #a3d6c7;
   --syn-link: #72b8e8;
-  --syn-macro: #e88fb5;
   --syn-string: #a8c47a;
   --syn-number: #e0a060;
   --ansi-black: #1c2825;
@@ -935,7 +960,7 @@
   --line-2: #cbbfa5;
   --fg-1: #2a241b;
   --fg-2: #5a4f40;
-  --fg-3: #6f634f;
+  --fg-3: #6e624e;
   --accent: #1f6b5c;
   --accent-ink: #ffffff;
   --link: #9a4f24;
@@ -949,7 +974,6 @@
   --syn-operator: #5a4f40;
   --syn-field: #25483c;
   --syn-link: #2f5f9e;
-  --syn-macro: #a3407a;
   --syn-string: #5f7a1f;
   --syn-comment: #8a7e6a;
   --ansi-black: #2a241b;
@@ -974,9 +998,54 @@
   color-scheme: light;
 }
 
+/* High contrast, on any theme: a black or white ground, the text at full strength and faint text
+   near it, words in a color farther from their ground, and lines that can be seen. */
+[data-theme$="-dark"][data-contrast="high"] {
+  --bg-0: #000000;
+  --bg-1: #000000;
+  --bg-2: #0a0a0a;
+  --bg-3: #141414;
+  --bg-4: #242424;
+  --fg-1: #ffffff;
+  --text-darkest: 70;
+}
+
+[data-theme$="-light"][data-contrast="high"] {
+  --bg-0: #ffffff;
+  --bg-1: #ffffff;
+  --bg-2: #f5f5f5;
+  --bg-3: #ffffff;
+  --bg-4: #e6e6e6;
+  --fg-1: #000000;
+  --text-lightest: 37;
+}
+
+[data-theme][data-contrast="high"] {
+  --fg-2: var(--fg-1);
+  --fg-3: color-mix(in oklab, var(--fg-1) 85%, var(--bg-1));
+  --line-1: color-mix(in oklab, var(--fg-1) 55%, var(--bg-1));
+  --line-2: color-mix(in oklab, var(--fg-1) 80%, var(--bg-1));
+  --syn-comment: var(--fg-3);
+  --caret-line: var(--line-2);
+}
+
 /* Mixed from the theme's tokens on the element that sets it; a theme never sets these. */
 [data-theme] {
+  /* The outline of the line the caret is on, which high contrast alone draws. */
+  --caret-line: transparent;
+
   --yellow: var(--ansi-yellow);
+
+  /* The theme's colors as words are drawn in them. A fill or a border takes the color itself. */
+  --accent-text: lab(from var(--accent) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --link-text: lab(from var(--link) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --red-text: lab(from var(--red) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --orange-text: lab(from var(--orange) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --yellow-text: lab(from var(--yellow) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --green-text: lab(from var(--green) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --blue-text: lab(from var(--blue) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+  --purple-text: lab(from var(--purple) clamp(var(--text-darkest), l, var(--text-lightest)) a b);
+
   --yellow-soft: color-mix(in srgb, var(--yellow) 16%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
   --link-soft: color-mix(in srgb, var(--link) 14%, transparent);
@@ -1005,19 +1074,19 @@
   --o15: oklch(calc(var(--ol) - 0.04) calc(var(--oc) * 0.82) 268);
   --o16: oklch(calc(var(--ol) - 0.18) calc(var(--oc) * 1.48) 295);
 
-  /* The families Almanac colors a kind of definition by: one hue each, at the origins' lightness and three quarters of
-     their chroma, so a kind's name reads as text and never as an origin's dot. */
-  --kind-event: oklch(var(--ol) calc(var(--oc) * 0.75) 195);
-  --kind-on-action: oklch(var(--ol) calc(var(--oc) * 0.75) 245);
-  --kind-effect: oklch(var(--ol) calc(var(--oc) * 0.75) 55);
-  --kind-trigger: oklch(var(--ol) calc(var(--oc) * 0.75) 15);
-  --kind-decision: oklch(var(--ol) calc(var(--oc) * 0.75) 320);
-  --kind-text: oklch(var(--ol) calc(var(--oc) * 0.75) 155);
-  --kind-place: oklch(var(--ol) calc(var(--oc) * 0.75) 125);
-  --kind-economy: oklch(var(--ol) calc(var(--oc) * 0.75) 30);
-  --kind-technology: oklch(var(--ol) calc(var(--oc) * 0.75) 215);
-  --kind-politics: oklch(var(--ol) calc(var(--oc) * 0.75) 340);
-  --kind-story: oklch(var(--ol) calc(var(--oc) * 0.75) 275);
+  /* The families Almanac colors a kind of definition by: one hue each, at three quarters of the
+     origins' chroma, so a kind's name reads as text and never as an origin's dot. */
+  --kind-event: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 195);
+  --kind-on-action: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 245);
+  --kind-effect: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 55);
+  --kind-trigger: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 15);
+  --kind-decision: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 320);
+  --kind-text: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 155);
+  --kind-place: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 125);
+  --kind-economy: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 30);
+  --kind-technology: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 215);
+  --kind-politics: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 340);
+  --kind-story: oklch(var(--kind-lightness) calc(var(--oc) * 0.75) 275);
 
   /* The red Windows gives its own close button, in every theme. */
   --window-close: #c42b1c;
@@ -1063,6 +1132,19 @@
     cursor: pointer;
   }
 
+  /* High contrast outlines what is picked or current, as VS Code's does. A switch, a checkbox and a
+     tab of the top bar show it by themselves. */
+  [data-contrast="high"]
+    :is(
+      [aria-selected="true"],
+      [aria-checked="true"],
+      [aria-current="page"],
+      [aria-current="true"]
+    ):not([role="switch"], [role="checkbox"], header a) {
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+  }
+
   /* Thin scrollbars that show a thumb only while their scroller is hovered. */
   * {
     scrollbar-width: thin;
@@ -1103,6 +1185,13 @@
   vertical-align: 1px;
   background: var(--origin, transparent);
 }
+/* A critical diagnostic's squiggle, over the one Monaco draws for its marker. It is the middle line
+   of Monaco's shape, thick enough that no edge of that one shows. */
+.monaco-editor .pmt-critical {
+  background: var(--red);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M-1 .3 1.75 3 4.75 0 7 2.25' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E")
+    repeat-x bottom left;
+}
 /* A merge conflict's sides. */
 .monaco-editor .pmt-conflict-current {
   background: var(--green-soft);
@@ -1117,11 +1206,11 @@
 /* Monaco has no theme color for a changed line's + or − sign or its number, so they take the diff's green and red. */
 .monaco-diff-editor .insert-sign,
 .monaco-diff-editor div:has(> .gutter-insert) > .line-numbers {
-  color: var(--ui-success);
+  color: var(--green-text);
 }
 .monaco-diff-editor .delete-sign,
 .monaco-diff-editor div:has(> .gutter-delete) > .line-numbers {
-  color: var(--ui-error);
+  color: var(--red-text);
 }
 /* The unified view's old line numbers are green beside new lines, not red. */
 .monaco-diff-editor .original-in-monaco-diff-editor .margin-view-zones > .gutter-delete {
@@ -1160,7 +1249,7 @@
   cursor: pointer;
 }
 .monaco-editor .pmt-eye-off {
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
 }
 /* The badge after a line shows a layer's size. */
@@ -1174,5 +1263,5 @@
 }
 .monaco-editor .pmt-size-empty {
   background: var(--orange-soft);
-  color: var(--orange);
+  color: var(--orange-text);
 }

@@ -8,7 +8,7 @@ import type { StepperItem } from "@nuxt/ui";
 
 import FileSelector from "@/components/FileSelector.vue";
 import InstallPicker from "@/components/InstallPicker.vue";
-import SettingsSection from "@/components/SettingsSection.vue";
+import SettingRow from "@/components/SettingRow.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import WorkshopPicker from "@/components/WorkshopPicker.vue";
 import { gamesQuery, installsQuery, languagesQuery } from "@/queries/workspace";
@@ -302,7 +302,7 @@ function setStep(index: string | number | undefined): void {
               />
             </UFormField>
           </div>
-          <SettingsSection section="appearance" :keys="['appearance.simple']" />
+          <SettingRow setting-key="appearance.simple" is-for-app />
         </template>
       </UStepper>
 

@@ -26,7 +26,7 @@ const marks = computed(() =>
       :key="mark.key"
       :title="`${mark.label}: ${mark.count}`"
       class="flex items-center gap-0.5"
-      :style="{ color: `var(--ui-${mark.color})` }"
+      :class="`text-${mark.color}`"
     >
       <UIcon :name="mark.icon" class="size-3" />
       {{ mark.count }}

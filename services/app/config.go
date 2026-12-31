@@ -87,7 +87,6 @@ type Workspace struct {
 	Install  string `json:"install"`
 	Mods     []Mod  `json:"mods"`
 	Language string `json:"language"`
-	HomePage string `json:"homePage"`
 
 	// AgentFolder is the folder the workspace's agents start in. It is "" until the user picks one
 	// or an agent first starts in a folder made for the workspace.
@@ -98,10 +97,10 @@ type Workspace struct {
 	// GameColor is a slot or a CSS color, or "" for the game's own.
 	GameColor string `json:"gameColor"`
 
-	ResetTabs     bool              `json:"resetTabs"`
-	HideChecklist bool              `json:"hideChecklist"`
-	HideStartPage bool              `json:"hideStartPage"`
-	Settings      map[string]string `json:"settings"`
+	HideChecklist bool `json:"hideChecklist"`
+
+	// Settings are the workspace's own values, each of which stands over the app's.
+	Settings map[string]string `json:"settings"`
 
 	// IgnoredPairs are sorted pairs of mods whose conflicts are ignored.
 	IgnoredPairs [][2]string `json:"ignoredPairs"`
@@ -134,21 +133,40 @@ type Config struct {
 	Skipped string `json:"skipped"`
 }
 
-// Setting is one row of the catalog of settings.
+// Setting is one row of the list of settings.
 type Setting struct {
 	// Key is written area.noun, such as code.minimap.
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Help  string `json:"help"`
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
 
-	Section   string   `json:"section"`
-	Workspace bool     `json:"workspace"`
-	Type      string   `json:"type"`
-	Default   string   `json:"default"`
-	Choices   []string `json:"choices,omitempty"`
-	Min       int      `json:"min,omitempty"`
-	Max       int      `json:"max,omitempty"`
-	Words     string   `json:"words"`
+	// Section is the page of Settings it stands on: general, appearance, code, keyboard or agents.
+	Section string `json:"section"`
+
+	Heading string `json:"heading"`
+
+	// AppOnly means that no workspace may have a value of its own.
+	AppOnly bool `json:"appOnly"`
+
+	// Type picks the control: switch, choice, number, port, or one that few settings have.
+	Type string `json:"type"`
+
+	Default string `json:"default"`
+
+	// Choices are none for a type whose choices the frontend has, as the themes and the pages.
+	Choices []Choice `json:"choices,omitempty"`
+
+	Min int `json:"min,omitempty"`
+	Max int `json:"max,omitempty"`
+
+	// Words are what else a search finds the setting by.
+	Words string `json:"words"`
+}
+
+// Choice is one value a setting can have.
+type Choice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 // ConfigFile is config.json held in memory for every service. It is safe for concurrent use.
@@ -165,192 +183,234 @@ type ConfigFile struct {
 	readError error
 }
 
-// Catalog lists every setting.
-var Catalog = []Setting{
+// settings lists every setting, in the order Settings shows them.
+var settings = []Setting{
 	{Key: "appearance.simple", Label: "Simple interface",
-		Section: "appearance", Type: "switch", Default: "false",
-		Help: "Hides Source control, Definitions, Git output, Terminal, the minimap, predicted text and signature help, and " +
-			"keeps hover cards short. Off shows everything.",
+		Section: "general", Heading: "New modders", Type: "switch", Default: "false",
+		Description: "Hides Source control, Definitions, Git output, Terminal, the minimap, predicted text and " +
+			"signature help, and keeps hover cards short. Off shows everything.",
 		Words: "beginner novice minimal clutter hide advanced everything"},
-	{Key: "appearance.theme", Label: "Theme",
-		Section: "appearance", Type: "choice", Default: "pmt",
-		Choices: []string{"pmt", "catppuccin", "one", "pierre", "jetbrains", "vscode", "ck3", "eu5", "vic3"},
-		Help:    "Each theme comes dark and light and colors every page and the editor.",
-		Words:   "colors palette skin"},
-	{Key: "appearance.dark", Label: "Dark",
-		Section: "appearance", Type: "switch", Default: "true",
-		Help:  "Draws the theme in its dark colors rather than its light ones.",
-		Words: "light mode night"},
-	{Key: "appearance.matchGame", Label: "Match the workspace's game theme",
-		Section: "appearance", Type: "switch", Default: "false",
-		Help:  "Draws the app in the theme of the open workspace's game.",
-		Words: "ck3 eu5 vic3 game colors"},
-	{Key: "appearance.scale", Label: "Interface scale",
-		Section: "appearance", Type: "number", Default: "100", Min: 80, Max: 150,
-		Help:  "The size of the whole interface, as a percentage.",
-		Words: "zoom size percent"},
-	{Key: "appearance.pages", Label: "Pages a workspace shows",
-		Section: "appearance", Type: "text", Default: "code,almanac,health,patch-center,publish",
-		Help:  "The pages the top bar shows, in order.",
-		Words: "sidebar navigation hide"},
 	{Key: "guidance.newModders", Label: "Guidance for new modders",
-		Section: "guidance", Type: "switch", Default: "true",
-		Help:  "Shows How a mod works on Make a new mod and the first-mod checklist.",
-		Words: "tutorial onboarding beginner learn checklist"},
+		Section: "general", Heading: "New modders", Type: "switch", Default: "true",
+		Description: "Shows How a mod works on Make a new mod and the first-mod checklist.",
+		Words:       "tutorial onboarding beginner learn checklist"},
+	{Key: "appearance.pages", Label: "Pages a workspace shows",
+		Section: "general", Heading: "Opening a workspace", Type: "pages",
+		Default:     "code,almanac,health,patch-center,publish",
+		Description: "The pages the top bar shows, in order.",
+		Words:       "sidebar navigation hide"},
+	{Key: "general.opensOn", Label: "Page it opens on",
+		Section: "general", Heading: "Opening a workspace", Type: "page", Default: "code",
+		Description: "Where a workspace opens from the Library and the switcher.",
+		Words:       "start home first page"},
+	{Key: "general.reopenTabs", Label: "Reopen Code's tabs",
+		Section: "general", Heading: "Opening a workspace", Type: "switch", Default: "true",
+		Description: "Opens the tabs that were open when the workspace was last closed.",
+		Words:       "files restore session"},
+	{Key: "general.startPage", Label: "Open the start page",
+		Section: "general", Heading: "Opening a workspace", Type: "switch", Default: "true",
+		Description: "Opens it as a tab, in front of the reopened ones, each time the workspace opens. With no tab " +
+			"open, the editor shows it either way.",
+		Words: "welcome where you left off"},
+	{Key: "general.errorMessages", Label: "Show a message when something in PMT fails",
+		Section: "general", Heading: "Messages", Type: "switch", Default: "true",
+		Description: "Shows a red message in the corner. Off, PMT only writes it to its log.",
+		Words:       "errors toasts red notifications log"},
+
+	{Key: "appearance.theme", Label: "Theme",
+		Section: "appearance", Heading: "Colors", Type: "theme", Default: "pmt",
+		Description: "Each theme comes dark and light and colors every page and the editor.",
+		Words:       "colors palette skin match the workspace's game theme game colors"},
+	{Key: "appearance.colorMode", Label: "Light or dark",
+		Section: "appearance", Heading: "Colors", Type: "choice", Default: "dark",
+		Choices: []Choice{
+			{Value: "light", Label: "Light"},
+			{Value: "dark", Label: "Dark"},
+			{Value: "light-contrast", Label: "Light, high contrast"},
+			{Value: "dark-contrast", Label: "Dark, high contrast"},
+		},
+		Description: "High contrast is any theme with stronger words and borders.",
+		Words:       "light mode dark mode night accessibility"},
+	{Key: "appearance.scale", Label: "Interface scale",
+		Section: "appearance", Heading: "Size", Type: "choice", Default: "100",
+		Choices: []Choice{
+			{Value: "80", Label: "80%"},
+			{Value: "90", Label: "90%"},
+			{Value: "100", Label: "100%"},
+			{Value: "110", Label: "110%"},
+			{Value: "120", Label: "120%"},
+			{Value: "130", Label: "130%"},
+			{Value: "140", Label: "140%"},
+			{Value: "150", Label: "150%"},
+		},
+		Description: "The size of the whole interface, as a percentage.",
+		Words:       "zoom size percent"},
+	{Key: "code.panelTextSize", Label: "Explorer and panel text size",
+		Section: "appearance", Heading: "Size", Type: "number", Default: "13", Min: 10, Max: 20,
+		Description: "The size of the text in the explorer and the panels in pixels.",
+		Words:       "font sidebar"},
+	{Key: "code.density", Label: "Row density",
+		Section: "appearance", Heading: "Size", Type: "choice", Default: "default",
+		Choices: []Choice{
+			{Value: "compact", Label: "Compact"},
+			{Value: "default", Label: "Default"},
+			{Value: "relaxed", Label: "Relaxed"},
+		},
+		Description: "Compact fits more rows; relaxed is easier to hit.",
+		Words:       "explorer tree rows spacing"},
+	{Key: "code.font", Label: "Editor font",
+		Section: "appearance", Heading: "The editor's text", Type: "font", Default: "Geist Mono",
+		Description: "Any font installed on this computer, by name.",
+		Words:       "typeface monospace"},
+	{Key: "code.editorTextSize", Label: "Editor text size",
+		Section: "appearance", Heading: "The editor's text", Type: "number", Default: "14", Min: 10, Max: 24,
+		Description: "The size of the editor's text in pixels.",
+		Words:       "font zoom"},
+	{Key: "code.lineHeight", Label: "Line height",
+		Section: "appearance", Heading: "The editor's text", Type: "choice", Default: "compact",
+		Choices:     []Choice{{Value: "compact", Label: "Compact"}, {Value: "roomy", Label: "Roomy"}},
+		Description: "The room between the editor's lines.",
+		Words:       "spacing lines"},
+
+	{Key: "code.indentWith", Label: "Indent with",
+		Section: "code", Heading: "Typing", Type: "choice", Default: "tabs",
+		Choices:     []Choice{{Value: "tabs", Label: "Tabs"}, {Value: "spaces", Label: "Spaces"}},
+		Description: "What a new line is indented with where a file has no indentation of its own.",
+		Words:       "tab spaces indent"},
+	{Key: "code.indentation", Label: "Indent size",
+		Section: "code", Heading: "Typing", Type: "number", Default: "4", Min: 1, Max: 8,
+		Description: "The spaces an indent takes, and the width of a tab.",
+		Words:       "tab spaces indent"},
+	{Key: "code.closeBrackets", Label: "Close brackets and quotes",
+		Section: "code", Heading: "Typing", Type: "switch", Default: "true",
+		Description: "Typing { adds the }.",
+		Words:       "braces pairs auto"},
+	{Key: "code.complete", Label: "Completion list while typing",
+		Section: "code", Heading: "Typing", Type: "switch", Default: "true",
+		Description: "Shows the list of suggestions as you type. Off, only Ctrl Space opens it.",
+		Words:       "autocomplete suggestions intellisense"},
+	{Key: "code.completionPictures", Label: "Pictures in the completion list",
+		Section: "code", Heading: "Typing", Type: "switch", Default: "true",
+		Description: "Shows the picture of each image file beside the suggestions while you type a path.",
+		Words:       "image texture dds icon preview thumbnail"},
+	{Key: "code.predict", Label: "Predicted text",
+		Section: "code", Heading: "Typing", Type: "switch", Default: "true",
+		Description: "Shows the likeliest suggestion in grey ahead of the cursor. Tab takes it.",
+		Words:       "inline ghost suggestion"},
+	{Key: "code.signature", Label: "Signature help",
+		Section: "code", Heading: "Typing", Type: "switch", Default: "true",
+		Description: "Shows what an effect, scripted effect or scripted trigger takes while you fill in its arguments.",
+		Words:       "parameters arguments"},
+	{Key: "code.hover", Label: "Hover cards",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "Shows a card on the word under the pointer: what it is, where it is defined and its problems.",
+		Words:       "tooltip documentation"},
+	{Key: "code.textHints", Label: "Text after localization keys",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "Shows a localization key's text in grey after the key, in the workspace's language. A key no " +
+			"language has text for shows no text yet.",
+		Words: "localization loc yml inline hint preview"},
+	{Key: "code.wordWrap", Label: "Word wrap",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "false",
+		Description: "Long lines wrap at the editor's edge.",
+		Words:       "lines wrapping"},
+	{Key: "code.minimap", Label: "Minimap",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "The whole file in small at the editor's right edge.",
+		Words:       "overview scroll"},
+	{Key: "code.folding", Label: "Folding",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "A block's arrow in the gutter hides its lines.",
+		Words:       "collapse fold gutter"},
+	{Key: "code.indentGuides", Label: "Indent guides",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "A line down each block's indentation.",
+		Words:       "indentation lines"},
+	{Key: "code.bracketColors", Label: "Bracket pair colors",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "true",
+		Description: "Each depth of { } in its own color.",
+		Words:       "braces rainbow"},
+	{Key: "code.whitespace", Label: "Show spaces and tabs",
+		Section: "code", Heading: "Reading", Type: "switch", Default: "false",
+		Description: "Draws every space and tab. Off draws only those in the selection.",
+		Words:       "whitespace invisible characters"},
+	{Key: "code.checks", Label: "Health checks",
+		Section: "code", Heading: "Reading", Type: "checks", Default: "",
+		Description: "The checks the editor shows. Turning one off hides it in the editor; Health still counts it.",
+		Words:       "diagnostics problems lint ignore"},
+	{Key: "code.gameFiles", Label: "Game files section",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "The game's files, read only, under the mods.",
+		Words:       "explorer vanilla"},
+	{Key: "code.hideBinaries", Label: "Hide binaries",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "Leaves images, fonts and other files that are not text out of the explorer.",
+		Words:       "explorer images fonts dds files"},
+	{Key: "code.hideDotFolders", Label: "Hide dot folders",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "false",
+		Description: "Leaves folders whose name starts with a dot, such as .workshop, out of the explorer. .git is " +
+			"always left out.",
+		Words: "explorer hidden dot folders workshop github"},
+	{Key: "code.rootColors", Label: "Color each top folder",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "A mod's or the game's folder in its color, as well as its bar.",
+		Words:       "explorer mod colors"},
+	{Key: "code.stickyFolders", Label: "Sticky folders",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "A folder's name stays on top while you scroll its files.",
+		Words:       "explorer scroll"},
+	{Key: "code.followFile", Label: "Follow the open file",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "The explorer selects the file you switch to.",
+		Words:       "explorer reveal select"},
+	{Key: "code.wikiFollow", Label: "Wiki follows the open file",
+		Section: "code", Heading: "Explorer", Type: "switch", Default: "true",
+		Description: "Suggests pages for the file you are editing.",
+		Words:       "wiki pages suggestions"},
+	{Key: "visual.openVisual", Label: "Open drawable files in Visual",
+		Section: "code", Heading: "Coats of arms", Type: "switch", Default: "false",
+		Description: "A coat of arms file you open shows drawn, not as code.",
+		Words:       "coat visual view code"},
 	{Key: "terminal.shell", Label: "Default shell",
-		Section: "terminal", Type: "text", Default: "",
-		Help: "The shell New shell starts; the arrow beside it starts another. Found by PMT unless you pick one. On " +
-			"Windows: pwsh on the PATH, then PowerShell 7, then Windows PowerShell. On Linux: your $SHELL, else sh.",
+		Section: "code", Heading: "Terminal", Type: "shell", Default: "",
+		Description: "The shell New shell starts; the arrow beside it starts another. Found by PMT unless you pick " +
+			"one. On Windows: pwsh on the PATH, then PowerShell 7, then Windows PowerShell. On Linux: your $SHELL, " +
+			"else sh.",
 		Words: "terminal shell pwsh powershell bash zsh wsl program console default"},
-	{Key: "agents.port", Label: "Port",
-		Section: "agents", Type: "port", Default: "47820", Min: 1024, Max: 65535,
-		Help: "Fixed, so an agent registers PMT once. PMT's tools listen on 127.0.0.1 only. A new port takes " +
-			"effect when PMT starts again, and each agent is registered again.",
-		Words: "mcp agents server port claude copilot codex"},
+
+	{Key: "shortcuts.bindings", Label: "Keyboard shortcuts",
+		Section: "keyboard", AppOnly: true, Type: "shortcuts", Default: "",
+		Description: "The shortcuts changed from PMT's own, by command.",
+		Words:       "keys keybindings hotkeys rebind"},
+
 	{Key: "agents.completion", Label: "Tab completion from GitHub Copilot",
-		Section: "agents", Type: "switch", Default: "true",
-		Help: "Suggests the next edit in the editor as you type, from GitHub Copilot's tab completion. It runs once " +
-			"Copilot's tab completion is installed above and you have signed in to it.",
+		Section: "agents", AppOnly: true, Type: "switch", Default: "true",
+		Description: "Suggests the next edit in the editor as you type, from GitHub Copilot's tab completion. It " +
+			"runs once Copilot's tab completion is installed and you have signed in to it.",
 		Words: "copilot autocomplete suggestions ghost text inline predict ai"},
 	{Key: "agents.following", Label: "Show what each session follows",
-		Section: "agents", Type: "switch", Default: "true",
-		Help: "Opens each agent session with a folded line naming the instruction files and skills its agent " +
+		Section: "agents", AppOnly: true, Type: "switch", Default: "true",
+		Description: "Opens each agent session with a folded line naming the instruction files and skills its agent " +
 			"follows, and the folder it started in.",
 		Words: "agents instructions skills agents.md claude.md files following"},
 	{Key: "agents.allowed", Label: "Allowed without asking",
-		Section: "agents", Type: "text", Default: "",
-		Help: "The tools an agent may use without asking, after you chose Always allow for them. Each is the agent and " +
-			"the tool, as the agent names it.",
+		Section: "agents", AppOnly: true, Type: "permissions", Default: "",
+		Description: "The tools an agent may use without asking, after you chose Always allow for them. Each is the " +
+			"agent and the tool, as the agent names it.",
 		Words: "permissions always allow tools agents approve prompt"},
 	{Key: "agents.shellAllowed", Label: "Shell commands allowed without asking",
-		Section: "agents", Type: "text", Default: "",
-		Help:  "A shell command of Claude's that starts with one of these runs without asking you.",
-		Words: "permissions shell bash terminal command allow rules agents"},
+		Section: "agents", AppOnly: true, Type: "permissions", Default: "",
+		Description: "A shell command of Claude's that starts with one of these runs without asking you.",
+		Words:       "permissions shell bash terminal command allow rules agents"},
 	{Key: "agents.shellDenied", Label: "Shell commands refused",
-		Section: "agents", Type: "text", Default: "",
-		Help:  "A shell command of Claude's that starts with one of these is refused without asking you.",
-		Words: "permissions shell bash terminal command deny refuse block rules agents"},
-	{Key: "shortcuts.bindings", Label: "Keyboard shortcuts",
-		Section: "shortcuts", Type: "text", Default: "",
-		Help:  "The shortcuts changed from PMT's own, by command.",
-		Words: "keys keybindings hotkeys rebind"},
-	{Key: "code.editorTextSize", Label: "Editor text size",
-		Section: "editor", Type: "number", Default: "14", Min: 10, Max: 24,
-		Help:  "The size of the editor's text in pixels.",
-		Words: "font zoom"},
-	{Key: "code.panelTextSize", Label: "Explorer and panel text size",
-		Section: "explorer", Type: "number", Default: "13", Min: 10, Max: 20,
-		Help:  "The size of the text in the explorer and the panels in pixels.",
-		Words: "font sidebar"},
-	{Key: "code.font", Label: "Editor font",
-		Section: "editor", Type: "text", Default: "Geist Mono",
-		Help:  "Any font installed on this computer, by name.",
-		Words: "typeface monospace"},
-	{Key: "code.lineHeight", Label: "Line height",
-		Section: "editor", Type: "choice", Default: "compact", Choices: []string{"compact", "roomy"},
-		Help:  "The room between the editor's lines.",
-		Words: "spacing lines"},
-	{Key: "code.density", Label: "Row density",
-		Section: "explorer", Type: "choice", Default: "default", Choices: []string{"compact", "default", "relaxed"},
-		Help:  "Compact fits more rows; relaxed is easier to hit.",
-		Words: "explorer tree rows spacing"},
-	{Key: "code.indentWith", Label: "Indent with",
-		Section: "editor", Type: "choice", Default: "tabs", Choices: []string{"tabs", "spaces"},
-		Help:  "What a new line is indented with where a file has no indentation of its own.",
-		Words: "tab spaces indent"},
-	{Key: "code.indentation", Label: "Indent size",
-		Section: "editor", Type: "number", Default: "4", Min: 1, Max: 8,
-		Help:  "The spaces an indent takes, and the width of a tab.",
-		Words: "tab spaces indent"},
-	{Key: "code.checks", Label: "Health checks",
-		Section: "checks", Workspace: true, Type: "text", Default: "",
-		Help:  "The checks the editor shows. Turning one off hides it in the editor; Health still counts it.",
-		Words: "diagnostics problems lint ignore"},
-	{Key: "code.wordWrap", Label: "Word wrap",
-		Section: "editor", Type: "switch", Default: "false",
-		Help:  "Long lines wrap at the editor's edge.",
-		Words: "lines wrapping"},
-	{Key: "code.closeBrackets", Label: "Close brackets and quotes",
-		Section: "editor", Type: "switch", Default: "true",
-		Help:  "Typing { adds the }.",
-		Words: "braces pairs auto"},
-	{Key: "code.minimap", Label: "Minimap",
-		Section: "editor", Type: "switch", Default: "true",
-		Help:  "The whole file in small at the editor's right edge.",
-		Words: "overview scroll"},
-	{Key: "code.indentGuides", Label: "Indent guides",
-		Section: "editor", Type: "switch", Default: "true",
-		Help:  "A line down each block's indentation.",
-		Words: "indentation lines"},
-	{Key: "code.bracketColors", Label: "Bracket pair colors",
-		Section: "editor", Type: "switch", Default: "true",
-		Help:  "Each depth of { } in its own color.",
-		Words: "braces rainbow"},
-	{Key: "code.whitespace", Label: "Show spaces and tabs",
-		Section: "editor", Type: "switch", Default: "false",
-		Help:  "Draws every space and tab. Off draws only those in the selection.",
-		Words: "whitespace invisible characters"},
-	{Key: "code.folding", Label: "Folding",
-		Section: "editor", Type: "switch", Default: "true",
-		Help:  "A block's arrow in the gutter hides its lines.",
-		Words: "collapse fold gutter"},
-	{Key: "code.hover", Label: "Hover cards",
-		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows a card on the word under the pointer: what it is, where it is defined and its problems.",
-		Words: "tooltip documentation"},
-	{Key: "code.complete", Label: "Completion list while typing",
-		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows the list of suggestions as you type. Off, only Ctrl Space opens it.",
-		Words: "autocomplete suggestions intellisense"},
-	{Key: "code.predict", Label: "Predicted text",
-		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows the likeliest suggestion in grey ahead of the cursor. Tab takes it.",
-		Words: "inline ghost suggestion"},
-	{Key: "code.signature", Label: "Signature help",
-		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows what an effect, scripted effect or scripted trigger takes while you fill in its arguments.",
-		Words: "parameters arguments"},
-	{Key: "code.textHints", Label: "Text after localization keys",
-		Section: "language", Type: "switch", Default: "true",
-		Help: "Shows a localization key's text in grey after the key, in the workspace's language. A key no language " +
-			"has text for shows no text yet.",
-		Words: "localization loc yml inline hint preview"},
-	{Key: "code.completionPictures", Label: "Pictures in the completion list",
-		Section: "language", Type: "switch", Default: "true",
-		Help:  "Shows the picture of each image file beside the suggestions while you type a path.",
-		Words: "image texture dds icon preview thumbnail"},
-	{Key: "code.stickyFolders", Label: "Sticky folders",
-		Section: "explorer", Type: "switch", Default: "true",
-		Help:  "A folder's name stays on top while you scroll its files.",
-		Words: "explorer scroll"},
-	{Key: "code.gameFiles", Label: "Game files section",
-		Section: "explorer", Type: "switch", Default: "true",
-		Help:  "The game's files, read only, under the mods.",
-		Words: "explorer vanilla"},
-	{Key: "code.hideBinaries", Label: "Hide binaries",
-		Section: "explorer", Type: "switch", Default: "true",
-		Help:  "Leaves images, fonts and other files that are not text out of the explorer.",
-		Words: "explorer images fonts dds files"},
-	{Key: "code.hideDotFolders", Label: "Hide dot folders",
-		Section: "explorer", Type: "switch", Default: "false",
-		Help:  "Leaves folders whose name starts with a dot, such as .workshop, out of the explorer. .git is always left out.",
-		Words: "explorer hidden dot folders workshop github"},
-	{Key: "code.rootColors", Label: "Color each top folder",
-		Section: "explorer", Type: "switch", Default: "true",
-		Help:  "A mod's or the game's folder in its color, as well as its bar.",
-		Words: "explorer mod colors"},
-	{Key: "code.followFile", Label: "Follow the open file",
-		Section: "explorer", Type: "switch", Default: "true",
-		Help:  "The explorer selects the file you switch to.",
-		Words: "explorer reveal select"},
-	{Key: "code.wikiFollow", Label: "Wiki follows the open file",
-		Section: "wiki", Type: "switch", Default: "true",
-		Help:  "Suggests pages for the file you are editing.",
-		Words: "wiki pages suggestions"},
-	{Key: "visual.openVisual", Label: "Open drawable files in Visual",
-		Section: "visual", Type: "switch", Default: "false",
-		Help:  "A coat of arms file you open shows drawn, not as code.",
-		Words: "coat visual view code"},
+		Section: "agents", AppOnly: true, Type: "permissions", Default: "",
+		Description: "A shell command of Claude's that starts with one of these is refused without asking you.",
+		Words:       "permissions shell bash terminal command deny refuse block rules agents"},
+	{Key: "agents.port", Label: "Port",
+		Section: "agents", AppOnly: true, Type: "port", Default: "47820", Min: 1024, Max: 65535,
+		Description: "Fixed, so an agent registers PMT once. PMT's tools listen on 127.0.0.1 only. A new port takes " +
+			"effect when PMT starts again, and each agent is registered again.",
+		Words: "mcp agents server port claude copilot codex"},
 }
 
 // ResolveFolders finds PMT's folders and makes those that are missing, except the trash.
@@ -482,15 +542,15 @@ func (c *ConfigFile) Write(change func(config *Config) error) error {
 	return nil
 }
 
-// LookupSetting returns a setting's value in a workspace, or the catalog's default. It returns
-// false if the catalog has no such setting.
+// LookupSetting returns a setting's value in a workspace: its own, else the app's, else the
+// default. No workspace is "". It returns false if there is no such setting.
 func (c *ConfigFile) LookupSetting(workspaceID, key string) (string, bool) {
-	row := slices.IndexFunc(Catalog, func(setting Setting) bool { return setting.Key == key })
-	if row < 0 {
+	setting, ok := findSetting(key)
+	if !ok {
 		return "", false
 	}
 
-	return c.Config().readSetting(workspaceID, Catalog[row]), true
+	return c.Config().readSetting(workspaceID, setting), true
 }
 
 // ListSetting returns the comma-separated parts of a list setting, omitting blank parts.
@@ -508,20 +568,24 @@ func (c *ConfigFile) ListSetting(workspaceID, key string) []string {
 }
 
 func (c Config) readSetting(workspaceID string, setting Setting) string {
-	values := c.Settings
-	if setting.Workspace {
-		values = nil
-		position := slices.IndexFunc(c.Workspaces, func(record Workspace) bool {
-			return record.ID == workspaceID
-		})
-		if position >= 0 {
-			values = c.Workspaces[position].Settings
+	for _, record := range c.Workspaces {
+		if value, ok := record.Settings[setting.Key]; ok && record.ID == workspaceID {
+			return value
 		}
 	}
 
-	if value, ok := values[setting.Key]; ok {
+	if value, ok := c.Settings[setting.Key]; ok {
 		return value
 	}
 
 	return setting.Default
+}
+
+func findSetting(key string) (Setting, bool) {
+	position := slices.IndexFunc(settings, func(setting Setting) bool { return setting.Key == key })
+	if position < 0 {
+		return Setting{}, false
+	}
+
+	return settings[position], true
 }

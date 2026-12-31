@@ -1,5 +1,3 @@
-<!-- Settings' Agents and tools section: the agents the pane runs, the files they follow, what they may do unasked,
-and PMT's tools for the agents you run yourself. -->
 <script lang="ts">
 import { shallowRef } from "vue";
 
@@ -45,7 +43,7 @@ import { computed } from "vue";
 
 import AgentLink from "@/components/AgentLink.vue";
 import AgentSignIn from "@/components/AgentSignIn.vue";
-import SettingsSection from "@/components/SettingsSection.vue";
+import SettingRow from "@/components/SettingRow.vue";
 import { confirm, copyText } from "@/lib/feedback";
 import { abbreviate, list, parseTime, splitError } from "@/lib/format";
 import { agentsQuery, nodeQuery } from "@/queries/agent";
@@ -72,10 +70,6 @@ const DOTS = "••••••••";
 
 const { highlight = "" } = defineProps<{ highlight?: string }>();
 const tab = defineModel<string>("tab", { default: "agents" });
-const emit = defineEmits<{
-  /** A file was opened in the editor, which the dialog covers. */
-  opened: [];
-}>();
 
 const agent = useAgentStore();
 const completion = useCompletionStore();
@@ -508,15 +502,21 @@ function mask(text: string): string {
           </template>
         </UCollapsible>
       </section>
-      <SettingsSection section="agents" :keys="['agents.completion']" :highlight="highlight" />
+      <SettingRow
+        setting-key="agents.completion"
+        :is-highlighted="highlight === 'agents.completion'"
+      />
       <p class="text-12 text-dimmed">
         Each agent signs in to its own account when a session first needs it, and PMT never sees it.
       </p>
     </template>
 
     <template #files>
-      <SettingsSection section="agents" :keys="['agents.following']" :highlight="highlight" />
-      <AgentFilesSection @opened="emit('opened')" />
+      <SettingRow
+        setting-key="agents.following"
+        :is-highlighted="highlight === 'agents.following'"
+      />
+      <AgentFilesSection />
     </template>
 
     <template #permissions>
@@ -628,7 +628,7 @@ function mask(text: string): string {
     </template>
 
     <template #outside>
-      <SettingsSection section="agents" :keys="['agents.port']" :highlight="highlight" />
+      <SettingRow setting-key="agents.port" :is-highlighted="highlight === 'agents.port'" />
       <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 border-b border-accented pb-5">
         <div class="min-w-0">
           <h2 class="text-13 font-semibold">Token</h2>

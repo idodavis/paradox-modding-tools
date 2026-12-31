@@ -1,6 +1,7 @@
 import { onActivated, onDeactivated, shallowRef, type Component, type ShallowRef } from "vue";
 import type { RouteRecordInfo } from "vue-router";
 
+import type { Workspace } from "@services/app/models";
 import { ALMANAC_HELP, ALMANAC_START } from "@/pages/almanac/help";
 import { CODE_HELP, CODE_START } from "@/pages/code/help";
 import { HEALTH_HELP, HEALTH_START } from "@/pages/health/help";
@@ -132,7 +133,7 @@ export const PANE_HELP: readonly HelpSection[] = [
   },
   {
     heading: "Setting up an agent",
-    text: "Settings, Agents and tools, sets an agent up. PMT installs it from the Agent Client Protocol's registry into its own folder, with Node when your system has none new enough. An agent signs in its own way: in PMT's Terminal, or in your browser.",
+    text: "Settings, Agents, sets an agent up. PMT installs it from the Agent Client Protocol's registry into its own folder, with Node when your system has none new enough. An agent signs in its own way: in PMT's Terminal, or in your browser.",
   },
   {
     heading: "Tools and permissions",
@@ -176,11 +177,11 @@ export const TOOL_CHOICES: { label: string; value: string }[] = WORKSPACE_TOOLS.
   value: tool,
 }));
 
-/** Returns the top bar's tabs that the settings show, in order. */
-export function listShownTools(): WorkspacePage[] {
-  const pages = useSettingsStore().value("appearance.pages").split(",");
-
-  return WORKSPACE_TOOLS.filter((tool) => pages.includes(tool));
+/** Returns the top bar's tabs that a value of their setting shows, in order. */
+export function listShownTools(
+  pages = useSettingsStore().value("appearance.pages"),
+): WorkspacePage[] {
+  return WORKSPACE_TOOLS.filter((tool) => pages.split(",").includes(tool));
 }
 
 /** Returns whether the kept-alive page that calls it is the one shown. */
@@ -192,10 +193,12 @@ export function useShown(): Readonly<ShallowRef<boolean>> {
   return shown;
 }
 
-/** Returns the route a workspace opens on: its home page if shown, else the first shown page. */
-export function homeRoute(workspaceId: string, homePage: string) {
-  const visible = listShownTools();
-  const name = visible.find((tool) => tool === homePage) ?? visible[0] ?? "code";
+/** Returns the route a workspace opens on: the page of its settings if shown, else the first that is. */
+export function homeRoute(record: Workspace) {
+  const settings = useSettingsStore();
+  const shown = listShownTools(settings.valueIn(record, "appearance.pages"));
+  const opensOn = settings.valueIn(record, "general.opensOn");
+  const name = shown.find((tool) => tool === opensOn) ?? shown[0] ?? "code";
 
-  return { name, params: { id: workspaceId } };
+  return { name, params: { id: record.id } };
 }

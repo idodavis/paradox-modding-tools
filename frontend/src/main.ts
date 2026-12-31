@@ -7,7 +7,7 @@ import ui from "@nuxt/ui/vue-plugin";
 import App from "./app/App.vue";
 import { router } from "./app/router";
 import { subscribeEvents } from "./app/events";
-import { isCancelled, reportError, showError, takeToasts, writeLog } from "./lib/feedback";
+import { isCancelled, reportError, takeToasts, writeLog } from "./lib/feedback";
 import { useAgentStore } from "./stores/agent";
 import { useCompletionStore } from "./stores/completion";
 import { useEditorStore } from "./stores/editor";
@@ -52,7 +52,7 @@ app.use(ui);
 app.use(router);
 // A page that cannot load would leave the click that asked for it showing
 // nothing.
-router.onError(showError);
+router.onError((error) => reportError(error, "router"));
 app.runWithContext(() => {
   subscribeEvents();
   // The stores that hold queries are made outside any component, which would take their queries with it when it

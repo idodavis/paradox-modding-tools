@@ -3,6 +3,7 @@ import type { CommandPaletteGroup, CommandPaletteItem, ContextMenuItem } from "@
 import { useQueryCache } from "@pinia/colada";
 import { useEventBus } from "@vueuse/core";
 import { Dialogs } from "@wailsio/runtime";
+import { isEqual } from "es-toolkit";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { computed } from "vue";
 
@@ -41,10 +42,14 @@ import { BACK_LABEL, IS_MAIN_WINDOW, THIS_ROW, THIS_WINDOW } from "./windows";
 /** createMod is the app's one Create a mod dialog, shown over whatever page or dialog is open. */
 const createMod = useOverlay().create(CreateModForm);
 
+/** The headings that Settings lists the commands under, in its order. */
+export const HEADINGS = ["Files and tabs", "Views", "Workspaces and mods", "PMT"] as const;
+
 /** A Command is one command: a menu item whose id names its area, such as `editor.save`. */
 export type Command = Omit<CommandPaletteItem, "kbds"> & {
   /** `<area>.<verb>`: editor.save, file.rename, editor.openAlmanac, window.popOut … */
   id: string;
+  heading: (typeof HEADINGS)[number];
   /** Whether the command applies now. One that does not is left out of the palette and its shortcut is off. */
   when: () => boolean;
   /** The keys of the command's shortcut, such as meta and K. */
@@ -55,14 +60,28 @@ export type Command = Omit<CommandPaletteItem, "kbds"> & {
 
 /** OWN_KEYS holds the commands a focused editor or input handles itself. Their shortcuts are off while typing. */
 const OWN_KEYS = new Set(["editor.undo", "editor.redo", "editor.find"]);
-/** BINDINGS is the setting that holds the shortcuts the user changed. */
-const BINDINGS = "shortcuts.bindings";
+/** The keys the editor has for itself, which no command can take. */
+export const EDITOR_KEYS: readonly { label: string; kbds: string[] }[] = [
+  { label: "Go to definition", kbds: ["F12"] },
+  { label: "Peek definition", kbds: ["alt", "F12"] },
+  { label: "Peek references", kbds: ["shift", "F12"] },
+  { label: "Rename", kbds: ["F2"] },
+  { label: "Suggest", kbds: ["meta", "Space"] },
+  { label: "Quick fix", kbds: ["meta", "."] },
+  { label: "Copy", kbds: ["meta", "C"] },
+  { label: "Cut", kbds: ["meta", "X"] },
+  { label: "Paste", kbds: ["meta", "V"] },
+  { label: "Select all", kbds: ["meta", "A"] },
+];
+const SHORTCUTS_SETTING = "shortcuts.bindings";
 
 const commandBus = useEventBus(COMMAND_BUS);
 const choicesBus = useEventBus<CommandPaletteGroup>("pmt.choices");
-const changedBindings = computed<Record<string, string[]>>(() => {
+const changedShortcuts = computed<Record<string, string[]>>(() => {
   try {
-    return JSON.parse(useSettingsStore().value(BINDINGS) || "{}") as Record<string, string[]>;
+    const changed = useSettingsStore().value(SHORTCUTS_SETTING) || "{}";
+
+    return JSON.parse(changed) as Record<string, string[]>;
   } catch {
     return {};
   }
@@ -92,6 +111,7 @@ const canShowAgent = () => IS_MAIN_WINDOW || THIS_WINDOW === "agent";
 export const COMMANDS: readonly Command[] = [
   {
     id: "palette.open",
+    heading: "Views",
     label: "Search and commands",
     icon: "i-lucide-search",
     kbds: ["meta", "K"],
@@ -101,6 +121,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.save",
+    heading: "Files and tabs",
     label: "Save",
     prefix: "Code:",
     icon: "i-lucide-save",
@@ -110,6 +131,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.saveAll",
+    heading: "Files and tabs",
     label: "Save all",
     prefix: "Code:",
     icon: "i-lucide-save-all",
@@ -119,6 +141,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.close",
+    heading: "Files and tabs",
     label: "Close the tab",
     icon: "i-lucide-x",
     kbds: ["meta", "W"],
@@ -131,6 +154,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.splitRight",
+    heading: "Files and tabs",
     label: "Split right",
     prefix: "Code:",
     icon: "i-lucide-columns-2",
@@ -140,6 +164,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.splitDown",
+    heading: "Files and tabs",
     label: "Split down",
     prefix: "Code:",
     icon: "i-lucide-rows-2",
@@ -148,6 +173,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.moveToNextGroup",
+    heading: "Files and tabs",
     label: "Move the editor into the next group",
     prefix: "Code:",
     icon: "i-lucide-arrow-right-to-line",
@@ -156,6 +182,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.format",
+    heading: "Files and tabs",
     label: "Format document",
     prefix: "Code:",
     icon: "i-lucide-align-left",
@@ -165,6 +192,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.foldAll",
+    heading: "Files and tabs",
     label: "Fold all in the file",
     prefix: "Code:",
     icon: "i-lucide-fold-vertical",
@@ -173,6 +201,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.unfoldAll",
+    heading: "Files and tabs",
     label: "Unfold all in the file",
     prefix: "Code:",
     icon: "i-lucide-unfold-vertical",
@@ -181,6 +210,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.find",
+    heading: "Files and tabs",
     label: "Find in the file",
     icon: "i-lucide-search",
     kbds: ["meta", "F"],
@@ -189,6 +219,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.findInFiles",
+    heading: "Views",
     label: "Find in files",
     prefix: "Code:",
     icon: "i-lucide-text-search",
@@ -198,6 +229,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.goToFile",
+    heading: "Files and tabs",
     label: "Go to file",
     icon: "i-lucide-file-search",
     kbds: ["meta", "P"],
@@ -206,6 +238,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.back",
+    heading: "Files and tabs",
     label: "Go back",
     icon: "i-lucide-arrow-left",
     kbds: ["alt", "arrowleft"],
@@ -214,6 +247,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.forward",
+    heading: "Files and tabs",
     label: "Go forward",
     icon: "i-lucide-arrow-right",
     kbds: ["alt", "arrowright"],
@@ -222,6 +256,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.openAlmanac",
+    heading: "Views",
     label: "Open the definition under the cursor",
     prefix: "Almanac:",
     icon: "i-lucide-git-branch",
@@ -231,6 +266,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.toggleWiki",
+    heading: "Views",
     label: "Show or hide the Wiki pane",
     prefix: "Code:",
     icon: "i-lucide-book-text",
@@ -240,6 +276,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.togglePanel",
+    heading: "Views",
     label: "Show or hide the bottom panel",
     prefix: "Code:",
     icon: "i-lucide-panel-bottom",
@@ -249,6 +286,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.toggleProblems",
+    heading: "Views",
     label: "Show or hide Problems",
     prefix: "Code:",
     icon: "i-lucide-circle-alert",
@@ -258,6 +296,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.undo",
+    heading: "Files and tabs",
     label: "Undo",
     icon: "i-lucide-undo-2",
     kbds: ["meta", "Z"],
@@ -266,6 +305,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.redo",
+    heading: "Files and tabs",
     label: "Redo",
     icon: "i-lucide-redo-2",
     kbds: ["meta", "Y"],
@@ -275,6 +315,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.new",
+    heading: "Files and tabs",
     label: "New file",
     icon: "i-lucide-file-plus",
     when: canChange,
@@ -282,6 +323,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.newFolder",
+    heading: "Files and tabs",
     label: "New folder",
     icon: "i-lucide-folder-plus",
     when: canChange,
@@ -289,6 +331,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.rename",
+    heading: "Files and tabs",
     label: "Rename",
     icon: "i-lucide-pencil",
     when: canChange,
@@ -308,6 +351,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.delete",
+    heading: "Files and tabs",
     label: "Delete",
     icon: "i-lucide-trash-2",
     color: "error",
@@ -316,6 +360,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.copyPath",
+    heading: "Files and tabs",
     label: "Copy the path",
     icon: "i-lucide-copy",
     when: hasFile,
@@ -323,6 +368,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.reveal",
+    heading: "Files and tabs",
     label: "Show in the file manager",
     icon: "i-lucide-folder-open",
     when: hasFile,
@@ -330,6 +376,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.copyToMod",
+    heading: "Files and tabs",
     label: "Copy into a mod…",
     icon: "i-lucide-copy-plus",
     when: () => canCopyToMod([activeFile()].flatMap((place) => place ?? [])),
@@ -337,6 +384,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "image.saveDds",
+    heading: "Files and tabs",
     label: "Save as DDS…",
     prefix: "Image:",
     icon: "i-lucide-file-image",
@@ -345,6 +393,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "explorer.reveal",
+    heading: "Views",
     label: "Reveal in explorer",
     prefix: "Code:",
     icon: "i-lucide-list-tree",
@@ -354,6 +403,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.lastCommit",
+    heading: "Files and tabs",
     label: "Active file with the last commit",
     prefix: "Compare:",
     icon: "i-lucide-git-compare",
@@ -374,6 +424,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.file",
+    heading: "Files and tabs",
     label: "Active file with another file",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -382,6 +433,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.game",
+    heading: "Files and tabs",
     label: "Active file with the game's copy",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -390,6 +442,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.selected",
+    heading: "Files and tabs",
     label: "Two files selected in the explorer",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -398,6 +451,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "publish.compare",
+    heading: "Files and tabs",
     label: "Compare this mod with Steam",
     prefix: "Publish:",
     icon: "i-lucide-cloud",
@@ -409,6 +463,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "code.mode",
+    heading: "Views",
     label: "Switch between Code and Visual",
     prefix: "Code:",
     icon: "i-lucide-eye",
@@ -425,6 +480,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "window.popOut",
+    heading: "Files and tabs",
     label: "Open the group in a new window",
     icon: "i-lucide-app-window",
     when: () =>
@@ -441,6 +497,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "window.dockBack",
+    heading: "Views",
     label: BACK_LABEL,
     icon: "i-lucide-panel-top-close",
     when: () => !IS_MAIN_WINDOW,
@@ -448,6 +505,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "window.reload",
+    heading: "PMT",
     label: "Reload the window",
     icon: "i-lucide-refresh-cw",
     when: () => true,
@@ -461,6 +519,7 @@ export const COMMANDS: readonly Command[] = [
   // The window that shows the panel carries this out, since it holds the shells.
   {
     id: "terminal.sendFile",
+    heading: "Files and tabs",
     label: "Send the file to the shell",
     prefix: "Code:",
     icon: "i-lucide-at-sign",
@@ -470,6 +529,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.stage",
+    heading: "Files and tabs",
     label: "Stage the file",
     icon: "i-lucide-plus",
     when: canUseGit,
@@ -479,6 +539,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.unstage",
+    heading: "Files and tabs",
     label: "Unstage the file",
     icon: "i-lucide-minus",
     when: canUseGit,
@@ -488,6 +549,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.commit",
+    heading: "Files and tabs",
     label: "Commit",
     icon: "i-lucide-git-commit-horizontal",
     when: () => useGitStore().repositories.length > 0,
@@ -498,6 +560,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.discard",
+    heading: "Files and tabs",
     label: "Discard the file's changes",
     icon: "i-lucide-undo",
     color: "error",
@@ -520,6 +583,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "visual.newCoat",
+    heading: "Files and tabs",
     label: "New coat of arms",
     prefix: "Coat of arms:",
     icon: "i-lucide-shield-plus",
@@ -528,6 +592,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "workspace.open",
+    heading: "Workspaces and mods",
     label: "Open a workspace",
     icon: "i-lucide-layout-grid",
     when: () => true,
@@ -535,6 +600,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "settings.open",
+    heading: "PMT",
     label: "Settings",
     icon: "i-lucide-settings",
     kbds: ["meta", ","],
@@ -543,6 +609,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "mod.create",
+    heading: "Workspaces and mods",
     label: "Create a new mod",
     icon: "i-lucide-folder-plus",
     when: isOpen,
@@ -550,6 +617,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "help.open",
+    heading: "PMT",
     label: "Help",
     icon: "i-lucide-circle-help",
     kbds: ["F1"],
@@ -558,6 +626,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "help.licenses",
+    heading: "PMT",
     label: "Licenses",
     icon: "i-lucide-scroll-text",
     when: () => true,
@@ -565,6 +634,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "docs.guide",
+    heading: "Workspaces and mods",
     label: "How to get the game's documentation",
     icon: "i-lucide-book-open",
     when: () => true,
@@ -572,6 +642,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "game.launch",
+    heading: "Workspaces and mods",
     label: "Launch the game",
     icon: "i-lucide-play",
     when: isOpen,
@@ -579,6 +650,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.togglePane",
+    heading: "Views",
     label: "Show or hide the agent pane",
     icon: "i-lucide-sparkles",
     kbds: ["meta", "alt", "I"],
@@ -587,6 +659,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.focus",
+    heading: "Views",
     label: "Ask the agent",
     icon: "i-lucide-message-circle",
     kbds: ["meta", "L"],
@@ -595,6 +668,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.startSession",
+    heading: "Views",
     label: "Start a new agent session",
     icon: "i-lucide-plus",
     when: () => canShowAgent() && isOpen() && !!useAgentStore().current,
@@ -606,6 +680,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.stop",
+    heading: "Views",
     label: "Stop the agent",
     icon: "i-lucide-square",
     when: () => useAgentStore().active?.state === "running",
@@ -616,6 +691,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.keepAll",
+    heading: "Views",
     label: "Keep all the agent's changes",
     icon: "i-lucide-check-check",
     when: () => canShowAgent() && !!useAgentStore().reviews?.length,
@@ -623,6 +699,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "agent.undoAll",
+    heading: "Views",
     label: "Undo all the agent's changes",
     icon: "i-lucide-undo-2",
     when: () => canShowAgent() && !!useAgentStore().reviews?.length,
@@ -634,11 +711,14 @@ export const COMMANDS: readonly Command[] = [
 export function registerShortcuts(): void {
   defineShortcuts(
     computed(() => {
-      const shortcuts: Record<string, { handler: () => void; usingInput: boolean }> = {};
-      for (const row of COMMANDS.filter((command) => command.when())) {
-        const handlers = extractShortcuts(listBindings(row).map((kbds) => ({ ...row, kbds })));
-        for (const [keys, handler] of Object.entries(handlers)) {
-          shortcuts[keys] = { handler, usingInput: !OWN_KEYS.has(row.id) };
+      const shortcuts: Record<string, { handler: (event: Event) => void; usingInput: boolean }> =
+        {};
+      for (const command of COMMANDS.filter((row) => row.when())) {
+        for (const kbds of listShortcuts(command).filter((keys) => keys.length)) {
+          shortcuts[joinShortcut(kbds)] = {
+            handler: (event) => command.onSelect?.(event),
+            usingInput: !OWN_KEYS.has(command.id),
+          };
         }
       }
 
@@ -647,45 +727,46 @@ export function registerShortcuts(): void {
   );
 }
 
-/** listDefaultBindings returns a command's own shortcuts. It is empty when it has none. */
-export function listDefaultBindings(command: Command): string[][] {
-  return [command.kbds, command.secondKbds].filter((kbds) => kbds !== undefined);
+/** Returns a command's shortcuts as PMT has them. One with none has an empty one, to be set. */
+export function listDefaultShortcuts(command: Command): string[][] {
+  return [command.kbds ?? [], ...(command.secondKbds ? [command.secondKbds] : [])];
 }
 
-/** listBindings returns a command's shortcuts as the user set them. */
-export function listBindings(command: Command): string[][] {
-  const changed = changedBindings.value[command.id];
+/** Returns a command's shortcuts as the user set them, one of them empty where it has none. */
+export function listShortcuts(command: Command): string[][] {
+  const changed = changedShortcuts.value[command.id];
 
-  return listDefaultBindings(command).map((own, slot) =>
+  return listDefaultShortcuts(command).map((own, slot) =>
     changed?.[slot] ? splitShortcut(changed[slot]) : own,
   );
 }
 
-/** writeBinding sets the shortcut in a slot of a command to the given keys, or restores its own if there are none. */
-export function writeBinding(command: Command, slot: number, kbds?: string[]): void {
-  const own = listDefaultBindings(command);
-  const next = listBindings(command).map((keys, index) =>
-    index === slot ? (kbds ?? own[index]) : keys,
-  );
-  const changed = { ...changedBindings.value };
-  if (next.every((keys, index) => joinShortcut(keys) === joinShortcut(own[index] ?? [])))
-    delete changed[command.id];
-  else changed[command.id] = next.map(joinShortcut);
-  useSettingsStore().write(BINDINGS, JSON.stringify(changed));
+/** Tells whether the user changed a shortcut of a command. */
+export function hasChangedShortcut(command: Command): boolean {
+  return command.id in changedShortcuts.value;
 }
 
-/** findBinding returns the command that has the given keys as one of its shortcuts. It is undefined if none does. */
-export function findBinding(kbds: string[]): Command | undefined {
+/** Gives a command other shortcuts, or its own again. */
+export function writeShortcuts(command: Command, shortcuts: string[][]): void {
+  const own = listDefaultShortcuts(command).map(joinShortcut);
+  const next = shortcuts.map(joinShortcut);
+  const changed = { ...changedShortcuts.value };
+  if (isEqual(next, own)) delete changed[command.id];
+  else changed[command.id] = next;
+  const text = Object.keys(changed).length ? JSON.stringify(changed) : "";
+  useSettingsStore().write(SHORTCUTS_SETTING, text);
+}
+
+/** Returns the command that has a shortcut, if any. */
+export function findByShortcut(kbds: string[]): Command | undefined {
   const shortcut = joinShortcut(kbds);
 
-  return COMMANDS.find((command) =>
-    listBindings(command).some((keys) => joinShortcut(keys) === shortcut),
-  );
+  return COMMANDS.find((command) => listShortcuts(command).map(joinShortcut).includes(shortcut));
 }
 
 /** listPressedKeys returns the keys of a key press as a command row writes them. */
 export function listPressedKeys(event: KeyboardEvent): string[] {
-  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key.toLowerCase();
+  const key = nameKey(event.key.toLowerCase());
 
   return [event.ctrlKey && "meta", event.shiftKey && "shift", event.altKey && "alt", key].filter(
     (part) => typeof part === "string",
@@ -701,7 +782,7 @@ export function findCommand(id: string): Command | undefined {
 export function findKbds(id: string): string[] {
   const command = findCommand(id);
 
-  return (command && listBindings(command)[0]) ?? [];
+  return (command && listShortcuts(command)[0]) ?? [];
 }
 
 /**
@@ -715,16 +796,24 @@ export function hideDisabled(groups: ContextMenuItem[][]): ContextMenuItem[][] {
     .filter((group) => group.length);
 }
 
-/** joinShortcut returns keys as Nuxt UI writes a shortcut, such as meta_shift_p. */
+/** Returns keys as Nuxt UI writes a shortcut, such as meta_shift_p. */
 export function joinShortcut(kbds: string[]): string {
-  return kbds.join("_").toLowerCase();
+  const shortcut = kbds.join("_").toLowerCase();
+
+  // Nuxt UI compares the space bar by its name only beside Alt.
+  return kbds.includes("alt") ? shortcut : shortcut.replace("space", " ");
 }
 
 /** splitShortcut returns a shortcut's keys as the command rows write them. */
 function splitShortcut(shortcut: string): string[] {
-  return shortcut
-    .split("_")
-    .map((key) => (key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key));
+  return shortcut.split("_").map(nameKey);
+}
+
+/** Returns a key as the command rows write it, such as K, F1 or arrowleft. */
+function nameKey(key: string): string {
+  if (key === " " || key === "space") return "Space";
+
+  return key.length === 1 || /^f\d+$/.test(key) ? key.toUpperCase() : key;
 }
 
 /** compare opens the compare of two files in Code, the first on the left. */

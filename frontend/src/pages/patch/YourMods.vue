@@ -356,7 +356,7 @@ function describeEmpty({ mod }: Card): string {
                   <SeverityMeter :segments="card.counts" :scale="busiest" />
                   <span class="flex items-center gap-2.5 text-11.5 whitespace-nowrap text-dimmed">
                     <span v-for="row in card.counts" :key="row.word">
-                      <b class="font-semibold" :style="{ color: `var(--ui-${row.color})` }">
+                      <b class="font-semibold" :class="`text-${row.color}`">
                         {{ describeCount(row.count) }}
                       </b>
                       {{ row.word }}
@@ -548,11 +548,9 @@ function describeEmpty({ mod }: Card): string {
                       }"
                       class="flex h-7.5 items-center gap-2.5 border-t border-default px-3 text-12 hover:bg-accented"
                     >
-                      <span
-                        class="min-w-0 truncate"
-                        :style="{ color: `var(--ui-${block.tone})` }"
-                        >{{ tie.title }}</span
-                      >
+                      <span class="min-w-0 truncate" :class="`text-${block.tone}`">{{
+                        tie.title
+                      }}</span>
                       <span class="grow" />
                       <span class="text-11 whitespace-nowrap text-dimmed">
                         {{ plural(tie.count, "file or use", "files and uses") }}

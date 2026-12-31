@@ -9,7 +9,6 @@ import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
 import type { WorkspaceSymbol } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import { toSentence } from "@/lib/format";
-import { settingsCatalogQuery } from "@/queries/app";
 import { symbolsQuery } from "@/queries/editor";
 import { checksQuery } from "@/queries/health";
 import { fileSearchQuery } from "@/queries/search";
@@ -19,7 +18,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 
-import { COMMANDS, findCommand, listBindings, openPage } from "./commands";
+import { COMMANDS, findCommand, listShortcuts, openPage } from "./commands";
 import {
   homeRoute,
   listShownTools,
@@ -61,7 +60,6 @@ const query = computed(() => (mode.value === "files" ? term.value : term.value.s
 const localization = computed(() => term.value.startsWith("#"));
 
 const { data: workspaces } = useQuery(workspacesQuery);
-const { data: catalog } = useQuery(settingsCatalogQuery);
 const { data: checks } = useQuery(checksQuery);
 const { data: files } = useQuery(() => ({
   ...fileSearchQuery({ query: query.value, limit: FILE_HITS }),
@@ -79,7 +77,7 @@ const available = computed((): { id: string; label: string; items: CommandPalett
   const activeId = workspace.activeId();
   const applicable = COMMANDS.filter((row) => row.when()).map((row) => ({
     ...row,
-    kbds: listBindings(row)[0],
+    kbds: listShortcuts(row)[0],
   }));
   const recentRows = recent.value.flatMap((id) => applicable.find((row) => row.id === id) ?? []);
   const pageNames: PageName[] = [
@@ -102,7 +100,7 @@ const available = computed((): { id: string; label: string; items: CommandPalett
     id: `workspace.${record.id}`,
     label: record.name,
     icon: record.id === activeId ? "i-lucide-check" : "i-lucide-folder",
-    onSelect: () => void router.push(homeRoute(record.id, record.homePage)),
+    onSelect: () => void router.push(homeRoute(record)),
   }));
 
   return [
@@ -186,20 +184,13 @@ useEventBus<CommandPaletteGroup>("pmt.choices").on((group) => {
 
 /** listSwitches lists the palette's switches: settings, pages and checks. It leaves out what would show nothing. */
 function listSwitches(): CommandPaletteItem[] {
-  const settingRows = catalog.value ?? [];
-  const findSetting = (key: string) => settingRows.find((setting) => setting.key === key);
-  const isOpen = !!workspace.activeId();
-  const switches = settingRows
-    .filter(
-      (setting) =>
-        setting.type === "switch" &&
-        (isOpen || !setting.workspace) &&
-        !settings.isHidden(setting.key),
-    )
+  const describeScope = (key: string) => (settings.isOwn(key) ? "Workspace" : "App");
+  const switches = (settings.rows ?? [])
+    .filter((setting) => setting.type === "switch" && !settings.isHidden(setting.key))
     .map((setting) =>
       makeToggle(
         `setting.${setting.key}`,
-        { label: setting.label, words: setting.words, scope: setting.workspace ? "Code" : "App" },
+        { label: setting.label, words: setting.words, scope: describeScope(setting.key) },
         settings.isOn(setting.key),
         (on) => settings.write(setting.key, String(on)),
       ),
@@ -210,8 +201,8 @@ function listSwitches(): CommandPaletteItem[] {
       `setting.appearance.pages.${tool}`,
       {
         label: `Show the ${PAGES[tool].title} page`,
-        words: findSetting("appearance.pages")?.words,
-        scope: "App",
+        words: settings.find("appearance.pages")?.words,
+        scope: describeScope("appearance.pages"),
       },
       shown.includes(tool),
       (on) => settings.writeItem("appearance.pages", tool, on),
@@ -219,13 +210,13 @@ function listSwitches(): CommandPaletteItem[] {
   );
   // The setting lists the checks turned off.
   const off = settings.value("code.checks").split(",");
-  const checkRows = (isOpen ? (checks.value ?? []) : []).map(({ code, label }) =>
+  const checkRows = (checks.value ?? []).map(({ code, label }) =>
     makeToggle(
       `setting.code.checks.${code}`,
       {
         label: `Check: ${label}`,
-        words: [code, findSetting("code.checks")?.words].join(" "),
-        scope: "Code",
+        words: [code, settings.find("code.checks")?.words].join(" "),
+        scope: describeScope("code.checks"),
       },
       !off.includes(code),
       (on) => settings.writeItem("code.checks", code, !on),
@@ -255,13 +246,8 @@ function makeToggle(
 
 /** listValues lists the palette's settings with a value. Each opens Settings at its row. */
 function listValues(): CommandPaletteItem[] {
-  const isOpen = !!workspace.activeId();
-
-  return (catalog.value ?? [])
-    .filter(
-      (setting) =>
-        setting.type !== "switch" && !LISTS.includes(setting.key) && (isOpen || !setting.workspace),
-    )
+  return (settings.rows ?? [])
+    .filter((setting) => setting.type !== "switch" && !LISTS.includes(setting.key))
     .map((setting) => ({
       id: `setting.${setting.key}`,
       label: setting.label,

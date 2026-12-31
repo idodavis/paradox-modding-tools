@@ -89,13 +89,14 @@ const { mutate: resetData, isLoading: resettingData } = useMutation({
 });
 
 /**
- * open goes to a workspace's home page, which makes it the active one. Given an action, it stays on the page where the
- * workspace is already open, and runs the action once the workspace is open. It runs nothing if the page change fails.
+ * Goes to the page a workspace opens on, which makes it the active one. Given an action, it stays
+ * on the page where the workspace is already open, and runs the action once the workspace is open.
+ * It runs nothing if the page change fails.
  */
 async function open(record: Workspace, action?: () => void): Promise<void> {
   if (!action || record.id !== store.activeId() || !store.isOpen()) {
-    // This page stays where another app window shows the home page, with the workspace switched.
-    const failure = await router.push(homeRoute(record.id, record.homePage));
+    // This page stays where another app window shows the other, with the workspace switched.
+    const failure = await router.push(homeRoute(record));
     if (!action || (failure && record.id !== store.activeId())) return;
     await until(() => store.isOpen()).toBe(true, { timeout: 10_000 });
   }
@@ -103,9 +104,9 @@ async function open(record: Workspace, action?: () => void): Promise<void> {
   action();
 }
 
-/** openSettings opens Settings on a workspace, opening the workspace first if it is not the open one. */
+/** Opens Settings on a workspace's own page, and the workspace first if it is not the open one. */
 function openSettings(record: Workspace): Promise<void> {
-  return open(record, () => commandBus.emit("settings.open"));
+  return open(record, () => commandBus.emit("settings.open", "workspace"));
 }
 
 /** openModDialog opens the new mod dialog, or Make a new mod if no workspace is open. */

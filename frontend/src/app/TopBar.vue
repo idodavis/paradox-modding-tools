@@ -20,20 +20,13 @@ import { gamesQuery, useRescan, workspacesQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { useSeenPatch } from "@/stores/patchSeen";
 import { gameIcon, useSettingsStore } from "@/stores/settings";
-import {
-  COMMAND_BUS,
-  describeWindow,
-  pageWindow,
-  POP_OUT_PAGES,
-  THIS_WINDOW,
-  useWindowsStore,
-} from "@/stores/windows";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 import { findKbds } from "./commands";
 import { homeRoute, isWorkspacePage, listShownTools, PAGES, type WorkspacePage } from "./pages";
+import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
-const IS_MAIN = THIS_WINDOW === "main";
 const ROUND = System.IsLinux();
 const SQUARE_BUTTON = "flex w-11.5 items-center justify-center text-toned";
 const ROUND_BUTTON =
@@ -87,7 +80,7 @@ const tools = computed(listShownTools);
 const activeIcon = computed(() => gameIcon(activeGame.value));
 const { mutate: rescan } = useRescan();
 
-if (IS_MAIN)
+if (IS_MAIN_WINDOW)
   onScopeDispose(Events.On("workspace:game-exited", ({ data }) => void announceExit(data)));
 
 const maximized = shallowRef(false);
@@ -119,11 +112,6 @@ const compact = computed(
     width.value > 0 &&
     width.value < (1110 * (Number(settings.value("appearance.scale")) || 100)) / 100,
 );
-
-/** isPopped reports whether a page is shown in a window of its own. */
-const isPopped = (name: WorkspacePage) => !!windows.holderOfPage(name);
-/** canPopOut reports whether a page can open in a window of its own. Code stays in the main window. */
-const canPopOut = (name: WorkspacePage) => POP_OUT_PAGES.includes(name);
 
 // The full path each page was last shown at, by its path without the query.
 const paths = reactive(new Map<string, string>());
@@ -229,19 +217,22 @@ function tabClass(isShown: boolean): string[] {
   return [TAB, isShown ? "border-b-primary text-highlighted" : "text-toned hover:text-highlighted"];
 }
 
-/** tabMenu returns a tab's context menu. Code stays in the main window. */
+/** tabMenu returns a tab's context menu. */
 function tabMenu(name: WorkspacePage): ContextMenuItem[] {
-  if (!canPopOut(name)) return [];
-  if (!isPopped(name))
+  if (!windows.isPoppedOut(name))
     return [
-      { label: "Open in a new window", icon: "i-lucide-app-window", onSelect: () => popOut(name) },
+      {
+        label: "Open in a new window",
+        icon: "i-lucide-app-window",
+        onSelect: () => windows.popOut(name),
+      },
     ];
 
   return [
     {
       label: "Show window",
       icon: "i-lucide-app-window",
-      onSelect: () => windows.showWindow(pageWindow(name)),
+      onSelect: () => windows.showWindow(name),
     },
     {
       label: "Back into the main window",
@@ -251,17 +242,10 @@ function tabMenu(name: WorkspacePage): ContextMenuItem[] {
   ];
 }
 
-/** popOut opens a page in a window of its own and shows another page here, Code if no other tab is free. */
-function popOut(name: WorkspacePage): void {
-  windows.popOut(pageWindow(name));
-  const next = tools.value.find((tool) => tool !== name && !isPopped(tool)) ?? "code";
-  if (route.name === name) void router.push({ name: next, params: { id: workspace.activeId() } });
-}
-
 /** dockPage closes a page's window and shows the page here as it was last shown. */
 async function dockPage(name: WorkspacePage): Promise<void> {
-  windows.closeOther(pageWindow(name));
-  await until(() => !isPopped(name)).toBe(true, { timeout: 5_000 });
+  windows.closeOther(name);
+  await until(() => !windows.isPoppedOut(name)).toBe(true, { timeout: 5_000 });
   await router.push(resolveTabLink(name));
 }
 
@@ -333,12 +317,12 @@ function styleButton(region: string): string[] {
   >
     <!-- The logo opens the Library; another window has no Library, so there it is the logo alone. -->
     <component
-      :is="IS_MAIN ? RouterLink : 'span'"
-      :to="IS_MAIN ? { name: 'library' } : undefined"
-      :aria-label="IS_MAIN ? 'Library' : 'PMT'"
+      :is="IS_MAIN_WINDOW ? RouterLink : 'span'"
+      :to="IS_MAIN_WINDOW ? { name: 'library' } : undefined"
+      :aria-label="IS_MAIN_WINDOW ? 'Library' : 'PMT'"
       class="-my-px flex shrink-0 items-center gap-1.5 self-stretch border-y-2 border-transparent px-1 text-13 font-semibold text-highlighted"
       :class="[
-        IS_MAIN && 'hover:bg-accented',
+        IS_MAIN_WINDOW && 'hover:bg-accented',
         (route.name === 'library' || route.name === 'new-mod' || route.name === 'wizard') &&
           'border-b-primary',
       ]"
@@ -357,7 +341,7 @@ function styleButton(region: string): string[] {
     </component>
     <span class="mx-1 h-4.5 w-px shrink-0 bg-accented" />
 
-    <template v-if="IS_MAIN">
+    <template v-if="IS_MAIN_WINDOW">
       <UDropdownMenu
         :items="switcher"
         :content="{ align: 'start' }"
@@ -401,18 +385,13 @@ function styleButton(region: string): string[] {
         v-if="active"
         class="-my-px ms-1 flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden"
       >
-        <UContextMenu
-          v-for="name in tools"
-          :key="name"
-          :items="tabMenu(name)"
-          :disabled="!canPopOut(name)"
-        >
+        <UContextMenu v-for="name in tools" :key="name" :items="tabMenu(name)">
           <button
-            v-if="isPopped(name)"
+            v-if="windows.isPoppedOut(name)"
             type="button"
             :class="tabClass(false)"
             :aria-label="`${PAGES[name].title}, in its own window`"
-            @click="windows.showWindow(pageWindow(name))"
+            @click="windows.showWindow(name)"
           >
             <UIcon :name="PAGES[name].icon" class="size-4" />
             <span v-if="!compact">{{ PAGES[name].title }}</span>
@@ -433,7 +412,7 @@ function styleButton(region: string): string[] {
                 :title="tabDots[name]?.title"
               />
             </RouterLink>
-            <UTooltip v-if="route.name === name && canPopOut(name)" text="Open in a new window">
+            <UTooltip v-if="route.name === name" text="Open in a new window">
               <UButton
                 icon="i-lucide-app-window"
                 variant="ghost"
@@ -441,7 +420,7 @@ function styleButton(region: string): string[] {
                 square
                 aria-label="Open in a new window"
                 :ui="{ leadingIcon: 'size-3.5' }"
-                @click="popOut(name)"
+                @click="windows.popOut(name)"
               />
             </UTooltip>
           </div>
@@ -455,7 +434,7 @@ function styleButton(region: string): string[] {
       class="flex min-w-12 grow items-center gap-2 truncate text-13"
       @dblclick="Window.ToggleMaximise()"
     >
-      <span class="font-medium text-highlighted">{{ describeWindow(THIS_WINDOW) }}</span>
+      <span class="font-medium text-highlighted">{{ windows.describeWindow(THIS_WINDOW) }}</span>
       <span class="truncate text-dimmed">{{ active?.record.name }}</span>
     </span>
     <!-- Narrowed, the search bar drops its keys, its label and then itself, before any tab gives way. -->
@@ -480,7 +459,7 @@ function styleButton(region: string): string[] {
     <span :class="CAPTION" class="min-w-6 grow" @dblclick="Window.ToggleMaximise()" />
 
     <UTooltip
-      v-if="IS_MAIN && route.name && isWorkspacePage(route.name)"
+      v-if="IS_MAIN_WINDOW && route.name && isWorkspacePage(route.name)"
       text="Agent pane"
       :kbds="findKbds('agent.togglePane')"
     >

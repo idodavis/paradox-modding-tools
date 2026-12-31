@@ -5,10 +5,12 @@ import type { Site } from "@services/workspace/models";
 
 export const HEALTH_QUERY_KEYS = {
   root: ["health"] as const,
+  /** Covers what never changes and is read with no workspace open, so no event names it. */
+  tables: ["health-tables"] as const,
+  checks: () => [...HEALTH_QUERY_KEYS.tables, "checks"] as const,
+  severities: () => [...HEALTH_QUERY_KEYS.tables, "severities"] as const,
+  topics: () => [...HEALTH_QUERY_KEYS.tables, "topics"] as const,
   report: (order: string[]) => [...HEALTH_QUERY_KEYS.root, "report", order] as const,
-  checks: () => [...HEALTH_QUERY_KEYS.root, "checks"] as const,
-  severities: () => [...HEALTH_QUERY_KEYS.root, "severities"] as const,
-  topics: () => [...HEALTH_QUERY_KEYS.root, "topics"] as const,
   overview: () => [...HEALTH_QUERY_KEYS.root, "overview"] as const,
   errorLog: () => [...HEALTH_QUERY_KEYS.root, "error-log"] as const,
   compared: (left: Site, right: Site) =>

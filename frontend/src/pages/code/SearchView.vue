@@ -1,6 +1,6 @@
 <!-- The sidebar's search: the query form, the hits grouped by file, and Replace behind a confirmation. -->
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
 import { useEventBus, watchDebounced } from "@vueuse/core";
 import { sumBy } from "es-toolkit";
@@ -12,7 +12,7 @@ import { rootsQuery } from "@/queries/workspace";
 import { tabId, useEditorStore } from "@/stores/editor";
 import { useSearchStore } from "@/stores/search";
 import { offerUndo, useUndoStore } from "@/stores/undo";
-import { COMMAND_BUS } from "@/stores/windows";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 import * as searchApi from "@services/search/service";
 import type { Site } from "@services/workspace/models";
@@ -23,16 +23,10 @@ const OPEN_HITS = 500;
 
 const editor = useEditorStore();
 const search = useSearchStore();
+const windows = useWindowsStore();
 const workspace = useWorkspaceStore();
 
-const text = shallowRef("");
 const replacement = shallowRef("");
-const isRegexp = shallowRef(false);
-const matchCase = shallowRef(false);
-const wholeWord = shallowRef(false);
-const include = shallowRef("");
-const exclude = shallowRef("");
-const disabled = shallowRef(new Set<string>());
 // The files the user clicked. Each shows the opposite of its default fold.
 const flips = shallowRef(new Set<string>());
 
@@ -56,20 +50,16 @@ const origins = computed(() => [
       .filter((origin) => origin !== ORIGIN_AGENT_FOLDER),
   ),
 ]);
-const query = computed<TextSearch>(() => ({
-  text: text.value,
-  isRegexp: isRegexp.value,
-  matchCase: matchCase.value,
-  wholeWord: wholeWord.value,
-  include: include.value,
-  exclude: exclude.value,
-  origins: origins.value.filter((origin) => !disabled.value.has(origin)),
-}));
+const query = computed<TextSearch>(() => {
+  const { leftOut, ...asked } = search.form;
+
+  return { ...asked, origins: origins.value.filter((origin) => !leftOut.includes(origin)) };
+});
 // A folded file's lines are not split around their match until it opens.
 const files = computed(() => {
   let lineCount = 0;
 
-  return search.current().files.map(({ place, hits }) => {
+  return search.files.map(({ place, hits }) => {
     const count = hits?.length ?? 0;
     const open = lineCount < OPEN_HITS !== flips.value.has(place.foldedPath);
     if (open) lineCount += count;
@@ -81,30 +71,32 @@ const files = computed(() => {
 const count = computed(() => files.value.reduce((sum, file) => sum + file.count, 0));
 
 const TOGGLES = [
-  { label: "Regular expression", icon: "i-lucide-regex", state: isRegexp },
-  { label: "Match case", icon: "i-lucide-case-sensitive", state: matchCase },
-  { label: "Whole word", icon: "i-lucide-whole-word", state: wholeWord },
-];
+  { label: "Regular expression", icon: "i-lucide-regex", field: "isRegexp" },
+  { label: "Match case", icon: "i-lucide-case-sensitive", field: "matchCase" },
+  { label: "Whole word", icon: "i-lucide-whole-word", field: "wholeWord" },
+] as const;
 const GLOBS = [
-  { label: "Files to include", text: include, placeholder: "common/**, *.txt" },
-  { label: "Files to exclude", text: exclude, placeholder: "gfx/**" },
-];
+  { label: "Files to include", field: "include", placeholder: "common/**, *.txt" },
+  { label: "Files to exclude", field: "exclude", placeholder: "gfx/**" },
+] as const;
 
-watchDebounced([text, isRegexp, matchCase, wholeWord, include, exclude, disabled], run, {
-  debounce: 300,
-});
+watchDebounced(() => search.form, run, { debounce: 300, deep: true });
+// Where Code has gone, its search runs again, once the folders to search are known.
+watch(
+  () => windows.holds("code") && !!roots.value,
+  (isReady) => isReady && !search.query && !search.title && run(),
+  { immediate: true },
+);
 
-/** run starts the search the form describes, if it has a text. */
+/** Starts the search the form describes, if it has a text and Code is in this app window. */
 function run(): void {
-  if (text.value.trim()) search.search(query.value);
+  if (windows.holds("code") && search.form.text.trim()) search.search(query.value);
 }
 
 /** tick includes an origin in the search if ticked, else excludes it. */
 function tick(origin: string, isTicked: boolean): void {
-  const next = new Set(disabled.value);
-  if (isTicked) next.delete(origin);
-  else next.add(origin);
-  disabled.value = next;
+  const others = search.form.leftOut.filter((other) => other !== origin);
+  search.form.leftOut = isTicked ? others : [...others, origin];
 }
 
 /** describe splits a hit's line around its match, with the text before the match trimmed at its start. */
@@ -135,12 +127,12 @@ function flip(key: string): void {
 
 const { mutate: replaceAll } = useMutation({
   mutation: async () => {
-    const body = `Every match of “${text.value}” in the mods' files becomes “${replacement.value}”. The game's files are not changed, and a file with unsaved text stays unsaved.`;
+    const { text } = search.form;
+    const body = `Every match of “${text}” in the mods' files becomes “${replacement.value}”. The game's files are not changed, and a file with unsaved text stays unsaved.`;
     if (!(await confirm.open({ title: "Replace all?", body, confirm: "Replace all" }))) return;
 
-    const step = await useUndoStore().edit(
-      `Replaced “${text.value}” with “${replacement.value}”`,
-      () => searchApi.ReplaceText(query.value, replacement.value),
+    const step = await useUndoStore().edit(`Replaced “${text}” with “${replacement.value}”`, () =>
+      searchApi.ReplaceText(query.value, replacement.value),
     );
     if (!step) return;
     const replaced = sumBy(step.parts, ({ redo }) => redo.edits?.length ?? 0);
@@ -159,7 +151,7 @@ const { mutate: replaceAll } = useMutation({
     <div class="flex shrink-0 flex-col gap-2.5 p-2.5" @keydown.enter="run">
       <UInput
         ref="textBox"
-        v-model="text"
+        v-model="search.form.text"
         placeholder="Search"
         size="sm"
         autofocus
@@ -167,24 +159,24 @@ const { mutate: replaceAll } = useMutation({
       >
         <template #trailing>
           <UButton
-            v-if="text"
+            v-if="search.form.text"
             icon="i-lucide-x"
             size="xs"
             square
             variant="ghost"
             aria-label="Clear"
-            @click="text = ''"
+            @click="search.form.text = ''"
           />
           <UTooltip v-for="option in TOGGLES" :key="option.label" :text="option.label">
             <UButton
               :icon="option.icon"
               size="xs"
               square
-              :color="option.state.value ? 'primary' : 'neutral'"
-              :variant="option.state.value ? 'soft' : 'ghost'"
+              :color="search.form[option.field] ? 'primary' : 'neutral'"
+              :variant="search.form[option.field] ? 'soft' : 'ghost'"
               :aria-label="option.label"
-              :aria-pressed="option.state.value"
-              @click="option.state.value = !option.state.value"
+              :aria-pressed="search.form[option.field]"
+              @click="search.form[option.field] = !search.form[option.field]"
             />
           </UTooltip>
         </template>
@@ -207,7 +199,7 @@ const { mutate: replaceAll } = useMutation({
               square
               variant="ghost"
               aria-label="Replace all"
-              :disabled="!text.trim()"
+              :disabled="!search.form.text.trim()"
               @click="replaceAll()"
             />
           </UTooltip>
@@ -215,20 +207,20 @@ const { mutate: replaceAll } = useMutation({
       </UInput>
       <UFormField v-for="glob in GLOBS" :key="glob.label" :label="glob.label">
         <UInput
-          v-model="glob.text.value"
+          v-model="search.form[glob.field]"
           :placeholder="glob.placeholder"
           size="sm"
           class="w-full font-mono"
           :ui="{ trailing: 'pe-1' }"
         >
-          <template v-if="glob.text.value" #trailing>
+          <template v-if="search.form[glob.field]" #trailing>
             <UButton
               icon="i-lucide-x"
               size="xs"
               square
               variant="ghost"
               aria-label="Clear"
-              @click="glob.text.value = ''"
+              @click="search.form[glob.field] = ''"
             />
           </template>
         </UInput>
@@ -238,7 +230,7 @@ const { mutate: replaceAll } = useMutation({
           <UCheckbox
             v-for="origin in origins"
             :key="origin"
-            :model-value="!disabled.has(origin)"
+            :model-value="!search.form.leftOut.includes(origin)"
             @update:model-value="tick(origin, !!$event)"
           >
             <template #label>
@@ -251,17 +243,15 @@ const { mutate: replaceAll } = useMutation({
       </UFormField>
     </div>
     <section
-      v-if="search.current().title || (text.trim() && search.current().query)"
+      v-if="search.title || (search.form.text.trim() && search.query)"
       class="flex min-h-0 flex-1 flex-col border-t border-default pt-1"
     >
       <p class="flex shrink-0 flex-wrap items-center gap-x-2 px-2.5 pb-1 text-11 text-dimmed">
-        <span v-if="search.current().title" class="font-medium text-toned">{{
-          search.current().title
-        }}</span>
+        <span v-if="search.title" class="font-medium text-toned">{{ search.title }}</span>
         {{ plural(count, "result") }} in {{ plural(files.length, "file") }}
-        <span v-if="search.current().running">· searching…</span>
+        <span v-if="search.running">· searching…</span>
         <UBadge
-          v-if="search.current().capped"
+          v-if="search.capped"
           label="Stopped here: narrow the search to see the rest"
           color="warning"
           variant="subtle"
@@ -306,10 +296,7 @@ const { mutate: replaceAll } = useMutation({
             </button>
           </template>
         </template>
-        <p
-          v-if="!files.length && !search.current().running"
-          class="px-2.5 py-1 text-12 text-dimmed"
-        >
+        <p v-if="!files.length && !search.running" class="px-2.5 py-1 text-12 text-dimmed">
           No results.
         </p>
       </div>

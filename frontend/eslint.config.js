@@ -64,8 +64,8 @@ export default defineConfigWithVueTs(
     ["src/stores/**", "src/app/**"],
     [
       {
-        regex: "^(\\.\\./|@/)pages/(?!code/editor/)",
-        message: "the frame and the stores reach a page only through the router",
+        regex: "^(\\.\\./|@/)pages/(?!code/editor/|\\w+/help$)",
+        message: "the frame and the stores reach a page only through its row in app/pages.ts",
       },
     ],
   ),

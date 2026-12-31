@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as app$0 from "../../../../../paradox-modding-tools/services/app/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as mcp$0 from "../../../../../paradox-modding-tools/services/mcp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -16,9 +19,6 @@ import type * as publish$0 from "../../../../../paradox-modding-tools/services/p
 import type * as search$0 from "../../../../../paradox-modding-tools/services/search/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as wiki$0 from "../../../../../paradox-modding-tools/services/wiki/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as workspace$0 from "../../../../../paradox-modding-tools/services/workspace/models.js";
 
 declare module "@wailsio/runtime" {
@@ -26,27 +26,26 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "agent:changed": string;
             "app:config-changed": string;
-            "app:window-closed": string;
+            "app:jobs-changed": void;
+            "app:layout-changed": void;
+            "app:window-asked": app$0.WindowRequest;
             "app:window-closing": string;
             "git:changed": string;
             "git:output": string;
-            "git:running": string;
             "health:error-log-changed": void;
             "mcp:access-token-created": void;
             "mcp:show": mcp$0.Show;
-            "patchcenter:updated": string;
+            "patchcenter:updated": void;
             "publish:listing-changed": string;
             "publish:progress": publish$0.Progress;
             "search:hits": search$0.Hits;
             "terminal:shell-exited": string;
             "terminal:shell-started": string;
-            "wiki:progress": wiki$0.Progress;
-            "wiki:updated": string;
+            "wiki:updated": void;
             "workspace:closed": {};
             "workspace:failed": string;
             "workspace:file-changed": workspace$0.FileChange[] | null;
             "workspace:game-exited": boolean;
-            "workspace:install-progress": workspace$0.ScanProgress;
             "workspace:install-scanned": string;
             "workspace:opened": string;
             "workspace:review-changed": string;

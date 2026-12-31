@@ -10,8 +10,8 @@
 // [Service.Run] executes an arbitrary git command in a repository folder and emits [EventChanged]
 // even when git fails, since a failed command can still alter working files; [Service.Discard],
 // [Service.Merge], [Service.Pull] and [Service.DeleteBranch] wrap commands with merge-conflict and
-// unmerged-branch rules. Long commands emit [EventRunning] while active, and every stderr line git
-// writes is emitted on [EventOutput].
+// unmerged-branch rules. A long command is a job of [app.Jobs], and every stderr line git writes is
+// emitted on [EventOutput].
 package git
 
 import (
@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +30,7 @@ import (
 
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/program"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -38,13 +38,11 @@ import (
 const (
 	EventOutput  = "git:output"
 	EventChanged = "git:changed"
-	EventRunning = "git:running"
 )
 
 func init() {
 	application.RegisterEvent[string](EventOutput)
 	application.RegisterEvent[string](EventChanged)
-	application.RegisterEvent[string](EventRunning)
 }
 
 var gitVariables = []string{
@@ -64,8 +62,8 @@ var commandLabels = map[string]string{
 // A Service runs the system git binary over writable workspace repositories.
 type Service struct {
 	Workspace *workspace.Service
+	Jobs      *app.Jobs
 
-	running atomic.Int32
 	gitOnce sync.Once
 	gitPath string
 	gitErr  error
@@ -90,22 +88,27 @@ func (s *Service) IsInstalled() bool {
 	return err == nil
 }
 
-// Run executes git with args in folder and emits [EventChanged] afterward. Commands that may run
-// slowly also emit [EventRunning] while active.
+// Run executes git with args in folder and emits [EventChanged] afterward. A command that may run
+// slowly is a job, which does not fail where git stops at merge conflicts.
 func (s *Service) Run(folder string, args ...string) (string, error) {
-	if label := describeCommand(args); label != "" {
-		s.running.Add(1)
-		application.Get().Event.Emit(EventRunning, label)
+	defer application.Get().Event.Emit(EventChanged, folder)
 
-		defer func() {
-			if s.running.Add(-1) == 0 {
-				application.Get().Event.Emit(EventRunning, "")
-			}
-		}()
+	title := describeCommand(args)
+	if title == "" {
+		return s.run(folder, args...)
 	}
 
-	stdout, err := s.run(folder, args...)
-	application.Get().Event.Emit(EventChanged, folder)
+	var stdout string
+	var err error
+	job := app.Job{ID: folder, Kind: app.JobGit, Title: title}
+	_ = s.Jobs.Run(job, func(func(string, int)) error {
+		stdout, err = s.run(folder, args...)
+		if isConflict(stdout) {
+			return nil
+		}
+
+		return err
+	})
 
 	return stdout, err
 }
@@ -213,11 +216,15 @@ func (s *Service) Discard(root string, paths []string) error {
 // as non-errors.
 func (s *Service) Merge(root, name string) error {
 	stdout, err := s.Run(root, "merge", "--no-edit", name)
-	if err != nil && !strings.Contains(stdout, "CONFLICT") {
-		return err
+	if isConflict(stdout) {
+		return nil
 	}
 
-	return nil
+	return err
+}
+
+func isConflict(stdout string) bool {
+	return strings.Contains(stdout, "CONFLICT")
 }
 
 // Pull pulls a remote branch formatted as "remote/branch" into the current branch.

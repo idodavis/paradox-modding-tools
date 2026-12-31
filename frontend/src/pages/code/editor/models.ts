@@ -1,8 +1,10 @@
 import { useDebounceFn } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
+import { union, uniqBy } from "es-toolkit";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { shallowReactive } from "vue";
 
+import { findAppWindow, THIS_WINDOW } from "@/app/windows";
 import { confirm } from "@/lib/feedback";
 import { isWithin } from "@/lib/file";
 import { list, plural } from "@/lib/format";
@@ -11,6 +13,8 @@ import { type Colors, paintModel } from "@/lib/syntax";
 import { legendQuery } from "@/queries/editor";
 import { placeQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
+import { useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { Encoding } from "@internal/files/models";
 import * as editorApi from "@services/editor/service";
@@ -55,10 +59,18 @@ const MARKER_SEVERITIES: Record<string, monaco.MarkerSeverity> = {
 // Each map and set is by folded path.
 const models = shallowReactive(new Map<string, Model>());
 const opening = new Map<string, Promise<Model | null>>();
-const closedWhileOpening = new Set<string>();
+const closedWhileOpening = new Map<string, boolean>();
 const binaries = shallowReactive(new Set<string>());
 
 export function setupModels(): void {
+  // Go's buffers go with the workspace, and one that opens again needs the unsaved text anew.
+  Events.On("workspace:closed", () => {
+    for (const model of models.values()) {
+      void takeTurn(model, () => {
+        if (model.unsaved) model.sentVersion = -1;
+      });
+    }
+  });
   Events.On("workspace:opened", () => {
     models.forEach((model) => void readAgain(model).then(() => judge(model)));
   });
@@ -78,14 +90,17 @@ function judgeAll(): void {
   models.forEach((model) => void judge(model));
 }
 
-/** Returns a file's model, made from its text if there is none yet, or null for a binary file. */
-export function openModel(place: Place): Promise<Model | null> {
+/**
+ * Returns a file's model, or null for a binary file. Where there is none yet, one is made from the
+ * file's text, with the caret at the start of the given line.
+ */
+export function openModel(place: Place, line = 1): Promise<Model | null> {
   const model = models.get(place.foldedPath);
   if (model) return Promise.resolve(model);
   closedWhileOpening.delete(place.foldedPath);
   let pending = opening.get(place.foldedPath);
   if (!pending) {
-    pending = load(place).finally(() => opening.delete(place.foldedPath));
+    pending = load(place, line).finally(() => opening.delete(place.foldedPath));
     opening.set(place.foldedPath, pending);
   }
 
@@ -173,17 +188,20 @@ export function keepDisk(model: Model): Promise<void> {
   });
 }
 
-/** Closes a file's model and Go's buffer of it. A model still opening closes once it has opened. */
-export function closeModel(key: string): void {
+/**
+ * Closes a file's model, and Go's buffer of it unless that keeps its text for another app window. A
+ * model still opening closes once it has opened.
+ */
+export function closeModel(key: string, keepsText = false): void {
   const model = models.get(key);
   if (!model) {
-    if (opening.has(key)) closedWhileOpening.add(key);
+    if (opening.has(key)) closedWhileOpening.set(key, keepsText);
 
     return;
   }
 
   model.model.dispose();
-  void takeTurn(model, () => editorApi.CloseFile(model.place.path));
+  if (!keepsText) void takeTurn(model, () => editorApi.CloseFile(model.place.path));
 }
 
 /** Moves a file's model to the file's new place, with its text, caret and unsaved state. */
@@ -192,19 +210,30 @@ export function renameModel(key: string, place: Place): void {
   if (!old) return;
   const text = old.model.getValue();
   closeModel(key);
-  const model = buildModel(place, { ...old, text });
-  model.caret = old.caret;
-  void judge(model);
+  void judge(buildModel(place, { ...old, text }));
 }
 
 /**
- * Asks whether to save the unsaved models before the given action, such as "Closing PMT". Returns
- * false if the user cancels, or if a file changed on disk and must be looked at first.
+ * Asks whether to save the unsaved files of every app window before the given action, such as
+ * "Closing PMT". Returns false if the user cancels, or if a file changed on disk and must be looked
+ * at first.
  */
 export async function saveUnsaved(action: string): Promise<boolean> {
-  const unsaved = unsavedModels();
+  // Go has no text while no workspace is open, and an answer would wait for one that is opening.
+  const isOpen = useWorkspaceStore().isOpen();
+  const holders = isOpen ? [] : describeHolders();
+  if (holders.length) {
+    const title = `${action} without saving?`;
+    const body = `${list(holders)} may hold text that is not saved. It can be saved once the workspace is open.`;
+
+    return (await confirm.open({ title, body, confirm: "Go on" })) === true;
+  }
+
+  const held = isOpen ? await workspace.ListUnsaved() : [];
+  const own = unsavedModels().map((model) => model.place);
+  const unsaved = uniqBy([...own, ...(held ?? [])], (place) => place.foldedPath);
   if (!unsaved.length) return true;
-  const names = unsaved.slice(0, 4).map((model) => model.place.relativePath);
+  const names = unsaved.slice(0, 4).map((place) => place.relativePath);
   if (unsaved.length > 4) names.push(`${unsaved.length - 4} more`);
   const choice = await confirm.open({
     title: `Save ${plural(unsaved.length, "file")}?`,
@@ -214,11 +243,45 @@ export async function saveUnsaved(action: string): Promise<boolean> {
   });
   if (choice !== true) return choice !== false;
 
-  await Promise.all(unsaved.map((model) => save(model)));
-  const changed = unsaved.find((model) => model.diskFile);
-  if (changed) useEditorStore().show(changed.place);
+  const areSaved = await Promise.all(unsaved.map(saveFile));
+  const changed = unsaved.find((_, index) => !areSaved[index]);
+  if (changed) useEditorStore().show(changed);
 
   return !changed;
+}
+
+/**
+ * Describes the app windows with editors, this one among them only if it has unsaved text. Returns
+ * none where no other has editors, or no workspace was opened.
+ */
+function describeHolders(): string[] {
+  const windows = useWindowsStore();
+  if (!useWorkspaceStore().activeId()) return [];
+  const names = union(["code"], windows.listWindows());
+  const holders = names.filter((name) => findAppWindow(name)?.hasEditors);
+  const others = holders.filter((name) => windows.findHolder(name) !== THIS_WINDOW);
+  const shown = others.length && unsavedModels().length ? holders : others;
+
+  return shown.map(windows.describeWindow);
+}
+
+/**
+ * Saves a file's unsaved text, which another app window may have open. Returns false, with nothing
+ * saved, where the disk's text changed under it.
+ */
+async function saveFile(place: Place): Promise<boolean> {
+  const model = models.get(place.foldedPath);
+  if (model?.unsaved) {
+    await save(model);
+
+    return !model.diskFile;
+  }
+
+  const { text, unsaved } = await workspace.Read(place.path);
+  if (unsaved?.diskChanged) return false;
+  if (unsaved) await workspace.Write(place.path, { text: unsaved.text, encoding: text.encoding });
+
+  return true;
 }
 
 export function unsavedModels(): Model[] {
@@ -248,7 +311,7 @@ function readAgain(model: Model): Promise<void> {
 }
 
 /** Makes a file's model, in Go's colors from the start, since an editor shows it at once. */
-async function load(place: Place): Promise<Model | null> {
+async function load(place: Place, line: number): Promise<Model | null> {
   const [file, colors] = await Promise.all([workspace.Read(place.path), fetchColors(place)]);
   if (file.binary) {
     binaries.add(place.foldedPath);
@@ -263,9 +326,11 @@ async function load(place: Place): Promise<Model | null> {
     encoding: file.text.encoding,
     unsaved: !!file.unsaved,
     diskFile: file.unsaved?.diskChanged ? file : null,
+    caret: { line, column: 1 },
   });
   if (colors) paintModel(model.model, colors, false);
-  if (closedWhileOpening.delete(place.foldedPath)) closeModel(place.foldedPath);
+  const keepsText = closedWhileOpening.get(place.foldedPath);
+  if (closedWhileOpening.delete(place.foldedPath)) closeModel(place.foldedPath, keepsText);
   else void judge(model);
 
   return model;
@@ -296,7 +361,7 @@ async function fetchColors(place: Place): Promise<Colors | null> {
 
 function buildModel(
   place: Place,
-  start: Pick<Model, "hash" | "encoding" | "unsaved" | "diskFile"> & { text: string },
+  start: Pick<Model, "hash" | "encoding" | "unsaved" | "diskFile" | "caret"> & { text: string },
 ): Model {
   const uri = monaco.Uri.file(place.path);
   const textModel =
@@ -307,7 +372,7 @@ function buildModel(
     model: textModel,
     encoding: start.encoding,
     unsaved: start.unsaved,
-    caret: { line: 1, column: 1 },
+    caret: start.caret,
     lines: null,
     diagnostics: [],
     hash: start.hash,

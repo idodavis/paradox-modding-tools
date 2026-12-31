@@ -923,7 +923,7 @@ function buildOpenItems(file: Place | undefined, dir: string): ContextMenuItem[]
 
   const folderWindow = `files:${dir}`;
 
-  return windows.listWindows().includes(folderWindow)
+  return windows.isPoppedOut(folderWindow)
     ? [
         {
           label: "Close the folder's window",

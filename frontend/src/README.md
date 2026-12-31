@@ -111,10 +111,14 @@ applies now. The command palette, the menus and the shortcuts all read it, so a 
 
 ## Windows
 
-The main window and every pop-out run this same app; a window's URL says what it shows, such as `page:<route>`,
-`editor:<n>`, `terminal` or `wiki`. Windows talk over broadcast channels (`stores/windows.ts`), which is how a tab
-moves from one window to another. Opening, showing or closing another window goes through the app service, since
-Wails' runtime acts only on the window that calls it.
+The main window and every pop-out run this same app; a window's URL says which row of `app/windows.ts` it shows, such as
+`health`, `editor:<n>`, `terminal` or `wiki`. A row that is not popped out is in the main window, and a part of Code is
+wherever Code is: `findHolder` of `stores/windows.ts` says which window has a row.
+
+Go keeps the layout: the open windows, where each was left, and the tabs of Code and of each window with editors of its
+own. A window changes its own tabs in `stores/editor.ts` and hands them to Go at once, so the tabs stay when Code pops
+out, comes back or opens again. What one window asks of another, and opening, showing or
+closing another, goes through the app service, since Wails' runtime acts only on the window that calls it.
 
 ## The editor
 

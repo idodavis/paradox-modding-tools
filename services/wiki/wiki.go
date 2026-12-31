@@ -4,16 +4,16 @@
 // Paradox Wiki, [Service.FindPages] ranks modding pages relevant to a workspace file,
 // [Service.SearchPages] searches modding pages by title and cached body text,
 // [Service.ListPatchNotes] lists the wiki's patch notes newest first, and [Service.Refresh]
-// refreshes the category listing and any changed pages while emitting [EventProgress] after each
-// page and [EventUpdated] when finished.
+// refreshes the category listing and any changed pages and emits [EventUpdated] when finished.
 //
 // Opening a workspace triggers a background [Service.Refresh], which skips network calls when a
-// full refresh finished within the last six hours. Background refresh errors are sent on
-// [EventUpdated].
+// full refresh finished within the last six hours. A refresh is a job of [app.Jobs], which keeps
+// the error of one that failed.
 package wiki
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -21,30 +21,23 @@ import (
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/fetch"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
-// Events emitted during and after a wiki refresh.
-const (
-	EventUpdated  = "wiki:updated"
-	EventProgress = "wiki:progress"
-)
+// EventUpdated is sent when a refresh ended, also one that failed on some pages. It carries no
+// data.
+const EventUpdated = "wiki:updated"
 
 func init() {
-	application.RegisterEvent[string](EventUpdated)
-	application.RegisterEvent[Progress](EventProgress)
-}
-
-// Progress reports how many changed wiki pages a running refresh has fetched so far.
-type Progress struct {
-	Done  int `json:"done"`
-	Total int `json:"total"`
+	application.RegisterEvent[application.Void](EventUpdated)
 }
 
 // A Service reads and caches the open workspace game's Paradox Wiki.
 type Service struct {
 	Workspace *workspace.Service
 	Fetch     *fetch.Client
+	Jobs      *app.Jobs
 
 	mu      sync.Mutex
 	clients map[string]*Client
@@ -107,24 +100,27 @@ func (s *Service) ListPatchNotes() ([]PatchNotes, error) {
 	return notes, nil
 }
 
-// Refresh updates the wiki category listing and fetches any uncached or newer pages, emitting
-// [EventProgress] and [EventUpdated].
+// Refresh updates the wiki category listing and fetches any uncached or newer pages, and emits
+// [EventUpdated].
 func (s *Service) Refresh() error {
+	defer application.Get().Event.Emit(EventUpdated)
+
 	ws, err := s.Workspace.OpenWorkspace()
-	if err == nil {
-		err = s.resolveClient(ws).Refresh(func(done, total int) {
-			application.Get().Event.Emit(EventProgress, Progress{Done: done, Total: total})
-		})
-	}
-
-	errText := ""
 	if err != nil {
-		errText = err.Error()
+		return err
 	}
 
-	application.Get().Event.Emit(EventUpdated, errText)
+	client := s.resolveClient(ws)
+	client.refreshing.Lock()
+	defer client.refreshing.Unlock()
 
-	return err
+	job := app.Job{Kind: app.JobWiki, Title: ws.Game.Name + " wiki"}
+
+	return s.Jobs.Run(job, func(report func(step string, percent int)) error {
+		return client.Refresh(func(done, total int) {
+			report(fmt.Sprintf("%d of %d", done, total), -1)
+		})
+	})
 }
 
 func (s *Service) resolveClient(ws *workspace.Workspace) *Client {

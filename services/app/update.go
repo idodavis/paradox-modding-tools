@@ -169,7 +169,7 @@ func (s *Service) verifyRelease() (*updater.Release, error) {
 	return release, err
 }
 
-// ApplyUpdate downloads the newer release and restarts into it.
+// ApplyUpdate downloads the newer release, which [Service.RestartToInstall] installs.
 func (s *Service) ApplyUpdate() error {
 	s.updating.Lock()
 	defer s.updating.Unlock()
@@ -183,22 +183,17 @@ func (s *Service) ApplyUpdate() error {
 		return errors.New("no update is available")
 	}
 
-	pmt := application.Get()
-	if err := pmt.Updater.DownloadAndInstall(context.Background()); err != nil {
-		return err
-	}
-
-	return pmt.Updater.Restart(context.Background())
+	return s.download(release.Version)
 }
 
-// InstallRelease installs a release, newer or older than the running one, and restarts into it.
+// InstallRelease downloads a release, newer or older than the running one, which
+// [Service.RestartToInstall] installs.
 func (s *Service) InstallRelease(version string) error {
 	if s.Build == DevBuild {
 		return errors.New("a dev build installs no release; build or download one instead")
 	}
 
-	running := s.running()
-	if version == running {
+	if version == s.running() {
 		return fmt.Errorf("%s is the version running", version)
 	}
 
@@ -222,11 +217,45 @@ func (s *Service) InstallRelease(version string) error {
 		return fmt.Errorf("%s is not offered", version)
 	}
 
-	if err := pmt.Updater.DownloadAndInstall(context.Background()); err != nil {
+	return s.download(version)
+}
+
+// download downloads the release that was verified last. The caller holds updating.
+func (s *Service) download(version string) error {
+	// Wails drops an earlier download first.
+	s.downloaded = ""
+	job := Job{Kind: JobRelease, Title: "PMT " + version}
+	err := s.Jobs.Run(job, func(report func(step string, percent int)) error {
+		pmt := application.Get()
+		stop := pmt.Event.On(updater.EventDownloadProgress, func(event *application.CustomEvent) {
+			if progress, ok := event.Data.(updater.Progress); ok && progress.Total > 0 {
+				report("Downloading", int(100*progress.Written/progress.Total))
+			}
+		})
+		defer stop()
+
+		return pmt.Updater.DownloadAndInstall(context.Background())
+	})
+	if err != nil {
 		return err
 	}
 
-	if isOlder(version, running) {
+	s.downloaded = version
+
+	return nil
+}
+
+// RestartToInstall restarts PMT into the release downloaded last. After an older one, update
+// checks pass over the version running now.
+func (s *Service) RestartToInstall() error {
+	s.updating.Lock()
+	defer s.updating.Unlock()
+
+	if s.downloaded == "" {
+		return errors.New("no release is downloaded")
+	}
+
+	if running := s.running(); isOlder(s.downloaded, running) {
 		err := s.Config.Update("settings", func(config *Config) error {
 			config.Skipped = running
 
@@ -237,7 +266,7 @@ func (s *Service) InstallRelease(version string) error {
 		}
 	}
 
-	return pmt.Updater.Restart(context.Background())
+	return application.Get().Updater.Restart(context.Background())
 }
 
 // ListReleases returns the published releases of PMT, newest first, with their notes.

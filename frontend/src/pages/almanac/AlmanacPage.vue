@@ -10,6 +10,7 @@ import OriginChip from "@/components/OriginChip.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import { describeCount, describeError, plural, toSentence } from "@/lib/format";
 import { useSavedPixelSize } from "@/lib/splitter";
+import { workspaceKey } from "@/lib/storage";
 import { browserTabsQuery, canvasQuery, defaultsQuery } from "@/queries/almanac";
 import { makeChip, useChip } from "@/stores/toolView";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -101,7 +102,9 @@ const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(stage);
 const isDetailOpen = useLocalStorage("pmt.almanac.detail", false);
 /** The detail pane shows where the user keeps it open and a subject is open: the start page has no detail. */
 const isDetailShown = computed(() => isDetailOpen.value && !!subject);
-const recent = useLocalStorage<Recent[]>(() => `pmt.almanac.recentSubjects.${id}`, []);
+const recent = useLocalStorage<Recent[]>(() => workspaceKey(id, "almanac.recentSubjects"), [], {
+  writeDefaults: false,
+});
 
 const { data: defaults } = useQuery(() => ({ ...defaultsQuery, enabled: workspace.isOpen() }));
 const { data: browserTabs } = useQuery(() => ({

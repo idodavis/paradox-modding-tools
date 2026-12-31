@@ -1,6 +1,6 @@
 import { defineQueryOptions } from "@pinia/colada";
 
-import { loadQuery } from "@/lib/query";
+import { loadQuery, UNWATCHED_STALE_TIME } from "@/lib/query";
 import * as git from "@services/git/service";
 
 export const GIT_QUERY_KEYS = {
@@ -29,25 +29,30 @@ export const gitInstalledQuery = defineQueryOptions({
   query: () => git.IsInstalled(),
 });
 
+// PMT does not watch a repository's .git folder, which a git run outside it changes.
 export const repositoriesQuery = defineQueryOptions({
   key: GIT_QUERY_KEYS.repositoryList(),
   query: async () => (await git.ListRepositories()) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const gitStatusQuery = defineQueryOptions((dir: string) => ({
   key: GIT_QUERY_KEYS.status(dir),
   query: () => git.ReadStatus(dir),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const refsQuery = defineQueryOptions((dir: string) => ({
   key: GIT_QUERY_KEYS.refs(dir),
   query: async () => (await git.ListRefs(dir)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const commitsQuery = defineQueryOptions(
   ({ dir, refs, limit }: { dir: string; refs: string[]; limit: number }) => ({
     key: GIT_QUERY_KEYS.commits(dir, refs, limit),
     query: async () => (await git.ListCommits(dir, limit, refs)) ?? [],
+    staleTime: UNWATCHED_STALE_TIME,
   }),
 );
 
@@ -62,6 +67,7 @@ export const gitFileQuery = defineQueryOptions(
   ({ dir, revision, path }: { dir: string; revision: string; path: string }) => ({
     key: GIT_QUERY_KEYS.file(dir, revision, path),
     query: () => git.ReadFile(dir, revision, path),
+    staleTime: UNWATCHED_STALE_TIME,
   }),
 );
 
@@ -75,4 +81,5 @@ export const repositoryWorkQuery = defineQueryOptions((roots: string[]) => ({
         commit: (await loadQuery(commitsQuery({ dir, refs: [], limit: 1 })))?.[0],
       })),
     ),
+  staleTime: UNWATCHED_STALE_TIME,
 }));

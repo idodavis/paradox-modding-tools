@@ -41,7 +41,8 @@ app.config.errorHandler = (error, _instance, info) => {
 app.runWithContext(takeToasts);
 app.use(createPinia());
 app.use(PiniaColada, {
-  queryOptions: { staleTime: 30_000, refetchOnWindowFocus: false },
+  // An answer stays fresh until a row of app/events.ts makes it stale, or for its query's own time.
+  queryOptions: { staleTime: Infinity, refetchOnWindowFocus: false },
   mutationOptions: {
     /** The one place a failed mutation is reported, as a toast and a log line. */
     onError: (error: unknown) => reportError(error, "mutation"),
@@ -54,13 +55,13 @@ app.use(router);
 router.onError(showError);
 app.runWithContext(() => {
   subscribeEvents();
-  useSearchStore().subscribe();
   // The stores that hold queries are made outside any component, which would take their queries with it when it
   // closes.
   useWorkspaceStore();
   useSettingsStore();
   useWindowsStore();
   useEditorStore();
+  useSearchStore();
   useGitStore();
   useAgentStore();
   useCompletionStore();

@@ -37,6 +37,7 @@ vi.mock("./src/pages/code/editor/models", () => ({
   unsavedModels: vi.fn(() => []),
   applyEdits: vi.fn(),
   renameModel: vi.fn(),
+  takeTurn: vi.fn(() => Promise.resolve()),
   saveUnsaved: vi.fn(() => Promise.resolve(true)),
   save: vi.fn(() => Promise.resolve()),
 }));

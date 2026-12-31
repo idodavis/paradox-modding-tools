@@ -6,7 +6,7 @@
 -->
 <script setup lang="ts">
 import { computed, shallowRef } from "vue";
-import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
+import { useMutation, useQuery } from "@pinia/colada";
 import { createReusableTemplate } from "@vueuse/core";
 import { groupBy, sortBy, sumBy, uniq } from "es-toolkit";
 
@@ -17,8 +17,8 @@ import SourceLink from "@/components/SourceLink.vue";
 import { useSeverities } from "@/components/useSeverities";
 import VerdictHead from "@/components/VerdictHead.vue";
 import { describeCount, list, plural } from "@/lib/format";
-import { HEALTH_QUERY_KEYS, reportQuery } from "@/queries/health";
-import { PATCHCENTER_QUERY_KEYS, patchesQuery, tiesQuery } from "@/queries/patchcenter";
+import { reportQuery } from "@/queries/health";
+import { patchesQuery, tiesQuery } from "@/queries/patchcenter";
 import { stateQuery } from "@/queries/workspace";
 import { toDiagnosticPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
@@ -33,7 +33,6 @@ const agent = useAgentStore();
 const workspace = useWorkspaceStore();
 const editor = useEditorStore();
 const [DefineFix, ShowFix] = createReusableTemplate<{ diagnostic: Diagnostic }>();
-const cache = useQueryCache();
 const { data: state } = useQuery(stateQuery);
 const { findSeverity } = useSeverities();
 const { data: patches } = useQuery(() => ({ ...patchesQuery, enabled: workspace.isOpen() }));
@@ -226,13 +225,6 @@ const panels = computed(() => {
 const { mutate: setBase } = useMutation({
   mutation: ({ modId, base }: { modId: string; base: string }) =>
     workspace.updateMod(workspace.activeId(), modId, { base }),
-  // Go tells of the new record before the open workspace has the new base, so the event alone can ask
-  // too early.
-  onSuccess: () =>
-    Promise.all([
-      cache.invalidateQueries({ key: PATCHCENTER_QUERY_KEYS.root }),
-      cache.invalidateQueries({ key: HEALTH_QUERY_KEYS.root }),
-    ]),
 });
 
 function severityColor(diagnostic: Diagnostic | undefined): string {

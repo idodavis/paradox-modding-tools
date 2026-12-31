@@ -1,5 +1,6 @@
 import { defineQueryOptions } from "@pinia/colada";
 
+import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import * as terminal from "@services/terminal/service";
 
 export const TERMINAL_QUERY_KEYS = {
@@ -17,6 +18,7 @@ export const shellsQuery = defineQueryOptions({
 export const installedShellsQuery = defineQueryOptions({
   key: TERMINAL_QUERY_KEYS.installedShells(),
   query: async () => (await terminal.ListInstalledShells()) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const shellVariablesQuery = defineQueryOptions({

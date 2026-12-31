@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -353,6 +354,30 @@ func (w *Workspace) readFile(path string) (FileText, error) {
 	}
 
 	return file, nil
+}
+
+// ListUnsaved returns the files of the open workspace that have unsaved text, by path.
+func (s *Service) ListUnsaved() []Place {
+	ws, err := s.OpenWorkspace()
+	if err != nil {
+		return nil
+	}
+
+	ws.state.mu.RLock()
+	buffers := slices.Collect(maps.Values(ws.state.buffers))
+	ws.state.mu.RUnlock()
+
+	var unsaved []Place
+	for _, typed := range buffers {
+		// A file that cannot be read now may have text to lose.
+		if file, err := ws.readFile(typed.document.File.Path); err != nil || file.Unsaved != nil {
+			unsaved = append(unsaved, file.Place)
+		}
+	}
+
+	slices.SortFunc(unsaved, func(a, b Place) int { return cmp.Compare(a.Path, b.Path) })
+
+	return unsaved
 }
 
 // ReadHeader returns an image file's decoded header when path lies inside the open workspace.

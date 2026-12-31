@@ -6,7 +6,7 @@ import * as v1 from "@agentclientprotocol/sdk";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import * as unstable from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { useQuery } from "@pinia/colada";
-import { until, useLocalStorage } from "@vueuse/core";
+import { until, useEventBus, useLocalStorage } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
 import { groupBy, isEqual, partition } from "es-toolkit";
 import { defineStore } from "pinia";
@@ -21,6 +21,7 @@ import type { Diagnostic as HealthDiagnostic } from "@services/health/models";
 import type { Chip, Tool } from "@services/mcp/models";
 import type { Place, Review } from "@services/workspace/models";
 import { CreateAgentFile, KeepFile, Read, UndoFile } from "@services/workspace/service";
+import { THIS_WINDOW, WINDOW_QUERY } from "@/app/windows";
 import { confirm, reportError } from "@/lib/feedback";
 import { describeCost, describeError, describeTime, joinSegments, plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
@@ -66,7 +67,7 @@ import { useEditorStore } from "./editor";
 import { confirmUndo, trackEdits, type FileEdit } from "./edits";
 import { useSettingsStore } from "./settings";
 import { useToolViewStore } from "./toolView";
-import { THIS_WINDOW, useWindowsStore, WINDOW_QUERY } from "./windows";
+import { COMMAND_BUS, useWindowsStore } from "./windows";
 import { useWorkspaceStore, VANILLA } from "./workspace";
 
 /** A Protocol is a version of the Agent Client Protocol. */
@@ -1798,21 +1799,12 @@ export const useAgentStore = defineStore("agent", () => {
 
   /** showPane shows the agent pane, or brings the agent's window to the front if it is open. */
   const showPane = (): void => {
-    if (windows.listWindows().includes("agent")) windows.showWindow("agent");
+    if (windows.isPoppedOut("agent")) windows.showWindow("agent");
     else isPaneOpen.value = true;
   };
 
-  /**
-   * resolveAgentWindow returns the window that shows the agent: the agent's
-   * own if it is open, else the main one.
-   */
-  const resolveAgentWindow = (): string =>
-    windows.listWindows().includes("agent") ? "agent" : "main";
-  // What a window hands the agent's window for its prompt box: a text, or ""
-  // for the caret alone. The time makes each one new.
-  const handoff = useLocalStorage("pmt.agent.handoff", { sentAt: 0, text: "" });
-  watch(handoff, ({ text }) => {
-    if (THIS_WINDOW === resolveAgentWindow()) ask(text);
+  useEventBus(COMMAND_BUS).on((command, payload: unknown) => {
+    if (command === "agent.ask") ask(String(payload));
   });
 
   /**
@@ -1821,10 +1813,9 @@ export const useAgentStore = defineStore("agent", () => {
    * none. In a window that is not the agent's own, that window does it.
    */
   function ask(text = ""): void {
-    const home = resolveAgentWindow();
+    const home = windows.findHolder("agent");
     if (THIS_WINDOW !== home) {
-      handoff.value = { sentAt: Date.now(), text };
-      windows.showWindow(home);
+      windows.ask(home, { type: "prompt", text });
 
       return;
     }
@@ -2196,7 +2187,7 @@ export async function runSignIn(command: string[]): Promise<void> {
   await (await import("./terminal")).useTerminalStore().run(command);
 
   const windows = useWindowsStore();
-  windows.sendCommand("terminal.show", windows.resolveTerminal());
+  windows.sendCommand("terminal.show", windows.findHolder("terminal"));
 }
 
 /** toSignIn returns how to sign in with a method. Its command is empty if PMT asks the agent itself. */

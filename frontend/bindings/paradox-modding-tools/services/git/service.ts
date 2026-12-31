@@ -129,8 +129,8 @@ export function ReadStatus(root: string): $CancellablePromise<$models.Status> {
 }
 
 /**
- * Run executes git with args in folder and emits [EventChanged] afterward. Commands that may run
- * slowly also emit [EventRunning] while active.
+ * Run executes git with args in folder and emits [EventChanged] afterward. A command that may run
+ * slowly is a job, which does not fail where git stops at merge conflicts.
  */
 export function Run(folder: string, ...args: string[]): $CancellablePromise<string> {
     return $Call.ByID(2670563755, folder, args);

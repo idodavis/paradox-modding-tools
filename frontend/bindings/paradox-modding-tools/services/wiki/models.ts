@@ -28,11 +28,3 @@ export interface PatchNotes {
     "title": string;
     "hasModding": boolean;
 }
-
-/**
- * Progress reports how many changed wiki pages a running refresh has fetched so far.
- */
-export interface Progress {
-    "done": number;
-    "total": number;
-}

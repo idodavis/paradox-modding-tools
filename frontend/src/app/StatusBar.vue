@@ -1,21 +1,14 @@
-<!--
-  The status bar: the install and its scan, the page's facts, the agent, the windows and the version. It also holds
-  the Help dialog, which the top bar's gear menu opens.
--->
 <script setup lang="ts">
 import type { DropdownMenuItem, ToastProps } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { useEventBus, useIntervalFn } from "@vueuse/core";
-import { Events } from "@wailsio/runtime";
 import { keyBy } from "es-toolkit";
-import { computed, onScopeDispose, shallowRef, watch } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import * as app from "@services/app/service";
-import type { Release } from "@services/app/models";
-import type { Progress } from "@services/wiki/models";
+import { JobKind, type Job, type Release } from "@services/app/models";
 import * as wikiApi from "@services/wiki/service";
-import type { ScanProgress } from "@services/workspace/models";
 import DocumentView from "@/components/DocumentView.vue";
 import HowModWorks from "@/components/HowModWorks.vue";
 import ScriptDocsGuide from "@/components/ScriptDocsGuide.vue";
@@ -23,9 +16,11 @@ import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import TermInfo from "@/components/TermInfo.vue";
 import { confirm, copyText } from "@/lib/feedback";
 import { day, installLine, toSentence } from "@/lib/format";
+import { saveUnsaved } from "@/pages/code/editor/models";
 import {
   configErrorQuery,
   crashedQuery,
+  jobsQuery,
   noticesQuery,
   releasesQuery,
   updateQuery,
@@ -36,13 +31,13 @@ import { stateQuery, useRescan } from "@/queries/workspace";
 import { describeLimit, useAgentStore } from "@/stores/agent";
 import { useCompletionStore } from "@/stores/completion";
 import { useEditorStore } from "@/stores/editor";
-import { useGitStore } from "@/stores/git";
-import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 
 import LICENSE from "../../../LICENSE?raw";
 import NOTICE from "../../../NOTICE?raw";
 import { findCommand } from "./commands";
 import { isWorkspacePage, PAGES, PANE_HELP, TERMS, type Page } from "./pages";
+import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
 const route = useRoute();
 const router = useRouter();
@@ -50,7 +45,6 @@ const toast = useToast();
 const windows = useWindowsStore();
 const agent = useAgentStore();
 const completion = useCompletionStore();
-const git = useGitStore();
 const editor = useEditorStore();
 
 const page = computed<Page | undefined>(() => (route.name ? PAGES[route.name] : undefined));
@@ -98,8 +92,8 @@ const {
   error: checkError,
   refetch: checkUpdate,
   isLoading: checking,
-} = useQuery({ ...updateQuery, staleTime: CHECK_INTERVAL, enabled: THIS_WINDOW === "main" });
-if (THIS_WINDOW === "main") useIntervalFn(() => void checkUpdate(), CHECK_INTERVAL);
+} = useQuery({ ...updateQuery, staleTime: CHECK_INTERVAL, enabled: IS_MAIN_WINDOW });
+if (IS_MAIN_WINDOW) useIntervalFn(() => void checkUpdate(), CHECK_INTERVAL);
 const {
   data: releases,
   error: listError,
@@ -113,19 +107,31 @@ const terms = computed(() => [
   ...TERMS,
   ...(severities.value ?? []).map(({ key, sentence }) => ({ term: key, meaning: sentence })),
 ]);
-const { mutate: applyUpdate } = useMutation({ mutation: () => app.ApplyUpdate() });
-const { mutate: installRelease } = useMutation({
-  mutation: (target: string) => app.InstallRelease(target),
+const isListingReleases = shallowRef(false);
+const isDownloaded = shallowRef(false);
+const { mutate: restart } = useMutation({
+  mutation: async () => {
+    if (await saveUnsaved("Restarting PMT")) await app.RestartToInstall();
+  },
+});
+/** Downloads the given release, or the update for "", and restarts into it. */
+const { mutate: install } = useMutation({
+  mutation: (target: string) => (target ? app.InstallRelease(target) : app.ApplyUpdate()),
+  onSuccess: () => {
+    isDownloaded.value = true;
+    isListingReleases.value = false;
+    restart();
+  },
 });
 
 /**
- * installVersion installs a release and restarts into it. It asks first for an older one, which can leave the user's
- * settings unread and keeps the running version from being offered until a newer one is out.
+ * Installs a release. It asks first for an older one, which can leave the user's settings unread
+ * and keeps the running version from being offered until a newer one is out.
  */
 async function installVersion(release: Release): Promise<void> {
   const target = release.version;
   if (!release.older) {
-    installRelease(target);
+    install(target);
 
     return;
   }
@@ -137,7 +143,7 @@ async function installVersion(release: Release): Promise<void> {
       `and leaves them alone until you update again. Update passes ${version.value} by until a newer version is out.`,
     confirm: `Install ${target}`,
   });
-  if (confirmed) installRelease(target);
+  if (confirmed) install(target);
 }
 
 const { mutate: copyDiagnostics } = useMutation({
@@ -149,38 +155,60 @@ const { mutate: copyDiagnostics } = useMutation({
     ),
 });
 
-const wiki = shallowRef<Progress | null>(null);
-const wikiFailure = shallowRef("");
-onScopeDispose(Events.On("wiki:progress", ({ data }) => (wiki.value = data)));
-onScopeDispose(
-  Events.On("wiki:updated", ({ data }) => {
-    wiki.value = null;
-    wikiFailure.value = data;
-  }),
+/** What the status bar says of a kind of job that failed. */
+const FAILURES: Partial<Record<JobKind, string>> = {
+  [JobKind.JobScan]: "Workspace not opened",
+  [JobKind.JobWiki]: "Wiki not fetched",
+  [JobKind.JobGit]: "Git failed",
+  [JobKind.JobDigest]: "Digest not fetched",
+  [JobKind.JobRelease]: "Release not downloaded",
+};
+const { data: jobs } = useQuery(jobsQuery);
+const failed = computed(() => (jobs.value ?? []).filter((job) => job.error));
+const running = computed(() =>
+  (jobs.value ?? []).filter((job) => !job.error && job.kind !== JobKind.JobScan),
+);
+// A running scan stands in the install's own item, once it has a step.
+const scan = computed(() =>
+  jobs.value?.find((job) => !job.error && job.kind === JobKind.JobScan && job.step),
 );
 
-const scan = shallowRef<ScanProgress | null>(null);
-onScopeDispose(Events.On("workspace:install-progress", ({ data }) => (scan.value = data)));
-for (const event of [
-  "workspace:install-scanned",
-  "workspace:opened",
-  "workspace:failed",
-] as const) {
-  onScopeDispose(Events.On(event, () => (scan.value = null)));
+const listed = computed(() => [...running.value, ...failed.value]);
+const isGitAlone = computed(() => listed.value.every((job) => job.kind === JobKind.JobGit));
+const isListingJobs = shallowRef(false);
+// Else the list would open by itself with the next job.
+watch(listed, ({ length }) => {
+  if (!length) isListingJobs.value = false;
+});
+
+/** Shows or hides the list of jobs. Git alone shows its output in place of the list. */
+function showJobs(isShown: boolean): void {
+  if (isShown && isGitAlone.value) editor.showPanel("output");
+  else isListingJobs.value = isShown;
+}
+
+/** Returns a running job in one line, as "PMT 0.8.1: Downloading 40%". */
+function describeJob({ title, step, percent }: Job): string {
+  if (!step) return `${title}…`;
+
+  return `${title}: ${step}${percent < 0 ? "" : ` ${percent}%`}`;
 }
 
 const others = computed(() =>
   windows
     .listWindows()
     .filter((name) => name !== THIS_WINDOW)
-    .map((name) => ({ label: describeWindow(name), onSelect: () => windows.showWindow(name) })),
+    .map((name) => ({
+      label: windows.describeWindow(name),
+      onSelect: () => windows.showWindow(name),
+    })),
 );
 
 const toasted = new Set<string>();
 watch(
   [crashed, configError, state],
   ([wasCrashed, error, current]) => {
-    if (THIS_WINDOW !== "main") return;
+    if (!IS_MAIN_WINDOW) return;
     if (error) {
       showToast("config-error", {
         title: "Your settings and workspaces could not be read",
@@ -287,12 +315,48 @@ const LAUNCH = findCommand("game.launch");
     <div id="status-start" class="contents" />
     <span class="grow" />
     <div id="status-end" class="contents" />
-    <UTooltip v-if="git.activity" text="Show what git prints">
-      <button type="button" :class="STATUS_ITEM" @click="editor.showPanel('output')">
-        <UIcon name="i-lucide-loader-circle" class="size-3 shrink-0 animate-spin" />
-        {{ git.activity }}…
-      </button>
-    </UTooltip>
+    <UPopover
+      v-if="listed.length"
+      :open="isListingJobs"
+      :content="{ side: 'top' }"
+      @update:open="showJobs"
+    >
+      <UTooltip text="Show what git prints" :disabled="!isGitAlone">
+        <button type="button" :class="[STATUS_ITEM, 'tabular-nums']">
+          <template v-if="running.length">
+            <UIcon name="i-lucide-loader-circle" class="size-3 shrink-0 animate-spin" />
+            {{ running.map(describeJob).join(" · ") }}
+          </template>
+          <span v-if="failed.length" class="flex items-center gap-1.25 text-warning">
+            <UIcon name="i-lucide-triangle-alert" class="size-3" />
+            {{ failed.length > 1 ? `${failed.length} failed` : FAILURES[failed[0]!.kind] }}
+          </span>
+        </button>
+      </UTooltip>
+      <template #content="{ close }">
+        <ul class="flex max-w-80 flex-col gap-3 p-3 text-12 whitespace-normal">
+          <li v-for="(job, index) in listed" :key="index" class="flex flex-col items-start gap-2">
+            <span class="tabular-nums">{{ job.error ? job.title : describeJob(job) }}</span>
+            <p v-if="job.error" class="wrap-anywhere text-toned">{{ job.error }}</p>
+            <UButton
+              v-if="job.kind === JobKind.JobGit"
+              label="Show what git prints"
+              size="xs"
+              @click="
+                editor.showPanel('output');
+                close();
+              "
+            />
+            <UButton
+              v-if="job.kind === JobKind.JobWiki && job.error"
+              label="Retry"
+              size="xs"
+              @click="wikiApi.Refresh()"
+            />
+          </li>
+        </ul>
+      </template>
+    </UPopover>
     <button
       v-if="agent.status && agent.active"
       type="button"
@@ -323,23 +387,8 @@ const LAUNCH = findCommand("game.launch");
       {{ agent.active.agent.name }}: {{ agent.warnedLimit.window }}
       {{ describeLimit(agent.warnedLimit) }}
     </button>
-    <span v-if="wiki" class="flex items-center gap-1.25 tabular-nums">
-      <span class="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
-      {{ state?.game?.name ?? "Game" }} wiki: {{ wiki.done }} of {{ wiki.total }}
-    </span>
-    <UPopover v-if="wikiFailure && !wiki" :content="{ side: 'top' }">
-      <button type="button" :class="[STATUS_ITEM, 'text-warning']">
-        <UIcon name="i-lucide-triangle-alert" class="size-3" />Wiki not fetched
-      </button>
-      <template #content>
-        <div class="flex max-w-80 flex-col items-start gap-2 p-3 text-12 whitespace-normal">
-          <p class="text-toned">{{ wikiFailure }}</p>
-          <UButton label="Retry" size="xs" @click="wikiApi.Refresh()" />
-        </div>
-      </template>
-    </UPopover>
     <UDropdownMenu
-      v-if="THIS_WINDOW === 'main' && others.length"
+      v-if="IS_MAIN_WINDOW && others.length"
       :items="others"
       :content="{ side: 'top' }"
     >
@@ -437,7 +486,16 @@ const LAUNCH = findCommand("game.launch");
     </UModal>
     <!-- mounted on opening, so it lands after any dialog already open and shows above it -->
     <ScriptDocsGuide v-if="guiding" v-model:open="guiding" :game="state?.game?.id ?? ''" />
+    <UButton
+      v-if="isDownloaded"
+      label="Restart to install"
+      icon="i-lucide-refresh-cw"
+      size="xs"
+      variant="soft"
+      @click="restart()"
+    />
     <UModal
+      v-model:open="isListingReleases"
       title="Releases"
       :ui="{ content: 'h-160 sm:max-w-3xl', body: 'flex min-h-0 flex-col p-0 sm:p-0' }"
       @update:open="(opened) => opened && refetchReleases()"
@@ -493,7 +551,7 @@ const LAUNCH = findCommand("game.launch");
         <span class="grow text-12 text-error">
           {{ checkError && `The check for updates failed. ${toSentence(checkError.message)}` }}
         </span>
-        <UButton v-if="update" :label="`Update to ${update}`" @click="applyUpdate()" />
+        <UButton v-if="update" :label="`Update to ${update}`" @click="install('')" />
         <UButton v-else label="Check for updates" :loading="checking" @click="checkUpdate()" />
       </template>
     </UModal>

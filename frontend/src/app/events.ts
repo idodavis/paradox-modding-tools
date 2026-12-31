@@ -45,7 +45,12 @@ const WORKSPACE_KEYS: readonly EntryKey[] = [
 /** The queries each section of config.json feeds. */
 const SECTIONS: Record<string, readonly EntryKey[]> = {
   // Two of the settings change what a folder lists, and the event does not say which one changed.
-  settings: [APP_QUERY_KEYS.settings(), WORKSPACE_QUERY_KEYS.folders()],
+  settings: [
+    APP_QUERY_KEYS.settings(),
+    WORKSPACE_QUERY_KEYS.folders(),
+    // One of the settings is the port of PMT's tools.
+    MCP_QUERY_KEYS.access(),
+  ],
   workspaces: [
     WORKSPACE_QUERY_KEYS.workspaces(),
     WORKSPACE_QUERY_KEYS.state(),
@@ -59,14 +64,14 @@ const SECTIONS: Record<string, readonly EntryKey[]> = {
   installs: [WORKSPACE_QUERY_KEYS.installs(), WORKSPACE_QUERY_KEYS.state()],
 };
 
-/**
- * What an event makes stale, from its data. A row that forgets empties the cached data and makes
- * nothing stale: the data belongs to a workspace that is gone, and a query that asks Go again
- * before the next workspace opens would be answered by that one.
- */
+/** What an event makes stale, from its data. */
 interface EventRow<E extends keyof Events.CustomEvents> {
   stale: (data: Events.CustomEvents[E]) => readonly EntryKey[];
-  forgets?: true;
+  /**
+   * The queries whose data is emptied and not asked for again: it belongs to a workspace that is
+   * gone, and the next one to open would answer.
+   */
+  forgets?: readonly EntryKey[];
 }
 
 /** Each event Go sends that makes queries stale. */
@@ -74,8 +79,11 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   "app:config-changed": {
     stale: (section) => (section ? (SECTIONS[section] ?? []) : Object.values(SECTIONS).flat()),
   },
+  "app:layout-changed": { stale: () => [APP_QUERY_KEYS.layout()] },
+  "app:jobs-changed": { stale: () => [APP_QUERY_KEYS.jobs()] },
   "workspace:opened": { stale: () => [...WORKSPACE_KEYS, WORKSPACE_QUERY_KEYS.workspaces()] },
-  "workspace:closed": { stale: () => WORKSPACE_KEYS, forgets: true },
+  // The state is read with no workspace open too. Go gives it once the next one has opened, if any.
+  "workspace:closed": { stale: () => [WORKSPACE_QUERY_KEYS.state()], forgets: WORKSPACE_KEYS },
   "workspace:install-scanned": {
     stale: () => [WORKSPACE_QUERY_KEYS.installs(), WORKSPACE_QUERY_KEYS.state()],
   },
@@ -96,16 +104,26 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
       PATCHCENTER_QUERY_KEYS.root,
       AGENT_QUERY_KEYS.files(),
       EDITOR_QUERY_KEYS.symbols(),
+      EDITOR_QUERY_KEYS.lexicons(),
       SEARCH_QUERY_KEYS.root,
+      // A listing is files of its mod too.
       ...(changes?.some(({ descriptor }) => descriptor)
         ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
-        : [PUBLISH_QUERY_KEYS.uploads()]),
+        : [
+            PUBLISH_QUERY_KEYS.uploads(),
+            PUBLISH_QUERY_KEYS.mods(),
+            PUBLISH_QUERY_KEYS.ownListings(),
+          ]),
       ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
       GIT_QUERY_KEYS.repositoryWork(),
     ],
   },
   "workspace:text-changed": {
-    stale: (path) => [EDITOR_QUERY_KEYS.outline(path), VISUAL_QUERY_KEYS.coats(path)],
+    stale: (path) => [
+      EDITOR_QUERY_KEYS.indentation(path),
+      EDITOR_QUERY_KEYS.outline(path),
+      VISUAL_QUERY_KEYS.coats(path),
+    ],
   },
   // The explorer reads the status as the event comes, so it goes stale first. The start page's
   // reads of the repositories go last, after the reads they are made of.
@@ -155,14 +173,8 @@ export function subscribeEvents(): void {
     EventRow<keyof Events.CustomEvents>,
   ][]) {
     Events.On(event, ({ data }) => {
-      const affected = stale(data);
-      if (forgets) {
-        affected.forEach((key) => forget(cache, key));
-
-        return;
-      }
-
-      void refresh(cache, affected);
+      forgets?.forEach((key) => forget(cache, key));
+      void refresh(cache, stale(data));
     });
   }
 }

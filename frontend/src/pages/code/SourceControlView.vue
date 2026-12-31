@@ -7,10 +7,12 @@ import { Browser } from "@wailsio/runtime";
 
 import GitFileRow from "@/components/GitFileRow.vue";
 import OriginChip from "@/components/OriginChip.vue";
+import { jobsQuery } from "@/queries/app";
 import { commitFilesQuery, commitsQuery, gitStatusQuery } from "@/queries/git";
 import { useEditorStore } from "@/stores/editor";
 import { useGitStore } from "@/stores/git";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { JobKind } from "@services/app/models";
 import type { Change, Commit } from "@services/git/models";
 
 import RepositorySection from "./RepositorySection.vue";
@@ -54,6 +56,10 @@ const editor = useEditorStore();
 const workspace = useWorkspaceStore();
 const [DefineLane, Lane] = createReusableTemplate<{ entry: Entry }>();
 const [DefineBare, Bare] = createReusableTemplate();
+const { data: jobs } = useQuery(jobsQuery);
+const runningGit = computed(() =>
+  jobs.value?.find((job) => job.kind === JobKind.JobGit && !job.error),
+);
 
 // The repository the Graph shows: the one picked, else the active file's, else the first.
 const dir = computed(
@@ -276,10 +282,10 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
         <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-1">
           <!-- A moving bar while a git command that takes long runs. -->
           <UProgress
-            v-if="git.activity"
+            v-if="runningGit"
             size="2xs"
             class="absolute inset-x-0 top-0"
-            :aria-label="`${git.activity}…`"
+            :aria-label="`${runningGit.title}…`"
           />
           <RepositorySection
             v-for="{ root, origins } in git.repositories"

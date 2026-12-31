@@ -13,6 +13,8 @@ export const APP_QUERY_KEYS = {
   configError: () => [...APP_QUERY_KEYS.root, "config-error"] as const,
   releases: () => [...APP_QUERY_KEYS.root, "releases"] as const,
   notices: () => [...APP_QUERY_KEYS.root, "notices"] as const,
+  layout: () => [...APP_QUERY_KEYS.root, "layout"] as const,
+  jobs: () => [...APP_QUERY_KEYS.root, "jobs"] as const,
 };
 
 export const versionQuery = defineQueryOptions({
@@ -48,6 +50,16 @@ export const configErrorQuery = defineQueryOptions({
 export const releasesQuery = defineQueryOptions({
   key: APP_QUERY_KEYS.releases(),
   query: async () => (await app.ListReleases()) ?? [],
+});
+
+export const layoutQuery = defineQueryOptions({
+  key: APP_QUERY_KEYS.layout(),
+  query: () => app.Layout(),
+});
+
+export const jobsQuery = defineQueryOptions({
+  key: APP_QUERY_KEYS.jobs(),
+  query: async () => (await app.ListJobs()) ?? [],
 });
 
 // A release build writes the notices before it builds the frontend. Other builds have none.

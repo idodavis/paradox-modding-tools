@@ -51,6 +51,7 @@ type FileChange struct {
 // Service manages recorded installs and workspaces and holds the one open Workspace.
 type Service struct {
 	Config *app.ConfigFile
+	Jobs   *app.Jobs
 
 	// Build is PMT's release version, which names the install caches.
 	Build string
@@ -76,14 +77,6 @@ type State struct {
 	Scopes       int              `json:"scopes"`
 }
 
-// ScanProgress reports how far an install or mod scan has come.
-type ScanProgress struct {
-	Step string `json:"step"`
-
-	// Percent is -1 for a step that reports no percentage.
-	Percent int `json:"percent"`
-}
-
 // ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
 type ListedWorkspace struct {
 	Record             app.Workspace `json:"record"`
@@ -99,15 +92,14 @@ const OriginAgentFolder = "agentFolder"
 
 // Events sent by the workspace service.
 const (
-	EventOpened          = "workspace:opened"
-	EventFailed          = "workspace:failed"
-	EventClosed          = "workspace:closed"
-	EventInstallProgress = "workspace:install-progress"
-	EventInstallScanned  = "workspace:install-scanned"
-	EventFileChanged     = "workspace:file-changed"
-	EventTextChanged     = "workspace:text-changed" // the path of a file whose buffer changed or closed
-	EventGameExited      = "workspace:game-exited"
-	EventReviewChanged   = "workspace:review-changed"
+	EventOpened         = "workspace:opened"
+	EventFailed         = "workspace:failed"
+	EventClosed         = "workspace:closed"
+	EventInstallScanned = "workspace:install-scanned"
+	EventFileChanged    = "workspace:file-changed"
+	EventTextChanged    = "workspace:text-changed" // the path of a file whose buffer changed or closed
+	EventGameExited     = "workspace:game-exited"
+	EventReviewChanged  = "workspace:review-changed"
 )
 
 const agentNotesFolder = "agent_notes"
@@ -116,7 +108,6 @@ func init() {
 	application.RegisterEvent[string](EventOpened)
 	application.RegisterEvent[string](EventFailed)
 	application.RegisterEvent[struct{}](EventClosed)
-	application.RegisterEvent[ScanProgress](EventInstallProgress)
 	application.RegisterEvent[string](EventInstallScanned)
 	application.RegisterEvent[[]FileChange](EventFileChanged)
 	application.RegisterEvent[string](EventTextChanged)
@@ -124,12 +115,13 @@ func init() {
 	application.RegisterEvent[string](EventReviewChanged)
 }
 
-// ServiceShutdown closes the open workspace.
+// ServiceShutdown closes the open workspace. One that is still opening ends with PMT.
 func (s *Service) ServiceShutdown() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.mu.TryLock() {
+		defer s.mu.Unlock()
 
-	s.closeOpen()
+		s.closeOpen()
+	}
 
 	return nil
 }
@@ -321,7 +313,8 @@ func (s *Service) reopen(matches func(record app.Workspace) bool) {
 	s.mu.Unlock()
 }
 
-// ResetData closes the open workspace and clears every workspace, install record and cache.
+// ResetData closes the open workspace and clears every workspace, install record, layout and
+// cache.
 func (s *Service) ResetData() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,7 +330,9 @@ func (s *Service) ResetData() error {
 		return err
 	}
 
-	return removeChildren(s.Config.Folders.Cache, "")
+	return errors.Join(
+		removeChildren(s.Config.Folders.Cache, ""), os.RemoveAll(s.Config.Folders.Layouts),
+	)
 }
 
 // ListWorkspaces returns every recorded workspace with its install and mods.
@@ -508,7 +503,7 @@ func verifyAgentFolder(folder string, mods []app.Mod) error {
 //wails:ignore
 func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Workspace) error) error {
 	reopens := false
-	err := s.Config.Update("workspaces", func(records *app.Config) error {
+	err := s.Config.Write(func(records *app.Config) error {
 		position := slices.IndexFunc(records.Workspaces, func(record app.Workspace) bool {
 			return record.ID == workspaceID
 		})
@@ -529,13 +524,15 @@ func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Works
 		return err
 	}
 
-	if reopens {
-		s.reopen(func(record app.Workspace) bool { return record.ID == workspaceID })
-
-		return nil
+	if !reopens {
+		s.refreshOpen(workspaceID)
 	}
 
-	s.refreshOpen(workspaceID)
+	// The frontend reads the open workspace again as soon as it hears of the record.
+	application.Get().Event.Emit(app.EventConfigChanged, "workspaces")
+	if reopens {
+		s.reopen(func(record app.Workspace) bool { return record.ID == workspaceID })
+	}
 
 	return nil
 }
@@ -563,7 +560,8 @@ func makeOpenKey(record app.Workspace) string {
 	return strings.Join(parts, "\x00")
 }
 
-// DeleteWorkspace removes a workspace's record, optionally trashing its agent folder when unshared.
+// DeleteWorkspace removes a workspace's record and layout, optionally trashing its agent folder
+// when unshared.
 func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 	s.mu.Lock()
 	if s.state != nil && s.state.current.Load().ID == id {
@@ -579,8 +577,14 @@ func (s *Service) DeleteWorkspace(id string, agentFolder bool) (string, error) {
 
 		return nil
 	})
-	if err != nil || !agentFolder {
+	if err != nil {
 		return "", err
+	}
+
+	// A workspace that never opened has no layout.
+	_ = os.Remove(app.ResolveLayout(s.Config.Folders, id))
+	if !agentFolder {
+		return "", nil
 	}
 
 	return s.trashAgentFolder(records, id)
@@ -645,11 +649,16 @@ func (s *Service) open(workspaceID string) {
 		defer s.mu.Unlock()
 
 		pmt := application.Get()
-		ws, err := s.openWorkspace(workspaceID,
-			func(step string, percent int) {
-				pmt.Event.Emit(EventInstallProgress, ScanProgress{Step: step, Percent: percent})
-			},
-			func(changes []FileChange) { pmt.Event.Emit(EventFileChanged, changes) })
+		var ws *Workspace
+		job := app.Job{Kind: app.JobScan, Title: "Opening the workspace"}
+		err := s.Jobs.Run(job, func(report func(step string, percent int)) error {
+			var err error
+			ws, err = s.openWorkspace(workspaceID, report, func(changes []FileChange) {
+				pmt.Event.Emit(EventFileChanged, changes)
+			})
+
+			return err
+		})
 		if err != nil {
 			pmt.Event.Emit(EventFailed, err.Error())
 

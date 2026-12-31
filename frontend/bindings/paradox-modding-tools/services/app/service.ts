@@ -15,10 +15,17 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * ApplyUpdate downloads the newer release and restarts into it.
+ * ApplyUpdate downloads the newer release, which [Service.RestartToInstall] installs.
  */
 export function ApplyUpdate(): $CancellablePromise<void> {
     return $Call.ByID(1187221412);
+}
+
+/**
+ * AskWindow sends a request to the app window it is for, by [EventWindowAsked].
+ */
+export function AskWindow(request: $models.WindowRequest): $CancellablePromise<void> {
+    return $Call.ByID(3476505200, request);
 }
 
 /**
@@ -74,10 +81,25 @@ export function FlashWindow(name: string): $CancellablePromise<void> {
 }
 
 /**
- * InstallRelease installs a release, newer or older than the running one, and restarts into it.
+ * InstallRelease downloads a release, newer or older than the running one, which
+ * [Service.RestartToInstall] installs.
  */
 export function InstallRelease(version: string): $CancellablePromise<void> {
     return $Call.ByID(1927212819, version);
+}
+
+/**
+ * Layout returns what the workspace whose layout is open has open.
+ */
+export function Layout(): $CancellablePromise<$models.Layout> {
+    return $Call.ByID(4211164521);
+}
+
+/**
+ * ListJobs returns the jobs that run and those that failed, the oldest first.
+ */
+export function ListJobs(): $CancellablePromise<$models.Job[] | null> {
+    return $Call.ByID(4089328899);
 }
 
 /**
@@ -95,11 +117,20 @@ export function ListSettings(): $CancellablePromise<$models.Setting[] | null> {
 }
 
 /**
- * OpenWindow opens a secondary app window on a page of the app. Its first close sends
- * EventWindowClosing so the frontend can answer; the next close, or five seconds, closes it.
+ * OpenLayout closes the app windows of the workspace that is left, which keep their parts, and
+ * opens those of another, with every app window that was open when PMT closed. No workspace is "".
  */
-export function OpenWindow(name: string, url: string): $CancellablePromise<void> {
-    return $Call.ByID(3864730127, name, url);
+export function OpenLayout(workspaceID: string): $CancellablePromise<void> {
+    return $Call.ByID(1220620885, workspaceID);
+}
+
+/**
+ * OpenWindow opens an app window at a URL of the app, with the part of the layout it is to have, or
+ * nil for the part it had. Its first close sends EventWindowClosing so the frontend can answer; the
+ * next close, or five seconds, closes it.
+ */
+export function OpenWindow(name: string, url: string, part: $models.LayoutPart | null): $CancellablePromise<void> {
+    return $Call.ByID(3864730127, name, url, part);
 }
 
 /**
@@ -107,6 +138,22 @@ export function OpenWindow(name: string, url: string): $CancellablePromise<void>
  */
 export function ReadSettings(workspaceID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(3577250346, workspaceID);
+}
+
+/**
+ * RestartToInstall restarts PMT into the release downloaded last. After an older one, update
+ * checks pass over the version running now.
+ */
+export function RestartToInstall(): $CancellablePromise<void> {
+    return $Call.ByID(3616957846);
+}
+
+/**
+ * SetLayoutPart keeps a part of a workspace's layout as its app window has it now. The others are
+ * told where its files changed. A part of a workspace that has been left is dropped.
+ */
+export function SetLayoutPart(workspaceID: string, name: string, part: $models.LayoutPart): $CancellablePromise<void> {
+    return $Call.ByID(1231504534, workspaceID, name, part);
 }
 
 /**

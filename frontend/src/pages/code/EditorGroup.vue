@@ -14,6 +14,7 @@ import {
   findKbds,
   hideDisabled,
 } from "@/app/commands";
+import { BACK_LABEL, IS_MAIN_WINDOW, THIS_WINDOW } from "@/app/windows";
 import CompareView from "@/components/CompareView.vue";
 import LineCounts from "@/components/LineCounts.vue";
 import OriginChip from "@/components/OriginChip.vue";
@@ -23,7 +24,7 @@ import { outlineQuery } from "@/queries/editor";
 import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Group, type Side, type Tab } from "@/stores/editor";
-import { THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
@@ -50,6 +51,8 @@ const { group, active } = defineProps<{ group: Group; active: boolean }>();
 
 /** TAB is the drag data type that carries a tab to another window. */
 const TAB = "application/x-pmt-tab";
+/** The drag data type that names the app window the tab is in. */
+const TAB_HOLDER = "application/x-pmt-tab-holder";
 type Zone = Side | "middle";
 /** ZONES gives the classes that light each drop zone: a half of the editor, or all of it for the middle. */
 const ZONES: Record<Zone, string> = {
@@ -94,7 +97,7 @@ const isMarkdown = computed(() => editor.isMarkdown(activeTab.value));
 const isRendered = computed(() => isMarkdown.value && editor.viewOf(activeTab.value) === "visual");
 const markdownBar = useTemplateRef<HTMLElement>("markdownBar");
 const isTopRight = computed(
-  () => THIS_WINDOW === "main" && editor.layout().rows[0]?.columns.at(-1)?.id === group.id,
+  () => windows.holds("code") && editor.layout().rows[0]?.columns.at(-1)?.id === group.id,
 );
 const rows = computed(() => group.tabs.map(describe));
 const code = useTemplateRef("code");
@@ -150,7 +153,7 @@ watch(
   () => group.active,
   (id) =>
     strip.value
-      ?.querySelector(`[data-tab="${CSS.escape(id ?? "")}"]`)
+      ?.querySelector(`[data-tab="${CSS.escape(id)}"]`)
       ?.scrollIntoView({ inline: "nearest" }),
   { flush: "post" },
 );
@@ -291,7 +294,7 @@ async function closeTabs(tabs: Tab[]): Promise<void> {
 }
 
 /** listOthers lists the tabs of this group except the one with the given id. */
-function listOthers(keep: string | null): Tab[] {
+function listOthers(keep: string): Tab[] {
   return group.tabs.filter((tab) => tab.id !== keep);
 }
 
@@ -305,6 +308,7 @@ function split(row: Row, direction: "row" | "column"): void {
 function startDrag(event: DragEvent, row: Row): void {
   if (!event.dataTransfer) return;
   event.dataTransfer.setData(TAB, row.tab.id);
+  event.dataTransfer.setData(TAB_HOLDER, THIS_WINDOW);
   event.dataTransfer.effectAllowed = "move";
 }
 
@@ -327,10 +331,11 @@ function dropOutside(event: DragEvent): void {
 /** dropTab brings a dragged tab, from this window or another, to this group or to a new group beside it. */
 function dropTab(event: DragEvent, destination: number | Side): void {
   const id = event.dataTransfer?.getData(TAB);
-  if (!id) return;
+  const holder = event.dataTransfer?.getData(TAB_HOLDER);
+  if (!id || !holder) return;
   editor.activate(group.id);
-  windows.requestTab(id);
-  editor.move(id, group.id, destination);
+  if (holder === THIS_WINDOW) editor.move(id, group.id, destination);
+  else windows.ask(holder, { type: "tab-requested", tab: id, from: THIS_WINDOW }, false);
 }
 
 /** findLanding returns the index in this group a tab dragged over the strip would land at. */
@@ -486,7 +491,7 @@ function buildMenu(row: Row): ContextMenuItem[][] {
         onSelect: () => filePlace && editor.compareFile && compare(editor.compareFile, filePlace),
       },
     ],
-    // The start page never leaves the main window.
+    // The start page never leaves Code.
     ...(row.tab.start
       ? []
       : [
@@ -496,11 +501,11 @@ function buildMenu(row: Row): ContextMenuItem[][] {
               icon: "i-lucide-app-window",
               onSelect: () => windows.popOut("editor", [row.tab.id]),
             },
-            ...(THIS_WINDOW === "main"
+            ...(IS_MAIN_WINDOW
               ? []
               : [
                   {
-                    label: "Back into the main window",
+                    label: BACK_LABEL,
                     icon: "i-lucide-panel-top-close",
                     onSelect: () => windows.dockBack(),
                   },
@@ -866,7 +871,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
         </p>
       </template>
       <template v-else-if="!activeTab || activeTab.start">
-        <StartPage v-if="THIS_WINDOW === 'main'" />
+        <StartPage v-if="windows.holds('code')" />
         <p v-else class="flex flex-1 items-center justify-center bg-(--bg-0) text-12 text-dimmed">
           Open a file from the explorer.
         </p>

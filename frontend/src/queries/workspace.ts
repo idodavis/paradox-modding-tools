@@ -1,5 +1,6 @@
 import { defineQueryOptions, useMutation } from "@pinia/colada";
 
+import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import * as workspace from "@services/workspace/service";
 
 /** Names a mod's folder of an install, by the folder it stands in and the mod's name. */
@@ -53,26 +54,31 @@ export const installsQuery = defineQueryOptions((gameId: string) => ({
 export const readyInstallsQuery = defineQueryOptions({
   key: WORKSPACE_QUERY_KEYS.readyInstalls(),
   query: async () => (await workspace.ListReadyInstalls()) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const languagesQuery = defineQueryOptions((installId: string) => ({
   key: WORKSPACE_QUERY_KEYS.languages(installId),
   query: async () => (await workspace.ListLanguages(installId)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const workshopModsQuery = defineQueryOptions((installId: string) => ({
   key: WORKSPACE_QUERY_KEYS.workshopMods(installId),
   query: async () => (await workspace.ListWorkshopMods(installId)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const detectedInstallsQuery = defineQueryOptions((gameId: string) => ({
   key: WORKSPACE_QUERY_KEYS.detectedInstalls(gameId),
   query: async () => (await workspace.DetectInstalls(gameId)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const modFolderQuery = defineQueryOptions((folder: ModFolderId) => ({
   key: WORKSPACE_QUERY_KEYS.modFolder(folder),
   query: () => workspace.ResolveModFolder(folder.installId, folder.dir, folder.name),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 /** Returns a mutation that scans an install again. */
@@ -80,14 +86,18 @@ export function useRescan() {
   return useMutation({ mutation: (installId: string) => workspace.RescanInstall(installId) });
 }
 
+/** Lists every workspace. PMT watches the mod folders of the open one alone. */
 export const workspacesQuery = defineQueryOptions({
   key: WORKSPACE_QUERY_KEYS.workspaces(),
   query: async () => (await workspace.ListWorkspaces()) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
+/** Reads the open workspace's state, which says whether its install and dumps are on disk. */
 export const stateQuery = defineQueryOptions({
   key: WORKSPACE_QUERY_KEYS.state(),
   query: () => workspace.State(),
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const rootsQuery = defineQueryOptions({
@@ -95,24 +105,31 @@ export const rootsQuery = defineQueryOptions({
   query: async () => (await workspace.ListRoots()) ?? [],
 });
 
+/** Lists a folder, which may be the game's. */
 export const folderQuery = defineQueryOptions((dir: string) => ({
   key: WORKSPACE_QUERY_KEYS.folder(dir),
   query: async () => (await workspace.ListFolder(dir)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
+/** Reads a file, which may stand outside the workspace. */
 export const fileQuery = defineQueryOptions((path: string) => ({
   key: WORKSPACE_QUERY_KEYS.file(path),
   query: () => workspace.Read(path),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const headerQuery = defineQueryOptions((path: string) => ({
   key: WORKSPACE_QUERY_KEYS.header(path),
   query: () => workspace.ReadHeader(path),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
+/** Locates a file, which may stand outside the workspace. */
 export const placeQuery = defineQueryOptions((path: string) => ({
   key: WORKSPACE_QUERY_KEYS.place(path),
   query: () => workspace.Locate(path),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const copiesQuery = defineQueryOptions((path: string) => ({

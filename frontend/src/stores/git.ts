@@ -35,12 +35,6 @@ export const useGitStore = defineStore("git", () => {
   Events.On("git:output", ({ data }) => {
     lines.value = [...lines.value.slice(1 - OUTPUT_LINES), data];
   });
-  /**
-   * The words for the git command that takes long and runs now, such as
-   * "Pushing", or "" while none runs.
-   */
-  const activity = shallowRef("");
-  Events.On("git:running", ({ data }) => (activity.value = data));
 
   /** The agent folder's and the user's own mods' roots in no repository: only they may be given one. */
   const bare = computed(() =>
@@ -70,7 +64,6 @@ export const useGitStore = defineStore("git", () => {
     graphRoot,
     folded,
     commitTarget,
-    activity,
     findRoot,
     output,
     initialize,

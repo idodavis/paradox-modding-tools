@@ -1,10 +1,21 @@
 // Package app is the service of PMT itself: its version and updates, its settings and log, its
-// app windows, and PMT's folders and config.json, which every other service reads and writes
-// through the one ConfigFile that main opens.
+// app windows and their layout, and PMT's folders and config.json, which every other service reads
+// and writes through the one ConfigFile that main opens.
 //
 // The frontend reads the version, checks and applies updates, lists and installs releases, reads
-// and writes settings, manages secondary app windows, checks whether the last run crashed or left
-// config.json unreadable, opens folders in the file manager, and copies bug-report diagnostics.
+// and writes settings, opens, shows and closes app windows, checks whether the last run crashed or
+// left config.json unreadable, opens folders in the file manager, and copies bug-report
+// diagnostics.
+//
+// [Service.OpenLayout] opens what a workspace had open when it was left. Each app window changes
+// its own tabs and hands them in with [Service.SetLayoutPart], and [Service.Layout] says what every
+// app window has open, which [EventLayoutChanged] makes stale. What one app window asks of another
+// goes by [Service.AskWindow].
+//
+// [Service.ListJobs] lists the long work of every service, which [EventJobsChanged] makes stale.
+//
+// [Service.ApplyUpdate] and [Service.InstallRelease] only download a release. The frontend asks
+// about unsaved text before [Service.RestartToInstall].
 //
 // The service opens no workspace and reads no game. Errors from writing or clearing the running
 // mark on startup or shutdown are returned to Wails or treated as a clean shutdown when missing.
@@ -21,11 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/files"
@@ -35,16 +43,25 @@ import (
 type Service struct {
 	Config *ConfigFile
 	Client *fetch.Client
+	Jobs   *Jobs
 
 	// Build is the app's release version, or DevBuild for a dev run.
 	Build string
 
-	// mainClosable lets the main window close without asking the frontend again.
-	mainClosable atomic.Bool
-	source       *releaseSource
+	source *releaseSource
 
 	// updating serializes update checks and release installs.
 	updating sync.Mutex
+
+	// downloaded is the version that a restart installs, or "". It is guarded by updating.
+	downloaded string
+
+	// opening serializes what opens app windows.
+	opening sync.Mutex
+
+	mu      sync.Mutex
+	layout  Layout                       // guarded by mu, with no AppWindows
+	windows []*application.WebviewWindow // guarded by mu, in the order they opened
 }
 
 // EventConfigChanged is sent when config.json was updated. It carries the changed section name.
@@ -53,26 +70,38 @@ const EventConfigChanged = "app:config-changed"
 // EventWindowClosing is sent when an app window waits for the frontend before closing.
 const EventWindowClosing = "app:window-closing"
 
-// EventWindowClosed is sent when a secondary app window has closed.
-const EventWindowClosed = "app:window-closed"
+// EventWindowAsked is sent when one app window asks something of another. It carries the
+// [WindowRequest] to every app window, and those it is not for leave it.
+const EventWindowAsked = "app:window-asked"
+
+// EventLayoutChanged is sent when an app window opened or closed, or the tabs of one changed. It
+// carries no data.
+const EventLayoutChanged = "app:layout-changed"
+
+// EventJobsChanged is sent when a job started, came further, failed or ended, at most ten times a
+// second. It carries no data.
+const EventJobsChanged = "app:jobs-changed"
 
 // DevBuild is the version of a build run from source.
 const DevBuild = "dev"
 
-const mainWindow = "main"
-
 func init() {
 	application.RegisterEvent[string](EventConfigChanged)
 	application.RegisterEvent[string](EventWindowClosing)
-	application.RegisterEvent[string](EventWindowClosed)
+	application.RegisterEvent[WindowRequest](EventWindowAsked)
+	application.RegisterEvent[application.Void](EventLayoutChanged)
+	application.RegisterEvent[application.Void](EventJobsChanged)
 }
 
-// ServiceStartup starts the updater, empties the trash and writes the running mark.
+// ServiceStartup opens the main app window, starts the updater, empties the trash and writes the
+// running mark.
 func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	if err := s.startUpdater(); err != nil {
 		return err
 	}
 
+	s.layout = s.readLayout("")
+	s.openMainWindow()
 	_ = os.RemoveAll(s.Config.Folders.Trash)
 
 	// A mark still on disk means the previous run never shut down cleanly.
@@ -82,8 +111,17 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 	return os.WriteFile(mark, []byte(strconv.FormatBool(err == nil)), 0o644)
 }
 
-// ServiceShutdown removes the running mark so the next run knows this one closed cleanly.
+// ServiceShutdown keeps the places of the open app windows, and removes the running mark so the
+// next run knows this one closed cleanly.
 func (s *Service) ServiceShutdown() error {
+	s.mu.Lock()
+	windows := slices.Clone(s.windows)
+	s.mu.Unlock()
+
+	for _, window := range windows {
+		s.keepPlace(window)
+	}
+
 	return os.Remove(resolveMark(s.Config.Folders))
 }
 
@@ -241,143 +279,10 @@ func (s *Service) FindDialogFolder(path string) string {
 	return files.FindNearestFolder(path)
 }
 
-// OpenMainWindow opens the main app window as it was last left. Its close waits for the frontend's
-// answer, then saves the window's size and quits the app.
-//
-//wails:ignore
-func (s *Service) OpenMainWindow() {
-	pmt := application.Get()
-	lastWindow := s.Config.Config().Window
-	startState := application.WindowStateNormal
-	if lastWindow.Maximized {
-		startState = application.WindowStateMaximised
-	}
-
-	appWindow := newAppWindow(application.WebviewWindowOptions{
-		Name:       mainWindow,
-		Title:      "Paradox Modding Tools",
-		Width:      cmp.Or(lastWindow.Width, 1400),
-		Height:     cmp.Or(lastWindow.Height, 900),
-		StartState: startState,
-		URL:        "/",
-	})
-	appWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if !s.mainClosable.Load() {
-			event.Cancel()
-			pmt.Event.Emit(EventWindowClosing, mainWindow)
-
-			return
-		}
-
-		// Read before the close: a listener races Wails's own and reads 0x0.
-		maximized, bounds := appWindow.IsMaximised(), appWindow.Bounds()
-		_ = s.Config.Update("window", func(config *Config) error {
-			config.Window.Maximized = maximized
-			if !maximized {
-				config.Window.Width, config.Window.Height = bounds.Width, bounds.Height
-			}
-
-			return nil
-		})
-	})
-	appWindow.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { pmt.Quit() })
-}
-
-// OpenWindow opens a secondary app window on a page of the app. Its first close sends
-// EventWindowClosing so the frontend can answer; the next close, or five seconds, closes it.
-func (s *Service) OpenWindow(name, url string) error {
-	pmt := application.Get()
-	if _, open := pmt.Window.Get(name); open {
-		return fmt.Errorf("a window named %q is already open", name)
-	}
-
-	appWindow := newAppWindow(application.WebviewWindowOptions{
-		Name: name, URL: url, Width: 1200, Height: 800,
-	})
-
-	var unhook func()
-	unhook = appWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		event.Cancel()
-		unhook()
-		pmt.Event.Emit(EventWindowClosing, name)
-		time.AfterFunc(5*time.Second, appWindow.Close)
-	})
-	appWindow.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
-		pmt.Event.Emit(EventWindowClosed, name)
-	})
-
-	return nil
-}
-
-// ShowWindow brings an app window to the front.
-func (s *Service) ShowWindow(name string) error {
-	appWindow, err := lookupAppWindow(name)
-	if err != nil {
-		return err
-	}
-
-	appWindow.Focus()
-
-	return nil
-}
-
-// FocusCurrentWindow restores and focuses the active app window when a second instance starts.
-//
-//wails:ignore
-func (s *Service) FocusCurrentWindow() {
-	if appWindow := application.Get().Window.Current(); appWindow != nil {
-		appWindow.Restore()
-		appWindow.Focus()
-	}
-}
-
-// FlashWindow flashes an app window's button in the taskbar.
-func (s *Service) FlashWindow(name string) error {
-	appWindow, err := lookupAppWindow(name)
-	if err != nil {
-		return err
-	}
-
-	appWindow.Flash(true)
-
-	return nil
-}
-
-// CloseWindow closes an app window. Closing the main window quits the app at once.
-func (s *Service) CloseWindow(name string) error {
-	appWindow, err := lookupAppWindow(name)
-	if err != nil {
-		return err
-	}
-
-	if name == mainWindow {
-		s.mainClosable.Store(true)
-	}
-
-	appWindow.Close()
-
-	return nil
-}
-
 func resolveMark(folders Folders) string {
 	return filepath.Join(folders.Log, "running")
 }
 
 func resolveLog(folders Folders) string {
 	return filepath.Join(folders.Log, "pmt.log")
-}
-
-func newAppWindow(options application.WebviewWindowOptions) *application.WebviewWindow {
-	options.Frameless = true
-
-	return application.Get().Window.NewWithOptions(options)
-}
-
-func lookupAppWindow(name string) (application.Window, error) {
-	appWindow, open := application.Get().Window.Get(name)
-	if !open {
-		return nil, fmt.Errorf("no window is named %q", name)
-	}
-
-	return appWindow, nil
 }

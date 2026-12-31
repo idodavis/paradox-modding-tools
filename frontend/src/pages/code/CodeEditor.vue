@@ -33,7 +33,7 @@ import { wikiPagesQuery } from "@/queries/wiki";
 import { baselineQuery, copiesQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
-import { useSearchStore } from "@/stores/search";
+import type { References } from "@/stores/search";
 import { COMMAND_BUS, useWindowsStore, type WikiLookup } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import * as editorApi from "@services/editor/service";
@@ -344,10 +344,9 @@ watch(
 // The caret's facts are read as the context menu opens.
 watch(menuOpen, (open) => open && loadCaret());
 
-/** listReferences puts the sites in the references list under the given heading and shows it in the main window. */
-function listReferences(heading: string, sites: Site[]): void {
-  useSearchStore().showReferences(heading, sites);
-  windows.sendCommand("editor.findInFiles", "main");
+/** Lists sites under a title in the Search view, wherever Code is. */
+function listReferences(title: string, sites: Site[]): void {
+  windows.sendCommand("editor.findInFiles", undefined, { title, sites } satisfies References);
 }
 
 /** describeReadOnly returns what the editor says when typing is tried in a read only file. */

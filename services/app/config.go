@@ -23,6 +23,9 @@ type Folders struct {
 	Cache string
 	Log   string
 
+	// Layouts holds a file for each workspace.
+	Layouts string
+
 	// Trash holds deleted files until the next start empties it.
 	Trash string
 }
@@ -104,12 +107,18 @@ type Workspace struct {
 	IgnoredPairs [][2]string `json:"ignoredPairs"`
 }
 
-// WindowSize records how the main app window was left.
-type WindowSize struct {
-	// Width and Height are in device-independent pixels, 0 before the first close.
-	Width     int  `json:"width"`
-	Height    int  `json:"height"`
+// ScreenPlace is where an app window was left on the screens, in device-independent pixels.
+type ScreenPlace struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+
+	// Maximized leaves the four above as they were before.
 	Maximized bool `json:"maximized"`
+
+	// Open is true until the user closes the app window, which opens again with a workspace.
+	Open bool `json:"open"`
 }
 
 // Config is the content of config.json.
@@ -117,7 +126,9 @@ type Config struct {
 	Installs   []Install         `json:"installs"`
 	Workspaces []Workspace       `json:"workspaces"`
 	Settings   map[string]string `json:"settings"`
-	Window     WindowSize        `json:"window"`
+
+	// AppWindows has the last place of each row of the frontend's table of app windows.
+	AppWindows map[string]ScreenPlace `json:"appWindows"`
 
 	// Skipped is the release the user went back from, which update checks pass over.
 	Skipped string `json:"skipped"`
@@ -360,6 +371,7 @@ func ResolveFolders() (Folders, error) {
 	folders := Folders{App: filepath.Join(config, folder), Log: filepath.Join(cache, folder)}
 	folders.Cache = filepath.Join(folders.Log, "cache")
 	folders.Trash = filepath.Join(folders.Cache, "trash")
+	folders.Layouts = filepath.Join(folders.App, "layouts")
 
 	for _, dir := range []string{folders.App, folders.Cache, folders.Log} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -427,6 +439,18 @@ func (c *ConfigFile) Revision() int {
 // Update runs a change on a copy of the config, writes it and emits EventConfigChanged with the
 // section ("" for all).
 func (c *ConfigFile) Update(section string, change func(config *Config) error) error {
+	if err := c.Write(change); err != nil {
+		return err
+	}
+
+	application.Get().Event.Emit(EventConfigChanged, section)
+
+	return nil
+}
+
+// Write is Update for a caller that emits EventConfigChanged itself, once what it holds of the
+// config is up to date.
+func (c *ConfigFile) Write(change func(config *Config) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -454,7 +478,6 @@ func (c *ConfigFile) Update(section string, change func(config *Config) error) e
 
 	c.config = next
 	c.revision++
-	application.Get().Event.Emit(EventConfigChanged, section)
 
 	return nil
 }

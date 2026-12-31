@@ -1,5 +1,6 @@
 import { defineQueryOptions } from "@pinia/colada";
 
+import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import type { Format } from "@internal/engine/game/models";
 import * as editor from "@services/editor/service";
 
@@ -54,10 +55,12 @@ export const symbolsQuery = defineQueryOptions(
   }),
 );
 
+/** Colors a text. What stands around it in its file can change its colors, which no event tells of. */
 export const textColorsQuery = defineQueryOptions((colored: ColoredText) => ({
   key: EDITOR_QUERY_KEYS.textColorsOf(colored),
   query: async () =>
     (await editor.ColorText(colored.path, colored.format, colored.text, colored.line)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const lexiconDatabasesQuery = defineQueryOptions({

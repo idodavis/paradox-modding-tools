@@ -8,13 +8,17 @@ import { useRouter, type LocationQueryRaw } from "vue-router";
 
 import type { WorkspacePage } from "@/app/pages";
 import { confirm } from "@/lib/feedback";
+import { deleteStored, workspaceKey } from "@/lib/storage";
+import { saveUnsaved } from "@/pages/code/editor/models";
 import { stateQuery, workspacesQuery } from "@/queries/workspace";
 import { Hiding } from "@internal/engine/game/models";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
+import * as app from "@services/app/service";
 import type { Mod, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
 import { useUndoStore } from "./undo";
+import { useWindowsStore } from "./windows";
 
 /** VANILLA is Go's name for the game's own files as an origin. */
 export const VANILLA = "vanilla";
@@ -34,18 +38,6 @@ export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): 
  */
 export const FILE_DRAG = "application/x-pmt-file";
 
-/** LAYOUT_KEY begins the key under which a workspace's editor rows keep their sizes. The workspace's id follows. */
-export const LAYOUT_KEY = "pmt.code.layout.";
-
-/** deleteLayouts deletes the splitter sizes kept for a workspace's editor rows, except the rows under the given ids. */
-export function deleteLayouts(workspaceId: string, keep: string[] = []): void {
-  const prefix = `reka:${LAYOUT_KEY}${workspaceId}.`;
-  for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix) && !keep.includes(key.slice(prefix.length)))
-      localStorage.removeItem(key);
-  }
-}
-
 export const useWorkspaceStore = defineStore("workspace", () => {
   const id = useLocalStorage("pmt.workspace.activeId", "");
   const toast = useToast();
@@ -53,7 +45,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const { data: state } = useQuery(stateQuery);
   const { data: workspaces } = useQuery(workspacesQuery);
   const { mutate: openWorkspace } = useMutation({
-    mutation: (workspaceId: string) => workspace.Open(workspaceId),
+    mutation: async (workspaceId: string) => {
+      // Each app window finds its tabs in the layout once the workspace is open.
+      await app.OpenLayout(workspaceId);
+      if (workspaceId && id.value === workspaceId) await workspace.Open(workspaceId);
+    },
   });
   const { mutate: update } = useMutation({
     mutation: (record: Workspace) => workspace.UpdateWorkspace(record),
@@ -67,8 +63,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         description: kept,
         color: kept ? "warning" : "success",
       });
-      deleteLayouts(record.id);
-      if (id.value === record.id) id.value = "";
+      deleteStored(workspaceKey(record.id));
+      if (id.value === record.id) open("");
     },
   });
   const { mutate: moveToMod } = useMutation({
@@ -157,18 +153,22 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   /** listModIds returns the ids of the active workspace's mods in load order. */
   const listModIds = (): string[] => listMods().map((mod) => mod.id);
 
-  /** open makes a workspace active and asks Go to open it. */
+  /** open makes a workspace active and asks Go to open it, or leaves the active one for "". */
   function open(workspaceId: string): void {
     id.value = workspaceId;
     openWorkspace(workspaceId);
   }
 
-  /** create records a workspace with its mods, opens it and shows a page. If a mod fails, it deletes the workspace. */
+  /**
+   * Records a workspace with its mods, opens it and shows a page. If a mod fails, it deletes the
+   * workspace. Nothing is made if the user cancels to keep the unsaved text of the open one.
+   */
   async function create(
     record: Pick<Workspace, "name" | "install" | "language">,
     mods: { dir?: string; folder?: string; title: string; external?: boolean }[],
     page: { name: WorkspacePage; query?: LocationQueryRaw },
-  ): Promise<Workspace> {
+  ): Promise<void> {
+    if (!(await saveUnsaved(`Opening ${record.name}`))) return;
     const row = await workspace.CreateWorkspace(record.name, record.install, record.language);
     try {
       for (const mod of mods) {
@@ -181,9 +181,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
 
     open(row.id);
-    void router.replace({ ...page, params: { id: row.id } });
-
-    return row;
+    // Another app window may show that page.
+    void router
+      .replace({ ...page, params: { id: row.id } })
+      .then((failure) => failure && useWindowsStore().showFreePage());
   }
 
   /** updateMod writes some fields of a mod's record. It rejects if the mod has no record. */
@@ -217,9 +218,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       alternative: folder && "Remove and delete the folder",
       destructive: true,
     });
-    if (choice) deleteWorkspace({ record, agentFolder: choice === "alternative" });
+    if (!choice) return false;
+    if (record.id === id.value && !(await saveUnsaved(`Removing ${record.name}`))) return false;
+    deleteWorkspace({ record, agentFolder: choice === "alternative" });
 
-    return choice !== false;
+    return true;
   }
 
   return {

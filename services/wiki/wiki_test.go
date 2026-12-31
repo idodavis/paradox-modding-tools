@@ -308,7 +308,7 @@ func openService(t *testing.T) (*Service, *workspace.Workspace) {
 		t.Fatal(err)
 	}
 
-	wsp := &workspace.Service{Config: config, Build: "1"}
+	wsp := &workspace.Service{Config: config, Jobs: &app.Jobs{}, Build: "1"}
 	wsp.Open("w1")
 	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	ws, err := wsp.OpenWorkspace()

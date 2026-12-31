@@ -314,7 +314,9 @@ func (w *Workspace) loadInstall(
 
 	if !hasSchema || !hasInstall {
 		current := patch.BuildSnapshot(own, install)
-		if err = patch.WriteSnapshot(w.patchFolder, version, current, w.installVersions, language); err != nil {
+		err = patch.WriteSnapshot(w.patchFolder, version, current, w.installVersions, language)
+		// A cached schema is the sign that the snapshot is written too, so it comes last.
+		if err = errors.Join(err, files.WriteGob(schemaCache, language)); err != nil {
 			return err
 		}
 	}
@@ -327,18 +329,10 @@ func (w *Workspace) buildSchema(
 ) (*lang.Schema, *schema.Dumps, error) {
 	dumpFolders := w.Game.FindDumpFolders(installPath)
 	digest, _ := files.ReadGob[*schema.Dumps](patch.ResolveDumpsFile(w.patchFolder, version))
-	language, own, err := schema.Build(
+
+	return schema.Build(
 		w.Game.ID, dumpFolders, digest, installPath, version, listing, index.ParseFile,
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if err = files.WriteGob(filepath.Join(w.caches, schemaFile), language); err != nil {
-		return nil, nil, err
-	}
-
-	return language, own, nil
 }
 
 // LoadPatches reloads the game's patches and recomputes each mod's patch start version.

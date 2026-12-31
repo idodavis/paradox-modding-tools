@@ -229,9 +229,12 @@ func WriteSnapshot(
 
 func listVersions(folder, ending string) []string {
 	children, _ := os.ReadDir(folder)
-	versions := make([]string, len(children))
-	for pos, child := range children {
-		versions[pos] = strings.TrimSuffix(child.Name(), ending)
+	var versions []string
+	for _, child := range children {
+		// A write that was cut off leaves a file with a number after the ending.
+		if version, ok := strings.CutSuffix(child.Name(), ending); ok {
+			versions = append(versions, version)
+		}
 	}
 
 	return versions

@@ -119,7 +119,8 @@ export function DeleteInstall(id: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteWorkspace removes a workspace's record, optionally trashing its agent folder when unshared.
+ * DeleteWorkspace removes a workspace's record and layout, optionally trashing its agent folder
+ * when unshared.
  */
 export function DeleteWorkspace(id: string, agentFolder: boolean): $CancellablePromise<string> {
     return $Call.ByID(2766637015, id, agentFolder);
@@ -211,6 +212,13 @@ export function ListRoots(): $CancellablePromise<$models.Place[] | null> {
 }
 
 /**
+ * ListUnsaved returns the files of the open workspace that have unsaved text, by path.
+ */
+export function ListUnsaved(): $CancellablePromise<$models.Place[] | null> {
+    return $Call.ByID(1578427905);
+}
+
+/**
  * ListWorkshopMods lists the Steam Workshop mods downloaded locally for installID's game.
  */
 export function ListWorkshopMods(installID: string): $CancellablePromise<$models.Mod[] | null> {
@@ -291,7 +299,8 @@ export function ResetColors(workspaceID: string): $CancellablePromise<void> {
 }
 
 /**
- * ResetData closes the open workspace and clears every workspace, install record and cache.
+ * ResetData closes the open workspace and clears every workspace, install record, layout and
+ * cache.
  */
 export function ResetData(): $CancellablePromise<void> {
     return $Call.ByID(1355240916);

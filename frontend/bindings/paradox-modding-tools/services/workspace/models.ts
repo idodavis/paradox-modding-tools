@@ -291,18 +291,6 @@ export interface Review {
 }
 
 /**
- * ScanProgress reports how far an install or mod scan has come.
- */
-export interface ScanProgress {
-    "step": string;
-
-    /**
-     * Percent is -1 for a step that reports no percentage.
-     */
-    "percent": number;
-}
-
-/**
  * Site is one spot in a file that an answer points at.
  */
 export interface Site {

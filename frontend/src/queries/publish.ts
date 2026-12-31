@@ -1,5 +1,6 @@
 import { defineQueryOptions, useMutation, useQueryCache } from "@pinia/colada";
 
+import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import * as publish from "@services/publish/service";
 
 /** Names one listing of a mod. The key is "" for the mod's own listing. */
@@ -10,8 +11,9 @@ interface ListingId {
 
 export const PUBLISH_QUERY_KEYS = {
   root: ["publish"] as const,
+  mods: () => [...PUBLISH_QUERY_KEYS.root, "mod"] as const,
   /** Covers what is read of a mod's listings, but for their uploads. */
-  mod: (modId: string) => [...PUBLISH_QUERY_KEYS.root, "mod", modId] as const,
+  mod: (modId: string) => [...PUBLISH_QUERY_KEYS.mods(), modId] as const,
   listings: (modId: string) => [...PUBLISH_QUERY_KEYS.mod(modId), "listings"] as const,
   listing: ({ modId, key }: ListingId) =>
     [...PUBLISH_QUERY_KEYS.mod(modId), "listing", key] as const,
@@ -52,9 +54,11 @@ export const ownListingsQuery = defineQueryOptions((modIds: string[]) => ({
   query: () => Promise.all(modIds.map((modId) => publish.ReadListing(modId, ""))),
 }));
 
+/** Lists what an upload sends. An older listing's files are in a zip that may stand anywhere. */
 export const uploadQuery = defineQueryOptions((listing: ListingId) => ({
   key: PUBLISH_QUERY_KEYS.upload(listing),
   query: () => publish.ListUpload(listing.modId, listing.key),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const ignoreQuery = defineQueryOptions((modId: string) => ({
@@ -65,6 +69,7 @@ export const ignoreQuery = defineQueryOptions((modId: string) => ({
 export const comparisonQuery = defineQueryOptions((listing: ListingId) => ({
   key: PUBLISH_QUERY_KEYS.comparison(listing),
   query: () => publish.CompareUpload(listing.modId, listing.key),
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 /** Returns a mutation that asks Steam again about a listing's item. */
@@ -82,22 +87,26 @@ export const comparedFileQuery = defineQueryOptions(
   ({ relativePath, ...listing }: ListingId & { relativePath: string }) => ({
     key: PUBLISH_QUERY_KEYS.comparedFile(listing, relativePath),
     query: async () => (await publish.CompareFile(listing.modId, listing.key, relativePath)) ?? [],
+    staleTime: UNWATCHED_STALE_TIME,
   }),
 );
 
 export const changeNotesQuery = defineQueryOptions((listing: ListingId) => ({
   key: PUBLISH_QUERY_KEYS.changeNotes(listing),
   query: async () => (await publish.ListChangeNotes(listing.modId, listing.key)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 }));
 
 export const dlcQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.dlc(),
   query: async () => (await publish.ListDLC()) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const tagsQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.tags(),
   query: () => publish.ListTags(),
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const ignoreRulesQuery = defineQueryOptions({
@@ -108,6 +117,7 @@ export const ignoreRulesQuery = defineQueryOptions({
 export const steamStatusQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.steamStatus(),
   query: () => publish.DescribeSteam(),
+  staleTime: UNWATCHED_STALE_TIME,
 });
 
 export const htmlQuery = defineQueryOptions((bbcode: string) => ({

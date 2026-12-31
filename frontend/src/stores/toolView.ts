@@ -7,6 +7,7 @@ import { computed, onScopeDispose, reactive, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { isPage, isWorkspacePage, PAGES } from "@/app/pages";
+import { IS_MAIN_WINDOW } from "@/app/windows";
 import { loadQuery } from "@/lib/query";
 import { toolPromptsQuery } from "@/queries/mcp";
 import { coatsQuery } from "@/queries/visual";
@@ -16,7 +17,7 @@ import * as mcp from "@services/mcp/service";
 
 import { useEditorStore } from "./editor";
 import { useVisualStore } from "./visual";
-import { THIS_WINDOW, useWindowsStore } from "./windows";
+import { useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
 export const useToolViewStore = defineStore("toolView", () => {
@@ -58,7 +59,7 @@ export const useToolViewStore = defineStore("toolView", () => {
     });
   watch([() => route.fullPath, chip], sendView, { immediate: true });
   useEventListener(window, "focus", sendView);
-  if (THIS_WINDOW === "main") {
+  if (IS_MAIN_WINDOW) {
     void mcp.SetPages(
       Object.entries(PAGES).map(([id, page]) => ({
         id,
@@ -66,8 +67,14 @@ export const useToolViewStore = defineStore("toolView", () => {
         help: page.help.map((section) => `${section.heading}: ${section.text}`),
       })),
     );
-    onScopeDispose(Events.On("mcp:show", ({ data }: { data: Show }) => void show(data)));
   }
+
+  // A coat to show is picked where its file is, in the app window that has Code.
+  onScopeDispose(
+    Events.On("mcp:show", ({ data }: { data: Show }) => {
+      if (windows.holds("code")) void show(data);
+    }),
+  );
 
   /** setChip sets the chip a page offers a prompt, or none for null. */
   const setChip = (page: string, next: Chip | null): void => {

@@ -51,6 +51,7 @@ type Client struct {
 	fetchClient *fetch.Client
 	folder      string
 
+	// refreshing is held by the caller of Refresh.
 	refreshing sync.Mutex
 
 	mu    sync.Mutex
@@ -238,9 +239,6 @@ type categoryAnswer struct {
 // Refresh updates the wiki category page list and fetches each uncached or changed page, reporting
 // progress after every fetched page.
 func (c *Client) Refresh(progress func(done, total int)) error {
-	c.refreshing.Lock()
-	defer c.refreshing.Unlock()
-
 	if cached, ok := c.LoadListing(); ok && time.Since(cached.FinishedAt) < recheckInterval {
 		return nil
 	}

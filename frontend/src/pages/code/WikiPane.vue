@@ -9,6 +9,7 @@ import { refDebounced, useEventBus, useResizeObserver } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import type { DropdownMenuItem } from "@nuxt/ui";
 
+import { BACK_LABEL, THIS_WINDOW } from "@/app/windows";
 import DocumentView from "@/components/DocumentView.vue";
 import LexiconList from "@/components/LexiconList.vue";
 import { describeError } from "@/lib/format";
@@ -18,7 +19,7 @@ import { wikiPageQuery, wikiPagesQuery, wikiSearchQuery } from "@/queries/wiki";
 import { placeQuery, stateQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { useSettingsStore } from "@/stores/settings";
-import { THIS_WINDOW, useWindowsStore, type WikiLookup } from "@/stores/windows";
+import { useWindowsStore, type WikiLookup } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { SymbolKind } from "@internal/engine/lang/models";
 import type { Place } from "@services/workspace/models";
@@ -159,7 +160,7 @@ const versions = computed(() =>
         variant="ghost"
         size="sm"
         square
-        :aria-label="ownWindow ? 'Back into the main window' : 'Close the Wiki pane'"
+        :aria-label="ownWindow ? BACK_LABEL : 'Close the Wiki pane'"
         @click="ownWindow ? windows.dockBack() : (editor.wiki = false)"
       />
     </div>

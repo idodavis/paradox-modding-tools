@@ -16,6 +16,7 @@ import SeverityCounts from "@/components/SeverityCounts.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import TermInfo from "@/components/TermInfo.vue";
 import { describeLexicon, installLine, plural } from "@/lib/format";
+import { deleteStored, workspaceKey } from "@/lib/storage";
 import { reportQuery } from "@/queries/health";
 import { gamesQuery, stateQuery, workspacesQuery } from "@/queries/workspace";
 import { gameIcon } from "@/stores/settings";
@@ -72,8 +73,15 @@ const lexicon = computed(() => {
 });
 
 const { mutate: resetData, isLoading: resettingData } = useMutation({
-  mutation: () => workspace.ResetData(),
-  onSuccess: () => {
+  mutation: async () => {
+    const removed = rows.value;
+    await workspace.ResetData();
+
+    return removed;
+  },
+  onSuccess: (removed) => {
+    store.open("");
+    removed.forEach(({ record }) => deleteStored(workspaceKey(record.id)));
     resetting.value = false;
     confirmation.value = "";
     toast.add({ title: "PMT's data was reset", color: "success" });
@@ -86,8 +94,9 @@ const { mutate: resetData, isLoading: resettingData } = useMutation({
  */
 async function open(record: Workspace, action?: () => void): Promise<void> {
   if (!action || record.id !== store.activeId() || !store.isOpen()) {
-    if (await router.push(homeRoute(record.id, record.homePage))) return;
-    if (!action) return;
+    // This page stays where another app window shows the home page, with the workspace switched.
+    const failure = await router.push(homeRoute(record.id, record.homePage));
+    if (!action || (failure && record.id !== store.activeId())) return;
     await until(() => store.isOpen()).toBe(true, { timeout: 10_000 });
   }
 

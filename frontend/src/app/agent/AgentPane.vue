@@ -7,6 +7,7 @@ import { sumBy } from "es-toolkit";
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 
 import type { ToolPrompt } from "@services/mcp/models";
+import { THIS_WINDOW } from "@/app/windows";
 import LineCounts from "@/components/LineCounts.vue";
 import { abbreviate, describeAge, matchQuery, plural } from "@/lib/format";
 import { agentsQuery } from "@/queries/agent";
@@ -18,7 +19,7 @@ import {
 } from "@/stores/agent";
 import { useCompletionStore } from "@/stores/completion";
 import { useToolViewStore } from "@/stores/toolView";
-import { COMMAND_BUS, THIS_WINDOW } from "@/stores/windows";
+import { COMMAND_BUS } from "@/stores/windows";
 import { isUnmounted, useWorkspaceStore } from "@/stores/workspace";
 
 import AgentSession from "./AgentSession.vue";

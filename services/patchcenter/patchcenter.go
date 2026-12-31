@@ -7,8 +7,8 @@
 //
 // Opening a workspace starts a background refresh that checks GitHub at most once per day and stops
 // rechecking once the digest covers the installed version or the workspace closes. Saving new
-// patches or failing a refresh sends [EventUpdated]. The service never mutates mod files or
-// descriptors on disk.
+// patches sends [EventUpdated]. A refresh is a job of [app.Jobs], which keeps the error of one that
+// failed. The service never mutates mod files or descriptors on disk.
 package patchcenter
 
 import (
@@ -28,18 +28,18 @@ import (
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/engine/patch"
 	"paradox-modding-tools/internal/fetch"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/wiki"
 	"paradox-modding-tools/services/workspace"
 )
 
-// EventUpdated is sent when a digest refresh saves new patches or fails. It carries the error text,
-// or "" when the refresh succeeded.
+// EventUpdated is sent when a digest refresh saved new patches. It carries no data.
 const EventUpdated = "patchcenter:updated"
 
 const recheckInterval = 24 * time.Hour
 
 func init() {
-	application.RegisterEvent[string](EventUpdated)
+	application.RegisterEvent[application.Void](EventUpdated)
 }
 
 // Service fetches Modding Co-op digests, pairs game patches with wiki patch notes, and matches
@@ -48,6 +48,7 @@ type Service struct {
 	Workspace *workspace.Service
 	Wiki      *wiki.Service
 	Fetch     *fetch.Client
+	Jobs      *app.Jobs
 
 	mu        sync.Mutex
 	stop      atomic.Pointer[context.CancelFunc]
@@ -87,6 +88,11 @@ func (s *Service) watchDigest(ctx context.Context) {
 	for {
 		_ = s.Refresh(ctx)
 
+		// Asking for the workspace would wait for the next one to open, and a quit for this.
+		if ctx.Err() != nil {
+			return
+		}
+
 		ws, err := s.Workspace.OpenWorkspace()
 		if err != nil || ws.Game.Digests == "" {
 			return
@@ -115,33 +121,28 @@ func (s *Service) Refresh(ctx context.Context) error {
 	defer s.mu.Unlock()
 
 	ws, err := s.Workspace.OpenWorkspace()
-	isSaved := false
-	if err == nil {
-		if ws.Game.Digests == "" {
-			return nil
-		}
-
-		isSaved, err = s.fetchPatches(ctx, ws)
-	}
-
-	if errors.Is(err, context.Canceled) {
+	if err != nil || ws.Game.Digests == "" {
 		return err
 	}
 
-	if isSaved {
-		ws.LoadPatches()
-	}
+	job := app.Job{Kind: app.JobDigest, Title: "Modding Co-op digest"}
 
-	if isSaved || err != nil {
-		errText := ""
-		if err != nil {
-			errText = err.Error()
+	return s.Jobs.Run(job, func(func(string, int)) error {
+		isSaved, err := s.fetchPatches(ctx, ws)
+		if !isSaved {
+			return err
 		}
 
-		application.Get().Event.Emit(EventUpdated, errText)
-	}
+		pmt := application.Get()
+		if err != nil {
+			pmt.Logger.Error("skip files of the digest", "error", err)
+		}
 
-	return err
+		ws.LoadPatches()
+		pmt.Event.Emit(EventUpdated)
+
+		return nil
+	})
 }
 
 func (s *Service) fetchPatches(ctx context.Context, ws *workspace.Workspace) (bool, error) {

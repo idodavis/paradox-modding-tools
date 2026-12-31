@@ -37,8 +37,8 @@ export function ReadPage(title: string): $CancellablePromise<$models.Page> {
 }
 
 /**
- * Refresh updates the wiki category listing and fetches any uncached or newer pages, emitting
- * [EventProgress] and [EventUpdated].
+ * Refresh updates the wiki category listing and fetches any uncached or newer pages, and emits
+ * [EventUpdated].
  */
 export function Refresh(): $CancellablePromise<void> {
     return $Call.ByID(2930339879);

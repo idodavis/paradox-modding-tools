@@ -858,7 +858,7 @@ func openService(t *testing.T, gameID, installPath string, mods ...app.Mod) *Ser
 		t.Fatal(err)
 	}
 
-	wsp := &workspace.Service{Config: config, Build: "test"}
+	wsp := &workspace.Service{Config: config, Jobs: &app.Jobs{}, Build: "test"}
 	wsp.Open("w1")
 	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	waitForWorkspace(t, wsp)

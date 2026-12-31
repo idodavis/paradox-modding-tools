@@ -6,6 +6,7 @@ import { useQuery } from "@pinia/colada";
 import { useLocalStorage } from "@vueuse/core";
 import { computed } from "vue";
 
+import { workspaceKey } from "@/lib/storage";
 import { reportQuery } from "@/queries/health";
 import { patchesQuery, tiesQuery } from "@/queries/patchcenter";
 
@@ -23,7 +24,9 @@ export function useSeenPatch() {
     ...reportQuery(workspace.listModIds()),
     enabled: workspace.isOpen(),
   }));
-  const shown = useLocalStorage(() => `pmt.patchCenter.shown.${workspace.activeId()}`, "");
+  const shown = useLocalStorage(() => workspaceKey(workspace.activeId(), "patchCenter.shown"), "", {
+    writeDefaults: false,
+  });
 
   // An external mod is not the user's to patch, so what touches it is not new.
   const newest = computed(() => {

@@ -1,5 +1,7 @@
+import { useQueryCache } from "@pinia/colada";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { layoutQuery } from "@/queries/app";
 import { Format, Hiding } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 import { inApp } from "../../vitest.setup";
@@ -71,10 +73,16 @@ describe("showing a place", () => {
 
   it("shows a file another window holds in that window and opens no tab here", () => {
     const { editor, windows } = stores();
-    vi.spyOn(windows, "holderOf").mockReturnValue("editor:1");
-    const showElsewhere = vi.spyOn(windows, "showElsewhere").mockImplementation(() => undefined);
+    useQueryCache().setQueryData(layoutQuery.key, {
+      workspaceId: "",
+      appWindows: { "editor:1": "" },
+      parts: { "editor:1": { groups: null, file: "", paths: { a: "a" } } },
+      places: {},
+    });
+    const ask = vi.spyOn(windows, "ask").mockImplementation(() => undefined);
     editor.show(place("a"));
-    expect(showElsewhere).toHaveBeenCalledWith("editor:1", place("a"), undefined, "navigate");
+    const asked = { type: "show", place: place("a"), selection: undefined, source: "navigate" };
+    expect(ask).toHaveBeenCalledWith("editor:1", asked, true);
     expect(tabsOf(editor)).toEqual([]);
   });
 });

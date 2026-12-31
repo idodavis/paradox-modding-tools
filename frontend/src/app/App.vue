@@ -7,7 +7,6 @@ import { useRoute } from "vue-router";
 import TitleTooltip from "@/components/TitleTooltip.vue";
 import { useSavedPixelSize } from "@/lib/splitter";
 import { useAgentStore } from "@/stores/agent";
-import { THIS_WINDOW } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 import AgentPane from "./agent/AgentPane.vue";
@@ -17,6 +16,7 @@ import { isWorkspacePage } from "./pages";
 import SettingsModal from "./settings/SettingsModal.vue";
 import StatusBar from "./StatusBar.vue";
 import TopBar from "./TopBar.vue";
+import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
 registerShortcuts();
 const route = useRoute();
@@ -27,7 +27,7 @@ const agentWidth = useSavedPixelSize(useTemplateRef("splitter"), 1, "pmt.agent.w
 // the pane sits beside a workspace's pages in the main window
 const panes = computed<SplitterItem[]>(() => [
   { id: "page", slot: "page", order: 1, minSize: 40 },
-  ...(THIS_WINDOW === "main" && agent.isPaneOpen && route.name && isWorkspacePage(route.name)
+  ...(IS_MAIN_WINDOW && agent.isPaneOpen && route.name && isWorkspacePage(route.name)
     ? [
         {
           id: "agent",

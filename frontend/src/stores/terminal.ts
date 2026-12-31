@@ -1,6 +1,6 @@
 /**
- * The terminal store: the shells of this window. The terminal's own window holds them while it is open, else the main
- * window does, with one xterm per shell.
+ * The terminal store: the shells of this window. The terminal's own window holds them while it is open, else the one
+ * that has Code does, with one xterm per shell.
  */
 import { defineStore } from "pinia";
 import { useMutation, useQuery } from "@pinia/colada";
@@ -23,7 +23,7 @@ import type { Place } from "@services/workspace/models";
 
 import { useEditorStore } from "./editor";
 import { useSettingsStore } from "./settings";
-import { THIS_WINDOW, useWindowsStore } from "./windows";
+import { useWindowsStore } from "./windows";
 
 /** A Console is one shell as this window draws it: its xterm and its stream from Go. */
 interface Console {
@@ -60,7 +60,7 @@ export const useTerminalStore = defineStore("terminal", () => {
   const active = useLocalStorage("pmt.terminal.active", "");
   const findOpen = shallowRef(false);
   const away = shallowRef(false);
-  const holding = computed(() => !away.value && windows.resolveTerminal() === THIS_WINDOW);
+  const holding = computed(() => !away.value && windows.holds("terminal"));
   const { data: shells } = useQuery(() => ({ ...shellsQuery, enabled: holding.value }));
 
   const { mutate: start } = useMutation({
@@ -83,7 +83,7 @@ export const useTerminalStore = defineStore("terminal", () => {
   });
 
   watch(
-    () => windows.resolveTerminal(),
+    () => windows.findHolder("terminal"),
     () => (away.value = false),
   );
   watch([holding, shells], syncConsoles, { immediate: true });
@@ -258,8 +258,8 @@ export const useTerminalStore = defineStore("terminal", () => {
     );
   }
 
-  /** findFile returns the file the shells work on: this window's active file, else the main window's, or null. */
-  const findFile = (): Place | null => editor.activeFile() ?? windows.findActive("main");
+  /** Returns the file the shells work on: this window's active file, else Code's, or null. */
+  const findFile = (): Place | null => editor.activeFile() ?? windows.codeFile ?? null;
 
   /** show draws a shell's terminal in the given element. */
   const show = (id: string, host: HTMLElement): void => {

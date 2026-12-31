@@ -10,6 +10,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -159,7 +160,7 @@ func createRepository(t *testing.T) (*Service, string) {
 	t.Helper()
 
 	startApp()
-	service := &Service{Workspace: &workspace.Service{}}
+	service := &Service{Workspace: &workspace.Service{}, Jobs: &app.Jobs{}}
 	if !service.IsInstalled() {
 		t.Skip("git is not installed")
 	}

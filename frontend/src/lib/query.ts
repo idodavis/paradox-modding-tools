@@ -1,5 +1,8 @@
 import { useQueryCache, type UseQueryOptions } from "@pinia/colada";
 
+/** How long an answer about what PMT does not watch stays fresh, in milliseconds. */
+export const UNWATCHED_STALE_TIME = 30_000;
+
 /**
  * Reads a query outside a component, from the cache if it is fresh. A query with no answer yet
  * always gets one from Go: one a closing workspace emptied, and one whose read was cancelled.

@@ -14,6 +14,7 @@ import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
 import { step } from "@/app/commands";
 import { PAGES, useShown } from "@/app/pages";
+import { THIS_ROW, THIS_WINDOW } from "@/app/windows";
 import AddModMenu from "@/components/AddModMenu.vue";
 import CompareView from "@/components/CompareView.vue";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
@@ -22,6 +23,7 @@ import SidePanel from "@/components/SidePanel.vue";
 import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import { joinSegments, matchQuery, plural } from "@/lib/format";
 import { useKeptPixelSize, useSavedPixelSize } from "@/lib/splitter";
+import { deleteStored, workspaceKey } from "@/lib/storage";
 import { indentationQuery } from "@/queries/editor";
 import { gitStatusQuery } from "@/queries/git";
 import { checksQuery, reportQuery, severitiesQuery } from "@/queries/health";
@@ -29,17 +31,12 @@ import { fileQuery, placeQuery, rootsQuery } from "@/queries/workspace";
 import { toFixPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
 import { useGitStore } from "@/stores/git";
+import { useSearchStore, type References } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
 import { useTerminalStore } from "@/stores/terminal";
 import { useChip } from "@/stores/toolView";
-import { COMMAND_BUS, describeWindow, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
-import {
-  deleteLayouts,
-  LAYOUT_KEY,
-  ORIGIN_AGENT_FOLDER,
-  useWorkspaceStore,
-  VANILLA,
-} from "@/stores/workspace";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
+import { ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import { Encoding } from "@internal/files/models";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { SeverityRow } from "@services/health/models";
@@ -96,6 +93,8 @@ const ENCODINGS: Partial<Record<Encoding, string>> = {
 /** MOUSE_BACK and MOUSE_FORWARD are the button numbers of the mouse's back and forward buttons. */
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
+// Code is whole in the app window that has it. Any other shows one part of it.
+const layout = THIS_ROW?.part ?? "full";
 
 const agent = useAgentStore();
 const editor = useEditorStore();
@@ -153,10 +152,22 @@ const externalTree = useTemplateRef("externalTree");
 const gameTree = useTemplateRef("gameTree");
 const commandBus = useEventBus(COMMAND_BUS);
 const comparing = shallowRef<{ left: Place; right: Place }>();
-useEventBus<{ left: Place; right: Place }>("pmt.compare").on((pair) => (comparing.value = pair));
-commandBus.on((command) => {
-  if (command === "editor.findInFiles") showSidebar("search");
-  if (command === "git.commit") showSidebar("git");
+commandBus.on((command, payload: unknown) => {
+  if (command === "editor.findInFiles") {
+    if (payload) useSearchStore().showReferences(payload as References);
+    showSidebar("search");
+  }
+
+  if (command === "compare.show") comparing.value = payload as { left: Place; right: Place };
+  if (command === "git.commit") {
+    if (typeof payload === "string") {
+      git.folded.delete(payload);
+      git.commitTarget = payload;
+    }
+
+    showSidebar("git");
+  }
+
   if (command === "editor.toggleWiki") toggleWiki();
   if (command === "editor.togglePanel") togglePanel();
   if (command === "editor.toggleProblems") toggleProblems();
@@ -179,11 +190,11 @@ commandBus.on((command) => {
   }
 
   if (command === "terminal.sendFile") {
-    if (layout.value === "full") editor.showPanel("terminal");
+    if (layout === "full") editor.showPanel("terminal");
     useTerminalStore().sendFile();
   }
 
-  if (command === "terminal.show" && layout.value === "full") editor.showPanel("terminal");
+  if (command === "terminal.show" && layout === "full") editor.showPanel("terminal");
 });
 defineShortcuts(
   computed(() =>
@@ -207,19 +218,11 @@ useEventListener(document, "mouseup", (event) => {
   step(event.button === MOUSE_BACK ? -1 : 1);
 });
 
-const part = THIS_WINDOW.split(":")[0];
-const layout = computed(() => {
-  if (part === "terminal") return "terminal";
-  if (part === "wiki") return "wiki";
-  if (part === "editor") return "editor";
-
-  return part === "game" || part === "external" || part === "files" ? "files" : "full";
-});
-
+const isFolder = THIS_WINDOW.startsWith("files:");
 const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
 const { data: folderPlace } = useQuery(() => ({
   ...placeQuery(THIS_WINDOW.slice("files:".length)),
-  enabled: part === "files",
+  enabled: isFolder && workspace.isOpen(),
 }));
 const workspaceRoots = computed(() =>
   (roots.value ?? []).filter(
@@ -237,16 +240,16 @@ const game = computed(() => (roots.value ?? []).filter((root) => root.origin ===
 // Only the setting decides, because a pane that appears as the roots load, while the explorer is hidden, gets no room.
 const gameShown = computed(() => settings.isOn("code.gameFiles"));
 const own = computed(() => {
-  if (part === "game") return game.value;
-  if (part === "external") return externals.value;
+  if (THIS_WINDOW === "game") return game.value;
+  if (THIS_WINDOW === "external") return externals.value;
 
   return folderPlace.value ? [folderPlace.value] : [];
 });
 
-const hasSidebar = computed(() => layout.value === "full" || layout.value === "files");
+const hasSidebar = layout === "full" || layout === "files";
 const sidebarWidth = useSavedPixelSize(splitter, 0, "pmt.code.sidebarWidth", 396);
 const panes = computed<SplitterItem[]>(() => [
-  ...(hasSidebar.value
+  ...(hasSidebar
     ? [
         {
           id: "sidebar",
@@ -255,25 +258,22 @@ const panes = computed<SplitterItem[]>(() => [
           sizeUnit: PIXELS,
           defaultSize: sidebarWidth.size(),
           minSize: 170,
-          collapsible: layout.value === "full",
+          collapsible: layout === "full",
           collapsedSize: 36,
         },
       ]
     : []),
-  ...(layout.value === "wiki" ? [] : [{ id: "editors", slot: "editors", order: 2, minSize: 33 }]),
-  // The Wiki pane leaves the main window while it has a window of its own, and while Visual takes the screen.
-  ...((layout.value === "full" &&
-    editor.wiki &&
-    !isVisual.value &&
-    !windows.listWindows().includes("wiki")) ||
-  layout.value === "wiki"
+  ...(layout === "wiki" ? [] : [{ id: "editors", slot: "editors", order: 2, minSize: 33 }]),
+  // The Wiki pane leaves Code while it has a window of its own, and while Visual takes the screen.
+  ...((layout === "full" && editor.wiki && !isVisual.value && !windows.isPoppedOut("wiki")) ||
+  layout === "wiki"
     ? [{ id: "wiki", slot: "wiki", order: 3, defaultSize: 25, minSize: 16 }]
     : []),
 ]);
 const editorPanes = computed<SplitterItem[]>(() => [
-  ...(layout.value === "terminal" ? [] : [{ id: "code", slot: "code", order: 1, minSize: 50 }]),
+  ...(layout === "terminal" ? [] : [{ id: "code", slot: "code", order: 1, minSize: 50 }]),
   // The terminal's own window shows the panel on the Terminal tab alone, and Visual hides the panel.
-  ...(layout.value === "terminal" || (editor.panel && !isVisual.value)
+  ...(layout === "terminal" || (editor.panel && !isVisual.value)
     ? [
         {
           id: "panel",
@@ -281,7 +281,7 @@ const editorPanes = computed<SplitterItem[]>(() => [
           order: 2,
           defaultSize: 20,
           minSize: 12,
-          collapsible: layout.value === "full",
+          collapsible: layout === "full",
           collapsedSize: 0,
         },
       ]
@@ -328,14 +328,14 @@ const explorerPanes = computed<SplitterItem[]>(() => [
 // one is the open one.
 const panelTabs = computed(() =>
   PANEL.filter((tab) =>
-    layout.value === "terminal"
+    layout === "terminal"
       ? tab.value === "terminal"
       : tab.value === editor.panel ||
         (!settings.isHidden(tab.value) && (!("git" in tab) || git.repositories.length > 0)),
   ),
 );
 const panelTab = computed(() =>
-  layout.value === "terminal"
+  layout === "terminal"
     ? "terminal"
     : (PANEL.find((tab) => tab.value === editor.panel)?.value ?? "problems"),
 );
@@ -429,12 +429,12 @@ const groupRows = computed(() =>
     })),
   })),
 );
-const layoutKey = computed(() => `${LAYOUT_KEY}${workspace.activeId()}`);
+const layoutKey = computed(() => workspaceKey(workspace.activeId(), "code.layout"));
 // A row's splitter keeps its sizes under its first group's id, which never comes back once the row loses that group.
 // The sizes of rows gone are removed once the saved layout has loaded.
 watch(
-  [() => groupRows.value.map((row) => row.id), () => editor.tracking],
-  ([ids, loaded]) => loaded && deleteLayouts(workspace.activeId(), ["rows", ...ids]),
+  [() => groupRows.value.map((row) => row.id), () => editor.loaded?.part === "code"],
+  ([ids, loaded]) => loaded && deleteStored(`${layoutKey.value}.`, ["rows", ...ids]),
   { immediate: true },
 );
 const leftFile = useQuery(() => ({
@@ -465,15 +465,13 @@ function show(place: Place, preview: boolean): void {
 
 /** choosePanelTab shows a tab of the panel. The Terminal tab brings the terminal's own window to the front if open. */
 function choosePanelTab(value: string): void {
-  if (layout.value !== "full") return;
-  if (value === "terminal" && windows.listWindows().includes("terminal"))
-    windows.showWindow("terminal");
+  if (layout !== "full") return;
+  if (value === "terminal" && windows.isPoppedOut("terminal")) windows.showWindow("terminal");
   else editor.panel = value;
 }
 
 /** popOutTerminal puts the terminal in a window of its own, and shows Problems here. */
-async function popOutTerminal(): Promise<void> {
-  await useTerminalStore().handOver();
+function popOutTerminal(): void {
   windows.popOut("terminal");
   editor.panel = "problems";
 }
@@ -701,7 +699,7 @@ function collapseAll(): void {
                     </UTooltip>
                   </div>
                   <div
-                    v-if="windows.listWindows().includes('external')"
+                    v-if="windows.isPoppedOut('external')"
                     v-show="externalOpen"
                     class="flex flex-col gap-2 px-3 py-1.5 text-12 text-dimmed"
                   >
@@ -757,7 +755,7 @@ function collapseAll(): void {
                     </UTooltip>
                   </div>
                   <div
-                    v-if="windows.listWindows().includes('game')"
+                    v-if="windows.isPoppedOut('game')"
                     v-show="gameOpen"
                     class="flex flex-col gap-2 px-3 py-1.5 text-12 text-dimmed"
                   >
@@ -799,9 +797,9 @@ function collapseAll(): void {
           <div
             class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
           >
-            {{ part === "game" || part === "external" ? describeWindow(part) : folderPlace?.name }}
+            {{ windows.describeWindow(THIS_WINDOW) }}
             <span class="grow" />
-            <FilterButton v-if="part === 'files'" tree="own" />
+            <FilterButton v-if="isFolder" tree="own" />
           </div>
           <ExplorerTree v-model:filtering="filtering.own" :roots="own" @open="show" />
         </aside>
@@ -1013,9 +1011,9 @@ function collapseAll(): void {
         </USplitter>
       </template>
       <template #wiki>
-        <!-- In a window of its own, the Wiki pane follows the main window's active file. -->
+        <!-- In a window of its own, the Wiki pane follows Code's active file. -->
         <WikiPane
-          :place="layout === 'wiki' ? windows.findActive('main') : editor.activeFile()"
+          :place="(layout === 'wiki' ? windows.codeFile : editor.activeFile()) ?? null"
           class="min-w-0 flex-1"
         />
       </template>

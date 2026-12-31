@@ -10,6 +10,7 @@ import FileSelector from "@/components/FileSelector.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import { toDifferenceId } from "@/lib/format";
+import { workspaceKey } from "@/lib/storage";
 import { comparisonQuery, listingQuery, listingsQuery } from "@/queries/publish";
 import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -98,8 +99,10 @@ const {
 const workspace = useWorkspaceStore();
 const queryCache = useQueryCache();
 const visible = useShown();
-/** The mod last shown in each workspace, by workspace id. */
-const shownMods = useLocalStorage<Record<string, string>>("pmt.publish.mods", {});
+/** The mod last shown in the workspace. */
+const shownMod = useLocalStorage(() => workspaceKey(id, "publish.mod"), "", {
+  writeDefaults: false,
+});
 const selectedMod = shallowRef("");
 // "" is the mod's own listing. An older listing's key is its game version.
 const listingKey = shallowRef("");
@@ -114,8 +117,8 @@ const filesOpen = shallowRef(false);
 // Another route or workspace starts over, since the picks made here belong to the last one.
 watch(
   [() => mod, () => listingProp, () => compare, () => id],
-  ([nextMod, nextKey, nextCompare, nextId]) => {
-    selectedMod.value = nextMod || (shownMods.value[nextId] ?? "");
+  ([nextMod, nextKey, nextCompare]) => {
+    selectedMod.value = nextMod || shownMod.value;
     listingKey.value = nextKey;
     comparing.value = nextCompare === "steam";
     picked.value = "";
@@ -141,7 +144,7 @@ const publishable = computed(() => enabled.value && !current.value?.external);
 watch(
   [modId, () => state.value?.id],
   ([shown, stateId]) => {
-    if (shown && stateId === id) shownMods.value = { ...shownMods.value, [id]: shown };
+    if (shown && stateId === id) shownMod.value = shown;
   },
   { immediate: true },
 );

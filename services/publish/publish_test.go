@@ -329,7 +329,7 @@ func openService(t *testing.T, install string, mods ...app.Mod) *Service {
 		t.Fatalf("WriteJSON(tags): %v", err)
 	}
 
-	wsp := &workspace.Service{Config: config, Build: "test"}
+	wsp := &workspace.Service{Config: config, Jobs: &app.Jobs{}, Build: "test"}
 	wsp.Open("w1")
 	t.Cleanup(func() { _ = wsp.ServiceShutdown() })
 	if _, err := wsp.OpenWorkspace(); err != nil {

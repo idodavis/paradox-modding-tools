@@ -19,9 +19,19 @@ export const AgentChanged = "agent:changed";
 export const AppConfigChanged = "app:config-changed";
 
 /**
- * Name of the custom event "app:window-closed".
+ * Name of the custom event "app:jobs-changed".
  */
-export const AppWindowClosed = "app:window-closed";
+export const AppJobsChanged = "app:jobs-changed";
+
+/**
+ * Name of the custom event "app:layout-changed".
+ */
+export const AppLayoutChanged = "app:layout-changed";
+
+/**
+ * Name of the custom event "app:window-asked".
+ */
+export const AppWindowAsked = "app:window-asked";
 
 /**
  * Name of the custom event "app:window-closing".
@@ -37,11 +47,6 @@ export const GitChanged = "git:changed";
  * Name of the custom event "git:output".
  */
 export const GitOutput = "git:output";
-
-/**
- * Name of the custom event "git:running".
- */
-export const GitRunning = "git:running";
 
 /**
  * Name of the custom event "health:error-log-changed".
@@ -89,11 +94,6 @@ export const TerminalShellExited = "terminal:shell-exited";
 export const TerminalShellStarted = "terminal:shell-started";
 
 /**
- * Name of the custom event "wiki:progress".
- */
-export const WikiProgress = "wiki:progress";
-
-/**
  * Name of the custom event "wiki:updated".
  */
 export const WikiUpdated = "wiki:updated";
@@ -117,11 +117,6 @@ export const WorkspaceFileChanged = "workspace:file-changed";
  * Name of the custom event "workspace:game-exited".
  */
 export const WorkspaceGameExited = "workspace:game-exited";
-
-/**
- * Name of the custom event "workspace:install-progress".
- */
-export const WorkspaceInstallProgress = "workspace:install-progress";
 
 /**
  * Name of the custom event "workspace:install-scanned".

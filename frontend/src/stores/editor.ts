@@ -1,35 +1,40 @@
 /** The editor store: this window's groups of tabs, its mode, and the history of places the user jumped between. */
 import { defineStore } from "pinia";
 import { useMutation, useQuery } from "@pinia/colada";
-import { StorageSerializers, until, useLocalStorage, useSessionStorage } from "@vueuse/core";
+import { StorageSerializers, until, useLocalStorage, watchDebounced } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
-import { partition } from "es-toolkit";
+import { partition, uniqBy } from "es-toolkit";
 import type { IPosition, IRange } from "monaco-editor";
-import { ref, shallowReactive, shallowRef, toRaw, watch } from "vue";
+import { ref, shallowReactive, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
+import { IS_MAIN_WINDOW } from "@/app/windows";
 import { confirm } from "@/lib/feedback";
 import { isWithin } from "@/lib/file";
 import { list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
+import { workspaceKey } from "@/lib/storage";
 import {
   applyChanges,
   closeModel,
   findModel,
   openModel,
   renameModel,
+  takeTurn,
   unsavedModels,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
 import { placeQuery, workspacesQuery } from "@/queries/workspace";
 import { Format } from "@internal/engine/game/models";
+import type { LayoutPart } from "@services/app/models";
+import * as app from "@services/app/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 
 import { useSettingsStore } from "./settings";
 import { useUndoStore, type Step } from "./undo";
-import { HAS_EDITORS, IS_EXPLORER, THIS_WINDOW, useWindowsStore } from "./windows";
+import { useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
 /** A Mode is what Code shows of the active file: its code, or Visual, the picture it draws. */
@@ -48,12 +53,13 @@ export interface Tab {
   start?: true;
   preview: boolean;
   visual?: true; // a Markdown file's tab shows the file's text rendered; absent shows its code
+  line?: number; // where the caret was after its last rest
 }
-/** A Group is one column of tabs, one of them active. */
+/** A Group is one column of tabs, one of them active, or none with "". */
 export interface Group {
   id: string;
   tabs: Tab[];
-  active: string | null;
+  active: string;
 }
 
 /** A Side is a side of a group where a new group goes. */
@@ -62,12 +68,6 @@ export type Side = "left" | "right" | "up" | "down";
 /** A Layout is the groups laid out in rows of columns. */
 export interface Layout {
   rows: { columns: Group[] }[];
-}
-
-interface SavedLayout {
-  layout: Layout;
-  active: string;
-  paths: Record<string, string>;
 }
 
 /**
@@ -102,20 +102,14 @@ const SOURCES: Record<Source, { preview?: true; record?: false; follow?: true }>
 
 export const useEditorStore = defineStore("editor", () => {
   const workspace = useWorkspaceStore();
+  const windows = useWindowsStore();
   const { data: records } = useQuery(workspacesQuery);
   const router = useRouter();
-  // Listening to storage would pause this store's writes for a tick and drop a change.
-  const layouts = useLocalStorage<Record<string, SavedLayout>>(
-    "pmt.code.layouts",
-    {},
-    { listenToStorageChanges: false },
-  );
   const wiki = useLocalStorage("pmt.code.wiki", false);
   const panel = useLocalStorage("pmt.code.panel", "");
-  // The workspace the window last showed. A reload, which session storage outlives, keeps its tab in front.
-  const lastWorkspace = useSessionStorage("pmt.code.shown", "");
   // The panel opens on Problems with each workspace, so no shell starts until Terminal is picked.
-  if (THIS_WINDOW === "main") {
+  // The app windows share it, and the main one alone is there each time a workspace opens.
+  if (IS_MAIN_WINDOW) {
     watch(
       () => workspace.activeId(),
       () => {
@@ -128,14 +122,20 @@ export const useEditorStore = defineStore("editor", () => {
   const compareFile = useLocalStorage<Place | null>("pmt.code.compare", null, {
     serializer: StorageSerializers.object,
   });
-  const recent = useLocalStorage<Place[]>(() => `pmt.code.recent.${workspace.activeId()}`, []);
+  const recent = useLocalStorage<Place[]>(
+    () => workspaceKey(workspace.activeId(), "code.recent"),
+    [],
+    { writeDefaults: false },
+  );
   const mode = shallowRef<Mode>("code");
   const state = ref<Layout>(makeLayout());
   const activeId = shallowRef(state.value.rows[0]?.columns[0]?.id ?? "");
   // A tab holds only a file's key, which is not a path, so the place is kept here.
   const places = shallowReactive(new Map<string, Place>());
-  // Layout changes are saved only in the main window, and not while a layout loads.
-  const tracking = shallowRef(false);
+  // The part of a workspace's layout whose tabs are shown, or null for none and while they load.
+  const loaded = shallowRef<{ workspaceId: string; part: string } | null>(null);
+  let loads = 0;
+  const handing = { turn: Promise.resolve() as Promise<unknown> };
   const request = shallowRef<{ key: string; range: IRange } | null>(null);
   const agentTab = shallowRef("");
   const selectedFiles = shallowRef<Place[]>([]);
@@ -162,7 +162,8 @@ export const useEditorStore = defineStore("editor", () => {
       if (!place) return;
       // A file gone since the workspace was left loses its tab.
       if (place.missing) return dropFile(place);
-      await openFile(place).catch((error: unknown) => {
+      const line = listTabs().find((tab) => tab.key === place.foldedPath)?.line;
+      await openFile(place, undefined, line).catch((error: unknown) => {
         dropFile(place);
         throw error;
       });
@@ -190,22 +191,14 @@ export const useEditorStore = defineStore("editor", () => {
     return step;
   }
 
-  watch(() => workspace.activeId(), loadLayout, { immediate: true });
-  watch(
-    [state, activeId, places],
-    () => {
-      const id = workspace.activeId();
-      if (!id || !tracking.value) return;
-      layouts.value = {
-        ...layouts.value,
-        [id]: {
-          layout: structuredClone(toRaw(state.value)),
-          active: activeId.value,
-          paths: Object.fromEntries([...places].map(([key, place]) => [key, place.path])),
-        },
-      };
-    },
-    { deep: true },
+  watch([() => workspace.activeId(), windows.ownPart], ([id, part]) => loadPart(id, part), {
+    immediate: true,
+  });
+  watch([state, activeId, places], () => void handIn(), { deep: true });
+  watchDebounced(
+    () => listTabs().map((tab) => findModel(tab.key)?.caret.line),
+    () => listTabs().forEach((tab) => (tab.line = findModel(tab.key)?.caret.line ?? tab.line)),
+    { debounce: 500 },
   );
   Events.On("workspace:file-changed", ({ data }) => {
     const [deleted, changed] = partition(data ?? [], (change) => change.deleted);
@@ -228,43 +221,69 @@ export const useEditorStore = defineStore("editor", () => {
     return [...places.values()].filter((place) => isWithin(foldedPath, place.foldedPath));
   }
 
-  function makeLayout(): Layout {
-    return { rows: [{ columns: [{ id: crypto.randomUUID(), tabs: [], active: null }] }] };
+  /** Returns a layout of one group with the given tabs, the last of them active. */
+  function makeLayout(tabs: Tab[] = []): Layout {
+    const active = tabs.at(-1)?.id ?? "";
+
+    return { rows: [{ columns: [{ id: crypto.randomUUID(), tabs, active }] }] };
   }
 
-  /** loadLayout restores the given workspace's saved layout, or starts an empty one. Only the main window restores. */
-  async function loadLayout(id: string): Promise<void> {
-    const saved = layouts.value[id];
-    tracking.value = false;
-    for (const key of places.keys()) closeModel(key);
+  /** Shows the tabs of a part of a workspace's layout, or none for no part. */
+  async function loadPart(workspaceId: string, name: string): Promise<void> {
+    const load = ++loads;
+    loaded.value = null;
+    // The app window that has the part from now on finds the unsaved text in Go.
+    for (const key of places.keys()) closeModel(key, true);
     places.clear();
     selectedFiles.value = [];
     visits.value = [];
     current.value = -1;
     state.value = makeLayout();
     activeId.value = state.value.rows[0]?.columns[0]?.id ?? "";
-    const reloaded = lastWorkspace.value === id;
-    lastWorkspace.value = id;
-    if (!id || THIS_WINDOW !== "main") return;
+    if (!workspaceId || !name) return;
     const { record } = await until(() =>
-      records.value?.find((row) => row.record.id === id),
+      records.value?.find((row) => row.record.id === workspaceId),
     ).toBeTruthy();
     // Go finds a file's place only once the workspace is open.
-    await until(() => workspace.isOpen()).toBe(true);
-    if (workspace.activeId() !== id) return;
-    if (saved && !record.resetTabs) {
-      state.value = structuredClone(toRaw(saved.layout));
-      const groups = listGroups();
-      activeId.value = groups.some((group) => group.id === saved.active)
-        ? saved.active
-        : (groups[0]?.id ?? "");
-      // Saving before the files are found would lose the saved paths.
-      await Promise.allSettled(Object.values(saved.paths).map((path) => openPath(path)));
-      if (workspace.activeId() !== id) return;
+    await until(() => workspace.isOpen() && windows.layout?.workspaceId === workspaceId).toBe(true);
+    if (load !== loads) return;
+    const part = windows.layout?.parts?.[name];
+    if (part?.groups) {
+      // Go keeps the groups unread, as an app window handed them in.
+      const { rows, active } = structuredClone(part.groups as Layout & { active: string });
+      state.value = { rows };
+      activeId.value = active;
+      // Handing in before the files are found would lose their paths.
+      const paths = Object.values(part.paths ?? {}).flatMap((path) => path ?? []);
+      await Promise.allSettled(paths.map((path) => openPath(path)));
+      if (load !== loads) return;
     }
 
-    if (!record.hideStartPage && !reloaded) showStart();
-    tracking.value = true;
+    const isOpening = !part || part.restored;
+    if (name === "code" && isOpening && !record.hideStartPage) showStart();
+    loaded.value = { workspaceId, part: name };
+    await handIn();
+  }
+
+  /** Gives Go the tabs shown, as they stand once what was given before is in. */
+  function handIn(): Promise<void> {
+    return takeTurn(handing, async () => {
+      if (!loaded.value) return;
+      const { workspaceId, part } = loaded.value;
+      await app.SetLayoutPart(workspaceId, part, makePart(state.value, activeId.value));
+    });
+  }
+
+  /** Returns editor groups as a part of the layout, with the paths of their files. */
+  function makePart({ rows }: Layout, active = rows[0]?.columns[0]?.id ?? ""): LayoutPart {
+    const groups = rows.flatMap((row) => row.columns);
+    const tabs = groups.flatMap((group) => group.tabs);
+    const shown = tabs.flatMap(({ key }) => places.get(key) ?? []);
+    const paths = Object.fromEntries(shown.map(({ foldedPath, path }) => [foldedPath, path]));
+    const group = groups.find(({ id }) => id === active);
+    const tab = group?.tabs.find(({ id }) => id === group.active);
+
+    return { groups: { rows, active }, paths, file: paths[tab?.key ?? ""] ?? "" };
   }
 
   /** showStart makes the start tab the first group's active one. */
@@ -278,11 +297,11 @@ export const useEditorStore = defineStore("editor", () => {
     activeId.value = group.id;
   }
 
-  /** openFile remembers a file's place and opens its model, if the file is text. */
-  async function openFile(place: Place, range?: IRange): Promise<void> {
+  /** Remembers a file's place and opens its model, if it is text, with the caret at the line. */
+  async function openFile(place: Place, range?: IRange, line?: number): Promise<void> {
     places.set(place.foldedPath, place);
     if (VIEWS[place.format].view !== "code") return;
-    const model = await openModel(place);
+    const model = await openModel(place, line);
     if (!model || !range) return;
     model.caret = { line: range.startLineNumber, column: range.startColumn };
     request.value = { key: place.foldedPath, range };
@@ -309,7 +328,7 @@ export const useEditorStore = defineStore("editor", () => {
   function remove(group: Group, index: number): Tab | undefined {
     const [tab] = group.tabs.splice(index, 1);
     if (tab && group.active === tab.id)
-      group.active = (group.tabs[index] ?? group.tabs[index - 1])?.id ?? null;
+      group.active = (group.tabs[index] ?? group.tabs[index - 1])?.id ?? "";
 
     return tab;
   }
@@ -344,10 +363,11 @@ export const useEditorStore = defineStore("editor", () => {
   }
 
   /** closeFile closes the model and forgets the place of a file no tab shows. */
-  function closeFile(key: string): void {
+  function closeFile(key: string, keepsText = false): void {
     if (listGroups().some((group) => group.tabs.some((tab) => tab.key === key))) return;
     places.delete(key);
-    closeModel(key);
+    if (keepsText) closeModel(key, true);
+    else closeModel(key);
   }
 
   const activeGroup = (): Group | null =>
@@ -431,23 +451,24 @@ export const useEditorStore = defineStore("editor", () => {
     release(id);
   };
 
-  /**
-   * show opens a file at a position or range: in the window that holds it, else in the explorer window that shows it,
-   * else here. An explorer window opens only its own files; any other goes to the main window. It does nothing for a
-   * folder.
-   */
+  /** Opens a file at a position or range, in the app window that is to show it. Skips a folder. */
   const show = (
     place: Place,
     selection?: IPosition | IRange,
     source: Source = "navigate",
   ): void => {
     if (place.isDir) return;
-    const windows = useWindowsStore();
-    const target =
-      windows.holderOf(place.foldedPath) ||
-      windows.explorerOf(place) ||
-      (HAS_EDITORS && !IS_EXPLORER ? THIS_WINDOW : "main");
-    if (target !== THIS_WINDOW) return windows.showElsewhere(target, place, selection, source);
+    const holder = windows.findFileHolder(place);
+    // The user may be typing here while an agent works.
+    windows.ask(holder, { type: "show", place, selection, source }, source !== "agent");
+  };
+
+  /** Opens a file at a position or range in this app window. */
+  const showHere = (
+    place: Place,
+    selection?: IPosition | IRange,
+    source: Source = "navigate",
+  ): void => {
     const group = activeGroup();
     if (!group) return;
     const row = SOURCES[source];
@@ -457,7 +478,7 @@ export const useEditorStore = defineStore("editor", () => {
     const start = range && { lineNumber: range.startLineNumber, column: range.startColumn };
     if (row.record !== false) record(start ? { place, position: start } : locate(place));
     const page = router.currentRoute.value.name;
-    if (THIS_WINDOW === "main" && page && page !== "code") {
+    if (page && page !== "code") {
       void router.push({ name: "code", params: { id: workspace.activeId() } });
     }
 
@@ -575,7 +596,7 @@ export const useEditorStore = defineStore("editor", () => {
   };
 
   /** release ends Follow the agent's hold on its tab, pinning the tab if the user picked it. */
-  function release(id: string | null): void {
+  function release(id: string): void {
     if (id && id === agentTab.value) pin(id);
     agentTab.value = "";
   }
@@ -608,17 +629,52 @@ export const useEditorStore = defineStore("editor", () => {
     });
   }
 
-  /** close closes a tab, and its file's model if no other tab shows the file. */
-  const close = (id: string): void => {
+  /**
+   * Closes a tab, and its file's model if no other tab shows the file. Where the tab goes to
+   * another app window, Go keeps the unsaved text.
+   */
+  const close = (id: string, keepsText = false): void => {
     const home = find(id);
     if (!home) return;
     const tab = remove(home.group, home.index);
     closeGroup(home.group);
-    if (tab) closeFile(tab.key);
+    if (tab) closeFile(tab.key, keepsText);
   };
 
+  /**
+   * Closes tabs that go to another app window, and returns them as its part of the layout. Every
+   * other tab of their files goes along, since a file is open in one app window alone.
+   */
+  function takeOut(ids: string[]): LayoutPart {
+    const [picked, others] = partition(listTabs(), (tab) => ids.includes(tab.id) && !tab.start);
+    const keys = picked.map((tab) => tab.key);
+    const tabs = [...others.filter((tab) => keys.includes(tab.key)), ...picked];
+    const pinned = uniqBy(tabs, (tab) => tab.id).map((tab) => ({ ...tab, preview: false }));
+    const part = makePart(makeLayout(pinned));
+    tabs.forEach((tab) => close(tab.id, true));
+
+    return part;
+  }
+
+  /** Opens the tabs that another app window took out, once this one has its own. */
+  async function takeIn({ groups, paths }: LayoutPart): Promise<void> {
+    const id = workspace.activeId();
+    const { workspaceId } = await until(loaded).toBeTruthy();
+    if (workspaceId !== id) return;
+    const columns = (groups as Layout).rows.flatMap((row) => row.columns);
+    for (const tab of columns.flatMap((group) => group.tabs)) {
+      const path = paths?.[tab.key];
+      const place = path && (await loadQuery(placeQuery(path)));
+      if (!place) continue;
+      if (tab.side) open(tab, place);
+      else showHere(place, { lineNumber: tab.line ?? 1, column: 1 });
+      // Showing a drawable file could open it in Visual, so the editor goes back to Code.
+      mode.value = "code";
+    }
+  }
+
   /** insertGroup adds a group with the given tabs on a side of a group and returns it as the layout holds it. */
-  function insertGroup(group: Group, side: Side, tabs: Tab[], active: string | null): Group {
+  function insertGroup(group: Group, side: Side, tabs: Tab[], active: string): Group {
     const rows = state.value.rows;
     const row = rows.find((candidate) => candidate.columns.includes(group)) ?? rows[0];
     const newGroup: Group = { id: crypto.randomUUID(), tabs, active };
@@ -653,7 +709,7 @@ export const useEditorStore = defineStore("editor", () => {
     const tab = home && group && remove(home.group, home.index);
     if (!home || !group || !tab) return;
     const target =
-      typeof destination === "number" ? group : insertGroup(group, destination, [], null);
+      typeof destination === "number" ? group : insertGroup(group, destination, [], "");
     const existing = target.tabs.findIndex((other) => other.id === id);
     if (existing >= 0) target.tabs.splice(existing, 1);
     target.tabs.splice(
@@ -707,7 +763,7 @@ export const useEditorStore = defineStore("editor", () => {
         const index = group.tabs.findIndex((tab) => tab.id === group.active) + 1;
         const id = tabId({ key: model.place.foldedPath });
         group.tabs.splice(index, 0, { id, key: model.place.foldedPath, preview: false });
-        group.active ??= id;
+        group.active ||= id;
       }
     },
   );
@@ -717,7 +773,10 @@ export const useEditorStore = defineStore("editor", () => {
     panel,
     compareFile,
     mode,
-    tracking,
+    loaded,
+    handIn,
+    takeOut,
+    takeIn,
     layout,
     listGroups,
     listTabs,
@@ -731,6 +790,7 @@ export const useEditorStore = defineStore("editor", () => {
     viewOf,
     showView,
     show,
+    showHere,
     showVisual,
     open,
     findRequest,

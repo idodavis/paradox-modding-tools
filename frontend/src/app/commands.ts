@@ -19,8 +19,8 @@ import { loadQuery } from "@/lib/query";
 import {
   ask,
   findModel,
+  flushTexts,
   save,
-  saveUnsaved,
   unsavedModels,
   type Model,
 } from "@/pages/code/editor/models";
@@ -30,12 +30,13 @@ import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
 import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
 import { offerUndo, useUndoStore, type Direction } from "@/stores/undo";
-import { COMMAND_BUS, THIS_WINDOW, useWindowsStore } from "@/stores/windows";
+import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 
 import { isWorkspacePage, type PageName } from "./pages";
 import CreateModForm from "./CreateModForm.vue";
 import { router } from "./router";
+import { BACK_LABEL, IS_MAIN_WINDOW, THIS_ROW, THIS_WINDOW } from "./windows";
 
 /** createMod is the app's one Create a mod dialog, shown over whatever page or dialog is open. */
 const createMod = useOverlay().create(CreateModForm);
@@ -58,7 +59,6 @@ const OWN_KEYS = new Set(["editor.undo", "editor.redo", "editor.find"]);
 const BINDINGS = "shortcuts.bindings";
 
 const commandBus = useEventBus(COMMAND_BUS);
-const compareBus = useEventBus<{ left: Place; right: Place }>("pmt.compare");
 const choicesBus = useEventBus<CommandPaletteGroup>("pmt.choices");
 const changedBindings = computed<Record<string, string[]>>(() => {
   try {
@@ -80,11 +80,13 @@ const hasTab = () => !!activeTab();
 const hasFile = () => !!activeFile();
 const isOpen = () => useWorkspaceStore().isOpen();
 const isCode = () => router.currentRoute.value.name === "code";
+/** Returns the app window to show a dialog of Code in: this one if it shows a part of Code. */
+const findCodePage = () => (THIS_ROW?.part ? THIS_WINDOW : useWindowsStore().findHolder("code"));
 /**
  * canShowAgent reports whether this window can show the agent: the main one
  * or the agent's own.
  */
-const canShowAgent = () => THIS_WINDOW === "main" || THIS_WINDOW === "agent";
+const canShowAgent = () => IS_MAIN_WINDOW || THIS_WINDOW === "agent";
 
 /** COMMANDS holds every command of the app. */
 export const COMMANDS: readonly Command[] = [
@@ -339,15 +341,15 @@ export const COMMANDS: readonly Command[] = [
     prefix: "Image:",
     icon: "i-lucide-file-image",
     when: () => canSaveAsDds(useEditorStore().activeFile()),
-    onSelect: () => useWindowsStore().sendCommand("image.saveDds"),
+    onSelect: () => useWindowsStore().sendCommand("image.saveDds", findCodePage()),
   },
   {
     id: "explorer.reveal",
     label: "Reveal in explorer",
     prefix: "Code:",
     icon: "i-lucide-list-tree",
-    // Only the main window has both the editors and the explorer.
-    when: () => THIS_WINDOW === "main" && hasFile(),
+    // Only the window that has Code has both the editors and the explorer.
+    when: () => useWindowsStore().holds("code") && hasFile(),
     onSelect: () => useWindowsStore().sendCommand("explorer.reveal"),
   },
   {
@@ -439,9 +441,9 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "window.dockBack",
-    label: "Back into the main window",
+    label: BACK_LABEL,
     icon: "i-lucide-panel-top-close",
-    when: () => THIS_WINDOW !== "main",
+    when: () => !IS_MAIN_WINDOW,
     onSelect: () => useWindowsStore().dockBack(),
   },
   {
@@ -451,7 +453,9 @@ export const COMMANDS: readonly Command[] = [
     when: () => true,
     onSelect: () =>
       run(async () => {
-        if (await saveUnsaved("Reloading the window")) location.reload();
+        // Go keeps the unsaved text over a reload.
+        await flushTexts();
+        location.reload();
       }),
   },
   // The window that shows the panel carries this out, since it holds the shells.
@@ -462,7 +466,7 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-at-sign",
     when: hasFile,
     onSelect: () =>
-      useWindowsStore().sendCommand("terminal.sendFile", useWindowsStore().resolveTerminal()),
+      useWindowsStore().sendCommand("terminal.sendFile", useWindowsStore().findHolder("terminal")),
   },
   {
     id: "git.stage",
@@ -488,7 +492,9 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-git-commit-horizontal",
     when: () => useGitStore().repositories.length > 0,
     onSelect: () =>
-      chooseRepository("git.commit", "Choose the repository to commit in", showCommit),
+      chooseRepository("git.commit", "Choose the repository to commit in", (root) =>
+        useWindowsStore().sendCommand("git.commit", undefined, root),
+      ),
   },
   {
     id: "git.discard",
@@ -518,7 +524,7 @@ export const COMMANDS: readonly Command[] = [
     prefix: "Coat of arms:",
     icon: "i-lucide-shield-plus",
     when: isOpen,
-    onSelect: () => useWindowsStore().sendCommand("visual.newCoat"),
+    onSelect: () => useWindowsStore().sendCommand("visual.newCoat", findCodePage()),
   },
   {
     id: "workspace.open",
@@ -576,7 +582,7 @@ export const COMMANDS: readonly Command[] = [
     label: "Show or hide the agent pane",
     icon: "i-lucide-sparkles",
     kbds: ["meta", "alt", "I"],
-    when: () => THIS_WINDOW === "main" && useWorkspaceStore().isOpen(),
+    when: () => IS_MAIN_WINDOW && useWorkspaceStore().isOpen(),
     onSelect: () => useAgentStore().togglePane(),
   },
   {
@@ -723,9 +729,8 @@ function splitShortcut(shortcut: string): string[] {
 
 /** compare opens the compare of two files in Code, the first on the left. */
 export function compare(left: Place, right: Place): void {
-  void useWindowsStore()
-    .showCode()
-    .then(() => compareBus.emit({ left, right }));
+  const pair = { left: { ...left }, right: { ...right } };
+  useWindowsStore().sendCommand("compare.show", findCodePage(), pair);
 }
 
 /** compareWithGame opens the compare of a mod's file with the game's copy. It does nothing if there is none. */
@@ -971,17 +976,6 @@ function chooseRepository(id: string, label: string, act: (root: string) => void
     onSelect: () => act(repository.root),
   }));
   choicesBus.emit({ id, label, items });
-}
-
-/** showCommit shows Code's Source Control view with the given repository's commit box focused. */
-function showCommit(root: string): void {
-  void useWindowsStore()
-    .showCode()
-    .then(() => {
-      useGitStore().folded.delete(root);
-      useGitStore().commitTarget = root;
-      useWindowsStore().sendCommand("git.commit");
-    });
 }
 
 /**

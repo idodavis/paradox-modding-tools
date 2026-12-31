@@ -65,16 +65,17 @@ func run() error {
 	}
 
 	fetchClient := fetch.New(filepath.Join(config.Folders.Cache, "fetch"))
-	appService := &app.Service{Config: config, Client: fetchClient, Build: version}
-	workspaceService := &workspace.Service{Config: config, Build: version}
-	gitService := &git.Service{Workspace: workspaceService}
+	jobs := &app.Jobs{}
+	appService := &app.Service{Config: config, Client: fetchClient, Jobs: jobs, Build: version}
+	workspaceService := &workspace.Service{Config: config, Jobs: jobs, Build: version}
+	gitService := &git.Service{Workspace: workspaceService, Jobs: jobs}
 	editorService := &editor.Service{Workspace: workspaceService}
 	visualService := &visual.Service{Workspace: workspaceService}
 	healthService := &health.Service{Workspace: workspaceService, Editor: editorService}
 	almanacService := &almanac.Service{Workspace: workspaceService}
-	wikiService := &wiki.Service{Workspace: workspaceService, Fetch: fetchClient}
+	wikiService := &wiki.Service{Workspace: workspaceService, Fetch: fetchClient, Jobs: jobs}
 	patchCenterService := &patchcenter.Service{
-		Workspace: workspaceService, Wiki: wikiService, Fetch: fetchClient,
+		Workspace: workspaceService, Wiki: wikiService, Fetch: fetchClient, Jobs: jobs,
 	}
 	searchService := &search.Service{Workspace: workspaceService}
 	publishService := &publish.Service{
@@ -122,8 +123,6 @@ func run() error {
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { appService.FocusCurrentWindow() },
 		},
 	})
-
-	appService.OpenMainWindow()
 
 	if err := pmt.Run(); err != nil {
 		return fmt.Errorf(

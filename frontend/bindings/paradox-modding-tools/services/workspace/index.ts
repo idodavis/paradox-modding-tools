@@ -18,7 +18,6 @@ export type {
     ModFolder,
     Place,
     Review,
-    ScanProgress,
     Site,
     State,
     UnsavedText

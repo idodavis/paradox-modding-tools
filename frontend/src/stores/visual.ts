@@ -2,8 +2,9 @@ import { useLocalStorage } from "@vueuse/core";
 import { Range } from "monaco-editor/editor/editor.api";
 import type { IRange } from "monaco-editor";
 import { defineStore } from "pinia";
-import { computed, ref, shallowRef, toRaw, watch } from "vue";
+import { ref, shallowRef, toRaw, watch } from "vue";
 
+import { workspaceKey } from "@/lib/storage";
 import type { Place } from "@services/workspace/models";
 
 import { useEditorStore } from "./editor";
@@ -34,12 +35,12 @@ export const useVisualStore = defineStore("visual", () => {
   const colors = shallowRef<Record<string, string>>({});
   const isPanelOpen = useLocalStorage("pmt.visual.panel", false);
   const isCodeOpen = useLocalStorage("pmt.visual.code", false);
-  /** The option picked for each list, by list id, by workspace id. */
-  const savedPicks = useLocalStorage<Record<string, Partial<Record<string, string>>>>(
-    "pmt.visual.picks",
+  /** The option picked for each list of the open workspace, by list id. */
+  const picks = useLocalStorage<Partial<Record<string, string>>>(
+    () => workspaceKey(workspace.activeId(), "visual.picks"),
     {},
+    { writeDefaults: false },
   );
-  const picks = computed(() => savedPicks.value[workspace.activeId()] ?? {});
 
   watch(
     () => workspace.activeId(),
@@ -78,10 +79,7 @@ export const useVisualStore = defineStore("visual", () => {
 
   /** Saves the option picked for each list in the open workspace. */
   function pick(options: Partial<Record<string, string>>): void {
-    savedPicks.value = {
-      ...savedPicks.value,
-      [workspace.activeId()]: { ...picks.value, ...options },
-    };
+    picks.value = { ...picks.value, ...options };
   }
 
   /** Draws a coat of a file. Another coat starts with nothing selected or hidden. */
@@ -103,7 +101,6 @@ export const useVisualStore = defineStore("visual", () => {
     colors,
     isPanelOpen,
     isCodeOpen,
-    savedPicks,
     picks,
     file,
     select,

@@ -611,12 +611,18 @@ func resolveListingVersion(
 func (s *Service) createListing(
 	ws *workspace.Workspace, mod workspace.Mod, listing Listing,
 ) (Listing, error) {
-	if err := s.writeChanges(ws, mod, Listing{Key: listing.Key}, listing); err != nil {
-		return Listing{}, err
+	dir := resolveListingFolder(mod, listing.Key)
+	isNew := !files.IsFolder(dir)
+	err := s.writeChanges(ws, mod, Listing{Key: listing.Key}, listing)
+	if err == nil {
+		err = s.addPreviews(dir, listing.WorkshopID, listing.Previews)
 	}
 
-	dir := resolveListingFolder(mod, listing.Key)
-	if err := s.addPreviews(dir, listing.WorkshopID, listing.Previews); err != nil {
+	if err != nil {
+		if isNew {
+			err = errors.Join(err, os.RemoveAll(dir))
+		}
+
 		return Listing{}, err
 	}
 

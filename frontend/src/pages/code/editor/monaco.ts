@@ -249,6 +249,7 @@ function makeTheme({ family, dark, contrast }: Theme): editor.IStandaloneThemeDa
   const rules = Object.entries(SYNTAX).map(([type, syntax]) => ({
     token: type,
     foreground: token(`syn-${syntax}`),
+    // The color of a comment in a compare, in themes.css, hangs on no other type being italic.
     fontStyle: type === "comment" ? "italic" : "",
   }));
   const theme: editor.IStandaloneThemeData = {
@@ -349,13 +350,13 @@ function buildColors(token: (key: string) => string, dark: boolean): Record<stri
     "scrollbarSlider.activeBackground": token("fg-3"),
     "minimap.background": token("bg-0"),
     "widget.shadow": `${token(dark ? "bg-0" : "fg-1")}40`,
-    "diffEditor.insertedLineBackground": `${added}33`,
-    "diffEditor.removedLineBackground": `${removed}33`,
+    "diffEditor.insertedLineBackground": `${added}26`,
+    "diffEditor.removedLineBackground": `${removed}26`,
     "diffEditor.insertedTextBackground": `${added}33`,
     "diffEditor.removedTextBackground": `${removed}33`,
     // Monaco paints no gutter without these.
-    "diffEditorGutter.insertedLineBackground": `${added}33`,
-    "diffEditorGutter.removedLineBackground": `${removed}33`,
+    "diffEditorGutter.insertedLineBackground": `${added}26`,
+    "diffEditorGutter.removedLineBackground": `${removed}26`,
     "diffEditorOverview.insertedForeground": `${added}cc`,
     "diffEditorOverview.removedForeground": `${removed}cc`,
     "diffEditor.border": token("line-2"),

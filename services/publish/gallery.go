@@ -179,7 +179,7 @@ func (s *Service) addPreviews(dir, workshopID string, steamPreviews []Preview) e
 
 func toPreviewLabel(preview Preview) string {
 	if preview.Kind == previewVideo {
-		return watchLink + toVideoID(preview.URL)
+		return toVideoID(preview.URL)
 	}
 
 	name := filepath.Base(preview.Path)

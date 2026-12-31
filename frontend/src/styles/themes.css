@@ -459,7 +459,7 @@
   --fg-2: #5c5c5c;
   --fg-3: #6e6e6e;
   --accent: #009fff;
-  --accent-ink: #ffffff;
+  --accent-ink: #171717;
   --link: #1a85d4;
   --red: #ff2e3f;
   --orange: #fe8c2c;
@@ -565,7 +565,7 @@
   --fg-2: #4e5157;
   --fg-3: #666a78;
   --accent: #3574f0;
-  --accent-ink: #ffffff;
+  --accent-ink: #050a14;
   --link: #2470b3;
   --red: #c93b3b;
   --orange: #b8570a;
@@ -1205,6 +1205,11 @@
 }
 .monaco-editor .pmt-conflict-incoming {
   background: var(--blue-soft);
+}
+/* A comment in a compare takes a color nearer to the text's, to be read on the red and the green. Monaco
+   marks it only as italic, which Markdown's emphasis is too. */
+.monaco-diff-editor [data-mode-id]:not([data-mode-id="markdown"]) .mtki {
+  color: color-mix(in oklab, var(--syn-comment) 33%, var(--fg-1));
 }
 /* A diff's + and − signs sit in the middle of their lane, clear of the line numbers and the text. */
 .monaco-diff-editor .cldr {

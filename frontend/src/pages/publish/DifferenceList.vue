@@ -37,8 +37,10 @@ const emit = defineEmits<{ pick: [id: string] }>();
         {{ MARKS[difference.status]?.letter }}
       </b>
       <span
-        class="grow truncate text-highlighted"
+        class="text-highlighted"
         :class="{
+          'grow truncate': difference.relativePath,
+          'shrink-0': !difference.relativePath,
           'font-mono text-11.5': difference.field === 'file',
           'font-medium': toDifferenceId(difference) === lit,
         }"
@@ -47,22 +49,41 @@ const emit = defineEmits<{ pick: [id: string] }>();
         {{ describeDifferenceLabel(difference) }}
       </span>
       <span
-        class="flex max-w-28 shrink-0 gap-1.5 overflow-hidden text-11 whitespace-nowrap text-dimmed tabular-nums"
-        :class="{ 'font-mono': difference.field === 'version' }"
+        class="text-11 text-dimmed tabular-nums"
+        :class="{
+          'shrink-0': difference.relativePath,
+          'grow truncate text-end': !difference.relativePath,
+          'font-mono': difference.field === 'version',
+        }"
         :title="describeDifference(difference)"
       >
         <template v-if="difference.added?.length || difference.removed?.length">
-          <span v-for="entry in difference.added" :key="`+${entry}`" class="text-success"
+          <span
+            v-for="entry in difference.added"
+            :key="`+${entry}`"
+            class="ms-1.5 text-success first:ms-0"
             >+{{ entry }}</span
           >
-          <span v-for="entry in difference.removed" :key="`−${entry}`" class="text-error"
+          <span
+            v-for="entry in difference.removed"
+            :key="`−${entry}`"
+            class="ms-1.5 text-error first:ms-0"
             >−{{ entry }}</span
           >
         </template>
-        <template v-else-if="difference.gained || difference.lost">
+        <span v-else-if="difference.gained || difference.lost" class="flex justify-end gap-1.5">
           <span v-if="difference.gained" class="text-success">+{{ difference.gained }}</span>
           <span v-if="difference.lost" class="text-error">−{{ difference.lost }}</span>
-        </template>
+        </span>
+        <!-- The new value keeps its room, and the old one gives way. -->
+        <span
+          v-else-if="difference.before && difference.after"
+          class="flex justify-end gap-1 whitespace-nowrap"
+        >
+          <span class="truncate">{{ difference.before }}</span>
+          <span>→</span>
+          <span class="max-w-full shrink-0 truncate">{{ difference.after }}</span>
+        </span>
         <template v-else>{{ describeDifference(difference) }}</template>
       </span>
     </button>

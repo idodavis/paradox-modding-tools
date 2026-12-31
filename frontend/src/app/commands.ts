@@ -6,6 +6,7 @@ import { Dialogs } from "@wailsio/runtime";
 import { isEqual } from "es-toolkit";
 import * as monaco from "monaco-editor/editor/editor.api";
 import { computed } from "vue";
+import type { LocationQueryRaw } from "vue-router";
 
 import { Format } from "@internal/engine/game/models";
 import * as appApi from "@services/app/service";
@@ -646,7 +647,15 @@ export const COMMANDS: readonly Command[] = [
     label: "Launch the game",
     icon: "i-lucide-play",
     when: isOpen,
-    onSelect: () => run(() => workspaceApi.Launch()),
+    onSelect: () => run(() => workspaceApi.Launch(true)),
+  },
+  {
+    id: "game.launchWithoutMods",
+    heading: "Workspaces and Mods",
+    label: "Launch without mods",
+    icon: "i-lucide-play",
+    when: () => isOpen() && !!useWorkspaceStore().active()?.game?.loadOrderFile,
+    onSelect: () => run(() => workspaceApi.Launch(false)),
   },
   {
     id: "agent.togglePane",
@@ -706,6 +715,9 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => run(() => useAgentStore().undo(useAgentStore().reviews ?? [])),
   },
 ];
+
+/** The ways to launch the game, for the menu of a button that does the first. */
+export const LAUNCHES = COMMANDS.filter(({ id }) => id.startsWith("game.launch"));
 
 /** registerShortcuts registers every command's keyboard shortcuts, on while the command's `when` holds. */
 export function registerShortcuts(): void {
@@ -1105,10 +1117,10 @@ function compareSelection(): void {
   if (left && right) compare(left, right);
 }
 
-/** openPage shows a page. A workspace's pages are shown for the active workspace. */
-export function openPage(name: PageName): void {
+/** Shows a page, a workspace's for the active one. The query holds what it opens at. */
+export function openPage(name: PageName, query?: LocationQueryRaw): void {
   void (isWorkspacePage(name)
-    ? router.push({ name, params: { id: useWorkspaceStore().activeId() } })
+    ? router.push({ name, params: { id: useWorkspaceStore().activeId() }, query })
     : router.push({ name }));
 }
 

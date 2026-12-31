@@ -169,7 +169,7 @@ function describeFile(file: File): string {
         <span
           v-else
           class="size-2 shrink-0 rounded-full"
-          :style="{ background: workspace.originColor(layer.origin) }"
+          :style="{ background: workspace.markColor(layer.origin) }"
         />
         <span class="text-13 font-semibold">{{ layer.title }}</span>
         <span class="min-w-0 truncate text-12 text-dimmed">{{ layer.note }}</span>

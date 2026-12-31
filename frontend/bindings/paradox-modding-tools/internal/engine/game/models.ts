@@ -135,6 +135,12 @@ export interface Game {
     "digests": string;
     "guide": Guide;
     "example": Example;
+
+    /**
+     * LoadOrderFile is the file, in the user-data folder, that the game reads its mods from when it
+     * starts. It is "" where PMT cannot write one, and the launcher's last mods are then used.
+     */
+    "loadOrderFile": string;
 }
 
 /**

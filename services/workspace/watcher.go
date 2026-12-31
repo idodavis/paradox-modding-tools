@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -181,8 +180,7 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 
 		descriptor := files.Join(place.Root, current.Game.Descriptor)
 		if place.RelativePath == "" || files.FoldPath(descriptor) == place.FoldedPath {
-			mod, _ := findMod(current.Order, place.Origin)
-			w.refreshModLocked(mod.Mod)
+			w.refreshModsLocked(nil)
 			current = w.Current()
 			changes[position].Descriptor = true
 		}
@@ -211,16 +209,7 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 
 	next := *current
 	next.Index = nextIndex
-	next.titles = sync.OnceValue(next.readTitles)
-	w.state.current.Store(&next)
-
-	w.state.documents.clear()
-	for key, open := range w.state.buffers {
-		if open.document.Records != nil {
-			open.document = next.walk(open.document)
-			w.state.buffers[key] = open
-		}
-	}
+	next.putIndexLocked()
 
 	return failure
 }

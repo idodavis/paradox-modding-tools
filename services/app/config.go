@@ -69,7 +69,7 @@ type Mod struct {
 	// WorkshopID is "" for an unpublished mod.
 	WorkshopID string `json:"workshopId"`
 
-	// LeftOut keeps the mod out of the compatibility checks.
+	// LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
 	LeftOut bool `json:"leftOut"`
 
 	// External is someone else's mod, which PMT never changes or publishes.
@@ -196,9 +196,9 @@ var settings = []Setting{
 		Section: "general", Heading: "New Modders", Type: "switch", Default: "true",
 		Description: "Shows the first-mod checklist, and the button How a mod works on Make a New Mod.",
 		Words:       "tutorial onboarding beginner learn checklist"},
-	{Key: "appearance.pages", Label: "Visible Pages",
-		Section: "general", Heading: "Startup", Type: "pages",
-		Default:     "code,almanac,health,patch-center,publish",
+	// It lists the pages that are hidden, so that a new page shows for everybody.
+	{Key: "appearance.hiddenPages", Label: "Visible Pages",
+		Section: "general", Heading: "Startup", Type: "pages", Default: "",
 		Description: "The tabs in the top bar of a workspace.",
 		Words:       "pages a workspace shows sidebar navigation hide"},
 	{Key: "general.opensOn", Label: "Startup Page",
@@ -233,6 +233,14 @@ var settings = []Setting{
 		Section: "appearance", Heading: "Theme", Type: "theme", Default: "pmt",
 		Description: "Sets the colors of PMT and its editor. Game Theme follows the open workspace's game.",
 		Words:       "colors palette skin match the workspace's game theme game colors"},
+	{Key: "appearance.modColors", Label: "Color Mods",
+		Section: "appearance", Heading: "Theme", Type: "switch", Default: "true",
+		Description: "Shows each mod's color on the border of its picture, on its dot and in the explorer.",
+		Words:       "explorer mod colors color each top folder border dot"},
+	{Key: "appearance.modNameColors", Label: "Color Mod Names",
+		Section: "appearance", Heading: "Theme", Type: "switch", Default: "true",
+		Description: "Shows a mod's name in its color, in lists and in problems.",
+		Words:       "mod name colors text"},
 	{Key: "appearance.scale", Label: "Zoom",
 		Section: "appearance", Heading: "Interface", Type: "choice", Default: "100",
 		Choices: []Choice{
@@ -353,10 +361,6 @@ var settings = []Setting{
 		Section: "tools", Heading: "Explorer", Type: "switch", Default: "false",
 		Description: "Hides folders whose name starts with a dot, such as .workshop. .git is always hidden.",
 		Words:       "hidden workshop github"},
-	{Key: "code.rootColors", Label: "Color Each Top Folder",
-		Section: "tools", Heading: "Explorer", Type: "switch", Default: "true",
-		Description: "Colors the folder names of the mods and the game in the explorer.",
-		Words:       "explorer mod colors"},
 	{Key: "code.stickyFolders", Label: "Sticky Scroll",
 		Section: "tools", Heading: "Explorer", Type: "switch", Default: "true",
 		Description: "Keeps a folder's name at the top while you scroll through its files.",

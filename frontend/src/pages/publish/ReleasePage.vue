@@ -11,7 +11,7 @@ import { useShown } from "@/app/pages";
 import FileSelector from "@/components/FileSelector.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
-import { toDifferenceId } from "@/lib/format";
+import { toDifferenceId, toPageURL } from "@/lib/format";
 import { workspaceKey } from "@/lib/storage";
 import { comparisonQuery, listingQuery, listingsQuery, writeListing } from "@/queries/publish";
 import { stateQuery } from "@/queries/workspace";
@@ -29,7 +29,7 @@ import ReleaseRail from "./ReleaseRail.vue";
 import SteamCompareView from "./SteamCompareView.vue";
 import UploadFiles from "./UploadFiles.vue";
 import WorkshopPage from "./WorkshopPage.vue";
-import { AGREEMENT_URL, toPageURL, useZip } from "./workshop";
+import { AGREEMENT_URL, useZip } from "./workshop";
 
 /** Unsaved is the fields of a listing as typed, not yet written to its mod. */
 interface Unsaved {
@@ -74,7 +74,7 @@ const NOTICES: Record<"steam" | "external" | "foreign", Notice> = {
   },
   external: {
     title: "An External Mod",
-    why: "This is an external mod, so PMT does not publish it. If it is yours, switch off External Mod on its card in Settings.",
+    why: "This is an external mod, so PMT does not publish it. If it is yours, switch off External Mod in Load Order, under Mod Settings.",
     how: "To publish your own version of someone's mod, give it a new name.",
   },
   foreign: {

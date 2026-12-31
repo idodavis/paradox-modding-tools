@@ -124,6 +124,11 @@ export const WorkspaceInstallScanned = "workspace:install-scanned";
 export const WorkspaceOpened = "workspace:opened";
 
 /**
+ * Name of the custom event "workspace:order-changed".
+ */
+export const WorkspaceOrderChanged = "workspace:order-changed";
+
+/**
  * Name of the custom event "workspace:review-changed".
  */
 export const WorkspaceReviewChanged = "workspace:review-changed";

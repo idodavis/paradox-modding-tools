@@ -168,7 +168,7 @@ export interface Mod {
     "workshopId": string;
 
     /**
-     * LeftOut keeps the mod out of the compatibility checks.
+     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
      */
     "leftOut": boolean;
 

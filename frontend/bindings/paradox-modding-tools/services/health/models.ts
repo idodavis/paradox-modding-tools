@@ -310,4 +310,10 @@ export interface WinnerChange {
     "key": string;
     "before": string;
     "after": string;
+
+    /**
+     * IsSame is true for a file whose two copies have the same bytes, so that the game reads the
+     * same either way.
+     */
+    "isSame": boolean;
 }

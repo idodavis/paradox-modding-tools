@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/index"
@@ -28,6 +29,18 @@ type Mod struct {
 	Workshop   bool            `json:"workshop"`
 	Start      string          `json:"start"`
 	Judged     bool            `json:"judged"`
+
+	// UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Needs are the ids of the mods of the same list that its descriptor names as dependencies.
+	Needs []string `json:"needs"`
+
+	// Lacks are the dependencies its descriptor names that are no mod of the list.
+	Lacks []game.Dependency `json:"lacks"`
+
+	// OtherVersion is true for a mod that is made for another version of the game.
+	OtherVersion bool `json:"otherVersion"`
 }
 
 // ModFolder is the folder a new mod would be created in, or the error preventing it.
@@ -74,7 +87,7 @@ func (w *Workspace) WriteDescriptor(modID string, descriptor game.Descriptor) er
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
-	w.refreshModLocked(mod.Mod)
+	w.refreshModsLocked(nil)
 
 	return nil
 }
@@ -106,11 +119,10 @@ func (w *Workspace) ListDependencies(modID string) []string {
 	for pending := []string{modID}; len(pending) > 0; {
 		mod, _ := findMod(w.Order, pending[0])
 		pending = pending[1:]
-		for _, dependency := range mod.Descriptor.Dependencies {
-			other, ok := FindMod(w.Order, dependency)
-			if ok && other.ID != modID && !slices.Contains(dependencies, other.ID) {
-				dependencies = append(dependencies, other.ID)
-				pending = append(pending, other.ID)
+		for _, id := range mod.Needs {
+			if id != modID && !slices.Contains(dependencies, id) {
+				dependencies = append(dependencies, id)
+				pending = append(pending, id)
 			}
 		}
 	}
@@ -183,7 +195,7 @@ func (s *Service) AddMod(workspaceID, dir string, external bool) (Mod, error) {
 		return Mod{}, err
 	}
 
-	return readMod(row, row.ListWorkshopRoots(), record), nil
+	return readMods(row, resolveVersion(row, install), []app.Mod{record})[0], nil
 }
 
 // ListMods returns the open workspace's mods in load order merged with their latest config records.
@@ -322,6 +334,38 @@ func reorderMods[T any](mods []T, modIDs []string, id func(mod T) string) ([]T, 
 	return ordered, nil
 }
 
+// SuggestOrder returns the ids of the open workspace's mods with each mod after those it depends
+// on. Two mods that depend on each other stay as they are.
+func (s *Service) SuggestOrder() []string {
+	ws, err := s.OpenWorkspace()
+	if err != nil {
+		return nil
+	}
+
+	var order []string
+	var place func(mod Mod)
+	place = func(mod Mod) {
+		if slices.Contains(order, mod.ID) {
+			return
+		}
+
+		dependencies := ws.ListDependencies(mod.ID)
+		for _, other := range ws.Order {
+			if slices.Contains(dependencies, other.ID) &&
+				!slices.Contains(ws.ListDependencies(other.ID), mod.ID) {
+				place(other)
+			}
+		}
+
+		order = append(order, mod.ID)
+	}
+	for _, mod := range ws.Order {
+		place(mod)
+	}
+
+	return order
+}
+
 // ResetColors resets each mod's origin color slot to its load-order position and clears GameColor.
 func (s *Service) ResetColors(workspaceID string) error {
 	return s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
@@ -336,17 +380,17 @@ func (s *Service) ResetColors(workspaceID string) error {
 
 // ListWorkshopMods lists the Steam Workshop mods downloaded locally for installID's game.
 func (s *Service) ListWorkshopMods(installID string) ([]Mod, error) {
-	_, row, err := findInstall(s.Config.Config(), installID)
+	install, row, err := findInstall(s.Config.Config(), installID)
 	if err != nil {
 		return nil, err
 	}
 
-	dirs, roots := row.ListWorkshopFolders(), row.ListWorkshopRoots()
-	mods := make([]Mod, len(dirs))
-	for position, dir := range dirs {
-		mods[position] = readMod(row, roots, app.Mod{Folder: dir})
+	var records []app.Mod
+	for _, dir := range row.ListWorkshopFolders() {
+		records = append(records, app.Mod{Folder: dir})
 	}
 
+	mods := readMods(row, resolveVersion(row, install), records)
 	slices.SortFunc(mods, func(mod, other Mod) int {
 		return cmp.Compare(
 			strings.ToLower(mod.Descriptor.Name),
@@ -423,22 +467,11 @@ func createModFolder(row *game.Game, dir, launcherDir, name, version string) (st
 		return "", err
 	}
 
-	if !row.LauncherDescriptor {
-		return folder, nil
+	if row.LauncherDescriptor {
+		_, err = row.WriteLauncherDescriptor(launcherDir, folder)
 	}
 
-	encoded, err := game.EncodeDescriptor("descriptor.mod", "", descriptor)
-	if err != nil {
-		return "", err
-	}
-
-	launcher := encoded + `path="` + filepath.ToSlash(folder) + "\"\n"
-	launcherPath := filepath.Join(launcherDir, files.ToSlug(name)+".mod")
-
-	return folder, files.WriteText(launcherPath, files.Text{
-		Text:     launcher,
-		Encoding: files.EncodingUTF8,
-	})
+	return folder, err
 }
 
 // FindLocalizationFile returns the default localization file path for a mod in language.

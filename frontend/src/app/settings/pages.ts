@@ -58,13 +58,7 @@ export const SETTINGS_PAGES: readonly (readonly SettingsPage[])[] = [
     {
       value: "workspace",
       icon: "i-lucide-folder",
-      about: "This workspace's name, language, install and mods, and the settings it overrides.",
-    },
-    {
-      value: "mods",
-      label: "Mods and Load Order",
-      icon: "i-lucide-layers",
-      about: "Mods load top to bottom after the game.",
+      about: "This workspace's name, language, install and colors, and the settings it overrides.",
     },
   ],
   [

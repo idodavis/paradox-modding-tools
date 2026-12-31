@@ -356,7 +356,7 @@ function describeReadOnly(place: Place): string {
   const isWorkshop = workspace.listMods().some((mod) => mod.id === place.origin && mod.workshop);
   const advice = isWorkshop
     ? ""
-    : " If it is your own mod, switch off External Mod on its card in Settings.";
+    : " If it is your own mod, switch off External Mod in Load Order, under Mod Settings.";
 
   return `${workspace.originName(place.origin)} is an external mod, so PMT keeps it read only. Make a mod for your changes.${advice}`;
 }

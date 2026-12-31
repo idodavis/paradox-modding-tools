@@ -143,11 +143,13 @@ func (s *Service) addGameTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name:  "launch_game",
 		Title: "Start the game",
-		Description: "Starts the game with its debug flag, as Steam starts it, and answers once " +
-			"it has started. The game takes a while to load; read_error_log reads what it wrote " +
-			"after.",
+		Description: "Starts the game in debug mode with the open workspace's mods, in their load " +
+			"order and without those the user turned off, and answers once it has started. It " +
+			"refuses while the game or the Paradox Launcher runs: ask the user to close it. " +
+			"Victoria 3 starts with the mods its launcher ran last. The game takes a while to " +
+			"load; read_error_log reads what it wrote after.",
 	}, answer(func(struct{}) (string, error) {
-		return "The game is starting. Its error log is written as it loads.", s.Workspace.Launch()
+		return "The game is starting. Its error log is written as it loads.", s.Workspace.Launch(true)
 	}))
 
 	sdk.AddTool(server, &sdk.Tool{

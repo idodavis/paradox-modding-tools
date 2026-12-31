@@ -25,6 +25,7 @@ export const WORKSPACE_QUERY_KEYS = {
   modFolder: ({ installId, dir, name }: ModFolderId) =>
     [...WORKSPACE_QUERY_KEYS.root, "mod-folder", installId, dir, name] as const,
   workspaces: () => [...WORKSPACE_QUERY_KEYS.root, "workspaces"] as const,
+  suggestedOrder: () => [...WORKSPACE_QUERY_KEYS.workspaces(), "suggested-order"] as const,
   state: () => [...WORKSPACE_QUERY_KEYS.root, "state"] as const,
   roots: () => [...WORKSPACE_QUERY_KEYS.root, "roots"] as const,
   folders: () => [...WORKSPACE_QUERY_KEYS.root, "folder"] as const,
@@ -91,6 +92,12 @@ export const workspacesQuery = defineQueryOptions({
   key: WORKSPACE_QUERY_KEYS.workspaces(),
   query: async () => (await workspace.ListWorkspaces()) ?? [],
   staleTime: UNWATCHED_STALE_TIME,
+});
+
+/** Reads the order Auto-order gives the open workspace's mods, as their ids. */
+export const suggestedOrderQuery = defineQueryOptions({
+  key: WORKSPACE_QUERY_KEYS.suggestedOrder(),
+  query: async () => (await workspace.SuggestOrder()) ?? [],
 });
 
 /** Reads the open workspace's state, which says whether its install and dumps are on disk. */

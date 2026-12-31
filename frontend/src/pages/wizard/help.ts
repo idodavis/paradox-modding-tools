@@ -5,7 +5,7 @@ export const WIZARD_HELP = [
   },
   {
     heading: "Load Order",
-    text: "Add an existing mod folder or make a new mod, and drag the mods into load order. All of it can be changed later in Settings.",
+    text: "Add an existing mod folder or make a new mod, and drag the mods into load order. All of it can be changed later in Load Order.",
   },
   {
     heading: "Where It Opens",

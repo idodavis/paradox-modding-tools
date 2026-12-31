@@ -16,6 +16,7 @@ import { TERMINAL_QUERY_KEYS } from "@/queries/terminal";
 import { VISUAL_QUERY_KEYS } from "@/queries/visual";
 import { WIKI_QUERY_KEYS } from "@/queries/wiki";
 import { WORKSPACE_QUERY_KEYS } from "@/queries/workspace";
+import type { FileChange } from "@services/workspace/models";
 
 /** The queries that depend on the open workspace. */
 const WORKSPACE_KEYS: readonly EntryKey[] = [
@@ -89,37 +90,8 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   "workspace:install-scanned": {
     stale: () => [WORKSPACE_QUERY_KEYS.installs(), WORKSPACE_QUERY_KEYS.state()],
   },
-  "workspace:file-changed": {
-    stale: (changes) => [
-      WORKSPACE_QUERY_KEYS.files(),
-      // The explorer reads these two from the cache soon after.
-      WORKSPACE_QUERY_KEYS.folders(),
-      GIT_QUERY_KEYS.statuses(),
-      // A file made or deleted moves the places of its copies too, and the event names it alone.
-      WORKSPACE_QUERY_KEYS.places(),
-      WORKSPACE_QUERY_KEYS.copies(),
-      EDITOR_QUERY_KEYS.indentations(),
-      VISUAL_QUERY_KEYS.root,
-      EDITOR_QUERY_KEYS.outlines(),
-      HEALTH_QUERY_KEYS.root,
-      ALMANAC_QUERY_KEYS.root,
-      PATCHCENTER_QUERY_KEYS.root,
-      AGENT_QUERY_KEYS.files(),
-      EDITOR_QUERY_KEYS.symbols(),
-      EDITOR_QUERY_KEYS.lexicons(),
-      SEARCH_QUERY_KEYS.root,
-      // A listing is files of its mod too.
-      ...(changes?.some(({ descriptor }) => descriptor)
-        ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
-        : [
-            PUBLISH_QUERY_KEYS.uploads(),
-            PUBLISH_QUERY_KEYS.mods(),
-            PUBLISH_QUERY_KEYS.ownListings(),
-          ]),
-      ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
-      GIT_QUERY_KEYS.repositoryWork(),
-    ],
-  },
+  "workspace:file-changed": { stale: listFileKeys },
+  "workspace:order-changed": { stale: () => [WORKSPACE_QUERY_KEYS.roots(), ...listFileKeys([])] },
   "workspace:text-changed": {
     stale: (path) => [
       EDITOR_QUERY_KEYS.indentation(path),
@@ -166,6 +138,39 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
     stale: () => [MCP_QUERY_KEYS.access(), AGENT_QUERY_KEYS.agents()],
   },
 };
+
+/** Returns the queries that changed files of the workspace make stale. */
+function listFileKeys(changes: FileChange[] | null): EntryKey[] {
+  return [
+    WORKSPACE_QUERY_KEYS.files(),
+    // The explorer reads these two from the cache soon after.
+    WORKSPACE_QUERY_KEYS.folders(),
+    GIT_QUERY_KEYS.statuses(),
+    // A file made or deleted moves the places of its copies too, and the event names it alone.
+    WORKSPACE_QUERY_KEYS.places(),
+    WORKSPACE_QUERY_KEYS.copies(),
+    EDITOR_QUERY_KEYS.indentations(),
+    VISUAL_QUERY_KEYS.root,
+    EDITOR_QUERY_KEYS.outlines(),
+    HEALTH_QUERY_KEYS.root,
+    ALMANAC_QUERY_KEYS.root,
+    PATCHCENTER_QUERY_KEYS.root,
+    AGENT_QUERY_KEYS.files(),
+    EDITOR_QUERY_KEYS.symbols(),
+    EDITOR_QUERY_KEYS.lexicons(),
+    SEARCH_QUERY_KEYS.root,
+    // A listing is files of its mod too.
+    ...(changes?.some(({ descriptor }) => descriptor)
+      ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
+      : [
+          PUBLISH_QUERY_KEYS.uploads(),
+          PUBLISH_QUERY_KEYS.mods(),
+          PUBLISH_QUERY_KEYS.ownListings(),
+        ]),
+    ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
+    GIT_QUERY_KEYS.repositoryWork(),
+  ];
+}
 
 /** Subscribes to every event in the table. */
 export function subscribeEvents(): void {

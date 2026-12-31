@@ -44,6 +44,7 @@ declare module "@wailsio/runtime" {
             "workspace:game-exited": boolean;
             "workspace:install-scanned": string;
             "workspace:opened": string;
+            "workspace:order-changed": {};
             "workspace:review-changed": string;
             "workspace:text-changed": string;
         }

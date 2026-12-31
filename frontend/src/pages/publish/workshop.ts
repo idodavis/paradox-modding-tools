@@ -11,11 +11,6 @@ export const AGREEMENT_URL = "https://steamcommunity.com/sharedfiles/workshopleg
 /** ZIP is the file dialog's filter for zip files. */
 export const ZIP = [{ DisplayName: "Zip", Pattern: "*.zip" }];
 
-/** toPageURL returns the address of a Workshop item's Steam page. */
-export function toPageURL(workshopId: string): string {
-  return `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`;
-}
-
 /** useZip returns a mutation that saves a mod's upload as a zip. A cancelled dialog saves nothing. */
 export function useZip(modId: MaybeRefOrGetter<string>, saved?: (path: string) => void) {
   const toast = useToast();

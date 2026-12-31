@@ -1,8 +1,9 @@
 // Package game holds the games PMT supports: each game's identity, how its mods are laid out, and
 // how it is started. It also finds a game on this machine (its installs and their versions,
 // user-data and dump folders, Steam Workshop folders, and the program that starts the game), reads
-// and writes mod and DLC descriptors, lists the files of install and mod roots, classifies their
-// formats, decides which copy the game reads at each path, and reads table rows.
+// and writes mod and DLC descriptors, writes the load order a game starts with, lists the files of
+// install and mod roots, classifies their formats, decides which copy the game reads at each path,
+// and reads table rows.
 //
 // # Installs
 //
@@ -119,6 +120,15 @@ type Game struct {
 	SetupKey           string            `json:"-"`
 	EventPainting      EventPainting     `json:"-"`
 	NewDescriptor      string            `json:"-"`
+
+	// LoadOrderFile is the file, in the user-data folder, that the game reads its mods from when it
+	// starts. It is "" where PMT cannot write one, and the launcher's last mods are then used.
+	LoadOrderFile string `json:"loadOrderFile"`
+
+	// EnabledModsKey is the key of the mods in LoadOrderFile, or "" where the file holds playsets.
+	EnabledModsKey string `json:"-"`
+
+	NewLoadOrder string `json:"-"` // the text of a LoadOrderFile with no mods
 }
 
 // ModFolder describes one standard folder created inside a new mod.
@@ -248,6 +258,9 @@ var supportedGames = []Game{
 				},
 			},
 		},
+		LoadOrderFile:  "dlc_load.json",
+		EnabledModsKey: "enabled_mods",
+		NewLoadOrder:   `{"enabled_mods":[],"disabled_dlcs":[]}`,
 	},
 	{
 		ID:              EU5,
@@ -304,6 +317,8 @@ var supportedGames = []Game{
 			},
 		},
 		NewDescriptor: "{\n\t\"name\": \"\",\n\t\"id\": \"\",\n\t\"version\": \"\",\n\t\"game_id\": \"eu5\",\n\t\"supported_game_version\": \"\",\n\t\"short_description\": \"\",\n\t\"tags\": [],\n\t\"relationships\": [],\n\t\"game_custom_data\": {\n\t\t\"replace_paths\": []\n\t}\n}\n",
+		LoadOrderFile: "playsets.json",
+		NewLoadOrder:  `{"file_version":"1.0.0","playsets":[]}`,
 	},
 	{
 		ID:             Vic3,
@@ -352,6 +367,8 @@ var supportedGames = []Game{
 			},
 		},
 		NewDescriptor: "{\n\t\"name\": \"\",\n\t\"id\": \"\",\n\t\"version\": \"\",\n\t\"game_id\": \"victoria3\",\n\t\"supported_game_version\": \"\",\n\t\"short_description\": \"\",\n\t\"tags\": [],\n\t\"relationships\": [],\n\t\"game_custom_data\": {\n\t\t\"multiplayer_synchronized\": true\n\t}\n}\n",
+		// It has no LoadOrderFile, since it is not known how the game writes a mod in the
+		// enabledMods of its content_load.json.
 	},
 }
 

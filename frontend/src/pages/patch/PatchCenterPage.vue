@@ -9,7 +9,7 @@ import { computed, watch } from "vue";
 import { useQuery } from "@pinia/colada";
 import { useRouter } from "vue-router";
 
-import { findCommand } from "@/app/commands";
+import { findCommand, LAUNCHES } from "@/app/commands";
 import { useShown } from "@/app/pages";
 import FactText from "@/components/FactText.vue";
 import OriginChip from "@/components/OriginChip.vue";
@@ -46,7 +46,6 @@ const {
 /** A Row is a line of the version list: a version or a release's heading. */
 type Row = ListedPatch & { label: string; type?: "label" };
 
-const LAUNCH = findCommand("game.launch");
 const GUIDE = findCommand("docs.guide");
 const MODS_SHOWN = 3;
 const PANES = [{ slot: "versions", defaultSize: 18, minSize: 14, maxSize: 30 }, { slot: "shown" }];
@@ -247,12 +246,14 @@ function show(version: string): void {
               <FactText :segments="staleDumps.sentence" /> {{ advice }}
             </p>
             <span class="grow" />
-            <UButton
-              label="Start the game to write its documentation"
-              icon="i-lucide-play"
-              size="sm"
-              @click="LAUNCH?.onSelect?.($event)"
-            />
+            <UContextMenu :items="LAUNCHES.filter((command) => command.when())">
+              <UButton
+                label="Start the game to write its documentation"
+                icon="i-lucide-play"
+                size="sm"
+                @click="LAUNCHES[0]?.onSelect?.($event)"
+              />
+            </UContextMenu>
             <UButton
               label="Show me how"
               variant="ghost"

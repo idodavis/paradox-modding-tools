@@ -18,7 +18,7 @@ const mod = computed(() => workspace.listMods().find((row) => row.id === origin)
     <span
       v-else
       class="size-2 shrink-0 rounded-full"
-      :style="{ background: workspace.originColor(origin) }"
+      :style="{ background: workspace.markColor(origin) }"
     />
     <span class="truncate" :style="{ color: workspace.originTextColor(origin) }">{{
       workspace.originName(origin)

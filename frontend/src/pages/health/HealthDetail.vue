@@ -7,6 +7,7 @@ import { compareWithGame } from "@/app/commands";
 import CompareView from "@/components/CompareView.vue";
 import FactText from "@/components/FactText.vue";
 import ModTitle from "@/components/ModTitle.vue";
+import PaneSection from "@/components/PaneSection.vue";
 import SourceLink from "@/components/SourceLink.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { describeCount, describeError, matchQuery, plural } from "@/lib/format";
@@ -18,7 +19,6 @@ import type { Site } from "@services/workspace/models";
 import { CheckKind, type Diagnostic } from "@services/health/models";
 
 import HealthFrame from "./HealthFrame.vue";
-import HealthSection from "./HealthSection.vue";
 import HealthSite, { openSite } from "./HealthSite.vue";
 
 const { diagnostic, order = [] } = defineProps<{
@@ -195,7 +195,7 @@ function describeSite(site: Site): string {
         @click="agent.ask(toDiagnosticPrompt(diagnostic))"
       />
     </template>
-    <HealthSection title="What's Wrong">
+    <PaneSection title="What's Wrong">
       <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
         <FactText :segments="diagnostic.sentence" />
       </p>
@@ -203,16 +203,16 @@ function describeSite(site: Site): string {
         <span class="font-medium text-toned">What to do:</span> {{ check.advice }}
       </p>
       <p v-if="!sites.length" class="text-12 text-dimmed">This diagnostic points at no place.</p>
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="diagnostic.why?.length"
       :title="`Why ${diagnostic.facts?.winner}'s Copy Wins`"
     >
       <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
         <FactText :segments="diagnostic.why" />
       </p>
-    </HealthSection>
-    <HealthSection v-if="reorders" title="A Load Order That Fixes It">
+    </PaneSection>
+    <PaneSection v-if="reorders" title="A Load Order That Fixes It">
       <template #actions>
         <UButton label="Try this order" @click="emit('preview', diagnostic.order ?? [])" />
       </template>
@@ -220,8 +220,8 @@ function describeSite(site: Site): string {
         <FactText :segments="reorderSentence" /> The preview shows what else would change hands
         before you keep the order.
       </p>
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="diagnostic.defined?.length"
       title="Where It's Defined"
       @open="diagnostic.defined[0] && openSite(diagnostic.defined[0])"
@@ -232,8 +232,8 @@ function describeSite(site: Site): string {
         :site="site"
         :snippet="definitions?.[index]"
       />
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="places.length === 1"
       :title="isMissing ? `Where It's Used` : 'Where It Is'"
       :count="diagnostic.count > 1 ? diagnostic.count : undefined"
@@ -263,9 +263,9 @@ function describeSite(site: Site): string {
           {{ site.line }}
         </button>
       </div>
-    </HealthSection>
+    </PaneSection>
     <template v-else-if="kept.length">
-      <HealthSection
+      <PaneSection
         :title="kept.length === 1 ? 'The Copy the Game Uses' : 'The Copies the Game Uses'"
         :count="kept.length > 1 ? kept.length : undefined"
         @open="kept[0] && openSite(kept[0])"
@@ -276,8 +276,8 @@ function describeSite(site: Site): string {
           :site="site"
           :snippet="snippets?.[places.indexOf(site)]"
         />
-      </HealthSection>
-      <HealthSection
+      </PaneSection>
+      <PaneSection
         v-if="ignored.length"
         :title="ignored.length === 1 ? 'The Copy It Ignores' : 'The Copies It Ignores'"
         :count="ignored.length > 1 ? ignored.length : undefined"
@@ -290,9 +290,9 @@ function describeSite(site: Site): string {
           :snippet="snippets?.[places.indexOf(site)]"
           ignored
         />
-      </HealthSection>
+      </PaneSection>
     </template>
-    <HealthSection
+    <PaneSection
       v-else-if="places.length"
       title="The Copies"
       :count="places.length"
@@ -304,8 +304,8 @@ function describeSite(site: Site): string {
         :site="site"
         :snippet="snippets?.[index]"
       />
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="diagnostic.references?.length"
       title="Still Used"
       :count="diagnostic.references.length"
@@ -356,8 +356,8 @@ function describeSite(site: Site): string {
         </button>
         <p v-if="!references.length" class="text-12 text-dimmed">No definition matches.</p>
       </div>
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="diagnostic.references?.length && unused.length"
       title="The Other Keys It Leaves Out"
       :count="unused.length"
@@ -366,8 +366,8 @@ function describeSite(site: Site): string {
       <div class="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-12 text-toned">
         <span v-for="removed in unused" :key="removed">{{ removed }}</span>
       </div>
-    </HealthSection>
-    <HealthSection
+    </PaneSection>
+    <PaneSection
       v-if="copies.length"
       :title="copies.length === 2 ? 'The Two Copies' : 'The Copies'"
       :count="copies.length === 2 ? undefined : copies.length"
@@ -396,8 +396,8 @@ function describeSite(site: Site): string {
           />
         </button>
       </div>
-    </HealthSection>
-    <HealthSection v-if="readers?.length" title="Where It's Read" :count="readers.length">
+    </PaneSection>
+    <PaneSection v-if="readers?.length" title="Where It's Read" :count="readers.length">
       <div class="flex flex-col items-start gap-1">
         <SourceLink
           v-for="(reader, index) in readers"
@@ -406,7 +406,7 @@ function describeSite(site: Site): string {
           :line="reader.line"
         />
       </div>
-    </HealthSection>
+    </PaneSection>
     <slot />
     <UModal v-model:open="comparing" title="Compare the Two" :ui="{ content: 'max-w-5xl' }">
       <template #body>

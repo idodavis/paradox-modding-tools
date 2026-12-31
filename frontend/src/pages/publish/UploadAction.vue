@@ -10,7 +10,15 @@ import { useShown } from "@/app/pages";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import { useSeverities } from "@/components/useSeverities";
-import { describeCount, describeError, joinSegments, list, plural, toSentence } from "@/lib/format";
+import {
+  describeCount,
+  describeError,
+  joinSegments,
+  list,
+  plural,
+  toPageURL,
+  toSentence,
+} from "@/lib/format";
 import { reportQuery } from "@/queries/health";
 import { comparisonQuery, steamStatusQuery, uploadStepsQuery } from "@/queries/publish";
 import { useUploadStore } from "@/stores/uploads";
@@ -18,7 +26,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@services/health/models";
 import type { Listing } from "@services/publish/models";
 
-import { AGREEMENT_URL, toPageURL } from "./workshop";
+import { AGREEMENT_URL } from "./workshop";
 
 const VISIBILITIES = [
   { label: "Private", value: "private" },

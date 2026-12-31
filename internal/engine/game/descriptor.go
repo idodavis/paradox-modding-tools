@@ -3,6 +3,7 @@ package game
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -343,9 +344,8 @@ func encodeDescriptorScript(existing string, descriptor Descriptor) string {
 func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, error) {
 	fields := map[string]any{}
 	if strings.TrimSpace(existing) != "" {
-		decoder := json.NewDecoder(strings.NewReader(existing))
-		decoder.UseNumber()
-		if err := decoder.Decode(&fields); err != nil {
+		var err error
+		if fields, err = decodeFields(existing); err != nil {
 			return "", err
 		}
 	}
@@ -368,6 +368,28 @@ func encodeDescriptorMetadata(existing string, descriptor Descriptor) (string, e
 		delete(fields, "picture")
 	}
 
+	return encodeFields(fields)
+}
+
+// decodeFields reads a text that is one JSON object, and keeps each number as it is written.
+func decodeFields(text string) (map[string]any, error) {
+	text = strings.TrimSpace(text)
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+
+	var fields map[string]any
+	if err := decoder.Decode(&fields); err != nil {
+		return nil, err
+	}
+
+	if fields == nil || decoder.InputOffset() < int64(len(text)) {
+		return nil, errors.New("it is not one JSON object")
+	}
+
+	return fields, nil
+}
+
+func encodeFields(fields map[string]any) (string, error) {
 	var text strings.Builder
 	encoder := json.NewEncoder(&text)
 	encoder.SetEscapeHTML(false)

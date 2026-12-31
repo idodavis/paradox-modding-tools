@@ -58,6 +58,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	state *workspaceState
+
+	deleted sync.Map // a deletedMod by the path of its folder in PMT's trash
 }
 
 // State summarizes the open workspace, empty but for ColorSlots while none is open.
@@ -97,7 +99,8 @@ const (
 	EventClosed         = "workspace:closed"
 	EventInstallScanned = "workspace:install-scanned"
 	EventFileChanged    = "workspace:file-changed"
-	EventTextChanged    = "workspace:text-changed" // the path of a file whose buffer changed or closed
+	EventOrderChanged   = "workspace:order-changed" // no data, once the new load order is in force
+	EventTextChanged    = "workspace:text-changed"  // the path of a file whose buffer changed or closed
 	EventGameExited     = "workspace:game-exited"
 	EventReviewChanged  = "workspace:review-changed"
 )
@@ -110,6 +113,7 @@ func init() {
 	application.RegisterEvent[struct{}](EventClosed)
 	application.RegisterEvent[string](EventInstallScanned)
 	application.RegisterEvent[[]FileChange](EventFileChanged)
+	application.RegisterEvent[struct{}](EventOrderChanged)
 	application.RegisterEvent[string](EventTextChanged)
 	application.RegisterEvent[bool](EventGameExited)
 	application.RegisterEvent[string](EventReviewChanged)
@@ -358,16 +362,14 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 			continue
 		}
 
-		workspaces[position].Mods = make([]Mod, len(record.Mods))
-		roots := row.ListWorkshopRoots()
-		for modPosition, recorded := range record.Mods {
-			mod := readMod(row, roots, recorded)
+		mods := readMods(row, resolveVersion(row, install), record.Mods)
+		for modPosition, mod := range mods {
 			if loaded, err := findMod(order, mod.ID); err == nil && record.ID == openID {
-				mod.Start, mod.Judged = loaded.Start, loaded.Judged
+				mods[modPosition].Start, mods[modPosition].Judged = loaded.Start, loaded.Judged
 			}
-
-			workspaces[position].Mods[modPosition] = mod
 		}
+
+		workspaces[position].Mods = mods
 	}
 
 	return workspaces
@@ -498,7 +500,7 @@ func verifyAgentFolder(folder string, mods []app.Mod) error {
 }
 
 // UpdateRecord mutates a workspace's record, reopening it if its open inputs changed or refreshing
-// its live mod descriptors and agent folder otherwise.
+// its live mod descriptors, load order and agent folder otherwise.
 //
 //wails:ignore
 func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Workspace) error) error {
@@ -549,15 +551,53 @@ func (s *Service) refreshOpen(workspaceID string) {
 		ws.storeAgentFolder(record, records.Workspaces)
 		ws.Current().watchAgentFolder()
 	}
+
+	if s.applyOrder(ws) {
+		application.Get().Event.Emit(EventOrderChanged, struct{}{})
+	}
 }
 
-func makeOpenKey(record app.Workspace) string {
-	parts := []string{record.Install, record.Language}
-	for _, mod := range record.Mods {
-		parts = append(parts, mod.ID, mod.Folder)
+// applyOrder puts the recorded load order in force, and reports whether it differs from the one
+// before.
+func (s *Service) applyOrder(ws *Workspace) bool {
+	ws.state.mu.Lock()
+	defer ws.state.mu.Unlock()
+
+	// It is read under the lock, so that the last of two orders recorded at once stays in force.
+	record, _, _, err := findRecords(s.Config.Config(), ws.ID)
+	current := ws.Current()
+	isSame := slices.EqualFunc(record.Mods, current.Order, func(recorded app.Mod, mod Mod) bool {
+		return recorded.ID == mod.ID
+	})
+	if err != nil || isSame {
+		return false
 	}
 
-	return strings.Join(parts, "\x00")
+	modIDs := make([]string, len(record.Mods))
+	for position, mod := range record.Mods {
+		modIDs[position] = mod.ID
+	}
+
+	next, err := current.WithOrder(modIDs)
+	if err != nil {
+		return false // a mod was added or removed too, for which the workspace opens again
+	}
+
+	next.putIndexLocked()
+
+	return true
+}
+
+// makeOpenKey returns what a workspace is opened from. The order of its mods is no part of it.
+func makeOpenKey(record app.Workspace) string {
+	mods := make([]string, len(record.Mods))
+	for position, mod := range record.Mods {
+		mods[position] = mod.ID + "\x00" + mod.Folder
+	}
+
+	slices.Sort(mods)
+
+	return strings.Join(append(mods, record.Install, record.Language), "\x00")
 }
 
 // DeleteWorkspace removes a workspace's record and layout, optionally trashing its agent folder
@@ -806,8 +846,10 @@ func (s *Service) ResolveFolder(path string) (string, string) {
 	return home, ""
 }
 
-// Launch starts the game detached with its debug flag and emits EventGameExited when it closes.
-func (s *Service) Launch() error {
+// Launch starts the game with its debug flag, and with the open workspace's mods or with none, and
+// emits EventGameExited when it closes. A game with no LoadOrderFile starts with the mods its
+// launcher ran last.
+func (s *Service) Launch(withMods bool) error {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return err
@@ -816,6 +858,12 @@ func (s *Service) Launch() error {
 	programPath, args, ok := ws.Game.ResolveProgram(ws.InstallPath)
 	if !ok {
 		return fmt.Errorf("%s cannot be started on this system", ws.Game.Name)
+	}
+
+	if ws.Game.LoadOrderFile != "" {
+		if err := s.writeLoadOrder(ws, programPath, withMods); err != nil {
+			return err
+		}
 	}
 
 	process, err := program.Start(context.Background(), program.Program{
@@ -837,4 +885,37 @@ func (s *Service) Launch() error {
 	}()
 
 	return nil
+}
+
+// writeLoadOrder writes the mods the game starts with. It refuses while the launcher or the game at
+// programPath runs, since either writes the same file.
+func (s *Service) writeLoadOrder(ws *Workspace, programPath string, withMods bool) error {
+	const launcher = "Paradox Launcher"
+
+	switch {
+	case program.IsRunning(launcher):
+		return fmt.Errorf("close the %s first: it and PMT both write the mods that the game loads", launcher)
+
+	case program.IsRunning(strings.TrimSuffix(filepath.Base(programPath), ".exe")):
+		return fmt.Errorf("close %s first: it is running already", ws.Game.Name)
+	}
+
+	userFolder := ws.Game.FindUserDataFolder(ws.InstallPath)
+	if !withMods {
+		return ws.Game.WriteLoadOrder(userFolder, "PMT: without mods", nil)
+	}
+
+	var folders []string
+	for _, mod := range s.ListMods() {
+		if !mod.LeftOut && !mod.Broken {
+			folders = append(folders, mod.Folder)
+		}
+	}
+
+	record, _, _, err := findRecords(s.Config.Config(), ws.ID)
+	if err != nil {
+		return err
+	}
+
+	return ws.Game.WriteLoadOrder(userFolder, "PMT: "+record.Name, folders)
 }

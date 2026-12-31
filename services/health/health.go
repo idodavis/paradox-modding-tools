@@ -138,6 +138,10 @@ type WinnerChange struct {
 	Key           string `json:"key"`
 	Before        string `json:"before"`
 	After         string `json:"after"`
+
+	// IsSame is true for a file whose two copies have the same bytes, so that the game reads the
+	// same either way.
+	IsSame bool `json:"isSame"`
 }
 
 // Tally counts diagnostics of each severity.

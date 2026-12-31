@@ -6,6 +6,7 @@ import { ALMANAC_HELP, ALMANAC_START } from "@/pages/almanac/help";
 import { CODE_HELP, CODE_START } from "@/pages/code/help";
 import { HEALTH_HELP, HEALTH_START } from "@/pages/health/help";
 import { LIBRARY_HELP, LIBRARY_START } from "@/pages/library/help";
+import { LOAD_ORDER_HELP, LOAD_ORDER_START } from "@/pages/loadorder/help";
 import { NEW_MOD_HELP } from "@/pages/newmod/help";
 import { PATCH_CENTER_HELP, PATCH_CENTER_START } from "@/pages/patch/help";
 import { PUBLISH_HELP, PUBLISH_START } from "@/pages/publish/help";
@@ -115,6 +116,14 @@ export const PAGES = {
     start: PATCH_CENTER_START,
     help: PATCH_CENTER_HELP,
   },
+  "load-order": {
+    title: "Load Order",
+    component: () => import("@/pages/loadorder/LoadOrderPage.vue"),
+    icon: "i-lucide-layers",
+    workspace: true,
+    start: LOAD_ORDER_START,
+    help: LOAD_ORDER_HELP,
+  },
   publish: {
     title: "Publish",
     component: () => import("@/pages/publish/ReleasePage.vue"),
@@ -177,11 +186,11 @@ export const TOOL_CHOICES: { label: string; value: string }[] = WORKSPACE_TOOLS.
   value: tool,
 }));
 
-/** Returns the top bar's tabs that a value of their setting shows, in order. */
+/** Returns the top bar's tabs that a value of their setting, which lists the hidden ones, leaves. */
 export function listShownTools(
-  pages = useSettingsStore().value("appearance.pages"),
+  hidden = useSettingsStore().value("appearance.hiddenPages"),
 ): WorkspacePage[] {
-  return WORKSPACE_TOOLS.filter((tool) => pages.split(",").includes(tool));
+  return WORKSPACE_TOOLS.filter((tool) => !hidden.split(",").includes(tool));
 }
 
 /** Returns whether the kept-alive page that calls it is the one shown. */
@@ -196,7 +205,7 @@ export function useShown(): Readonly<ShallowRef<boolean>> {
 /** Returns the route a workspace opens on: the page of its settings if shown, else the first that is. */
 export function homeRoute(record: Workspace) {
   const settings = useSettingsStore();
-  const shown = listShownTools(settings.valueIn(record, "appearance.pages"));
+  const shown = listShownTools(settings.valueIn(record, "appearance.hiddenPages"));
   const opensOn = settings.valueIn(record, "general.opensOn");
   const name = shown.find((tool) => tool === opensOn) ?? shown[0] ?? "code";
 

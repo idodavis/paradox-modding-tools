@@ -56,7 +56,7 @@ const COLUMNS = [
 ];
 
 const { data: games } = useQuery(gamesQuery);
-const { mutate: launch } = useMutation({ mutation: () => workspace.Launch() });
+const { mutate: launch } = useMutation({ mutation: () => workspace.Launch(true) });
 const name = computed(() => games.value?.find((row) => row.id === game)?.name ?? "the game");
 </script>
 

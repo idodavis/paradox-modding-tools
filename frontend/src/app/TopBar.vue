@@ -104,14 +104,14 @@ const windowButtons = computed(() => [
   { region: "close", label: "Close", glyph: "M.5.5l9 9M9.5.5l-9 9", press: () => Window.Close() },
 ]);
 
-// Below 1110px at a scale of 100% the bar is compact: that width fits every label, the pop-out button and some space
-// to drag the window by.
+// Below 1290px at a scale of 100% the bar is compact: that width fits the labels of seven tabs, the pop-out button and
+// some space to drag the window by.
 const bar = useTemplateRef("bar");
 const { width } = useElementSize(bar);
 const compact = computed(
   () =>
     width.value > 0 &&
-    width.value < (1110 * (Number(settings.value("appearance.scale")) || 100)) / 100,
+    width.value < (1290 * (Number(settings.value("appearance.scale")) || 100)) / 100,
 );
 
 // The full path each page was last shown at, by its path without the query.

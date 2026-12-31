@@ -164,20 +164,10 @@ export const useSettingsStore = defineStore("settings", () => {
     return value(key).split(",").filter(Boolean);
   }
 
-  /** Changes a setting that holds a list, whose items keep the order of the default. */
-  function writeList(key: string, items: string[]): void {
-    const order = find(key)?.default.split(",") ?? [];
-    write(key, items.toSorted((a, b) => order.indexOf(a) - order.indexOf(b)).join(","));
-  }
-
-  /**
-   * Adds an item to a setting that holds a list, or takes it out. A list that PMT starts with items,
-   * as the pages a workspace shows, keeps its last one.
-   */
+  /** Adds an item to a setting that holds a list, or takes it out. */
   function writeItem(key: string, item: string, listed: boolean): void {
     const items = list(key).filter((other) => other !== item);
-    if (!listed && !items.length && find(key)?.default) return;
-    writeList(key, listed ? [...items, item] : items);
+    write(key, (listed ? [...items, item] : items).join(","));
   }
 
   /** Returns the family of the theme with the given value of the setting. */
@@ -248,7 +238,6 @@ export const useSettingsStore = defineStore("settings", () => {
     isOn,
     isGuided,
     write,
-    writeList,
     writeItem,
     reset,
     resolveFamily,

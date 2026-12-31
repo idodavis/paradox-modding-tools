@@ -742,6 +742,13 @@ func (s *Service) Rename(source, target string) error {
 	return ws.state.watcher.Move(source, target)
 }
 
+// deletedMod is a mod whose folder Delete moved to the trash, as its workspace had it.
+type deletedMod struct {
+	workspaceID string
+	record      app.Mod
+	position    int // in the load order
+}
+
 // Delete moves a file or folder to PMT's trash and returns the trash path, removing a deleted mod
 // folder from the workspace record as well.
 func (s *Service) Delete(path string) (string, error) {
@@ -756,8 +763,10 @@ func (s *Service) Delete(path string) (string, error) {
 	}
 
 	ws.reportAgentFolder(path)
-	for _, mod := range ws.Order {
+	for position, mod := range s.ListMods() {
 		if files.FoldPath(mod.Folder) == files.FoldPath(path) {
+			s.deleted.Store(trashed, deletedMod{workspaceID: ws.ID, record: mod.Mod, position: position})
+
 			return trashed, s.RemoveMod(ws.ID, mod.ID)
 		}
 	}
@@ -771,10 +780,16 @@ func (s *Service) trashPath(path string) string {
 	return filepath.Join(s.Config.Folders.Trash, stamp, filepath.Base(path))
 }
 
-// Restore moves a trashed file or folder back to path.
+// Restore moves a trashed file or folder back to path. A mod whose folder it is goes back to its
+// place in the load order.
 func (s *Service) Restore(trashed, path string) error {
 	if !files.IsUnder(s.Config.Folders.Trash, trashed) {
 		return fmt.Errorf("%s is not in the trash", trashed)
+	}
+
+	kept, _ := s.deleted.Load(trashed)
+	if mod, ok := kept.(deletedMod); ok && files.FoldPath(mod.record.Folder) == files.FoldPath(path) {
+		return s.restoreMod(trashed, mod)
 	}
 
 	ws, err := s.FindWritable(path)
@@ -789,6 +804,29 @@ func (s *Service) Restore(trashed, path string) error {
 	ws.reportAgentFolder(path)
 
 	return nil
+}
+
+func (s *Service) restoreMod(trashed string, mod deletedMod) error {
+	if err := move(trashed, mod.record.Folder); err != nil {
+		return err
+	}
+
+	s.deleted.Delete(trashed)
+
+	return s.UpdateRecord(mod.workspaceID, func(workspace *app.Workspace) error {
+		record := mod.record
+		isTaken := slices.ContainsFunc(workspace.Mods, func(other app.Mod) bool {
+			return other.Color == record.Color
+		})
+		if isTaken {
+			record.Color = resolveSlot(workspace.Mods)
+		}
+
+		position := min(mod.position, len(workspace.Mods))
+		workspace.Mods = slices.Insert(workspace.Mods, position, record)
+
+		return nil
+	})
 }
 
 func move(source, target string) error {

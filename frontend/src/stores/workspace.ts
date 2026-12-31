@@ -8,6 +8,7 @@ import { useRouter, type LocationQueryRaw } from "vue-router";
 
 import type { WorkspacePage } from "@/app/pages";
 import { confirm } from "@/lib/feedback";
+import { nameOf } from "@/lib/file";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { saveUnsaved } from "@/pages/code/editor/models";
 import { stateQuery, workspacesQuery } from "@/queries/workspace";
@@ -17,6 +18,7 @@ import * as app from "@services/app/service";
 import type { Mod, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
+import { useSettingsStore } from "./settings";
 import { useUndoStore } from "./undo";
 import { useWindowsStore } from "./windows";
 
@@ -96,7 +98,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
    */
   const originName = (origin: string): string => {
     if (origin === ORIGIN_AGENT_FOLDER) return "Agent Notes";
-    if (origin !== VANILLA) return findMod(origin)?.descriptor.name || origin;
+    const mod = findMod(origin);
+    // A mod whose folder is gone has no descriptor to name it.
+    if (mod) return mod.descriptor.name || nameOf(mod.dir);
+    if (origin !== VANILLA) return origin;
 
     return active()?.game?.name ?? origin;
   };
@@ -120,9 +125,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return isCustom(color) ? color : `var(--${color})`;
   };
 
-  /** originTextColor returns an origin's color for its name in text, lifted toward the text so a dark one reads. */
+  /** Tells whether pictures, dots and the explorer show the origins' colors. */
+  const isColored = (): boolean => useSettingsStore().isOn("appearance.modColors");
+
+  /** Returns an origin's color for a picture's border or a dot, or a neutral one where they show none. */
+  const markColor = (origin: string, recorded?: string): string =>
+    isColored() ? originColor(origin, recorded) : "var(--line-2)";
+
+  /** Returns the color of an origin's name in text, lifted toward the text so a dark one reads. */
   const originTextColor = (origin: string): string =>
-    `color-mix(in oklab, ${originColor(origin)} 70%, var(--fg-1))`;
+    useSettingsStore().isOn("appearance.modNameColors")
+      ? `color-mix(in oklab, ${originColor(origin)} 70%, var(--fg-1))`
+      : "var(--fg-1)";
 
   /** isLeftOut reports whether the active workspace leaves a mod out of its compatibility checks. */
   const isLeftOut = (modId: string): boolean => !!findMod(modId)?.leftOut;
@@ -234,6 +248,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     originName,
     describeFolder,
     originColor,
+    isColored,
+    markColor,
     originTextColor,
     isLeftOut,
     isExternal,

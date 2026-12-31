@@ -1,7 +1,9 @@
 package health
 
 import (
+	"bytes"
 	"cmp"
+	"os"
 	"slices"
 	"strings"
 
@@ -661,9 +663,17 @@ func listPathChanges(
 				Key:           relPath,
 				Before:        previous.Origin,
 				After:         current.Origin,
+				IsSame:        hasSameBytes(previous.Path, current.Path),
 			})
 		}
 	}
 
 	return changes
+}
+
+func hasSameBytes(first, second string) bool {
+	content, err := os.ReadFile(first)
+	other, otherErr := os.ReadFile(second)
+
+	return err == nil && otherErr == nil && bytes.Equal(content, other)
 }

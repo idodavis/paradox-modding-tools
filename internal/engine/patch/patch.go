@@ -108,7 +108,7 @@ func Put(patches []Patch, item Patch) []Patch {
 // MatchVersion reports whether a mod declaring supported runs on version, and whether supported
 // has a comparable numeric/wildcard form.
 func MatchVersion(supported, version string) (matches, judged bool) {
-	wanted, actual := strings.Split(supported, "."), strings.Split(version, ".")
+	wanted, actual := strings.Split(spellWildcard(supported), "."), strings.Split(version, ".")
 	notNumber := func(part string) bool { return jomini.Classify(part) != jomini.ClassNumber }
 	notWanted := func(part string) bool { return part != "*" && notNumber(part) }
 	judged = supported != "" &&
@@ -125,6 +125,16 @@ func MatchVersion(supported, version string) (matches, judged bool) {
 	}
 
 	return len(wanted) == len(actual), judged
+}
+
+// spellWildcard returns supported with a * that ends a number, as in 1.13*, as a part of its own.
+func spellWildcard(supported string) string {
+	number, ok := strings.CutSuffix(supported, "*")
+	if !ok || number == "" || strings.HasSuffix(number, ".") {
+		return supported
+	}
+
+	return number + ".*"
 }
 
 // ResolveStart returns the base version at which a mod's patch range begins for an install at end,
@@ -158,7 +168,7 @@ func (p Patches) ResolveStart(supported, base, end string) (string, bool) {
 		return p.ResolveBase(beta), true
 	}
 
-	own, _, _ := strings.Cut(supported, ".*")
+	own, _, _ := strings.Cut(spellWildcard(supported), ".*")
 	for _, item := range p {
 		isSpanning := item.Base != "" &&
 			game.CompareVersions(item.Base, own) <= 0 &&

@@ -26,6 +26,7 @@ import {
   copyToMod,
   findCommand,
   hideDisabled,
+  openPage,
   removeMod,
   trashFile,
 } from "@/app/commands";
@@ -244,15 +245,15 @@ function mount(): void {
 }
 
 /**
- * buildStyles returns the CSS of the root rows: a bar in the origin's color, and the name too if root colors on.
+ * Returns the CSS of the root rows: a bar in the origin's color, and the name too where mods are colored.
  * Their quiet words are set as the section headers' "read only" is.
  */
 function buildStyles(): string {
   return roots
     .map((root, index) => {
       const row = CSS.escape(`${labels.value[index]}/`);
-      const color = workspace.originColor(root.origin);
-      const text = settings.isOn("code.rootColors") ? `color: ${color};` : "";
+      const color = workspace.markColor(root.origin);
+      const text = workspace.isColored() ? `color: ${color};` : "";
 
       return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }
         [data-item-path="${row}"] [data-item-section="decoration"] { font-size: var(--text-11); font-weight: 400; }`;
@@ -842,7 +843,10 @@ function buildMenu(row: string): ContextMenuItem[][] {
           {
             label: isAgentFolder ? "Agent folder settings" : "Mod settings",
             icon: "i-lucide-settings",
-            onSelect: () => commandBus.emit("settings.open", place.origin),
+            onSelect: () =>
+              isAgentFolder
+                ? commandBus.emit("settings.open", place.origin)
+                : openPage("load-order", { mod: place.origin, settings: "1" }),
           },
           {
             label: "Remove from workspace",

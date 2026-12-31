@@ -18,6 +18,7 @@ import type { FileEdit } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 
 import { useEditorStore } from "./editor";
+import { useWorkspaceStore } from "./workspace";
 
 /** The two ways over a step. A Monaco model has a method of each name. */
 export type Direction = "undo" | "redo";
@@ -58,9 +59,14 @@ export const useUndoStore = defineStore("undo", () => {
   /** The steps that each direction can take, the next one last. */
   const steps = shallowRef<Record<Direction, Step[]>>({ undo: [], redo: [] });
   const queue = { turn: Promise.resolve() as Promise<unknown> };
-  Events.On("workspace:closed", () => (steps.value = { undo: [], redo: [] }));
+  /** The workspace that the steps are of. One that opens again keeps them. */
+  let workspaceId = "";
+  Events.On("workspace:opened", ({ data: id }) => {
+    if (id !== workspaceId) steps.value = { undo: [], redo: [] };
+  });
 
   function record(step: Step): void {
+    workspaceId = useWorkspaceStore().activeId();
     steps.value = { undo: [...steps.value.undo, step].slice(-MAX_STEPS), redo: [] };
   }
 

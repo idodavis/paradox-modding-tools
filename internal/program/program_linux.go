@@ -1,7 +1,11 @@
 package program
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -35,4 +39,16 @@ func (g Group) Leave() {}
 // send sends a signal to the group, and reports whether a program got it.
 func (g Group) send(signal syscall.Signal) bool {
 	return g.id != 0 && syscall.Kill(-g.id, signal) == nil
+}
+
+// isRunning looks for the name in /proc, where Linux keeps the first 15 bytes of each.
+func isRunning(name string) bool {
+	name = name[:min(len(name), 15)]
+	paths, _ := filepath.Glob("/proc/[0-9]*/comm") // it fails for a bad pattern alone
+
+	return slices.ContainsFunc(paths, func(path string) bool {
+		running, _ := os.ReadFile(path) // a program that has just ended has no name to read
+
+		return strings.TrimSpace(string(running)) == name
+	})
 }

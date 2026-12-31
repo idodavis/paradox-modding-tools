@@ -148,10 +148,12 @@ export function KeepFile(path: string): $CancellablePromise<void> {
 }
 
 /**
- * Launch starts the game detached with its debug flag and emits EventGameExited when it closes.
+ * Launch starts the game with its debug flag, and with the open workspace's mods or with none, and
+ * emits EventGameExited when it closes. A game with no LoadOrderFile starts with the mods its
+ * launcher ran last.
  */
-export function Launch(): $CancellablePromise<void> {
-    return $Call.ByID(931374282);
+export function Launch(withMods: boolean): $CancellablePromise<void> {
+    return $Call.ByID(931374282, withMods);
 }
 
 /**
@@ -322,7 +324,8 @@ export function ResolveModFolder(installID: string, dir: string, name: string): 
 }
 
 /**
- * Restore moves a trashed file or folder back to path.
+ * Restore moves a trashed file or folder back to path. A mod whose folder it is goes back to its
+ * place in the load order.
  */
 export function Restore(trashed: string, path: string): $CancellablePromise<void> {
     return $Call.ByID(4110228885, trashed, path);
@@ -347,6 +350,14 @@ export function SetExternal(workspaceID: string, modID: string, external: boolea
  */
 export function State(): $CancellablePromise<$models.State> {
     return $Call.ByID(450725618);
+}
+
+/**
+ * SuggestOrder returns the ids of the open workspace's mods with each mod after those it depends
+ * on. Two mods that depend on each other stay as they are.
+ */
+export function SuggestOrder(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1744067603);
 }
 
 /**

@@ -439,11 +439,13 @@ const isMeasured = computed(
   () => placed.value.length > 0 && placed.value.every((box) => box.dimensions.width > 0),
 );
 /**
- * What a layout is made from, as one text: the measured sizes of the boxes, the ties and the direction. A layout
- * is made again only when it changes, so a node that grows is placed again and a click places nothing.
+ * Holds what a layout is made from, as one text: the eras of the nodes, the measured sizes of the boxes, the ties and
+ * the direction. A layout is made again only when it changes, so a node that grows is placed again and a click
+ * places nothing.
  */
 const plan = computed(() =>
   [
+    ...nodes.value.map((node) => `${node.id} ${node.era ?? ""}`),
     ...placed.value.map((box) => `${box.id} ${box.dimensions.width}x${box.dimensions.height}`),
     ...ties.value.map((tie) => `${tie.from}>${tie.to}`),
     isDown.value,

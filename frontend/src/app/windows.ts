@@ -29,6 +29,7 @@ const APP_WINDOWS: Readonly<Partial<Record<string, AppWindowRow>>> = {
   almanac: { title: PAGES.almanac.title, page: "almanac" },
   health: { title: PAGES.health.title, page: "health" },
   "patch-center": { title: PAGES["patch-center"].title, page: "patch-center" },
+  "load-order": { title: PAGES["load-order"].title, page: "load-order" },
   publish: { title: PAGES.publish.title, page: "publish" },
   editor: { title: "Editor", page: "code", part: "editor", hasEditors: true, hasSeveral: true },
   files: { title: "Folder", page: "code", part: "files", hasEditors: true, hasSeveral: true },

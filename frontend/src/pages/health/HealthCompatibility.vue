@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
-import { groupBy, partition } from "es-toolkit";
+import { groupBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
 import LoadOrder from "@/components/LoadOrder.vue";
 import OriginChip from "@/components/OriginChip.vue";
-import { list, listLeftOut, plural } from "@/lib/format";
+import { countWinners, list, listLeftOut } from "@/lib/format";
 import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { CheckKind, type Diagnostic, type WinnerChange } from "@services/health/models";
@@ -52,16 +52,6 @@ const guide = computed(() => state.value?.game?.guide);
 const comparing = shallowRef(false);
 /** What each mod would win from the others in the tried order. */
 const gains = computed(() => Object.entries(groupBy(changes, (change) => change.after)));
-
-/** describeGain returns what a mod would win, as "3 definitions and 1 file". */
-function describeGain(moved: WinnerChange[]): string {
-  const [files, definitions] = partition(moved, (change) => change.isFile);
-
-  return list([
-    ...(definitions.length ? [plural(definitions.length, "definition")] : []),
-    ...(files.length ? [plural(files.length, "file")] : []),
-  ]);
-}
 
 const { mutate: ignorePair } = useMutation({
   mutation: (pair: [string, string]) => AddIgnoredPair(pair[0], pair[1]),
@@ -205,7 +195,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
     >
       <div v-for="[mod, moved] in gains" :key="mod" class="flex flex-col gap-0.5">
         <span class="text-12 font-medium text-highlighted">
-          {{ workspace.originName(mod) }} would then win {{ describeGain(moved) }}
+          {{ workspace.originName(mod) }} would then win {{ countWinners(moved) }}
         </span>
         <span class="max-h-14 overflow-auto text-11 text-dimmed">
           <span

@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { until, useEventBus } from "@vueuse/core";
 import type { DropdownMenuItem } from "@nuxt/ui";
 
-import { findCommand } from "@/app/commands";
+import { findCommand, LAUNCHES } from "@/app/commands";
 import { homeRoute, useShown } from "@/app/pages";
 import FirstModChecklist from "@/components/FirstModChecklist.vue";
 import GameInstalls from "@/components/GameInstalls.vue";
@@ -24,8 +24,7 @@ import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import * as workspace from "@services/workspace/service";
 import type { Workspace } from "@services/app/models";
-
-const LAUNCH = findCommand("game.launch");
+import type { ListedWorkspace } from "@services/workspace/models";
 
 const router = useRouter();
 const toast = useToast();
@@ -115,14 +114,14 @@ function openModDialog(): void {
   else void router.push({ name: "new-mod" });
 }
 
-/** describeMenu returns a workspace's menu: Launch the game, Settings and Remove. */
-function describeMenu(record: Workspace): DropdownMenuItem[] {
+/** Returns a workspace's menu: the ways to launch the game, Settings and Remove. */
+function describeMenu({ record, game }: ListedWorkspace): DropdownMenuItem[] {
   return [
-    {
-      label: "Launch the game",
-      icon: "i-lucide-play",
-      onSelect: () => void open(record, () => LAUNCH?.onSelect?.()),
-    },
+    ...LAUNCHES.slice(0, game?.loadOrderFile ? undefined : 1).map(({ label, icon, onSelect }) => ({
+      label,
+      icon,
+      onSelect: () => void open(record, () => onSelect?.()),
+    })),
     {
       label: "Settings",
       icon: "i-lucide-settings",
@@ -282,7 +281,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
             :to="{ name: 'health', params: { id: active.record.id } }"
           />
           <UButton label="Settings" size="md" @click="openSettings(active.record)" />
-          <UDropdownMenu :items="describeMenu(active.record)">
+          <UDropdownMenu :items="describeMenu(active)">
             <UButton icon="i-lucide-ellipsis" size="md" square aria-label="More" />
           </UDropdownMenu>
         </div>
@@ -383,7 +382,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
               <span class="truncate text-13 font-semibold">{{ row.record.name }}</span>
               <UBadge v-if="row === active" label="Active" color="primary" size="sm" />
               <span class="grow" />
-              <UDropdownMenu :items="describeMenu(row.record)">
+              <UDropdownMenu :items="describeMenu(row)">
                 <UButton
                   icon="i-lucide-ellipsis"
                   variant="ghost"

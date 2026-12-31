@@ -254,13 +254,14 @@ function listSettings(): Row[] {
     };
     if (type === "switch") return [toggle];
     if (type !== "pages" && type !== "checks") return [row];
+    // The settings of the pages and the checks list those that are off.
+    const isListed = (value: string) => settings.list(key).includes(value);
+    const choices = setting.choices ?? [];
+    const on = choices.filter(({ value }) => !isListed(value));
     // The last page shown cannot be hidden, so it has no row.
-    const items = (setting.choices ?? []).filter(
-      ({ value }) => type === "checks" || value !== settings.value(key),
-    );
+    const items =
+      type === "pages" && on.length === 1 ? choices.filter((row) => row !== on[0]) : choices;
     const toggles = items.map(({ value, label }) => {
-      const isListed = () => settings.list(key).includes(value);
-
       return {
         ...toggle,
         prefix: type === "pages" ? "" : "Check:",
@@ -272,9 +273,8 @@ function listSettings(): Row[] {
           label: act,
           onSelect: () => commandBus.emit("settings.open", type === "pages" ? key : value),
         },
-        // The setting of the checks lists those that are off.
-        isOn: () => isListed() !== (type === "checks"),
-        onSelect: () => settings.writeItem(key, value, !isListed()),
+        isOn: () => !isListed(value),
+        onSelect: () => settings.writeItem(key, value, !isListed(value)),
       };
     });
 

@@ -37,7 +37,7 @@ import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 
 import LICENSE from "../../../LICENSE?raw";
 import NOTICE from "../../../NOTICE?raw";
-import { findCommand } from "./commands";
+import { LAUNCHES } from "./commands";
 import { isWorkspacePage, PAGES, PANE_HELP, TERMS, type Page } from "./pages";
 import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
@@ -282,7 +282,15 @@ function showToast(key: string, options: Partial<ToastProps>): void {
   toast.add({ ...options, duration: 0 });
 }
 
-const LAUNCH = findCommand("game.launch");
+const launches = computed(() => LAUNCHES.filter((command) => command.when()));
+const launchHint = computed(() =>
+  [
+    `Launch ${state.value?.game?.name} in debug mode. It writes fresh documentation for PMT.`,
+    launches.value.length > 1 && "Right-click to launch without mods.",
+  ]
+    .filter(Boolean)
+    .join(" "),
+);
 </script>
 
 <template>
@@ -319,18 +327,17 @@ const LAUNCH = findCommand("game.launch");
           </span>
         </button>
       </UDropdownMenu>
-      <UTooltip
-        v-if="state?.open && !scan && state.installFound !== false"
-        :text="`Launch ${state.game?.name} in debug mode. It writes fresh documentation for PMT.`"
-      >
-        <button
-          type="button"
-          :class="STATUS_ITEM"
-          :aria-label="`Launch ${state.game?.name} in debug mode`"
-          @click="LAUNCH?.onSelect?.()"
-        >
-          <UIcon name="i-lucide-play" class="size-3" />
-        </button>
+      <UTooltip v-if="state?.open && !scan && state.installFound !== false" :text="launchHint">
+        <UContextMenu :items="launches">
+          <button
+            type="button"
+            :class="STATUS_ITEM"
+            :aria-label="`Launch ${state.game?.name} in debug mode`"
+            @click="launches[0]?.onSelect?.()"
+          >
+            <UIcon name="i-lucide-play" class="size-3" />
+          </button>
+        </UContextMenu>
       </UTooltip>
       <span class="hidden h-3 w-px shrink-0 bg-accented [&:has(+#status-start>*)]:block" />
     </template>

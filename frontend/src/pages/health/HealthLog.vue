@@ -7,6 +7,7 @@ import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import FactText from "@/components/FactText.vue";
 import ModTitle from "@/components/ModTitle.vue";
 import OriginChip from "@/components/OriginChip.vue";
+import PaneSection from "@/components/PaneSection.vue";
 import { useSeverities } from "@/components/useSeverities";
 import {
   countDiagnostics,
@@ -31,7 +32,6 @@ import type { Mod } from "@services/workspace/models";
 import HealthFrame from "./HealthFrame.vue";
 import { PANES, ROWS } from "./HealthList.vue";
 import HealthLink from "./HealthLink.vue";
-import HealthSection from "./HealthSection.vue";
 import HealthSite, { openSite } from "./HealthSite.vue";
 
 const {
@@ -353,21 +353,21 @@ function showGame(): void {
               @click="sites[0] && openSite(sites[0])"
             />
           </template>
-          <HealthSection title="What the Game Logged">
+          <PaneSection title="What the Game Logged">
             <pre
               class="overflow-auto rounded-md bg-(--bg-0) px-3 py-2.5 font-mono text-11.5 leading-4.5 whitespace-pre-wrap text-toned"
             >
 [{{ opened.facts?.time }}][{{ opened.facts?.loggedBy }}]: {{ opened.facts?.text }}</pre>
-          </HealthSection>
-          <HealthSection
+          </PaneSection>
+          <PaneSection
             v-if="opened.origin"
             :title="`Why It's Listed Under ${workspace.originName(opened.origin)}`"
           >
             <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
               <FactText :segments="opened.why" />
             </p>
-          </HealthSection>
-          <HealthSection
+          </PaneSection>
+          <PaneSection
             v-if="sites[0]"
             title="Where It Points"
             @open="sites[0] && openSite(sites[0])"
@@ -378,14 +378,14 @@ function showGame(): void {
               :site="site"
               :snippet="snippets?.[index]"
             />
-          </HealthSection>
-          <HealthSection v-if="same" title="Health Found It Too">
+          </PaneSection>
+          <PaneSection v-if="same" title="Health Found It Too">
             <HealthLink
               :severity="same.diagnostic.severity"
               :sentence="same.sentence"
               @open="same && emit('fix', same.mod, same.diagnostic)"
             />
-          </HealthSection>
+          </PaneSection>
         </HealthFrame>
         <p v-else class="p-4 text-12 text-dimmed">Select a row.</p>
       </template>

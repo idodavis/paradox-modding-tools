@@ -4,6 +4,7 @@ import { groupBy, sortBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
 import ModAvatar from "@/components/ModAvatar.vue";
+import PaneSection from "@/components/PaneSection.vue";
 import {
   countDiagnostics,
   countDiagnosticsBy,
@@ -26,7 +27,6 @@ import type { Mod } from "@services/workspace/models";
 import HealthDetail from "./HealthDetail.vue";
 import HealthLink from "./HealthLink.vue";
 import HealthList from "./HealthList.vue";
-import HealthSection from "./HealthSection.vue";
 
 const {
   mod,
@@ -297,14 +297,14 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
       </template>
       <template #detail>
         <HealthDetail v-if="opened" :diagnostic="opened">
-          <HealthSection v-if="related" title="Related">
+          <PaneSection v-if="related" title="Related">
             <HealthLink
               :severity="related.severity"
               :sentence="relatedSentence"
               @open="emit('conflict', related)"
             />
-          </HealthSection>
-          <HealthSection v-if="hits[0]" title="In the Error Log" :count="hitLines">
+          </PaneSection>
+          <PaneSection v-if="hits[0]" title="In the Error Log" :count="hitLines">
             <template #actions>
               <UButton
                 label="Show in the log"
@@ -317,7 +317,7 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
             <p class="font-mono text-11.5 leading-4.5 wrap-anywhere text-toned">
               {{ joinSegments(hits[0].sentence) }}
             </p>
-          </HealthSection>
+          </PaneSection>
         </HealthDetail>
         <p v-else class="p-4 text-12 text-dimmed">Select a row.</p>
       </template>

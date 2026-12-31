@@ -150,6 +150,10 @@ func sortRunMods(
 	}
 
 	for _, mod := range ws.Order {
+		if mod.LeftOut {
+			continue // PMT launches the game without it
+		}
+
 		if folder, ok := others[mod.Descriptor.Name]; ok && !read[mod.ID] {
 			copies[mod.ID] = folder
 

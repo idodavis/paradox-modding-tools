@@ -140,18 +140,10 @@ func (s *Service) openWorkspace(
 func buildModOrder(
 	row *game.Game, records []app.Mod, patches patch.Patches, installVersion string,
 ) ([]Mod, []game.Root, []string) {
-	order := make([]Mod, len(records))
-	workshop := row.ListWorkshopRoots()
+	order := resolveOrderRanges(readMods(row, installVersion, records), patches, installVersion)
 	var roots []game.Root
 	var dirs []string
-
-	for position := range records {
-		mod := readMod(row, workshop, records[position])
-		start, judged := patches.ResolveStart(
-			mod.Descriptor.SupportedVersion, mod.Base, installVersion,
-		)
-		mod.Start, mod.Judged = start, judged
-		order[position] = mod
+	for _, mod := range order {
 		if !mod.Broken {
 			root := game.Root{
 				Folder:       mod.Folder,
@@ -419,32 +411,60 @@ func removeChildren(dir, keepName string) error {
 	return failure
 }
 
-func readMod(row *game.Game, roots []string, record app.Mod) Mod {
-	mod := Mod{Workshop: game.IsWorkshopFolder(roots, record.Folder)}.withRecord(record)
-	if files.IsFolder(record.Folder) {
-		mod.Descriptor, _ = game.ReadDescriptor(row, record.Folder)
-		mod.Thumbnail = findThumbnail(row, record.Folder, mod.Descriptor.Thumbnail)
-	} else {
-		mod.Broken = true
-	}
-
-	return mod
-}
-
-func (w *Workspace) refreshModLocked(record app.Mod) {
-	current := w.Current()
-	order := make([]Mod, len(current.Order))
-	roots := current.Game.ListWorkshopRoots()
-	for position, mod := range current.Order {
-		if mod.ID == record.ID {
-			mod = readMod(current.Game, roots, record)
+// readMods reads the recorded mods of one list, for an install of the given version.
+func readMods(row *game.Game, version string, records []app.Mod) []Mod {
+	roots, updated := row.ListWorkshopRoots(), row.ReadWorkshopTimes()
+	mods := make([]Mod, len(records))
+	for position, record := range records {
+		mod := Mod{Workshop: game.IsWorkshopFolder(roots, record.Folder)}.withRecord(record)
+		if mod.Workshop {
+			mod.UpdatedAt = updated[filepath.Base(record.Folder)]
 		}
 
-		order[position] = mod
+		if files.IsFolder(record.Folder) {
+			mod.Descriptor, _ = game.ReadDescriptor(row, record.Folder)
+			mod.Thumbnail = findThumbnail(row, record.Folder, mod.Descriptor.Thumbnail)
+		} else {
+			mod.Broken = true
+		}
+
+		matches, judged := patch.MatchVersion(mod.Descriptor.SupportedVersion, version)
+		mod.OtherVersion = judged && !matches
+		mods[position] = mod
 	}
 
-	next := *current
-	next.Order = resolveOrderRanges(order, next.Patches, next.Schema.Version)
+	for position := range mods {
+		mod := &mods[position]
+		for _, dependency := range mod.Descriptor.Dependencies {
+			other, ok := FindMod(mods, dependency)
+			switch {
+			case !ok:
+				mod.Lacks = append(mod.Lacks, dependency)
+
+			case other.ID != mod.ID && !slices.Contains(mod.Needs, other.ID):
+				mod.Needs = append(mod.Needs, other.ID)
+			}
+		}
+	}
+
+	return mods
+}
+
+// refreshModsLocked reads every mod of the order again, since the descriptor of one also changes
+// what the others need. A mod that is in records takes its record from there.
+func (w *Workspace) refreshModsLocked(records []app.Mod) {
+	next := *w.Current()
+	latest := make([]app.Mod, len(next.Order))
+	for position, mod := range next.Order {
+		latest[position] = mod.Mod
+		recorded := slices.IndexFunc(records, func(record app.Mod) bool { return record.ID == mod.ID })
+		if recorded >= 0 {
+			latest[position] = records[recorded]
+		}
+	}
+
+	version := next.Schema.Version
+	next.Order = resolveOrderRanges(readMods(next.Game, version, latest), next.Patches, version)
 	w.state.current.Store(&next)
 }
 
@@ -452,9 +472,27 @@ func (w *Workspace) refreshChanged(records []app.Mod) {
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
-	for _, record := range records {
-		if mod, err := findMod(w.Current().Order, record.ID); err == nil && !reflect.DeepEqual(mod.Mod, record) {
-			w.refreshModLocked(record)
+	order := w.Current().Order
+	isChanged := slices.ContainsFunc(records, func(record app.Mod) bool {
+		mod, err := findMod(order, record.ID)
+
+		return err == nil && !reflect.DeepEqual(mod.Mod, record)
+	})
+	if isChanged {
+		w.refreshModsLocked(records)
+	}
+}
+
+// putIndexLocked puts w, a snapshot with a new Index, in force and walks the open buffers over it.
+func (w *Workspace) putIndexLocked() {
+	w.titles = sync.OnceValue(w.readTitles)
+	w.state.current.Store(w)
+
+	w.state.documents.clear()
+	for key, open := range w.state.buffers {
+		if open.document.Records != nil {
+			open.document = w.walk(open.document)
+			w.state.buffers[key] = open
 		}
 	}
 }

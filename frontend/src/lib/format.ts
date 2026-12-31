@@ -1,15 +1,17 @@
 /** The sentences and numbers the UI writes from facts. A name or a description from Go is shown as it is. */
 import type { Cost } from "@agentclientprotocol/sdk/experimental/v2";
 import { formatTimeAgo, type UseTimeAgoMessages } from "@vueuse/core";
-import { groupBy, mapValues, sumBy } from "es-toolkit";
+import { groupBy, mapValues, partition, sumBy } from "es-toolkit";
 
 import type { SentenceSegment } from "@internal/facts/models";
 import type { Header } from "@internal/texture/models";
-import type { Diagnostic } from "@services/health/models";
+import type { Diagnostic, WinnerChange } from "@services/health/models";
 import type { Difference } from "@services/publish/models";
 import type { Mod, Site, State } from "@services/workspace/models";
 
 const PLURALS = new Intl.PluralRules("en");
+const ORDINALS = new Intl.PluralRules("en", { type: "ordinal" });
+const SUFFIXES = { zero: "th", one: "st", two: "nd", few: "rd", many: "th", other: "th" };
 const NUMBERS = new Intl.NumberFormat("en");
 const LISTS = {
   conjunction: new Intl.ListFormat("en-GB"),
@@ -72,6 +74,16 @@ export function describeCost(cost: Cost): string {
 /** plural returns a count with its noun, such as "1 file" or "1,350 files". Without a plural form it adds an s. */
 export function plural(count: number, noun: string, pluralNoun?: string): string {
   return `${describeCount(count)} ${PLURALS.select(count) === "one" ? noun : (pluralNoun ?? `${noun}s`)}`;
+}
+
+/** Returns the address of a Workshop item's Steam page. */
+export function toPageURL(workshopId: string): string {
+  return `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`;
+}
+
+/** Returns a place as an ordinal, such as "3rd". */
+export function ordinal(place: number): string {
+  return `${place}${SUFFIXES[ORDINALS.select(place)]}`;
 }
 
 /** toSentence returns a text with a capital first letter, such as "Has landed titles". */
@@ -143,6 +155,19 @@ export function day(date: Date | string): string {
   const parsed = parseTime(date);
 
   return parsed ? DAYS.format(parsed) : "";
+}
+
+/** Returns a date in short, such as "12 Nov", or "12 Nov 2025" in another year. It is "" if unset. */
+export function shortDay(date: Date | string): string {
+  const parsed = parseTime(date);
+  if (!parsed) return "";
+  const isThisYear = parsed.getFullYear() === new Date().getFullYear();
+
+  return parsed.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: isThisYear ? undefined : "numeric",
+  });
 }
 
 /** parseTime returns a time as a Date, or undefined if it is unset. */
@@ -230,6 +255,16 @@ export function countDiagnosticsBy(
   key: (diagnostic: Diagnostic) => string,
 ): Record<string, number> {
   return mapValues(groupBy(diagnostics, key), countDiagnostics);
+}
+
+/** Returns how many keys and files change winner, such as "3 definitions and 1 file". */
+export function countWinners(changes: readonly WinnerChange[]): string {
+  const [files, definitions] = partition(changes, ({ isFile }) => isFile);
+
+  return list([
+    ...(definitions.length ? [plural(definitions.length, "definition")] : []),
+    ...(files.length ? [plural(files.length, "file")] : []),
+  ]);
 }
 
 /** describeTime returns a time such as "today at 14:02" or "21 April at 14:02", or "" if it is unset. */

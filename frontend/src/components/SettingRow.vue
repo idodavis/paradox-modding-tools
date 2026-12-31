@@ -92,9 +92,18 @@ const PREVIEW_LINES = [
 const theme = computed(() => settings.theme());
 
 const offered = computed(() => setting.value?.choices ?? []);
+// The setting lists the pages that are hidden.
+const shownPages = computed(() => {
+  const hidden = value.value.split(",");
+
+  return offered.value.map((choice) => choice.value).filter((page) => !hidden.includes(page));
+});
 // The last page shown cannot be hidden, or a workspace would have none.
 const pages = computed(() =>
-  offered.value.map((choice) => ({ ...choice, disabled: choice.value === value.value })),
+  offered.value.map((choice) => ({
+    ...choice,
+    disabled: shownPages.value.join() === choice.value,
+  })),
 );
 
 // The two choices of a shell that are no path. The setting holds the first as "".
@@ -151,12 +160,18 @@ function write(text: string): void {
   settings.write(settingKey, text, isForApp ? "" : undefined);
 }
 
+function hideOthers(shown: string[]): void {
+  const hidden = offered.value.filter((choice) => !shown.includes(choice.value));
+  write(hidden.map((choice) => choice.value).join(","));
+}
+
 function describeEverywhere(): string {
   const text = settings.appValue(settingKey);
   if (setting.value?.type === "switch") return text === "true" ? "On" : "Off";
   const items = text.split(",").filter(Boolean);
   if (setting.value?.type === "checks") return `${plural(items.length, "check")} off`;
-  const names = offered.value.filter((choice) => items.includes(choice.value));
+  const isHiding = setting.value?.type === "pages";
+  const names = offered.value.filter((choice) => items.includes(choice.value) !== isHiding);
 
   return names.map((choice) => choice.label).join(", ") || text || AUTO_SHELL;
 }
@@ -219,11 +234,11 @@ function describeEverywhere(): string {
       />
       <UCheckboxGroup
         v-else-if="setting.type === 'pages'"
-        :model-value="settings.list(settingKey)"
+        :model-value="shownPages"
         :items="pages"
         size="sm"
         orientation="horizontal"
-        @update:model-value="settings.writeList(settingKey, $event)"
+        @update:model-value="hideOthers"
       />
       <USelect
         v-else-if="setting.type === 'shell'"

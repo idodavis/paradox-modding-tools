@@ -51,6 +51,7 @@ var (
 	gameTimestampRegexp = regexp.MustCompile(`\]: game_timestamp: (\d{4}-\d{2}-\d{2})`)
 	buildIDRegexp       = regexp.MustCompile(`"buildid"\s*"(\d+)"`)
 	releaseNumberRegexp = regexp.MustCompile(`^\d+\.\d+`)
+	workshopTimeRegexp  = regexp.MustCompile(`"(\d+)"\s*\{[^{}]*"timeupdated"\s*"(\d+)"`)
 )
 
 func (g *Game) manifestName() string {
@@ -350,6 +351,30 @@ func (g *Game) ListWorkshopFolders() []string {
 	}
 
 	return folders
+}
+
+// ReadWorkshopTimes returns when the author of each Workshop item published the copy that Steam has
+// downloaded, by the item's id. Steam does not record when it downloaded one.
+func (g *Game) ReadWorkshopTimes() map[string]time.Time {
+	times := map[string]time.Time{}
+	for _, root := range g.ListWorkshopRoots() {
+		manifest := "appworkshop_" + filepath.Base(root) + ".acf"
+		data, err := os.ReadFile(filepath.Join(root, "..", "..", manifest))
+		if err != nil {
+			continue
+		}
+
+		// WorkshopItemDetails has items that are not on the disk, and newer times.
+		_, installed, _ := strings.Cut(string(data), `"WorkshopItemsInstalled"`)
+		installed, _, _ = strings.Cut(installed, `"WorkshopItemDetails"`)
+		for _, match := range workshopTimeRegexp.FindAllStringSubmatch(installed, -1) {
+			if seconds, err := strconv.ParseInt(match[2], 10, 64); err == nil {
+				times[match[1]] = time.Unix(seconds, 0)
+			}
+		}
+	}
+
+	return times
 }
 
 // ListWorkshopRoots returns the game's Workshop folder in each Steam library.

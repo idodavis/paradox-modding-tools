@@ -205,7 +205,8 @@ const { mutate: make, isLoading: making } = useMutation({
           />
           <span class="grow text-end text-12 text-dimmed">
             <template v-if="installId && title.trim()">
-              The workspace is named {{ title.trim() }}. All of it can be changed later in Settings.
+              The workspace is named {{ title.trim() }}. All of it can be changed later in Settings
+              and Load Order.
             </template>
           </span>
           <UButton

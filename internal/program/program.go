@@ -109,6 +109,10 @@ func Start(ctx context.Context, program Program) (*Process, error) {
 	return startProcess(ctx, program, command, input)
 }
 
+// IsRunning reports whether a program of the given name runs, whoever started it. The name is the
+// one of its file, without Windows's .exe.
+func IsRunning(name string) bool { return isRunning(name) }
+
 // A Process is a program that Start started. Several goroutines may use it at once.
 type Process struct {
 	command      *exec.Cmd

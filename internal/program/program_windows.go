@@ -2,6 +2,7 @@ package program
 
 import (
 	"os/exec"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -67,4 +68,25 @@ func limitJob(job windows.Handle, flags uint32) {
 		uintptr(unsafe.Pointer(&limits)),
 		uint32(unsafe.Sizeof(limits)),
 	)
+}
+
+// isRunning looks for the name in a snapshot of Windows's processes.
+func isRunning(name string) bool {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false // Windows refuses one only where it has no memory left
+	}
+	defer func() { _ = windows.CloseHandle(snapshot) }()
+
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; {
+		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name+".exe") {
+			return true
+		}
+
+		err = windows.Process32Next(snapshot, &entry)
+	}
+
+	return false
 }

@@ -133,7 +133,7 @@ export interface Mod {
     "workshopId": string;
 
     /**
-     * LeftOut keeps the mod out of the compatibility checks.
+     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
      */
     "leftOut": boolean;
 
@@ -153,6 +153,26 @@ export interface Mod {
     "workshop": boolean;
     "start": string;
     "judged": boolean;
+
+    /**
+     * UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
+     */
+    "updatedAt": string;
+
+    /**
+     * Needs are the ids of the mods of the same list that its descriptor names as dependencies.
+     */
+    "needs": string[] | null;
+
+    /**
+     * Lacks are the dependencies its descriptor names that are no mod of the list.
+     */
+    "lacks": game$0.Dependency[] | null;
+
+    /**
+     * OtherVersion is true for a mod that is made for another version of the game.
+     */
+    "otherVersion": boolean;
 }
 
 /**

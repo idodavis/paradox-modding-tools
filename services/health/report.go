@@ -257,11 +257,7 @@ func listDescriptors(ws *workspace.Workspace) []Diagnostic {
 			Line:  1,
 			Range: jomini.ToLineRange(1),
 		}}
-		for _, dependency := range descriptor.Dependencies {
-			if _, ok := workspace.FindMod(ws.Order, dependency); ok {
-				continue
-			}
-
+		for _, dependency := range mod.Lacks {
 			depTitle := cmp.Or(dependency.Title, dependency.ID)
 			modTitle := ws.DescribeMod(mod.ID)
 			diagFacts := lang.DescribeReference(lang.Reference{Name: depTitle})

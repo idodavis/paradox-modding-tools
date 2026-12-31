@@ -18,7 +18,7 @@ const workspace = useWorkspaceStore();
   >
     <span
       class="size-1.5 shrink-0 rounded-full"
-      :style="{ background: workspace.originColor(origin) }"
+      :style="{ background: workspace.markColor(origin) }"
     />
     <span v-if="!dot" class="truncate">{{ workspace.originName(origin) }}</span>
   </span>

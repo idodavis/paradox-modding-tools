@@ -24,7 +24,7 @@ func TestMatchVersion(t *testing.T) {
 	}{
 		{supported: "1.15.*", version: "1.15.3", wantMatches: true, wantJudged: true},
 		{supported: "1.14.*", version: "1.15.0", wantMatches: false, wantJudged: true},
-		{supported: "1.13*", version: "1.13.2", wantMatches: false, wantJudged: false},
+		{supported: "1.13*", version: "1.13.2", wantMatches: true, wantJudged: true},
 		{supported: "", version: "1.15.0", wantMatches: false, wantJudged: false},
 	}
 

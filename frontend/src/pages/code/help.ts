@@ -27,7 +27,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Search and quick open",
-    text: "Ctrl P finds a file by its path, Ctrl Shift F searches the files' text and can replace it.",
+    text: "Ctrl P lists the files you opened last and finds any other by its path, from two letters on. Ctrl Shift F searches the files' text and can replace it.",
   },
   {
     heading: "The editor's right-click menu",
@@ -38,8 +38,8 @@ export const CODE_HELP = [
     text: "Alt Left and Alt Right, or the mouse's back and forward buttons, go back and forward through the places you jumped between: a definition, a search hit, a file opened, a tab switched to, or a move of the caret of more than ten lines. Each window keeps its own last 50.",
   },
   {
-    heading: "The palette",
-    text: "Ctrl K opens the palette: type > for the commands and settings, the ones you ran last first. Enter flips a switch, a page shown or a check at once; a setting with a value opens where it is set. Compare this mod with Steam opens Publish's compare for the active file's mod.",
+    heading: "The search in the top bar",
+    text: "Ctrl K opens the search over everything at once: settings, commands and pages, workspaces, help, definitions by the title the game shows or by their key, and files. With nothing typed it lists the files and commands you used last. Type > first for commands and settings alone, @ for definitions or # for localization keys; Backspace in the empty box brings all back. Enter turns a switch, a page or a check on or off at once; a setting with a value opens where it is set. A definition of the game or of an external mod has a button in its row that overrides it in a mod. Compare this mod with Steam opens Publish's compare for the active file's mod.",
   },
   {
     heading: "Visual view",
@@ -51,7 +51,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Source control",
-    text: "Source control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the palette opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
+    text: "Source control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
   },
   {
     heading: "Definitions",

@@ -1,330 +1,469 @@
-<!-- The command palette. It searches files, definitions and commands, or lists choices a command hands it. -->
 <script setup lang="ts">
 import type { CommandPaletteGroup, CommandPaletteItem } from "@nuxt/ui";
+import { sanitizeSnippet } from "@nuxt/ui/utils/search";
 import { useQuery } from "@pinia/colada";
-import { useEventBus, useLocalStorage } from "@vueuse/core";
-import { useFuse } from "@vueuse/integrations/useFuse";
-import { computed, nextTick, shallowRef, useTemplateRef } from "vue";
+import { refDebounced, useEventBus, useLocalStorage } from "@vueuse/core";
+import { escapeRegExp } from "es-toolkit";
+import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
-import type { WorkspaceSymbol } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
-import { toSentence } from "@/lib/format";
+import OriginChip from "@/components/OriginChip.vue";
+import { describeError, list, toSentence } from "@/lib/format";
 import { symbolsQuery } from "@/queries/editor";
-import { checksQuery } from "@/queries/health";
 import { fileSearchQuery } from "@/queries/search";
 import { workspacesQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
-import { useSettingsStore } from "@/stores/settings";
+import { SETTING_TEXTS, useSettingsStore } from "@/stores/settings";
 import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
 
-import { COMMANDS, findCommand, listShortcuts, openPage } from "./commands";
-import {
-  homeRoute,
-  listShownTools,
-  PAGES,
-  WORKSPACE_TOOLS,
-  type Page,
-  type PageName,
-} from "./pages";
+import * as commands from "./commands";
+import { homeRoute, listShownTools, PAGES, type Page, type PageName } from "./pages";
 import { router } from "./router";
 
-const open = defineModel<boolean>("open", { default: false });
+interface Row extends CommandPaletteItem {
+  /** What Enter does, as the foot's button says it. A switch says its own. */
+  act?: string;
+  /** What the button in the row does, which shows while the row is picked. */
+  other?: { label: string; onSelect: () => void };
+  /** Tells whether the row's switch is on. */
+  isOn?: () => boolean;
+}
 
-/** How many files the palette lists for a search. It is also the most rows the palette shows in a group. */
-const FILE_HITS = 50;
+const GROUPS = {
+  settings: { label: "Settings", list: listSettings },
+  commands: { label: "Commands", list: listCommands },
+  workspaces: { label: "Workspaces", list: listWorkspaces },
+  help: { label: "Help", list: listHelp },
+  definitions: { label: "Definitions", list: listSymbols },
+  keys: { label: "Localization keys", list: listSymbols },
+  files: { label: "Files", list: listFiles },
+};
+type GroupId = keyof typeof GROUPS;
+const ALL: GroupId[] = ["settings", "commands", "workspaces", "help", "definitions", "files"];
+/** The groups whose rows Go finds and ranks. */
+const FOUND: GroupId[] = ["definitions", "keys", "files"];
+/** The groups that a mark typed first leaves. The foot names the first of each. */
+const MARKS: Record<string, [GroupId, ...GroupId[]]> = {
+  ">": ["commands", "workspaces", "help", "settings"],
+  "@": ["definitions"],
+  "#": ["keys"],
+};
+/** The most rows that Go gives for a group. */
+const LIMIT = 50;
+/** The most rows of a group that stands beside others. */
+const SHOWN = 5;
 const RECENT = 5;
-// The settings that hold a list. The palette switches each item on a row of its own.
-const LISTS = ["appearance.pages", "code.checks"];
-// The commands that open the palette, which stays open when one of them is picked in it.
-const OPENERS = ["palette.open", "editor.goToFile"];
+const FUSE = {
+  // The component adds the label itself, with a weight of 1, which these stay under.
+  fuseOptions: {
+    keys: ["prefix", ...SETTING_TEXTS].map((name) => ({ name, weight: 0.1 })),
+    threshold: 0.3,
+  },
+  resultLimit: Infinity,
+};
 
 const editor = useEditorStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 const commandBus = useEventBus(COMMAND_BUS);
 const panel = useTemplateRef("panel");
+const open = shallowRef(false);
 const term = shallowRef("");
-const choices = shallowRef<CommandPaletteGroup | null>(null);
-const recent = useLocalStorage<string[]>("pmt.palette.recent", []);
-
-// What the search looks through: > for commands, @ for definitions, # for localization keys, anything else for files.
-const mode = computed(() => {
-  if (choices.value) return "choices";
-  if (term.value.startsWith(">")) return "commands";
-
-  return /^[@#]/.test(term.value) ? "symbols" : "files";
-});
-const query = computed(() => (mode.value === "files" ? term.value : term.value.slice(1)).trim());
-// # lists localization keys, @ definitions.
-const localization = computed(() => term.value.startsWith("#"));
-
-const { data: workspaces } = useQuery(workspacesQuery);
-const { data: checks } = useQuery(checksQuery);
-const { data: files } = useQuery(() => ({
-  ...fileSearchQuery({ query: query.value, limit: FILE_HITS }),
-  enabled: open.value && mode.value === "files" && workspace.isOpen(),
-  placeholderData: (previous: Place[] | undefined) => previous,
-}));
-const { data: symbols } = useQuery(() => ({
-  ...symbolsQuery({ query: query.value, localization: localization.value }),
-  enabled: open.value && mode.value === "symbols" && !!query.value && workspace.isOpen(),
-  placeholderData: (previous: WorkspaceSymbol[] | undefined) => previous,
-}));
-
-const available = computed((): { id: string; label: string; items: CommandPaletteItem[] }[] => {
-  if (mode.value !== "commands") return [];
-  const activeId = workspace.activeId();
-  const applicable = COMMANDS.filter((row) => row.when()).map((row) => ({
-    ...row,
-    kbds: listShortcuts(row)[0],
-  }));
-  const recentRows = recent.value.flatMap((id) => applicable.find((row) => row.id === id) ?? []);
-  const pageNames: PageName[] = [
-    "library",
-    "new-mod",
-    "wizard",
-    ...(activeId ? listShownTools() : []),
-  ];
-  const pages = pageNames.map((name) => {
-    const page: Page = PAGES[name];
-
-    return {
-      id: `page.${name}`,
-      label: page.title,
-      icon: page.icon ?? "i-lucide-plus",
-      onSelect: () => openPage(name),
-    };
-  });
-  const records = (workspaces.value ?? []).map(({ record }) => ({
-    id: `workspace.${record.id}`,
-    label: record.name,
-    icon: record.id === activeId ? "i-lucide-check" : "i-lucide-folder",
-    onSelect: () => void router.push(homeRoute(record)),
-  }));
-
-  return [
-    { id: "recent", label: "Recently used", items: recentRows },
-    {
-      id: "commands",
-      label: "Commands",
-      items: applicable.filter((row) => !recentRows.includes(row)),
-    },
-    { id: "pages", label: "Pages", items: pages },
-    { id: "workspaces", label: "Workspaces", items: records },
-    { id: "switches", label: "Settings you can switch", items: listSwitches() },
-    { id: "values", label: "Settings with a value", items: listValues() },
-  ];
-});
-const { results } = useFuse(
-  query,
-  () =>
-    available.value.flatMap((group) => group.items.map((item) => ({ ...item, group: group.id }))),
-  {
-    fuseOptions: {
-      keys: [{ name: "label", weight: 3 }, "prefix", "suffix", "words"],
-      threshold: 0.3,
-    },
-    matchAllWhenSearchEmpty: true,
-    resultLimit: 40,
-  },
+const words = computed(() => term.value.trim());
+const narrowed = shallowRef<GroupId[]>();
+// The list that a command hands over, to be picked from alone.
+const handed = shallowRef<CommandPaletteGroup>();
+const shownIds = computed(
+  () => narrowed.value ?? (words.value ? ALL : (["files", "commands"] as GroupId[])),
 );
+const placeholder = computed(() => {
+  const labels = (narrowed.value ?? ALL).map((id) => GROUPS[id].label.toLowerCase());
 
-const groups = computed<CommandPaletteGroup[]>(() => {
-  if (choices.value) return [{ id: choices.value.id, items: choices.value.items }];
-  if (mode.value === "files") {
-    const items = (files.value ?? []).map((place) => ({
-      label: place.relativePath,
-      suffix: workspace.originName(place.origin),
-      icon: "i-lucide-file",
-      onSelect: () => editor.show(place),
-    }));
-
-    return [{ id: "files", label: "Files", ignoreFilter: true, items }];
-  }
-
-  if (mode.value === "symbols") {
-    const items = (symbols.value ?? []).map(({ name, database, label, site }) => ({
-      label: name,
-      suffix: `${label} · ${database}`,
-      icon: "i-lucide-hash",
-      onSelect: () =>
-        editor.show(site.place, {
-          lineNumber: site.range.startLineNumber,
-          column: site.range.startColumn,
-        }),
-    }));
-    const label = localization.value ? "Localization keys" : "Definitions";
-
-    return [{ id: "symbols", label, ignoreFilter: true, items }];
-  }
-
-  // The group of the best match comes first.
-  const hits = results.value.map((hit) => hit.item);
-
-  return [...new Set(hits.map((item) => item.group))].map((id) => ({
-    id,
-    label: available.value.find((group) => group.id === id)?.label,
-    ignoreFilter: true,
-    items: hits.filter((item) => item.group === id),
-  }));
+  return handed.value?.label ?? `Search ${list(labels)}`;
 });
 
 commandBus.on((command) => {
-  if (!OPENERS.includes(command)) return;
-  choices.value = null;
-  term.value = command === "palette.open" ? "> " : "";
-  open.value = true;
+  if (command === "palette.open") show();
+  if (command === "editor.goToFile") show(["files"]);
 });
 useEventBus<CommandPaletteGroup>("pmt.choices").on((group) => {
-  choices.value = group;
-  term.value = "";
-  open.value = true;
+  show();
+  handed.value = group;
 });
 
-/** listSwitches lists the palette's switches: settings, pages and checks. It leaves out what would show nothing. */
-function listSwitches(): CommandPaletteItem[] {
-  const describeScope = (key: string) => (settings.isOwn(key) ? "Workspace" : "App");
-  const switches = (settings.rows ?? [])
-    .filter((setting) => setting.type === "switch" && !settings.isHidden(setting.key))
-    .map((setting) =>
-      makeToggle(
-        `setting.${setting.key}`,
-        { label: setting.label, words: setting.words, scope: describeScope(setting.key) },
-        settings.isOn(setting.key),
-        (on) => settings.write(setting.key, String(on)),
-      ),
-    );
-  const shown = listShownTools();
-  const pages = WORKSPACE_TOOLS.map((tool) =>
-    makeToggle(
-      `setting.appearance.pages.${tool}`,
-      {
-        label: `Show the ${PAGES[tool].title} page`,
-        words: settings.find("appearance.pages")?.words,
-        scope: describeScope("appearance.pages"),
-      },
-      shown.includes(tool),
-      (on) => settings.writeItem("appearance.pages", tool, on),
-    ),
-  );
-  // The setting lists the checks turned off.
-  const off = settings.value("code.checks").split(",");
-  const checkRows = (checks.value ?? []).map(({ code, label }) =>
-    makeToggle(
-      `setting.code.checks.${code}`,
-      {
-        label: `Check: ${label}`,
-        words: [code, settings.find("code.checks")?.words].join(" "),
-        scope: describeScope("code.checks"),
-      },
-      !off.includes(code),
-      (on) => settings.writeItem("code.checks", code, !on),
-    ),
-  );
-
-  return [...switches, ...pages, ...checkRows];
+/** Shows the search over some groups, or over all of them, with a text typed. */
+function show(ids?: GroupId[], text = ""): void {
+  narrowed.value = ids;
+  handed.value = undefined;
+  search(text);
+  open.value = true;
+  // The dialog focuses the box when it opens. Where it is open, a button may have the focus.
+  panel.value?.querySelector("input")?.focus();
 }
 
-/** makeToggle makes a row of the palette that flips a setting. */
-function makeToggle(
-  id: string,
-  row: CommandPaletteItem,
-  on: boolean,
-  write: (on: boolean) => void,
-): CommandPaletteItem {
+function search(text: string): void {
+  term.value = text;
+  isHeld.value = false;
+}
+
+/** Narrows the search by a mark typed first, which does not stay in the box. */
+function takeMark(event: InputEvent): void {
+  const input = event.target as HTMLInputElement;
+  const ids = MARKS[event.data?.charAt(0) ?? ""];
+  if (!ids || handed.value || input.selectionStart) return;
+  event.preventDefault();
+  show(ids, event.data?.slice(1) + input.value.slice(input.selectionEnd ?? 0));
+}
+
+// Go is asked once the typing rests, and its rows show for the words they were found for alone.
+const rested = refDebounced(words, 150);
+const canAsk = computed(
+  () => open.value && !handed.value && workspace.isOpen() && words.value.length > 1,
+);
+const asked = computed(() => (canAsk.value && words.value === rested.value ? words.value : ""));
+const isKeys = computed(() => shownIds.value.includes("keys"));
+const asksFiles = computed(() => !!asked.value && shownIds.value.includes("files"));
+const asksSymbols = computed(
+  () => !!asked.value && (isKeys.value || shownIds.value.includes("definitions")),
+);
+const files = useQuery(() => ({
+  ...fileSearchQuery({ query: asked.value, limit: LIMIT }),
+  enabled: asksFiles.value,
+}));
+const symbols = useQuery(() => ({
+  ...symbolsQuery({ query: asked.value, localization: isKeys.value, limit: LIMIT }),
+  enabled: asksSymbols.value,
+}));
+const isAnswered = computed(
+  () =>
+    !!asked.value &&
+    !(asksFiles.value && files.isPending.value) &&
+    !(asksSymbols.value && symbols.isPending.value),
+);
+const emptyText = computed(() => {
+  const error = files.error.value ?? symbols.error.value;
+  if (canAsk.value && !isAnswered.value) return "Searching…";
+  if (isAnswered.value && error) return describeError(error);
+
+  return handed.value || words.value.length > 1 ? "Nothing found." : "Type two letters or more.";
+});
+
+const { data: workspaces } = useQuery(workspacesQuery);
+const recent = useLocalStorage<string[]>("pmt.palette.recent", []);
+const picked = shallowRef<{ ref: HTMLElement; value: Row }>();
+// The component picks its first row again when its rows change. So once an arrow key or the pointer
+// has picked one, the rows stay as they are until the next letter or another workspace.
+const isHeld = shallowRef(false);
+watch([() => workspace.activeId(), () => workspace.isOpen()], () => (isHeld.value = false));
+const groups = computed<CommandPaletteGroup<Row>[]>((held) => {
+  if (isHeld.value && held) return held;
+  if (handed.value) return [makeGroup("handed", "", handed.value.items ?? [])];
+  const listed = shownIds.value
+    .filter((id) => !FOUND.includes(id) || isAnswered.value)
+    .map((id) => makeGroup(id, GROUPS[id].label, GROUPS[id].list()));
+
+  return words.value ? listed : [makeGroup("recent", "Recently used", listRecent()), ...listed];
+});
+
+function hold(event: Event): void {
+  const isOnRow = event.type === "keydown" || !!(event.target as Element).closest("[role=option]");
+  if (picked.value && isOnRow) isHeld.value = true;
+}
+
+function makeGroup(id: string, label: string, items: Row[]) {
   return {
-    ...row,
     id,
-    prefix: "Toggle:",
-    icon: "i-lucide-check",
-    slot: "setting",
-    on,
-    onSelect: () => write(!on),
+    label,
+    ignoreFilter: FOUND.includes(id as GroupId),
+    items: items.map((row) => ({
+      ...row,
+      onSelect: (event: Event) => run(row.onSelect, event),
+      flip: row.onSelect,
+    })),
+    postFilter: (_: string, rows: Row[]) => trim(id as GroupId, label, rows.map(light)),
   };
 }
 
-/** listValues lists the palette's settings with a value. Each opens Settings at its row. */
-function listValues(): CommandPaletteItem[] {
-  return (settings.rows ?? [])
-    .filter((setting) => setting.type !== "switch" && !LISTS.includes(setting.key))
-    .map((setting) => ({
-      id: `setting.${setting.key}`,
-      label: setting.label,
-      words: setting.words,
-      icon: "i-lucide-settings",
-      slot: "setting",
-      opens: `opens ${toSentence(setting.section)}`,
-      onSelect: () => commandBus.emit("settings.open", setting.key),
-    }));
+/** Closes the search and does a row's act, which may show the search again with a list. */
+function run(act: Row["onSelect"], event: Event): void {
+  open.value = false;
+  act?.(event);
 }
 
-/** pick closes the palette after a row is picked, unless its command opens the palette or just handed it a list. */
-function pick(row: CommandPaletteItem): void {
-  const id = typeof row.id === "string" ? row.id : "";
-  if (findCommand(id))
-    recent.value = [id, ...recent.value.filter((other) => other !== id)].slice(0, RECENT);
-  if (OPENERS.includes(id) || id === choices.value?.id) void nextTick(() => focusSearch());
-  else open.value = false;
+/** Cuts a group that stands beside others to its best rows, and a last one that shows it alone. */
+function trim(id: GroupId, label: string, rows: Row[]): Row[] {
+  const isAlone = !!narrowed.value || !!handed.value || !words.value;
+  if (isAlone || rows.length <= SHOWN + 1) return rows;
+  const count = rows.length === LIMIT ? "More" : `${rows.length - SHOWN} more`;
+  const more = {
+    label: `${count} ${label.toLowerCase()}`,
+    ui: { item: "ps-9", itemLabelBase: "text-12 text-secondary" },
+    act: "Show more",
+    onSelect: () => show([id], term.value),
+  };
+
+  return [...rows.slice(0, SHOWN), more];
 }
 
-/** goBack returns from a command's list to the commands on Backspace in an empty search. */
-function goBack(event: KeyboardEvent): void {
-  if (!choices.value || term.value) return;
-  event.preventDefault();
-  choices.value = null;
-  term.value = "> ";
-  void nextTick(() => focusSearch());
+/** Marks the words typed. The component's own marks cut off what stands before them. */
+function light(row: Row): Row {
+  const typed = words.value.split(/[\s"^!]+/).filter(Boolean);
+  const pattern = RegExp(typed.map(escapeRegExp).join("|") || "(?!)", "gi");
+  const mark = (text = "") => sanitizeSnippet(text.replace(pattern, "<mark>$&</mark>"));
+
+  return {
+    ...row,
+    labelHtml: mark(row.label),
+    suffixHtml: mark(row.suffix),
+    descriptionHtml: mark(row.description),
+  };
 }
 
-/** focusSearch focuses the search box, with the caret after its text and nothing selected. */
-function focusSearch(opening?: Event): void {
-  opening?.preventDefault();
-  const input = panel.value?.querySelector("input");
-  input?.focus();
-  input?.setSelectionRange(input.value.length, input.value.length);
+function describeAct({ isOn, act = "Pick" }: Row): string {
+  if (!isOn) return act;
+
+  return isOn() ? "Turn off" : "Turn on";
+}
+
+function listRecent(): Row[] {
+  const places = shownIds.value.includes("files") ? editor.listRecent() : [];
+  const ids = shownIds.value.includes("commands") ? recent.value : [];
+  const used = ids.flatMap((id) => commands.findCommand(id) ?? []).filter((row) => row.when());
+
+  return [...places.map(makeFile), ...used.map(makeCommand)];
+}
+
+function listSettings(): Row[] {
+  const listed = settings.rows.filter(({ key }) => !settings.isHidden(key));
+
+  return listed.flatMap(({ type, ...setting }) => {
+    const { key } = setting;
+    const act = "Show in Settings";
+    const onSelect = () => commandBus.emit("settings.open", key);
+    const row = { ...setting, icon: "i-lucide-settings", slot: "row", act, onSelect };
+    const toggle = {
+      ...row,
+      words: `toggle ${setting.words}`,
+      other: { label: act, onSelect },
+      isOn: () => settings.isOn(key),
+      onSelect: () => settings.write(key, String(!settings.isOn(key))),
+    };
+    if (type === "switch") return [toggle];
+    if (type !== "pages" && type !== "checks") return [row];
+    // The last page shown cannot be hidden, so it has no row.
+    const items = (setting.choices ?? []).filter(
+      ({ value }) => type === "checks" || value !== settings.value(key),
+    );
+    const toggles = items.map(({ value, label }) => {
+      const isListed = () => settings.list(key).includes(value);
+
+      return {
+        ...toggle,
+        label: type === "pages" ? `Show the ${label} page` : `Check: ${label}`,
+        description: setting.label,
+        words: `${toggle.words} ${value}`,
+        choices: [],
+        // The setting of the checks lists those that are off.
+        isOn: () => isListed() !== (type === "checks"),
+        onSelect: () => settings.writeItem(key, value, !isListed()),
+      };
+    });
+
+    return [row, ...toggles];
+  });
+}
+
+function listCommands(): Row[] {
+  const tools = workspace.activeId() ? listShownTools() : [];
+  const pages: PageName[] = ["library", "new-mod", "wizard", ...tools];
+  // With nothing typed, those used last stand above.
+  const listed = commands.COMMANDS.filter(
+    (row) => row.when() && (words.value || !recent.value.includes(row.id)),
+  );
+
+  return [
+    ...listed.map(makeCommand),
+    ...pages.map((name) => {
+      const { title, icon = "i-lucide-plus" }: Page = PAGES[name];
+      const onSelect = () => commands.openPage(name);
+
+      return { label: title, prefix: "Page:", icon, act: "Open", onSelect };
+    }),
+  ];
+}
+
+function makeCommand(command: commands.Command): Row {
+  return {
+    ...command,
+    // It stands in Settings alone, and is no text to find a command by here.
+    heading: undefined,
+    kbds: commands.listShortcuts(command)[0],
+    act: "Run",
+    onSelect: (event) => {
+      const others = recent.value.filter((id) => id !== command.id);
+      recent.value = [command.id, ...others].slice(0, RECENT);
+      command.onSelect?.(event);
+    },
+  };
+}
+
+function listWorkspaces(): Row[] {
+  return (workspaces.value ?? []).map(({ record }) => ({
+    label: record.name,
+    icon: record.id === workspace.activeId() ? "i-lucide-check" : "i-lucide-folder",
+    act: "Open",
+    onSelect: () => void router.push(homeRoute(record)),
+  }));
+}
+
+function listHelp(): Row[] {
+  return [
+    {
+      label: "Words PMT uses",
+      words: "beginner new modder help meaning term workspace install load order scope game files",
+      icon: "i-lucide-circle-help",
+      act: "Open Help",
+      onSelect: () => commandBus.emit("help.open"),
+    },
+    {
+      label: "How a mod works",
+      words: "beginner new modder help tutorial learn start folder file key override",
+      icon: "i-lucide-layers",
+      act: "Open",
+      onSelect: () => commandBus.emit("help.howModWorks"),
+    },
+  ];
+}
+
+/** Lists definitions by their titles, or localization keys with their texts. */
+function listSymbols(): Row[] {
+  return (symbols.data.value ?? []).map(({ name, title, label = "", site }) => {
+    const { place, range } = site;
+    const { startLineNumber: lineNumber, startColumn: column } = range;
+    const details = isKeys.value ? [title] : [toSentence(label), title && name];
+    const canOverride = !isKeys.value && place.readOnly && commands.canCopyToMod([place]);
+    const override = {
+      label: "Override in a mod…",
+      onSelect: () => void commands.overrideEntry(place, lineNumber, column, title || name),
+    };
+
+    return {
+      ...makeFile(place),
+      label: isKeys.value ? name : title || name,
+      suffix: undefined,
+      description: [...details, place.relativePath].filter(Boolean).join(" · "),
+      icon: isKeys.value ? "i-lucide-languages" : "i-lucide-braces",
+      other: canOverride ? override : undefined,
+      onSelect: () => editor.show(place, { lineNumber, column }),
+    };
+  });
+}
+
+function listFiles(): Row[] {
+  return (files.data.value ?? []).map(makeFile);
+}
+
+function makeFile(place: Place): Row {
+  return {
+    label: place.name,
+    suffix: place.folder,
+    icon: "i-lucide-file",
+    slot: "row",
+    origin: place.origin,
+    act: "Open in Code",
+    onSelect: () => editor.show(place),
+  };
 }
 </script>
 
 <template>
   <UModal
     v-model:open="open"
-    :content="{ onOpenAutoFocus: focusSearch }"
-    :ui="{ content: 'top-14 translate-y-0 sm:max-w-160' }"
+    title="Search and commands"
+    :ui="{ content: 'top-14 translate-y-0 sm:max-w-195' }"
   >
     <template #content>
-      <!-- The search box's keys pass through here on their way up. -->
-      <div ref="panel" class="contents" @keydown.backspace="goBack">
+      <!-- What the box and the rows hear passes through here. The component is not told that the pointer
+      left, or it would let go of the row that Enter runs. -->
+      <div
+        ref="panel"
+        class="contents"
+        @beforeinput="takeMark"
+        @keydown.backspace="term || show()"
+        @keydown.up.down.home.end="hold"
+        @pointermove="hold"
+        @pointerleave.capture.stop
+      >
         <UCommandPalette
-          v-model:search-term="term"
+          :search-term="term"
           :groups="groups"
-          :fuse="{ resultLimit: FILE_HITS }"
-          :placeholder="choices?.label ?? 'Search files, or > for commands and settings'"
-          :close="true"
-          class="max-h-120"
-          @update:open="open = false"
-          @update:model-value="pick"
+          :fuse="FUSE"
+          :placeholder="placeholder"
+          class="max-h-140"
+          @highlight="picked = $event"
+          @leave="picked = undefined"
+          @update:search-term="search"
         >
           <template #close>
             <UKbd value="Esc" />
           </template>
-          <template #setting-trailing="{ item }">
-            <template v-if="item.on !== undefined">
-              <UBadge :label="item.scope" size="sm" class="uppercase" />
-              <USwitch :model-value="item.on" size="sm" class="pointer-events-none" />
+          <template #empty>
+            <!-- The component does not say that the row it picked is gone. -->
+            <span :ref="() => (picked = undefined)">{{ emptyText }}</span>
+          </template>
+          <template #row-trailing="{ item }">
+            <!-- The rows would take its keys for their own. -->
+            <span
+              v-if="item.other"
+              class="hidden group-data-highlighted:flex"
+              @click.stop
+              @keydown.enter.space.stop
+            >
+              <UButton
+                :label="item.other.label"
+                size="xs"
+                @click="run(item.other.onSelect, $event)"
+              />
+            </span>
+            <OriginChip v-if="item.origin" :origin="item.origin" />
+            <span v-else-if="!item.isOn" class="text-12 text-dimmed">
+              opens {{ toSentence(item.section) }}
+            </span>
+            <template v-else>
+              <UBadge v-if="settings.isOwn(item.key)" label="Workspace" size="sm" />
+              <span class="flex" @click.stop @mousedown.prevent>
+                <USwitch
+                  v-bind="{ tabindex: -1 }"
+                  :model-value="item.isOn()"
+                  size="sm"
+                  :aria-label="item.label"
+                  @update:model-value="item.flip"
+                />
+              </span>
             </template>
-            <span v-else class="text-11 text-dimmed">{{ item.opens }}</span>
           </template>
           <template #footer>
-            <p v-if="choices" class="text-11 text-dimmed">
-              Enter picks. Backspace in an empty search goes back to the commands.
-            </p>
-            <p v-else class="text-11 text-dimmed">
-              {{
-                mode === "commands" ? "Delete the > to open files." : "> for commands and settings."
-              }}
-              @ finds definitions and # finds localization keys. Enter flips a switch where you are.
-            </p>
+            <div class="flex h-7.5 items-center gap-3.5 text-12 text-dimmed">
+              <span v-if="narrowed || handed" class="flex items-center gap-1.5">
+                <UKbd value="backspace" />in the empty box shows every group
+              </span>
+              <template v-else>
+                <span v-for="([id], mark) in MARKS" :key="mark" class="flex items-center gap-1.5">
+                  <UKbd :value="mark" />{{ GROUPS[id].label.toLowerCase() }}
+                </span>
+              </template>
+              <UButton
+                v-if="picked"
+                :label="describeAct(picked.value)"
+                trailing-icon="i-lucide-corner-down-left"
+                color="primary"
+                variant="solid"
+                size="sm"
+                class="ms-auto"
+                @click="picked.ref.click()"
+              />
+            </div>
           </template>
         </UCommandPalette>
       </div>

@@ -42,6 +42,7 @@ type Workspace struct {
 	patchFolder     string
 	installVersions []string
 	caches          string
+	titles          func() map[index.Site]string // a new one with each new Index
 	state           *workspaceState
 }
 
@@ -119,6 +120,7 @@ func (s *Service) openWorkspace(
 	}
 
 	ws.Index = modIndex
+	ws.titles = sync.OnceValue(ws.readTitles)
 	state.current.Store(ws)
 
 	state.watcher, err = startWatcher(dirs, func(changes []FileChange) {
@@ -468,6 +470,7 @@ func (w *Workspace) WithOrder(modIDs []string) (*Workspace, error) {
 	preview := *w
 	preview.Order = ordered
 	preview.Index = w.Index.Reorder(modIDs)
+	preview.titles = sync.OnceValue(preview.readTitles)
 
 	return &preview, nil
 }

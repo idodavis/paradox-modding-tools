@@ -247,13 +247,17 @@ export default defineConfig({
           slots: { base: "bg-(--bg-0)", indicator: "text-(--accent-ink)" },
           variants: { size: { md: { base: "size-4", icon: "size-3", container: "h-4.5" } } },
         },
-        // the command palette: a 46px search and 32px rows
+        // the command palette: a 46px search and 32px rows, 44px with a description
         commandPalette: {
           slots: {
             label: "font-medium text-dimmed",
             item: "items-center",
             itemLeadingIcon: "text-dimmed",
             itemLabelPrefix: "text-dimmed",
+            itemLabelBase: "[&>mark]:bg-(--link-soft) [&>mark]:text-secondary",
+            itemLabelSuffix: "[&>mark]:bg-(--link-soft) [&>mark]:text-secondary",
+            itemDescription:
+              "text-12 text-dimmed [&>mark]:bg-(--link-soft) [&>mark]:text-secondary",
             footer: "px-3.5 py-2",
           },
           variants: {
@@ -261,7 +265,7 @@ export default defineConfig({
               md: {
                 input: "[&>input]:h-11.25 [&>input]:text-14",
                 label: "px-2.5 pt-2 pb-1 text-11",
-                item: "h-8 px-3 py-0 text-13 gap-2.5",
+                item: "min-h-8 px-3 py-1 text-13 gap-2.5",
                 itemLeadingIcon: "size-3.5",
                 itemTrailing: "gap-2",
               },

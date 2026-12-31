@@ -182,6 +182,12 @@ export interface Signature {
  */
 export interface WorkspaceSymbol {
     "name": string;
+
+    /**
+     * Title is a definition's title as the game shows it, or a localization key's text, and "" for
+     * none.
+     */
+    "title": string;
     "database": string;
     "label"?: string;
     "site": workspace$0.Site;

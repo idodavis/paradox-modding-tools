@@ -95,8 +95,8 @@ export function DraftFile(folder: string): $CancellablePromise<workspace$0.FileE
 }
 
 /**
- * FindSymbols searches definitions (or localization keys when localization is true) using
- * internal/match, ordering best fits first and mod files before install files.
+ * FindSymbols searches definitions by title and key, or localization keys by key alone when
+ * localization is true, ordering best fits first and mod files before install files.
  */
 export function FindSymbols(searchText: string, localization: boolean, limit: number): $CancellablePromise<$models.WorkspaceSymbol[] | null> {
     return $Call.ByID(3415466269, searchText, localization, limit);

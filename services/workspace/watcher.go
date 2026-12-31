@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -210,6 +211,7 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 
 	next := *current
 	next.Index = nextIndex
+	next.titles = sync.OnceValue(next.readTitles)
 	w.state.current.Store(&next)
 
 	w.state.documents.clear()

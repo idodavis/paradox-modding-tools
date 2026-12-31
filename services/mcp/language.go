@@ -100,7 +100,7 @@ const (
 - workspace: the open workspace's game, its mods in load order with their folders, and the game's folders.`
 
 	guideWorkflow = `How to make a change with PMT:
-1. Find what to change. find_symbols finds a definition by its key in the mods and the game; definition and ` +
+1. Find what to change. find_symbols finds a definition by its title or key in the mods and the game; definition and ` +
 		`references follow a key; list_symbols lists a file's definitions; search_text searches the files' text. ` +
 		`read_file reads any file of the workspace or the game, with the user's unsaved text.
 2. Learn what is valid. hover says what a symbol, field or value is, complete lists what fits at a position, and ` +
@@ -180,9 +180,10 @@ func (s *Service) addEditorTools(server *sdk.Server) {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "find_symbols",
-		Title:       "Find definitions by key",
+		Title:       "Find definitions by title or key",
 		Annotations: readsOnly,
-		Description: "Finds definitions by their key in the mods and the game.",
+		Description: "Finds definitions in the mods and the game by the title the game shows or by " +
+			"their key. Each answer has both; the title is empty where the game shows none.",
 	}, answer(func(request searchRequest) ([]editor.WorkspaceSymbol, error) {
 		return s.Editor.FindSymbols(request.Search, false, resolveLimit(request.Limit, defaultLimit))
 	}))

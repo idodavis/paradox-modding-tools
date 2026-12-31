@@ -1,14 +1,16 @@
 import { useMutation, useQuery } from "@pinia/colada";
 import { useColorMode } from "@vueuse/core";
 import { defineStore } from "pinia";
-import { watchEffect } from "vue";
+import { computed, watchEffect } from "vue";
 
 import ck3Icon from "@assets/Icon_CK3.png";
 import eu5Icon from "@assets/Icon_EUV.png";
 import vic3Icon from "@assets/Icon_Vic3.png";
 import type { Choice, Setting, Workspace } from "@services/app/models";
 import * as app from "@services/app/service";
+import { TOOL_CHOICES } from "@/app/pages";
 import { settingsListQuery, settingsQuery } from "@/queries/app";
+import { checksQuery } from "@/queries/health";
 import { stateQuery } from "@/queries/workspace";
 
 import { useWorkspaceStore } from "./workspace";
@@ -22,8 +24,17 @@ export const GAMES: readonly { id: string; icon: string }[] = [
 
 const GAME_THEME = "game";
 
-/** The themes the setting of the theme offers. */
-export const THEMES: readonly Choice[] = [
+/** Names the texts of a setting, beside its label, that a search finds it by. */
+export const SETTING_TEXTS = [
+  "section",
+  "heading",
+  "description",
+  "words",
+  "choices.label",
+  "choices.value",
+];
+
+const THEMES: readonly Choice[] = [
   { value: GAME_THEME, label: "The game's own" },
   { value: "pmt", label: "PMT" },
   { value: "catppuccin", label: "Catppuccin" },
@@ -55,7 +66,22 @@ export function gameIcon(id: string): string {
 
 export const useSettingsStore = defineStore("settings", () => {
   const workspace = useWorkspaceStore();
-  const { data: rows } = useQuery(settingsListQuery);
+  const { data: listed } = useQuery(settingsListQuery);
+  const { data: checks } = useQuery(checksQuery);
+  /** Go's settings, with the choices that Go leaves to the frontend. */
+  const rows = computed<Setting[]>(() => {
+    const choices: Record<string, readonly Choice[] | undefined> = {
+      theme: THEMES,
+      page: TOOL_CHOICES,
+      pages: TOOL_CHOICES,
+      checks: checks.value?.map(({ code, label }) => ({ value: code, label })),
+    };
+
+    return (listed.value ?? []).map((row) => ({
+      ...row,
+      choices: [...(choices[row.type] ?? row.choices ?? [])],
+    }));
+  });
   const { data: appValues } = useQuery(settingsQuery(""));
   // The last workspace's values stand in while the next one's are read, so no setting reads as "" during a switch.
   const { data: values } = useQuery(() => ({
@@ -73,7 +99,7 @@ export const useSettingsStore = defineStore("settings", () => {
   const colorMode = useColorMode();
 
   function find(key: string): Setting | undefined {
-    return rows.value?.find((row) => row.key === key);
+    return rows.value.find((row) => row.key === key);
   }
 
   /** Returns the value in force: the active workspace's own, else the app's. */
@@ -136,9 +162,13 @@ export const useSettingsStore = defineStore("settings", () => {
     write(key, items.toSorted((a, b) => order.indexOf(a) - order.indexOf(b)).join(","));
   }
 
-  /** Adds an item to a setting that holds a list, or takes it out. */
+  /**
+   * Adds an item to a setting that holds a list, or takes it out. A list that PMT starts with items,
+   * as the pages a workspace shows, keeps its last one.
+   */
   function writeItem(key: string, item: string, listed: boolean): void {
     const items = list(key).filter((other) => other !== item);
+    if (!listed && !items.length && find(key)?.default) return;
     writeList(key, listed ? [...items, item] : items);
   }
 

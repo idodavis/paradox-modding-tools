@@ -20,8 +20,8 @@ export const EDITOR_QUERY_KEYS = {
   outlines: () => [...EDITOR_QUERY_KEYS.root, "outline"] as const,
   outline: (path: string) => [...EDITOR_QUERY_KEYS.outlines(), path] as const,
   symbols: () => [...EDITOR_QUERY_KEYS.root, "symbols"] as const,
-  symbolsOf: (query: string, localization: boolean) =>
-    [...EDITOR_QUERY_KEYS.symbols(), query, localization] as const,
+  symbolsOf: (query: string, localization: boolean, limit: number) =>
+    [...EDITOR_QUERY_KEYS.symbols(), query, localization, limit] as const,
   textColors: () => [...EDITOR_QUERY_KEYS.root, "text-colors"] as const,
   textColorsOf: ({ path, format, text, line }: ColoredText) =>
     [...EDITOR_QUERY_KEYS.textColors(), path, format, text, line] as const,
@@ -49,9 +49,9 @@ export const outlineQuery = defineQueryOptions((path: string) => ({
 }));
 
 export const symbolsQuery = defineQueryOptions(
-  ({ query, localization }: { query: string; localization: boolean }) => ({
-    key: EDITOR_QUERY_KEYS.symbolsOf(query, localization),
-    query: async () => (await editor.FindSymbols(query, localization, 50)) ?? [],
+  ({ query, localization, limit }: { query: string; localization: boolean; limit: number }) => ({
+    key: EDITOR_QUERY_KEYS.symbolsOf(query, localization, limit),
+    query: async () => (await editor.FindSymbols(query, localization, limit)) ?? [],
   }),
 );
 

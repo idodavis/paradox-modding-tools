@@ -161,7 +161,7 @@ const { data: places } = useQuery(() => ({
   enabled: picking.value,
 }));
 const { data: definitions } = useQuery(() => ({
-  ...symbolsQuery({ query: search.value, localization: false }),
+  ...symbolsQuery({ query: search.value, localization: false, limit: 30 }),
   enabled: picking.value && !!search.value,
 }));
 const now = useTimestamp({ scheduler: (tick) => useIntervalFn(tick, 1000) });
@@ -216,8 +216,8 @@ const chips = computed(() => [
   ...(toolView.promptChip ? [{ chip: toolView.promptChip, isPage: true }] : []),
   ...pickedChips.value.map((chip) => ({ chip, isPage: false })),
 ]);
-// What @ finds: the workspace's files, and its definitions by name, each
-// attached as its file at its lines.
+// What @ finds: the workspace's files, and its definitions by title or key,
+// each attached as its file at its lines.
 const fileGroups = computed(() => [
   {
     id: "files",
@@ -230,9 +230,10 @@ const fileGroups = computed(() => [
   {
     id: "definitions",
     label: "Definitions",
-    items: (definitions.value ?? []).map(({ name, database, label, site }) => ({
-      label: name,
-      suffix: `${label || database} · ${site.place.relativePath}:${site.line}`,
+    ignoreFilter: true,
+    items: (definitions.value ?? []).map(({ name, title, database, label, site }) => ({
+      label: title || name,
+      suffix: `${name} · ${label || database} · ${site.place.relativePath}:${site.line}`,
       onSelect: () =>
         pick(toChip(site.place, name, site.line, site.range.endLineNumber || site.line)),
     })),

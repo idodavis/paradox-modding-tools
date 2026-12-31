@@ -10,7 +10,6 @@ import (
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/lang"
-	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -440,7 +439,7 @@ func (s *Service) ListBrowser(
 	}
 
 	if search != "" {
-		sites = rankSites(ws, sites, search, searchShown)
+		sites = ws.RankSites(sites, ws.Titles(), search, searchShown)
 	}
 
 	held := noSite
@@ -721,42 +720,6 @@ func makeSubjects(
 	return subjects
 }
 
-func rankSites(
-	ws *workspace.Workspace, sites []index.Site, search string, limit int,
-) []index.Site {
-	titles := make(map[index.Site]string, len(sites))
-	keys := make(map[index.Site]string, len(sites))
-	for _, site := range sites {
-		keys[site] = ws.Index.ToReference(site).Name
-		titles[site] = ws.LookupTitle(site)
-	}
-
-	var buf [2]string
-	hits := match.List(
-		match.ParseSearch(search),
-		slices.Values(sites),
-		func(site index.Site) []string {
-			buf[0], buf[1] = cmp.Or(titles[site], keys[site]), keys[site]
-
-			return buf[:]
-		},
-		func(first, second index.Site) int {
-			return cmp.Or(
-				strings.Compare(titles[first], titles[second]),
-				strings.Compare(keys[first], keys[second]),
-			)
-		},
-		limit,
-	)
-
-	ranked := make([]index.Site, len(hits))
-	for position, hit := range hits {
-		ranked[position] = hit.Choice
-	}
-
-	return ranked
-}
-
 // ListOwnSubjects returns every Almanac subject defined or modified by a mod in the open workspace.
 func (s *Service) ListOwnSubjects() []Node {
 	ws, err := s.Workspace.OpenWorkspace()
@@ -795,7 +758,7 @@ func (s *Service) FindSubjects(search string, limit int) []Node {
 		}
 	}
 
-	ranked := rankSites(ws, sites, search, limit)
+	ranked := ws.RankSites(sites, ws.Titles(), search, limit)
 	subjects := make([]Node, len(ranked))
 	for position, site := range ranked {
 		subjects[position] = makeNode(ws, site)

@@ -3,7 +3,6 @@ import type { SelectItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
-import type { Choice } from "@services/app/models";
 import { matchQuery, plural } from "@/lib/format";
 import { checksQuery, topicsQuery } from "@/queries/health";
 import { installedShellsQuery } from "@/queries/terminal";
@@ -16,15 +15,12 @@ import ValueField from "./ValueField.vue";
 
 const {
   settingKey,
-  choices = undefined,
   isForApp = false,
   isCompared = false,
   isHighlighted = false,
   search = "",
 } = defineProps<{
   settingKey: string;
-  /** The choices that Go leaves to the frontend, as the themes. */
-  choices?: readonly Choice[];
   /** Whether the row leaves the open workspace's own value alone. */
   isForApp?: boolean;
   /** Whether the row says the value used everywhere, in place of its description. */
@@ -88,7 +84,7 @@ const PREVIEW_LINES = [
 ];
 const theme = computed(() => settings.theme());
 
-const offered = computed(() => [...(choices ?? setting.value?.choices ?? [])]);
+const offered = computed(() => setting.value?.choices ?? []);
 // The last page shown cannot be hidden, or a workspace would have none.
 const pages = computed(() =>
   offered.value.map((choice) => ({ ...choice, disabled: choice.value === value.value })),

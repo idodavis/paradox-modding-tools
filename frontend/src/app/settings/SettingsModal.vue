@@ -8,7 +8,7 @@ import { groupBy, sortBy } from "es-toolkit";
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import type { Choice, Setting } from "@services/app/models";
+import type { Setting } from "@services/app/models";
 import type { Mod } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 import {
@@ -20,7 +20,6 @@ import {
   listShortcuts,
   type Command,
 } from "@/app/commands";
-import { TOOL_CHOICES } from "@/app/pages";
 import AddModMenu from "@/components/AddModMenu.vue";
 import ColorPicker from "@/components/ColorPicker.vue";
 import FileSelector from "@/components/FileSelector.vue";
@@ -31,11 +30,10 @@ import SettingRow from "@/components/SettingRow.vue";
 import TermInfo from "@/components/TermInfo.vue";
 import { confirm } from "@/lib/feedback";
 import { plural } from "@/lib/format";
-import { checksQuery } from "@/queries/health";
 import { ownListingsQuery } from "@/queries/publish";
 import { languagesQuery, stateQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
-import { gameIcon, THEMES, useSettingsStore } from "@/stores/settings";
+import { gameIcon, SETTING_TEXTS, useSettingsStore } from "@/stores/settings";
 import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 
@@ -244,7 +242,6 @@ function scrollTo(id: string, block: ScrollLogicalPosition = "start"): void {
 }
 
 const { data: state } = useQuery(stateQuery);
-const { data: checks } = useQuery(checksQuery);
 const id = computed(() => store.activeId());
 const record = computed(() => (store.isOpen() ? store.active()?.record : undefined));
 const sections = computed(() =>
@@ -259,14 +256,7 @@ const current = computed(() => {
 });
 
 const rows = computed<Row[]>(() => {
-  const choices: Record<string, readonly Choice[] | undefined> = {
-    theme: THEMES,
-    page: TOOL_CHOICES,
-    pages: TOOL_CHOICES,
-    checks: checks.value?.map(({ code, label }) => ({ value: code, label })),
-  };
-  const listed = settings.rows ?? [];
-  const shortcuts = listed.find((row) => row.type === "shortcuts");
+  const shortcuts = settings.rows.find((row) => row.type === "shortcuts");
   // Under each heading, the commands with keys come first.
   const commands = sortBy(COMMANDS, [
     (command) => HEADINGS.indexOf(command.heading),
@@ -274,9 +264,7 @@ const rows = computed<Row[]>(() => {
   ]);
 
   return [
-    ...listed
-      .filter((row) => row.type !== "shortcuts")
-      .map((row) => ({ ...row, choices: [...(choices[row.type] ?? row.choices ?? [])] })),
+    ...settings.rows.filter((row) => row !== shortcuts),
     ...commands.map((command) => ({
       ...command,
       section: "keyboard",
@@ -296,16 +284,7 @@ const search = shallowRef("");
 const query = computed(() => search.value.trim().replaceAll("+", " "));
 const { results } = useFuse(query, rows, {
   fuseOptions: {
-    keys: [
-      "label",
-      "prefix",
-      "section",
-      "heading",
-      "description",
-      "words",
-      "choices.label",
-      "choices.value",
-    ],
+    keys: ["label", "prefix", ...SETTING_TEXTS],
     // Looser, "ctrl shift p" finds the shortcuts one letter off it.
     threshold: 0.07,
     ignoreLocation: true,
@@ -400,7 +379,7 @@ function describeKeys(command: Command): string {
 }
 
 const resettable = computed(() =>
-  (settings.rows ?? []).filter(
+  settings.rows.filter(
     (row) => row.section === current.value.value && settings.appValue(row.key) !== row.default,
   ),
 );
@@ -597,7 +576,6 @@ function pickIcon(mod: Mod): string {
               <SettingRow
                 v-if="isSetting(row)"
                 :setting-key="row.key"
-                :choices="row.choices ?? undefined"
                 :is-compared="!query && current.value === 'workspace'"
                 :is-highlighted="row.key === highlighted"
                 :search="search"

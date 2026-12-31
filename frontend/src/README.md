@@ -107,8 +107,13 @@ Go carries. [The editor](#the-editor) holds the review of an agent's edits and t
 makes one lazily loaded route per page, and the top bar shows the catalog's tabs.
 
 `app/commands.ts` is the table of every command: its id, its label, its shortcut and a `when` that says whether it
-applies now. The command palette, the menus and the shortcuts all read it, so a command is written once. Its heading is
+applies now. The search, the menus and the shortcuts all read it, so a command is written once. Its heading is
 the one Settings' Keyboard page lists it under.
+
+`app/CommandPalette.vue` is the search in the top bar, a group of rows for each thing it finds. Nuxt UI's palette ranks
+what the frontend holds, the settings, commands, workspaces and help; Go finds and ranks definitions, localization keys
+and files. It keeps its rows once the user has picked one, until the next letter. A command hands it a list to pick from
+on the `pmt.choices` bus.
 
 ## Settings
 
@@ -116,7 +121,8 @@ Go lists the settings, each with its page, its heading, its default and the type
 is a row in `services/app/config.go` alone. `app/settings/SettingsModal.vue` draws a page from the rows and finds them by
 their words. `components/SettingRow.vue` draws one, there and on a page, and `ShortcutRow.vue` a command with its keys.
 
-`stores/settings.ts` reads and writes them. A workspace may have its own value, which stands over the app's; `value` gives
+`stores/settings.ts` reads and writes them, and adds the choices Go leaves to the frontend, as the themes. Its
+`SETTING_TEXTS` are what "Find a setting" and the search in the top bar both find a setting by. A workspace may have its own value, which stands over the app's; `value` gives
 the one in force, and `write` changes that one. `valueIn` reads a workspace that is not open.
 
 ## Windows

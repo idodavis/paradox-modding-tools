@@ -60,6 +60,7 @@ func ToPhrase(text string) string {
 
 // nounEndings holds the endings of nouns in the plural and the singular, the longer ones first.
 var nounEndings = []struct{ Plural, Singular string }{
+	{"alias", "alias"},
 	{"arms", "arms"},
 	{"goods", "goods"},
 	{"belli", "belli"},

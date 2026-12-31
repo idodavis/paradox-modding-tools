@@ -1,14 +1,18 @@
 package workspace
 
 import (
+	"cmp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/engine/loc"
+	"paradox-modding-tools/internal/match"
 )
 
 const (
@@ -371,6 +375,89 @@ func (w *Workspace) LookupTitle(definition index.Site) string {
 	}
 
 	return title
+}
+
+// Titles returns every definition's title as LookupTitle gives it, without those that have none.
+// They are worked out once for a snapshot, so callers share the map and only read it.
+func (w *Workspace) Titles() map[index.Site]string {
+	return w.titles()
+}
+
+func (w *Workspace) readTitles() map[index.Site]string {
+	sites := w.Index.ListNamed(index.RoleDefines, func(string) int { return 0 })
+	texts := make([]string, len(sites))
+	workers := runtime.GOMAXPROCS(0)
+
+	var group sync.WaitGroup
+	for worker := range workers {
+		group.Go(func() {
+			for position := worker; position < len(sites); position += workers {
+				texts[position] = w.LookupTitle(sites[position])
+			}
+		})
+	}
+	group.Wait()
+
+	titles := make(map[index.Site]string)
+	for position, title := range texts {
+		if title != "" {
+			titles[sites[position]] = title
+		}
+	}
+
+	return titles
+}
+
+// RankSites returns up to limit of the sites whose title or key fits search: the best fit first,
+// then a key equal to what was typed, then the mods' before the game's, then by title. Where titles
+// is nil, sites are found by key alone.
+func (w *Workspace) RankSites(
+	sites []index.Site, titles map[index.Site]string, search string, limit int,
+) []index.Site {
+	typed, installCount := strings.TrimSpace(search), int32(len(w.Install.Files))
+	rank := func(site index.Site) int {
+		order := 0
+		if !strings.EqualFold(w.Index.ToReference(site).Name, typed) {
+			order = 2
+		}
+
+		if site.File < installCount {
+			order++
+		}
+
+		return order
+	}
+
+	var buf [2]string
+	listTexts := func(site index.Site) []string {
+		key := w.Index.ToReference(site).Name
+		buf[0], buf[1] = cmp.Or(titles[site], key), key
+
+		return buf[:]
+	}
+
+	compare := func(first, second index.Site) int {
+		if order := cmp.Compare(rank(first), rank(second)); order != 0 {
+			return order
+		}
+
+		firstKey, secondKey := w.Index.ToReference(first).Name, w.Index.ToReference(second).Name
+
+		return cmp.Or(
+			strings.Compare(cmp.Or(titles[first], firstKey), cmp.Or(titles[second], secondKey)),
+			strings.Compare(firstKey, secondKey),
+			cmp.Compare(first.File, second.File),
+			cmp.Compare(first.Occurrence, second.Occurrence),
+		)
+	}
+
+	hits := match.List(match.ParseSearch(search), slices.Values(sites), listTexts, compare, limit)
+	ranked := make([]index.Site, len(hits))
+	for position, hit := range hits {
+		ranked[position] = hit.Choice
+	}
+
+	return ranked
 }
 
 // LookupDescription returns a definition's plain-text single-line description, or "".

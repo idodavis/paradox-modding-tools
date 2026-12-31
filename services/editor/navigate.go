@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,7 +12,6 @@ import (
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/files"
-	"paradox-modding-tools/internal/match"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -30,7 +28,12 @@ type DocumentSymbol struct {
 
 // WorkspaceSymbol is one definition or localization entry matched across the workspace.
 type WorkspaceSymbol struct {
-	Name     string         `json:"name"`
+	Name string `json:"name"`
+
+	// Title is a definition's title as the game shows it, or a localization key's text, and "" for
+	// none.
+	Title string `json:"title"`
+
 	Database string         `json:"database"`
 	Label    string         `json:"label,omitempty"`
 	Site     workspace.Site `json:"site"`
@@ -590,8 +593,8 @@ func makeDocumentSymbol(
 	}
 }
 
-// FindSymbols searches definitions (or localization keys when localization is true) using
-// internal/match, ordering best fits first and mod files before install files.
+// FindSymbols searches definitions by title and key, or localization keys by key alone when
+// localization is true, ordering best fits first and mod files before install files.
 func (s *Service) FindSymbols(
 	searchText string,
 	localization bool,
@@ -606,9 +609,10 @@ func (s *Service) FindSymbols(
 		return []WorkspaceSymbol{}, nil
 	}
 
-	role := index.RoleDefines
-	if localization {
-		role = index.RoleLocalizes
+	var titles map[index.Site]string
+	role := index.RoleLocalizes
+	if !localization {
+		titles, role = ws.Titles(), index.RoleDefines
 	}
 
 	sites := ws.Index.ListNamed(role, func(string) int { return 0 })
@@ -626,40 +630,20 @@ func (s *Service) FindSymbols(
 		})
 	}
 
-	installCount := int32(len(ws.Install.Files))
-	hits := match.List(
-		match.ParseSearch(searchText),
-		slices.Values(sites),
-		func(site index.Site) []string {
-			return []string{ws.Index.ToReference(site).Name}
-		},
-		func(first, second index.Site) int {
-			firstVanilla := first.File < installCount
-			secondVanilla := second.File < installCount
-			if firstVanilla != secondVanilla {
-				if firstVanilla {
-					return 1
-				}
+	ranked := ws.RankSites(sites, titles, searchText, limit)
+	symbols := make([]WorkspaceSymbol, len(ranked))
+	for position, site := range ranked {
+		reference, title := ws.Index.ToReference(site), titles[site]
+		if localization {
+			title = ws.FillText(reference.Name, nil)
+		}
 
-				return -1
-			}
-
-			return cmp.Or(
-				cmp.Compare(first.File, second.File),
-				cmp.Compare(first.Occurrence, second.Occurrence),
-			)
-		},
-		limit,
-	)
-
-	symbols := make([]WorkspaceSymbol, len(hits))
-	for position, hit := range hits {
-		reference := ws.Index.ToReference(hit.Choice)
 		symbols[position] = WorkspaceSymbol{
 			Name:     reference.Name,
+			Title:    title,
 			Database: reference.Database,
 			Label:    ws.Schema.DescribeDefinition(reference.Database, false),
-			Site:     locateSite(ws, ws.Index, hit.Choice),
+			Site:     locateSite(ws, ws.Index, site),
 		}
 	}
 

@@ -14,7 +14,7 @@ import * as git from "@services/git/service";
 import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
-import { confirm, copyText, reportError } from "@/lib/feedback";
+import { confirm, copyText, reportError, toast } from "@/lib/feedback";
 import { plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import {
@@ -947,7 +947,13 @@ export function overrideEntry(
         run(async () => {
           try {
             const fix = await editorApi.BuildOverride(place.path, line, column, target);
-            if (!fix) return;
+            if (!fix) {
+              const title = `${text || "This definition"} cannot be overridden in a mod`;
+              toast?.add({ title, color: "warning" });
+
+              return;
+            }
+
             const step = await useEditorStore().applyFix(fix);
             if (!step) return;
             const copied = `${text || "The definition"} copied into ${fix.reveal?.place.relativePath}`;

@@ -61,6 +61,7 @@ const licensing = shallowRef(false);
 const commandBus = useEventBus(COMMAND_BUS);
 commandBus.on((command) => {
   if (command === "help.open") helping.value = true;
+  if (command === "help.howModWorks") explaining.value = true;
   if (command === "docs.guide") guiding.value = true;
   if (command === "help.licenses") licensing.value = true;
 });

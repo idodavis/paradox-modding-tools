@@ -105,7 +105,7 @@ func (i *Index) listReread(vanilla, kept []string) []int32 {
 		}
 	}
 
-	return slices.DeleteFunc(i.ListOwnFiles(), func(pos int32) bool {
+	return slices.DeleteFunc(i.ListScanned(), func(pos int32) bool {
 		rel := i.Files[pos].StageRelativePath()
 
 		return !slices.ContainsFunc(changed, func(folder string) bool {

@@ -150,7 +150,7 @@ func (s *Service) EditProperties(
 		return []workspace.Edit{}, nil
 	}
 
-	ws, rules, err := s.openCoatRules()
+	ws, rules, err := s.openCoatRules(filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (s *Service) ReadCoatScript(filePath, key string) (string, error) {
 // CreateCoatFile writes a new coat-of-arms file in modID from label and optional coat script, and
 // returns its workspace place.
 func (s *Service) CreateCoatFile(modID, label, script string) (workspace.Place, error) {
-	ws, rules, err := s.openCoatRules()
+	ws, rules, err := s.openCoatRules("")
 	if err != nil {
 		return workspace.Place{}, err
 	}
@@ -357,7 +357,7 @@ func (s *Service) openStatement(
 	rng jomini.Range,
 	mustBeBlock bool,
 ) (*workspace.Workspace, coatRules, coatFileTree, int32, error) {
-	ws, rules, err := s.openCoatRules()
+	ws, rules, err := s.openCoatRules(filePath)
 	if err != nil {
 		return nil, coatRules{}, coatFileTree{}, 0, err
 	}

@@ -41,7 +41,13 @@ export interface Install {
     "game": string;
     "name": string;
     "path": string;
+
+    /**
+     * Version is the last one that was typed or that the game's files named, and VersionAt when the
+     * install had last been updated then. An install updated later is of another version.
+     */
     "version": string;
+    "versionAt": string;
     "scannedAt": string;
 }
 
@@ -168,12 +174,12 @@ export interface Mod {
     "workshopId": string;
 
     /**
-     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
+     * Disabled keeps the mod's place and files, and loads it neither in PMT nor in the game.
      */
-    "leftOut": boolean;
+    "disabled": boolean;
 
     /**
-     * External is someone else's mod, which PMT never changes or publishes.
+     * External is a mod that PMT reads and never changes or publishes.
      */
     "external": boolean;
 

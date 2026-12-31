@@ -5,11 +5,11 @@ import { computed } from "vue";
 import { fileUrl, PICTURE_SIDES } from "@/lib/file";
 import { SYNTAX } from "@/lib/syntax";
 import { checksQuery } from "@/queries/health";
-import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { HoverCard } from "@services/editor/models";
 
 import DiagnosticRow from "./DiagnosticRow.vue";
+import ModName from "./ModName.vue";
 import OriginChip from "./OriginChip.vue";
 import SourceLink from "./SourceLink.vue";
 import { useSeverities } from "./useSeverities";
@@ -27,7 +27,6 @@ const SITES_SHOWN = 4;
 /** Draws a picture the game tints as a shape in the text's color. */
 const MASK = { maskSize: "contain", maskRepeat: "no-repeat", maskPosition: "center" };
 
-const workspace = useWorkspaceStore();
 const { data: checks } = useQuery(checksQuery);
 const { findSeverity } = useSeverities();
 const sites = computed(() => (hoverCard?.sites ?? []).slice(0, SITES_SHOWN));
@@ -171,9 +170,10 @@ function describeDiagnostic({ code, severity }: Diagnostic): { label: string; te
           <SourceLink :place="site.place" :line="site.line" class="text-11">
             <template #leading>
               <OriginChip :origin="site.place.origin" dot />
-              <span class="max-w-32 truncate font-sans text-dimmed">{{
-                workspace.originName(site.place.origin)
-              }}</span>
+              <ModName
+                :origin="site.place.origin"
+                class="max-w-32 truncate font-sans text-dimmed"
+              />
             </template>
           </SourceLink>
           <UBadge v-if="site.holder" :label="site.holder" size="sm" class="font-mono" />

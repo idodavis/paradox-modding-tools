@@ -54,6 +54,7 @@ Each page also has its own Help: press F1, or open the gear menu in the top bar.
 | **Vanilla** | The game's own files, without any mod. PMT calls them the game's files and never changes them. |
 | **Workspace** | One game install and the mods you want to work on or view together. PMT indexes them together for its editing and compatibility features. |
 | **Load order** | The order the game reads your mods in, after its own files. The launcher calls the list a playset. |
+| **Disabled mod** | A mod that keeps its place in the load order and is not loaded, neither in PMT nor by Launch. You can still edit its files. Load Order has a switch for each mod. |
 | **Descriptor** | The file that names a mod and the game version it is for: `descriptor.mod` in CK3, `.metadata/metadata.json` in Victoria 3 and EU5. |
 | **Script** | The `.txt` files that say what is in the game and what it does. |
 | **Definition** | One thing written in script: a trait, an event, a building, a decision. Its name in script is its **key**, as `brave` in `brave = { … }`. |
@@ -89,10 +90,13 @@ Go to definition, rename, Health, localization coverage and Almanac work without
 ![Library](images/library.png)
 
 Your workspaces, grouped by game, with the active one at the top. Click another's card to make it active, and **Open
-Code** to start working. The PMT logo in the top bar comes back here.
+Code** to start working. Enter and Space open a card too, and a right click shows its menu. The PMT logo in the top bar
+comes back here.
 
-- **New workspace** sets one up for a game and its mods. **New mod** makes a new mod, or adds one to the open
-  workspace.
+- **New workspace** sets one up for a game and its mods. **New mod** makes a new mod with a workspace for it.
+- **Game installs…** lists each game's installs. You can add one, change its folder, and remove one that no workspace
+  uses. **Updated since** beside a version says the game was updated after PMT last read it: start the game once. Where
+  the game's files name no version, you can type it.
 - **Launch the game**, in a workspace's menu, starts the game in debug mode (CK3 with `-develop` too, so it reloads
   files as you save them). When the game closes, PMT says what your mods wrote to `error.log`.
 - The active card counts your mods' problems and says whether the [script docs](#the-games-script-docs) are current.
@@ -112,9 +116,9 @@ Pick the game, add mods, put them in load order, and name the workspace. PMT fin
 add an install by hand. What you fill in is kept for each game until the workspace is made. You can change all of it
 later, in Settings and in Load Order.
 
-- **Add mods** lists the playsets of the game's launcher, the mods in the game's mod folder, and the Workshop mods Steam
-  has downloaded. You can also browse for a mod's folder. Mark a mod that is not yours as External: see
-  [External mods](#external-mods).
+- **Add mods** lists the playsets of the game's launcher, the local mods in the game's mod folder, and the Workshop
+  copies Steam has downloaded. You can also browse for a mod's folder. A local mod is Yours or
+  [External](#external-mods).
 - **New mod** makes one with the workspace. Name it, and give it a description, a thumbnail and the mods it needs.
   **Files Created** lists what PMT puts on the disk, and you can leave out the folders you do not want. The mod goes in the
   game's mod folder. CK3 can read a mod from any other folder too; Victoria 3 and EU5 read local mods only from there.
@@ -132,7 +136,7 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 ### Finding your way
 
 - **The explorer** has two sides. **Files** shows **Your Mods** in load order with the
-  [agent folder](#the-agent-folder), then **External Mods** and **Game Files**, which are read only. Drag a file or a
+  [agent folder](#the-agent-folder), then **External Mods** and **Game Files**, which are read-only. Drag a file or a
   folder from those two onto a mod of yours to copy it there, to the same path. You can cut, copy and paste files.
 - **Definitions**, the explorer's other side, lists what each mod and the game define, such as events, traits and
   decisions, in groups, with their titles and keys. A click opens one, and its menu finds its references or overrides
@@ -342,7 +346,7 @@ that follows `error.log` while you play. PMT keeps each in sight above the promp
 
 ### What an agent may do
 
-- **Vanilla and external mods are off limits.** PMT refuses an edit to them, whichever agent asks.
+- **Vanilla and external mods are read-only**, whichever agent asks.
 - **It asks first** before it runs a command or changes a file, as its mode says. PMT's own tools that only read do not
   ask. **Always allow** is remembered for that agent and tool, and Settings can remove it.
 - **Shell commands:** PMT cannot see what one does. When an agent asks to run one that names the game's folder or an
@@ -566,8 +570,8 @@ shortcuts and opens Help.
 - **Agents:** see [Settings for agents](#settings-for-agents).
 - **The open workspace**, by its name: its name, localization language and game install, and every setting that has a value
   of its own there. The menu at the end of a setting's row gives it one.
-- **Mods and Load Order:** the workspace's mods. Each mod's card has its color, calendar, Workshop link and its
-  [external mod](#external-mods) switch.
+- **Load Order** opens the page of that name. A mod's **Mod Settings** there have its color, calendar, Workshop item and
+  **External Mod** switch.
 - **Modified:** every setting you changed, each with a way back.
 
 ## Pop-out windows
@@ -582,18 +586,17 @@ mod's folder can each open in a window with editors of its own. A window can han
 
 ![External mods](images/external-mods.png)
 
-Mods that are not yours: ones you subscribe to on the Workshop, or copies of someone else's work. Add them to a
-workspace to check your mod against them, or to read how they do something.
+Mods that PMT reads and never changes. Add them to a workspace to check your mod against them, or to read how they do
+something. Every mod has two labels: its **Type** is Yours or External, and its **Source** is Workshop or Local.
 
-- **Adding one:** use the add menu in Settings or Code. **From the Workshop** lists the mods Steam has downloaded for
-  your game.
-- **Read only:** PMT never changes, publishes or runs git in an external mod. To change one, make a mod of your own for
-  the changes.
-- **A Workshop copy is always external.** Any other mod has an **External Mod** switch on its card in Settings. Turn it
-  off for a mod that is yours.
-- **Health** still finds where your mods conflict with them, and counts only your own mods in its totals.
-- **Publish** holds external mods back. If you pick one, it explains how to publish a version of your own. A mod whose
-  Workshop item belongs to another Steam account is held back the same way.
+- **A Workshop copy is always external**, since Steam writes over changes to it. A local mod is yours until you turn on
+  **External Mod** in Load Order, under Mod Settings.
+- **In Code and for agents** an external mod is read-only, and PMT never runs git in it. Make a mod of your own for your
+  changes.
+- **Health** finds where your mods conflict with it, and leaves its own problems out of the totals.
+- **Patch Center** does not count it among the mods a patch affects.
+- **Publish** never publishes it, and says how to publish a version of your own. A mod whose Workshop item belongs to
+  another Steam account is held back the same way.
 
 ## Each game
 

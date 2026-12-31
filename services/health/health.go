@@ -408,18 +408,18 @@ func (s *Service) ListTopics() []Topic {
 	return topics
 }
 
-// ListOverview counts each mod's definitions, files and unique localization keys, along with the
-// dependency mods it is judged against.
+// ListOverview counts each loaded mod's definitions, files and unique localization keys, along with
+// the dependency mods it is judged against.
 func (s *Service) ListOverview() ([]Overview, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
 		return nil, err
 	}
 
-	modIndex := ws.Index
-	overviews := make([]Overview, len(ws.Order))
-	positions := make(map[string]int, len(ws.Order))
-	for position, mod := range ws.Order {
+	modIndex, loaded := ws.Index, ws.ListLoaded()
+	overviews := make([]Overview, len(loaded))
+	positions := make(map[string]int, len(loaded))
+	for position, mod := range loaded {
 		overviews[position] = Overview{
 			Mod:    mod.ID,
 			Counts: make(map[string]int),
@@ -577,7 +577,7 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 	}
 
 	var edits []workspace.FileEdit
-	scaffolds := ListScaffolds(ws.Index, mod, language)
+	scaffolds := ListScaffolds(ws, mod, language)
 	for _, target := range slices.Sorted(maps.Keys(scaffolds)) {
 		source, err := ws.LoadSource(target)
 		if err != nil {
@@ -594,8 +594,9 @@ func (s *Service) WriteScaffold(modID, language string) ([]string, error) {
 // ListScaffolds returns mod's base-language localization entries that lack an entry in language,
 // grouped by the target file path in that language.
 func ListScaffolds(
-	modIndex *index.Index, mod workspace.Mod, language string,
+	ws *workspace.Workspace, mod workspace.Mod, language string,
 ) map[string][]loc.Entry {
+	modIndex := ws.SeeFrom(mod.ID).Index
 	_, localizations := listOwnSites(modIndex)
 	scaffolds := make(map[string][]loc.Entry)
 	byLanguage := groupLocalizations(modIndex, localizations)[mod.ID]

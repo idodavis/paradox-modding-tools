@@ -216,7 +216,7 @@ func (s *Service) Defaults() Filter {
 		Expand:    []string{},
 		Labels:    make(map[string]string),
 	}
-	for _, mod := range ws.Order {
+	for _, mod := range ws.ListLoaded() {
 		filter.Origins = append(filter.Origins, mod.ID)
 	}
 

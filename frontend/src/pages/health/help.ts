@@ -29,8 +29,4 @@ export const HEALTH_HELP = [
     heading: "Error Log",
     text: "The error log lists the lines from your mods apart from the game's own, by mod or by message, with repeats folded. Each line says why it is a mod's. Open error.log opens the log in Code as it was when you opened it; the tab does not follow the game's later writes. Live means the list follows the log while the workspace is open.",
   },
-  {
-    heading: "External Mods",
-    text: "External mods: add subscribed Workshop mods, or copies of other people's mods, as external mods to check your mods against them. PMT keeps an external mod read only, never publishes it, and keeps it out of your totals.",
-  },
 ];

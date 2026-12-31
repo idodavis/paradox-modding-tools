@@ -126,7 +126,14 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
     ],
   },
   "health:error-log-changed": { stale: () => [HEALTH_QUERY_KEYS.errorLog()] },
-  "workspace:game-exited": { stale: () => [WORKSPACE_QUERY_KEYS.state()] },
+  // The log of a run may name the version of a game that was updated.
+  "workspace:game-exited": {
+    stale: () => [
+      WORKSPACE_QUERY_KEYS.installs(),
+      WORKSPACE_QUERY_KEYS.state(),
+      WORKSPACE_QUERY_KEYS.workspaces(),
+    ],
+  },
   "terminal:shell-started": { stale: () => [TERMINAL_QUERY_KEYS.shells()] },
   "terminal:shell-exited": { stale: () => [TERMINAL_QUERY_KEYS.shells()] },
   "agent:changed": { stale: () => [AGENT_QUERY_KEYS.root] },

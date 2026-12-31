@@ -1,4 +1,3 @@
-<!-- Gives its slot one game's installs, recorded and found. It draws nothing of its own. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { useQuery } from "@pinia/colada";

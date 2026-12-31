@@ -1,15 +1,20 @@
-<!-- An origin's colored dot and name. It shows the dot alone when asked, with the name as its tooltip. -->
 <script setup lang="ts">
 import { useWorkspaceStore } from "@/stores/workspace";
 
-const { origin, dot = false } = defineProps<{ origin: string; dot?: boolean }>();
+import ModName from "./ModName.vue";
+
+const { origin, dot = false } = defineProps<{
+  origin: string;
+  /** Shows the dot alone, with the name on resting. */
+  dot?: boolean;
+}>();
 
 const workspace = useWorkspaceStore();
 </script>
 
 <template>
   <span
-    :title="workspace.originName(origin)"
+    :title="`${workspace.originName(origin)}${workspace.isDisabled(origin) ? ', disabled' : ''}`"
     class="inline-flex shrink-0 items-center"
     :class="
       !dot &&
@@ -20,6 +25,6 @@ const workspace = useWorkspaceStore();
       class="size-1.5 shrink-0 rounded-full"
       :style="{ background: workspace.markColor(origin) }"
     />
-    <span v-if="!dot" class="truncate">{{ workspace.originName(origin) }}</span>
+    <ModName v-if="!dot" :origin="origin" class="truncate" />
   </span>
 </template>

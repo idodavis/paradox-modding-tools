@@ -2,6 +2,7 @@ package lang
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -29,18 +30,19 @@ type declarer struct {
 }
 
 // SetDeclared updates the workspace's mod-declared scripted symbols, modifier types, event
-// namespaces and active bookmark setup folders.
+// namespaces and active bookmark setup folders. It returns the declarations that came, went or take
+// other arguments, since a file that calls one of them has other references now.
 func (s *Schema) SetDeclared(
 	mounts *game.Mounts, changed []game.File, unread map[string]bool, setups []string,
 	parse func(path string) (*jomini.Tree, error),
-) {
+) []Reference {
 	declaring := slices.DeleteFunc(slices.Clone(changed), func(file game.File) bool {
 		return (file.Format != game.FormatScript && file.Format != game.FormatGUI) || !s.Declares(file)
 	})
 	declarers := s.listDeclarers(declaring, parse)
 	next := &modDeclared{byFile: make(map[string]*declarer), unread: unread, setups: setups}
 
-	previous := s.mods.Load()
+	previous := s.loadDeclared()
 	stale := previous == nil || !maps.Equal(unread, previous.unread)
 	if previous != nil {
 		next.byFile = maps.Clone(previous.byFile)
@@ -62,6 +64,7 @@ func (s *Schema) SetDeclared(
 		}
 	}
 
+	stale = next.moveCopies(mounts) || stale
 	if stale {
 		next.callees = s.resolveModded(next)
 	}
@@ -81,7 +84,89 @@ func (s *Schema) SetDeclared(
 		}
 	}
 
+	if s.mods == nil {
+		s.mods = new(atomic.Pointer[modDeclared])
+	}
+
 	s.mods.Store(next)
+	if previous == nil {
+		previous = &modDeclared{}
+	}
+
+	return s.listRedeclared(previous.winners, next.winners)
+}
+
+func (s *Schema) listRedeclared(before, after map[string]*Symbol) []Reference {
+	modded := maps.Clone(after)
+	maps.Copy(modded, before)
+
+	var redeclared []Reference
+	for key := range modded {
+		database, name, _ := strings.Cut(key, ":")
+		was, is := s.LookupScripted(before, database, name), s.LookupScripted(after, database, name)
+		if !hasSameArguments(was, is) {
+			redeclared = append(redeclared, Reference{Database: database, Name: name})
+		}
+	}
+
+	return redeclared
+}
+
+func hasSameArguments(first, second *Symbol) bool {
+	if first == nil || second == nil {
+		return first == second
+	}
+
+	return maps.Equal(first.Saves, second.Saves) && reflect.DeepEqual(first.Field, second.Field)
+}
+
+// Fork returns a copy of s in which SetDeclared changes nothing of s. All else is shared.
+func (s *Schema) Fork() *Schema {
+	fork := *s
+	fork.mods = new(atomic.Pointer[modDeclared])
+	fork.mods.Store(s.loadDeclared())
+
+	return &fork
+}
+
+func (s *Schema) loadDeclared() *modDeclared {
+	if s.mods == nil {
+		return nil
+	}
+
+	return s.mods.Load()
+}
+
+// moveCopies gives the copies of the files that stand elsewhere in mounts, as after a new load
+// order, their new places, drops the files that mounts no longer has, and reports whether there
+// are any of either.
+func (m *modDeclared) moveCopies(mounts *game.Mounts) bool {
+	hasMoved := false
+	for foldedPath, decl := range m.byFile {
+		pos, ok := mounts.FindFile(foldedPath)
+		if !ok {
+			delete(m.byFile, foldedPath)
+			hasMoved = true
+		}
+
+		if !ok || len(decl.copies) == 0 {
+			continue
+		}
+
+		order := locateFileOrder(mounts, mounts.Files[pos], pos)
+		if old := decl.copies[0].Order; old.Root == order.Root && old.Position == order.Position {
+			continue
+		}
+
+		// The copies of the one before may be read meanwhile.
+		moved := *decl
+		moved.copies = slices.Clone(decl.copies)
+		moved.place(mounts.Files[pos], order, decl.copies[0].FromMod)
+		m.byFile[foldedPath] = &moved
+		hasMoved = true
+	}
+
+	return hasMoved
 }
 
 // ListSetups returns the setup folders named by the winning bookmarks in listing, sorted and

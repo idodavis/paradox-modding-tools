@@ -9,8 +9,9 @@
 // [Service.WriteIgnore], [Service.ExportDescription], [Service.WriteZip]),
 // Steam Workshop comparisons ([Service.CompareUpload], [Service.FetchItem], [Service.CompareFile]),
 // change-note drafts, DLCs and Workshop tags ([Service.ListChangeNotes], [Service.ListDLC],
-// [Service.ListTags]), Steam itself ([Service.DescribeSteam], [Service.HasSteam]), and uploading
-// ([Service.Publish], [Service.StopUpload], [Service.ListUploadSteps]).
+// [Service.ListTags]), the item of a mod that another needs ([Service.FindRequired]), Steam itself
+// ([Service.DescribeSteam], [Service.HasSteam]), and uploading ([Service.Publish],
+// [Service.StopUpload], [Service.ListUploadSteps]).
 //
 // Uploading and querying Steam run in a second copy of PMT ([ServePublish]) that loads the game's
 // own Steam shared library. An upload is a job of kind [app.JobUpload], and listing edits and

@@ -129,16 +129,28 @@ export const hasSteamQuery = defineQueryOptions({
   query: () => publish.HasSteam(),
 });
 
+/** Tells whether an id is a Workshop item's. What a mod's descriptor names may be anything. */
+export function isItemId(id: string): boolean {
+  return /^\d+$/.test(id);
+}
+
+/** Opens a Workshop item's page. An id that is none opens nothing. */
+export async function openItem(id: string): Promise<void> {
+  if (isItemId(id)) await openPage(`sharedfiles/filedetails/?id=${id}`);
+}
+
+/** Opens a search for a mod's name in the Workshop of the game with a Steam app id. */
+export async function openSearch(steamAppId: number, name: string): Promise<void> {
+  await openPage(`workshop/browse/?appid=${steamAppId}&searchtext=${encodeURIComponent(name)}`);
+}
+
 /**
- * Opens a Workshop item's page in the Steam app, where its owner is signed in, or in the browser
- * where Steam is not on the computer.
+ * Opens a page of Steam's in the Steam app, where the user is signed in, or in the browser where
+ * Steam is not on the computer.
  */
-export async function openItem(workshopId: string): Promise<void> {
-  await Browser.OpenURL(
-    (await publish.HasSteam())
-      ? `steam://url/CommunityFilePage/${workshopId}`
-      : `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`,
-  );
+async function openPage(path: string): Promise<void> {
+  const page = `https://steamcommunity.com/${path}`;
+  await Browser.OpenURL((await publish.HasSteam()) ? `steam://openurl/${page}` : page);
 }
 
 export const uploadStepsQuery = defineQueryOptions((modId: string) => ({

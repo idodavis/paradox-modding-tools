@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/net/html"
@@ -60,6 +61,33 @@ func (s *Service) ListDLC() ([]DLC, error) {
 	}
 
 	return dlcs, nil
+}
+
+// FindRequired returns the id of the Workshop item titled title among those that Steam lists as
+// required by the item workshopID, or "" if there is none or Steam does not answer.
+func (s *Service) FindRequired(workshopID, title string) string {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
+		return ""
+	}
+
+	request, err := s.buildCopyRequest(ws)
+	if err != nil {
+		return ""
+	}
+
+	request.WorkshopID = workshopID
+	var titles map[string]string
+	_ = startCopy(context.Background(), requiredFlag, request, func(line string) {
+		_ = json.Unmarshal([]byte(line), &titles)
+	})
+	for id, required := range titles {
+		if strings.EqualFold(required, title) {
+			return id
+		}
+	}
+
+	return ""
 }
 
 // ListTags returns the Workshop category and version tags for the open workspace's game, falling

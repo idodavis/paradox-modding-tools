@@ -5,7 +5,7 @@ export const NEW_WORKSPACE_HELP = [
   },
   {
     heading: "Mods",
-    text: "The game loads the mods from top to bottom, after its own files. Drag a mod by its handle to move it. An external mod is someone else's: PMT reads it, and never changes or publishes it. Steam's copy of a Workshop mod is always external.",
+    text: "The game loads the mods from top to bottom, after its own files. Drag a mod by its handle to move it. Set a local mod to Yours or External.",
   },
   {
     heading: "New Mods",

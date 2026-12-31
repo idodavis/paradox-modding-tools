@@ -97,7 +97,7 @@ type Game struct {
 	Name               string            `json:"name"`
 	ShortName          string            `json:"shortName"`
 	InterfaceColor     string            `json:"interfaceColor"`
-	SteamAppID         int               `json:"-"`
+	SteamAppID         int               `json:"steamAppId"`
 	Stages             []string          `json:"-"`
 	Descriptor         string            `json:"descriptor,omitempty"`
 	FixedModFolder     bool              `json:"fixedModFolder"`

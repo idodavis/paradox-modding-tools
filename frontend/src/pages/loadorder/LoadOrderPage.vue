@@ -8,14 +8,16 @@ import { useRouter } from "vue-router";
 import { findCommand, LAUNCHES, openPage } from "@/app/commands";
 import FactText from "@/components/FactText.vue";
 import FileSelector from "@/components/FileSelector.vue";
-import LeftOutMark from "@/components/LeftOutMark.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
+import LaunchButton from "@/components/LaunchButton.vue";
 import ModList from "@/components/ModList.vue";
+import ModSwitch from "@/components/ModSwitch.vue";
 import TermInfo from "@/components/TermInfo.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { describeCount, describeError, ordinal, plural, shortDay } from "@/lib/format";
 import { listMoved } from "@/lib/order";
 import { reportQuery } from "@/queries/health";
-import { stateQuery, suggestedOrderQuery } from "@/queries/workspace";
+import { suggestedOrderQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { SentenceSegment } from "@internal/facts/models";
 import type { Report } from "@services/health/models";
@@ -47,12 +49,13 @@ const PANES = [
   { slot: "list", minSize: 40 },
   { slot: "pane", defaultSize: 36, minSize: 26 },
 ];
-// A warning's sign, the version, the date and the problems.
-const COLUMNS = "1rem 5.5rem 5.5rem 4.5rem";
+// A warning's sign, the version, the date, the problems and the switch, with the row's padding. The
+// switch keeps its room in a narrow list, and the words before it give way.
+const COLUMNS = "1rem minmax(0, 5.5rem) minmax(0, 5.5rem) minmax(0, 4.5rem) 2.75rem";
+const IN_ORDER = "Every mod loads after the mods it needs.";
 
 const router = useRouter();
 const workspace = useWorkspaceStore();
-const { data: state } = useQuery(stateQuery);
 const { severities } = useSeverities();
 const mods = computed(() => workspace.listMods());
 const ids = computed(() => mods.value.map((row) => row.id));
@@ -118,13 +121,14 @@ const tallies = computed(() =>
 
 const moves = computed(() => listMoved(ids.value, suggested.value ?? ids.value));
 const raised = computed(() => moves.value.filter(({ from, to }) => to < from));
-/** The mods that load after ones that need them, each with those. */
+/** The mods that load after ones that need them, each with those. A disabled mod's place does not count. */
 const early = computed(() => {
   // Until Auto-order's answer is there, nothing tells which of them it can help.
   if (!suggested.value) return [];
+  const loaded = shownMods.value.filter((row) => !row.disabled);
 
-  return shownMods.value.flatMap((needed, place) => {
-    const by = shownMods.value.slice(0, place).filter(({ needs }) => needs?.includes(needed.id));
+  return loaded.flatMap((needed, place) => {
+    const by = loaded.slice(0, place).filter(({ needs }) => needs?.includes(needed.id));
 
     return by.length ? [{ needed, by }] : [];
   });
@@ -132,18 +136,27 @@ const early = computed(() => {
 const waiting = computed(() => [...new Set(early.value.flatMap(({ by }) => by))]);
 const warnings = computed(() => {
   const { length } = waiting.value;
-  const lacking = mods.value.filter(({ lacks }) => lacks?.length).length;
+  const lacking = mods.value.filter(
+    ({ disabled, lacks, needs }) =>
+      !disabled && (lacks?.length || needs?.some(workspace.isDisabled)),
+  ).length;
 
   return [
     length &&
       `${plural(length, "mod loads", "mods load")} before a mod ${length > 1 ? "they need" : "it needs"}.`,
-    lacking && `${plural(lacking, "mod needs", "mods need")} a mod that is not in the workspace.`,
+    lacking && `${plural(lacking, "mod needs", "mods need")} a mod that is missing or disabled.`,
   ].filter(Boolean);
 });
 const orderNote = computed(() => {
   if (!mods.value.length) return "This workspace has no mods yet.";
 
-  return warnings.value.join(" ") || "Every mod loads after the mods it needs.";
+  return warnings.value.join(" ") || IN_ORDER;
+});
+/** Why Auto-order is off, or "". */
+const offReason = computed(() => {
+  if (moves.value.length || !suggested.value) return "";
+
+  return waiting.value.length ? "The mods out of order need each other." : IN_ORDER;
 });
 const moveSentence = computed((): SentenceSegment[] => [
   ...raised.value.flatMap(({ id: modId, from, to }) => [
@@ -160,8 +173,10 @@ const picked = computed({
 });
 const pickedMod = computed(() => mods.value.find((row) => row.id === mod));
 
-const gameName = computed(() => state.value?.game?.name ?? "");
-const otherVersions = computed(() => mods.value.filter((row) => row.otherVersion).length);
+const active = computed(() => workspace.active());
+const otherVersions = computed(
+  () => mods.value.filter((row) => row.otherVersion && !row.disabled).length,
+);
 const more = computed<DropdownMenuItem[]>(() => [
   ...["mod.create", "publish.collection"].flatMap((command) => findCommand(command) ?? []),
   {
@@ -198,9 +213,10 @@ function describeSign(modId: string): string {
     <header class="flex shrink-0 items-center gap-3 border-b border-default px-5 py-3.5">
       <div class="flex min-w-0 grow flex-col gap-0.5">
         <h1 class="flex items-center gap-2 text-20">Load Order <TermInfo term="load order" /></h1>
-        <p class="text-13 text-dimmed">
-          {{ plural(mods.length, "mod") }} for {{ gameName }} {{ state?.install.version }}
-          <span v-if="otherVersions" class="text-warning"
+        <p v-if="active" class="text-13 text-dimmed">
+          {{ plural(mods.length, "mod") }} for {{ active.game?.name }}
+          <InstallVersion :install="active.install" />
+          <span v-if="otherVersions" class="ms-1 text-warning"
             >· {{ otherVersions }} made for another version</span
           >
         </p>
@@ -222,29 +238,7 @@ function describeSign(modId: string): string {
         :disabled="isPreview"
         @click="findCommand('mod.add')?.onSelect?.()"
       />
-      <UFieldGroup size="md">
-        <UButton
-          label="Launch"
-          icon="i-lucide-play"
-          color="primary"
-          variant="solid"
-          :disabled="isPreview"
-          @click="LAUNCHES[0]?.onSelect?.()"
-        />
-        <UDropdownMenu
-          :items="LAUNCHES.filter((command) => command.when())"
-          :content="{ align: 'end' }"
-        >
-          <UButton
-            icon="i-lucide-chevron-down"
-            color="primary"
-            variant="solid"
-            square
-            aria-label="More ways to launch"
-            :disabled="isPreview"
-          />
-        </UDropdownMenu>
-      </UFieldGroup>
+      <LaunchButton :launches="LAUNCHES" label="Launch" size="md" :disabled="isPreview" />
     </header>
     <USplitter :items="PANES" auto-save-id="pmt.loadOrder" class="min-h-0 flex-1">
       <template #list>
@@ -270,15 +264,21 @@ function describeSign(modId: string): string {
             />
           </div>
           <div v-else class="flex shrink-0 items-center gap-3 px-3 py-2.5 text-12">
-            <UButton
-              label="Auto-order"
-              icon="i-lucide-list-ordered"
-              variant="subtle"
-              color="primary"
-              size="md"
-              :disabled="!moves.length"
-              @click="isPreview = true"
-            />
+            <UTooltip :text="offReason" :disabled="!offReason">
+              <span class="inline-flex">
+                <!-- A disabled button hears no pointer, so the span has the tooltip. -->
+                <UButton
+                  label="Auto-order"
+                  icon="i-lucide-list-ordered"
+                  variant="subtle"
+                  color="primary"
+                  size="md"
+                  :disabled="!moves.length"
+                  class="disabled:pointer-events-none"
+                  @click="isPreview = true"
+                />
+              </span>
+            </UTooltip>
             <span :class="warnings.length ? 'text-warning' : 'text-dimmed'">{{ orderNote }}</span>
             <UInput
               v-model="filter"
@@ -297,15 +297,15 @@ function describeSign(modId: string): string {
           >
             <template #header>
               <span />
-              <span>Game Version</span>
-              <span>Updated</span>
-              <span>Problems</span>
+              <span class="truncate">Game Version</span>
+              <span class="truncate">Updated</span>
+              <span class="truncate">Problems</span>
+              <span />
             </template>
             <template #cells="{ row }">
-              <span class="flex" :title="row.mod.leftOut ? 'Turned off' : describeSign(row.id)">
-                <LeftOutMark v-if="row.mod.leftOut" />
+              <span class="flex" :title="describeSign(row.id)">
                 <UIcon
-                  v-else-if="describeSign(row.id)"
+                  v-if="describeSign(row.id)"
                   :name="isPreview ? 'i-lucide-arrow-up' : 'i-lucide-triangle-alert'"
                   class="size-3.5"
                   :class="isPreview ? 'text-primary' : 'text-warning'"
@@ -316,16 +316,19 @@ function describeSign(modId: string): string {
                 :class="row.mod.otherVersion ? 'text-warning' : 'text-dimmed'"
                 >{{ row.mod.descriptor.supportedVersion || "not said" }}</span
               >
-              <span class="text-12 text-dimmed tabular-nums">{{
+              <span class="truncate text-12 text-dimmed tabular-nums">{{
                 shortDay(row.mod.updatedAt)
               }}</span>
+              <span v-if="row.mod.disabled" class="truncate text-12 text-dimmed">Disabled</span>
               <span
-                class="flex items-center gap-1 text-12 tabular-nums"
+                v-else
+                class="flex items-center gap-1 overflow-hidden text-12 tabular-nums"
                 :class="[`text-${tallies[row.id]?.color}`, isChecking && 'opacity-45']"
               >
                 <UIcon v-if="tallies[row.id]" :name="tallies[row.id]?.icon" class="size-3.5" />
                 {{ tallies[row.id]?.count }}
               </span>
+              <ModSwitch :origin="row.id" />
             </template>
             <template #under="{ row }">
               <FileSelector

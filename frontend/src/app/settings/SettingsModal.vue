@@ -20,7 +20,8 @@ import {
   type Command,
 } from "@/app/commands";
 import ColorPicker from "@/components/ColorPicker.vue";
-import InstallPicker from "@/components/InstallPicker.vue";
+import InstallsDialog from "@/components/InstallsDialog.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
 import ScriptSnippet from "@/components/ScriptSnippet.vue";
 import SettingRow from "@/components/SettingRow.vue";
 import { useHeadingInView } from "@/components/useHeadingInView";
@@ -28,7 +29,7 @@ import ValueField from "@/components/ValueField.vue";
 import { confirm } from "@/lib/feedback";
 import { matchQuery, plural } from "@/lib/format";
 import { checksQuery, topicsQuery } from "@/queries/health";
-import { languagesQuery, stateQuery } from "@/queries/workspace";
+import { languagesQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { gameIcon, SETTING_TEXTS, useSettingsStore } from "@/stores/settings";
 import { COMMAND_BUS } from "@/stores/windows";
@@ -174,9 +175,10 @@ function findInPage(id: string): HTMLElement | null | undefined {
   return page.value?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
 }
 
-const { data: state } = useQuery(stateQuery);
 const id = computed(() => store.activeId());
-const record = computed(() => (store.isOpen() ? store.active()?.record : undefined));
+// One that does not open has its page too, where its install can be changed.
+const active = computed(() => store.active());
+const record = computed(() => active.value?.record);
 const sections = computed(() =>
   SETTINGS_PAGES.filter((_, part) => part !== 1 || record.value).map((part) =>
     part.map((row) => ({ ...row, label: row.label ?? record.value?.name ?? "" })),
@@ -284,7 +286,7 @@ const rail = computed<NavigationMenuItem[][]>(() =>
     part.map((row) => {
       const listed = query.value ? found.value.filter((hit) => hit.section === row.value) : [];
       const count = row.value === "changed" ? changed.value.length : listed.length;
-      const game = row.value === "workspace" && gameIcon(state.value?.game?.id ?? "");
+      const game = row.value === "workspace" && gameIcon(active.value?.game?.id ?? "");
 
       return {
         label: row.label,
@@ -384,6 +386,11 @@ const { data: languages } = useQuery(() => ({
 }));
 // A workspace with no language of its own uses the game's base language.
 const baseLanguage = computed(() => languages.value?.find((language) => language.base)?.folder);
+const isPickingInstall = shallowRef(false);
+
+function pickInstall(install = ""): void {
+  if (record.value) update({ ...record.value, install });
+}
 
 /** Renames the workspace, or gives the box its name again where it was emptied. */
 function rename(event: Event): void {
@@ -531,7 +538,7 @@ function openLoadOrder(): void {
                 class="px-0 py-2.75"
                 :label="row.label"
                 :description="row.description"
-                :orientation="row.field === 'install' ? 'vertical' : 'horizontal'"
+                orientation="horizontal"
                 :ui="{ label: 'text-13 text-highlighted' }"
               >
                 <UInput
@@ -548,17 +555,23 @@ function openLoadOrder(): void {
                   class="w-60"
                   @update:model-value="update({ ...record, language: $event })"
                 />
-                <template v-else-if="row.field === 'install'">
-                  <InstallPicker
-                    :model-value="record.install"
-                    :game-id="state?.game?.id ?? ''"
-                    @update:model-value="update({ ...record, install: $event })"
-                  />
-                  <p v-if="state?.installFound === false" class="mt-2 text-12 text-error">
-                    The install's folder was not found. Pick where the game is now with Change
-                    folder.
-                  </p>
-                </template>
+                <div v-else-if="row.field === 'install' && active" class="flex items-center gap-3">
+                  <div class="flex max-w-80 min-w-0 flex-col text-end">
+                    <span class="text-13"
+                      >{{ active.install.name }} <InstallVersion :install="active.install"
+                    /></span>
+                    <span
+                      class="truncate font-mono text-12 text-dimmed"
+                      :title="active.install.path"
+                    >
+                      {{ active.install.path }}
+                    </span>
+                    <span v-if="!active.install.found" class="text-12 text-error">
+                      Folder not found
+                    </span>
+                  </div>
+                  <UButton label="Change…" @click="isPickingInstall = true" />
+                </div>
                 <div v-else-if="row.field === 'mods'" class="flex items-center gap-3 text-13">
                   {{ plural(record.mods?.length ?? 0, "mod") }}
                   <UButton
@@ -622,6 +635,13 @@ function openLoadOrder(): void {
           }"
         />
       </div>
+      <InstallsDialog
+        v-if="active"
+        v-model:open="isPickingInstall"
+        :install-id="active.record.install"
+        :game-id="active.game?.id ?? ''"
+        @update:install-id="pickInstall"
+      />
     </template>
   </UModal>
 </template>

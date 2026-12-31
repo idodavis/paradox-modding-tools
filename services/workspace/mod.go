@@ -40,7 +40,8 @@ type Mod struct {
 	// Needs are the ids of the mods of the same list that its descriptor names as dependencies.
 	Needs []string `json:"needs"`
 
-	// Lacks are the dependencies its descriptor names that are no mod of the list.
+	// Lacks are the dependencies its descriptor names that are no mod of the list. One that is
+	// disabled is in Needs.
 	Lacks []game.Dependency `json:"lacks"`
 
 	// OtherVersion is true for a mod that is made for another version of the game.
@@ -75,6 +76,10 @@ const (
 type AddedMod struct {
 	app.Mod
 	New *NewMod `json:"new"`
+
+	// Before is the id of the mod of the workspace that this one loads right before, or "" for a
+	// place at the end.
+	Before string `json:"before"`
 }
 
 // ModFolder is what making a new mod writes, or the error preventing it.
@@ -99,6 +104,10 @@ type KnownMods struct {
 	// Mods has each folder once, by the mods' names. One that a playset names is Broken where its
 	// folder is missing.
 	Mods []Mod `json:"mods"`
+
+	// Dependencies are the folders of those Mods that others of them need, by the dependency's id.
+	// Of a Workshop copy and a local mod of the same name it is the Workshop's.
+	Dependencies map[string]string `json:"dependencies"`
 
 	// Playsets name each folder as Mods has it. The ones that Launch writes are left out.
 	Playsets      []game.Playset `json:"playsets"`
@@ -315,7 +324,7 @@ func (w *Workspace) WriteDescriptor(modID string, descriptor game.Descriptor) er
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
-	w.refreshModsLocked(nil)
+	w.refreshModsLocked()
 
 	return nil
 }
@@ -359,14 +368,22 @@ func (w *Workspace) ListDependencies(modID string) []string {
 	return dependencies
 }
 
-// ModIndex returns the index modID sees, which holds the game, the mod and its dependencies, or the
-// whole index for a file of no mod.
+// ModIndex returns the index modID sees, which holds the game, the mod and its loaded dependencies,
+// or the whole index for a file of no mod.
 func (w *Workspace) ModIndex(modID string) *index.Index {
 	if modID == "" || modID == game.OriginVanilla {
 		return w.Index
 	}
 
-	return w.Index.Narrow(append([]string{modID}, w.ListDependencies(modID)...))
+	seen := []string{modID}
+	loaded := ListIDs(w.ListLoaded())
+	for _, id := range w.ListDependencies(modID) {
+		if slices.Contains(loaded, id) {
+			seen = append(seen, id)
+		}
+	}
+
+	return w.Index.Narrow(seen)
 }
 
 // DescribeMod returns a mod's display name (or the game's name for OriginVanilla).
@@ -406,9 +423,9 @@ func (m Mod) withRecord(record app.Mod) Mod {
 	return m
 }
 
-// AddMods adds mods to the end of a workspace's load order, makes those that are new, and returns
-// their records in the order given, each with a new id. After an error nothing is recorded, and
-// the disk is as it was.
+// AddMods adds mods to a workspace's load order, each at its place, makes those that are new, and
+// returns their records in the order given, each with a new id. After an error nothing is recorded,
+// and the disk is as it was.
 func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error) {
 	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
 	if err != nil {
@@ -420,7 +437,18 @@ func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error
 	err = s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		var err error
 		added, err = made.addMods(row, install, workspace.Mods, mods)
-		workspace.Mods = append(workspace.Mods, added...)
+		for position, record := range added {
+			place := len(workspace.Mods)
+			if before := mods[position].Before; before != "" {
+				place = slices.IndexFunc(workspace.Mods, func(mod app.Mod) bool { return mod.ID == before })
+			}
+
+			if place < 0 {
+				return fmt.Errorf("the workspace has no mod %s", mods[position].Before)
+			}
+
+			workspace.Mods = slices.Insert(workspace.Mods, place, record)
+		}
 
 		return err
 	})
@@ -560,7 +588,7 @@ func reorderMods[T any](mods []T, modIDs []string, id func(mod T) string) ([]T, 
 }
 
 // SuggestOrder returns the ids of the open workspace's mods with each mod after those it depends
-// on. Two mods that depend on each other stay as they are.
+// on. Two mods that depend on each other stay as they are, and so does a disabled one.
 func (s *Service) SuggestOrder() []string {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
@@ -576,7 +604,7 @@ func (s *Service) SuggestOrder() []string {
 
 		dependencies := ws.ListDependencies(mod.ID)
 		for _, other := range ws.Order {
-			if slices.Contains(dependencies, other.ID) &&
+			if !mod.Disabled && !other.Disabled && slices.Contains(dependencies, other.ID) &&
 				!slices.Contains(ws.ListDependencies(other.ID), mod.ID) {
 				place(other)
 			}
@@ -651,7 +679,16 @@ func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, err
 
 	add(dirs)
 
-	known.Mods = readMods(row, resolveVersion(row, install), records)
+	known.Mods = readMods(row, readInstall(row, install).Version, records)
+	known.Dependencies = map[string]string{}
+	for _, mod := range known.Mods {
+		for _, dependency := range mod.Descriptor.Dependencies {
+			if needed, ok := FindMod(known.Mods, dependency); ok {
+				known.Dependencies[dependency.ID] = needed.Folder
+			}
+		}
+	}
+
 	slices.SortFunc(known.Mods, func(mod, other Mod) int {
 		return cmp.Compare(strings.ToLower(mod.Name()), strings.ToLower(other.Name()))
 	})
@@ -673,7 +710,7 @@ func (s *Service) SetExternal(workspaceID, modID string, external bool) error {
 			return fmt.Errorf("the workspace has no mod %s", modID)
 
 		case game.IsWorkshopFolder(row.ListWorkshopRoots(), workspace.Mods[position].Folder):
-			return errors.New("steam's copy of a Workshop mod is always an external mod")
+			return errors.New("a Workshop copy is always an external mod")
 		}
 
 		workspace.Mods[position].External = external
@@ -786,7 +823,7 @@ func resolveModFolder(
 
 // verifyNewMod returns what making a mod for install writes, or why it cannot be made.
 func verifyNewMod(row *game.Game, install app.Install, mod NewMod) (ModFolder, error) {
-	launcherDir, version := resolveLauncherDir(row, install), resolveVersion(row, install)
+	launcherDir, version := resolveLauncherDir(row, install), readInstall(row, install).Version
 	folder, err := resolveModFolder(row, launcherDir, version, mod)
 	if err != nil {
 		return folder, err

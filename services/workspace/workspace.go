@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -67,22 +68,35 @@ type State struct {
 	// ColorSlots lists the theme's color slots a mod picks from.
 	ColorSlots []string `json:"colorSlots"`
 
-	Open         bool             `json:"open"`
-	ID           string           `json:"id"`
-	Game         *game.Game       `json:"game"`
-	Install      app.Install      `json:"install"`
-	InstallFound bool             `json:"installFound"`
-	UpdatedFrom  string           `json:"updatedFrom"`
-	Dumps        lang.SourceState `json:"dumps"`
-	Effects      int              `json:"effects"`
-	Triggers     int              `json:"triggers"`
-	Scopes       int              `json:"scopes"`
+	Open        bool             `json:"open"`
+	ID          string           `json:"id"`
+	Game        *game.Game       `json:"game"`
+	Install     Install          `json:"install"`
+	UpdatedFrom string           `json:"updatedFrom"`
+	Dumps       lang.SourceState `json:"dumps"`
+	Effects     int              `json:"effects"`
+	Triggers    int              `json:"triggers"`
+	Scopes      int              `json:"scopes"`
+}
+
+// Install is a recorded install as the game's files are now. Its Version is "" while none is known.
+type Install struct {
+	app.Install
+
+	// Found is true while the install's folder is there.
+	Found bool `json:"found"`
+
+	// NamesVersion is true where the game's files name the Version, so that none can be typed.
+	NamesVersion bool `json:"namesVersion"`
+
+	// UpdatedSince is true for an install that was updated after its Version was last known.
+	UpdatedSince bool `json:"updatedSince"`
 }
 
 // ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
 type ListedWorkspace struct {
 	Record             app.Workspace `json:"record"`
-	Install            app.Install   `json:"install"`
+	Install            Install       `json:"install"`
 	Game               *game.Game    `json:"game"`
 	Mods               []Mod         `json:"mods"`
 	AgentFolder        string        `json:"agentFolder"`
@@ -105,7 +119,7 @@ const (
 	EventClosed         = "workspace:closed"
 	EventInstallScanned = "workspace:install-scanned"
 	EventFileChanged    = "workspace:file-changed"
-	EventOrderChanged   = "workspace:order-changed" // no data, once the new load order is in force
+	EventOrderChanged   = "workspace:order-changed" // no data, once a new order or choice of loaded mods is in force
 	EventTextChanged    = "workspace:text-changed"  // the path of a file whose buffer changed or closed
 	EventGameExited     = "workspace:game-exited"
 	EventReviewChanged  = "workspace:review-changed"
@@ -146,11 +160,12 @@ func (s *Service) ListGames() []game.Game {
 }
 
 // ListInstalls returns every recorded install of gameID.
-func (s *Service) ListInstalls(gameID string) []app.Install {
-	installs := []app.Install{}
+func (s *Service) ListInstalls(gameID string) []Install {
+	row := game.LookupGame(gameID)
+	installs := []Install{}
 	for _, install := range s.Config.Config().Installs {
-		if install.Game == gameID {
-			installs = append(installs, install)
+		if row != nil && install.Game == gameID {
+			installs = append(installs, readInstall(row, install))
 		}
 	}
 
@@ -166,7 +181,7 @@ func (s *Service) ListReadyInstalls() []string {
 			continue
 		}
 
-		version := resolveVersion(row, install)
+		version := resolveVersion(row, install.Path)
 		folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
 		if err != nil {
 			continue
@@ -192,20 +207,22 @@ func (s *Service) DetectInstalls(gameID string) []game.DetectedInstall {
 	return row.FindInstalls()
 }
 
-// AddInstall records an install of a game, filling a missing name or version from the install.
+// AddInstall records an install of a game, filling a missing name. Where the game's files name no
+// version, the given one holds until the install is updated.
 func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, error) {
 	row := game.LookupGame(gameID)
 	if row == nil {
 		return app.Install{}, fmt.Errorf("the game %s is not supported", gameID)
 	}
 
-	install := app.Install{
-		ID:      rand.Text(),
-		Game:    gameID,
-		Name:    cmp.Or(name, row.Name),
-		Path:    path,
-		Version: cmp.Or(version, row.ReadVersion(path)),
-	}
+	install := readInstall(row, app.Install{
+		ID:        rand.Text(),
+		Game:      gameID,
+		Name:      cmp.Or(name, row.Name),
+		Path:      path,
+		Version:   version,
+		VersionAt: game.ReadInstallUpdatedAt(path),
+	}).Install
 	err := s.Config.Update("installs", func(records *app.Config) error {
 		records.Installs = append(records.Installs, install)
 
@@ -215,13 +232,27 @@ func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, e
 	return install, err
 }
 
-// UpdateInstall moves an install to another folder and reads its version again, reopening any open
-// workspace using it.
+// UpdateInstall moves an install to another folder and reads its version there.
 func (s *Service) UpdateInstall(id, path string) error {
 	if !files.IsFolder(path) {
 		return fmt.Errorf("%s is not a folder", path)
 	}
 
+	return s.changeInstall(id, func(install *app.Install) {
+		install.Path, install.Version, install.VersionAt = path, "", time.Time{}
+	})
+}
+
+// SetInstallVersion records the version that the user typed for an install, or forgets it if it
+// is "". It holds while the game's files name none, until the install is updated.
+func (s *Service) SetInstallVersion(id, version string) error {
+	return s.changeInstall(id, func(install *app.Install) {
+		install.Version, install.VersionAt = version, game.ReadInstallUpdatedAt(install.Path)
+	})
+}
+
+// changeInstall changes the record of an install, reopening any open workspace using it.
+func (s *Service) changeInstall(id string, change func(install *app.Install)) error {
 	err := s.Config.Update("installs", func(records *app.Config) error {
 		position := slices.IndexFunc(records.Installs, func(install app.Install) bool {
 			return install.ID == id
@@ -236,8 +267,8 @@ func (s *Service) UpdateInstall(id, path string) error {
 			return fmt.Errorf("the game %s is not supported", install.Game)
 		}
 
-		install.Path = path
-		install.Version = resolveVersion(row, *install)
+		change(install)
+		*install = readInstall(row, *install).Install
 
 		return nil
 	})
@@ -298,7 +329,7 @@ func (s *Service) RescanInstall(id string) error {
 		return err
 	}
 
-	version := resolveVersion(row, install)
+	version := resolveVersion(row, install.Path)
 	folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
 	if err != nil {
 		return err
@@ -363,7 +394,6 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 		install, row, _ := findInstall(records, record.Install)
 		workspaces[position] = ListedWorkspace{
 			Record:             record,
-			Install:            install,
 			Game:               row,
 			AgentFolder:        resolveAgentFolder(record, records.Workspaces),
 			DefaultAgentFolder: filepath.Join(resolveFolder(record, records.Workspaces), agentNotesFolder),
@@ -372,14 +402,16 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 			continue
 		}
 
-		mods := readMods(row, resolveVersion(row, install), record.Mods)
+		listed := &workspaces[position]
+		listed.Install = readInstall(row, install)
+		mods := readMods(row, listed.Install.Version, record.Mods)
 		for modPosition, mod := range mods {
 			if loaded, err := LookupMod(order, mod.ID); err == nil && record.ID == openID {
 				mods[modPosition].Start, mods[modPosition].Judged = loaded.Start, loaded.Judged
 			}
 		}
 
-		workspaces[position].Mods = mods
+		listed.Mods = mods
 	}
 
 	return workspaces
@@ -598,45 +630,25 @@ func (s *Service) refreshOpen(workspaceID string) {
 
 	records := s.Config.Config()
 	if record, _, _, err := findRecords(records, workspaceID); err == nil {
-		ws.refreshChanged(record.Mods)
 		ws.storeFolders(record, records.Workspaces)
 		ws.Current().watchAgentFolder()
 	}
 
-	if s.applyOrder(ws) {
+	if s.applyRecord(ws) {
 		application.Get().Event.Emit(EventOrderChanged, struct{}{})
 	}
 }
 
-// applyOrder puts the recorded load order in force, and reports whether it differs from the one
-// before.
-func (s *Service) applyOrder(ws *Workspace) bool {
+// applyRecord puts the recorded mods of ws in force, and reports whether their order or which of
+// them are loaded changed.
+func (s *Service) applyRecord(ws *Workspace) bool {
 	ws.state.mu.Lock()
 	defer ws.state.mu.Unlock()
 
-	// It is read under the lock, so that the last of two orders recorded at once stays in force.
+	// It is read under the lock, so that the last of two records written at once stays in force.
 	record, _, _, err := findRecords(s.Config.Config(), ws.ID)
-	current := ws.Current()
-	isSame := slices.EqualFunc(record.Mods, current.Order, func(recorded app.Mod, mod Mod) bool {
-		return recorded.ID == mod.ID
-	})
-	if err != nil || isSame {
-		return false
-	}
 
-	modIDs := make([]string, len(record.Mods))
-	for position, mod := range record.Mods {
-		modIDs[position] = mod.ID
-	}
-
-	next, err := current.WithOrder(modIDs)
-	if err != nil {
-		return false // a mod was added or removed too, for which the workspace opens again
-	}
-
-	next.putIndexLocked()
-
-	return true
+	return err == nil && ws.putModsLocked(record.Mods)
 }
 
 // makeOpenKey returns what a workspace is opened from. The order of its mods is no part of it.
@@ -785,7 +797,7 @@ func (s *Service) open(workspaceID string) {
 }
 
 func (s *Service) updateInstall(ws *Workspace) error {
-	_, install, _, err := findRecords(s.Config.Config(), ws.ID)
+	_, install, row, err := findRecords(s.Config.Config(), ws.ID)
 	if err != nil {
 		return err
 	}
@@ -795,25 +807,25 @@ func (s *Service) updateInstall(ws *Workspace) error {
 		return err
 	}
 
-	version, scannedAt := ws.Schema.Version, stat.ModTime()
-	if install.Version != version {
+	latest, scannedAt := readInstall(row, install), stat.ModTime()
+	scanned := !install.ScannedAt.Equal(scannedAt)
+	if scanned && (latest.UpdatedSince || latest.Version != install.Version) {
 		ws.state.mu.Lock()
-		next := *ws.Current()
+		next := ws.Current().clone()
 		next.updatedFrom = install.Version
-		ws.state.current.Store(&next)
+		ws.state.current.Store(next)
 		ws.state.mu.Unlock()
 	}
 
-	scanned := !install.ScannedAt.Equal(scannedAt)
-	if install.Version == version && !scanned {
+	if !scanned && latest.VersionAt.Equal(install.VersionAt) {
 		return nil
 	}
 
 	err = s.Config.Update("installs", func(records *app.Config) error {
 		for position := range records.Installs {
-			if records.Installs[position].ID == install.ID {
-				records.Installs[position].Version = version
-				records.Installs[position].ScannedAt = scannedAt
+			if record := &records.Installs[position]; record.ID == install.ID {
+				record.Version, record.VersionAt = latest.Version, latest.VersionAt
+				record.ScannedAt = scannedAt
 			}
 		}
 
@@ -850,6 +862,19 @@ func (s *Service) OpenWorkspace() (*Workspace, error) {
 	return s.state.current.Load(), nil
 }
 
+// OpenWorkspaceFor returns the open workspace as the file at filePath is judged in it, which for a
+// file of a disabled mod has that mod loaded.
+//
+//wails:ignore
+func (s *Service) OpenWorkspaceFor(filePath string) (*Workspace, error) {
+	ws, err := s.OpenWorkspace()
+	if err != nil {
+		return nil, err
+	}
+
+	return ws.SeeFrom(ws.Locate(filePath).Origin), nil
+}
+
 // State returns the state summary of the open workspace.
 func (s *Service) State() State {
 	s.mu.Lock()
@@ -864,17 +889,16 @@ func (s *Service) State() State {
 	count := func(database string) int { return len(ws.Schema.ListKeys(database)) }
 
 	return State{
-		ColorSlots:   colorSlots,
-		Open:         true,
-		ID:           ws.ID,
-		Game:         ws.Game,
-		Install:      install,
-		InstallFound: files.IsFolder(install.Path),
-		UpdatedFrom:  ws.updatedFrom,
-		Dumps:        ws.Schema.Dumps,
-		Effects:      count(lang.EffectsDatabase),
-		Triggers:     count(lang.TriggersDatabase),
-		Scopes:       count(lang.ScopeTypesDatabase),
+		ColorSlots:  colorSlots,
+		Open:        true,
+		ID:          ws.ID,
+		Game:        ws.Game,
+		Install:     readInstall(ws.Game, install),
+		UpdatedFrom: ws.updatedFrom,
+		Dumps:       ws.Schema.Dumps,
+		Effects:     count(lang.EffectsDatabase),
+		Triggers:    count(lang.TriggersDatabase),
+		Scopes:      count(lang.ScopeTypesDatabase),
 	}
 }
 
@@ -955,9 +979,18 @@ func (s *Service) Launch(withMods bool) error {
 		_ = process.Wait()
 		dumpsAt, err := schema.FindDumpsAt(ws.Game.FindDumpFolders(ws.InstallPath))
 		application.Get().Event.Emit(EventGameExited, err == nil && dumpsAt.After(knownDumps))
+		s.reopenUpdated(ws)
 	}()
 
 	return nil
+}
+
+// reopenUpdated opens ws again if its install is of another version than it was opened with. The
+// log of a run is the first to name the version of some games.
+func (s *Service) reopenUpdated(ws *Workspace) {
+	if resolveVersion(ws.Game, ws.InstallPath) != ws.Schema.Version {
+		s.reopen(func(record app.Workspace) bool { return record.ID == ws.ID })
+	}
 }
 
 // writeLoadOrder writes the mods the game starts with. It refuses while the launcher or the game at
@@ -979,10 +1012,8 @@ func (s *Service) writeLoadOrder(ws *Workspace, programPath string, withMods boo
 	}
 
 	var folders []string
-	for _, mod := range s.ListMods() {
-		if !mod.LeftOut && !mod.Broken {
-			folders = append(folders, mod.Folder)
-		}
+	for _, mod := range ws.ListLoaded() {
+		folders = append(folders, mod.Folder)
 	}
 
 	record, _, _, err := findRecords(s.Config.Config(), ws.ID)

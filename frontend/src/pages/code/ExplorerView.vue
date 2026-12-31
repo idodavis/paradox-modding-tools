@@ -85,11 +85,11 @@ function listSections(): Section[] {
     {
       id: "external",
       title: "External Mods",
-      detail: "read only",
+      detail: "read-only",
       roots: external,
       isEmpty: !external.length,
     },
-    { id: GAME, title: "Game Files", detail: "read only", roots: game, isEmpty: false },
+    { id: GAME, title: "Game Files", detail: "read-only", roots: game, isEmpty: false },
   ];
 
   return listed.filter(({ id }) =>

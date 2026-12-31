@@ -291,9 +291,9 @@ checks:
 
   missing-dependency:
     label: Missing dependency
-    description: A mod that another mod depends on and the workspace does not have.
-    message: "{mod} depends on {mod}, which the workspace does not have."
-    advice: Add that mod to the workspace, or delete it from the descriptor.
+    description: A mod that another mod depends on, and that is disabled or not in the workspace.
+    message: "{mod} depends on {mod}, which is disabled or not in the workspace."
+    advice: Add or enable that mod, or delete it from the descriptor.
     severity: critical
     topic: descriptor
 

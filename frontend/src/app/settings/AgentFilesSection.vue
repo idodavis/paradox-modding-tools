@@ -38,7 +38,7 @@ const layers = computed(() => [
     .map((mod) => ({
       origin: mod.id,
       title: mod.descriptor.name,
-      note: mod.external ? "External mod, read only: an agent never follows its files" : "Your mod",
+      note: mod.external ? "External mod: agents do not follow its files" : "Your mod",
       canMake: !mod.external,
     })),
 ]);

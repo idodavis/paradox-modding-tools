@@ -210,6 +210,7 @@ func judgeDocument(
 	place workspace.Place,
 	document lang.Document,
 ) []jomini.Diagnostic {
+	ws = ws.SeeFrom(place.Origin)
 	tree := document.Tree
 
 	var diagnostics []jomini.Diagnostic
@@ -264,7 +265,7 @@ func judgeDescriptor(
 	tree *jomini.Tree,
 ) []jomini.Diagnostic {
 	descriptor, err := game.ParseDescriptor(place.Path, tree.Src)
-	version := ws.Schema.Version
+	version := ws.Version
 	matches, known := patch.MatchVersion(descriptor.SupportedVersion, version)
 	if err != nil || matches || !known {
 		return []jomini.Diagnostic{}

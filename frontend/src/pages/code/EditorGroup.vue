@@ -16,6 +16,7 @@ import {
 import { BACK_LABEL, IS_MAIN_WINDOW, THIS_WINDOW } from "@/app/windows";
 import CompareView from "@/components/CompareView.vue";
 import LineCounts from "@/components/LineCounts.vue";
+import ModName from "@/components/ModName.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
@@ -30,7 +31,7 @@ import {
   type View,
 } from "@/stores/editor";
 import { useWindowsStore } from "@/stores/windows";
-import { FILE_DRAG, loadDragged, useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import { FILE_DRAG, loadDragged, VANILLA } from "@/stores/workspace";
 import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
 
@@ -75,7 +76,6 @@ const SAVE_ALL = findCommand("editor.saveAll");
 const agent = useAgentStore();
 const editor = useEditorStore();
 const windows = useWindowsStore();
-const workspace = useWorkspaceStore();
 const strip = useTemplateRef("strip");
 // The index a tab dragged over the strip would land at.
 const landing = shallowRef<number | null>(null);
@@ -718,7 +718,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
           @update:open="(open) => open && loadCrumb(place?.root ?? '')"
         >
           <button type="button" :class="CRUMB" class="flex items-center gap-1.5">
-            <OriginChip :origin="place.origin" dot />{{ workspace.originName(place.origin) }}
+            <OriginChip :origin="place.origin" dot /><ModName :origin="place.origin" />
           </button>
         </UDropdownMenu>
         <template v-for="(part, index) in parts" :key="index">
@@ -757,7 +757,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
       <span class="grow" />
       <template v-if="replacement">
         Replaced by <OriginChip :origin="replacement.origin" dot />
-        <span class="text-toned">{{ workspace.originName(replacement.origin) }}</span>
+        <ModName :origin="replacement.origin" class="text-toned" />
         <UButton label="Compare" variant="ghost" size="xs" @click="compare(place, replacement)" />
       </template>
       <!-- A view's own buttons are shown here by the view. -->

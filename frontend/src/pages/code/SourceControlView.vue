@@ -5,6 +5,7 @@ import { createReusableTemplate, useInfiniteScroll, useLocalStorage } from "@vue
 import { Browser } from "@wailsio/runtime";
 
 import GitFileRow from "@/components/GitFileRow.vue";
+import ModName from "@/components/ModName.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { jobsQuery } from "@/queries/app";
 import { commitFilesQuery, commitsQuery, gitStatusQuery } from "@/queries/git";
@@ -195,7 +196,7 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
     <DefineBare>
       <div v-for="root in git.bare" :key="root.origin" class="flex items-center gap-2">
         <OriginChip :origin="root.origin" dot />
-        <span class="min-w-0 grow truncate">{{ workspace.originName(root.origin) }}</span>
+        <ModName :origin="root.origin" class="min-w-0 grow truncate" />
         <UButton
           label="Initialize"
           icon="i-lucide-git-branch-plus"

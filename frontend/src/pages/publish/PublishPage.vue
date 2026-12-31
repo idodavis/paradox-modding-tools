@@ -10,8 +10,9 @@ import { useRouter } from "vue-router";
 import { useShown } from "@/app/pages";
 import FileSelector from "@/components/FileSelector.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
+import ModName from "@/components/ModName.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
-import { toDifferenceId } from "@/lib/format";
+import { labelMod, toDifferenceId } from "@/lib/format";
 import { workspaceKey } from "@/lib/storage";
 import {
   COLLECTION,
@@ -63,9 +64,6 @@ const STATUSES: Record<string, Badge> = {
   unknown: { label: "Not compared with Steam", color: "neutral" },
 };
 const ASKING: Badge = { label: "Asking Steam…", color: "neutral" };
-/** EXTERNAL_BADGE is the header badge of an external mod; a Steam copy says whose copy it is. */
-const EXTERNAL_BADGE: Badge = { label: "External mod", color: "neutral", icon: "i-lucide-package" };
-const STEAM_COPY_BADGE: Badge = { ...EXTERNAL_BADGE, label: "External mod · Steam's copy" };
 /** A Notice is the card over the page of a mod PMT does not publish: why, how to publish a version of one's own. */
 interface Notice {
   title: string;
@@ -78,17 +76,17 @@ interface Notice {
 /** NOTICES holds the notice of each case. */
 const NOTICES: Record<"steam" | "external" | "foreign" | "collection", Notice> = {
   steam: {
-    title: "Steam's Copy of a Workshop Mod",
-    why: "This is Steam's copy of a Workshop mod you subscribe to. PMT never publishes it.",
-    how: "To make your own version, copy its folder, or what's in it, to wherever you develop, add the copy to your workspace as a mod of yours, and give it a new name.",
+    title: "External Mod",
+    why: "A Workshop copy cannot be published.",
+    how: "To publish your own version, copy its folder, add the copy to the workspace, and give it a new name.",
   },
   external: {
-    title: "An External Mod",
-    why: "This is an external mod, so PMT does not publish it. If it is yours, switch off External Mod in Load Order, under Mod Settings.",
-    how: "To publish your own version of someone's mod, give it a new name.",
+    title: "External Mod",
+    why: "An external mod cannot be published. If it is yours, switch off External Mod in Load Order, under Mod Settings.",
+    how: "To publish your own version, give it a new name.",
   },
   foreign: {
-    title: "Someone Else's Workshop Item",
+    title: "Another User's Workshop Item",
     why: "This mod's Workshop item belongs to another Steam user, so PMT cannot update it.",
     how: "To publish it as your own, give it a new name.",
     button: "Make it an external mod",
@@ -201,7 +199,8 @@ const changes = computed(() =>
 );
 const draft = computed(() => saved.value && { ...saved.value, ...changes.value });
 const badge = computed((): Badge | undefined => {
-  if (current.value?.external) return current.value.workshop ? STEAM_COPY_BADGE : EXTERNAL_BADGE;
+  if (current.value?.external)
+    return { label: describeMod(current.value), color: "neutral", icon: "i-lucide-package" };
   if (!comparison.value) return asking.value ? ASKING : undefined;
 
   return comparison.value.status === "new" ? undefined : STATUSES[comparison.value.status];
@@ -238,7 +237,7 @@ const picker = computed(
       ...(hasOthers.value && externalMods.value.length
         ? [
             [
-              { type: "label" as const, label: "External Mods · never published" },
+              { type: "label" as const, label: "External Mods" },
               ...externalMods.value.map(toModItem),
             ],
           ]
@@ -431,9 +430,10 @@ function toModItem(workspaceMod: Mod) {
   };
 }
 
-/** describeMod returns a mod's second line in the picker: its kind if external, else its version and state on Steam. */
+/** Returns a mod's second line in the picker: its labels if external, else its version and state on Steam. */
 function describeMod(workspaceMod: Mod): string {
-  if (workspaceMod.external) return workspaceMod.workshop ? "Steam's copy" : "External mod";
+  const { type, source } = labelMod(workspaceMod);
+  if (workspaceMod.external) return `${type} · ${source}`;
 
   return [workspaceMod.descriptor.version, describeStatus(workspaceMod.id)]
     .filter(Boolean)
@@ -479,6 +479,9 @@ function openCompare(differenceId: string): void {
           >
             <template #mod-leading="{ item: row }">
               <ModAvatar v-if="row.mod" :mod="row.mod" />
+            </template>
+            <template #mod-label="{ item: row }">
+              <ModName v-if="row.mod" :mod="row.mod" />
             </template>
             <template #mod-trailing="{ item: row }">
               <UIcon

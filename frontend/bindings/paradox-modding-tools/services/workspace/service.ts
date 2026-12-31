@@ -31,16 +31,17 @@ import * as app$0 from "../app/models.js";
 import * as $models from "./models.js";
 
 /**
- * AddInstall records an install of a game, filling a missing name or version from the install.
+ * AddInstall records an install of a game, filling a missing name. Where the game's files name no
+ * version, the given one holds until the install is updated.
  */
 export function AddInstall(gameID: string, path: string, name: string, version: string): $CancellablePromise<app$0.Install> {
     return $Call.ByID(2027404299, gameID, path, name, version);
 }
 
 /**
- * AddMods adds mods to the end of a workspace's load order, makes those that are new, and returns
- * their records in the order given, each with a new id. After an error nothing is recorded, and
- * the disk is as it was.
+ * AddMods adds mods to a workspace's load order, each at its place, makes those that are new, and
+ * returns their records in the order given, each with a new id. After an error nothing is recorded,
+ * and the disk is as it was.
  */
 export function AddMods(workspaceID: string, mods: $models.AddedMod[] | null): $CancellablePromise<app$0.Mod[] | null> {
     return $Call.ByID(4197421133, workspaceID, mods);
@@ -206,7 +207,7 @@ export function ListGames(): $CancellablePromise<game$0.Game[] | null> {
 /**
  * ListInstalls returns every recorded install of gameID.
  */
-export function ListInstalls(gameID: string): $CancellablePromise<app$0.Install[] | null> {
+export function ListInstalls(gameID: string): $CancellablePromise<$models.Install[] | null> {
     return $Call.ByID(924143505, gameID);
 }
 
@@ -383,6 +384,14 @@ export function SetExternal(workspaceID: string, modID: string, external: boolea
 }
 
 /**
+ * SetInstallVersion records the version that the user typed for an install, or forgets it if it
+ * is "". It holds while the game's files name none, until the install is updated.
+ */
+export function SetInstallVersion(id: string, version: string): $CancellablePromise<void> {
+    return $Call.ByID(1487946850, id, version);
+}
+
+/**
  * State returns the state summary of the open workspace.
  */
 export function State(): $CancellablePromise<$models.State> {
@@ -391,7 +400,7 @@ export function State(): $CancellablePromise<$models.State> {
 
 /**
  * SuggestOrder returns the ids of the open workspace's mods with each mod after those it depends
- * on. Two mods that depend on each other stay as they are.
+ * on. Two mods that depend on each other stay as they are, and so does a disabled one.
  */
 export function SuggestOrder(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1744067603);
@@ -412,8 +421,7 @@ export function UndoFile(path: string, turn: string): $CancellablePromise<void> 
 }
 
 /**
- * UpdateInstall moves an install to another folder and reads its version again, reopening any open
- * workspace using it.
+ * UpdateInstall moves an install to another folder and reads its version there.
  */
 export function UpdateInstall(id: string, path: string): $CancellablePromise<void> {
     return $Call.ByID(2552603427, id, path);

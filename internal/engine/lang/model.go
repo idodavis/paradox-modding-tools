@@ -851,7 +851,7 @@ type Schema struct {
 	FireDatabases       []string
 	RelationDatabases   []string
 
-	mods atomic.Pointer[modDeclared]
+	mods *atomic.Pointer[modDeclared] // nil until the first SetDeclared
 }
 
 // GameRow returns the game metadata row for s.Game from internal/engine/game.
@@ -907,7 +907,7 @@ func (s *Schema) isUnpickedSetup(d *Database, rel string) bool {
 		return false
 	}
 
-	mods := s.mods.Load()
+	mods := s.loadDeclared()
 	for _, folder := range s.Setups {
 		if IsUnderFolder(rel, folder) {
 			return false

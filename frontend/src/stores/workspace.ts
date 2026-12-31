@@ -116,12 +116,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const originName = (origin: string): string => {
     if (origin === ORIGIN_AGENT_FOLDER) return "Agent Notes";
     const mod = findMod(origin);
-    // A mod whose folder is gone has no descriptor to name it.
-    if (mod) return mod.descriptor.name || nameOf(mod.dir);
+    if (mod) return nameMod(mod);
     if (origin !== VANILLA) return origin;
 
     return active()?.game?.name ?? origin;
   };
+
+  /** Returns a mod's name, or that of its folder: one whose folder is gone has no descriptor. */
+  const nameMod = ({ descriptor, dir }: Mod): string => descriptor.name || nameOf(dir);
 
   /** describeFolder returns a file's folder as a list shows it, after its origin's name. */
   const describeFolder = (place: Place): string =>
@@ -150,13 +152,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     isColored() ? originColor(origin, recorded) : "var(--line-2)";
 
   /** Returns the color of an origin's name in text, lifted toward the text so a dark one reads. */
-  const originTextColor = (origin: string): string =>
-    useSettingsStore().isOn("appearance.modNameColors")
+  const originTextColor = (origin: string): string => {
+    if (isDisabled(origin)) return "var(--fg-3)";
+
+    return useSettingsStore().isOn("appearance.modNameColors")
       ? `color-mix(in oklab, ${originColor(origin)} 70%, var(--fg-1))`
       : "var(--fg-1)";
+  };
 
-  /** isLeftOut reports whether the active workspace leaves a mod out of its compatibility checks. */
-  const isLeftOut = (modId: string): boolean => !!findMod(modId)?.leftOut;
+  /** Tells whether a mod of the active workspace is disabled: neither PMT nor the game loads it. */
+  const isDisabled = (modId: string): boolean => !!findMod(modId)?.disabled;
 
   /** isExternal reports whether a mod of the active workspace is an external mod. */
   const isExternal = (modId: string): boolean => !!findMod(modId)?.external;
@@ -266,7 +271,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     isColored,
     markColor,
     originTextColor,
-    isLeftOut,
+    nameMod,
+    isDisabled,
     isExternal,
     isCustom,
     listSwatches,

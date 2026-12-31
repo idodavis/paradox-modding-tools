@@ -1,29 +1,34 @@
-<!-- The Library page: the workspaces as cards, or the ways into modding and the installs found when there are none. -->
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
-import { useRouter } from "vue-router";
+import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { until, useEventBus } from "@vueuse/core";
-import type { DropdownMenuItem } from "@nuxt/ui";
+import { uniqBy } from "es-toolkit";
+import { computed, shallowRef } from "vue";
+import { useRouter } from "vue-router";
 
-import { findCommand, LAUNCHES } from "@/app/commands";
+import { LAUNCHES } from "@/app/commands";
 import { homeRoute, useShown } from "@/app/pages";
 import GameInstalls from "@/components/GameInstalls.vue";
+import InstallsDialog from "@/components/InstallsDialog.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import TermInfo from "@/components/TermInfo.vue";
-import { describeLexicon, installLine, plural } from "@/lib/format";
+import { describeLexicon, describeScan, plural } from "@/lib/format";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { reportQuery } from "@/queries/health";
 import { gamesQuery, stateQuery, workspacesQuery } from "@/queries/workspace";
 import { gameIcon } from "@/stores/settings";
 import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
-import * as workspace from "@services/workspace/service";
 import type { Workspace } from "@services/app/models";
 import type { ListedWorkspace } from "@services/workspace/models";
+import * as workspace from "@services/workspace/service";
+
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 const router = useRouter();
 const toast = useToast();
@@ -41,25 +46,23 @@ const { data: report } = useQuery(() => ({
   enabled: store.isOpen(),
 }));
 
-const rows = computed(() =>
-  (workspaces.value ?? []).map((row) => ({
-    ...row,
-    line: row.install.id
-      ? installLine(row.install.name, row.install.version, row.install.scannedAt)
-      : "",
-  })),
-);
+const rows = computed(() => workspaces.value ?? []);
 const active = computed(() => rows.value.find((row) => row.record.id === store.activeId()));
-// A game's group lists the cards of all its workspaces. The active one keeps
-// its card there, marked, and also has the hero above.
+const isListingInstalls = shallowRef(false);
+/** Each game's workspaces but the active one, whose card stands above them. */
 const groups = computed(() =>
   [...(games.value ?? []), undefined]
-    .map((game) => ({ game, cards: rows.value.filter((row) => row.game?.id === game?.id) }))
+    .map((game) => ({
+      game,
+      cards: rows.value.filter((row) => row !== active.value && row.game?.id === game?.id),
+    }))
     .filter((group) => group.cards.length),
 );
-const summary = computed(
-  () => `${plural(rows.value.length, "workspace")} across ${plural(groups.value.length, "game")}.`,
-);
+const summary = computed(() => {
+  const gameCount = uniqBy(rows.value, (row) => row.game?.id).length;
+
+  return `${plural(rows.value.length, "workspace")} across ${plural(gameCount, "game")}.`;
+});
 const dumps = computed(() => (store.isOpen() ? state.value?.dumps : undefined));
 // The dump folders are left out when there are none, as when PMT reads its own copy.
 const lexicon = computed(() => {
@@ -107,16 +110,18 @@ function openSettings(record: Workspace): Promise<void> {
   return open(record, () => commandBus.emit("settings.open", "workspace"));
 }
 
-/** Returns a workspace's menu: the ways to launch the game, Settings and Remove. */
-function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
+function describeMenu(row: ListedWorkspace): DropdownMenuItem[] {
+  const { record } = row;
+  const isActive = row === active.value;
+
   return [
     ...LAUNCHES.map(({ label, icon, onSelect }) => ({
-      label,
+      label: isActive ? label : `Open and ${label.toLowerCase()}`,
       icon,
       onSelect: () => void open(record, () => onSelect?.()),
     })),
     {
-      label: "Settings",
+      label: isActive ? "Settings" : "Open its settings",
       icon: "i-lucide-settings",
       onSelect: () => void openSettings(record),
     },
@@ -141,7 +146,17 @@ function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
           </p>
         </div>
         <span class="grow" />
-        <UButton label="New mod" size="md" @click="findCommand('mod.create')?.onSelect?.()" />
+        <UButton
+          label="Game installs…"
+          variant="ghost"
+          size="md"
+          @click="isListingInstalls = true"
+        />
+        <UButton
+          label="New mod"
+          size="md"
+          :to="{ name: 'new-workspace', query: { mods: 'new' } }"
+        />
         <UButton
           label="New workspace"
           icon="i-lucide-plus"
@@ -225,7 +240,10 @@ function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
               >
                 <img :src="gameIcon(game.id)" :alt="game.name" class="size-4.5 rounded-sm" />
                 <span class="w-45 shrink-0 text-13 font-medium">{{ game.name }}</span>
-                <span class="w-20 shrink-0 text-12 text-dimmed">{{ install.version }}</span>
+                <InstallVersion
+                  :install="install"
+                  class="w-36 shrink-0 text-12 text-dimmed first-letter:uppercase"
+                />
                 <span class="min-w-0 grow truncate font-mono text-12 text-dimmed">{{
                   install.path
                 }}</span>
@@ -241,105 +259,116 @@ function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
         </section>
       </template>
 
-      <section
-        v-if="active"
-        class="flex flex-col gap-4 rounded-lg border border-accented bg-elevated p-5"
-      >
-        <div class="flex items-center gap-3">
-          <img
-            v-if="active.game"
-            :src="gameIcon(active.game.id)"
-            :alt="active.game.name"
-            class="size-9 rounded-lg"
-          />
-          <div class="flex min-w-0 flex-col gap-0.5">
-            <div class="flex items-center gap-2">
-              <span class="truncate text-16">{{ active.record.name }}</span>
-              <UBadge label="Active" color="primary" />
-            </div>
-            <span class="text-12 text-dimmed">{{ active.line }}</span>
-          </div>
-          <span class="grow" />
-          <UButton
-            label="Open Code"
-            icon="i-lucide-code"
-            color="primary"
-            variant="solid"
-            size="md"
-            :to="{ name: 'code', params: { id: active.record.id } }"
-          />
-          <UButton
-            label="Health"
-            size="md"
-            :to="{ name: 'health', params: { id: active.record.id } }"
-          />
-          <UButton label="Settings" size="md" @click="openSettings(active.record)" />
-          <UDropdownMenu :items="describeMenu(active)">
-            <UButton icon="i-lucide-ellipsis" size="md" square aria-label="More" />
-          </UDropdownMenu>
-        </div>
-        <div
-          v-if="store.failure?.id === active.record.id"
-          class="flex items-start gap-2 text-12 text-error"
+      <UContextMenu v-if="active" :items="describeMenu(active)">
+        <section
+          class="flex flex-col gap-4 rounded-lg border border-accented bg-elevated p-5"
+          :class="FOCUS_RING"
+          role="link"
+          tabindex="0"
+          :aria-label="active.record.name"
+          @click.self="open(active.record)"
+          @keydown.enter.self="open(active.record)"
+          @keydown.space.self.prevent="open(active.record)"
         >
-          <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-3.5 shrink-0" />
-          <span class="min-w-0 grow whitespace-pre-wrap">{{ store.failure.reason }}</span>
-          <UButton label="Try again" size="xs" @click="store.open(active.record.id)" />
-        </div>
-        <div class="grid grid-cols-3 gap-6">
-          <div class="flex min-w-0 flex-col gap-2">
-            <span class="flex items-center gap-1 text-12 font-medium text-toned">
-              Load Order
-              <TermInfo term="load order" />
-            </span>
-            <div class="flex flex-wrap gap-1.5">
-              <OriginChip :origin="VANILLA" />
-              <OriginChip v-for="mod in active.mods ?? []" :key="mod.id" :origin="mod.id" />
+          <div class="flex items-center gap-3">
+            <img
+              v-if="active.game"
+              :src="gameIcon(active.game.id)"
+              :alt="active.game.name"
+              class="size-9 rounded-lg"
+            />
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <div class="flex items-center gap-2">
+                <span class="truncate text-16">{{ active.record.name }}</span>
+                <UBadge label="Active" color="primary" />
+              </div>
+              <span v-if="active.install.id" class="text-12 text-dimmed">
+                {{ active.install.name }} <InstallVersion :install="active.install" />,
+                {{ describeScan(active.install.scannedAt) }}
+              </span>
+            </div>
+            <span class="grow" />
+            <UButton
+              label="Open Code"
+              icon="i-lucide-code"
+              color="primary"
+              variant="solid"
+              size="md"
+              :to="{ name: 'code', params: { id: active.record.id } }"
+            />
+            <UButton
+              label="Health"
+              size="md"
+              :to="{ name: 'health', params: { id: active.record.id } }"
+            />
+            <UButton label="Settings" size="md" @click="openSettings(active.record)" />
+            <UDropdownMenu :items="describeMenu(active)">
+              <UButton icon="i-lucide-ellipsis" size="md" square aria-label="More" />
+            </UDropdownMenu>
+          </div>
+          <div
+            v-if="store.failure?.id === active.record.id"
+            class="flex items-start gap-2 text-12 text-error"
+          >
+            <UIcon name="i-lucide-circle-alert" class="mt-0.5 size-3.5 shrink-0" />
+            <span class="min-w-0 grow whitespace-pre-wrap">{{ store.failure.reason }}</span>
+            <UButton label="Try again" size="xs" @click="store.open(active.record.id)" />
+          </div>
+          <div class="grid grid-cols-3 gap-6">
+            <div class="flex min-w-0 flex-col gap-2">
+              <span class="flex items-center gap-1 text-12 font-medium text-toned">
+                Load Order
+                <TermInfo term="load order" />
+              </span>
+              <div class="flex flex-wrap gap-1.5">
+                <OriginChip :origin="VANILLA" />
+                <OriginChip v-for="mod in active.mods ?? []" :key="mod.id" :origin="mod.id" />
+              </div>
+            </div>
+            <div class="flex min-w-0 flex-col gap-2">
+              <span class="flex items-center gap-1 text-12 font-medium text-toned">
+                Game Documentation
+                <TermInfo term="game documentation" />
+              </span>
+              <button
+                v-if="dumps"
+                type="button"
+                class="flex h-5 items-center gap-1.25 self-start text-12 text-toned hover:text-highlighted"
+                @click="commandBus.emit('docs.guide')"
+              >
+                <UIcon
+                  :name="dumps.current ? 'i-lucide-check' : 'i-lucide-triangle-alert'"
+                  class="size-3.5"
+                  :class="dumps.current ? 'text-success' : 'text-warning'"
+                />
+                {{ dumps.label }}
+              </button>
+              <span v-if="dumps && !dumps.current" class="text-12 text-dimmed">
+                It may be older than {{ state?.install.version || "the game" }}.
+                <UButton
+                  label="Get the game's own"
+                  variant="link"
+                  color="secondary"
+                  size="xs"
+                  class="p-0"
+                  @click="commandBus.emit('docs.guide')"
+                />
+              </span>
+              <span v-else class="text-12 text-dimmed">{{
+                dumps ? lexicon : "Read when you open Code."
+              }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col gap-2">
+              <span class="text-12 font-medium text-toned">Health</span>
+              <template v-if="report">
+                <SeverityCounts :counts="report.counts" />
+                <span class="text-12 text-dimmed">From the last scan.</span>
+              </template>
+              <span v-else class="text-12 text-dimmed">Counted when you open Code.</span>
             </div>
           </div>
-          <div class="flex min-w-0 flex-col gap-2">
-            <span class="flex items-center gap-1 text-12 font-medium text-toned">
-              Game Documentation
-              <TermInfo term="game documentation" />
-            </span>
-            <button
-              v-if="dumps"
-              type="button"
-              class="flex h-5 items-center gap-1.25 self-start text-12 text-toned hover:text-highlighted"
-              @click="commandBus.emit('docs.guide')"
-            >
-              <UIcon
-                :name="dumps.current ? 'i-lucide-check' : 'i-lucide-triangle-alert'"
-                class="size-3.5"
-                :class="dumps.current ? 'text-success' : 'text-warning'"
-              />
-              {{ dumps.label }}
-            </button>
-            <span v-if="dumps && !dumps.current" class="text-12 text-dimmed">
-              It may be older than {{ state?.install.version || "the game" }}.
-              <UButton
-                label="Get the game's own"
-                variant="link"
-                color="secondary"
-                size="xs"
-                class="p-0"
-                @click="commandBus.emit('docs.guide')"
-              />
-            </span>
-            <span v-else class="text-12 text-dimmed">{{
-              dumps ? lexicon : "Read when you open Code."
-            }}</span>
-          </div>
-          <div class="flex min-w-0 flex-col gap-2">
-            <span class="text-12 font-medium text-toned">Health</span>
-            <template v-if="report">
-              <SeverityCounts :counts="report.counts" />
-              <span class="text-12 text-dimmed">From the last scan.</span>
-            </template>
-            <span v-else class="text-12 text-dimmed">Counted when you open Code.</span>
-          </div>
-        </div>
-      </section>
+        </section>
+      </UContextMenu>
 
       <section v-for="group in groups" :key="group.game?.id ?? ''" class="flex flex-col gap-3">
         <div class="flex items-center gap-2.5">
@@ -361,46 +390,56 @@ function describeMenu({ record }: ListedWorkspace): DropdownMenuItem[] {
           />
         </div>
         <div class="grid grid-cols-3 gap-4">
-          <div
-            v-for="row in group.cards"
-            :key="row.record.id"
-            class="flex min-w-0 cursor-pointer flex-col gap-3 rounded-lg border border-default bg-muted p-4 hover:border-accented"
-            role="link"
-            tabindex="0"
-            @click="open(row.record)"
-            @keydown.enter="open(row.record)"
-          >
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="truncate text-13 font-semibold">{{ row.record.name }}</span>
-              <UBadge v-if="row === active" label="Active" color="primary" size="sm" />
-              <span class="grow" />
-              <UDropdownMenu :items="describeMenu(row)">
-                <UButton
-                  icon="i-lucide-ellipsis"
-                  variant="ghost"
-                  size="sm"
-                  square
-                  aria-label="More"
-                  @click.stop
-                />
-              </UDropdownMenu>
+          <UContextMenu v-for="row in group.cards" :key="row.record.id" :items="describeMenu(row)">
+            <div
+              class="flex min-w-0 cursor-pointer flex-col gap-3 rounded-lg border border-default bg-muted p-4 hover:border-accented"
+              :class="FOCUS_RING"
+              role="link"
+              tabindex="0"
+              @click="open(row.record)"
+              @keydown.enter.self="open(row.record)"
+              @keydown.space.self.prevent="open(row.record)"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="truncate text-13 font-semibold">{{ row.record.name }}</span>
+                <span class="grow" />
+                <UDropdownMenu :items="describeMenu(row)">
+                  <UButton
+                    icon="i-lucide-ellipsis"
+                    variant="ghost"
+                    size="sm"
+                    square
+                    aria-label="More"
+                    @click.stop
+                  />
+                </UDropdownMenu>
+              </div>
+              <span v-if="!row.install.id" class="flex items-center gap-1.25 text-12 text-warning">
+                <UIcon name="i-lucide-triangle-alert" class="size-3.5" />No install set
+              </span>
+              <span v-else class="text-12 text-dimmed">
+                {{ row.install.name }} <InstallVersion :install="row.install" />,
+                {{ describeScan(row.install.scannedAt) }}
+              </span>
+              <div class="flex flex-wrap gap-1.5">
+                <UTooltip v-for="mod in row.mods ?? []" :key="mod.id" :text="mod.descriptor.name">
+                  <ModAvatar :mod="mod" />
+                </UTooltip>
+                <span v-if="!row.mods?.length" class="text-12 text-dimmed"
+                  >No mods, game files only</span
+                >
+              </div>
             </div>
-            <span v-if="!row.install.id" class="flex items-center gap-1.25 text-12 text-warning">
-              <UIcon name="i-lucide-triangle-alert" class="size-3.5" />No install set
-            </span>
-            <span v-else class="text-12 text-dimmed">{{ row.line }}</span>
-            <div class="flex flex-wrap gap-1.5">
-              <UTooltip v-for="mod in row.mods ?? []" :key="mod.id" :text="mod.descriptor.name">
-                <ModAvatar :mod="mod" />
-              </UTooltip>
-              <span v-if="!row.mods?.length" class="text-12 text-dimmed"
-                >No mods, game files only</span
-              >
-            </div>
-          </div>
+          </UContextMenu>
         </div>
       </section>
     </div>
+
+    <InstallsDialog
+      v-if="games?.length"
+      v-model:open="isListingInstalls"
+      :game-id="active?.game?.id ?? games[0]!.id"
+    />
 
     <StatusFacts :facts="[{ label: 'Workspaces', value: `${rows.length}` }]" />
     <Teleport v-if="visible" defer to="#status-end">

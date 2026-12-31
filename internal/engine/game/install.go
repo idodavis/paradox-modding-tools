@@ -21,7 +21,7 @@ type DetectedInstall struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 
-	// Version is "" where none was found.
+	// Version is "" where the game's files name none.
 	Version string `json:"version"`
 }
 
@@ -41,8 +41,6 @@ const LauncherModFolder = "mod"
 
 // DebugLogRelativePath is the game's debug log, from the user-data folder.
 const DebugLogRelativePath = "logs/debug.log"
-
-const revisionLogRelativePath = "logs/code_revisions.log"
 
 var (
 	installFolderRegexp = regexp.MustCompile(`"installdir"\s*"([^"]+)"`)
@@ -130,8 +128,8 @@ func findSteamLibraries() []string {
 	return libraries
 }
 
-// ReadVersion returns an install's version from launcher settings, debug log, revision log, or
-// Steam manifest. Logs older than the install's last update are ignored.
+// ReadVersion returns the version that an install's launcher settings or debug log name, or "" if
+// they name none. A game without launcher settings names its version only once it has run.
 func (g *Game) ReadVersion(installPath string) string {
 	settings := readLauncherSettings(installPath)
 	if settings.RawVersion != "" {
@@ -143,15 +141,16 @@ func (g *Game) ReadVersion(installPath string) string {
 		return version
 	}
 
-	if user := g.findUserDataFolder(settings.GameDataPath); user != "" {
-		updatedAt := ReadInstallUpdatedAt(installPath)
-		if match := findCurrentMatch(files.Join(user, DebugLogRelativePath), updatedAt, gameVersionRegexp); match != "" {
-			return match
-		}
+	return g.findLogged(installPath, DebugLogRelativePath, gameVersionRegexp)
+}
 
-		if match := findCurrentMatch(files.Join(user, revisionLogRelativePath), updatedAt, gameTimestampRegexp); match != "" {
-			return "build " + match
-		}
+// ReadBuild returns the build of an install, such as "build 27086590", from its revision log or
+// Steam manifest, or "" if neither names one.
+func (g *Game) ReadBuild(installPath string) string {
+	const revisionLogRelativePath = "logs/code_revisions.log"
+
+	if date := g.findLogged(installPath, revisionLogRelativePath, gameTimestampRegexp); date != "" {
+		return "build " + date
 	}
 
 	manifest, err := os.ReadFile(filepath.Join(installPath, "..", "..", g.manifestName()))
@@ -176,11 +175,8 @@ func readLauncherSettings(installPath string) (settings launcherSettings) {
 
 // FindUserDataFolder returns the folder the game keeps the user's data in, or "" if none is found.
 func (g *Game) FindUserDataFolder(installPath string) string {
-	return g.findUserDataFolder(readLauncherSettings(installPath).GameDataPath)
-}
-
-func (g *Game) findUserDataFolder(gameDataPath string) string {
 	var folders []string
+	gameDataPath := readLauncherSettings(installPath).GameDataPath
 	if expanded := expandGameDataPath(gameDataPath); expanded != "" {
 		folders = append(folders, expanded)
 	}
@@ -227,9 +223,17 @@ func expandGameDataPath(path string) string {
 	return filepath.Clean(filepath.FromSlash(path))
 }
 
-func findCurrentMatch(path string, updatedAt time.Time, regexp *regexp.Regexp) string {
+// findLogged returns what a log in the user-data folder says of the install as it is now, which a
+// log from before the last update does not.
+func (g *Game) findLogged(installPath, relativePath string, regexp *regexp.Regexp) string {
+	user := g.FindUserDataFolder(installPath)
+	if user == "" {
+		return ""
+	}
+
+	path := files.Join(user, relativePath)
 	info, err := os.Stat(path)
-	if err != nil || info.ModTime().Before(updatedAt) {
+	if err != nil || info.ModTime().Before(ReadInstallUpdatedAt(installPath)) {
 		return ""
 	}
 

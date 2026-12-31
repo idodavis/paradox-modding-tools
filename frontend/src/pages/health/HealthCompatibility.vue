@@ -6,7 +6,7 @@ import { computed, shallowRef } from "vue";
 
 import LoadOrder from "@/components/LoadOrder.vue";
 import OriginChip from "@/components/OriginChip.vue";
-import { countWinners, list, listLeftOut } from "@/lib/format";
+import { countWinners } from "@/lib/format";
 import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { CheckKind, type Diagnostic, type WinnerChange } from "@services/health/models";
@@ -59,12 +59,6 @@ const { mutate: ignorePair } = useMutation({
 const { mutate: stopIgnoring } = useMutation({
   mutation: (pair: [string, string]) => RemoveIgnoredPair(pair[0], pair[1]),
 });
-const { mutate: switchMod } = useMutation({
-  mutation: (mod: string) =>
-    workspace.updateMod(workspace.activeId(), mod, { leftOut: !workspace.isLeftOut(mod) }),
-});
-/** The mods left out of the checks. */
-const leftOut = computed(() => listLeftOut(mods));
 
 /** buildMenu builds the menu of a conflict's row, to compare, open or ignore its copies. */
 function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
@@ -103,7 +97,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
         {{
           dirty
             ? "Previewing another order."
-            : `${guide?.hint ?? ""} Drag a mod to try another order, or switch one off to leave it out of these checks.`
+            : `${guide?.hint ?? ""} Drag a mod to try another order. A disabled mod is not loaded anywhere.`
         }}
       </span>
       <span class="grow" />
@@ -175,20 +169,8 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
       <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted"
         >Load Order</span
       >
-      <LoadOrder v-model:order="order" editable class="min-w-0" @toggle="switchMod" />
+      <LoadOrder v-model:order="order" editable class="min-w-0" />
     </div>
-    <p
-      v-if="leftOut.length"
-      class="flex shrink-0 items-center gap-1.5 px-4 pb-2.5 text-12 text-dimmed"
-    >
-      <UIcon name="i-lucide-eye-off" class="size-3.5 shrink-0" />
-      {{ list(leftOut) }}
-      {{
-        leftOut.length === 1
-          ? "is left out: its problems show only in its own view."
-          : "are left out: their problems show only in their own views."
-      }}
-    </p>
     <div
       v-if="gains.length"
       class="mx-4 mb-2.5 flex shrink-0 flex-col gap-1 rounded-lg border border-default bg-muted px-3 py-2"

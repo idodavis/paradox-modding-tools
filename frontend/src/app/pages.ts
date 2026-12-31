@@ -38,7 +38,12 @@ export const TERMS: readonly { term: string; meaning: string }[] = [
   {
     term: "game files",
     meaning:
-      "The game's own files. They are read only; a mod changes them by overriding. Modders call them vanilla.",
+      "The game's own files. They are read-only; a mod changes them by overriding. Modders call them vanilla.",
+  },
+  {
+    term: "external mod",
+    meaning:
+      "A mod PMT reads and never changes: read-only in Code and for agents, never published, and left out of Health's totals and of the mods Patch Center calls affected. A Workshop copy is always external, since Steam writes over changes to it. A local folder is yours until you switch External Mod on.",
   },
   {
     term: "game documentation",

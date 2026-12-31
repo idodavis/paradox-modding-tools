@@ -4,6 +4,7 @@ import { groupBy, sortBy } from "es-toolkit";
 import { computed, shallowRef } from "vue";
 
 import ModAvatar from "@/components/ModAvatar.vue";
+import ModName from "@/components/ModName.vue";
 import PaneSection from "@/components/PaneSection.vue";
 import {
   countDiagnostics,
@@ -74,6 +75,7 @@ const allDatabases = shallowRef(false);
 const topic = shallowRef<string | number>("");
 
 const subtitle = computed(() => {
+  if (mod.disabled) return "Disabled, so it is not checked";
   const judged = overview?.judged ?? [];
 
   return [
@@ -188,7 +190,7 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
       <div class="flex items-center gap-3">
         <ModAvatar :mod="mod" size="lg" />
         <span class="flex min-w-0 flex-col">
-          <span class="truncate text-16 text-highlighted">{{ mod.descriptor.name }}</span>
+          <ModName :mod="mod" class="truncate text-16 text-highlighted" />
           <span v-if="subtitle" class="truncate text-11 text-dimmed">{{ subtitle }}</span>
         </span>
       </div>

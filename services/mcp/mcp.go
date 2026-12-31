@@ -77,8 +77,8 @@ Working rules:
 - Updating a mod after a patch: build_report with the mod's id lists the keys it refers to that a patch removed or ` +
 	`renamed and the game files it replaces that a patch changed. read_patch says what replaced each. Fix them, ` +
 	`then diagnose.
-- Writing: only the user's own mods change; the game's files and an external mod's are read only, and PMT refuses ` +
-	`a change there. rename, apply_edit, write_scaffold, override, fix, format and write_listing answer with a ` +
+- Writing: only the user's own mods change; the game's files and external mods are read-only. ` +
+	`rename, apply_edit, write_scaffold, override, fix, format and write_listing answer with a ` +
 	`preview and an accessToken, and change the files when called again with that accessToken. A file with unsaved ` +
 	`editor changes is left alone.
 - Your own files: keep the scripts, plans and notes you write in the folder you started in, the workspace's ` +

@@ -361,6 +361,17 @@ func (c *Client) runQuery(ids []uint64) (uint64, error) {
 	return query, nil
 }
 
+// FetchRequired returns the titles of the items that a mod's item requires, by their ids. One that
+// Steam does not find has none.
+func (c *Client) FetchRequired(workshopID string) (map[string]string, error) {
+	details, err := c.FetchDetails(workshopID, false)
+	if err != nil {
+		return nil, err
+	}
+
+	return c.fetchTitles(details.Dependencies), nil
+}
+
 // CreateItem creates a new Steam Workshop item, a mod or a collection, and returns its id. It
 // returns errAgreement alongside the id when the Workshop legal agreement still needs acceptance.
 func (c *Client) CreateItem(isCollection bool) (string, error) {

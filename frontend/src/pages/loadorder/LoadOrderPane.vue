@@ -1,26 +1,41 @@
 <script setup lang="ts">
-import { useMutation } from "@pinia/colada";
+import { useMutation, useQuery } from "@pinia/colada";
+import { useWindowFocus } from "@vueuse/core";
 import { groupBy, partition, sortBy, sumBy } from "es-toolkit";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 
 import { removeMod } from "@/app/commands";
+import { useShown } from "@/app/pages";
 import FactText from "@/components/FactText.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
+import ModName from "@/components/ModName.vue";
+import ModSwitch from "@/components/ModSwitch.vue";
 import ModTitle from "@/components/ModTitle.vue";
 import PaneSection from "@/components/PaneSection.vue";
 import { useSeverities } from "@/components/useSeverities";
-import { countWinners, describeCount, ordinal, plural, shortDay } from "@/lib/format";
+import { countWinners, describeCount, labelMod, ordinal, plural, shortDay } from "@/lib/format";
+import { toAddedMod } from "@/lib/modFields";
 import type { Moved } from "@/lib/order";
-import { openItem } from "@/queries/publish";
+import { isItemId, openItem, openSearch } from "@/queries/publish";
+import { knownModsQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
+import type { Dependency } from "@internal/engine/game/models";
 import type { SentenceSegment } from "@internal/facts/models";
 import type { CheckCount, Report } from "@services/health/models";
+import * as publish from "@services/publish/service";
 import type { Mod } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 
 import ModSettings from "./ModSettings.vue";
 import { listModConflicts, listOverwrites } from "./report";
+
+/** Something to act on in the load order, in words. */
+interface Issue {
+  segments: SentenceSegment[];
+  /** The button that solves it. */
+  fix?: { label: string; hint?: string; run: () => Promise<void> };
+}
 
 const {
   mod = undefined,
@@ -75,17 +90,14 @@ const line = computed(() => {
     version,
     supportedVersion && `made for ${supportedVersion}`,
     updated && `updated ${updated}`,
-    describeStanding(mod),
   ]
     .filter(Boolean)
     .join(", ");
 });
+const labels = computed(() => mod && labelMod(mod));
+
 const { mutate: openFile } = useMutation({
   mutation: async (path: string) => useEditorStore().show(await workspaceApi.Locate(path)),
-});
-const { mutate: turn } = useMutation({
-  mutation: ({ id, leftOut }: Mod) =>
-    workspace.updateMod(workspace.activeId(), id, { leftOut: !leftOut }),
 });
 const { mutate: remove } = useMutation({
   mutation: ({ id, descriptor }: Mod) => removeMod(workspace.activeId(), id, descriptor.name),
@@ -94,7 +106,7 @@ const { mutate: remove } = useMutation({
 const lateIssues = computed(() =>
   early
     .filter(({ needed, by }) => !mod || [needed, ...by].includes(mod))
-    .flatMap(({ needed, by }): SentenceSegment[][] => {
+    .flatMap(({ needed, by }): Issue[] => {
       const [stuck, helped] = partition(by, (other) => findPlace(other) < findPlace(needed));
       const move = moves.find(({ id }) => id === needed.id);
       const moved = move ? ` Auto-order moves it up to ${ordinal(move.to)}.` : "";
@@ -103,29 +115,77 @@ const lateIssues = computed(() =>
       return [
         ...(helped.length
           ? [
-              [
-                ...sayNeeds(helped),
-                ...nameMods([needed]),
-                { text: `, which loads ${place}.${moved}` },
-              ],
+              {
+                segments: [
+                  ...sayNeeds(helped),
+                  ...nameMods([needed]),
+                  { text: `, which loads ${place}.${moved}` },
+                ],
+              },
             ]
           : []),
-        ...stuck.map((other) => [
-          ...nameMods([other, needed]),
-          { text: " need each other, so Auto-order cannot put both in order." },
-        ]),
+        ...stuck.map((other) => ({
+          segments: [
+            ...nameMods([other, needed]),
+            { text: " need each other, so Auto-order cannot put both in order." },
+          ],
+        })),
       ];
     }),
 );
+
+/** The mods with a dependency that is not in the workspace. */
+const lacking = computed(() => mods.filter(({ disabled, lacks }) => !disabled && lacks?.length));
+const {
+  data: known,
+  error: knownError,
+  refetch: readKnown,
+} = useQuery(() => ({
+  ...knownModsQuery({
+    installId: workspace.active()?.record.install ?? "",
+    dirs: lacking.value.map(({ dir }) => dir),
+  }),
+  enabled: workspace.isOpen() && !!lacking.value.length,
+}));
+// Steam may have downloaded a mod while the user was away.
+const isShown = useShown();
+const isFocused = useWindowFocus();
+watch(
+  () => isShown.value && isFocused.value,
+  (isBack) => {
+    if (isBack && lacking.value.length) void readKnown();
+  },
+);
 const missingIssues = computed(() =>
   mods
-    .filter((other) => other.lacks?.length && (!mod || other === mod))
-    .map((other): SentenceSegment[] => [
-      ...sayNeeds([other]),
-      ...listNames((other.lacks ?? []).map(({ id, title }) => title || id)),
-      { text: `, which ${other.lacks?.length === 1 ? "is" : "are"} not in the workspace.` },
+    .filter((other) => !other.disabled && (!mod || other === mod))
+    .flatMap((other): Issue[] => [
+      ...(other.lacks ?? []).map((dependency) => ({
+        segments: [
+          ...sayNeeds([other]),
+          ...listNames([dependency.title || dependency.id]),
+          { text: ", which is not in the workspace." },
+        ],
+        fix: findFix(other, dependency),
+      })),
+      ...(other.needs ?? []).filter(workspace.isDisabled).map((id) => ({
+        segments: [
+          ...sayNeeds([other]),
+          ...listNames([workspace.originName(id)]),
+          { text: ", which is disabled." },
+        ],
+        fix: {
+          label: "Enable",
+          run: () => workspace.updateMod(workspace.activeId(), id, { disabled: false }),
+        },
+      })),
     ]),
 );
+const {
+  mutate: solve,
+  isLoading: isSolving,
+  variables: solving,
+} = useMutation({ mutation: async (issue: Issue) => issue.fix?.run() });
 const issues = computed(() => [...lateIssues.value, ...missingIssues.value]);
 
 /** The mods that Auto-order moves up. The others only make room for them. */
@@ -188,12 +248,34 @@ const conflicts = computed(() => {
 });
 const overwrites = computed(() => (!mod && report ? listOverwrites(report) : []));
 
-/** Returns whose a mod is, or whether one of the user's own is on Steam. */
-function describeStanding(own: Mod): string {
-  if (own.workshop) return "Steam's copy";
-  if (own.external) return "external mod";
+/** Returns the button for a missing dependency, once it is known whether it is on this computer. */
+function findFix(other: Mod, dependency: Dependency): Issue["fix"] {
+  if (!known.value && !knownError.value) return undefined;
+  const dir = known.value?.dependencies?.[dependency.id];
+  const found = known.value?.mods?.find((row) => row.dir === dir);
+  if (!found) return { label: "Open in Workshop", run: () => openDependency(other, dependency) };
 
-  return own.itemId ? "on Steam" : "not published";
+  return {
+    label: "Add to workspace",
+    hint: `${labelMod(found).source}: ${found.dir}`,
+    run: () => addDependency(found, dependency.id),
+  };
+}
+
+/** Opens the item that Steam lists as required by the mod's own, or a search for its name. */
+async function openDependency(other: Mod, dependency: Dependency): Promise<void> {
+  const name = dependency.title || dependency.id;
+  const required = isItemId(other.itemId) && (await publish.FindRequired(other.itemId, name));
+  if (required) await openItem(required);
+  else await openSearch(workspace.active()?.game?.steamAppId ?? 0, name);
+}
+
+/** Adds a mod right before the first one that needs it. */
+async function addDependency(found: Mod, id: string): Promise<void> {
+  const first = lacking.value.find(({ lacks }) => lacks?.some((row) => row.id === id));
+  await workspaceApi.AddMods(workspace.activeId(), [
+    { ...toAddedMod(found), before: first?.id ?? "" },
+  ]);
 }
 
 /** Returns the place a mod has in Auto-order. */
@@ -239,11 +321,15 @@ function pathIn(modId: string, relativePath: string): string {
             class="text-16 font-semibold wrap-anywhere"
             :style="{ color: workspace.originTextColor(mod.id) }"
           >
-            {{ workspace.originName(mod.id) }}
+            <ModName :mod="mod" />
           </h2>
           <span v-if="mod.broken" class="text-12 text-error">Folder not found</span>
           <span v-else class="text-12 text-dimmed">{{ line }}</span>
+          <span v-if="labels" class="text-12 text-dimmed"
+            >Type: {{ labels.type }} · Source: {{ labels.source }}</span
+          >
         </div>
+        <ModSwitch :origin="mod.id" class="self-start" />
         <UTooltip text="Show the whole list">
           <UButton
             icon="i-lucide-x"
@@ -263,16 +349,11 @@ function pathIn(modId: string, relativePath: string): string {
           @click="openFile(mod.descriptor.path)"
         />
         <UButton
-          v-if="mod.itemId"
+          v-if="isItemId(mod.itemId)"
           label="Workshop page"
           icon="i-lucide-external-link"
           @click="openItem(mod.itemId)"
         />
-        <UTooltip
-          text="A mod that is off is left out of the checks between mods and of Launch. Code and Almanac still read it."
-        >
-          <UButton :label="mod.leftOut ? 'Turn on' : 'Turn off'" @click="turn(mod)" />
-        </UTooltip>
         <UTooltip text="Remove from the workspace">
           <UButton
             icon="i-lucide-trash-2"
@@ -360,16 +441,29 @@ function pathIn(modId: string, relativePath: string): string {
       </template>
     </PaneSection>
     <PaneSection v-else-if="issues.length" title="Load Order Issues" class="bg-warning/8">
-      <p v-for="(issue, index) in issues" :key="index" class="text-12 text-toned">
-        <FactText :segments="issue" />
-      </p>
+      <div v-for="(issue, index) in issues" :key="index" class="flex items-start gap-3 text-12">
+        <p class="min-w-0 grow text-toned"><FactText :segments="issue.segments" /></p>
+        <UTooltip v-if="issue.fix" :text="issue.fix.hint" :disabled="!issue.fix.hint">
+          <UButton
+            :label="issue.fix.label"
+            size="xs"
+            :loading="isSolving && solving === issue"
+            :disabled="isSolving"
+            @click="solve(issue)"
+          />
+        </UTooltip>
+      </div>
     </PaneSection>
 
-    <PaneSection title="Problems" :count="report ? sumBy(checks, ({ count }) => count) : undefined">
+    <PaneSection
+      title="Problems"
+      :count="report && !mod?.disabled ? sumBy(checks, ({ count }) => count) : undefined"
+    >
       <template #actions>
         <UButton v-bind="OPEN_IN_HEALTH" :to="health" />
       </template>
-      <p v-if="!report" class="text-12 text-dimmed">{{ failure || "Checking the mods…" }}</p>
+      <p v-if="mod?.disabled" class="text-12 text-dimmed">Not checked while disabled.</p>
+      <p v-else-if="!report" class="text-12 text-dimmed">{{ failure || "Checking the mods…" }}</p>
       <p v-else-if="!checks.length" class="text-12 text-dimmed">No problems.</p>
       <ul
         v-else

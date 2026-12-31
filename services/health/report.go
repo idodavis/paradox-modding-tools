@@ -51,7 +51,7 @@ func (s *Service) BuildReport(order []string) (Report, error) {
 	}
 
 	if len(order) == 0 {
-		order = listModIDs(ws.Order)
+		order = workspace.ListIDs(ws.Order)
 	}
 
 	kept, isNew := s.findBuild(ws, order)
@@ -65,15 +65,6 @@ func (s *Service) BuildReport(order []string) (Report, error) {
 	return kept.report, kept.err
 }
 
-func listModIDs(mods []workspace.Mod) []string {
-	ids := make([]string, len(mods))
-	for position, mod := range mods {
-		ids[position] = mod.ID
-	}
-
-	return ids
-}
-
 func (s *Service) findBuild(ws *workspace.Workspace, order []string) (*reportBuild, bool) {
 	now := reportSnapshot{
 		workspace: weak.Make(ws),
@@ -82,7 +73,7 @@ func (s *Service) findBuild(ws *workspace.Workspace, order []string) (*reportBui
 		config:    s.Workspace.Config.Revision(),
 	}
 	key := strings.Join(order, " ")
-	own := strings.Join(listModIDs(ws.Order), " ")
+	own := strings.Join(workspace.ListIDs(ws.Order), " ")
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,7 +105,7 @@ func (b *reportBuild) failed() bool {
 }
 
 func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, error) {
-	judgedWS, ids := ws, listModIDs(ws.Order)
+	judgedWS, ids := ws, workspace.ListIDs(ws.Order)
 	isPreview := !slices.Equal(order, ids)
 	if isPreview {
 		previewed, err := ws.WithOrder(order)
@@ -132,23 +123,16 @@ func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, e
 		}
 	}
 
-	checked := listCheckedMods(ids, record)
-	compatibleWS := *judgedWS
-	compatibleWS.Index = judgedWS.Index.Narrow(checked)
-	compatible := compatibleWS.Index
-
-	definitions, localizations := listOwnSites(judgedWS.Index)
-	shared := slices.DeleteFunc(slices.Clone(localizations), func(site index.Site) bool {
-		return !compatible.Covers(site.File)
-	})
-	kept, defined := findKept(&compatibleWS, compatible, definitions)
-	paths, declared := listShippedPaths(compatible), listDeclared(judgedWS)
+	modIndex := judgedWS.Index
+	definitions, localizations := listOwnSites(modIndex)
+	kept, defined := findKept(judgedWS, modIndex, definitions)
+	paths, declared := listShippedPaths(modIndex), listDeclared(judgedWS)
 
 	lists := []func() []Diagnostic{
 		func() []Diagnostic {
 			var out []Diagnostic
 			for _, reference := range defined {
-				out = append(out, listDefinitionDiagnostics(&compatibleWS, compatible, reference, kept[reference])...)
+				out = append(out, listDefinitionDiagnostics(judgedWS, modIndex, reference, kept[reference])...)
 			}
 
 			return out
@@ -156,12 +140,12 @@ func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, e
 		func() []Diagnostic {
 			var out []Diagnostic
 			for _, relPath := range paths {
-				out = append(out, listPathDiagnostics(&compatibleWS, compatible, relPath)...)
+				out = append(out, listPathDiagnostics(judgedWS, modIndex, relPath)...)
 			}
 
 			return out
 		},
-		func() []Diagnostic { return listSharedLocalizations(&compatibleWS, compatible, shared) },
+		func() []Diagnostic { return listSharedLocalizations(judgedWS, modIndex, localizations) },
 		func() []Diagnostic { return listDescriptors(judgedWS) },
 		func() []Diagnostic { return listStaleDumps(judgedWS) },
 		func() []Diagnostic { return listUnmountedFolders(judgedWS) },
@@ -179,13 +163,12 @@ func (s *Service) makeReport(ws *workspace.Workspace, order []string) (Report, e
 	diagnostics := dropRepeatedTies(slices.Concat(results...))
 	pairs := record.IgnoredPairs
 	resolveDiagnostics(judgedWS, diagnostics, ids, declared, pairs)
-	pairDiagnostics := listPairDiagnostics(judgedWS, compatible, diagnostics, pairs)
+	pairDiagnostics := listPairDiagnostics(judgedWS, modIndex, diagnostics, pairs)
 	report := groupReport(ws, slices.Concat(diagnostics, pairDiagnostics), ids, s.listExternal())
 	if isPreview {
-		previous := ws.Index.Narrow(checked)
 		report.Changes = append(
-			listDefinitionChanges(judgedWS, previous, compatible, kept),
-			listPathChanges(previous, compatible, paths)...,
+			listDefinitionChanges(judgedWS, ws.Index, modIndex, kept),
+			listPathChanges(ws.Index, modIndex, paths)...,
 		)
 		slices.SortFunc(report.Changes, func(first, second WinnerChange) int {
 			return cmp.Or(
@@ -218,12 +201,9 @@ func listOwnSites(modIndex *index.Index) (definitions, localizations []index.Sit
 func findKept(
 	ws *workspace.Workspace, modIndex *index.Index, definitions []index.Site,
 ) (map[lang.Reference]index.Winner, []lang.Reference) {
-	covered := slices.DeleteFunc(slices.Clone(definitions), func(site index.Site) bool {
-		return !modIndex.Covers(site.File)
-	})
 	kept := make(map[lang.Reference]index.Winner)
 	var defined []lang.Reference
-	for _, reference := range listUnique(covered, modIndex.ToReference) {
+	for _, reference := range listUnique(definitions, modIndex.ToReference) {
 		if winner, ok := modIndex.FindKept(ws.Schema, reference); ok {
 			kept[reference] = winner
 			defined = append(defined, reference)
@@ -246,7 +226,8 @@ func listDeclared(ws *workspace.Workspace) map[[2]string]bool {
 
 func listDescriptors(ws *workspace.Workspace) []Diagnostic {
 	var diagnostics []Diagnostic
-	for _, mod := range ws.Order {
+	loaded := ws.ListLoaded()
+	for _, mod := range loaded {
 		descriptor := mod.Descriptor
 		if descriptor.Path == "" {
 			continue
@@ -257,8 +238,18 @@ func listDescriptors(ws *workspace.Workspace) []Diagnostic {
 			Line:  1,
 			Range: jomini.ToLineRange(1),
 		}}
+		var missing []string
 		for _, dependency := range mod.Lacks {
-			depTitle := cmp.Or(dependency.Title, dependency.ID)
+			missing = append(missing, cmp.Or(dependency.Title, dependency.ID))
+		}
+
+		for _, id := range mod.Needs {
+			if !slices.ContainsFunc(loaded, func(other workspace.Mod) bool { return other.ID == id }) {
+				missing = append(missing, ws.DescribeMod(id))
+			}
+		}
+
+		for _, depTitle := range missing {
 			modTitle := ws.DescribeMod(mod.ID)
 			diagFacts := lang.DescribeReference(lang.Reference{Name: depTitle})
 			diagFacts["mod"] = modTitle
@@ -280,11 +271,11 @@ func listStaleDumps(ws *workspace.Workspace) []Diagnostic {
 	dumpsVersion := cmp.Or(dumps.Version, "a version PMT does not know")
 	diagFacts := map[string]string{
 		"dumps":   dumpsVersion,
-		"version": ws.Schema.Version,
+		"version": ws.Installed,
 	}
 
 	return []Diagnostic{makeDiagnostic(
-		ws.Index, checkStaleDumps, diagFacts, nil, dumpsVersion, ws.Schema.Version,
+		ws.Index, checkStaleDumps, diagFacts, nil, dumpsVersion, ws.Installed,
 	)}
 }
 
@@ -335,7 +326,7 @@ func (s *Service) listEditorDiagnostics(
 		}
 	}
 
-	for _, mod := range judgedWS.Order {
+	for _, mod := range judgedWS.ListLoaded() {
 		if mod.Descriptor.Path != "" {
 			paths = append(paths, mod.Descriptor.Path)
 		}

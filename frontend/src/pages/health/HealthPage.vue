@@ -6,8 +6,8 @@ import { computed, onActivated, onDeactivated, shallowRef, useTemplateRef, watch
 import { useRouter } from "vue-router";
 
 import { useShown } from "@/app/pages";
-import LeftOutMark from "@/components/LeftOutMark.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
+import ModName from "@/components/ModName.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import { countDiagnostics, describeCount, describeError, joinSegments } from "@/lib/format";
 import { useSavedPixelSize } from "@/lib/splitter";
@@ -210,7 +210,7 @@ const rail = computed((): { title: string; rows: RailRow[] }[] =>
       rows: mods.value.filter((workspaceMod) => !workspaceMod.external).map(toModRow),
     },
     {
-      title: "External Mods · not yours to fix",
+      title: "External Mods",
       rows: mods.value.filter((workspaceMod) => workspaceMod.external).map(toModRow),
     },
     {
@@ -337,7 +337,12 @@ function openRow(diagnostic: Diagnostic): void {
               >
                 <UIcon :name="railRow.icon" class="size-3.5 text-toned" />
               </span>
-              <span class="min-w-0 grow truncate font-medium">{{ railRow.label }}</span>
+              <ModName
+                v-if="railRow.mod"
+                :mod="railRow.mod"
+                class="min-w-0 grow truncate font-medium"
+              />
+              <span v-else class="min-w-0 grow truncate font-medium">{{ railRow.label }}</span>
               <UTooltip v-if="railRow.mod?.external" text="External mod">
                 <UIcon
                   name="i-lucide-package"
@@ -345,8 +350,10 @@ function openRow(diagnostic: Diagnostic): void {
                   aria-label="External mod"
                 />
               </UTooltip>
-              <LeftOutMark v-if="railRow.mod?.leftOut" />
-              <SeverityCounts v-if="railRow.counts" :counts="railRow.counts" />
+              <SeverityCounts
+                v-if="railRow.counts && !railRow.mod?.disabled"
+                :counts="railRow.counts"
+              />
               <span
                 v-else-if="railRow.lines !== undefined"
                 class="shrink-0 text-11 text-toned tabular-nums"

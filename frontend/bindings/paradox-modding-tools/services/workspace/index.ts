@@ -14,6 +14,7 @@ export type {
     FileEdit,
     FileText,
     Hunk,
+    Install,
     KnownMods,
     ListedWorkspace,
     Mod,

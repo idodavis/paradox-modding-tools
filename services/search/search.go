@@ -209,7 +209,7 @@ func (s *Service) SearchFiles(searchText string, limit int) []workspace.Place {
 		return nil
 	}
 
-	positions := slices.Concat(ws.Index.ListOwnFiles(), ws.Install.ListOwnFiles())
+	positions := slices.Concat(ws.Index.ListScanned(), ws.Install.ListOwnFiles())
 	parsed := match.ParseSearch(searchText)
 	hits := match.List(
 		parsed,

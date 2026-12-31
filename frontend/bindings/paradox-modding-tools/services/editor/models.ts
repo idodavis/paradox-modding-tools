@@ -241,6 +241,11 @@ export interface Renaming {
      * them from another definition of that name too.
      */
     "keptKeys": string[] | null;
+
+    /**
+     * SkippedMods are the ids of the disabled mods that have the old name too, and keep it.
+     */
+    "skippedMods": string[] | null;
 }
 
 /**

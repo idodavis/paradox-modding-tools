@@ -94,7 +94,8 @@ func ScanMods(
 }
 
 // ScanFiles rescans changed mod files from disk and unlists deleted ones, returning an error if
-// any file belongs to the install.
+// any file belongs to the install. It has schema know what the mods that i answers for declare, and
+// rescans the other files that this gives another meaning.
 func (i *Index) ScanFiles(schema *lang.Schema, changed []game.File) error {
 	installFiles := i.countInstallFiles()
 	for _, file := range changed {
@@ -103,7 +104,7 @@ func (i *Index) ScanFiles(schema *lang.Schema, changed []game.File) error {
 		}
 	}
 
-	var positions []int32
+	var positions, dropped []int32
 	relisted := false
 	for _, file := range changed {
 		pos, known := i.FindFile(file.Path)
@@ -122,9 +123,9 @@ func (i *Index) ScanFiles(schema *lang.Schema, changed []game.File) error {
 		}
 
 		relisted = relisted || !known || deleted
-		i.Occurrences[pos], i.Texts[pos] = nil, nil
 		if deleted {
 			i.Unlist(file.FoldedPath)
+			dropped = append(dropped, pos)
 		} else {
 			positions = append(positions, pos)
 		}
@@ -135,23 +136,46 @@ func (i *Index) ScanFiles(schema *lang.Schema, changed []game.File) error {
 	}
 
 	kept := listKeptSetups(schema, i.Mounts)
-	for _, pos := range i.listReread(schema.Setups, kept) {
-		if !slices.Contains(positions, pos) {
-			positions = append(positions, pos)
+	redeclared := schema.SetDeclared(i.Mounts, changed, i.unread, kept, ParseFile)
+	positions = slices.Concat(
+		positions, i.listReread(schema.Setups, kept), i.listCalling(schema, redeclared),
+	)
+	slices.Sort(positions)
+	positions = slices.Compact(positions)
+
+	// The postings find the calls by the occurrences, so these change after it.
+	for _, pos := range slices.Concat(positions, dropped) {
+		i.Occurrences[pos], i.Texts[pos] = nil, nil
+	}
+
+	i.scanFiles(schema, positions, func(int) {})
+	i.setSetups(schema.Setups, kept)
+	if relisted || len(positions) > 0 {
+		i.buildPostings()
+	}
+
+	return nil
+}
+
+// listCalling returns the scanned files that name one of the given declarations, those of the mods
+// that i does not answer for too, so that their calls are right once it does.
+func (i *Index) listCalling(schema *lang.Schema, declarations []lang.Reference) []int32 {
+	origins := make([]string, len(i.Roots))
+	for pos, root := range i.Roots {
+		origins[pos] = root.Origin
+	}
+
+	var calling []int32
+	all, installFiles := i.Narrow(origins), i.countInstallFiles()
+	for _, declaration := range declarations {
+		for _, site := range all.ListReferencesTo(schema, declaration.Database, declaration.Name) {
+			if site.File >= installFiles && i.IsListed(site.File) {
+				calling = append(calling, site.File)
+			}
 		}
 	}
 
-	schema.SetDeclared(i.Mounts, changed, i.unread, kept, ParseFile)
-
-	var lock sync.RWMutex
-	for _, pos := range positions {
-		i.buildFile(&lock, schema, pos)
-	}
-
-	i.setSetups(schema.Setups, kept)
-	i.buildPostings()
-
-	return nil
+	return calling
 }
 
 func listUnread(mounts *game.Mounts) map[string]bool {

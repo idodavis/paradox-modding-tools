@@ -4,6 +4,7 @@ import { computed, ref, shallowRef } from "vue";
 
 import ColorPicker from "@/components/ColorPicker.vue";
 import FileSelector from "@/components/FileSelector.vue";
+import TermInfo from "@/components/TermInfo.vue";
 import { describePicture } from "@/lib/format";
 import { listingQuery, writeListing } from "@/queries/publish";
 import { headerQuery } from "@/queries/workspace";
@@ -80,14 +81,21 @@ function updateMonth(index: number, text: string): void {
 <template>
   <div class="flex flex-col gap-5">
     <UFormField
-      label="External Mod"
-      description="Someone else's mod, which your mods are checked against. PMT keeps it read only and never publishes it, and Health keeps its problems out of your totals."
+      :description="
+        mod.workshop
+          ? 'Always on for a Workshop copy: Steam writes over changes to it.'
+          : 'Read-only, and never published.'
+      "
       orientation="horizontal"
       :ui="{ root: 'px-0' }"
     >
+      <template #label>
+        <span class="flex items-center gap-2">External Mod <TermInfo term="external mod" /></span>
+      </template>
       <USwitch
         :model-value="mod.external"
         :disabled="mod.workshop"
+        :checked-icon="mod.workshop ? 'i-lucide-lock' : undefined"
         @update:model-value="setExternal"
       />
     </UFormField>

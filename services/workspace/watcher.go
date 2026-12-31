@@ -180,7 +180,7 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 
 		descriptor := files.Join(place.Root, current.Game.Descriptor)
 		if place.RelativePath == "" || files.FoldPath(descriptor) == place.FoldedPath {
-			w.refreshModsLocked(nil)
+			w.refreshModsLocked()
 			current = w.Current()
 			changes[position].Descriptor = true
 		}
@@ -207,8 +207,8 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 		return errors.Join(failure, err)
 	}
 
-	next := *current
-	next.Index = nextIndex
+	next := current.clone()
+	next.setIndex(nextIndex)
 	next.putIndexLocked()
 
 	return failure
@@ -245,7 +245,7 @@ func (w *Workspace) listChanged(place Place, deleted bool) ([]game.File, error) 
 		}
 	}
 
-	for _, position := range w.Index.ListOwnFiles() {
+	for _, position := range w.Index.ListScanned() {
 		if file := w.Index.Files[position]; files.IsWithin(place.Path, file.Path) {
 			listed = append(listed, file)
 		}

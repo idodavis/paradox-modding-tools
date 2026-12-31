@@ -99,7 +99,7 @@ func (s *Service) watchDigest(ctx context.Context) {
 		}
 
 		hasPatch := slices.ContainsFunc(ws.Patches, func(gamePatch patch.Patch) bool {
-			return !gamePatch.Local && game.IsInstalled(gamePatch.Version, ws.Schema.Version)
+			return !gamePatch.Local && game.IsInstalled(gamePatch.Version, ws.Installed)
 		})
 		if hasPatch {
 			return
@@ -239,8 +239,8 @@ func (s *Service) ListPatches() ([]ListedPatch, error) {
 		item.Release = game.ResolveRelease(item.Version)
 		item.Beta = patches.IsBeta(item.Version)
 		item.Mods = []string{}
-		item.Installed = game.IsInstalled(item.Version, ws.Schema.Version)
-		for _, mod := range ws.Order {
+		item.Installed = game.IsInstalled(item.Version, ws.Installed)
+		for _, mod := range ws.ListLoaded() {
 			matches, _ := patch.MatchVersion(mod.Descriptor.SupportedVersion, item.Version)
 			if matches && !mod.External {
 				item.Mods = append(item.Mods, mod.ID)
@@ -303,7 +303,7 @@ func (s *Service) ListTies() ([]Tie, error) {
 
 	keyCounts := make(map[string]map[string]int)
 	ties := []Tie{}
-	for _, mod := range ws.Order {
+	for _, mod := range ws.ListLoaded() {
 		for _, gamePatch := range ws.ListModPatches(mod.ID) {
 			for _, article := range gamePatch.Articles {
 				count := countMatchingFiles(relsByMod[mod.ID], article.Folders)

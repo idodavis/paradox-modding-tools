@@ -390,7 +390,7 @@ func ClearRecords(records []Record) []Record {
 }
 
 func (s *Schema) newWalker(tree *jomini.Tree, file game.File, records []Record) *walker {
-	mods := s.mods.Load()
+	mods := s.loadDeclared()
 	if mods == nil {
 		mods = &modDeclared{}
 	}

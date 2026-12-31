@@ -40,6 +40,7 @@ type CopyRequest struct {
 const (
 	publishFlag  = "--steam-publish"
 	detailsFlag  = "--steam-details"
+	requiredFlag = "--steam-required"
 	statusFlag   = "--steam-status"
 	downloadFlag = "--steam-download"
 )
@@ -58,6 +59,14 @@ var (
 			}
 
 			return json.NewEncoder(os.Stdout).Encode(details)
+		},
+		requiredFlag: func(client *Client, request CopyRequest) error {
+			titles, err := client.FetchRequired(request.WorkshopID)
+			if err != nil {
+				return err
+			}
+
+			return json.NewEncoder(os.Stdout).Encode(titles)
 		},
 		statusFlag: func(*Client, CopyRequest) error {
 			if user := api.userInterface(); user == 0 || !api.isLoggedOn(user) {

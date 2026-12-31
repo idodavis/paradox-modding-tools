@@ -650,12 +650,16 @@ func (s *Service) describeWorkspace() (string, error) {
 	}
 
 	state := s.Workspace.State()
+	version := cmp.Or(state.Install.Version, ws.Schema.Version)
+	if state.Install.UpdatedSince {
+		version += ", updated since"
+	}
 
 	var guide strings.Builder
 	fmt.Fprintf(
 		&guide,
-		"Game: %s %s, installed at %s. Its files are read only.\n",
-		state.Game.Name, state.Install.Version, state.Install.Path,
+		"Game: %s %s, installed at %s. Its files are read-only.\n",
+		state.Game.Name, version, state.Install.Path,
 	)
 	fmt.Fprintf(
 		&guide, "Language: %s, beside the base language, %s.\n",
@@ -668,14 +672,18 @@ func (s *Service) describeWorkspace() (string, error) {
 
 	guide.WriteString("\nMods in load order:\n")
 	for _, mod := range s.Workspace.ListMods() {
-		missing := ""
-		if mod.Broken {
-			missing = ", a folder that is missing"
+		var state string
+		switch {
+		case mod.Broken:
+			state = ", a folder that is missing"
+
+		case mod.Disabled:
+			state = ", disabled: its files can be read and changed, but what they define is not loaded"
 		}
 
 		fmt.Fprintf(
 			&guide, "- %s (id %s): %s%s\n",
-			mod.Descriptor.Name, mod.ID, mod.Folder, missing,
+			mod.Descriptor.Name, mod.ID, mod.Folder, state,
 		)
 	}
 

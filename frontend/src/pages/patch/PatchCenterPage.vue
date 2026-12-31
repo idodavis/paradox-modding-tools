@@ -12,6 +12,8 @@ import { useRouter } from "vue-router";
 import { findCommand, LAUNCHES } from "@/app/commands";
 import { useShown } from "@/app/pages";
 import FactText from "@/components/FactText.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
+import LaunchButton from "@/components/LaunchButton.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
@@ -246,14 +248,11 @@ function show(version: string): void {
               <FactText :segments="staleDumps.sentence" /> {{ advice }}
             </p>
             <span class="grow" />
-            <UContextMenu :items="LAUNCHES.filter((command) => command.when())">
-              <UButton
-                label="Start the game to write its documentation"
-                icon="i-lucide-play"
-                size="sm"
-                @click="LAUNCHES[0]?.onSelect?.($event)"
-              />
-            </UContextMenu>
+            <LaunchButton
+              :launches="LAUNCHES"
+              label="Start the game to write its documentation"
+              size="sm"
+            />
             <UButton
               label="Show me how"
               variant="ghost"
@@ -266,8 +265,8 @@ function show(version: string): void {
             <div class="flex h-13 shrink-0 items-center gap-3 border-b border-default px-6">
               <h1 class="text-16">Your Mods</h1>
               <span class="min-w-0 truncate text-12 text-dimmed">
-                What changed between the version each mod is made for and the game's
-                {{ state?.install.version }}
+                What changed between the version each mod is made for and the installed one
+                <template v-if="state">(<InstallVersion :install="state.install" />)</template>
               </span>
               <span class="grow" />
               <UButton
@@ -282,8 +281,8 @@ function show(version: string): void {
               class="flex shrink-0 items-center gap-3 border-b border-default bg-muted px-6 py-2 text-12 text-toned"
             >
               <UIcon name="i-lucide-triangle-alert" class="size-3.5 shrink-0 text-warning" />
-              PMT does not know what {{ state?.install.version }} changed. The newest changes it
-              knows are {{ knownUntil }}'s, and nothing after that is counted here.
+              PMT does not know what the installed version changed. The newest changes it knows are
+              {{ knownUntil }}'s, and nothing after that is counted here.
             </p>
             <YourMods class="min-h-0 flex-1" />
           </section>

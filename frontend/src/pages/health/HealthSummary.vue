@@ -6,7 +6,6 @@ import { computed } from "vue";
 
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import FactText from "@/components/FactText.vue";
-import LeftOutMark from "@/components/LeftOutMark.vue";
 import LoadOrder from "@/components/LoadOrder.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
@@ -16,8 +15,6 @@ import {
   describeCount,
   describeTime,
   joinSegments,
-  list,
-  listLeftOut,
   listSiteKeys,
   plural,
   splitSubject,
@@ -94,7 +91,7 @@ const groups = computed(() => keyBy(report.mods ?? [], (group) => group.mod));
 /** Each of the user's own mods with its group and its worst diagnostics. */
 const modRows = computed(() =>
   mods
-    .filter((mod) => !mod.external)
+    .filter((mod) => !mod.external && !mod.disabled)
     .map((mod) => {
       const group = groups.value[mod.id];
       const worst = (group?.diagnostics ?? []).slice(0, MOD_ROWS_SHOWN).map((diagnostic) => ({
@@ -139,8 +136,6 @@ const topRepeated = computed(() => top.value.some((row) => row.count > 1));
 const checks = computed(() =>
   (report.conflicts.checks ?? []).filter((check) => check.severity !== Severity.SeverityInfo),
 );
-/** The mods left out of the conflict checks, as a phrase, or "" for none. */
-const leftOut = computed(() => list(listLeftOut(mods)));
 /** The conflicts' info, in plain words. */
 const infoChecks = computed(() =>
   INFO_WORDS.flatMap((row) => {
@@ -164,13 +159,10 @@ const panels = computed(() => [
       report.conflicts,
       report.conflicts.phrases?.[report.conflicts.worst] ?? "",
     ),
-    note: [
-      ...(severities.value ?? []).flatMap(({ key, fix }) =>
+    note: (severities.value ?? [])
+      .flatMap(({ key, fix }) =>
         fix && key === report.conflicts.worst ? [] : (report.conflicts.phrases?.[key] ?? []),
-      ),
-      leftOut.value && `${leftOut.value} left out`,
-    ]
-      .filter(Boolean)
+      )
       .join(" · "),
     footer: "Open workspace compatibility",
   },
@@ -307,7 +299,6 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
                     <span class="grow truncate font-medium text-highlighted">{{
                       modRow.mod.descriptor.name
                     }}</span>
-                    <LeftOutMark v-if="modRow.mod.leftOut" />
                     <SeverityCounts :counts="modRow.group?.counts" />
                   </span>
                   <UTooltip text="Problems by severity, against the mod with the most">

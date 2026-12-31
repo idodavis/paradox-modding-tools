@@ -57,8 +57,8 @@ export function ListErrorLog(): $CancellablePromise<$models.ErrorLog> {
 }
 
 /**
- * ListOverview counts each mod's definitions, files and unique localization keys, along with the
- * dependency mods it is judged against.
+ * ListOverview counts each loaded mod's definitions, files and unique localization keys, along with
+ * the dependency mods it is judged against.
  */
 export function ListOverview(): $CancellablePromise<$models.Overview[] | null> {
     return $Call.ByID(147932697);

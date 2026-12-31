@@ -362,6 +362,9 @@ type Renaming struct {
 	// KeptKeys lists the localization keys built from the old name that stay, since the game builds
 	// them from another definition of that name too.
 	KeptKeys []string `json:"keptKeys"`
+
+	// SkippedMods are the ids of the disabled mods that have the old name too, and keep it.
+	SkippedMods []string `json:"skippedMods"`
 }
 
 // Rename returns the edits renaming the key at 1-based line and column across writable mod files,
@@ -414,7 +417,35 @@ func (s *Service) Rename(filePath string, line, column int, newName string) (Ren
 
 	fileEdits, err := makeRenameEdits(ws, edits)
 
-	return Renaming{Edits: fileEdits, KeptKeys: kept}, err
+	return Renaming{
+		Edits:       fileEdits,
+		KeptKeys:    kept,
+		SkippedMods: listSkippedMods(ws, place, reference),
+	}, err
+}
+
+func listSkippedMods(
+	ws *workspace.Workspace, place workspace.Place, reference lang.Reference,
+) []string {
+	isDisabled := func(mod workspace.Mod) bool { return mod.Disabled }
+	if !slices.ContainsFunc(ws.Order, isDisabled) {
+		return nil
+	}
+
+	seen := ws.SeeAll()
+	naming := make(map[string]bool)
+	for _, site := range listOccurrences(seen, place, reference) {
+		naming[seen.Index.File(site).Origin] = true
+	}
+
+	var skipped []string
+	for _, mod := range ws.Order {
+		if mod.Disabled && naming[mod.ID] {
+			skipped = append(skipped, mod.ID)
+		}
+	}
+
+	return skipped
 }
 
 // renameReference adds, by path, the edits that write newName wherever a writable mod file defines
@@ -508,7 +539,7 @@ func writeConstant(site workspace.Site, name string) string {
 
 // ListDocumentSymbols returns filePath's nested outline definitions or localization entries.
 func (s *Service) ListDocumentSymbols(filePath string) ([]DocumentSymbol, error) {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, err := s.Workspace.OpenWorkspaceFor(filePath)
 	if err != nil {
 		return nil, err
 	}

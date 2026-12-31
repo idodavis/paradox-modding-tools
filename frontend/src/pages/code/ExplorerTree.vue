@@ -186,6 +186,7 @@ watch(buildStyles, (css) => rootSheet.replaceSync(css), { immediate: true });
 watch(() => git.repositories, markGit);
 // Setting the git marks draws the rows again, with their review marks.
 watch(() => agent.reviews, markGit);
+watch(() => roots.map((root) => workspace.isDisabled(root.origin)).join(), markGit);
 watch(() => editor.activeFile()?.foldedPath, follow);
 watch(() => editor.viewOf(editor.activeTab()), dimUndrawable);
 watchDebounced(filter, (query) => void filterRows(query), { debounce: 200 });
@@ -282,26 +283,35 @@ function mount(): void {
 
 /**
  * Returns the CSS of the root rows: a bar in the origin's color, and the name too where mods are colored.
- * Their quiet words are set as the section headers' "read only" is.
+ * Their quiet words are set as the section headers' "read-only" is.
  */
 function buildStyles(): string {
   return roots
     .map((root, index) => {
       const row = CSS.escape(`${labels.value[index]}/`);
       const color = workspace.markColor(root.origin);
-      const text = workspace.isColored() ? `color: ${color};` : "";
+      const colored = workspace.isColored() ? `color: ${color};` : "";
+      const isDisabled = workspace.isDisabled(root.origin);
+      const text = isDisabled ? "color: var(--fg-3);" : colored;
 
       return `[data-item-path="${row}"] { font-weight: 600; ${text} border-radius: 0; box-shadow: inset 3px 0 0 ${color}; }
+        [data-item-path="${row}"] [data-item-section="content"] { text-decoration: ${isDisabled ? "line-through" : "none"}; }
         [data-item-path="${row}"] [data-item-section="decoration"] { font-size: var(--text-11); font-weight: 400; }`;
     })
     .join("\n");
 }
 
 /**
- * markRoot returns the mark at the end of a root's row: quiet words for the
- * agent folder, a package and a lock for an external mod, a lock for the game.
+ * markRoot returns the mark at the end of a root's row: quiet words for the agent folder and a
+ * disabled mod, a package and a lock for an external mod, a lock for the game.
  */
 function markRoot(root: Place | undefined): FileTreeRowDecoration | null {
+  if (root && workspace.isDisabled(root.origin)) {
+    const words = "disabled";
+
+    return { text: words, parts: [{ text: words, color: "var(--fg-3)" }], title: "Disabled" };
+  }
+
   if (root?.origin === ORIGIN_AGENT_FOLDER) {
     const words = "agent folder";
 
@@ -315,8 +325,8 @@ function markRoot(root: Place | undefined): FileTreeRowDecoration | null {
   if (!root?.readOnly) return null;
 
   return workspace.isExternal(root.origin)
-    ? { icon: EXTERNAL, title: "External mod, read only" }
-    : { icon: "file-tree-icon-lock", title: "Read only" };
+    ? { icon: EXTERNAL, title: "External mod, read-only" }
+    : { icon: "file-tree-icon-lock", title: "Read-only" };
 }
 
 /**

@@ -45,9 +45,10 @@ export function toAddedMod(mod: Mod | undefined, newMod: NewMod | null = null): 
     color: mod?.color ?? "",
     calendar: mod?.calendar ?? { eras: null, months: null },
     workshopId: mod?.workshopId ?? "",
-    leftOut: mod?.leftOut ?? false,
+    disabled: mod?.disabled ?? false,
     external: mod?.external ?? false,
     base: mod?.base ?? "",
     new: newMod,
+    before: "",
   };
 }

@@ -62,7 +62,11 @@ const groups = computed(() =>
   [
     { legend: "Playsets", items: playsets.value.map(toPlaysetItem) },
     { legend: "Local Mods", items: mods.value.filter((mod) => !mod.external).map(toItem) },
-    { legend: "Steam Workshop", items: mods.value.filter((mod) => mod.external).map(toItem) },
+    {
+      legend: "Steam Workshop",
+      note: "Added as external mods, read-only.",
+      items: mods.value.filter((mod) => mod.external).map(toItem),
+    },
   ]
     .map((group) => ({
       ...group,
@@ -164,10 +168,13 @@ function toPlaysetItem({ id, name, folders, offFolders }: Playset): Item {
           v-for="group in groups"
           :key="group.legend"
           v-model="ticked"
-          :legend="group.legend"
           :items="group.items"
           :ui="ROW_UI"
         >
+          <template #legend>
+            {{ group.legend }}
+            <span v-if="group.note" class="ms-1.5 font-normal">{{ group.note }}</span>
+          </template>
           <template #label="{ item }">
             <ModAvatar v-if="item.mod" :mod="item.mod" size="xs" />
             <UIcon v-else name="i-lucide-list-ordered" class="mx-0.5 size-5 shrink-0 text-dimmed" />

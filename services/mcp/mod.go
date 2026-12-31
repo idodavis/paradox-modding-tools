@@ -144,7 +144,7 @@ func (s *Service) addGameTools(server *sdk.Server) {
 		Name:  "launch_game",
 		Title: "Start the game",
 		Description: "Starts the game in debug mode with the open workspace's mods, in their load " +
-			"order and without those the user turned off, and answers once it has started. It " +
+			"order and without the disabled ones, and answers once it has started. It " +
 			"refuses while the game or the Paradox Launcher runs: ask the user to close it. " +
 			"The game takes a while to load; read_error_log reads what it wrote after.",
 	}, answer(func(struct{}) (string, error) {
@@ -571,7 +571,7 @@ func (s *Service) writeMissingLocalizations(request missingLocalizationRequest) 
 	}
 
 	mod, _ := s.Workspace.LookupMod(request.Mod)
-	missing := health.ListScaffolds(ws.Index, mod, request.Language)
+	missing := health.ListScaffolds(ws, mod, request.Language)
 	if len(missing) == 0 {
 		return nil, fmt.Errorf(
 			"%s lacks no localization key in %s",

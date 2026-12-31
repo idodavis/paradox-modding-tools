@@ -42,8 +42,14 @@ const { data: report } = useQuery(() => ({
   enabled: workspace.isOpen(),
 }));
 
-/** The game's version, where every mod's patches end. */
-const end = computed(() => state.value?.install.version ?? "");
+/** The game's version, or "" while it is not known, when no mod's own can be compared with it. */
+const installed = computed(() => {
+  const install = state.value?.install;
+
+  return install && !install.updatedSince ? install.version : "";
+});
+/** Where every mod's patches end. */
+const end = computed(() => installed.value || "the installed version");
 /** The versions with known changes, newest first. */
 const versions = computed(() =>
   (patches.value ?? []).filter((patch) => patch.known && !patch.beta).map((patch) => patch.version),
@@ -58,7 +64,9 @@ const cards = computed(() => {
   );
   const tied = groupBy(ties.value ?? [], (tie) => tie.modId);
 
-  return workspace.listMods().map((mod) => {
+  const loaded = workspace.listMods().filter((mod) => !mod.disabled);
+
+  return loaded.map((mod) => {
     const byKind = groupBy(diagnostics[mod.id] ?? [], (diagnostic) => diagnostic.kind ?? "");
     const renamed = byKind[CheckKind.KindPatchRenamed] ?? [];
     const removed = byKind[CheckKind.KindPatchRemoved] ?? [];
@@ -101,7 +109,7 @@ const ranked = computed(() =>
 );
 /**
  * The list's groups: the user's mods that have something to do, those that
- * have nothing, and the mods of others, which are shown and never patched.
+ * have nothing, and the external mods, which are shown and never patched.
  */
 const groups = computed(() => {
   const own = ranked.value.filter((card) => !card.mod.external);
@@ -110,7 +118,7 @@ const groups = computed(() => {
     { title: "", cards: own.filter((card) => !card.quiet) },
     { title: `Made for ${end.value}, nothing to do`, cards: own.filter((card) => card.quiet) },
     {
-      title: "External Mods · not yours to fix",
+      title: "External Mods",
       cards: ranked.value.filter((card) => card.mod.external),
     },
   ].filter((group) => group.cards.length);
@@ -247,13 +255,18 @@ function describeVerdict(
 }
 
 function describeRange({ mod }: Card): string {
-  return `${mod.start || (mod.judged && mod.descriptor.supportedVersion) || "no version"} → ${end.value}`;
+  const { supportedVersion } = mod.descriptor;
+  const isReadable = mod.judged || !installed.value;
+
+  return `${mod.start || (isReadable && supportedVersion) || "no version"} → ${end.value}`;
 }
 
 function describeEmpty({ mod }: Card): string {
   if (mod.start) return "Nothing the patches changed is in this mod.";
   if (mod.judged)
     return `PMT knows no patch between ${mod.descriptor.supportedVersion} and ${end.value} yet.`;
+  if (!installed.value)
+    return "PMT does not know the installed version yet. Start the game once so that PMT can read it.";
   if (mod.external)
     return "This mod names no game version PMT can read, so PMT cannot count the patches for it.";
 
@@ -391,14 +404,17 @@ function describeEmpty({ mod }: Card): string {
                 :to="{ name: 'code', params: { id: workspace.activeId() } }"
               />
             </div>
-            <!-- Someone else's mod is never patched, and one made for the -->
+            <!-- An external mod is never patched, and one made for the -->
             <!-- game's version has nothing to pick or mark. -->
             <div
               v-if="!current.mod.external && !(current.mod.judged && current.mod.start === end)"
               class="flex h-10 shrink-0 items-center gap-2 border-b border-default bg-elevated px-4 text-12 text-dimmed"
             >
               <template v-if="!current.mod.judged">
-                <span>No version given, so PMT compares from</span>
+                <span
+                  >{{ installed ? "No version given" : "The installed version is not known" }}, so
+                  PMT compares from</span
+                >
                 <USelectMenu
                   :model-value="current.mod.base || undefined"
                   :items="versions"

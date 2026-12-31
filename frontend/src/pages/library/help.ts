@@ -7,7 +7,7 @@ export const LIBRARY_START = [
 export const LIBRARY_HELP = [
   {
     heading: "Workspaces",
-    text: "A workspace is one game install plus the mods you load with it. The active one is at the top; open another's card to make it active.",
+    text: "A workspace is one game install plus the mods you load with it. The active one is at the top, and the others below by game. Open a card, by click, Enter or Space, to make its workspace active. A right click on a card opens its menu.",
   },
   {
     heading: "Removing a Workspace",
@@ -15,7 +15,15 @@ export const LIBRARY_HELP = [
   },
   {
     heading: "New Mod and New Workspace",
-    text: "New mod makes a mod in the open workspace, or opens New Workspace with one if none is open. New workspace opens New Workspace.",
+    text: "New mod makes a mod and a workspace for it. New workspace makes one with mods you have, or none. Create a new mod, in the search, adds one to the open workspace.",
+  },
+  {
+    heading: "Game Installs",
+    text: "Game installs lists each game's installs, adds one, changes a folder, and removes one that no workspace uses.",
+  },
+  {
+    heading: "Updated Since",
+    text: "An install marked updated since was updated after PMT last read its version. Start the game once, and PMT reads the version from its log.",
   },
   {
     heading: "Launching the Game",

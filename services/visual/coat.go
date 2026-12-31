@@ -278,7 +278,7 @@ func (s *Service) ResolveCoat(filePath, key string, picks map[string]string) (Co
 func (s *Service) openCoat(
 	filePath, key string,
 ) (*workspace.Workspace, *workspaceFinder, coatRules, int32, error) {
-	ws, rules, err := s.openCoatRules()
+	ws, rules, err := s.openCoatRules(filePath)
 	if err != nil {
 		return nil, nil, coatRules{}, 0, err
 	}

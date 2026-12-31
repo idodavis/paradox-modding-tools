@@ -2097,7 +2097,7 @@ async function confirmBypass(
     title: `Let ${agent.name} use ${subject}?`,
     body:
       `With ${subject}, ${agent.name} changes files and runs commands without asking PMT. ` +
-      "PMT cannot keep it off the game's files or your external mods then.",
+      "PMT cannot keep it off the game's files or the external mods then.",
     confirm: `Use ${subject}`,
     destructive: true,
   });

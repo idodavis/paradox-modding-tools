@@ -329,7 +329,10 @@ function submit(): void {
       >
         <UIcon name="i-lucide-activity" class="size-4 shrink-0 text-dimmed" />
         <span class="grow text-start">Health</span>
-        <SeverityCounts :counts="tally?.counts" />
+        <span v-if="workspace.isDisabled(modId)" class="text-dimmed"
+          >Not checked while disabled</span
+        >
+        <SeverityCounts v-else :counts="tally?.counts" />
         <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0 text-dimmed" />
       </UButton>
       <div v-if="job" class="flex items-start gap-2 text-12">

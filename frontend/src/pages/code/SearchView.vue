@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "@pinia/colada";
 import { useEventBus, watchDebounced } from "@vueuse/core";
 import { sumBy } from "es-toolkit";
 
+import ModName from "@/components/ModName.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { confirm } from "@/lib/feedback";
 import { plural } from "@/lib/format";
@@ -235,7 +236,7 @@ const { mutate: replaceAll } = useMutation({
           >
             <template #label>
               <span class="flex items-center gap-1.5 text-12 text-toned">
-                <OriginChip :origin="origin" dot />{{ workspace.originName(origin) }}
+                <OriginChip :origin="origin" dot /><ModName :origin="origin" />
               </span>
             </template>
           </UCheckbox>

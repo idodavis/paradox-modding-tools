@@ -115,7 +115,7 @@ func (s *Service) DescribeLexiconKey(id, key string) (HoverCard, error) {
 	}
 
 	lastDescription := ""
-	allPatches := ws.Patches.ListRange(beforeAllVersions, ws.Schema.Version)
+	allPatches := ws.Patches.ListRange(beforeAllVersions, ws.Installed)
 	for version, change := range allPatches.Changes(lexDB.Database) {
 		if change.Key == key {
 			hoverCard.History = append(hoverCard.History, HoverCardRow{

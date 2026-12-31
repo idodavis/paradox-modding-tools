@@ -40,7 +40,7 @@ and EU5 1.4.9. PMT is unofficial and not affiliated with Paradox Interactive.
 | **[Publish](docs/FEATURES.md#publish):** write your Steam Workshop page, see what an upload will change, and upload it. | **[Pop-out windows](docs/FEATURES.md#pop-out-windows):** put Health, Almanac, the Terminal, the wiki or any tab on your second screen. |
 
 PMT also has git, a terminal, the game's wiki beside your file, PNG and TGA to DDS, and
-[external mods](docs/FEATURES.md#external-mods), for checking your mod against other people's.
+[external mods](docs/FEATURES.md#external-mods) to check yours against.
 [FEATURES.md](docs/FEATURES.md) has all of it, and explains the modding words it uses.
 
 ## Download
@@ -90,7 +90,7 @@ The Steam Deck, Flatpak and AppImage are not supported, and neither is macOS.
 
 ## What PMT changes on your disk
 
-- **The game: nothing.** Vanilla's files, and the Workshop mods Steam downloaded, are read only in PMT.
+- **The game: nothing.** Vanilla's files and Steam's Workshop copies are read-only in PMT.
 - **Your mods: only what you do.** The files you save, make, rename or delete, and the folder of a mod you make. A mod
   you publish also gets a `.workshop` folder, which holds its Workshop page and is never uploaded. A file you delete
   goes to PMT's trash first, so Undo brings it back.

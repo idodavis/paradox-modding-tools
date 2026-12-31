@@ -8,6 +8,7 @@ import { addModsDialog } from "@/app/commands";
 import GameInstalls from "@/components/GameInstalls.vue";
 import HowModWorks from "@/components/HowModWorks.vue";
 import InstallsDialog from "@/components/InstallsDialog.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
 import ModForm from "@/components/ModForm.vue";
 import ModList from "@/components/ModList.vue";
 import TipStrip from "@/components/TipStrip.vue";
@@ -72,7 +73,7 @@ const installId = computed({
   get: () =>
     (installs.value?.find(({ id }) => id === store.form.installId) ?? installs.value?.[0])?.id ??
     "",
-  set: (id) => store.change({ installId: id }),
+  set: (id?: string) => store.change({ installId: id }),
 });
 const isPickingInstall = shallowRef(false);
 const { mutate: pickGame } = useMutation({
@@ -212,12 +213,6 @@ function toFreeName(text: string): string {
 function showGame(id: string): void {
   store.gameId = id;
   if (id && isForMod.value && !newMods.value.length) addNewMod();
-}
-
-function describeInstall(install?: { version: string }): string {
-  if (!install) return "Not found on this computer";
-
-  return install.version || "Found on this computer";
 }
 
 function copyWorkspace({ record, mods: copied }: ListedWorkspace): void {
@@ -363,9 +358,12 @@ function removeRow({ id }: ModRow): void {
                     />
                     <span class="flex min-w-0 flex-col">
                       <span class="truncate text-13 font-medium">{{ row.name }}</span>
-                      <span class="text-12 text-dimmed">{{
-                        describeInstall(recorded[0] ?? detected[0])
-                      }}</span>
+                      <InstallVersion
+                        v-if="recorded[0] ?? detected[0]"
+                        :install="(recorded[0] ?? detected[0])!"
+                        class="text-12 text-dimmed first-letter:uppercase"
+                      />
+                      <span v-else class="text-12 text-dimmed">Not found on this computer</span>
                     </span>
                   </button>
                 </GameInstalls>

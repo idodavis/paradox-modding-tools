@@ -5,6 +5,7 @@ import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from "
 
 import { hideDisabled } from "@/app/commands";
 import GitFileRow from "@/components/GitFileRow.vue";
+import ModName from "@/components/ModName.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { confirm, toast } from "@/lib/feedback";
 import { describeAge, describeError, plural } from "@/lib/format";
@@ -650,9 +651,7 @@ async function deleteBranch(branch: string): Promise<void> {
         @click="toggle"
       />
       <OriginChip :origin="origin" dot />
-      <span class="min-w-0 truncate text-11 font-semibold text-highlighted">{{
-        workspace.originName(origin)
-      }}</span>
+      <ModName :origin="origin" class="min-w-0 truncate text-11 font-semibold text-highlighted" />
       <UTooltip v-if="others.length" :text="others.join(', ')">
         <span class="shrink-0 text-11 text-dimmed">+ {{ others.length }}</span>
       </UTooltip>

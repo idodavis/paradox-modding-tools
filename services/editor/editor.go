@@ -69,7 +69,7 @@ func locateSite(ws *workspace.Workspace, modIndex *index.Index, handle index.Sit
 }
 
 func (s *Service) loadDocument(filePath string) (*workspace.Workspace, lang.Document, error) {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, err := s.Workspace.OpenWorkspaceFor(filePath)
 	if err != nil {
 		return nil, lang.Document{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Service) loadDocument(filePath string) (*workspace.Workspace, lang.Docu
 }
 
 func (s *Service) loadTree(filePath string) (*workspace.Workspace, *jomini.Tree, error) {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, err := s.Workspace.OpenWorkspaceFor(filePath)
 	if err != nil {
 		return nil, nil, err
 	}

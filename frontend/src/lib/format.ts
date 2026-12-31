@@ -116,11 +116,6 @@ export function toRoman(number: number): string {
   return numeral;
 }
 
-/** listLeftOut returns the names of the given mods that the workspace leaves out of its checks. */
-export function listLeftOut(mods: readonly Mod[]): string[] {
-  return mods.filter((mod) => mod.leftOut).map((mod) => mod.descriptor.name);
-}
-
 /**
  * describeError returns an error's message, or the value as text if it is not an Error. Go writes its errors starting
  * lower-case, so a first word of letters alone is capitalized; one that is a key or a path is left as it is.
@@ -252,6 +247,11 @@ export function countDiagnosticsBy(
   return mapValues(groupBy(diagnostics, key), countDiagnostics);
 }
 
+/** Returns the two labels every page gives a mod: whose it is, and where its folder comes from. */
+export function labelMod({ external, workshop }: Mod): { type: string; source: string } {
+  return { type: external ? "External" : "Yours", source: workshop ? "Workshop" : "Local" };
+}
+
 /** Returns how many keys and files change winner, such as "3 definitions and 1 file". */
 export function countWinners(changes: readonly WinnerChange[]): string {
   const [files, definitions] = partition(changes, ({ isFile }) => isFile);
@@ -273,12 +273,11 @@ export function describeTime(time: Date | string): string {
     : `${DAYS.format(parsed)} at ${clock}`;
 }
 
-/** installLine returns an install's line, such as "CK3 1.20.1, scanned 4 min ago" or "CK3 1.20.1, not scanned". */
-export function installLine(game: string, version: string, scannedAt: string): string {
+/** Returns when an install was scanned, such as "scanned 4 min ago" or "not scanned". */
+export function describeScan(scannedAt: string): string {
   const age = describeAge(scannedAt, "short");
-  const scanned = age ? `scanned ${age}` : "not scanned";
 
-  return [[game, version].filter(Boolean).join(" "), scanned].filter(Boolean).join(", ");
+  return age ? `scanned ${age}` : "not scanned";
 }
 
 /** describeLexicon returns what a workspace's schema declares, such as "612 effects, 981 triggers, 44 scope types". */

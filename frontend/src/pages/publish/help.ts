@@ -23,7 +23,7 @@ export const PUBLISH_HELP = [
   },
   {
     heading: "Uploading",
-    text: "Steam must be running and signed in as the item's owner. A new item stays private until you make it public on its Workshop page. Do not load a local copy and a Workshop subscription of the same mod together.",
+    text: "Steam must be running and signed in as the item's owner. A new item stays private until you make it public on its Workshop page. Do not load the local folder and the Workshop copy of one mod together.",
   },
   {
     heading: "Older Game Versions",
@@ -36,9 +36,5 @@ export const PUBLISH_HELP = [
   {
     heading: "Paradox Mods",
     text: "Paradox Mods has no API: copy the description with Export › Copy as BBCode and paste it in the Paradox Launcher's Upload Mod.",
-  },
-  {
-    heading: "External Mods",
-    text: "External mods: add subscribed Workshop mods, or copies of other people's mods, as external mods to check your mods against them. PMT keeps an external mod read only, never publishes it, and keeps it out of your totals.",
   },
 ];

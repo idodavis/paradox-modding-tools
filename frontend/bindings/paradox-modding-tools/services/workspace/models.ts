@@ -40,12 +40,12 @@ export interface AddedMod {
     "workshopId": string;
 
     /**
-     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
+     * Disabled keeps the mod's place and files, and loads it neither in PMT nor in the game.
      */
-    "leftOut": boolean;
+    "disabled": boolean;
 
     /**
-     * External is someone else's mod, which PMT never changes or publishes.
+     * External is a mod that PMT reads and never changes or publishes.
      */
     "external": boolean;
 
@@ -55,6 +55,12 @@ export interface AddedMod {
      */
     "base": string;
     "new": NewMod | null;
+
+    /**
+     * Before is the id of the mod of the workspace that this one loads right before, or "" for a
+     * place at the end.
+     */
+    "before": string;
 }
 
 /**
@@ -139,6 +145,39 @@ export interface Hunk {
 }
 
 /**
+ * Install is a recorded install as the game's files are now. Its Version is "" while none is known.
+ */
+export interface Install {
+    "id": string;
+    "game": string;
+    "name": string;
+    "path": string;
+
+    /**
+     * Version is the last one that was typed or that the game's files named, and VersionAt when the
+     * install had last been updated then. An install updated later is of another version.
+     */
+    "version": string;
+    "versionAt": string;
+    "scannedAt": string;
+
+    /**
+     * Found is true while the install's folder is there.
+     */
+    "found": boolean;
+
+    /**
+     * NamesVersion is true where the game's files name the Version, so that none can be typed.
+     */
+    "namesVersion": boolean;
+
+    /**
+     * UpdatedSince is true for an install that was updated after its Version was last known.
+     */
+    "updatedSince": boolean;
+}
+
+/**
  * KnownMods are the mods on this computer, and the launcher's playsets of them.
  */
 export interface KnownMods {
@@ -147,6 +186,12 @@ export interface KnownMods {
      * folder is missing.
      */
     "mods": Mod[] | null;
+
+    /**
+     * Dependencies are the folders of those Mods that others of them need, by the dependency's id.
+     * Of a Workshop copy and a local mod of the same name it is the Workshop's.
+     */
+    "dependencies": { [_ in string]?: string } | null;
 
     /**
      * Playsets name each folder as Mods has it. The ones that Launch writes are left out.
@@ -164,7 +209,7 @@ export interface KnownMods {
  */
 export interface ListedWorkspace {
     "record": app$0.Workspace;
-    "install": app$0.Install;
+    "install": Install;
     "game": game$0.Game | null;
     "mods": Mod[] | null;
     "agentFolder": string;
@@ -194,12 +239,12 @@ export interface Mod {
     "workshopId": string;
 
     /**
-     * LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
+     * Disabled keeps the mod's place and files, and loads it neither in PMT nor in the game.
      */
-    "leftOut": boolean;
+    "disabled": boolean;
 
     /**
-     * External is someone else's mod, which PMT never changes or publishes.
+     * External is a mod that PMT reads and never changes or publishes.
      */
     "external": boolean;
 
@@ -231,7 +276,8 @@ export interface Mod {
     "needs": string[] | null;
 
     /**
-     * Lacks are the dependencies its descriptor names that are no mod of the list.
+     * Lacks are the dependencies its descriptor names that are no mod of the list. One that is
+     * disabled is in Needs.
      */
     "lacks": game$0.Dependency[] | null;
 
@@ -473,8 +519,7 @@ export interface State {
     "open": boolean;
     "id": string;
     "game": game$0.Game | null;
-    "install": app$0.Install;
-    "installFound": boolean;
+    "install": Install;
     "updatedFrom": string;
     "dumps": lang$0.SourceState;
     "effects": number;

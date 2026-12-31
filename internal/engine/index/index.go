@@ -14,6 +14,7 @@
 package index
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -141,47 +142,50 @@ func (i *Index) Narrow(origins []string) *Index {
 	return &narrowed
 }
 
-// Reorder returns a copy of a mod index with mod roots reordered to origins without re-reading
-// files from disk.
-func (i *Index) Reorder(origins []string) *Index {
+// Arrange returns a copy of a mod index over the given roots of its mods in their order, which
+// answers for the mods in loaded alone, without re-reading files from disk. It keeps the files of
+// the others.
+func (i *Index) Arrange(modRoots []game.Root, loaded []string) *Index {
 	installFiles, installRoots := int(i.countInstallFiles()), len(i.install.Roots)
+	if reflect.DeepEqual(i.Roots[installRoots:], modRoots) {
+		arranged := i.Narrow(loaded)
+		arranged.unread = listUnread(arranged.Mounts)
+		arranged.placeSetups()
+
+		return arranged
+	}
+
 	positions := make(map[string][]int32)
-	for _, pos := range i.ListOwnFiles() {
+	for _, pos := range i.ListScanned() {
 		origin := i.Files[pos].Origin
 		positions[origin] = append(positions[origin], pos)
 	}
 
-	reordered := *i
-	roots := slices.Clone(i.Roots[:installRoots])
+	arranged := *i
 	list := slices.Clone(i.Files[:installFiles])
-	reordered.Occurrences = slices.Clone(i.Occurrences[:installFiles])
-	reordered.Texts = slices.Clone(i.Texts[:installFiles])
-	reordered.Unmarked = make(map[int32]bool)
+	arranged.Occurrences = slices.Clone(i.Occurrences[:installFiles])
+	arranged.Texts = slices.Clone(i.Texts[:installFiles])
+	arranged.Unmarked = make(map[int32]bool)
 
-	for _, origin := range origins {
-		for _, root := range i.Roots[installRoots:] {
-			if root.Origin == origin {
-				roots = append(roots, root)
-			}
-		}
-
-		for _, pos := range positions[origin] {
+	for _, root := range modRoots {
+		for _, pos := range positions[root.Origin] {
 			if i.Unmarked[pos] {
-				reordered.Unmarked[int32(len(list))] = true
+				arranged.Unmarked[int32(len(list))] = true
 			}
 
 			list = append(list, i.Files[pos])
-			reordered.Occurrences = append(reordered.Occurrences, i.Occurrences[pos])
-			reordered.Texts = append(reordered.Texts, i.Texts[pos])
+			arranged.Occurrences = append(arranged.Occurrences, i.Occurrences[pos])
+			arranged.Texts = append(arranged.Texts, i.Texts[pos])
 		}
 	}
 
-	reordered.Mounts = game.NewMounts(roots, list)
-	reordered.unread = listUnread(reordered.Mounts)
-	reordered.placeSetups()
-	reordered.buildPostings()
+	roots := slices.Concat(i.Roots[:installRoots], modRoots)
+	arranged.Mounts = game.NewMounts(roots, list).Narrow(loaded)
+	arranged.unread = listUnread(arranged.Mounts)
+	arranged.placeSetups()
+	arranged.buildPostings()
 
-	return &reordered
+	return &arranged
 }
 
 // Occurrence returns the Occurrence at site.
@@ -219,12 +223,17 @@ func (i *Index) FindMode(schema *lang.Schema, site Site) (facts.EntryMode, bool)
 	return lang.LookupEntryMode(i.Modes.Texts[i.Occurrence(site).Mode], modes)
 }
 
-// ListOwnFiles returns the active file positions scanned directly by i (excluding install files on
-// a mod overlay).
+// ListOwnFiles returns the positions of the files that i has beside the install's and answers for.
 func (i *Index) ListOwnFiles() []int32 {
+	return slices.DeleteFunc(i.ListScanned(), func(pos int32) bool { return !i.Covers(pos) })
+}
+
+// ListScanned returns the positions of every file that i has beside the install's, those of the
+// mods it does not answer for too.
+func (i *Index) ListScanned() []int32 {
 	var positions []int32
 	for pos := i.countInstallFiles(); int(pos) < len(i.Files); pos++ {
-		if i.IsListed(pos) && i.Covers(pos) {
+		if i.IsListed(pos) {
 			positions = append(positions, pos)
 		}
 	}

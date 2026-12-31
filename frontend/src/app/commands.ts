@@ -1005,12 +1005,12 @@ export function pickMod(
 
 /**
  * listCopyTargets lists the mods the given files can be copied into: the
- * user's own that none of the files is in.
+ * user's own that are not disabled and that none of the files is in.
  */
 function listCopyTargets(places: Place[]): string[] {
   return useWorkspaceStore()
     .listOwnMods()
-    .filter((mod) => places.every((place) => place.origin !== mod.id))
+    .filter((mod) => !mod.disabled && places.every((place) => place.origin !== mod.id))
     .map((mod) => mod.id);
 }
 

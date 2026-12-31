@@ -500,7 +500,7 @@ func (w *Workspace) verifyWritable(place Place) error {
 		return errors.New("the game's own files are not changed")
 
 	case place.ReadOnly:
-		return fmt.Errorf("%s is an external mod, which PMT does not change", w.DescribeMod(place.Origin))
+		return fmt.Errorf("%s is an external mod, so it is read-only", w.DescribeMod(place.Origin))
 	}
 
 	return nil
@@ -821,7 +821,7 @@ func (s *Service) CreateAgentFile(origin, rel, text string) (Place, error) {
 		}
 
 		if mod.External {
-			return Place{}, fmt.Errorf("the mod %s is an external mod, which PMT only reads", origin)
+			return Place{}, fmt.Errorf("the mod %s is an external mod, so it is read-only", origin)
 		}
 
 		folder = mod.Folder

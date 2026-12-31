@@ -6,6 +6,7 @@ import { matchQuery } from "@/lib/format";
 import type { Mod } from "@services/workspace/models";
 
 import ModAvatar from "./ModAvatar.vue";
+import ModName from "./ModName.vue";
 
 const {
   columns = "",
@@ -65,7 +66,7 @@ async function moveRow(from: number, to: number): Promise<void> {
 <template>
   <div
     class="grid content-start gap-x-2.5"
-    :style="{ gridTemplateColumns: `0.875rem 1.25rem 1.5rem minmax(0, 1fr) ${columns}` }"
+    :style="{ gridTemplateColumns: `0.875rem 1.25rem 1.5rem minmax(6rem, 1fr) ${columns}` }"
   >
     <div :class="LINE" class="sticky top-0 z-10 h-7.5 bg-default text-12 text-dimmed">
       <span />
@@ -99,7 +100,8 @@ async function moveRow(from: number, to: number): Promise<void> {
         <span class="text-end font-mono text-11 text-dimmed tabular-nums">{{ index + 1 }}</span>
         <ModAvatar v-if="row.mod" :mod="row.mod" size="xs" />
         <span v-else />
-        <span class="truncate font-medium" :title="row.name">{{ row.name }}</span>
+        <ModName v-if="row.mod" :mod="row.mod" class="truncate font-medium" />
+        <span v-else class="truncate font-medium">{{ row.name }}</span>
         <slot :index="index" name="cells" :row="row" />
         <div v-if="$slots.under" class="col-start-4 -col-end-1 min-w-0">
           <slot :index="index" name="under" :row="row" />

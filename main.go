@@ -6,8 +6,8 @@
 //	paradox-modding-tools
 //
 // When Publish talks to Steam, it invokes a second copy of the binary with --steam-publish,
-// --steam-details, --steam-status or --steam-download and passes its JSON request on standard
-// input.
+// --steam-details, --steam-required, --steam-status or --steam-download and passes its JSON request
+// on standard input.
 package main
 
 import (

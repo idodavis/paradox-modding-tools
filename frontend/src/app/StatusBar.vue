@@ -11,11 +11,12 @@ import { JobKind, type Job, type Release } from "@services/app/models";
 import * as wikiApi from "@services/wiki/service";
 import DocumentView from "@/components/DocumentView.vue";
 import HowModWorks from "@/components/HowModWorks.vue";
-import ScriptDocsGuide from "@/components/ScriptDocsGuide.vue";
+import InstallVersion from "@/components/InstallVersion.vue";
+import LaunchButton from "@/components/LaunchButton.vue";
 import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import TermInfo from "@/components/TermInfo.vue";
 import { confirm, copyText } from "@/lib/feedback";
-import { day, installLine, toSentence } from "@/lib/format";
+import { day, describeScan, toSentence } from "@/lib/format";
 import { saveUnsaved } from "@/pages/code/editor/models";
 import {
   configErrorQuery,
@@ -40,6 +41,7 @@ import LICENSE from "../../../LICENSE?raw";
 import NOTICE from "../../../NOTICE?raw";
 import { LAUNCHES } from "./commands";
 import { isWorkspacePage, PAGES, PANE_HELP, TERMS, type Page } from "./pages";
+import ScriptDocsGuide from "./ScriptDocsGuide.vue";
 import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
 const route = useRoute();
@@ -280,7 +282,9 @@ watch(
     if (current.updatedFrom) {
       showToast(`updated ${current.install.id}`, {
         title: "Game updated",
-        description: `Game updated from ${current.updatedFrom} to ${current.install.version} — rescanned.`,
+        description: current.install.updatedSince
+          ? `Updated since ${current.updatedFrom} and scanned again`
+          : `Updated from ${current.updatedFrom} to ${current.install.version} and scanned again`,
         color: "warning",
         icon: "i-lucide-refresh-cw",
         actions: [
@@ -302,16 +306,6 @@ function showToast(key: string, options: Partial<ToastProps>): void {
   toasted.add(key);
   toast.add({ ...options, duration: 0 });
 }
-
-const launches = computed(() => LAUNCHES.filter((command) => command.when()));
-const launchHint = computed(() =>
-  [
-    `Launch ${state.value?.game?.name} in debug mode. It writes fresh documentation for PMT.`,
-    launches.value.length > 1 && "Right-click to launch without mods.",
-  ]
-    .filter(Boolean)
-    .join(" "),
-);
 </script>
 
 <template>
@@ -328,7 +322,7 @@ const launchHint = computed(() =>
           <span
             class="size-1.5 shrink-0 rounded-full"
             :class="[
-              state?.installFound === false ? 'bg-error' : 'bg-success',
+              state?.open && !state.install.found ? 'bg-error' : 'bg-success',
               { 'animate-pulse': scan },
             ]"
           />
@@ -336,30 +330,18 @@ const launchHint = computed(() =>
             <span>{{ scan.step }}</span>
             <span v-if="scan.percent >= 0" class="tabular-nums">{{ scan.percent }}%</span>
           </template>
-          <span v-else-if="state?.installFound === false">Install not found</span>
+          <span v-else-if="state?.open && !state.install.found">Install not found</span>
           <span v-else-if="state?.open">
-            {{
-              installLine(
-                state.game?.shortName ?? "",
-                state.install.version,
-                state.install.scannedAt,
-              )
-            }}
+            {{ state.game?.shortName }} <InstallVersion :install="state.install" />,
+            {{ describeScan(state.install.scannedAt) }}
           </span>
         </button>
       </UDropdownMenu>
-      <UTooltip v-if="state?.open && !scan && state.installFound !== false" :text="launchHint">
-        <UContextMenu :items="launches">
-          <button
-            type="button"
-            :class="STATUS_ITEM"
-            :aria-label="`Launch ${state.game?.name} in debug mode`"
-            @click="launches[0]?.onSelect?.()"
-          >
-            <UIcon name="i-lucide-play" class="size-3" />
-          </button>
-        </UContextMenu>
-      </UTooltip>
+      <LaunchButton
+        v-if="state?.open && !scan && state.install.found"
+        :launches="LAUNCHES"
+        is-bare
+      />
       <span class="hidden h-3 w-px shrink-0 bg-accented [&:has(+#status-start>*)]:block" />
     </template>
     <div id="status-start" class="contents" />

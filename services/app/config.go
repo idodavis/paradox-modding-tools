@@ -32,11 +32,16 @@ type Folders struct {
 
 // Install is one game install PMT has recorded.
 type Install struct {
-	ID        string    `json:"id"`
-	Game      string    `json:"game"`
-	Name      string    `json:"name"`
-	Path      string    `json:"path"`
+	ID   string `json:"id"`
+	Game string `json:"game"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+
+	// Version is the last one that was typed or that the game's files named, and VersionAt when the
+	// install had last been updated then. An install updated later is of another version.
 	Version   string    `json:"version"`
+	VersionAt time.Time `json:"versionAt"`
+
 	ScannedAt time.Time `json:"scannedAt"`
 }
 
@@ -69,10 +74,10 @@ type Mod struct {
 	// WorkshopID is "" for an unpublished mod.
 	WorkshopID string `json:"workshopId"`
 
-	// LeftOut keeps the mod out of the compatibility checks, and out of the game PMT launches.
-	LeftOut bool `json:"leftOut"`
+	// Disabled keeps the mod's place and files, and loads it neither in PMT nor in the game.
+	Disabled bool `json:"disabled"`
 
-	// External is someone else's mod, which PMT never changes or publishes.
+	// External is a mod that PMT reads and never changes or publishes.
 	External bool `json:"external"`
 
 	// Base is the game version a patch's changes are counted from when the mod's descriptor gives
@@ -348,7 +353,7 @@ var settings = []Setting{
 
 	{Key: "code.gameFiles", Label: "Game Files",
 		Section: "tools", Heading: "Explorer", Type: "switch", Default: "true",
-		Description: "Lists the game's own files under your mods, read only.",
+		Description: "Lists the game's own files under your mods, read-only.",
 		Words:       "game files section vanilla"},
 	{Key: "code.hideBinaries", Label: "Hide Binaries",
 		Section: "tools", Heading: "Explorer", Type: "switch", Default: "true",

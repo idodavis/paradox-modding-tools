@@ -33,7 +33,7 @@ export interface DetectedInstall {
     "path": string;
 
     /**
-     * Version is "" where none was found.
+     * Version is "" where the game's files name none.
      */
     "version": string;
 }
@@ -130,6 +130,7 @@ export interface Game {
     "name": string;
     "shortName": string;
     "interfaceColor": string;
+    "steamAppId": number;
     "descriptor"?: string;
     "fixedModFolder": boolean;
     "digests": string;

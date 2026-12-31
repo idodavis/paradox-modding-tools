@@ -120,12 +120,13 @@ func (w *Workspace) WalkText(place Place, text string) lang.Document {
 }
 
 func (w *Workspace) walk(document lang.Document) lang.Document {
+	schema := w.SeeFrom(document.File.Origin).Schema
 	switch {
 	case document.Entries != nil:
-		document.EntryRecords = w.Schema.WalkEntries(document.Entries)
+		document.EntryRecords = schema.WalkEntries(document.Entries)
 
 	case document.File.Format.IsScript():
-		document.Records, document.Diagnostics = w.Schema.Walk(document.Tree, document.File, nil)
+		document.Records, document.Diagnostics = schema.Walk(document.Tree, document.File, nil)
 	}
 
 	return document

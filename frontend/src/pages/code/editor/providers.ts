@@ -436,14 +436,16 @@ async function rename(
   token: monaco.CancellationToken,
 ): Promise<void> {
   let kept: string[] = [];
+  let skipped: string[] = [];
   const step = await useUndoStore().edit(`Renamed to ${name}`, async () => {
-    const { edits, keptKeys } = await editorApi.Rename(
+    const { edits, keptKeys, skippedMods } = await editorApi.Rename(
       model.uri.fsPath,
       position.lineNumber,
       position.column,
       name,
     );
     kept = keptKeys ?? [];
+    skipped = (skippedMods ?? []).map(useWorkspaceStore().originName);
 
     return token.isCancellationRequested ? [] : edits;
   });
@@ -453,6 +455,8 @@ async function rename(
     const stays = kept.length === 1 ? "stays, since it is" : "stay, since they are";
     sentences.push(`${list(kept)} ${stays} read elsewhere too.`);
   }
+
+  if (skipped.length) sentences.push(`Not renamed in disabled mods: ${list(skipped)}.`);
 
   offerUndo(step, step.label, sentences.join(" "));
 }

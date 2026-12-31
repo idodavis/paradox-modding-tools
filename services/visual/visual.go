@@ -55,7 +55,7 @@ type NamedColor struct {
 
 // ListCoats returns the coats of arms defined in filePath, in the order written.
 func (s *Service) ListCoats(filePath string) ([]ListedCoat, error) {
-	ws, err := s.Workspace.OpenWorkspace()
+	ws, err := s.Workspace.OpenWorkspaceFor(filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +116,9 @@ func (s *Service) ListColors() []NamedColor {
 	return colors
 }
 
-func (s *Service) openCoatRules() (*workspace.Workspace, coatRules, error) {
-	ws, err := s.Workspace.OpenWorkspace()
+// openCoatRules opens the workspace for the file at filePath, or for none if it is "".
+func (s *Service) openCoatRules(filePath string) (*workspace.Workspace, coatRules, error) {
+	ws, err := s.Workspace.OpenWorkspaceFor(filePath)
 	if err != nil {
 		return nil, coatRules{}, err
 	}
@@ -133,7 +134,7 @@ func (s *Service) openCoatRules() (*workspace.Workspace, coatRules, error) {
 // ListTextures returns the loaded texture files available for a coat layer role, sorted by file
 // name without duplicates.
 func (s *Service) ListTextures(role string) []ListedImage {
-	ws, _, err := s.openCoatRules()
+	ws, _, err := s.openCoatRules("")
 	if err != nil {
 		return []ListedImage{}
 	}
@@ -148,7 +149,7 @@ func (s *Service) ListTextures(role string) []ListedImage {
 
 // ListFrames returns the preview frame masks configured for the open workspace's game.
 func (s *Service) ListFrames() []ListedImage {
-	ws, rules, err := s.openCoatRules()
+	ws, rules, err := s.openCoatRules("")
 	if err != nil {
 		return []ListedImage{}
 	}

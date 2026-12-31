@@ -100,7 +100,7 @@ func (s *Service) ListFixes(filePath string, diagnostics []jomini.Diagnostic) ([
 			title, edits = "Delete the mode", []workspace.Edit{{Range: diagnostic.Range}}
 
 		case CheckSupportedVersion:
-			title, edits = buildVersionFix(ws.Schema.Version, diagnostic)
+			title, edits = buildVersionFix(ws.Version, diagnostic)
 		}
 
 		if len(edits) > 0 {
@@ -488,7 +488,7 @@ func (s *Service) findOverrideMod(place workspace.Place, modID string) (workspac
 	if modID == "" {
 		mods := s.Workspace.ListMods()
 		position := slices.IndexFunc(mods, func(mod workspace.Mod) bool {
-			return !mod.Broken && !mod.External && mod.ID != place.Origin
+			return !mod.Broken && !mod.External && !mod.Disabled && mod.ID != place.Origin
 		})
 		if position < 0 {
 			return workspace.Mod{}, errors.New("the workspace has no other mod that can hold the copy")

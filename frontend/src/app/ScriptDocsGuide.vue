@@ -1,10 +1,11 @@
-<!-- A dialog with the steps that make the given game write its own documentation, and what PMT gains from it. -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { useMutation, useQuery } from "@pinia/colada";
+import { useQuery } from "@pinia/colada";
 
+import LaunchButton from "@/components/LaunchButton.vue";
 import { gamesQuery } from "@/queries/workspace";
-import * as workspace from "@services/workspace/service";
+
+import { LAUNCHES } from "./commands";
 
 const open = defineModel<boolean>("open", { default: false });
 const { game } = defineProps<{ game: string }>();
@@ -56,7 +57,6 @@ const COLUMNS = [
 ];
 
 const { data: games } = useQuery(gamesQuery);
-const { mutate: launch } = useMutation({ mutation: () => workspace.Launch(true) });
 const name = computed(() => games.value?.find((row) => row.id === game)?.name ?? "the game");
 </script>
 
@@ -92,14 +92,7 @@ const name = computed(() => games.value?.find((row) => row.id === game)?.name ??
               </p>
               <p class="break-words text-toned">{{ step.body }}</p>
             </div>
-            <UButton
-              v-if="step.launches"
-              label="Launch"
-              icon="i-lucide-play"
-              color="primary"
-              variant="solid"
-              @click="launch()"
-            />
+            <LaunchButton v-if="step.launches" :launches="LAUNCHES" label="Launch" />
           </li>
         </ol>
         <div class="grid gap-4 sm:grid-cols-2">

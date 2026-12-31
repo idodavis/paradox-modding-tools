@@ -52,7 +52,7 @@ func listCollectionMods(mods []workspace.Mod) []Dependency {
 	for _, mod := range mods {
 		workshopID := mod.ResolveWorkshopID()
 		isListed := workshopID != "" && slices.Contains(listWorkshopIDs(listed), workshopID)
-		if mod.LeftOut || isListed {
+		if mod.Disabled || isListed {
 			continue
 		}
 

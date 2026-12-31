@@ -1,5 +1,5 @@
 export const CODE_START = [
-  "Open a file of your mod in the explorer on the left. The game files below it are read only.",
+  "Open a file of your mod in the explorer on the left. The game files below it are read-only.",
   "Rest the pointer on any word to see what it is. Ctrl click goes to where it is defined.",
   "Save with Ctrl S. Problems show as squiggles, and all of them in the Problems panel, Ctrl J.",
 ];
@@ -7,7 +7,7 @@ export const CODE_START = [
 export const CODE_HELP = [
   {
     heading: "Explorer",
-    text: "Files shows Your Mods in load order, then External Mods and Game Files, which are read only. A click on a header folds its section. A section is as high as its rows until you drag the line under it, and a double click on the line gives that back. New makes a file or folder where a row is picked. Drag a file from the game or an external mod onto one of your mods to copy it there, to the same path. Ctrl C, Ctrl X, Ctrl V and Delete work on the picked rows, and letters go to the next name that begins with them. The filter button in the header of Your Mods filters its files by path, in folders you have not opened too; pressing it again or Escape clears the filter.",
+    text: "Files shows Your Mods in load order, then External Mods and Game Files, which are read-only. A click on a header folds its section. A section is as high as its rows until you drag the line under it, and a double click on the line gives that back. New makes a file or folder where a row is picked. Drag a file from the game or an external mod onto one of your mods to copy it there, to the same path. Ctrl C, Ctrl X, Ctrl V and Delete work on the picked rows, and letters go to the next name that begins with them. The filter button in the header of Your Mods filters its files by path, in folders you have not opened too; pressing it again or Escape clears the filter.",
   },
   {
     heading: "Definitions",

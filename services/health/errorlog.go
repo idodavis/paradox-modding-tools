@@ -75,8 +75,8 @@ func (s *Service) ListErrorLog() (ErrorLog, error) {
 		errorLog.WrittenAt = stat.ModTime()
 	}
 
-	read := make(map[string]bool, len(ws.Order))
-	for _, mod := range ws.Order {
+	read := make(map[string]bool)
+	for _, mod := range ws.ListLoaded() {
 		read[mod.ID] = true
 	}
 
@@ -149,11 +149,7 @@ func sortRunMods(
 		}
 	}
 
-	for _, mod := range ws.Order {
-		if mod.LeftOut {
-			continue // PMT launches the game without it
-		}
-
+	for _, mod := range ws.ListLoaded() {
 		if folder, ok := others[mod.Descriptor.Name]; ok && !read[mod.ID] {
 			copies[mod.ID] = folder
 

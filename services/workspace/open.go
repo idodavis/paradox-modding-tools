@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,6 +29,14 @@ type Workspace struct {
 	ID          string
 	Game        *game.Game
 	InstallPath string
+
+	// Version is the version shown of the install, or "" while none is known.
+	Version string
+
+	// Installed is where the patches of a mod end: at Version, or at the build that Schema is of
+	// where the install was updated since or has no known version.
+	Installed string
+
 	Schema      *lang.Schema
 	Install     *index.Index
 	Index       *index.Index
@@ -45,8 +52,10 @@ type Workspace struct {
 	patchFolder     string
 	installVersions []string
 	caches          string
-	titles          func() map[index.Site]string // a new one with each new Index
 	state           *workspaceState
+
+	titles func() map[index.Site]string // of Index, and new with each new one
+	views  *sync.Map                    // what SeeFrom and SeeAll returned
 }
 
 // workspaceState holds the mutable buffers, byte-budgeted document cache, watcher and reviews
@@ -80,7 +89,12 @@ func (s *Service) openWorkspace(
 		return nil, err
 	}
 
-	version := resolveVersion(row, install)
+	version, known := resolveVersion(row, install.Path), readInstall(row, install)
+	installed := known.Version
+	if installed == "" || known.UpdatedSince {
+		installed = version
+	}
+
 	folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
 	if err != nil {
 		return nil, err
@@ -95,6 +109,8 @@ func (s *Service) openWorkspace(
 		ID:               workspaceID,
 		Game:             row,
 		InstallPath:      install.Path,
+		Version:          known.Version,
+		Installed:        installed,
 		Language:         record.Language,
 		AgentFolder:      resolveAgentFolder(record, records.Workspaces),
 		CollectionFolder: resolveCollectionFolder(record, records.Workspaces),
@@ -110,8 +126,8 @@ func (s *Service) openWorkspace(
 	ws.Patches = patch.Load(ws.patchFolder, ws.Game.ID)
 	_ = removeChildren(filepath.Dir(folder), filepath.Base(folder))
 
-	order, roots, dirs := buildModOrder(row, record.Mods, ws.Patches, ws.Schema.Version)
-	ws.Order = order
+	ws = ws.withRecords(record.Mods)
+	roots := ws.listModRoots()
 
 	const modStage = "Reading your mods"
 	progress(modStage, 0)
@@ -123,9 +139,18 @@ func (s *Service) openWorkspace(
 		return nil, err
 	}
 
-	ws.Index = modIndex
-	ws.titles = sync.OnceValue(ws.readTitles)
+	ws.setIndex(modIndex)
+	// The disabled mods are scanned too, so that enabling one reads few files.
+	if len(ws.ListLoaded()) < len(roots) {
+		ws.applyMods()
+	}
+
 	state.current.Store(ws)
+
+	dirs := make([]string, len(roots))
+	for position, root := range roots {
+		dirs[position] = root.Folder
+	}
 
 	state.watcher, err = startWatcher(dirs, func(changes []FileChange) {
 		_ = state.current.Load().Rescan(changes)
@@ -141,26 +166,21 @@ func (s *Service) openWorkspace(
 	return ws, nil
 }
 
-func buildModOrder(
-	row *game.Game, records []app.Mod, patches patch.Patches, installVersion string,
-) ([]Mod, []game.Root, []string) {
-	order := resolveOrderRanges(readMods(row, installVersion, records), patches, installVersion)
+// listModRoots returns the root of each mod whose folder is there, a disabled one's too.
+func (w *Workspace) listModRoots() []game.Root {
 	var roots []game.Root
-	var dirs []string
-	for _, mod := range order {
+	for _, mod := range w.Order {
 		if !mod.Broken {
-			root := game.Root{
+			roots = append(roots, game.Root{
 				Folder:       mod.Folder,
 				Origin:       mod.ID,
-				Stages:       row.Stages,
+				Stages:       w.Game.Stages,
 				ReplacePaths: mod.Descriptor.ReplacePaths,
-			}
-			roots = append(roots, root)
-			dirs = append(dirs, mod.Folder)
+			})
 		}
 	}
 
-	return order, roots, dirs
+	return roots
 }
 
 // Current returns the latest published Workspace snapshot for this open workspace.
@@ -176,6 +196,15 @@ func (w *Workspace) Current() *Workspace {
 	return w
 }
 
+// clone returns a new snapshot of w for a change to it. It has no views yet, since those of w lack
+// the change.
+func (w *Workspace) clone() *Workspace {
+	next := *w
+	next.views = &sync.Map{}
+
+	return &next
+}
+
 // Edits returns the revision counter of open editor buffers.
 func (w *Workspace) Edits() int64 {
 	return w.state.edits.Load()
@@ -185,10 +214,10 @@ func (w *Workspace) storeFolders(record app.Workspace, records []app.Workspace) 
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
-	next := *w.Current()
+	next := w.Current().clone()
 	next.AgentFolder = resolveAgentFolder(record, records)
 	next.CollectionFolder = resolveCollectionFolder(record, records)
-	w.state.current.Store(&next)
+	w.state.current.Store(next)
 }
 
 func (w *Workspace) watchAgentFolder() {
@@ -250,15 +279,33 @@ func resolveCaches(
 	return filepath.Join(cacheFolder, row.ID, folder), nil
 }
 
-func resolveVersion(row *game.Game, install app.Install) string {
-	return cmp.Or(row.ReadVersion(install.Path), install.Version)
+// readInstall returns a recorded install with the version that the game's files name, or with the
+// recorded one if they name none.
+func readInstall(row *game.Game, record app.Install) Install {
+	version, updatedAt := row.ReadVersion(record.Path), game.ReadInstallUpdatedAt(record.Path)
+	if version != "" {
+		record.Version, record.VersionAt = version, updatedAt
+	}
+
+	return Install{
+		Install:      record,
+		Found:        files.IsFolder(record.Path),
+		NamesVersion: version != "",
+		UpdatedSince: record.Version != "" && updatedAt.After(record.VersionAt),
+	}
 }
 
-// ListInstallVersions returns the distinct versions of every recorded install of row.
+// resolveVersion returns what the caches and patches of an install are filed under: the version
+// that the game's files name, or its build. Nothing goes by a recorded one, typed or old.
+func resolveVersion(row *game.Game, installPath string) string {
+	return cmp.Or(row.ReadVersion(installPath), row.ReadBuild(installPath))
+}
+
+// ListInstallVersions returns what the patches of each recorded install of row are filed under.
 func ListInstallVersions(records app.Config, row *game.Game) []string {
 	var versions []string
 	for _, install := range records.Installs {
-		version := resolveVersion(row, install)
+		version := resolveVersion(row, install.Path)
 		if install.Game == row.ID && version != "" && !slices.Contains(versions, version) {
 			versions = append(versions, version)
 		}
@@ -340,10 +387,10 @@ func (w *Workspace) LoadPatches() {
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
-	next := *w.Current()
+	next := w.Current().clone()
 	next.Patches = patches
-	next.Order = resolveOrderRanges(slices.Clone(next.Order), patches, next.Schema.Version)
-	w.state.current.Store(&next)
+	next.Order = resolveOrderRanges(slices.Clone(next.Order), patches, next.Installed)
+	w.state.current.Store(next)
 }
 
 func resolveOrderRanges(order []Mod, patches patch.Patches, installVersion string) []Mod {
@@ -361,7 +408,7 @@ func resolveOrderRanges(order []Mod, patches patch.Patches, installVersion strin
 func (w *Workspace) ListModPatches(modID string) patch.Patches {
 	mod, _ := LookupMod(w.Order, modID)
 
-	return w.Patches.ListRange(mod.Start, w.Schema.Version)
+	return w.Patches.ListRange(mod.Start, w.Installed)
 }
 
 // FindGameChange returns what a mod's patch range did to the vanilla file beneath place.
@@ -455,42 +502,135 @@ func readMods(row *game.Game, version string, records []app.Mod) []Mod {
 	return mods
 }
 
+// withRecords returns a snapshot of the mods in records as the disk has them, over w's index.
+func (w *Workspace) withRecords(records []app.Mod) *Workspace {
+	next := w.clone()
+	next.Order = resolveOrderRanges(readMods(w.Game, w.Version, records), w.Patches, w.Installed)
+
+	return next
+}
+
 // refreshModsLocked reads every mod of the order again, since the descriptor of one also changes
-// what the others need. A mod that is in records takes its record from there.
-func (w *Workspace) refreshModsLocked(records []app.Mod) {
-	next := *w.Current()
-	latest := make([]app.Mod, len(next.Order))
-	for position, mod := range next.Order {
-		latest[position] = mod.Mod
-		recorded := slices.IndexFunc(records, func(record app.Mod) bool { return record.ID == mod.ID })
-		if recorded >= 0 {
-			latest[position] = records[recorded]
+// what the others need.
+func (w *Workspace) refreshModsLocked() {
+	order := w.Current().Order
+	records := make([]app.Mod, len(order))
+	for position, mod := range order {
+		records[position] = mod.Mod
+	}
+
+	w.putModsLocked(records)
+}
+
+// putModsLocked puts the recorded mods in force, and reports whether they stand in another order or
+// others are loaded. It does nothing if one was added or removed, since the workspace opens again.
+func (w *Workspace) putModsLocked(records []app.Mod) bool {
+	current := w.Current()
+	next := current.withRecords(records)
+	if _, err := reorderMods(current.Order, ListIDs(next.Order), getID); err != nil {
+		return false
+	}
+
+	isInPlace := slices.EqualFunc(next.Order, current.Order, func(mod, old Mod) bool {
+		return mod.ID == old.ID && mod.Disabled == old.Disabled && mod.Broken == old.Broken &&
+			slices.Equal(mod.Descriptor.ReplacePaths, old.Descriptor.ReplacePaths)
+	})
+	if isInPlace {
+		w.state.current.Store(next)
+
+		return false
+	}
+
+	next.applyMods()
+	// This comes after, since applyMods gives the index the root of a mod that is back.
+	for _, mod := range next.Order {
+		if old, _ := LookupMod(current.Order, mod.ID); old.Broken && !mod.Broken {
+			next.scanReturned(mod)
 		}
 	}
 
-	version := next.Schema.Version
-	next.Order = resolveOrderRanges(readMods(next.Game, version, latest), next.Patches, version)
-	w.state.current.Store(&next)
+	next.putIndexLocked()
+
+	return true
 }
 
-func (w *Workspace) refreshChanged(records []app.Mod) {
-	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	order := w.Current().Order
-	isChanged := slices.ContainsFunc(records, func(record app.Mod) bool {
-		mod, err := LookupMod(order, record.ID)
-
-		return err == nil && !reflect.DeepEqual(mod.Mod, record)
-	})
-	if isChanged {
-		w.refreshModsLocked(records)
+// scanReturned reads the files of a mod whose folder is back, since the index has none of them.
+func (w *Workspace) scanReturned(mod Mod) {
+	listed, _ := w.listChanged(w.Locate(mod.Folder), false)
+	_ = w.Index.ScanFiles(w.Schema, listed) // it refuses files of the install alone
+	if w.state.watcher != nil {
+		_ = addFolders(w.state.watcher.notifier, mod.Folder)
 	}
+}
+
+// ListLoaded returns the mods that the game loads: those neither disabled nor missing.
+func (w *Workspace) ListLoaded() []Mod {
+	return slices.DeleteFunc(slices.Clone(w.Order), func(mod Mod) bool {
+		return mod.Disabled || mod.Broken
+	})
+}
+
+// ListIDs returns the ids of mods in their order.
+func ListIDs(mods []Mod) []string {
+	ids := make([]string, len(mods))
+	for position, mod := range mods {
+		ids[position] = mod.ID
+	}
+
+	return ids
+}
+
+func getID(mod Mod) string { return mod.ID }
+
+func (w *Workspace) setIndex(next *index.Index) {
+	w.Index, w.titles = next, sync.OnceValue(w.readTitles)
+}
+
+// applyMods brings the index and the schema of w, a new snapshot, to its order. It is the one place
+// where a mod is left out: Arrange has the index answer for the loaded ones alone, and ScanFiles
+// has the schema know what these declare.
+func (w *Workspace) applyMods() {
+	// Arrange shares its tables with the index before, which is still read.
+	next := w.Index.Arrange(w.listModRoots(), ListIDs(w.ListLoaded())).Clone()
+	_ = next.ScanFiles(w.Schema, nil) // it refuses files of the install alone
+	w.setIndex(next)
+}
+
+// SeeFrom returns the snapshot that a file of origin is judged in: w, or for a file of a disabled
+// mod, w with that mod loaded.
+func (w *Workspace) SeeFrom(origin string) *Workspace {
+	if mod, err := LookupMod(w.Order, origin); err != nil || !mod.Disabled {
+		return w
+	}
+
+	return w.seeWith(origin, func(mod Mod) bool { return mod.ID == origin })
+}
+
+// SeeAll returns w with its disabled mods loaded too.
+func (w *Workspace) SeeAll() *Workspace {
+	return w.seeWith("", func(Mod) bool { return true })
+}
+
+// seeWith returns w with the matching mods enabled, made once for each key.
+func (w *Workspace) seeWith(key string, matches func(mod Mod) bool) *Workspace {
+	view, _ := w.views.LoadOrStore(key, sync.OnceValue(func() *Workspace {
+		next := w.clone()
+		next.Order = slices.Clone(w.Order)
+		for position, mod := range next.Order {
+			next.Order[position].Disabled = mod.Disabled && !matches(mod)
+		}
+
+		next.Schema = w.Schema.Fork()
+		next.applyMods()
+
+		return next
+	}))
+
+	return view.(func() *Workspace)()
 }
 
 // putIndexLocked puts w, a snapshot with a new Index, in force and walks the open buffers over it.
 func (w *Workspace) putIndexLocked() {
-	w.titles = sync.OnceValue(w.readTitles)
 	w.state.current.Store(w)
 
 	w.state.documents.clear()
@@ -505,17 +645,16 @@ func (w *Workspace) putIndexLocked() {
 // WithOrder returns a Workspace snapshot whose mod index and order reflect modIDs without
 // re-reading files from disk.
 func (w *Workspace) WithOrder(modIDs []string) (*Workspace, error) {
-	ordered, err := reorderMods(w.Order, modIDs, func(mod Mod) string { return mod.ID })
+	ordered, err := reorderMods(w.Order, modIDs, getID)
 	if err != nil {
 		return nil, err
 	}
 
-	preview := *w
+	preview := w.clone()
 	preview.Order = ordered
-	preview.Index = w.Index.Reorder(modIDs)
-	preview.titles = sync.OnceValue(preview.readTitles)
+	preview.setIndex(w.Index.Arrange(preview.listModRoots(), ListIDs(preview.ListLoaded())))
 
-	return &preview, nil
+	return preview, nil
 }
 
 // Close stops the watcher and clears open buffers, cached documents and file reviews.

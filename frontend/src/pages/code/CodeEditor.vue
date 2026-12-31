@@ -352,16 +352,16 @@ function listReferences(title: string, sites: Site[]): void {
   windows.sendCommand("editor.findInFiles", undefined, { title, sites } satisfies References);
 }
 
-/** describeReadOnly returns what the editor says when typing is tried in a read only file. */
+/** Returns what the editor says when typing is tried in a read-only file. */
 function describeReadOnly(place: Place): string {
   if (place.origin === VANILLA)
-    return "Game files are read only. Right-click to override a definition in a mod, or to copy the file into one.";
+    return "Game files are read-only. Right-click to override a definition in a mod, or to copy the file into one.";
   const isWorkshop = workspace.listMods().some((mod) => mod.id === place.origin && mod.workshop);
   const advice = isWorkshop
     ? ""
-    : " If it is your own mod, switch off External Mod in Load Order, under Mod Settings.";
+    : " If it is yours, switch off External Mod in Load Order, under Mod Settings.";
 
-  return `${workspace.originName(place.origin)} is an external mod, so PMT keeps it read only. Make a mod for your changes.${advice}`;
+  return `${workspace.originName(place.origin)} is an external mod, so it is read-only. Make a mod for your changes.${advice}`;
 }
 
 /** run triggers one of Monaco's actions in this editor, by its id. */

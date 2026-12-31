@@ -1,10 +1,10 @@
-<!-- A mod's picture beside its title in bold. The game has no picture and shows a dot of its color instead. -->
 <script setup lang="ts">
 import { computed } from "vue";
 
 import { useWorkspaceStore } from "@/stores/workspace";
 
 import ModAvatar from "./ModAvatar.vue";
+import ModName from "./ModName.vue";
 
 const { origin } = defineProps<{ origin: string }>();
 
@@ -20,8 +20,10 @@ const mod = computed(() => workspace.listMods().find((row) => row.id === origin)
       class="size-2 shrink-0 rounded-full"
       :style="{ background: workspace.markColor(origin) }"
     />
-    <span class="truncate" :style="{ color: workspace.originTextColor(origin) }">{{
-      workspace.originName(origin)
-    }}</span>
+    <ModName
+      :origin="origin"
+      class="truncate"
+      :style="{ color: workspace.originTextColor(origin) }"
+    />
   </span>
 </template>

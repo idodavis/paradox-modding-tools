@@ -78,6 +78,14 @@ export function FetchPreviews(modID: string, listingKey: string): $CancellablePr
 }
 
 /**
+ * FindRequired returns the id of the Workshop item titled title among those that Steam lists as
+ * required by the item workshopID, or "" if there is none or Steam does not answer.
+ */
+export function FindRequired(workshopID: string, title: string): $CancellablePromise<string> {
+    return $Call.ByID(952437325, workshopID, title);
+}
+
+/**
  * HasSteam reports whether the Steam app is on this computer, to open a Workshop item in it.
  */
 export function HasSteam(): $CancellablePromise<boolean> {

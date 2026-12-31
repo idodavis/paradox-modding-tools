@@ -45,7 +45,7 @@ func (s *Service) updatePairs(
 		return err
 	}
 
-	if _, ok := findPair(ws, first, second); !ok {
+	if _, ok := findPair(ws.Order, first, second); !ok {
 		return fmt.Errorf("%s and %s are not two mods of the workspace", first, second)
 	}
 
@@ -61,9 +61,9 @@ func (s *Service) updatePairs(
 	})
 }
 
-func findPair(ws *workspace.Workspace, first, second string) ([]string, bool) {
+func findPair(mods []workspace.Mod, first, second string) ([]string, bool) {
 	var ids []string
-	for _, mod := range ws.Order {
+	for _, mod := range mods {
 		if mod.ID == first || mod.ID == second {
 			ids = append(ids, mod.ID)
 		}
@@ -72,23 +72,16 @@ func findPair(ws *workspace.Workspace, first, second string) ([]string, bool) {
 	return ids, len(ids) == 2
 }
 
-func listCheckedMods(order []string, record app.Workspace) []string {
-	return slices.DeleteFunc(slices.Clone(order), func(id string) bool {
-		return slices.ContainsFunc(record.Mods, func(mod app.Mod) bool {
-			return mod.ID == id && mod.LeftOut
-		})
-	})
-}
-
 func listPairDiagnostics(
 	ws *workspace.Workspace,
 	modIndex *index.Index,
 	diagnostics []Diagnostic,
 	pairs [][2]string,
 ) []Diagnostic {
+	loaded := ws.ListLoaded()
 	var pairDiagnostics []Diagnostic
 	for _, pair := range pairs {
-		ids, ok := findPair(ws, pair[0], pair[1])
+		ids, ok := findPair(loaded, pair[0], pair[1])
 		if !ok {
 			continue
 		}

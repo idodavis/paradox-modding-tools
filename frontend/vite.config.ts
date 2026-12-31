@@ -99,6 +99,12 @@ export default defineConfig({
       colorMode: true,
       // only Nuxt UI's components are resolved by name
       components: { dirs: [] },
+      // Go names some icons too, in its code and its facts.
+      icon: {
+        clientBundle: {
+          scan: { globInclude: ["src/**/*.{vue,ts}", "../{internal,services}/**/*.{go,yaml}"] },
+        },
+      },
       theme: {
         colors: ["primary", "secondary", "success", "info", "warning", "error", "yellow"],
       },

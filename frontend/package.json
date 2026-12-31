@@ -52,6 +52,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@iconify-json/codicon": "^1.2.80",
+    "@iconify-json/lucide": "^1.2.171",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/node": "^26.6.11",
     "@types/sortablejs": "^1.15.9",

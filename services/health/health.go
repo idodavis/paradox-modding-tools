@@ -240,7 +240,8 @@ func (s *Service) ServiceStartup(_ context.Context, _ application.ServiceOptions
 			return
 		}
 
-		s.setStop(watchErrorLog(ws, func() { events.Emit(EventErrorLogChanged) }))
+		target := resolveErrorLog(s.Workspace.Config.Folders.Documents, ws)
+		s.setStop(watchErrorLog(target, func() { events.Emit(EventErrorLogChanged) }))
 	})
 	events.On(workspace.EventClosed, func(*application.CustomEvent) {
 		s.setStop(nil)

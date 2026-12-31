@@ -462,6 +462,10 @@ function describeMenu(row: ListedWorkspace): DropdownMenuItem[] {
               The workspaces' own folders stay in Documents, under Paradox Modding Tools, with their
               agents' files and the text and pictures of their collections.
             </li>
+            <li>
+              The history of the games' versions stays, so Patch Center can still compare with a
+              version you no longer have.
+            </li>
             <li>The caches are cleared, so the next open scans the game again.</li>
           </ul>
           <UFormField label="Type RESET to confirm" class="mt-4">

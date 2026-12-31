@@ -96,8 +96,8 @@ The Steam Deck, Flatpak and AppImage are not supported, and neither is macOS.
   goes to PMT's trash first, so Undo brings it back.
 - **The agent folder:** the first time you start an agent in a workspace, PMT makes a folder for it under
   `Documents/Paradox Modding Tools`. You can pick another in Settings.
-- **PMT's own folders:** your settings, workspaces, log and caches, in the two folders under [Uninstall](#uninstall).
-  Updates are downloaded beside the app.
+- **PMT's own folders:** your settings, workspaces, the history of the games' versions, the log and the caches, in the
+  two folders under [Uninstall](#uninstall). Updates are downloaded beside the app.
 - **Git:** it runs in a mod's folder only when you use Source control there.
 
 An agent's shell commands are the one thing PMT cannot look inside. When an agent asks to run one that names the game's
@@ -115,18 +115,18 @@ about, and one you put in a mode that asks nothing asks about none.
   [Refresh them](docs/FEATURES.md#the-games-script-docs).
 - **The upload to the Workshop is refused?** Steam must be running, and signed in to the account that owns the item.
 - **Want to start over?** On the Library page, **Reset all PMT data** in the status bar removes every workspace,
-  install record and cache. Your mods, the game's files and your settings stay.
+  install record and cache. Your mods, the game's files, your settings and the history of the games' versions stay.
 
 ## Uninstall
 
 PMT installs nothing on your system. To remove it completely:
 
 1. Close PMT and delete the folder you unzipped it into.
-2. Delete its two data folders:
+2. Delete its two data folders, which **Open PMT's data folder** and **Open PMT's log folder** in Settings, General open:
 
    | | Windows | Linux |
    |---|---|---|
-   | Your settings and workspaces | `%AppData%\paradox-modding-tools` | `~/.config/paradox-modding-tools` |
+   | Your settings and workspaces, and the history of the games' versions | `%AppData%\paradox-modding-tools` | `~/.config/paradox-modding-tools` |
    | The log and the caches | `%LocalAppData%\paradox-modding-tools` | `~/.cache/paradox-modding-tools` |
 
    On Linux, these are under `$XDG_CONFIG_HOME` and `$XDG_CACHE_HOME` instead if you set them. The second folder is

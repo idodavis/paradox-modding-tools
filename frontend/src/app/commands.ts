@@ -680,6 +680,22 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => commandBus.emit("help.licenses"),
   },
   {
+    id: "folder.data",
+    heading: "PMT",
+    label: "Open PMT's data folder",
+    icon: "i-lucide-folder-open",
+    when: () => true,
+    onSelect: () => run(appApi.ShowDataFolder),
+  },
+  {
+    id: "folder.log",
+    heading: "PMT",
+    label: "Open PMT's log folder",
+    icon: "i-lucide-folder-open",
+    when: () => true,
+    onSelect: () => run(appApi.ShowLogFolder),
+  },
+  {
     id: "docs.guide",
     heading: "Workspaces and Mods",
     label: "How to get the game's documentation",

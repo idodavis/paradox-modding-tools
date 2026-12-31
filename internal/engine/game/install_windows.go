@@ -23,13 +23,12 @@ func listDefaultSteamRoots() []string {
 }
 
 // listSystemUserDataFolders returns the Windows Documents Paradox Interactive folder for gameName.
-func listSystemUserDataFolders(gameName string, _ int) []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+func listSystemUserDataFolders(documents, gameName string, _ int) []string {
+	if documents == "" {
 		return nil
 	}
 
-	return []string{filepath.Join(home, "Documents", "Paradox Interactive", gameName)}
+	return []string{filepath.Join(documents, "Paradox Interactive", gameName)}
 }
 
 // resolveExecutable returns the Windows game executable path below installPath, or "" when none is

@@ -32,12 +32,13 @@ const (
 //go:embed shipped/*.gob
 var histories embed.FS
 
-// ResolveFolder returns the cache folder holding patches and snapshots for row.
-func ResolveFolder(cacheFolder string, row *game.Game) string {
-	return filepath.Join(cacheFolder, "patches", row.ID)
+// ResolveFolder returns the folder in PMT's own that holds the patches and snapshots of row. It is
+// no cache: a snapshot of a version that is no longer installed cannot be made again.
+func ResolveFolder(appFolder string, row *game.Game) string {
+	return filepath.Join(appFolder, "patches", row.ID)
 }
 
-// ResolveDumpsFile returns the cached digest dumps path for version inside folder.
+// ResolveDumpsFile returns the path of a version's digest dumps inside folder.
 func ResolveDumpsFile(folder, version string) string {
 	return filepath.Join(folder, fmt.Sprintf(dumpsFile, version))
 }

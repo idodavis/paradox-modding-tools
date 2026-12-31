@@ -29,11 +29,10 @@ func listDefaultSteamRoots() []string {
 
 // listSystemUserDataFolders returns the Linux Paradox Interactive folders across XDG data,
 // Documents, and Proton prefixes.
-func listSystemUserDataFolders(gameName string, steamAppID int) []string {
+func listSystemUserDataFolders(documents, gameName string, steamAppID int) []string {
 	var folders []string
-	home, homeErr := os.UserHomeDir()
 	xdg := os.Getenv("XDG_DATA_HOME")
-	if xdg == "" && homeErr == nil {
+	if home, err := os.UserHomeDir(); xdg == "" && err == nil {
 		xdg = filepath.Join(home, ".local", "share")
 	}
 
@@ -41,8 +40,8 @@ func listSystemUserDataFolders(gameName string, steamAppID int) []string {
 		folders = append(folders, filepath.Join(xdg, "Paradox Interactive", gameName))
 	}
 
-	if homeErr == nil {
-		folders = append(folders, filepath.Join(home, "Documents", "Paradox Interactive", gameName))
+	if documents != "" {
+		folders = append(folders, filepath.Join(documents, "Paradox Interactive", gameName))
 	}
 
 	appID := strconv.Itoa(steamAppID)

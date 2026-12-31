@@ -60,6 +60,8 @@ interface Group {
   label: string;
   description?: string;
   rows: readonly (Row | EditorKey)[];
+  /** The commands that stand under the rows as buttons. */
+  buttons?: readonly Command[];
 }
 
 const FIELDS: readonly Field[] = (
@@ -67,7 +69,8 @@ const FIELDS: readonly Field[] = (
     {
       field: "name",
       label: "Name",
-      description: "Shown in the Library and the workspace switcher.",
+      description:
+        "Its folder in Documents is renamed too, unless it holds a mod or another workspace's agents.",
       words: "rename title",
     },
     {
@@ -265,6 +268,11 @@ const groups = computed<Group[]>(() => {
   const listed: Group[] = Object.entries(groupBy(own, (row) => row.heading)).map(
     ([label, rows]) => ({ label, description: countChecks(label), rows }),
   );
+  if (name === "general") {
+    const buttons = COMMANDS.filter((command) => command.id.startsWith("folder."));
+    listed.push({ label: "PMT's Folders", rows: [], buttons });
+  }
+
   if (name === "keyboard") {
     const description = "Built into the editor. These cannot be changed.";
     listed.push({ label: "Editor", description, rows: EDITOR_KEYS });
@@ -392,14 +400,19 @@ function pickInstall(install = ""): void {
   if (record.value) update({ ...record.value, install });
 }
 
-/** Renames the workspace, or gives the box its name again where it was emptied. */
-function rename(event: Event): void {
-  const input = event.target as HTMLInputElement;
-  if (!record.value) return;
-  const name = input.value.trim() || record.value.name;
-  input.value = name;
-  if (name !== record.value.name) update({ ...record.value, name });
-}
+/** Renames the workspace. The box gets the old name again where it was emptied or Go refused. */
+const { mutate: rename } = useMutation({
+  mutation: async (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    if (!record.value) return;
+    const name = input.value.trim() || record.value.name;
+    input.value = name;
+    if (name !== record.value.name) await workspace.UpdateWorkspace({ ...record.value, name });
+  },
+  onError: (_error, event) => {
+    (event.target as HTMLInputElement).value = record.value?.name ?? "";
+  },
+});
 
 async function removeWorkspace(): Promise<void> {
   if (!record.value || !(await store.remove(record.value))) return;
@@ -603,6 +616,15 @@ function openLoadOrder(): void {
                 />
               </UFormField>
             </template>
+          </div>
+          <div v-if="group.buttons" class="flex gap-2 pt-1">
+            <UButton
+              v-for="command in group.buttons"
+              :key="command.id"
+              :label="command.label"
+              :icon="command.icon"
+              @click="command.onSelect?.($event)"
+            />
           </div>
           <ScriptSnippet
             v-if="isSampled(group)"

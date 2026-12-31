@@ -48,8 +48,8 @@ dump file. Bring it up to date, then commit the files it rewrites:
 task schema:shipped
 ```
 
-It reads each game from the install its `PMT_TEST_INSTALL_*` variable names (a `.env` beside the Taskfile can set
-all three) and prints one line per game: up to date, rebuilt, or the dumps still to make. A game whose dumps are
+It reads each game from the install its `PMT_TEST_INSTALL_*` variable names, and its dumps from the Documents folder
+that `PMT_TEST_DOCUMENTS` names (a `.env` beside the Taskfile can set all four), and prints one line per game: up to date, rebuilt, or the dumps still to make. A game whose dumps are
 missing, or older than its last update, needs them made first: start it with its debug flag (PMT's Launch does) and
 run `script_docs` and `dump_data_types` in its console, then run the task again. A release of PMT alone, with no game
 update since the last one, finds them all up to date.

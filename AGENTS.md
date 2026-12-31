@@ -21,8 +21,9 @@ and where each feature lives, is in [ARCHITECTURE.md](docs/ARCHITECTURE.md), whi
 - `task check` is everything a change must pass: Go's format, vets, linters and tests, then the frontend's type
   check, lint and tests.
 - `task test:gate` runs the tests over real installs. Set `PMT_TEST_INSTALL_CK3`, `PMT_TEST_INSTALL_VIC3` and
-  `PMT_TEST_INSTALL_EU5`, each to a game's install root; a game whose variable is unset is skipped. `PKGS=` limits it
-  to the packages a change reaches (`go list -deps`), and texture's picture encoding also needs `PMT_TEST_ENCODE`.
+  `PMT_TEST_INSTALL_EU5`, each to a game's install root; a game whose variable is unset is skipped. The
+  engine's tests read a game's dumps from the Documents folder that `PMT_TEST_DOCUMENTS` names. `PKGS=` limits it to
+  the packages a change reaches (`go list -deps`), and texture's picture encoding also needs `PMT_TEST_ENCODE`.
 - `task common:generate:bindings` regenerates the frontend's bindings after a Go type or method the frontend sees
   changes. Never edit `frontend/bindings/` by hand.
 - `task build VERSION=…` builds the app into `bin/`.

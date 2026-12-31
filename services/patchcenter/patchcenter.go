@@ -146,9 +146,9 @@ func (s *Service) Refresh(ctx context.Context) error {
 }
 
 func (s *Service) fetchPatches(ctx context.Context, ws *workspace.Workspace) (bool, error) {
-	records := s.Workspace.Config
-	folder := patch.ResolveFolder(records.Folders.Cache, ws.Game)
-	installs := workspace.ListInstallVersions(records.Config(), ws.Game)
+	config := s.Workspace.Config
+	folder := patch.ResolveFolder(config.Folders.App, ws.Game)
+	installs := workspace.ListInstallVersions(config.Folders.Documents, config.Config(), ws.Game)
 	if time.Since(patch.FindAsked(folder)) < recheckInterval {
 		return false, nil
 	}

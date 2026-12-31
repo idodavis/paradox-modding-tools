@@ -230,6 +230,7 @@ export const useEditorStore = defineStore("editor", () => {
     deleted.forEach(({ path }) => void closeDeleted(path));
     void applyChanges(changed.map(({ path }) => path));
   });
+  Events.On("workspace:folder-renamed", ({ data }) => void follow(data.from, data.to));
 
   /** Closes the tabs of a deleted file, or of the files of a deleted folder, but for those with unsaved text. */
   async function closeDeleted(path: string): Promise<void> {
@@ -775,13 +776,18 @@ export const useEditorStore = defineStore("editor", () => {
   /** rename renames or moves a file or folder on disk and retargets its tabs. It throws if Go refuses. */
   const rename = async (source: string, target: string): Promise<void> => {
     await workspaceApi.Rename(source, target);
+    await follow(source, target);
+  };
+
+  /** Moves the tabs of a renamed file, or of the files of a renamed folder, to their new places. */
+  async function follow(source: string, target: string): Promise<void> {
     const foldedPath = (await loadQuery(placeQuery(source)))?.foldedPath;
     if (!foldedPath) return;
     for (const old of listUnder(foldedPath)) {
       const place = await loadQuery(placeQuery(target + old.path.slice(source.length)));
       if (place) retarget(old.foldedPath, place);
     }
-  };
+  }
 
   /** retarget moves the tabs, place and model of a renamed file to its new place. */
   function retarget(key: string, place: Place): void {

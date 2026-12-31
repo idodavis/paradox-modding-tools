@@ -31,6 +31,6 @@ export const LIBRARY_HELP = [
   },
   {
     heading: "Reset All PMT Data",
-    text: "Reset all PMT data, in the status bar, removes every workspace, install record and cache. Mods, game files, your settings and the workspaces' own folders in Documents stay.",
+    text: "Reset all PMT data, in the status bar, removes every workspace, install record and cache. Mods, game files, your settings, the history of the games' versions and the workspaces' own folders in Documents stay.",
   },
 ];

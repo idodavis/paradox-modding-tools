@@ -34,7 +34,7 @@ func TestListGames(t *testing.T) {
 }
 
 func TestReadVersion(t *testing.T) {
-	if got := LookupGame(CK3).ReadVersion(writeLauncher(t,
+	if got := LookupGame(CK3).ReadVersion("", writeLauncher(t,
 		`{ "rawVersion": "1.12.5", "version": "Scythe v1.12.5" }`)); got != "1.12.5" {
 		t.Fatalf("version = %q, want 1.12.5", got)
 	}
@@ -43,11 +43,11 @@ func TestReadVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := LookupGame(CK3).ReadVersion(writeLauncher(t, string(empty))); got != "" {
+	if got := LookupGame(CK3).ReadVersion("", writeLauncher(t, string(empty))); got != "" {
 		t.Fatalf("missing file version = %q, want empty", got)
 	}
 
-	if got := LookupGame(CK3).ReadVersion(writeLauncher(t,
+	if got := LookupGame(CK3).ReadVersion("", writeLauncher(t,
 		`{ "version": "1.13.11 (Chamomile)" }`)); got != "1.13.11" {
 		t.Fatalf("codename strip = %q, want 1.13.11", got)
 	}
@@ -61,7 +61,7 @@ func TestFindUserDataFolder(t *testing.T) {
 	}
 
 	install := writeLauncher(t, string(raw))
-	got := LookupGame(CK3).FindUserDataFolder(install)
+	got := LookupGame(CK3).FindUserDataFolder("", install)
 	if got != filepath.Clean(userData) {
 		t.Fatalf("FindUserDataFolder = %q, want %q", got, userData)
 	}
@@ -82,7 +82,8 @@ func TestUserDataFolderLinux(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := LookupGame(CK3).FindUserDataFolder(""); got != want {
+		documents := filepath.Join(home, "Documents")
+		if got := LookupGame(CK3).FindUserDataFolder(documents, ""); got != want {
 			t.Fatalf("FindUserDataFolder = %q, want %q", got, want)
 		}
 	})
@@ -100,7 +101,8 @@ func TestUserDataFolderLinux(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := LookupGame(CK3).FindUserDataFolder(""); got != want {
+		documents := filepath.Join(home, "Documents")
+		if got := LookupGame(CK3).FindUserDataFolder(documents, ""); got != want {
 			t.Fatalf("FindUserDataFolder = %q, want %q", got, want)
 		}
 	})

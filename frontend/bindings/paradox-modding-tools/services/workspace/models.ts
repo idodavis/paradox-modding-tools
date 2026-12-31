@@ -414,6 +414,14 @@ export interface Place {
 }
 
 /**
+ * RenamedFolder is a workspace's own folder that got another path.
+ */
+export interface RenamedFolder {
+    "from": string;
+    "to": string;
+}
+
+/**
  * Review is a file under review as the Code page lists it.
  */
 export interface Review {

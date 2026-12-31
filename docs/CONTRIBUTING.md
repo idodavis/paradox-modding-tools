@@ -113,7 +113,8 @@ Each Go package keeps its tests in one file, `<package>_test.go`.
 
 `task test:gate` finds each game by a variable that holds its install's folder, the one with `game/` in it:
 `PMT_TEST_INSTALL_CK3`, `PMT_TEST_INSTALL_VIC3` and `PMT_TEST_INSTALL_EU5`. A game whose variable is unset is skipped.
-It reads that game's [script docs](FEATURES.md#the-games-script-docs) from its folder under Documents.
+Set `PMT_TEST_DOCUMENTS` to your Documents folder, and the engine's tests read that game's
+[script docs](FEATURES.md#the-games-script-docs) from its folder there. Without it they read the backup PMT ships.
 
 `task test:gate PKGS="./internal/engine/schema/..."` runs only the packages you name: those your change reaches, which
 `go list -deps` shows. Writing every picture of the installs as DDS takes most of half an hour, so it runs only with

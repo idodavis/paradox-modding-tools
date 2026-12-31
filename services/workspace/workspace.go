@@ -57,6 +57,9 @@ type Service struct {
 	// Build is PMT's release version, which names the install caches.
 	Build string
 
+	// ListRunningAgents names the agents with a session that runs in a folder.
+	ListRunningAgents func(folder string) []string
+
 	mu    sync.Mutex
 	state *workspaceState
 
@@ -109,6 +112,12 @@ type OwnFolders struct {
 	Collection string `json:"collection"`
 }
 
+// RenamedFolder is a workspace's own folder that got another path.
+type RenamedFolder struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // OriginAgentFolder is the origin of files inside the agent folder that belong to no mod.
 const OriginAgentFolder = "agentFolder"
 
@@ -123,6 +132,7 @@ const (
 	EventTextChanged    = "workspace:text-changed"  // the path of a file whose buffer changed or closed
 	EventGameExited     = "workspace:game-exited"
 	EventReviewChanged  = "workspace:review-changed"
+	EventFolderRenamed  = "workspace:folder-renamed" // a workspace's own folder, open or not
 )
 
 // The folders in a workspace's own folder.
@@ -141,6 +151,7 @@ func init() {
 	application.RegisterEvent[string](EventTextChanged)
 	application.RegisterEvent[bool](EventGameExited)
 	application.RegisterEvent[string](EventReviewChanged)
+	application.RegisterEvent[RenamedFolder](EventFolderRenamed)
 }
 
 // ServiceShutdown closes the open workspace. One that is still opening ends with PMT.
@@ -165,7 +176,7 @@ func (s *Service) ListInstalls(gameID string) []Install {
 	installs := []Install{}
 	for _, install := range s.Config.Config().Installs {
 		if row != nil && install.Game == gameID {
-			installs = append(installs, readInstall(row, install))
+			installs = append(installs, readInstall(s.Config.Folders.Documents, row, install))
 		}
 	}
 
@@ -174,6 +185,7 @@ func (s *Service) ListInstalls(gameID string) []Install {
 
 // ListReadyInstalls returns the ids of recorded installs whose schema and index caches exist.
 func (s *Service) ListReadyInstalls() []string {
+	folders := s.Config.Folders
 	ready := []string{}
 	for _, install := range s.Config.Config().Installs {
 		row := game.LookupGame(install.Game)
@@ -181,8 +193,8 @@ func (s *Service) ListReadyInstalls() []string {
 			continue
 		}
 
-		version := resolveVersion(row, install.Path)
-		folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
+		version := resolveVersion(folders.Documents, row, install.Path)
+		folder, err := resolveCaches(folders, row, install.Path, version, s.Build)
 		if err != nil {
 			continue
 		}
@@ -204,7 +216,7 @@ func (s *Service) DetectInstalls(gameID string) []game.DetectedInstall {
 		return nil
 	}
 
-	return row.FindInstalls()
+	return row.FindInstalls(s.Config.Folders.Documents)
 }
 
 // AddInstall records an install of a game, filling a missing name. Where the game's files name no
@@ -215,7 +227,7 @@ func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, e
 		return app.Install{}, fmt.Errorf("the game %s is not supported", gameID)
 	}
 
-	install := readInstall(row, app.Install{
+	install := readInstall(s.Config.Folders.Documents, row, app.Install{
 		ID:        rand.Text(),
 		Game:      gameID,
 		Name:      cmp.Or(name, row.Name),
@@ -268,7 +280,7 @@ func (s *Service) changeInstall(id string, change func(install *app.Install)) er
 		}
 
 		change(install)
-		*install = readInstall(row, *install).Install
+		*install = readInstall(s.Config.Folders.Documents, row, *install).Install
 
 		return nil
 	})
@@ -329,8 +341,9 @@ func (s *Service) RescanInstall(id string) error {
 		return err
 	}
 
-	version := resolveVersion(row, install.Path)
-	folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
+	folders := s.Config.Folders
+	version := resolveVersion(folders.Documents, row, install.Path)
+	folder, err := resolveCaches(folders, row, install.Path, version, s.Build)
 	if err != nil {
 		return err
 	}
@@ -389,21 +402,23 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 		openID, order = ws.ID, ws.Order
 	}
 
+	documents := s.Config.Folders.Documents
 	workspaces := make([]ListedWorkspace, len(records.Workspaces))
 	for position, record := range records.Workspaces {
 		install, row, _ := findInstall(records, record.Install)
+		folder := resolveFolder(documents, record, records.Workspaces)
 		workspaces[position] = ListedWorkspace{
 			Record:             record,
 			Game:               row,
-			AgentFolder:        resolveAgentFolder(record, records.Workspaces),
-			DefaultAgentFolder: filepath.Join(resolveFolder(record, records.Workspaces), agentNotesFolder),
+			AgentFolder:        resolveAgentFolder(documents, record, records.Workspaces),
+			DefaultAgentFolder: filepath.Join(folder, agentNotesFolder),
 		}
 		if row == nil {
 			continue
 		}
 
 		listed := &workspaces[position]
-		listed.Install = readInstall(row, install)
+		listed.Install = readInstall(documents, row, install)
 		mods := readMods(row, listed.Install.Version, record.Mods)
 		for modPosition, mod := range mods {
 			if loaded, err := LookupMod(order, mod.ID); err == nil && record.ID == openID {
@@ -419,32 +434,43 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 
 // resolveFolder returns a workspace's own folder: the one recorded, or one of its name that no
 // other workspace has or keeps its agents in.
-func resolveFolder(record app.Workspace, records []app.Workspace) string {
+func resolveFolder(documents string, record app.Workspace, records []app.Workspace) string {
 	if record.Folder != "" {
 		return record.Folder
 	}
 
-	home, _ := os.UserHomeDir()
+	return nameFolder(documents, record, records, func(string) bool { return false })
+}
+
+// nameFolder returns the folder of a workspace's name, with a number where another workspace has
+// that folder or keeps its agents in it, or where isTaken says so.
+func nameFolder(
+	documents string, record app.Workspace, records []app.Workspace, isTaken func(folder string) bool,
+) string {
 	name := cmp.Or(files.ToSlug(record.Name), record.ID)
-	base := filepath.Join(home, "Documents", "Paradox Modding Tools", name)
+	base := filepath.Join(documents, "Paradox Modding Tools", name)
 	folder := base
-	isTaken := func(other app.Workspace) bool {
+	isOfOther := func(other app.Workspace) bool {
 		return other.ID != record.ID &&
 			(files.FoldPath(other.Folder) == files.FoldPath(folder) || files.IsWithin(folder, other.AgentFolder))
 	}
-	for number := 2; slices.ContainsFunc(records, isTaken); number++ {
+	for number := 2; slices.ContainsFunc(records, isOfOther) || isTaken(folder); number++ {
 		folder = fmt.Sprintf("%s (%d)", base, number)
 	}
 
 	return folder
 }
 
-func resolveAgentFolder(record app.Workspace, records []app.Workspace) string {
-	return cmp.Or(record.AgentFolder, filepath.Join(resolveFolder(record, records), agentNotesFolder))
+func resolveAgentFolder(documents string, record app.Workspace, records []app.Workspace) string {
+	folder := resolveFolder(documents, record, records)
+
+	return cmp.Or(record.AgentFolder, filepath.Join(folder, agentNotesFolder))
 }
 
-func resolveCollectionFolder(record app.Workspace, records []app.Workspace) string {
-	return filepath.Join(resolveFolder(record, records), collectionFolder)
+func resolveCollectionFolder(
+	documents string, record app.Workspace, records []app.Workspace,
+) string {
+	return filepath.Join(resolveFolder(documents, record, records), collectionFolder)
 }
 
 // RecordFolder records the open workspace's own folder, before the first write in it.
@@ -463,7 +489,7 @@ func (s *Service) RecordFolder() error {
 	}
 
 	return s.UpdateRecord(ws.ID, func(record *app.Workspace) error {
-		record.Folder = resolveFolder(*record, records.Workspaces)
+		record.Folder = resolveFolder(s.Config.Folders.Documents, *record, records.Workspaces)
 
 		return nil
 	})
@@ -538,7 +564,7 @@ func (s *Service) CreateWorkspace(
 			return err
 		}
 
-		record.Mods, err = made.addMods(row, install, nil, mods)
+		record.Mods, err = made.addMods(s.Config.Folders.Documents, row, install, nil, mods)
 		records.Workspaces = append(records.Workspaces, record)
 
 		return err
@@ -550,10 +576,13 @@ func (s *Service) CreateWorkspace(
 	return record, nil
 }
 
-// UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, own
-// folder, settings and ignored pairs.
+// UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, settings
+// and ignored pairs. Another name renames the workspace's own folder too and emits
+// EventFolderRenamed. Where a program holds the folder, nothing changes.
 func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
-	return s.UpdateRecord(workspace.ID, func(record *app.Workspace) error {
+	records := s.Config.Config()
+	var renamed RenamedFolder
+	err := s.UpdateRecord(workspace.ID, func(record *app.Workspace) error {
 		if workspace.AgentFolder != record.AgentFolder {
 			if err := verifyAgentFolder(workspace.AgentFolder, record.Mods); err != nil {
 				return err
@@ -564,10 +593,81 @@ func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
 		workspace.Folder = record.Folder
 		workspace.Settings = record.Settings
 		workspace.IgnoredPairs = record.IgnoredPairs
+		if workspace.Name != record.Name {
+			var err error
+			if renamed, err = s.renameFolder(records, *record, workspace.Name); err != nil {
+				return fmt.Errorf("the workspace keeps its name: %w", err)
+			}
+
+			workspace.Folder = renamed.To
+			if files.IsWithin(renamed.From, workspace.AgentFolder) {
+				rel, _ := files.ToRelativePath(renamed.From, workspace.AgentFolder)
+				workspace.AgentFolder = files.Join(renamed.To, rel)
+			}
+		}
+
 		*record = workspace
 
 		return nil
 	})
+	if renamed.From == "" {
+		return err
+	}
+
+	if err != nil {
+		return errors.Join(err, s.moveOwn(workspace.ID, renamed.To, renamed.From))
+	}
+
+	application.Get().Event.Emit(EventFolderRenamed, renamed)
+
+	return nil
+}
+
+// renameFolder gives a workspace's own folder the name that the workspace gets, unless it holds a
+// mod or another workspace's agents. From is "" where nothing moved, and To where there is no
+// folder yet.
+func (s *Service) renameFolder(
+	records app.Config, record app.Workspace, name string,
+) (RenamedFolder, error) {
+	documents := s.Config.Folders.Documents
+	source := resolveFolder(documents, record, records.Workspaces)
+	if !files.IsFolder(source) {
+		return RenamedFolder{}, nil
+	}
+
+	record.Name = name
+	target := nameFolder(documents, record, records.Workspaces, func(folder string) bool {
+		_, err := os.Lstat(folder)
+
+		return err == nil && files.FoldPath(folder) != files.FoldPath(source)
+	})
+	isShared := describeSharing(documents, records, record.ID, source) != ""
+	if isShared || files.FoldPath(target) == files.FoldPath(source) {
+		return RenamedFolder{To: source}, nil
+	}
+
+	if agents := s.ListRunningAgents(source); len(agents) > 0 {
+		return RenamedFolder{}, fmt.Errorf(
+			"close the sessions of %s first, which run in %s", strings.Join(agents, " and "), source,
+		)
+	}
+
+	if err := s.moveOwn(record.ID, source, target); err != nil {
+		return RenamedFolder{}, fmt.Errorf(
+			"its folder cannot be renamed while a program, such as a shell, is in it: %w", err,
+		)
+	}
+
+	return RenamedFolder{From: source, To: target}, nil
+}
+
+// moveOwn moves the own folder of a workspace, which is open or not.
+func (s *Service) moveOwn(id, source, target string) error {
+	if ws, err := s.OpenWorkspace(); err == nil && ws.ID == id {
+		return ws.state.watcher.Move(source, target)
+	}
+
+	return move(source, target)
 }
 
 func verifyAgentFolder(folder string, mods []app.Mod) error {
@@ -630,7 +730,7 @@ func (s *Service) refreshOpen(workspaceID string) {
 
 	records := s.Config.Config()
 	if record, _, _, err := findRecords(records, workspaceID); err == nil {
-		ws.storeFolders(record, records.Workspaces)
+		ws.storeFolders(s.Config.Folders.Documents, record, records.Workspaces)
 		ws.Current().watchAgentFolder()
 	}
 
@@ -665,16 +765,16 @@ func makeOpenKey(record app.Workspace) string {
 
 // FindOwnFolders returns what [Service.DeleteWorkspace] can move to PMT's trash.
 func (s *Service) FindOwnFolders(id string) OwnFolders {
-	return findOwnFolders(s.Config.Config(), id)
+	return findOwnFolders(s.Config.Folders.Documents, s.Config.Config(), id)
 }
 
-func findOwnFolders(records app.Config, id string) OwnFolders {
+func findOwnFolders(documents string, records app.Config, id string) OwnFolders {
 	// Without a record of its own folder, the one of its name may be an earlier workspace's.
 	record, _, _, _ := findRecords(records, id)
 	folders := OwnFolders{Agents: record.AgentFolder}
 	if record.Folder != "" {
-		folders.Agents = resolveAgentFolder(record, records.Workspaces)
-		folders.Collection = resolveCollectionFolder(record, records.Workspaces)
+		folders.Agents = resolveAgentFolder(documents, record, records.Workspaces)
+		folders.Collection = resolveCollectionFolder(documents, record, records.Workspaces)
 	}
 
 	for _, folder := range []*string{&folders.Agents, &folders.Collection} {
@@ -713,14 +813,15 @@ func (s *Service) DeleteWorkspace(id string, withFolders bool) (string, error) {
 		return "", nil
 	}
 
-	folders := findOwnFolders(records, id)
+	documents := s.Config.Folders.Documents
+	folders := findOwnFolders(documents, records, id)
 	var kept []string
 	for _, folder := range []string{folders.Agents, folders.Collection} {
 		if folder == "" {
 			continue
 		}
 
-		if reason := describeSharing(records, id, folder); reason != "" {
+		if reason := describeSharing(documents, records, id, folder); reason != "" {
 			kept = append(kept, reason)
 		} else if moveErr := move(folder, s.trashPath(folder)); moveErr != nil {
 			err = errors.Join(err, moveErr)
@@ -729,14 +830,14 @@ func (s *Service) DeleteWorkspace(id string, withFolders bool) (string, error) {
 
 	// It goes only when it is empty.
 	if record, _, _, _ := findRecords(records, id); record.ID != "" {
-		_ = os.Remove(resolveFolder(record, records.Workspaces))
+		_ = os.Remove(resolveFolder(documents, record, records.Workspaces))
 	}
 
 	return strings.Join(kept, "\n"), err
 }
 
-// describeSharing says why a folder of a workspace that goes has to stay, or "" where it can go.
-func describeSharing(records app.Config, id, folder string) string {
+// describeSharing says why a workspace's folder has to stay where it is, or "" where it can go.
+func describeSharing(documents string, records app.Config, id, folder string) string {
 	for _, record := range records.Workspaces {
 		sharesMod := slices.ContainsFunc(record.Mods, func(mod app.Mod) bool {
 			return files.IsWithin(mod.Folder, folder) || files.IsWithin(folder, mod.Folder)
@@ -745,8 +846,8 @@ func describeSharing(records app.Config, id, folder string) string {
 			return fmt.Sprintf("PMT kept the folder %s, since it holds a mod's files or is part of a mod.", folder)
 		}
 
-		otherFolder := resolveAgentFolder(record, records.Workspaces)
-		if record.ID != id && files.FoldPath(otherFolder) == files.FoldPath(folder) {
+		otherFolder := resolveAgentFolder(documents, record, records.Workspaces)
+		if record.ID != id && files.IsWithin(folder, otherFolder) {
 			return fmt.Sprintf("PMT kept the folder %s, since another workspace's agents start in it.", folder)
 		}
 	}
@@ -807,7 +908,8 @@ func (s *Service) updateInstall(ws *Workspace) error {
 		return err
 	}
 
-	latest, scannedAt := readInstall(row, install), stat.ModTime()
+	latest := readInstall(s.Config.Folders.Documents, row, install)
+	scannedAt := stat.ModTime()
 	scanned := !install.ScannedAt.Equal(scannedAt)
 	if scanned && (latest.UpdatedSince || latest.Version != install.Version) {
 		ws.state.mu.Lock()
@@ -893,7 +995,7 @@ func (s *Service) State() State {
 		Open:        true,
 		ID:          ws.ID,
 		Game:        ws.Game,
-		Install:     readInstall(ws.Game, install),
+		Install:     readInstall(s.Config.Folders.Documents, ws.Game, install),
 		UpdatedFrom: ws.updatedFrom,
 		Dumps:       ws.Schema.Dumps,
 		Effects:     count(lang.EffectsDatabase),
@@ -977,7 +1079,9 @@ func (s *Service) Launch(withMods bool) error {
 	knownDumps := ws.Schema.Dumps.WrittenAt
 	go func() {
 		_ = process.Wait()
-		dumpsAt, err := schema.FindDumpsAt(ws.Game.FindDumpFolders(ws.InstallPath))
+		dumpsAt, err := schema.FindDumpsAt(
+			ws.Game.FindDumpFolders(s.Config.Folders.Documents, ws.InstallPath),
+		)
 		application.Get().Event.Emit(EventGameExited, err == nil && dumpsAt.After(knownDumps))
 		s.reopenUpdated(ws)
 	}()
@@ -988,7 +1092,8 @@ func (s *Service) Launch(withMods bool) error {
 // reopenUpdated opens ws again if its install is of another version than it was opened with. The
 // log of a run is the first to name the version of some games.
 func (s *Service) reopenUpdated(ws *Workspace) {
-	if resolveVersion(ws.Game, ws.InstallPath) != ws.Schema.Version {
+	version := resolveVersion(s.Config.Folders.Documents, ws.Game, ws.InstallPath)
+	if version != ws.Schema.Version {
 		s.reopen(func(record app.Workspace) bool { return record.ID == ws.ID })
 	}
 }
@@ -1006,7 +1111,7 @@ func (s *Service) writeLoadOrder(ws *Workspace, programPath string, withMods boo
 		return fmt.Errorf("close %s first: it is running already", ws.Game.Name)
 	}
 
-	userFolder := ws.Game.FindUserDataFolder(ws.InstallPath)
+	userFolder := ws.Game.FindUserDataFolder(s.Config.Folders.Documents, ws.InstallPath)
 	if !withMods {
 		return ws.Game.WriteLoadOrder(userFolder, ownPlayset+"without mods", nil)
 	}

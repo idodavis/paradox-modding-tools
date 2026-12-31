@@ -61,7 +61,8 @@ func (s *Service) ListErrorLog() (ErrorLog, error) {
 		return ErrorLog{}, err
 	}
 
-	errorLog := ErrorLog{Path: resolveErrorLog(ws)}
+	documents := s.Workspace.Config.Folders.Documents
+	errorLog := ErrorLog{Path: resolveErrorLog(documents, ws)}
 	text, err := files.ReadText(errorLog.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errorLog, nil
@@ -80,7 +81,7 @@ func (s *Service) ListErrorLog() (ErrorLog, error) {
 		read[mod.ID] = true
 	}
 
-	if folders, ok := readMountLog(ws); ok {
+	if folders, ok := readMountLog(documents, ws); ok {
 		read, errorLog.Copies, errorLog.Unloaded = sortRunMods(ws, folders)
 	}
 
@@ -106,13 +107,13 @@ func (s *Service) ListErrorLog() (ErrorLog, error) {
 	return errorLog, nil
 }
 
-func resolveErrorLog(ws *workspace.Workspace) string {
-	return files.Join(ws.Game.FindUserDataFolder(ws.InstallPath), errorLogRel)
+func resolveErrorLog(documents string, ws *workspace.Workspace) string {
+	return files.Join(ws.Game.FindUserDataFolder(documents, ws.InstallPath), errorLogRel)
 }
 
-func readMountLog(ws *workspace.Workspace) ([]string, bool) {
-	logPath := files.Join(ws.Game.FindUserDataFolder(ws.InstallPath), game.DebugLogRelativePath)
-	text, err := files.ReadText(logPath)
+func readMountLog(documents string, ws *workspace.Workspace) ([]string, bool) {
+	userFolder := ws.Game.FindUserDataFolder(documents, ws.InstallPath)
+	text, err := files.ReadText(files.Join(userFolder, game.DebugLogRelativePath))
 	if err != nil {
 		return nil, false
 	}
@@ -303,10 +304,11 @@ func describeLogRow(ws *workspace.Workspace, row *Diagnostic) {
 	}
 }
 
-func watchErrorLog(ws *workspace.Workspace, change func()) func() {
+// watchErrorLog calls change once the log at target was written, until the returned function is
+// called.
+func watchErrorLog(target string, change func()) func() {
 	const debounce = 200 * time.Millisecond
 
-	target := resolveErrorLog(ws)
 	notifier, err := fsnotify.NewWatcher()
 	if err != nil {
 		return func() {}

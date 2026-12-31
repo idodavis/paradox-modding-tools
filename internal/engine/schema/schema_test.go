@@ -444,8 +444,9 @@ func TestBuildInstalls(t *testing.T) {
 			}
 
 			paths := listInstall(t, row, install)
+			dumpFolders := row.FindDumpFolders(os.Getenv("PMT_TEST_DOCUMENTS"), install)
 			start := time.Now()
-			built, _, err := Build(gameID, row.FindDumpFolders(install), nil, install, "", paths, parseFile)
+			built, _, err := Build(gameID, dumpFolders, nil, install, "", paths, parseFile)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -541,7 +542,8 @@ func buildFixture(t *testing.T) (*lang.Schema, string) {
 		t.Fatal("game.LookupGame(ck3) = nil")
 	}
 
-	built, _, err := Build("ck3", row.FindDumpFolders(install), nil, install, "", listInstall(t, row, install), parseFile)
+	dumpFolders, paths := row.FindDumpFolders("", install), listInstall(t, row, install)
+	built, _, err := Build("ck3", dumpFolders, nil, install, "", paths, parseFile)
 	if err != nil {
 		t.Fatal(err)
 	}

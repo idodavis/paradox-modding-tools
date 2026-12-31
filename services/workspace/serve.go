@@ -22,7 +22,7 @@ import (
 // the launchers' mod folders at /files, with DDS and TGA textures decoded to PNG.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
-	records := s.Config.Config()
+	records, documents := s.Config.Config(), s.Config.Folders.Documents
 	path := filepath.Clean(query.Get("path"))
 
 	var dirs []string
@@ -31,7 +31,7 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	for _, record := range records.Workspaces {
-		dirs = append(dirs, resolveCollectionFolder(record, records.Workspaces))
+		dirs = append(dirs, resolveCollectionFolder(documents, record, records.Workspaces))
 		for _, mod := range record.Mods {
 			dirs = append(dirs, mod.Folder)
 		}
@@ -45,7 +45,7 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		row := game.LookupGame(install.Game)
 
 		return row != nil && (game.IsWorkshopFolder(row.ListWorkshopRoots(), path) ||
-			files.IsWithin(resolveLauncherDir(row, install), path))
+			files.IsWithin(resolveLauncherDir(documents, row, install), path))
 	})
 	if !isServed {
 		http.Error(writer, "the path is outside every recorded install and mod", http.StatusForbidden)

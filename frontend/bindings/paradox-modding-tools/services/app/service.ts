@@ -174,10 +174,24 @@ export function SetLayoutPart(workspaceID: string, name: string, part: $models.L
 }
 
 /**
+ * ShowDataFolder opens the folder of config.json, the layouts and the patch history.
+ */
+export function ShowDataFolder(): $CancellablePromise<void> {
+    return $Call.ByID(3255492998);
+}
+
+/**
  * ShowFolder opens a folder in the file manager, or a file's folder with the file selected.
  */
 export function ShowFolder(path: string): $CancellablePromise<void> {
     return $Call.ByID(172836870, path);
+}
+
+/**
+ * ShowLogFolder opens the folder of pmt.log and the caches, with the log selected.
+ */
+export function ShowLogFolder(): $CancellablePromise<void> {
+    return $Call.ByID(1372054088);
 }
 
 /**

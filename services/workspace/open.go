@@ -89,13 +89,16 @@ func (s *Service) openWorkspace(
 		return nil, err
 	}
 
-	version, known := resolveVersion(row, install.Path), readInstall(row, install)
+	folders := s.Config.Folders
+	documents := folders.Documents
+	version := resolveVersion(documents, row, install.Path)
+	known := readInstall(documents, row, install)
 	installed := known.Version
 	if installed == "" || known.UpdatedSince {
 		installed = version
 	}
 
-	folder, err := resolveCaches(s.Config.Folders.Cache, row, install.Path, version, s.Build)
+	folder, err := resolveCaches(folders, row, install.Path, version, s.Build)
 	if err != nil {
 		return nil, err
 	}
@@ -112,14 +115,14 @@ func (s *Service) openWorkspace(
 		Version:          known.Version,
 		Installed:        installed,
 		Language:         record.Language,
-		AgentFolder:      resolveAgentFolder(record, records.Workspaces),
-		CollectionFolder: resolveCollectionFolder(record, records.Workspaces),
+		AgentFolder:      resolveAgentFolder(documents, record, records.Workspaces),
+		CollectionFolder: resolveCollectionFolder(documents, record, records.Workspaces),
 		caches:           folder,
-		patchFolder:      patch.ResolveFolder(s.Config.Folders.Cache, row),
-		installVersions:  ListInstallVersions(records, row),
+		patchFolder:      patch.ResolveFolder(folders.App, row),
+		installVersions:  ListInstallVersions(documents, records, row),
 		state:            state,
 	}
-	if err := ws.loadInstall(install.Path, version, progress); err != nil {
+	if err := ws.loadInstall(documents, install.Path, version, progress); err != nil {
 		return nil, err
 	}
 
@@ -210,13 +213,15 @@ func (w *Workspace) Edits() int64 {
 	return w.state.edits.Load()
 }
 
-func (w *Workspace) storeFolders(record app.Workspace, records []app.Workspace) {
+func (w *Workspace) storeFolders(
+	documents string, record app.Workspace, records []app.Workspace,
+) {
 	w.state.mu.Lock()
 	defer w.state.mu.Unlock()
 
 	next := w.Current().clone()
-	next.AgentFolder = resolveAgentFolder(record, records)
-	next.CollectionFolder = resolveCollectionFolder(record, records)
+	next.AgentFolder = resolveAgentFolder(documents, record, records)
+	next.CollectionFolder = resolveCollectionFolder(documents, record, records)
 	w.state.current.Store(next)
 }
 
@@ -260,15 +265,15 @@ func findInstall(records app.Config, installID string) (app.Install, *game.Game,
 }
 
 func resolveCaches(
-	cacheFolder string, row *game.Game, installPath, version, build string,
+	folders app.Folders, row *game.Game, installPath, version, build string,
 ) (string, error) {
-	dumpsAt, err := schema.FindDumpsAt(row.FindDumpFolders(installPath))
+	dumpsAt, err := schema.FindDumpsAt(row.FindDumpFolders(folders.Documents, installPath))
 	if err != nil {
 		return "", err
 	}
 
 	var digestAt int64
-	dumpsFile := patch.ResolveDumpsFile(patch.ResolveFolder(cacheFolder, row), version)
+	dumpsFile := patch.ResolveDumpsFile(patch.ResolveFolder(folders.App, row), version)
 	if stat, err := os.Stat(dumpsFile); err == nil {
 		digestAt = stat.ModTime().Unix()
 	}
@@ -276,13 +281,14 @@ func resolveCaches(
 	checksum := game.ReadChecksum(installPath)
 	folder := fmt.Sprintf("%s-%s-%d-%d-%s", version, checksum, dumpsAt.Unix(), digestAt, build)
 
-	return filepath.Join(cacheFolder, row.ID, folder), nil
+	return filepath.Join(folders.Cache, row.ID, folder), nil
 }
 
 // readInstall returns a recorded install with the version that the game's files name, or with the
 // recorded one if they name none.
-func readInstall(row *game.Game, record app.Install) Install {
-	version, updatedAt := row.ReadVersion(record.Path), game.ReadInstallUpdatedAt(record.Path)
+func readInstall(documents string, row *game.Game, record app.Install) Install {
+	version := row.ReadVersion(documents, record.Path)
+	updatedAt := game.ReadInstallUpdatedAt(record.Path)
 	if version != "" {
 		record.Version, record.VersionAt = version, updatedAt
 	}
@@ -297,15 +303,15 @@ func readInstall(row *game.Game, record app.Install) Install {
 
 // resolveVersion returns what the caches and patches of an install are filed under: the version
 // that the game's files name, or its build. Nothing goes by a recorded one, typed or old.
-func resolveVersion(row *game.Game, installPath string) string {
-	return cmp.Or(row.ReadVersion(installPath), row.ReadBuild(installPath))
+func resolveVersion(documents string, row *game.Game, installPath string) string {
+	return cmp.Or(row.ReadVersion(documents, installPath), row.ReadBuild(documents, installPath))
 }
 
 // ListInstallVersions returns what the patches of each recorded install of row are filed under.
-func ListInstallVersions(records app.Config, row *game.Game) []string {
+func ListInstallVersions(documents string, records app.Config, row *game.Game) []string {
 	var versions []string
 	for _, install := range records.Installs {
-		version := resolveVersion(row, install.Path)
+		version := resolveVersion(documents, row, install.Path)
 		if install.Game == row.ID && version != "" && !slices.Contains(versions, version) {
 			versions = append(versions, version)
 		}
@@ -315,7 +321,7 @@ func ListInstallVersions(records app.Config, row *game.Game) []string {
 }
 
 func (w *Workspace) loadInstall(
-	installPath, version string, progress func(stage string, percent int),
+	documents, installPath, version string, progress func(stage string, percent int),
 ) error {
 	schemaCache := filepath.Join(w.caches, schemaFile)
 	indexCache := filepath.Join(w.caches, indexFile)
@@ -343,7 +349,8 @@ func (w *Workspace) loadInstall(
 	if !hasSchema {
 		progress("Reading the game's documentation", -1)
 
-		if language, own, err = w.buildSchema(installPath, version, mounts.Files); err != nil {
+		language, own, err = w.buildSchema(documents, installPath, version, mounts.Files)
+		if err != nil {
 			return err
 		}
 	}
@@ -370,9 +377,9 @@ func (w *Workspace) loadInstall(
 }
 
 func (w *Workspace) buildSchema(
-	installPath, version string, listing []game.File,
+	documents, installPath, version string, listing []game.File,
 ) (*lang.Schema, *schema.Dumps, error) {
-	dumpFolders := w.Game.FindDumpFolders(installPath)
+	dumpFolders := w.Game.FindDumpFolders(documents, installPath)
 	digest, _ := files.ReadGob[*schema.Dumps](patch.ResolveDumpsFile(w.patchFolder, version))
 
 	return schema.Build(

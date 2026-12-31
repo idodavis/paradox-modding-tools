@@ -22,6 +22,7 @@ export type {
     NewMod,
     OwnFolders,
     Place,
+    RenamedFolder,
     Review,
     Site,
     State,

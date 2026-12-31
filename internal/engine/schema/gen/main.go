@@ -1,8 +1,8 @@
 // The generate command refreshes the embedded console dump backups in shipped/<game>.gob and
 // appends new version diffs to ../patch/shipped/<game>.gob.
 //
-// Set PMT_TEST_INSTALL_<GAME> to each game's install root and run 'go generate' in
-// internal/engine/schema.
+// Set PMT_TEST_INSTALL_<GAME> to each game's install root and PMT_TEST_DOCUMENTS to the Documents
+// folder the games write in, and run 'go generate' in internal/engine/schema.
 package main
 
 import (
@@ -64,15 +64,21 @@ func lookupInstall(id string) (*game.Game, string, string, error) {
 }
 
 func refresh(id string) (string, error) {
+	const documentsVariable = "PMT_TEST_DOCUMENTS"
+
 	row, variable, install, err := lookupInstall(id)
+	documents := os.Getenv(documentsVariable)
 	switch {
 	case err != nil:
 		return "", err
 	case install == "":
 		return "skipped: " + variable + " is not set", nil
+	case documents == "":
+		return "skipped: " + documentsVariable + " is not set", nil
 	}
 
-	dumps, err := schema.ReadDumps(row.FindDumpFolders(install))
+	dumpFolders := row.FindDumpFolders(documents, install)
+	dumps, err := schema.ReadDumps(dumpFolders)
 	if err != nil || len(dumps.Symbols) == 0 || len(dumps.DataTypes) == 0 {
 		return "no dumps: " + makeDumps, nil
 	}
@@ -82,7 +88,7 @@ func refresh(id string) (string, error) {
 			updated.Format(time.DateOnly), dumps.WrittenAt.Format(time.DateOnly), makeDumps), nil
 	}
 
-	dumps.Version = row.ReadVersion(install)
+	dumps.Version = row.ReadVersion(documents, install)
 	if dumps.Version == "" {
 		return "skipped: the install's version is not known", nil
 	}
@@ -92,11 +98,13 @@ func refresh(id string) (string, error) {
 		return "up to date, dumps of " + shipped.WrittenAt.Format(time.DateOnly), nil
 	}
 
-	return rebuild(row, install, dumps, shipped)
+	return rebuild(row, install, dumpFolders, dumps, shipped)
 }
 
-func rebuild(row *game.Game, install string, dumps, shipped *schema.Dumps) (string, error) {
-	language, mounts, err := buildSchema(row, install, dumps.Version)
+func rebuild(
+	row *game.Game, install string, dumpFolders []string, dumps, shipped *schema.Dumps,
+) (string, error) {
+	language, mounts, err := buildSchema(row, install, dumps.Version, dumpFolders)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +145,9 @@ func rebuild(row *game.Game, install string, dumps, shipped *schema.Dumps) (stri
 	)
 }
 
-func buildSchema(row *game.Game, install, version string) (*lang.Schema, *game.Mounts, error) {
+func buildSchema(
+	row *game.Game, install, version string, dumpFolders []string,
+) (*lang.Schema, *game.Mounts, error) {
 	roots, err := row.ListInstallRoots(install)
 	if err != nil {
 		return nil, nil, err
@@ -148,7 +158,6 @@ func buildSchema(row *game.Game, install, version string) (*lang.Schema, *game.M
 		return nil, nil, err
 	}
 
-	dumpFolders := row.FindDumpFolders(install)
 	language, _, err := schema.Build(row.ID, dumpFolders, nil, install, version, mounts.Files, index.ParseFile)
 
 	return language, mounts, err

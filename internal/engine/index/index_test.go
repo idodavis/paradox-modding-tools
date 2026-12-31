@@ -501,7 +501,8 @@ func scanInstall(t *testing.T, gameID, install string) (*lang.Schema, *Index, ti
 		t.Fatal(err)
 	}
 
-	built, _, err := schema.Build(gameID, row.FindDumpFolders(install), nil, install, "", mounts.Files, ParseFile)
+	dumpFolders := row.FindDumpFolders(os.Getenv("PMT_TEST_DOCUMENTS"), install)
+	built, _, err := schema.Build(gameID, dumpFolders, nil, install, "", mounts.Files, ParseFile)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -302,6 +302,16 @@ func (s *Service) ShowFolder(path string) error {
 	return application.Get().Env.OpenFileManager(path, !stat.IsDir())
 }
 
+// ShowDataFolder opens the folder of config.json, the layouts and the patch history.
+func (s *Service) ShowDataFolder() error {
+	return s.ShowFolder(s.Config.Folders.App)
+}
+
+// ShowLogFolder opens the folder of pmt.log and the caches, with the log selected.
+func (s *Service) ShowLogFolder() error {
+	return s.ShowFolder(resolveLog(s.Config.Folders))
+}
+
 // FindDialogFolder returns the folder that a system dialog opens in to replace a path, or "" to
 // leave it to the system.
 func (s *Service) FindDialogFolder(path string) string {

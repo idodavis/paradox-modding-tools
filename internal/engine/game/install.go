@@ -56,8 +56,9 @@ func (g *Game) manifestName() string {
 	return "appmanifest_" + strconv.Itoa(g.SteamAppID) + ".acf"
 }
 
-// FindInstalls returns the game's installs in Steam's libraries, each with its version.
-func (g *Game) FindInstalls() []DetectedInstall {
+// FindInstalls returns the game's installs in Steam's libraries, each with its version, which may
+// be read under documents, the user's own Documents folder.
+func (g *Game) FindInstalls(documents string) []DetectedInstall {
 	var installs []DetectedInstall
 	for _, library := range findSteamLibraries() {
 		data, err := os.ReadFile(filepath.Join(library, "steamapps", g.manifestName()))
@@ -78,7 +79,7 @@ func (g *Game) FindInstalls() []DetectedInstall {
 		installs = append(installs, DetectedInstall{
 			Name:    g.Name,
 			Path:    path,
-			Version: g.ReadVersion(path),
+			Version: g.ReadVersion(documents, path),
 		})
 	}
 
@@ -130,7 +131,7 @@ func findSteamLibraries() []string {
 
 // ReadVersion returns the version that an install's launcher settings or debug log name, or "" if
 // they name none. A game without launcher settings names its version only once it has run.
-func (g *Game) ReadVersion(installPath string) string {
+func (g *Game) ReadVersion(documents, installPath string) string {
 	settings := readLauncherSettings(installPath)
 	if settings.RawVersion != "" {
 		return settings.RawVersion
@@ -141,15 +142,16 @@ func (g *Game) ReadVersion(installPath string) string {
 		return version
 	}
 
-	return g.findLogged(installPath, DebugLogRelativePath, gameVersionRegexp)
+	return g.findLogged(documents, installPath, DebugLogRelativePath, gameVersionRegexp)
 }
 
 // ReadBuild returns the build of an install, such as "build 27086590", from its revision log or
 // Steam manifest, or "" if neither names one.
-func (g *Game) ReadBuild(installPath string) string {
+func (g *Game) ReadBuild(documents, installPath string) string {
 	const revisionLogRelativePath = "logs/code_revisions.log"
 
-	if date := g.findLogged(installPath, revisionLogRelativePath, gameTimestampRegexp); date != "" {
+	date := g.findLogged(documents, installPath, revisionLogRelativePath, gameTimestampRegexp)
+	if date != "" {
 		return "build " + date
 	}
 
@@ -174,14 +176,15 @@ func readLauncherSettings(installPath string) (settings launcherSettings) {
 }
 
 // FindUserDataFolder returns the folder the game keeps the user's data in, or "" if none is found.
-func (g *Game) FindUserDataFolder(installPath string) string {
+// Without documents, which is the user's own Documents folder, it looks only elsewhere.
+func (g *Game) FindUserDataFolder(documents, installPath string) string {
 	var folders []string
 	gameDataPath := readLauncherSettings(installPath).GameDataPath
-	if expanded := expandGameDataPath(gameDataPath); expanded != "" {
+	if expanded := expandGameDataPath(documents, gameDataPath); expanded != "" {
 		folders = append(folders, expanded)
 	}
 
-	for _, folder := range listSystemUserDataFolders(g.Name, g.SteamAppID) {
+	for _, folder := range listSystemUserDataFolders(documents, g.Name, g.SteamAppID) {
 		if folder != "" {
 			folders = append(folders, filepath.Clean(folder))
 		}
@@ -204,29 +207,23 @@ func pickExistingOrFirstFolder(folders []string) string {
 	return ""
 }
 
-func expandGameDataPath(path string) string {
+func expandGameDataPath(documents, path string) string {
+	const placeholder = "%USER_DOCUMENTS%"
+
 	path = strings.TrimSpace(path)
-	if path == "" {
+	if path == "" || documents == "" && strings.Contains(path, placeholder) {
 		return ""
 	}
 
-	if strings.Contains(path, "%USER_DOCUMENTS%") {
-		home, err := os.UserHomeDir()
-		docs := ""
-		if err == nil {
-			docs = filepath.Join(home, "Documents")
-		}
-
-		path = strings.ReplaceAll(path, "%USER_DOCUMENTS%", docs)
-	}
-
-	return filepath.Clean(filepath.FromSlash(path))
+	return filepath.Clean(filepath.FromSlash(strings.ReplaceAll(path, placeholder, documents)))
 }
 
 // findLogged returns what a log in the user-data folder says of the install as it is now, which a
 // log from before the last update does not.
-func (g *Game) findLogged(installPath, relativePath string, regexp *regexp.Regexp) string {
-	user := g.FindUserDataFolder(installPath)
+func (g *Game) findLogged(
+	documents, installPath, relativePath string, regexp *regexp.Regexp,
+) string {
+	user := g.FindUserDataFolder(documents, installPath)
 	if user == "" {
 		return ""
 	}
@@ -430,7 +427,7 @@ func (g *Game) ListInstallRoots(installPath string) ([]Root, error) {
 }
 
 // FindDumpFolders returns the candidate dump folders under an install and its user-data folder.
-func (g *Game) FindDumpFolders(installPath string) []string {
+func (g *Game) FindDumpFolders(documents, installPath string) []string {
 	var installFolders []string
 	if installPath != "" {
 		for _, dump := range g.Dumps {
@@ -446,7 +443,7 @@ func (g *Game) FindDumpFolders(installPath string) []string {
 	}
 
 	var folders []string
-	if user := g.FindUserDataFolder(installPath); user != "" {
+	if user := g.FindUserDataFolder(documents, installPath); user != "" {
 		for _, dump := range g.Dumps {
 			folders = append(folders, files.Join(user, dump))
 		}

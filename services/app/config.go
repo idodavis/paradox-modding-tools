@@ -17,11 +17,12 @@ import (
 	"paradox-modding-tools/internal/files"
 )
 
-// Folders are the folders PMT keeps its own files in.
+// Folders are the folders PMT keeps its own files in, and the user's Documents.
 type Folders struct {
-	App   string
-	Cache string
-	Log   string
+	App       string
+	Cache     string
+	Log       string
+	Documents string
 
 	// Layouts holds a file for each workspace.
 	Layouts string
@@ -94,7 +95,7 @@ type Workspace struct {
 	Language string `json:"language"`
 
 	// Folder is the workspace's own folder in Documents. It is "" until PMT first writes there, and
-	// stays when the workspace gets another name.
+	// is renamed with the workspace.
 	Folder string `json:"folder"`
 
 	// AgentFolder is the folder that the user picked for the workspace's agents to start in, or ""
@@ -432,7 +433,11 @@ func ResolveFolders() (Folders, error) {
 	}
 
 	// The log stays open while the app runs, so it sits outside the cache a reset empties.
-	folders := Folders{App: filepath.Join(config, folder), Log: filepath.Join(cache, folder)}
+	folders := Folders{
+		App:       filepath.Join(config, folder),
+		Log:       filepath.Join(cache, folder),
+		Documents: application.Path(application.PathDocuments),
+	}
 	folders.Cache = filepath.Join(folders.Log, "cache")
 	folders.Trash = filepath.Join(folders.Cache, "trash")
 	folders.Layouts = filepath.Join(folders.App, "layouts")

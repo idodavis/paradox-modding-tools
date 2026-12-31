@@ -41,6 +41,7 @@ declare module "@wailsio/runtime" {
             "workspace:closed": {};
             "workspace:failed": string;
             "workspace:file-changed": workspace$0.FileChange[] | null;
+            "workspace:folder-renamed": workspace$0.RenamedFolder;
             "workspace:game-exited": boolean;
             "workspace:install-scanned": string;
             "workspace:opened": string;

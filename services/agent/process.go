@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/program"
 )
 
@@ -38,6 +39,7 @@ type Start struct {
 type runningProgram struct {
 	process *program.Process
 	agent   Agent
+	folder  string
 }
 
 // ServiceStartup registers the "agent" stream handler for chat and tab-completion connections.
@@ -142,7 +144,7 @@ func (s *Service) startProgram(
 		return nil, Start{}, err
 	}
 
-	return &runningProgram{process: proc, agent: agent}, start, nil
+	return &runningProgram{process: proc, agent: agent, folder: start.Folder}, start, nil
 }
 
 func (s *Service) placeChat(agent Agent) (Start, []string, error) {
@@ -249,6 +251,23 @@ func (s *Service) placeTabCompletion(path string) Start {
 	}
 
 	return start
+}
+
+// ListRunningIn names the agents with a session that runs in a folder, each once.
+//
+//wails:ignore
+func (s *Service) ListRunningIn(folder string) []string {
+	var names []string
+	s.programs.Range(func(key, _ any) bool {
+		if proc := key.(*runningProgram); files.IsWithin(folder, proc.folder) {
+			names = append(names, proc.agent.Name)
+		}
+
+		return true
+	})
+	slices.Sort(names)
+
+	return slices.Compact(names)
 }
 
 func (s *Service) listPrograms(id string) []*runningProgram {

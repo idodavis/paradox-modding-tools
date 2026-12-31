@@ -123,7 +123,7 @@ type madeFiles struct {
 // addMods returns the records of mods that join existing, and makes those that are new. All that
 // can be refused is refused before anything is made. After an error, takeBack undoes what is made.
 func (m *madeFiles) addMods(
-	row *game.Game, install app.Install, existing []app.Mod, mods []AddedMod,
+	documents string, row *game.Game, install app.Install, existing []app.Mod, mods []AddedMod,
 ) ([]app.Mod, error) {
 	workshopRoots := row.ListWorkshopRoots()
 	added := make([]app.Mod, len(mods))
@@ -131,10 +131,10 @@ func (m *madeFiles) addMods(
 	for position, mod := range mods {
 		var err error
 		if mod.New != nil {
-			folders[position], err = verifyNewMod(row, install, *mod.New)
+			folders[position], err = verifyNewMod(documents, row, install, *mod.New)
 			mod.Folder = folders[position].Path
 		} else {
-			err = verifyModFolder(row, install, mod.Folder)
+			err = verifyModFolder(documents, row, install, mod.Folder)
 		}
 
 		if err != nil {
@@ -436,7 +436,7 @@ func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error
 	made := madeFiles{launchers: map[string][]byte{}}
 	err = s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		var err error
-		added, err = made.addMods(row, install, workspace.Mods, mods)
+		added, err = made.addMods(s.Config.Folders.Documents, row, install, workspace.Mods, mods)
 		for position, record := range added {
 			place := len(workspace.Mods)
 			if before := mods[position].Before; before != "" {
@@ -528,7 +528,7 @@ func (s *Service) ResolveModFolder(installID string, mod NewMod) (ModFolder, err
 		return ModFolder{}, err
 	}
 
-	folder, err := verifyNewMod(row, install, mod)
+	folder, err := verifyNewMod(s.Config.Folders.Documents, row, install, mod)
 	switch {
 	case mod.Name == "":
 		return ModFolder{Dir: folder.Dir}, nil
@@ -540,8 +540,8 @@ func (s *Service) ResolveModFolder(installID string, mod NewMod) (ModFolder, err
 	return folder, nil
 }
 
-func resolveLauncherDir(row *game.Game, install app.Install) string {
-	return filepath.Join(row.FindUserDataFolder(install.Path), game.LauncherModFolder)
+func resolveLauncherDir(documents string, row *game.Game, install app.Install) string {
+	return filepath.Join(row.FindUserDataFolder(documents, install.Path), game.LauncherModFolder)
 }
 
 // RemoveMod removes modID from workspaceID without deleting its folder on disk.
@@ -639,8 +639,9 @@ func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, err
 		return KnownMods{}, err
 	}
 
+	documents := s.Config.Folders.Documents
 	for _, dir := range dirs {
-		if err := verifyModFolder(row, install, dir); err != nil {
+		if err := verifyModFolder(documents, row, install, dir); err != nil {
 			return KnownMods{}, err
 		}
 	}
@@ -659,7 +660,7 @@ func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, err
 		}
 	}
 
-	userFolder := row.FindUserDataFolder(install.Path)
+	userFolder := row.FindUserDataFolder(documents, install.Path)
 	add(row.ListWorkshopFolders())
 	add(row.ListModFolders(userFolder))
 
@@ -679,7 +680,7 @@ func (s *Service) ListKnownMods(installID string, dirs []string) (KnownMods, err
 
 	add(dirs)
 
-	known.Mods = readMods(row, readInstall(row, install).Version, records)
+	known.Mods = readMods(row, readInstall(documents, row, install).Version, records)
 	known.Dependencies = map[string]string{}
 	for _, mod := range known.Mods {
 		for _, dependency := range mod.Descriptor.Dependencies {
@@ -822,22 +823,25 @@ func resolveModFolder(
 }
 
 // verifyNewMod returns what making a mod for install writes, or why it cannot be made.
-func verifyNewMod(row *game.Game, install app.Install, mod NewMod) (ModFolder, error) {
-	launcherDir, version := resolveLauncherDir(row, install), readInstall(row, install).Version
+func verifyNewMod(
+	documents string, row *game.Game, install app.Install, mod NewMod,
+) (ModFolder, error) {
+	launcherDir := resolveLauncherDir(documents, row, install)
+	version := readInstall(documents, row, install).Version
 	folder, err := resolveModFolder(row, launcherDir, version, mod)
 	if err != nil {
 		return folder, err
 	}
 
-	return folder, verifyOutsideGame(row, install, folder.Dir)
+	return folder, verifyOutsideGame(documents, row, install, folder.Dir)
 }
 
-func verifyModFolder(row *game.Game, install app.Install, dir string) error {
+func verifyModFolder(documents string, row *game.Game, install app.Install, dir string) error {
 	if !files.IsFolder(dir) {
 		return fmt.Errorf("%s is not a folder", dir)
 	}
 
-	if err := verifyOutsideGame(row, install, dir); err != nil {
+	if err := verifyOutsideGame(documents, row, install, dir); err != nil {
 		return err
 	}
 
@@ -848,10 +852,10 @@ func verifyModFolder(row *game.Game, install app.Install, dir string) error {
 	return nil
 }
 
-func verifyOutsideGame(row *game.Game, install app.Install, dir string) error {
+func verifyOutsideGame(documents string, row *game.Game, install app.Install, dir string) error {
 	if files.IsWithin(install.Path, dir) {
 		return fmt.Errorf("%s is the game's own folder; a mod is a folder of its own, such as one in %s",
-			dir, resolveLauncherDir(row, install))
+			dir, resolveLauncherDir(documents, row, install))
 	}
 
 	return nil

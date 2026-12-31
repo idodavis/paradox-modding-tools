@@ -102,8 +102,10 @@ comes back here.
 - The active card counts your mods' problems and says whether the [script docs](#the-games-script-docs) are current.
 - **Remove from PMT** takes a workspace out of PMT. Your mod folders stay on disk. PMT asks whether to keep the files in
   the workspace's own folder, `Documents/Paradox Modding Tools/<workspace>`: its agents' notes and its collection's page.
+- **Renaming a workspace**, in its settings, renames that folder too, unless it holds a mod or another
+  workspace's agents. Close its agents' sessions first.
 - **Reset all PMT data**, in the status bar, removes every workspace, install record and cache. Your mods, the game's
-  files, your settings and the workspaces' own folders stay.
+  files, your settings, the history of the games' versions and the workspaces' own folders stay.
 
 The status bar shows the game's version and when PMT last scanned it. Click PMT's own version to check for a newer
 release, or to install an older one.

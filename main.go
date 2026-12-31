@@ -92,6 +92,7 @@ func run() error {
 	agentService := &agent.Service{
 		Workspace: workspaceService, MCP: mcpService, Fetch: fetchClient,
 	}
+	workspaceService.ListRunningAgents = agentService.ListRunningIn
 
 	pmt := application.New(application.Options{
 		Name:        "paradox-modding-tools",

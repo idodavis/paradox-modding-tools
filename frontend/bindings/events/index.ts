@@ -109,6 +109,11 @@ export const WorkspaceFailed = "workspace:failed";
 export const WorkspaceFileChanged = "workspace:file-changed";
 
 /**
+ * Name of the custom event "workspace:folder-renamed".
+ */
+export const WorkspaceFolderRenamed = "workspace:folder-renamed";
+
+/**
  * Name of the custom event "workspace:game-exited".
  */
 export const WorkspaceGameExited = "workspace:game-exited";

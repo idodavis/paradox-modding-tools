@@ -18,8 +18,9 @@ import (
 	"paradox-modding-tools/services/app"
 )
 
-// ServeHTTP serves the files of recorded installs and mods, of collections, of the Workshop and of
-// the launchers' mod folders at /files, with DDS and TGA textures decoded to PNG.
+// ServeHTTP serves the files of recorded installs, of workspaces' mods, folders and collections, of
+// the Workshop and of the launchers' mod folders at /files, with DDS and TGA textures decoded to
+// PNG.
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	records, documents := s.Config.Config(), s.Config.Folders.Documents
@@ -34,6 +35,10 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		dirs = append(dirs, resolveCollectionFolder(documents, record, records.Workspaces))
 		for _, mod := range record.Mods {
 			dirs = append(dirs, mod.Folder)
+		}
+
+		for _, folder := range listPlainFolders(documents, record, records.Workspaces) {
+			dirs = append(dirs, folder.Folder)
 		}
 	}
 

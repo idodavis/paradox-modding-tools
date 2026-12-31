@@ -218,7 +218,7 @@ func TestService_SearchLeavesOutDeletedFile(t *testing.T) {
 	}
 
 	search := TextSearch{Text: "needle"}
-	if listed := listSearchedFiles(ws.Index, search); slices.ContainsFunc(listed, func(file game.File) bool {
+	if listed := listSearchedFiles(ws, search); slices.ContainsFunc(listed, func(file game.File) bool {
 		return file.Path == targetPath
 	}) {
 		t.Error("deleted file is still listed for text search")

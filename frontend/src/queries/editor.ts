@@ -2,7 +2,7 @@ import { defineQuery, defineQueryOptions } from "@pinia/colada";
 
 import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import type { Format } from "@internal/engine/game/models";
-import type { DefinitionList } from "@services/editor/models";
+import type { DefinitionList, DefinitionsID } from "@services/editor/models";
 import * as editor from "@services/editor/service";
 
 /** A text to color, as a file of the given path and format, or a part of it from the given line. */
@@ -11,16 +11,6 @@ interface ColoredText {
   format: Format;
   text: string;
   line: number;
-}
-
-/** Names a list of definitions: those of a database in an origin, or of one of its subgroups. */
-interface DefinitionsId {
-  /** The key of the tree's line that they stand under. */
-  line: string;
-  origin: string;
-  database: string;
-  subgroup: string;
-  limit: number;
 }
 
 export const EDITOR_QUERY_KEYS = {
@@ -35,7 +25,7 @@ export const EDITOR_QUERY_KEYS = {
     [...EDITOR_QUERY_KEYS.symbols(), query, localization, limit] as const,
   /** Covers the databases, and the definitions listed of them. */
   databases: () => [...EDITOR_QUERY_KEYS.root, "databases"] as const,
-  definitions: (asked: DefinitionsId[]) =>
+  definitions: (asked: DefinitionsID[]) =>
     [...EDITOR_QUERY_KEYS.databases(), "definitions", asked.map((id) => ({ ...id }))] as const,
   textColors: () => [...EDITOR_QUERY_KEYS.root, "text-colors"] as const,
   textColorsOf: ({ path, format, text, line }: ColoredText) =>
@@ -79,20 +69,31 @@ export const databasesQuery = defineQueryOptions({
   query: async () => (await editor.ListDatabases()) ?? [],
 });
 
-/** Lists the definitions of several databases and subgroups, one answer for each asked. */
-export const definitionsQuery = defineQueryOptions((asked: DefinitionsId[]) => ({
+/** Lists the definitions of several databases and subgroups, each by `<origin>/<database>[/<subgroup>]`. */
+export const definitionsQuery = defineQueryOptions((asked: DefinitionsID[]) => ({
   key: EDITOR_QUERY_KEYS.definitions(asked),
   query: async () => {
-    const lists = await Promise.all(
-      asked.map(({ origin, database, subgroup, limit }) =>
-        editor.ListDefinitions(origin, database, subgroup, limit),
-      ),
-    );
+    const lists = (await editor.ListDefinitions(asked)) ?? [];
 
-    return new Map(asked.map(({ line }, position) => [line, lists[position]]));
+    return new Map(
+      asked.flatMap(({ origin, database, subgroup }, position): [string, DefinitionList][] => {
+        const list = lists[position];
+        if (!list) return [];
+        const key = [origin, database, subgroup].filter(Boolean).join("/");
+        const subgroups = (list.subgroups ?? []).filter(({ definitions }) => definitions);
+
+        return [
+          [key, list],
+          ...subgroups.map(({ value, definitions, count }): [string, DefinitionList] => [
+            `${key}/${value}`,
+            { subgroups: null, definitions, count },
+          ]),
+        ];
+      }),
+    );
   },
   // An opened list does not empty the others while it is read.
-  placeholderData: (previous: Map<string, DefinitionList | undefined> | undefined) => previous,
+  placeholderData: (previous: Map<string, DefinitionList> | undefined) => previous,
 }));
 
 /** Colors a text. What stands around it in its file can change its colors, which no event tells of. */

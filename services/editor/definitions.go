@@ -5,10 +5,14 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
+
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/index"
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/engine/lang"
 	"paradox-modding-tools/internal/facts"
+	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -42,6 +46,21 @@ type Subgroup struct {
 	Value string `json:"value"` // as the definitions write it
 	Title string `json:"title"`
 	Count int    `json:"count"`
+
+	// Definitions are the first of the subgroup, where those of every subgroup were asked for.
+	Definitions []WorkspaceSymbol `json:"definitions"`
+}
+
+// DefinitionsID names the definitions of an origin in one subgroup of a database. Subgroup is ""
+// for those in none, which are all of them in a database that has none.
+type DefinitionsID struct {
+	Origin   string `json:"origin"`
+	Database string `json:"database"`
+	Subgroup string `json:"subgroup"`
+
+	// EverySubgroup asks for the definitions of each subgroup too.
+	EverySubgroup bool `json:"everySubgroup"`
+	Limit         int  `json:"limit"` // of the definitions that each list holds
 }
 
 // DefinitionList holds the subgroups of a database and the first definitions of one of them.
@@ -125,43 +144,54 @@ func (s *Service) ListDatabases() ([]OriginDatabases, error) {
 	return origins, nil
 }
 
-// ListDefinitions returns the subgroups of an origin's definitions in database, and up to limit of
-// the definitions in subgroup, by title or by key where there is none. Where subgroup is "" these
-// are the definitions in no subgroup, which are all of them in a database that has none.
-func (s *Service) ListDefinitions(
-	origin, database, subgroup string, limit int,
-) (DefinitionList, error) {
+// ListDefinitions returns, for each of asked, the subgroups of the database, and the first of the
+// definitions by title, or by key where there is none.
+func (s *Service) ListDefinitions(asked []DefinitionsID) ([]DefinitionList, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
-		return DefinitionList{}, err
+		return nil, err
 	}
 
-	var list DefinitionList
-	var asked []index.Site
-	positions := make(map[string]int)
-	for _, site := range ws.Index.ListDefinitions(database) {
-		if ws.Index.File(site).Origin != origin {
-			continue
-		}
+	lists := make([]DefinitionList, len(asked))
+	var group errgroup.Group
+	group.SetLimit(files.Workers)
+	for position, id := range asked {
+		group.Go(func() error {
+			lists[position] = buildDefinitionList(ws, id)
 
-		value := ws.FindSubgroup(site)
-		if value == subgroup {
-			asked = append(asked, site)
-		}
+			return nil
+		})
+	}
 
+	return lists, group.Wait()
+}
+
+func buildDefinitionList(ws *workspace.Workspace, id DefinitionsID) DefinitionList {
+	grouped := make(map[string][]index.Site) // by subgroup
+	for _, site := range ws.Index.ListDefinitions(id.Database) {
+		if ws.Index.File(site).Origin == id.Origin {
+			value := ws.FindSubgroup(site)
+			grouped[value] = append(grouped[value], site)
+		}
+	}
+
+	list := DefinitionList{
+		Definitions: listSymbols(ws, grouped[id.Subgroup], id.Limit),
+		Count:       len(grouped[id.Subgroup]),
+	}
+	for value, sites := range grouped {
 		if value == "" {
 			continue
 		}
 
-		position, isListed := positions[value]
-		if !isListed {
-			position = len(list.Subgroups)
-			positions[value] = position
-			title := ws.DescribeSubgroup(site, value)
-			list.Subgroups = append(list.Subgroups, Subgroup{Value: value, Title: title})
+		subgroup := Subgroup{
+			Value: value, Title: ws.DescribeSubgroup(sites[0], value), Count: len(sites),
+		}
+		if id.EverySubgroup {
+			subgroup.Definitions = listSymbols(ws, sites, id.Limit)
 		}
 
-		list.Subgroups[position].Count++
+		list.Subgroups = append(list.Subgroups, subgroup)
 	}
 
 	slices.SortFunc(list.Subgroups, func(first, second Subgroup) int {
@@ -171,28 +201,13 @@ func (s *Service) ListDefinitions(
 		)
 	})
 
-	titles := ws.Titles()
-	sortByTitle(ws, asked, titles)
-	list.Count = len(asked)
-	for _, site := range asked[:min(max(limit, 0), len(asked))] {
-		symbol := makeSymbol(ws, site, titles[site])
-		matches := matchReference(ws, ws.Index.ToReference(site))
-		if located := locateSites(ws, []index.Site{site}, matches, false); len(located) > 0 {
-			// An open file gives every copy of a key written twice, and this one is the nearest.
-			line := symbol.Site.Line
-			symbol.Site = slices.MinFunc(located, func(first, second workspace.Site) int {
-				return cmp.Compare(max(first.Line-line, line-first.Line), max(second.Line-line, line-second.Line))
-			})
-		}
-
-		list.Definitions = append(list.Definitions, symbol)
-	}
-
-	return list, nil
+	return list
 }
 
-// sortByTitle sorts sites by title, or by key where they have none, and then by key.
-func sortByTitle(ws *workspace.Workspace, sites []index.Site, titles map[index.Site]string) {
+// listSymbols returns up to limit of the definitions at sites, by title, or by key where they have
+// none. It reads each file once.
+func listSymbols(ws *workspace.Workspace, sites []index.Site, limit int) []WorkspaceSymbol {
+	titles := ws.Titles()
 	shown := make(map[index.Site]string, len(sites))
 	for _, site := range sites {
 		shown[site] = strings.ToLower(cmp.Or(titles[site], ws.Index.ToReference(site).Name))
@@ -202,6 +217,51 @@ func sortByTitle(ws *workspace.Workspace, sites []index.Site, titles map[index.S
 		return cmp.Or(
 			strings.Compare(shown[first], shown[second]),
 			strings.Compare(ws.Index.ToReference(first).Name, ws.Index.ToReference(second).Name),
+		)
+	})
+
+	symbols := make([]WorkspaceSymbol, min(max(limit, 0), len(sites)))
+	byFile := make(map[int32][]int) // the positions of a file's sites
+	for position, site := range sites[:len(symbols)] {
+		symbols[position] = makeSymbol(ws, site, titles[site])
+		byFile[site.File] = append(byFile[site.File], position)
+	}
+
+	for _, positions := range byFile {
+		place := ws.Locate(ws.Index.File(sites[positions[0]]).Path)
+		source, err := ws.LoadSource(place.Path)
+		lines := jomini.NewLines(source)
+		_, isOpen := ws.LookupBuffer(place.Path)
+		for _, position := range positions {
+			occurrence := ws.Index.Occurrence(sites[position])
+			symbol := &symbols[position]
+			symbol.Site = workspace.Site{Place: place, Line: int(occurrence.Line) + 1}
+			switch {
+			case isOpen:
+				symbol.Site = locateInBuffer(ws, sites[position], symbol.Site)
+
+			case err == nil && occurrence.Span.End <= len(source):
+				symbol.Site = workspace.LocateSpan(place, source, lines, occurrence.Span)
+			}
+		}
+	}
+
+	return symbols
+}
+
+// locateInBuffer returns where the definition at site is in the unsaved text of an open file, or
+// saved where the text has it no more. Of a key that is written twice it is the nearest to saved.
+func locateInBuffer(ws *workspace.Workspace, site index.Site, saved workspace.Site) workspace.Site {
+	matches := matchReference(ws, ws.Index.ToReference(site))
+	located := listBufferSites(ws, saved.Place.Path, matches, false)
+	if len(located) == 0 {
+		return saved
+	}
+
+	return slices.MinFunc(located, func(first, second workspace.Site) int {
+		return cmp.Compare(
+			max(first.Line-saved.Line, saved.Line-first.Line),
+			max(second.Line-saved.Line, saved.Line-second.Line),
 		)
 	})
 }

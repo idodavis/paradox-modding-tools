@@ -86,6 +86,15 @@ type Mod struct {
 	Base string `json:"base"`
 }
 
+// PlainFolder is a folder of a workspace that is no mod, as one of scripts, code or assets.
+type PlainFolder struct {
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+
+	// Color is an origin color slot, or a CSS color.
+	Color string `json:"color"`
+}
+
 // Workspace is one recorded workspace: a game install and its mods.
 type Workspace struct {
 	ID       string `json:"id"`
@@ -103,6 +112,9 @@ type Workspace struct {
 	AgentFolder string `json:"agentFolder"`
 
 	AgentFolderColor string `json:"agentFolderColor"`
+
+	// Folders are those the user added beside the mods. The agent folder is not among them.
+	Folders []PlainFolder `json:"folders"`
 
 	// GameColor is a slot or a CSS color, or "" for the game's own.
 	GameColor string `json:"gameColor"`

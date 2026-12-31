@@ -7,6 +7,10 @@
 // [Service.OpenWorkspace] for a consistent [Workspace] snapshot carrying its current mod
 // [index.Index], load order and patches.
 //
+// A workspace also has folders that are no mods: the one its agents start in, and those the user
+// adds with [Service.AddFolder]. Their files are read, written and watched as a mod's are, but for
+// what git ignores, and are no part of the index.
+//
 // The game's own files and external mods (including Steam Workshop copies) are read-only. Errors
 // encountered during background file watching or post-open install-record updates are passed over
 // or emitted as [EventFailed] / [EventFileChanged] rather than crashing the app.
@@ -46,7 +50,10 @@ type FileChange struct {
 	// Descriptor is true for a mod's descriptor file.
 	Descriptor bool `json:"descriptor"`
 
-	// Root is true for the agent folder itself.
+	// Plain is true in a folder that is no mod, whose files are no part of the index.
+	Plain bool `json:"plain"`
+
+	// Root is true for a folder that is no mod itself.
 	Root bool `json:"root"`
 }
 
@@ -125,9 +132,6 @@ type RenamedFolder struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 }
-
-// OriginAgentFolder is the origin of files inside the agent folder that belong to no mod.
-const OriginAgentFolder = "agentFolder"
 
 // Events sent by the workspace service.
 const (
@@ -247,7 +251,7 @@ func (s *Service) AddInstall(gameID, path, name, version string) (app.Install, e
 	err := s.Config.Update("installs", func(records *app.Config) error {
 		records.Installs = append(records.Installs, install)
 
-		return nil
+		return verifyFolders(records.Workspaces, *records)
 	})
 
 	return install, err
@@ -291,7 +295,7 @@ func (s *Service) changeInstall(id string, change func(install *app.Install)) er
 		change(install)
 		*install = readInstall(s.Config.Folders.Documents, row, *install).Install
 
-		return nil
+		return verifyFolders(records.Workspaces, *records)
 	})
 	if err == nil {
 		s.reopen(func(record app.Workspace) bool { return record.Install == id })
@@ -491,12 +495,6 @@ func nameFolder(
 	return folder
 }
 
-func resolveAgentFolder(documents string, record app.Workspace, records []app.Workspace) string {
-	folder := resolveFolder(documents, record, records)
-
-	return cmp.Or(record.AgentFolder, filepath.Join(folder, agentNotesFolder))
-}
-
 func resolveCollectionFolder(
 	documents string, record app.Workspace, records []app.Workspace,
 ) string {
@@ -523,49 +521,6 @@ func (s *Service) RecordFolder() error {
 
 		return nil
 	})
-}
-
-// CreateAgentFolder returns the open workspace's agent folder, creating and recording it when
-// missing.
-//
-//wails:ignore
-func (s *Service) CreateAgentFolder() (string, error) {
-	if err := s.RecordFolder(); err != nil {
-		return "", err
-	}
-
-	ws, err := s.OpenWorkspace()
-	if err != nil {
-		return "", err
-	}
-
-	folder := ws.AgentFolder
-	isNew := !files.IsFolder(folder)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return "", err
-	}
-
-	ws.watchAgentFolder()
-	if isNew {
-		ws.reportAgentFolder(folder)
-	}
-
-	return folder, nil
-}
-
-func (w *Workspace) reportAgentFolder(path string) {
-	current := w.Current()
-	if current.AgentFolder == "" || files.FoldPath(path) != files.FoldPath(current.AgentFolder) {
-		return
-	}
-
-	current.watchAgentFolder()
-	change := FileChange{
-		Path:    current.AgentFolder,
-		Deleted: !files.IsFolder(current.AgentFolder),
-		Root:    true,
-	}
-	application.Get().Event.Emit(EventFileChanged, []FileChange{change})
 }
 
 // CreateWorkspace records a workspace with mods, makes those that are new, and returns the record,
@@ -606,20 +561,26 @@ func (s *Service) CreateWorkspace(
 	return record, nil
 }
 
-// UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, settings
-// and ignored pairs. Another name renames the workspace's own folder too and emits
-// EventFolderRenamed. Where a program holds the folder, nothing changes.
+// UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, its
+// folders, settings and ignored pairs. Another name renames the workspace's own folder too and
+// emits EventFolderRenamed. Where a program holds the folder, nothing changes.
 func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
 	records := s.Config.Config()
 	var renamed RenamedFolder
 	err := s.UpdateRecord(workspace.ID, func(record *app.Workspace) error {
 		if workspace.AgentFolder != record.AgentFolder {
-			if err := verifyAgentFolder(workspace.AgentFolder, record.Mods); err != nil {
+			if err := verifyAgentFolder(workspace.AgentFolder, *record, records); err != nil {
 				return err
 			}
 		}
 
-		workspace.Mods = record.Mods
+		if workspace.Install != record.Install {
+			if err := verifyFolders([]app.Workspace{*record}, records); err != nil {
+				return err
+			}
+		}
+
+		workspace.Mods, workspace.Folders = record.Mods, record.Folders
 		workspace.Folder = record.Folder
 		workspace.Settings = record.Settings
 		workspace.IgnoredPairs = record.IgnoredPairs
@@ -705,20 +666,8 @@ func (s *Service) moveOwn(id, source, target string) error {
 	return move(source, target)
 }
 
-func verifyAgentFolder(folder string, mods []app.Mod) error {
-	switch {
-	case slices.ContainsFunc(mods, func(mod app.Mod) bool { return files.IsWithin(mod.Folder, folder) }):
-		return errors.New("the agent folder cannot be a mod's folder or inside one: the game would load what agents write")
-
-	case files.IsWithin(os.TempDir(), folder):
-		return errors.New("the agent folder cannot be under the system's Temp folder: Claude reads no instructions there")
-	}
-
-	return nil
-}
-
 // UpdateRecord mutates a workspace's record, reopening it if its open inputs changed or refreshing
-// its live mod descriptors, load order and agent folder otherwise.
+// its live mod descriptors, load order and folders otherwise.
 //
 //wails:ignore
 func (s *Service) UpdateRecord(workspaceID string, change func(record *app.Workspace) error) error {
@@ -765,8 +714,7 @@ func (s *Service) refreshOpen(workspaceID string) {
 
 	records := s.Config.Config()
 	if record, _, _, err := findRecords(records, workspaceID); err == nil {
-		ws.storeFolders(s.Config.Folders.Documents, record, records.Workspaces)
-		ws.Current().watchAgentFolder()
+		ws.putFolders(s.Config.Folders.Documents, record, records.Workspaces)
 	}
 
 	if s.applyRecord(ws) {
@@ -879,6 +827,13 @@ func describeSharing(documents string, records app.Config, id, folder string) st
 		})
 		if sharesMod {
 			return fmt.Sprintf("PMT kept the folder %s, since it holds a mod's files or is part of a mod.", folder)
+		}
+
+		holdsAdded := slices.ContainsFunc(record.Folders, func(added app.PlainFolder) bool {
+			return files.IsWithin(folder, added.Folder)
+		})
+		if holdsAdded {
+			return fmt.Sprintf("PMT kept the folder %s, since it holds a folder you added.", folder)
 		}
 
 		otherFolder := resolveAgentFolder(documents, record, records.Workspaces)
@@ -1099,11 +1054,18 @@ func (s *Service) LookupModFolder(modID string) (Mod, error) {
 	return mod, err
 }
 
-// ResolveFolder returns the folder a shell or completion agent starts in, paired with its mod id.
+// ResolveFolder returns the folder a shell or completion agent starts in, paired with its origin.
 //
 //wails:ignore
 func (s *Service) ResolveFolder(path string) (string, string) {
 	mods := s.ListMods()
+	if ws, err := s.OpenWorkspace(); err == nil {
+		folder, ok := ws.lookupFolder(ws.Locate(path).Origin)
+		if ok && files.IsFolder(folder.Folder) {
+			return folder.Folder, folder.ID
+		}
+	}
+
 	if path != "" {
 		if mod, err := LookupMod(mods, s.Locate(path).Origin); err == nil && !mod.Broken {
 			return mod.Folder, mod.ID

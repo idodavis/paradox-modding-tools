@@ -96,6 +96,26 @@ export interface DefinitionList {
 }
 
 /**
+ * DefinitionsID names the definitions of an origin in one subgroup of a database. Subgroup is ""
+ * for those in none, which are all of them in a database that has none.
+ */
+export interface DefinitionsID {
+    "origin": string;
+    "database": string;
+    "subgroup": string;
+
+    /**
+     * EverySubgroup asks for the definitions of each subgroup too.
+     */
+    "everySubgroup": boolean;
+
+    /**
+     * of the definitions that each list holds
+     */
+    "limit": number;
+}
+
+/**
  * DocumentSymbol is one definition or localization entry in a file's outline.
  */
 export interface DocumentSymbol {
@@ -268,6 +288,11 @@ export interface Subgroup {
     "value": string;
     "title": string;
     "count": number;
+
+    /**
+     * Definitions are the first of the subgroup, where those of every subgroup were asked for.
+     */
+    "definitions": WorkspaceSymbol[] | null;
 }
 
 /**

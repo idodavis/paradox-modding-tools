@@ -81,7 +81,7 @@ export function useZip(modId: MaybeRefOrGetter<string>, saved?: (path: string) =
         title: "Zip saved",
         description: path,
         color: "success",
-        actions: [{ label: "Show in the file manager", onClick: () => void app.ShowFolder(path) }],
+        actions: [{ label: "Show in file manager", onClick: () => void app.ShowFolder(path) }],
       });
     },
   });

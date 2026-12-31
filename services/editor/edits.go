@@ -285,7 +285,8 @@ func (s *Service) DraftFile(folder string) (workspace.FileEdit, error) {
 	place := ws.Locate(folder)
 	mod, err := s.Workspace.LookupMod(place.Origin)
 	if err != nil {
-		return workspace.FileEdit{}, err
+		// Outside the mods a file is no game's, and starts empty.
+		return draftFile(folder, "new_file.txt", ".txt", ""), nil
 	}
 
 	dbName := place.Database

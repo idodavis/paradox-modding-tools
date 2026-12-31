@@ -99,7 +99,12 @@ export interface FileChange {
     "descriptor": boolean;
 
     /**
-     * Root is true for the agent folder itself.
+     * Plain is true in a folder that is no mod, whose files are no part of the index.
+     */
+    "plain": boolean;
+
+    /**
+     * Root is true for a folder that is no mod itself.
      */
     "root": boolean;
 }
@@ -413,7 +418,8 @@ export interface Place {
     "readme": string;
 
     /**
-     * Language is Monaco's editor language id.
+     * Language is the id of the editor language a file of the game has, or "" for any other file,
+     * which has the one the editor knows by its name.
      */
     "language": string;
 
@@ -483,7 +489,8 @@ export interface Review {
     "readme": string;
 
     /**
-     * Language is Monaco's editor language id.
+     * Language is the id of the editor language a file of the game has, or "" for any other file,
+     * which has the one the editor knows by its name.
      */
     "language": string;
 

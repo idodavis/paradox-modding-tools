@@ -37,13 +37,15 @@ type Workspace struct {
 	// where the install was updated since or has no known version.
 	Installed string
 
-	Schema      *lang.Schema
-	Install     *index.Index
-	Index       *index.Index
-	Order       []Mod
-	AgentFolder string
-	Language    string
-	Patches     patch.Patches
+	Schema   *lang.Schema
+	Install  *index.Index
+	Index    *index.Index
+	Order    []Mod
+	Language string
+	Patches  patch.Patches
+
+	// Folders are the folders that are no mods, the agent folder first.
+	Folders []app.PlainFolder
 
 	// CollectionFolder holds the listing of the workspace's Workshop collection, once there is one.
 	CollectionFolder string
@@ -69,6 +71,9 @@ type workspaceState struct {
 
 	reviewsMu sync.Mutex
 	reviews   map[string]fileReview
+
+	folderFilesMu sync.Mutex
+	folderFiles   map[string][]game.File // the files of each of Folders by its id, once asked for
 }
 
 const (
@@ -106,6 +111,8 @@ func (s *Service) openWorkspace(
 		buffers:   make(map[string]buffer),
 		documents: newDocumentCache(maxDocumentBytes),
 		reviews:   make(map[string]fileReview),
+
+		folderFiles: make(map[string][]game.File),
 	}
 	ws := &Workspace{
 		ID:               workspaceID,
@@ -114,7 +121,7 @@ func (s *Service) openWorkspace(
 		Version:          known.Version,
 		Installed:        installed,
 		Language:         record.Language,
-		AgentFolder:      resolveAgentFolder(documents, record, records.Workspaces),
+		Folders:          listPlainFolders(documents, record, records.Workspaces),
 		CollectionFolder: resolveCollectionFolder(documents, record, records.Workspaces),
 		caches:           folder,
 		patchFolder:      patch.ResolveFolder(folders.App, row),
@@ -154,7 +161,8 @@ func (s *Service) openWorkspace(
 		dirs[position] = root.Folder
 	}
 
-	state.watcher, err = startWatcher(dirs, func(changes []FileChange) {
+	findIgnoreRoot := func(path string) string { return state.current.Load().findIgnoreRoot(path) }
+	state.watcher, err = startWatcher(dirs, findIgnoreRoot, func(changes []FileChange) {
 		_ = state.current.Load().Rescan(changes)
 		state.current.Load().settleReviews(changes)
 		change(changes)
@@ -163,7 +171,7 @@ func (s *Service) openWorkspace(
 		return nil, err
 	}
 
-	ws.watchAgentFolder()
+	go ws.followFolders()
 
 	return ws, nil
 }
@@ -210,24 +218,6 @@ func (w *Workspace) clone() *Workspace {
 // Edits returns the revision counter of open editor buffers.
 func (w *Workspace) Edits() int64 {
 	return w.state.edits.Load()
-}
-
-func (w *Workspace) storeFolders(
-	documents string, record app.Workspace, records []app.Workspace,
-) {
-	w.state.mu.Lock()
-	defer w.state.mu.Unlock()
-
-	next := w.Current().clone()
-	next.AgentFolder = resolveAgentFolder(documents, record, records)
-	next.CollectionFolder = resolveCollectionFolder(documents, record, records)
-	w.state.current.Store(next)
-}
-
-func (w *Workspace) watchAgentFolder() {
-	if w.state.watcher != nil && files.IsFolder(w.AgentFolder) {
-		_ = addFolders(w.state.watcher.notifier, w.AgentFolder)
-	}
 }
 
 func findRecords(
@@ -548,25 +538,31 @@ func (w *Workspace) putModsLocked(records []app.Mod) bool {
 	}
 
 	next.applyMods()
-	// This comes after, since applyMods gives the index the root of a mod that is back.
+	// The index has none of the files of a mod whose folder is back, and its root since applyMods.
+	var returned []string
 	for _, mod := range next.Order {
 		if old, _ := LookupMod(current.Order, mod.ID); old.Broken && !mod.Broken {
-			next.scanReturned(mod)
+			returned = append(returned, mod.Folder)
+			listed, _ := next.listChanged(next.Locate(mod.Folder), false)
+			_ = next.Index.ScanFiles(next.Schema, listed) // it refuses files of the install alone
 		}
 	}
 
 	next.putIndexLocked()
+	// A folder that holds a mod which went or came has other files now.
+	for _, folder := range next.Folders {
+		next.dropFolderFiles(folder.ID)
+	}
+
+	// The watcher asks next whose folders these are. It may be what called, and would wait for
+	// itself.
+	go func() {
+		for _, folder := range returned {
+			_ = w.state.watcher.addFolders(folder)
+		}
+	}()
 
 	return true
-}
-
-// scanReturned reads the files of a mod whose folder is back, since the index has none of them.
-func (w *Workspace) scanReturned(mod Mod) {
-	listed, _ := w.listChanged(w.Locate(mod.Folder), false)
-	_ = w.Index.ScanFiles(w.Schema, listed) // it refuses files of the install alone
-	if w.state.watcher != nil {
-		_ = addFolders(w.state.watcher.notifier, mod.Folder)
-	}
 }
 
 // ListLoaded returns the mods that the game loads: those neither disabled nor missing.

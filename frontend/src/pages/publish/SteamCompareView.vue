@@ -15,6 +15,7 @@ import {
   toDifferenceId,
   toSentence,
 } from "@/lib/format";
+import { findLanguage } from "@/lib/language";
 import { comparedFileQuery, useComparison } from "@/queries/publish";
 import { placeQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -160,7 +161,7 @@ onKeyStroke("Escape", (event) => {
         :right="texts[1] ?? ''"
         :left-path="path"
         :right-path="path"
-        :language="place?.language ?? 'plaintext'"
+        :language="findLanguage(place)"
         :left-label="pictures[0]!.label"
         :right-label="pictures[1]!.label"
       >

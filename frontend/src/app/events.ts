@@ -147,6 +147,8 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
 
 /** Returns the queries that changed files of the workspace make stale. */
 function listFileKeys(changes: FileChange[] | null): EntryKey[] {
+  const isPlain = !!changes?.length && changes.every(({ plain }) => plain);
+
   return [
     WORKSPACE_QUERY_KEYS.files(),
     // The explorer reads these two from the cache soon after.
@@ -154,24 +156,33 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
     GIT_QUERY_KEYS.statuses(),
     // A file made or deleted moves the places of its copies too, and the event names it alone.
     WORKSPACE_QUERY_KEYS.places(),
-    WORKSPACE_QUERY_KEYS.copies(),
     EDITOR_QUERY_KEYS.indentations(),
+    AGENT_QUERY_KEYS.files(),
+    SEARCH_QUERY_KEYS.root,
+    ...(changes?.some(({ root }) => root)
+      ? [WORKSPACE_QUERY_KEYS.roots(), GIT_QUERY_KEYS.repositories()]
+      : []),
+    GIT_QUERY_KEYS.repositoryWork(),
+    ...(isPlain ? [] : listIndexKeys(changes)),
+  ];
+}
+
+/** Returns the queries of what Go knows of the mods, which no file outside them changes. */
+function listIndexKeys(changes: FileChange[] | null): EntryKey[] {
+  return [
+    WORKSPACE_QUERY_KEYS.copies(),
     VISUAL_QUERY_KEYS.root,
     EDITOR_QUERY_KEYS.outlines(),
-    GIT_QUERY_KEYS.repositoryWork(),
     HEALTH_QUERY_KEYS.root,
     ALMANAC_QUERY_KEYS.root,
     PATCHCENTER_QUERY_KEYS.root,
-    AGENT_QUERY_KEYS.files(),
     EDITOR_QUERY_KEYS.symbols(),
     EDITOR_QUERY_KEYS.databases(),
     EDITOR_QUERY_KEYS.lexicons(),
-    SEARCH_QUERY_KEYS.root,
     // A listing is files of its mod too.
     ...(changes?.some(({ descriptor }) => descriptor)
       ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
       : [PUBLISH_QUERY_KEYS.uploads(), PUBLISH_QUERY_KEYS.mods()]),
-    ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
   ];
 }
 

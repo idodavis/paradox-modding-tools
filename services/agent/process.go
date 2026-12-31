@@ -148,7 +148,8 @@ func (s *Service) startProgram(
 }
 
 func (s *Service) placeChat(agent Agent) (Start, []string, error) {
-	if _, err := s.Workspace.OpenWorkspace(); err != nil {
+	ws, err := s.Workspace.OpenWorkspace()
+	if err != nil {
 		return s.placeTabCompletion(""), nil, nil
 	}
 
@@ -165,6 +166,12 @@ func (s *Service) placeChat(agent Agent) (Start, []string, error) {
 	for _, mod := range s.Workspace.ListMods() {
 		if !mod.Broken && !mod.External {
 			start.Folders = append(start.Folders, mod.Folder)
+		}
+	}
+
+	for _, added := range ws.Folders[1:] {
+		if files.IsFolder(added.Folder) {
+			start.Folders = append(start.Folders, added.Folder)
 		}
 	}
 

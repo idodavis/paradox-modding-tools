@@ -230,11 +230,17 @@ export const useEditorStore = defineStore("editor", () => {
   });
   Events.On("workspace:folder-renamed", ({ data }) => void follow(data.from, data.to));
 
-  /** Closes the tabs of a deleted file, or of the files of a deleted folder, but for those with unsaved text. */
+  /**
+   * Closes the tabs of a deleted file, or of the files of a folder that was deleted or left the
+   * workspace, but for those with unsaved text.
+   */
   async function closeDeleted(path: string): Promise<void> {
     const place = await loadQuery(placeQuery(path));
     if (!place) return;
-    for (const { foldedPath } of listUnder(place.foldedPath)) {
+    for (const { foldedPath, path: file } of listUnder(place.foldedPath)) {
+      const { missing, root } = await workspaceApi.Locate(file);
+      // A mod inside a folder that left has its files still.
+      if (!missing && root) continue;
       const id = tabId({ key: foldedPath });
       while (!findModel(foldedPath)?.unsaved && find(id)) close(id);
     }

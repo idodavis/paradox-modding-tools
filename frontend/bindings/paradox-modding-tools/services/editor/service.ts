@@ -151,12 +151,11 @@ export function ListDatabases(): $CancellablePromise<$models.OriginDatabases[] |
 }
 
 /**
- * ListDefinitions returns the subgroups of an origin's definitions in database, and up to limit of
- * the definitions in subgroup, by title or by key where there is none. Where subgroup is "" these
- * are the definitions in no subgroup, which are all of them in a database that has none.
+ * ListDefinitions returns, for each of asked, the subgroups of the database, and the first of the
+ * definitions by title, or by key where there is none.
  */
-export function ListDefinitions(origin: string, database: string, subgroup: string, limit: number): $CancellablePromise<$models.DefinitionList> {
-    return $Call.ByID(2448237063, origin, database, subgroup, limit);
+export function ListDefinitions(asked: $models.DefinitionsID[] | null): $CancellablePromise<$models.DefinitionList[] | null> {
+    return $Call.ByID(2448237063, asked);
 }
 
 /**

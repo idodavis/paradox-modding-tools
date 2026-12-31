@@ -128,7 +128,7 @@ export function ReadFile(folder: string, revision: string, filePath: string): $C
 
 /**
  * ReadStatus returns the porcelain status of root, expanding untracked folders into individual
- * files.
+ * files. An ignored folder stands for all that it holds.
  */
 export function ReadStatus(root: string): $CancellablePromise<$models.Status> {
     return $Call.ByID(2197323804, root);

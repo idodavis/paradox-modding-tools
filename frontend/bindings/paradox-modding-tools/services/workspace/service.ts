@@ -31,6 +31,14 @@ import * as app$0 from "../app/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AddFolder adds a folder that is no mod to a workspace. Where it is a link, or lies under one, the
+ * folder that the link leads to is added.
+ */
+export function AddFolder(workspaceID: string, folder: string): $CancellablePromise<void> {
+    return $Call.ByID(1758423676, workspaceID, folder);
+}
+
+/**
  * AddInstall records an install of a game, filling a missing name. Where the game's files name no
  * version, the given one holds until the install is updated.
  */
@@ -88,11 +96,11 @@ export function CreateAgentFile(origin: string, rel: string, text: string): $Can
 }
 
 /**
- * CreateCopy copies path, with its unsaved text, to the matching relative path inside modID and
- * returns the new path.
+ * CreateCopy copies path, with its unsaved text, to the matching relative path inside a mod or one
+ * of the Folders, by its origin, and returns the new path.
  */
-export function CreateCopy(path: string, modID: string): $CancellablePromise<string> {
-    return $Call.ByID(1678022200, path, modID);
+export function CreateCopy(path: string, origin: string): $CancellablePromise<string> {
+    return $Call.ByID(1678022200, path, origin);
 }
 
 /**
@@ -119,7 +127,8 @@ export function CreateWorkspace(name: string, installID: string, language: strin
 
 /**
  * Delete moves a file or folder to PMT's trash and returns the trash path, removing a deleted mod
- * folder from the workspace record as well.
+ * folder from the workspace record as well. It refuses a folder that holds a mod's, or one of the
+ * workspace's Folders.
  */
 export function Delete(path: string): $CancellablePromise<string> {
     return $Call.ByID(2576914838, path);
@@ -174,6 +183,15 @@ export function KeepFile(path: string): $CancellablePromise<void> {
  */
 export function Launch(withMods: boolean): $CancellablePromise<void> {
     return $Call.ByID(931374282, withMods);
+}
+
+/**
+ * ListAllFolders returns, for each of dirs, what ListFolder does of it and of every folder under
+ * it, each folder before what it holds. Outside the mods it does not look into the folders under it
+ * that git ignores, nor under one that git ignores itself.
+ */
+export function ListAllFolders(dirs: string[] | null): $CancellablePromise<($models.Place[] | null)[] | null> {
+    return $Call.ByID(2195928801, dirs);
 }
 
 /**
@@ -241,8 +259,9 @@ export function ListReviews(): $CancellablePromise<$models.Review[] | null> {
 }
 
 /**
- * ListRoots returns the explorer roots of the open workspace: the agent folder when present on
- * disk, the mods in load order, then the game's own script root.
+ * ListRoots returns the explorer roots of the open workspace: the mods in load order, the folders
+ * that are no mods, then the game's own script root. The agent folder is left out while it is not
+ * on the disk, and another folder that is gone is marked Missing.
  */
 export function ListRoots(): $CancellablePromise<$models.Place[] | null> {
     return $Call.ByID(1315421210);
@@ -303,6 +322,13 @@ export function ReadState(path: string): $CancellablePromise<{ [_ in string]?: s
 }
 
 /**
+ * RemoveFolder takes a folder that is no mod out of a workspace, and leaves it on the disk.
+ */
+export function RemoveFolder(workspaceID: string, folderID: string): $CancellablePromise<void> {
+    return $Call.ByID(963097681, workspaceID, folderID);
+}
+
+/**
  * RemoveMod removes modID from workspaceID without deleting its folder on disk.
  */
 export function RemoveMod(workspaceID: string, modID: string): $CancellablePromise<void> {
@@ -310,7 +336,8 @@ export function RemoveMod(workspaceID: string, modID: string): $CancellablePromi
 }
 
 /**
- * Rename moves a file or folder to target, failing if target already exists.
+ * Rename moves a file or folder to target, failing if target already exists. It refuses a folder
+ * that is a mod's or holds one, since the mod is recorded where it is.
  */
 export function Rename(source: string, target: string): $CancellablePromise<void> {
     return $Call.ByID(3575852159, source, target);
@@ -346,11 +373,11 @@ export function ResetData(): $CancellablePromise<void> {
 }
 
 /**
- * ResolveCopy returns the path that a copy of path has in modID. It fails where modID has the file
- * already.
+ * ResolveCopy returns the path that a copy of path has in a mod or one of the Folders, by its
+ * origin. It fails where the file is there already.
  */
-export function ResolveCopy(path: string, modID: string): $CancellablePromise<string> {
-    return $Call.ByID(948359262, path, modID);
+export function ResolveCopy(path: string, origin: string): $CancellablePromise<string> {
+    return $Call.ByID(948359262, path, origin);
 }
 
 /**
@@ -435,9 +462,9 @@ export function UpdateMod(workspaceID: string, mod: app$0.Mod): $CancellableProm
 }
 
 /**
- * UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, settings
- * and ignored pairs. Another name renames the workspace's own folder too and emits
- * EventFolderRenamed. Where a program holds the folder, nothing changes.
+ * UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, its
+ * folders, settings and ignored pairs. Another name renames the workspace's own folder too and
+ * emits EventFolderRenamed. Where a program holds the folder, nothing changes.
  */
 export function UpdateWorkspace(workspace: app$0.Workspace): $CancellablePromise<void> {
     return $Call.ByID(3617229917, workspace);

@@ -3,7 +3,7 @@ import type { ContextMenuItem } from "@nuxt/ui";
 import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import { useMutation, useQuery } from "@pinia/colada";
 import { useLocalStorage } from "@vueuse/core";
-import { computed, shallowRef } from "vue";
+import { computed, shallowRef, watch } from "vue";
 
 import { canCopyToMod, overrideEntry } from "@/app/commands";
 import OriginChip from "@/components/OriginChip.vue";
@@ -17,19 +17,23 @@ import type { References } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
-import type { DatabaseGroup, WorkspaceSymbol } from "@services/editor/models";
+import type { DatabaseGroup, DefinitionsID, WorkspaceSymbol } from "@services/editor/models";
 import * as editorApi from "@services/editor/service";
 
-const { name, origins } = defineProps<{
+const { name, origins, shown } = defineProps<{
   /** What the lines that are open are kept under, for each workspace. */
   name: string;
   origins: string[];
+  /** Whether it is in view. What has changed before is asked for then. */
+  shown: boolean;
 }>();
+/** Whether any line is open. */
+const isUnfolded = defineModel<boolean>("unfolded", { default: false });
 const emit = defineEmits<{
   /** The user wants the active file shown among the files. */
   reveal: [];
 }>();
-defineExpose({ collapseAll });
+defineExpose({ turnAll });
 
 /** A line of the tree: an origin, a group, a database, a subgroup, a definition or the words under a list. */
 interface Line {
@@ -44,7 +48,7 @@ interface Line {
   /** Whether it is open until the user folds it. */
   isOpenFirst?: boolean;
   /** What to ask Go for once it is open. */
-  asked?: { origin: string; database: string; subgroup: string };
+  asked?: DefinitionsID;
   /** The line whose list a click on this one makes longer. */
   longer?: string;
   symbol?: WorkspaceSymbol;
@@ -60,7 +64,13 @@ const settings = useSettingsStore();
 const windows = useWindowsStore();
 const workspace = useWorkspaceStore();
 
-/** The keys of the lines that the user opened or folded, so that they are not as they were at first. */
+/** Which lines are open until the user turns one: those of isOpenFirst, all or none. */
+const base = useLocalStorage<"first" | "open" | "folded">(
+  () => workspaceKey(workspace.activeId(), `code.definitionsBase.${name}`),
+  "first",
+  { writeDefaults: false },
+);
+/** The keys of the lines that the user opened or folded, so that they are not as base has them. */
 const turned = useLocalStorage<string[]>(
   () => workspaceKey(workspace.activeId(), `code.definitions.${name}`),
   [],
@@ -70,7 +80,7 @@ const limits = shallowRef<Record<string, number>>({});
 
 const { data: databases, error: databasesError } = useQuery(() => ({
   ...databasesQuery,
-  enabled: workspace.isOpen(),
+  enabled: shown && workspace.isOpen(),
 }));
 /** The lines down to the databases, which hold no definitions yet. */
 const headings = computed(() =>
@@ -84,34 +94,57 @@ const headings = computed(() =>
         : [{ key: origin, label: workspace.originName(origin), origin, count, children }];
     }),
 );
-/** The lists to ask Go for: those of the open databases in view, and of their open subgroups. */
-const asked = computed(() =>
-  listShown(headings.value).flatMap(({ key, asked: id }) => {
-    if (!id || !turned.value.includes(key)) return [];
-    const subgroups = turned.value.filter((line) => line.startsWith(`${key}/`));
-
-    return [key, ...subgroups].map((line) => ({
-      ...id,
-      line,
-      subgroup: line.slice(key.length + 1),
-      limit: limits.value[line] ?? PAGE,
-    }));
-  }),
+/** The lists of every database and subgroup, which one answer of Go has while all are open. */
+const everyAsked = computed(() =>
+  base.value === "open"
+    ? headings.value
+        .flatMap((line) => (line.origin ? (line.children ?? []) : [line]))
+        .flatMap((group) => group.children ?? [])
+        .flatMap(({ asked: id }) => (id ? [{ ...id, everySubgroup: true }] : []))
+    : [],
 );
+/**
+ * The lists to ask Go for one by one: those of the open databases in view and of their open
+ * subgroups, and while all are open, those that were made longer.
+ */
+const asked = computed(() => {
+  const open = base.value === "open" ? Object.keys(limits.value) : turned.value;
+
+  return listShown(headings.value).flatMap((database) => {
+    const { key, asked: id } = database;
+    if (!id || !isOpen(database)) return [];
+
+    return open
+      .filter((line) => line === key || line.startsWith(`${key}/`))
+      .map((line) => ({
+        ...id,
+        subgroup: line.slice(key.length + 1),
+        limit: limits.value[line] ?? PAGE,
+      }));
+  });
+});
+const { data: everyList, error: everyError } = useQuery(() => ({
+  ...definitionsQuery(everyAsked.value),
+  enabled: shown && workspace.isOpen() && everyAsked.value.length > 0,
+}));
 const { data: lists, error: listsError } = useQuery(() => ({
   ...definitionsQuery(asked.value),
-  enabled: workspace.isOpen() && asked.value.length > 0,
+  enabled: shown && workspace.isOpen() && asked.value.length > 0,
 }));
 const lines = computed(() => fill(headings.value));
 const expanded = computed(() =>
   listShown(lines.value).flatMap((line) => (isOpen(line) ? [line.key] : [])),
 );
+watch(
+  () => headings.value.some(isOpen),
+  (isAnyOpen) => (isUnfolded.value = isAnyOpen),
+  { immediate: true },
+);
 const rowHeight = computed(
   () =>
     FILE_TREE_DENSITY_PRESETS[settings.value("code.density") as FileTreeDensityKeyword].itemHeight,
 );
-const height = computed(() => listShown(lines.value).length * rowHeight.value);
-const virtualize = { estimateSize: () => rowHeight.value };
+const virtualize = computed(() => ({ estimateSize: () => rowHeight.value }));
 
 function makeGroup(origin: string, group: DatabaseGroup): Line {
   const children = (group.databases ?? []).map((database) => ({
@@ -120,7 +153,13 @@ function makeGroup(origin: string, group: DatabaseGroup): Line {
     icon: database.icon,
     color: toDatabaseColor(database.color),
     count: database.count,
-    asked: { origin, database: database.name, subgroup: "" },
+    asked: {
+      origin,
+      database: database.name,
+      subgroup: "",
+      everySubgroup: false,
+      limit: PAGE,
+    },
     children: [],
   }));
 
@@ -138,20 +177,19 @@ function makeGroup(origin: string, group: DatabaseGroup): Line {
 /** Puts the definitions under the open databases and subgroups. */
 function fill(listed: Line[]): Line[] {
   return listed.map((line) => {
-    if (!line.children || !isOpen(line)) return line;
+    if (!isOpen(line)) return line;
+    const children = line.asked ? listDefinitions(line.key, line.asked) : line.children;
 
-    return {
-      ...line,
-      children: fill(line.asked ? listDefinitions(line.key, line.asked) : line.children),
-    };
+    return { ...line, children: fill(children ?? []) };
   });
 }
 
 /** Lists the lines under a database or a subgroup, as far as Go has answered. */
 function listDefinitions(key: string, id: NonNullable<Line["asked"]>): Line[] {
-  const list = lists.value?.get(key);
+  const list = lists.value?.get(key) ?? everyList.value?.get(key);
   if (!list) {
-    const label = listsError.value ? describeFailure(listsError.value) : "Reading the definitions…";
+    const error = listsError.value ?? everyError.value;
+    const label = error ? describeFailure(error) : "Reading the definitions…";
 
     return [{ key: `${key}/`, label }];
   }
@@ -188,14 +226,16 @@ function describeFailure(error: Error): string {
   return `The definitions could not be read. ${describeError(error)}`;
 }
 
-function isOpen({ key, isOpenFirst = false }: Pick<Line, "key" | "isOpenFirst">): boolean {
-  return turned.value.includes(key) !== isOpenFirst;
+function isOpen({ key, children, isOpenFirst = false }: Line): boolean {
+  const isOpenAtBase = base.value === "first" ? isOpenFirst : base.value === "open";
+
+  return !!children && turned.value.includes(key) !== isOpenAtBase;
 }
 
 /** Lists the lines in view, those of an open line right after it. */
 function listShown(listed: Line[]): Line[] {
   return listed.flatMap((line) =>
-    line.children && isOpen(line) ? [line, ...listShown(line.children)] : [line],
+    isOpen(line) ? [line, ...listShown(line.children ?? [])] : [line],
   );
 }
 
@@ -209,9 +249,11 @@ function turn(keys: string[]): void {
     : [...turned.value, key];
 }
 
-function collapseAll(): void {
-  const groups = lines.value.flatMap((line) => (line.origin ? (line.children ?? []) : [line]));
-  turned.value = groups.flatMap((line) => (line.isOpenFirst ? [line.key] : []));
+/** Opens every line, or folds them. */
+function turnAll(open: boolean): void {
+  base.value = open ? "open" : "folded";
+  turned.value = [];
+  limits.value = {};
 }
 
 /** The line of the definition that was picked last. */
@@ -298,7 +340,7 @@ function openMenu(event: Event, { symbol }: Line): void {
 
 <template>
   <!-- A parent hides the tree by its element, and the menu draws none of its own. -->
-  <div class="flex min-h-0 flex-auto flex-col">
+  <div class="flex min-h-0 flex-1 flex-col">
     <UContextMenu :items="menu">
       <UTree
         v-if="lines.length"
@@ -306,8 +348,7 @@ function openMenu(event: Event, { symbol }: Line): void {
         :expanded="expanded"
         :get-key="(line) => line.key"
         :virtualize="virtualize"
-        class="min-h-0 p-0"
-        :style="{ flex: `1 1 ${height}px` }"
+        class="min-h-0 flex-1 p-0"
         @update:expanded="turn"
         @select="select"
       >

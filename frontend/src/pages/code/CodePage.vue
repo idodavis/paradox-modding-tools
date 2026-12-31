@@ -15,6 +15,7 @@ import OriginChip from "@/components/OriginChip.vue";
 import SidePanel from "@/components/SidePanel.vue";
 import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import { joinSegments, matchQuery, plural } from "@/lib/format";
+import { describeLanguage, findLanguage } from "@/lib/language";
 import { useSavedPixelSize } from "@/lib/splitter";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { indentationQuery } from "@/queries/editor";
@@ -45,7 +46,6 @@ import SourceControlView from "./SourceControlView.vue";
 import TabSwitcher from "./TabSwitcher.vue";
 import TerminalPanel from "./terminal/TerminalPanel.vue";
 import WikiPane from "./WikiPane.vue";
-import { describeLanguage } from "./editor/monaco";
 import { findModel, save, type Model } from "./editor/models";
 
 // The route names the workspace, which the page's links go to; the page reads the open one from the workspace store.
@@ -154,6 +154,11 @@ commandBus.on((command, payload: unknown) => {
   if (command === "explorer.reveal") {
     showSidebar("explorer");
     void nextTick(() => explorer.value?.reveal());
+  }
+
+  if (command === "explorer.collapseAll" || command === "explorer.expandAll") {
+    showSidebar("explorer");
+    void nextTick(() => explorer.value?.turnAll(command === "explorer.expandAll"));
   }
 
   if (command === "terminal.sendFile") {
@@ -284,9 +289,7 @@ const { data: status } = useQuery(() => ({
   enabled: !!git.findRoot(editor.activeFile()),
 }));
 const activeModel = computed(() => findModel(editor.activeFile()?.foldedPath ?? ""));
-const languageName = computed(() =>
-  describeLanguage(activeModel.value?.place.language ?? "plaintext"),
-);
+const languageName = computed(() => describeLanguage(findLanguage(activeModel.value?.place)));
 const { mutate: saveIn } = useMutation({
   mutation: ({ model, encoding }: { model: Model; encoding: Encoding }) => save(model, encoding),
 });
@@ -457,12 +460,20 @@ function describePlace(place: Place): string {
           <template #actions>
             <span v-show="sidebar === 'explorer'" id="explorer-actions" class="contents" />
           </template>
-          <ExplorerView v-show="sidebar === 'explorer'" ref="explorer" />
-          <SearchView v-show="sidebar === 'search'" />
-          <SourceControlView v-if="sidebar === 'git'" />
+          <!-- The explorer's splitter needs its height behind another view too. -->
+          <div class="relative flex min-h-0 flex-1 flex-col">
+            <ExplorerView
+              ref="explorer"
+              :shown="visible && sidebar === 'explorer'"
+              class="absolute inset-0"
+              :class="sidebar !== 'explorer' && 'invisible'"
+            />
+            <SearchView v-show="sidebar === 'search'" />
+            <SourceControlView v-if="sidebar === 'git'" />
+          </div>
         </SidePanel>
         <aside v-else class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted">
-          <ExplorerView />
+          <ExplorerView :shown="visible" />
         </aside>
       </template>
       <template #editors>
@@ -756,7 +767,7 @@ function describePlace(place: Place): string {
             :right="rightFile.data.value.text.text"
             :left-path="comparing.left.path"
             :right-path="comparing.right.path"
-            :language="comparing.right.language"
+            :language="findLanguage(comparing.right)"
             :left-label="describePlace(comparing.left)"
             :right-label="describePlace(comparing.right)"
           />

@@ -106,7 +106,7 @@ function describeFile(file: File): string {
       <SettingsHeading class="col-span-full">Agent Folder</SettingsHeading>
       <p class="text-12 leading-4.5 text-dimmed">
         Where this workspace's agents start and keep their plans, scripts and notes. The explorer
-        lists it above your mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
+        lists it under Folders, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
       </p>
       <div class="flex min-w-0 flex-col gap-5">
         <div class="flex min-w-0 flex-col gap-3">

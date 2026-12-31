@@ -1,7 +1,8 @@
 import { escape } from "es-toolkit";
+import { TokenizationRegistry } from "monaco-editor/editor/common/languages";
 import { toMultilineTokens2 } from "monaco-editor/editor/common/services/semanticTokensProviderStyling";
 import { ISemanticTokensStylingService } from "monaco-editor/editor/common/services/semanticTokensStyling";
-import { editor } from "monaco-editor/editor/editor.api";
+import { editor, type IDisposable } from "monaco-editor/editor/editor.api";
 import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices";
 
 import { Category } from "@internal/engine/lang/models";
@@ -113,6 +114,16 @@ export function paintText(text: string, indent: number, language: string, colors
   textModel.dispose();
 
   return lines.join("\n");
+}
+
+/**
+ * Calls back with the ids of the languages whose grammar Monaco has just loaded, which it does at
+ * the first text in one of its own.
+ */
+export function onGrammarLoaded(listener: (languages: string[]) => void): IDisposable {
+  return TokenizationRegistry.onDidChange(({ changedLanguages, changedColorMap }) => {
+    if (!changedColorMap) listener(changedLanguages);
+  });
 }
 
 function tokenizationOf(textModel: editor.ITextModel): Tokenization {

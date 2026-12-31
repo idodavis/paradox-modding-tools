@@ -10,9 +10,10 @@ import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
 import { useKeptPixelSize } from "@/lib/splitter";
 import { installedShellsQuery, shellsQuery } from "@/queries/terminal";
+import { rootsQuery } from "@/queries/workspace";
 import { useTerminalStore } from "@/stores/terminal";
 import { useWindowsStore } from "@/stores/windows";
-import { useWorkspaceStore } from "@/stores/workspace";
+import { ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import type { Shell } from "@services/terminal/models";
 
 // The shell list collapses to a rail of icons below its minimum width, as the sidebar does.
@@ -52,8 +53,13 @@ const current = computed(() =>
 const hasFile = computed(() => !!terminal.findFile());
 const windows = useWindowsStore();
 const { data: installedShells } = useQuery(installedShellsQuery);
-// With more than one mod, a new shell asks which mod's folder it opens in.
-const folders = computed(() => workspace.listMods().filter((mod) => !mod.broken));
+const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
+// A new shell asks which it opens in where there is more than one: a mod's, or one added beside.
+const folders = computed(() =>
+  (roots.value ?? []).filter(
+    ({ origin, missing }) => origin !== VANILLA && origin !== ORIGIN_AGENT_FOLDER && !missing,
+  ),
+);
 const asks = computed(() => folders.value.length > 1);
 const choosing = shallowRef(false);
 const newShellItems = computed(() => listFolders(""));
@@ -104,9 +110,9 @@ function listFolders(program: string): DropdownMenuItem[][] {
   return [
     [
       { type: "label", label: "Open in" },
-      ...folders.value.map((mod) => ({
-        label: mod.descriptor.name,
-        onSelect: () => terminal.start({ program, folder: mod.dir }),
+      ...folders.value.map(({ origin, path }) => ({
+        label: workspace.originName(origin),
+        onSelect: () => terminal.start({ program, folder: path }),
       })),
     ],
   ];
@@ -117,11 +123,11 @@ function newShell(): void {
   if (!asks.value) terminal.start({ program: "" });
 }
 
-/** describeShell returns where a shell started: the name of the mod in its folder, else the folder. */
+/** describeShell returns where a shell started: the name of the root in its folder, else the folder. */
 function describeShell(shell: Shell): string {
-  return (
-    workspace.listMods().find((mod) => mod.dir === shell.folder)?.descriptor.name ?? shell.folder
-  );
+  const root = roots.value?.find(({ path }) => path === shell.folder);
+
+  return root ? workspace.originName(root.origin) : shell.folder;
 }
 
 /** showHit scrolls the active shell to the given row and selects the find term in it. */

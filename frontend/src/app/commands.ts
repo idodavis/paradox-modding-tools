@@ -17,6 +17,7 @@ import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import AddModsDialog from "@/components/AddModsDialog.vue";
+import { pickPath } from "@/components/FileSelector.vue";
 import { confirm, copyText, reportError, toast } from "@/lib/feedback";
 import { describeItems, nameOf } from "@/lib/file";
 import { describeError, list, plural } from "@/lib/format";
@@ -27,6 +28,7 @@ import {
   findModel,
   flushTexts,
   save,
+  saveUnsaved,
   unsavedModels,
   type Model,
 } from "@/pages/code/editor/models";
@@ -410,7 +412,7 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "file.reveal",
     heading: "Files and Tabs",
-    label: "Show in the file manager",
+    label: "Show in file manager",
     icon: "i-lucide-folder-open",
     when: hasFile,
     onSelect: actOn(activeFile, (place) => run(() => appApi.ShowFolder(place.path))),
@@ -451,6 +453,24 @@ export const COMMANDS: readonly Command[] = [
     // Only the window that has Code has both the editors and the explorer.
     when: () => useWindowsStore().holds("code") && hasFile(),
     onSelect: () => useWindowsStore().sendCommand("explorer.reveal"),
+  },
+  {
+    id: "explorer.collapseAll",
+    heading: "Views",
+    label: "Collapse all in the explorer",
+    prefix: "Code:",
+    icon: "i-lucide-chevrons-down-up",
+    when: isOpen,
+    onSelect: () => useWindowsStore().sendCommand("explorer.collapseAll"),
+  },
+  {
+    id: "explorer.expandAll",
+    heading: "Views",
+    label: "Expand all in the explorer",
+    prefix: "Code:",
+    icon: "i-lucide-chevrons-up-down",
+    when: isOpen,
+    onSelect: () => useWindowsStore().sendCommand("explorer.expandAll"),
   },
   {
     id: "compare.lastCommit",
@@ -658,6 +678,14 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-plus",
     when: isOpen,
     onSelect: () => run(addMods),
+  },
+  {
+    id: "folder.add",
+    heading: "Workspaces and Mods",
+    label: "Add folder…",
+    icon: "i-lucide-folder-symlink",
+    when: isOpen,
+    onSelect: () => run(addFolder),
   },
   {
     id: "help.open",
@@ -1134,13 +1162,34 @@ export async function removeMod(workspaceId: string, modId: string, name: string
     confirm: "Remove mod",
     destructive: true,
   });
-  const editor = useEditorStore();
   const isActive = workspaceId === useWorkspaceStore().activeId();
-  const tabs = isActive
-    ? editor.listTabs().filter((tab) => editor.placeOf(tab.key)?.origin === modId)
-    : [];
-  if (!confirmed || !(await editor.closeTabs(tabs))) return;
+  const tabs = isActive ? listOriginTabs(modId) : [];
+  if (!confirmed || !(await useEditorStore().closeTabs(tabs))) return;
   await workspaceApi.RemoveMod(workspaceId, modId);
+}
+
+/**
+ * Asks, then takes a folder that is no mod out of the open workspace, but not off the disk. Asks
+ * once more where any app window has unsaved text of it. Its tabs close in every app window.
+ */
+export async function removeFolder(folderId: string): Promise<void> {
+  const workspace = useWorkspaceStore();
+  const name = workspace.originName(folderId);
+  const confirmed = await confirm.open({
+    title: `Remove ${name}?`,
+    body: "The folder leaves this workspace. It stays on disk, with its files.",
+    confirm: "Remove folder",
+    destructive: true,
+  });
+  if (!confirmed || !(await saveUnsaved(`Removing ${name}`, folderId))) return;
+  listOriginTabs(folderId).forEach((tab) => useEditorStore().close(tab.id));
+  await workspaceApi.RemoveFolder(workspace.activeId(), folderId);
+}
+
+function listOriginTabs(origin: string): Tab[] {
+  const editor = useEditorStore();
+
+  return editor.listTabs().filter((tab) => editor.placeOf(tab.key)?.origin === origin);
 }
 
 /** activeModel returns the model of the active tab's file, or null. */
@@ -1279,6 +1328,11 @@ async function addMods(): Promise<void> {
       color: "warning",
     });
   }
+}
+
+async function addFolder(): Promise<void> {
+  const folder = await pickPath("", { CanChooseFiles: false, CanChooseDirectories: true });
+  if (folder) await workspaceApi.AddFolder(useWorkspaceStore().activeId(), folder);
 }
 
 /** openAlmanac opens Almanac on the name under the model's caret, if Almanac draws the name. */

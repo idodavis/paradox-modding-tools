@@ -20,43 +20,69 @@ import (
 type Watcher struct {
 	notifier *fsnotify.Watcher
 	done     chan struct{}
+
+	// findIgnoreRoot is the Workspace's. It is "" in a mod, since the game reads what git ignores.
+	findIgnoreRoot func(path string) string
 }
 
 var watchedFolders = []string{".claude", ".codex", ".github", WorkshopFolder}
 
-func startWatcher(dirs []string, change func(changes []FileChange)) (*Watcher, error) {
+func startWatcher(
+	dirs []string, findIgnoreRoot func(path string) string, change func(changes []FileChange),
+) (*Watcher, error) {
 	notifier, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 
+	watcher := &Watcher{
+		notifier: notifier, done: make(chan struct{}), findIgnoreRoot: findIgnoreRoot,
+	}
 	for _, dir := range dirs {
-		if err := addFolders(notifier, dir); err != nil {
+		if err := watcher.addFolders(dir); err != nil {
 			return nil, errors.Join(err, notifier.Close())
 		}
 	}
 
-	watcher := &Watcher{notifier: notifier, done: make(chan struct{})}
 	go watcher.run(change)
 
 	return watcher, nil
 }
 
-func addFolders(notifier *fsnotify.Watcher, dir string) error {
-	return filepath.WalkDir(dir, func(path string, child fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
+func (w *Watcher) addFolders(dir string) error {
+	isSkipped := func(folder string) bool { return !isWatched(filepath.Base(folder)) }
+	root := w.findIgnoreRoot(dir)
+	// Windows holds a buffer for each watched folder, and a folder of code has many. Where one
+	// overflows, its root is read again, which costs no scan outside the mods.
+	bufferSize := 64 << 10
+	if root != "" {
+		bufferSize = 8 << 10
+	}
 
-		case !child.IsDir():
+	return files.Walk(dir, root, isSkipped, func(path string, entry fs.DirEntry) error {
+		switch {
+		case !entry.IsDir():
 			return nil
 
-		case path != dir && !isWatched(child.Name()):
-			return filepath.SkipDir
+		case root != "" && w.findIgnoreRoot(path) == "":
+			return fs.SkipDir // a mod is watched by itself, and what left the workspace not at all
 		}
 
-		return notifier.Add(path)
+		return w.notifier.AddWith(path, fsnotify.WithBufferSize(bufferSize))
 	})
+}
+
+// removeFolders stops watching those of the watched folders that isLeft names.
+func (w *Watcher) removeFolders(isLeft func(folder string) bool) {
+	for _, folder := range w.notifier.WatchList() {
+		if isLeft(folder) {
+			_ = w.notifier.Remove(folder)
+		}
+	}
+}
+
+func (w *Watcher) isWatching(folder string) bool {
+	return slices.Contains(w.notifier.WatchList(), filepath.Clean(folder))
 }
 
 func isWatched(folder string) bool {
@@ -80,14 +106,13 @@ func (w *Watcher) run(change func(changes []FileChange)) {
 				return
 			}
 
-			isSkipped := event.Op == fsnotify.Chmod ||
-				(files.IsFolder(event.Name) && !isWatched(filepath.Base(event.Name)))
-			if isSkipped {
+			isFolder := files.IsFolder(event.Name)
+			if event.Op == fsnotify.Chmod || (isFolder && !isWatched(filepath.Base(event.Name))) {
 				continue
 			}
 
-			if event.Has(fsnotify.Create) {
-				go func() { _ = addFolders(w.notifier, event.Name) }()
+			if isFolder && event.Has(fsnotify.Create) {
+				go func() { _ = w.addFolders(event.Name) }()
 			}
 
 			if _, ok := pending[event.Name]; !ok {
@@ -106,7 +131,7 @@ func (w *Watcher) run(change func(changes []FileChange)) {
 					continue
 				}
 
-				go func() { _ = addFolders(w.notifier, dir) }()
+				go func() { _ = w.addFolders(dir) }()
 				pending[dir] = false
 			}
 
@@ -148,15 +173,11 @@ func (w *Watcher) Close() {
 // Move moves source to target after unwatching folders inside source so Windows permits folder
 // renames.
 func (w *Watcher) Move(source, target string) error {
-	for _, dir := range w.notifier.WatchList() {
-		if files.IsWithin(source, dir) {
-			_ = w.notifier.Remove(dir)
-		}
-	}
+	w.removeFolders(func(folder string) bool { return files.IsWithin(source, folder) })
 
 	err := move(source, target)
 	if err != nil {
-		_ = addFolders(w.notifier, source)
+		_ = w.addFolders(source)
 	}
 
 	return err
@@ -173,8 +194,27 @@ func (w *Workspace) Rescan(changes []FileChange) error {
 	var failure error
 	for position, change := range changes {
 		place := current.Locate(change.Path)
-		changes[position].Root = place.Origin == OriginAgentFolder && place.RelativePath == ""
-		if place.Root == "" || place.Origin == OriginAgentFolder {
+		if place.Root == "" {
+			continue
+		}
+
+		if folder, ok := current.lookupFolder(place.Origin); ok {
+			current.dropFolderFiles(folder.ID)
+			changes[position].Plain, changes[position].Root = true, place.RelativePath == ""
+			isBack := slices.ContainsFunc(current.Order, func(mod Mod) bool {
+				return mod.Broken && files.IsWithin(change.Path, mod.Folder)
+			})
+			if isBack {
+				w.refreshModsLocked()
+				current = w.Current()
+				changes[position].Plain, changes[position].Descriptor = false, true
+			}
+
+			if place.Name == ".gitignore" {
+				// The watcher sends no more events until Rescan returns, and would wait for itself.
+				go func() { _ = w.state.watcher.addFolders(folder.Folder) }()
+			}
+
 			continue
 		}
 

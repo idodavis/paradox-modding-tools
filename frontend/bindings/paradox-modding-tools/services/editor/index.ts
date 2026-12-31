@@ -13,6 +13,7 @@ export type {
     CompletionList,
     DatabaseGroup,
     DefinitionList,
+    DefinitionsID,
     DocumentSymbol,
     Fix,
     Fold,

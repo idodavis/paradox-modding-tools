@@ -20,6 +20,7 @@ export type {
     Layout,
     LayoutPart,
     Mod,
+    PlainFolder,
     Release,
     ScreenPlace,
     Setting,

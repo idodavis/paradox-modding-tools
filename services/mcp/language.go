@@ -687,6 +687,11 @@ func (s *Service) describeWorkspace() (string, error) {
 		)
 	}
 
+	guide.WriteString("\nFolders that are no mods, which the game does not read:\n")
+	for _, folder := range ws.Folders {
+		fmt.Fprintf(&guide, "- %s (id %s)\n", folder.Folder, folder.ID)
+	}
+
 	guide.WriteString("\nThe game's folders and what each holds:\n")
 	for _, item := range listFolderDatabases(ws) {
 		fmt.Fprintf(

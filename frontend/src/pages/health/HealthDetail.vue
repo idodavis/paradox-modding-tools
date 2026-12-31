@@ -11,6 +11,7 @@ import PaneSection from "@/components/PaneSection.vue";
 import SourceLink from "@/components/SourceLink.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { describeCount, describeError, matchQuery, plural } from "@/lib/format";
+import { findLanguage } from "@/lib/language";
 import { checksQuery, comparedQuery, readersQuery, snippetsQuery } from "@/queries/health";
 import { toDiagnosticPrompt, useAgentStore } from "@/stores/agent";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -424,7 +425,7 @@ function describeSite(site: Site): string {
           :right="compared.right"
           :left-path="pair.left.place.path"
           :right-path="pair.right.place.path"
-          :language="pair.left.place.language"
+          :language="findLanguage(pair.left.place)"
           :left-label="describeSite(pair.left)"
           :right-label="describeSite(pair.right)"
           class="h-[70vh]"

@@ -487,7 +487,8 @@ func watchReports(t *testing.T, dir string) func() map[string][]bool {
 	t.Helper()
 	var mu sync.Mutex
 	reports := map[string][]bool{}
-	watcher, err := startWatcher([]string{dir}, func(changes []FileChange) {
+	findIgnoreRoot := func(string) string { return "" }
+	watcher, err := startWatcher([]string{dir}, findIgnoreRoot, func(changes []FileChange) {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, change := range changes {
@@ -769,26 +770,25 @@ func TestReorderModsRefusesRepeatedMod(t *testing.T) {
 }
 
 func TestResolveSlotFindsFreeSlot(t *testing.T) {
-	var mods []app.Mod
+	var colors []string
 	for number := 1; number <= 16; number++ {
 		want := fmt.Sprintf("o%d", number)
-		if slot := resolveSlot(mods); slot != want {
-			t.Errorf("with %d mods slot = %s, want %s", len(mods), slot, want)
+		if slot := resolveSlot(colors); slot != want {
+			t.Errorf("with %d colors slot = %s, want %s", len(colors), slot, want)
 		}
 
-		mods = append(mods, app.Mod{Color: want})
+		colors = append(colors, want)
 	}
 
-	if slot := resolveSlot(mods); slot != "o1" {
-		t.Errorf("with sixteen mods slot = %s, want o1", slot)
+	if slot := resolveSlot(colors); slot != "o1" {
+		t.Errorf("with sixteen colors slot = %s, want o1", slot)
 	}
 
-	extra := slices.Concat(mods, []app.Mod{{Color: "#ff0000"}, {Color: "#00ff00"}})
-	if slot := resolveSlot(extra); slot != "o3" {
-		t.Errorf("with eighteen mods slot = %s, want o3", slot)
+	if slot := resolveSlot(append(colors, "#ff0000", "#00ff00")); slot != "o3" {
+		t.Errorf("with eighteen colors slot = %s, want o3", slot)
 	}
 
-	if slot := resolveSlot([]app.Mod{{Color: "o1"}, {Color: "#123456"}, {Color: "o3"}}); slot != "o2" {
+	if slot := resolveSlot([]string{"o1", "#123456", "o3"}); slot != "o2" {
 		t.Errorf("with a gap slot = %s, want o2", slot)
 	}
 }

@@ -19,8 +19,8 @@ import * as workspace$0 from "../workspace/models.js";
 import * as $models from "./models.js";
 
 /**
- * ReplaceText returns the edits that replace every match of search in the user's own mods, unsaved
- * text included.
+ * ReplaceText returns the edits that replace every match of search in the user's own mods and
+ * folders, unsaved text included.
  */
 export function ReplaceText(search: $models.TextSearch, replacement: string): $CancellablePromise<workspace$0.FileEdit[] | null> {
     return $Call.ByID(3204296503, search, replacement);
@@ -34,8 +34,8 @@ export function SearchFile(search: $models.TextSearch, filePath: string): $Cance
 }
 
 /**
- * SearchFiles returns up to limit workspace files matching searchText, ranking better path fits and
- * mod files ahead of vanilla files.
+ * SearchFiles returns up to limit workspace files matching searchText. Of two that fit as well, a
+ * mod's file is ahead of one in a folder that is no mod, and that ahead of a vanilla file.
  */
 export function SearchFiles(searchText: string, limit: number): $CancellablePromise<workspace$0.Place[] | null> {
     return $Call.ByID(2092092931, searchText, limit);

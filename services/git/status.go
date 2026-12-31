@@ -67,7 +67,7 @@ type Ref struct {
 }
 
 // ReadStatus returns the porcelain status of root, expanding untracked folders into individual
-// files.
+// files. An ignored folder stands for all that it holds.
 func (s *Service) ReadStatus(root string) (Status, error) {
 	stdout, err := s.run(
 		root,
@@ -75,7 +75,7 @@ func (s *Service) ReadStatus(root string) (Status, error) {
 		"--porcelain=v2",
 		"-z",
 		"--branch",
-		"--ignored",
+		"--ignored=matching",
 		"--untracked-files=all",
 	)
 	if err != nil {

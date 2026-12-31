@@ -68,6 +68,17 @@ func IsWithin(root, path string) bool {
 	return root != "" && (FoldPath(root) == FoldPath(path) || IsUnder(root, path))
 }
 
+// ResolveLinks returns where a path is on the disk once every link in it is followed, or the path
+// itself, cleaned, where there is nothing.
+func ResolveLinks(path string) string {
+	resolved, err := resolveLinks(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+
+	return resolved
+}
+
 // ToSlug turns a text into lower-case ASCII words joined by `_`. It returns
 // "" if the text has no letter or digit.
 func ToSlug(text string) string {

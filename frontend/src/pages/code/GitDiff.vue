@@ -4,6 +4,7 @@ import { useQuery } from "@pinia/colada";
 
 import CompareView from "@/components/CompareView.vue";
 import OriginChip from "@/components/OriginChip.vue";
+import { findLanguage } from "@/lib/language";
 import { commitsQuery, gitFileQuery, gitStatusQuery } from "@/queries/git";
 import { fileQuery } from "@/queries/workspace";
 import { useEditorStore, type DiffSide, type Tab } from "@/stores/editor";
@@ -89,7 +90,7 @@ const right = computed(() => (side === "changes" ? working.value : (revised.valu
     :right="right"
     :left-path="place?.path"
     :right-path="place?.path"
-    :language="place?.language ?? 'plaintext'"
+    :language="findLanguage(place)"
     :left-label="sides.labels[0] ?? ''"
     :right-label="sides.labels[1] ?? ''"
   >

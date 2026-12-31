@@ -7,12 +7,15 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/engine/jomini"
@@ -47,7 +50,8 @@ type Place struct {
 	// Readme is the doc file path of the file's database, or "" if none.
 	Readme string `json:"readme"`
 
-	// Language is Monaco's editor language id.
+	// Language is the id of the editor language a file of the game has, or "" for any other file,
+	// which has the one the editor knows by its name.
 	Language string `json:"language"`
 
 	// Hiding is why the game skips reading the file, or "" when loaded. Hider is the hiding mod's
@@ -101,8 +105,7 @@ type AppliedEdits struct {
 const (
 	plainLanguage      = "plaintext"
 	scriptLanguage     = "paradox-script"
-	javascriptLanguage = "javascript"
-	typescriptLanguage = "typescript"
+	descriptorLanguage = "paradox-descriptor"
 )
 
 var editorLanguages = map[game.Format]string{
@@ -113,22 +116,6 @@ var editorLanguages = map[game.Format]string{
 	game.FormatGUI:          "paradox-gui",
 	game.FormatLocalization: "paradox-localization",
 	game.FormatReadme:       "paradox-readme",
-	game.FormatMarkdown:     "markdown",
-}
-
-var descriptorLanguages = map[string]string{
-	".mod":  "paradox-descriptor",
-	".json": "json",
-}
-
-var extensionLanguages = map[string]string{
-	".js":  javascriptLanguage,
-	".mjs": javascriptLanguage,
-	".cjs": javascriptLanguage,
-	".ts":  typescriptLanguage,
-	".mts": typescriptLanguage,
-	".cts": typescriptLanguage,
-	".py":  "python",
 }
 
 // MakePlace returns the Place of a text that is in no file.
@@ -138,22 +125,20 @@ func MakePlace(format game.Format) Place {
 
 // Locate resolves path to its Place inside w.
 func (w *Workspace) Locate(path string) Place {
-	extLanguage := extensionLanguages[strings.ToLower(filepath.Ext(path))]
 	place := Place{
 		File:     game.File{Path: path, FoldedPath: files.FoldPath(path)},
 		Name:     filepath.Base(path),
 		Position: -1,
-		Language: cmp.Or(extLanguage, plainLanguage),
 	}
 	root, ok := w.Index.FindRoot(path)
 	if !ok {
-		return w.locateAgentFile(place)
+		return w.locateInFolder(place)
 	}
 
 	place.File, _ = game.NewFile(root, path)
-	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
-	if place.Format == game.FormatDescriptor {
-		place.Language = descriptorLanguages[filepath.Ext(path)]
+	place.Language = editorLanguages[place.Format]
+	if place.Format == game.FormatDescriptor && filepath.Ext(path) == ".mod" {
+		place.Language = descriptorLanguage
 	}
 
 	if folder, _, ok := strings.CutLast(place.RelativePath, "/"); ok {
@@ -176,35 +161,6 @@ func (w *Workspace) Locate(path string) Place {
 	if position, ok := w.Index.FindFile(path); ok {
 		hiding, hider := w.Index.FindHiding(position)
 		place.Position, place.Hiding, place.Hider = position, hiding, hider.Origin
-	}
-
-	return place
-}
-
-func (w *Workspace) locateAgentFile(place Place) Place {
-	if w.AgentFolder == "" {
-		return place
-	}
-
-	rel, ok := files.ToRelativePath(w.AgentFolder, place.Path)
-	if !ok && files.FoldPath(w.AgentFolder) != place.FoldedPath {
-		return place
-	}
-
-	place.RelativePath, place.Origin, place.Root = rel, OriginAgentFolder, w.AgentFolder
-	place.Format = game.Classify(rel)
-	_, hasDatabase := w.Schema.FindDatabase(place.File)
-	if hasDatabase || place.Format == game.FormatLocalization || place.Format == game.FormatGUI {
-		place.Hiding = game.HidingUnmounted
-	}
-
-	if place.Format.IsText() && place.Format != game.FormatMarkdown {
-		place.Format = game.FormatText
-	}
-
-	place.Language = cmp.Or(editorLanguages[place.Format], place.Language)
-	if parent, _, ok := strings.CutLast(rel, "/"); ok {
-		place.Folder = parent
 	}
 
 	return place
@@ -242,35 +198,41 @@ func (s *Service) ListCopies(path string) []Place {
 	return places
 }
 
-// ListRoots returns the explorer roots of the open workspace: the agent folder when present on
-// disk, the mods in load order, then the game's own script root.
+// ListRoots returns the explorer roots of the open workspace: the mods in load order, the folders
+// that are no mods, then the game's own script root. The agent folder is left out while it is not
+// on the disk, and another folder that is gone is marked Missing.
 func (s *Service) ListRoots() []Place {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return nil
 	}
 
-	var dirs []string
-	if files.IsFolder(ws.AgentFolder) {
-		dirs = append(dirs, ws.AgentFolder)
+	var places []Place
+	addRoot := func(folder string) {
+		place := ws.Locate(folder)
+		place.IsDir, place.Missing = true, !files.IsFolder(folder)
+		places = append(places, place)
 	}
 
 	for _, root := range ws.Index.Roots[len(ws.Install.Roots):] {
-		dirs = append(dirs, root.Folder)
+		addRoot(root.Folder)
+	}
+
+	for _, folder := range ws.Folders {
+		// One that has become a mod since is listed among the mods.
+		isListed := ws.Locate(folder.Folder).Origin == folder.ID &&
+			(folder.ID != OriginAgentFolder || files.IsFolder(folder.Folder))
+		if isListed {
+			addRoot(folder.Folder)
+		}
 	}
 
 	for _, root := range ws.Install.Roots {
 		if filepath.Base(root.Folder) == game.ScriptRoot {
-			dirs = append(dirs, root.Folder)
+			addRoot(root.Folder)
 
 			break
 		}
-	}
-
-	places := make([]Place, len(dirs))
-	for position, dir := range dirs {
-		places[position] = ws.Locate(dir)
-		places[position].IsDir = true
 	}
 
 	return places
@@ -283,30 +245,85 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 		return nil, err
 	}
 
+	return ws.listFolder(dir, s.newFolderFilter(ws, dir))
+}
+
+// ListAllFolders returns, for each of dirs, what ListFolder does of it and of every folder under
+// it, each folder before what it holds. Outside the mods it does not look into the folders under it
+// that git ignores, nor under one that git ignores itself.
+func (s *Service) ListAllFolders(dirs []string) ([][]Place, error) {
+	ws, err := s.OpenWorkspace()
+	if err != nil {
+		return nil, err
+	}
+
+	listed := make([][]Place, len(dirs))
+	for position, dir := range dirs {
+		listed[position], err = ws.listAllFolders(dir, s.newFolderFilter(ws, dir))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return listed, nil
+}
+
+func (w *Workspace) listAllFolders(dir string, filter folderFilter) ([]Place, error) {
+	var folders []string
+	err := files.Walk(dir, w.findIgnoreRoot(dir), filter.hides,
+		func(path string, entry fs.DirEntry) error {
+			if entry.IsDir() {
+				folders = append(folders, path)
+			}
+
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(folders) == 0 {
+		folders = []string{dir} // git ignores it
+	}
+
+	listed := make([][]Place, len(folders))
+	var group errgroup.Group
+	group.SetLimit(files.Workers)
+	for position, folder := range folders {
+		group.Go(func() error {
+			// A folder that cannot be read shows nothing, as where it alone is opened.
+			listed[position], _ = w.listFolder(folder, filter)
+
+			return nil
+		})
+	}
+
+	err = group.Wait()
+
+	return slices.Concat(listed...), err
+}
+
+func (w *Workspace) listFolder(dir string, filter folderFilter) ([]Place, error) {
 	children, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 
-	binaries, _ := s.Config.LookupSetting(ws.ID, "code.hideBinaries")
-	hideBinaries := binaries == "true"
-	hideDots, _ := s.Config.LookupSetting(ws.ID, "code.hideDotFolders")
-	var binaryFolders map[string]bool
-	if hideBinaries {
-		binaryFolders = ws.listBinaryFolders(dir)
-	}
-
 	folders, others := []Place{}, []Place{}
 	for _, child := range children {
-		place := ws.Locate(filepath.Join(dir, child.Name()))
+		path := filepath.Join(dir, child.Name())
+		if child.IsDir() && filter.hides(path) {
+			continue
+		}
+
+		place := w.Locate(path)
 		place.IsDir = child.IsDir()
 		switch {
-		case place.IsDir && binaryFolders[strings.ToLower(child.Name())]:
-
-		case place.IsDir && isListed(child.Name(), hideDots == "true"):
+		case place.IsDir:
 			folders = append(folders, place)
 
-		case !place.IsDir && (!hideBinaries || place.Format.IsText()):
+		case !filter.hidesBinaries || place.Format.IsText():
 			others = append(others, place)
 		}
 	}
@@ -314,26 +331,55 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 	return append(folders, others...), nil
 }
 
-// listBinaryFolders returns, by lower-case name, whether each folder of dir that has files in the
+// folderFilter is what the explorer leaves out by the settings.
+type folderFilter struct {
+	hidesDots     bool
+	hidesBinaries bool
+
+	// binaryFolders has, by folded path, whether a folder holds files and no text among them.
+	binaryFolders map[string]bool
+}
+
+// newFolderFilter returns the filter for dir and what is under it.
+func (s *Service) newFolderFilter(ws *Workspace, dir string) folderFilter {
+	dots, _ := s.Config.LookupSetting(ws.ID, "code.hideDotFolders")
+	binaries, _ := s.Config.LookupSetting(ws.ID, "code.hideBinaries")
+	filter := folderFilter{hidesDots: dots == "true", hidesBinaries: binaries == "true"}
+	if filter.hidesBinaries {
+		filter.binaryFolders = ws.listBinaryFolders(dir)
+	}
+
+	return filter
+}
+
+func (f folderFilter) hides(folder string) bool {
+	name := filepath.Base(folder)
+
+	return name == ".git" || f.hidesDots && game.IsHiddenDir(name) ||
+		f.binaryFolders[files.FoldPath(folder)]
+}
+
+// listBinaryFolders returns, by folded path, whether each folder under dir that has files in the
 // index has no text among them.
 func (w *Workspace) listBinaryFolders(dir string) map[string]bool {
-	binary, prefix := make(map[string]bool), files.FoldPath(dir)+"/"
+	binary, root := make(map[string]bool), files.FoldPath(dir)
 	for position, file := range w.Index.Files {
-		rest, isUnder := strings.CutPrefix(file.FoldedPath, prefix)
-		name, _, isInFolder := strings.Cut(rest, "/")
-		if !isUnder || !isInFolder || !w.Index.IsListed(int32(position)) {
+		if !strings.HasPrefix(file.FoldedPath, root+"/") || !w.Index.IsListed(int32(position)) {
 			continue
 		}
 
-		isBinary, isKnown := binary[name]
-		binary[name] = !file.Format.IsText() && (isBinary || !isKnown)
+		isText := file.Format.IsText()
+		for folder := path.Dir(file.FoldedPath); folder != root; folder = path.Dir(folder) {
+			isBinary, isKnown := binary[folder]
+			if isKnown && (!isBinary || !isText) {
+				break // the folders above know it too
+			}
+
+			binary[folder] = !isText
+		}
 	}
 
 	return binary
-}
-
-func isListed(name string, hideDots bool) bool {
-	return name != ".git" && (!hideDots || !game.IsHiddenDir(name))
 }
 
 // Read returns path's decoded text, its Place and any unsaved text, marking binary files. A file
@@ -425,8 +471,9 @@ func (s *Service) ReadHeader(path string) (texture.Header, error) {
 	return texture.ReadHeader(path)
 }
 
-// FindWritable verifies that every path lies in a writable mod, the agent folder, the workspace's
-// collection, an agent's home instruction file or an active review, returning the open Workspace.
+// FindWritable verifies that every path lies in a writable mod, a folder that is no mod, the
+// workspace's collection, an agent's home instruction file or an active review, returning the open
+// Workspace.
 //
 //wails:ignore
 func (s *Service) FindWritable(paths ...string) (*Workspace, error) {
@@ -651,10 +698,10 @@ func (s *Service) WriteBytes(path string, content []byte) error {
 	return files.WriteAtomic(path, content)
 }
 
-// CreateCopy copies path, with its unsaved text, to the matching relative path inside modID and
-// returns the new path.
-func (s *Service) CreateCopy(path, modID string) (string, error) {
-	target, err := s.ResolveCopy(path, modID)
+// CreateCopy copies path, with its unsaved text, to the matching relative path inside a mod or one
+// of the Folders, by its origin, and returns the new path.
+func (s *Service) CreateCopy(path, origin string) (string, error) {
+	target, err := s.ResolveCopy(path, origin)
 	if err != nil {
 		return "", err
 	}
@@ -666,17 +713,23 @@ func (s *Service) CreateCopy(path, modID string) (string, error) {
 	return target, copyAll(path, target, s.listTyped(path))
 }
 
-// ResolveCopy returns the path that a copy of path has in modID. It fails where modID has the file
-// already.
-func (s *Service) ResolveCopy(path, modID string) (string, error) {
+// ResolveCopy returns the path that a copy of path has in a mod or one of the Folders, by its
+// origin. It fails where the file is there already.
+func (s *Service) ResolveCopy(path, origin string) (string, error) {
 	ws, err := s.OpenWorkspace()
 	if err != nil {
 		return "", err
 	}
 
-	mod, err := s.LookupModFolder(modID)
-	if err != nil {
-		return "", err
+	added, isPlain := ws.lookupFolder(origin)
+	folder, name := added.Folder, filepath.Base(added.Folder)
+	if !isPlain {
+		mod, err := s.LookupModFolder(origin)
+		if err != nil {
+			return "", err
+		}
+
+		folder, name = mod.Folder, mod.Name()
 	}
 
 	place := ws.Locate(path)
@@ -684,9 +737,9 @@ func (s *Service) ResolveCopy(path, modID string) (string, error) {
 		return "", fmt.Errorf("%s is outside the workspace", path)
 	}
 
-	target := files.Join(mod.Folder, place.RelativePath)
+	target := files.Join(folder, place.RelativePath)
 	if files.IsFile(target) {
-		return "", fmt.Errorf("%s has %s already", ws.DescribeMod(modID), place.RelativePath)
+		return "", fmt.Errorf("%s has %s already", name, place.RelativePath)
 	}
 
 	return target, nil
@@ -872,14 +925,47 @@ func (s *Service) createParentFolder(path string) error {
 	return os.MkdirAll(filepath.Dir(path), 0o755)
 }
 
-// Rename moves a file or folder to target, failing if target already exists.
+// Rename moves a file or folder to target, failing if target already exists. It refuses a folder
+// that is a mod's or holds one, since the mod is recorded where it is.
 func (s *Service) Rename(source, target string) error {
-	ws, err := s.FindWritable(source, target)
+	ws, err := s.FindWritable(source)
 	if err != nil {
 		return err
 	}
 
+	// A mod that stands alone would be told that its new name is outside the workspace.
+	if err := ws.verifyHoldsNone(source, files.IsWithin); err != nil {
+		return err
+	}
+
+	if _, err := s.FindWritable(target); err != nil {
+		return err
+	}
+
 	return ws.state.watcher.Move(source, target)
+}
+
+// verifyHoldsNone returns an error that names every mod, and every one of the Folders, that a path
+// holds.
+func (w *Workspace) verifyHoldsNone(path string, holds func(path, folder string) bool) error {
+	var held []string
+	for _, mod := range w.Order {
+		if !mod.Broken && holds(path, mod.Folder) {
+			held = append(held, "the mod "+mod.Name())
+		}
+	}
+
+	for _, folder := range w.Folders {
+		if files.IsFolder(folder.Folder) && holds(path, folder.Folder) {
+			held = append(held, "the workspace's folder "+folder.Folder)
+		}
+	}
+
+	if len(held) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%s stays where it is, since it has %s", path, strings.Join(held, " and "))
 }
 
 // deletedMod is a mod whose folder Delete moved to the trash, as its workspace had it.
@@ -890,10 +976,15 @@ type deletedMod struct {
 }
 
 // Delete moves a file or folder to PMT's trash and returns the trash path, removing a deleted mod
-// folder from the workspace record as well.
+// folder from the workspace record as well. It refuses a folder that holds a mod's, or one of the
+// workspace's Folders.
 func (s *Service) Delete(path string) (string, error) {
 	ws, err := s.FindWritable(path)
 	if err != nil {
+		return "", err
+	}
+
+	if err := ws.verifyHoldsNone(path, files.IsUnder); err != nil {
 		return "", err
 	}
 
@@ -902,7 +993,7 @@ func (s *Service) Delete(path string) (string, error) {
 		return "", err
 	}
 
-	ws.reportAgentFolder(path)
+	ws.reportFolder(path)
 	for position, mod := range s.ListMods() {
 		if files.FoldPath(mod.Folder) == files.FoldPath(path) {
 			s.deleted.Store(trashed, deletedMod{workspaceID: ws.ID, record: mod.Mod, position: position})
@@ -941,7 +1032,7 @@ func (s *Service) Restore(trashed, path string) error {
 		return err
 	}
 
-	ws.reportAgentFolder(path)
+	ws.reportFolder(path)
 
 	return nil
 }
@@ -955,15 +1046,14 @@ func (s *Service) restoreMod(trashed string, mod deletedMod) error {
 
 	return s.UpdateRecord(mod.workspaceID, func(workspace *app.Workspace) error {
 		record := mod.record
-		isTaken := slices.ContainsFunc(workspace.Mods, func(other app.Mod) bool {
-			return other.Color == record.Color
-		})
-		if isTaken {
-			record.Color = resolveSlot(workspace.Mods)
+		colors := listColors(workspace.Mods)
+		if slices.Contains(colors, record.Color) {
+			record.Color = resolveSlot(colors)
 		}
 
 		position := min(mod.position, len(workspace.Mods))
 		workspace.Mods = slices.Insert(workspace.Mods, position, record)
+		dropModFolders(workspace)
 
 		return nil
 	})

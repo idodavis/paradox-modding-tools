@@ -15,7 +15,7 @@ import { deleteStored, workspaceKey } from "@/lib/storage";
 import { saveUnsaved } from "@/pages/code/editor/models";
 import { placeQuery, stateQuery, workspacesQuery } from "@/queries/workspace";
 import { Hiding } from "@internal/engine/game/models";
-import type { Mod as ModRecord, Workspace } from "@services/app/models";
+import type { Mod as ModRecord, PlainFolder, Workspace } from "@services/app/models";
 import * as app from "@services/app/service";
 import type { AddedMod, Mod, Place } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
@@ -83,8 +83,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     },
   });
 
-  /** What the drag under way in this app window carries. The browser tells it only at the drop. */
-  const dragged = shallowRef<Place[]>([]);
+  /** What the drag under way carries, in any app window. The browser tells it only at the drop. */
+  const dragged = useLocalStorage<Place[]>("pmt.code.dragged", []);
 
   /** Puts files and folders in a drag, to be moved, copied or opened where they are dropped. */
   function carry(event: DragEvent, places: Place[]): void {
@@ -110,12 +110,24 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   /** findMod returns a mod of the active workspace, or undefined for an unknown mod. */
   const findMod = (modId: string) => active()?.mods?.find((mod) => mod.id === modId);
 
+  /** Finds a folder that the user added to the active workspace beside its mods, by its origin. */
+  function findAdded(origin: string): PlainFolder | undefined {
+    return active()?.record.folders?.find((folder) => folder.id === origin);
+  }
+
+  /** Tells whether an origin is a folder that is no mod: the agent folder or one the user added. */
+  function isPlainFolder(origin: string): boolean {
+    return origin === ORIGIN_AGENT_FOLDER || !!findAdded(origin);
+  }
+
   /**
    * originName returns the name of the active workspace's game, of one of its
-   * mods or of its agent folder, or the origin if unknown.
+   * mods or of its folders, or the origin if unknown.
    */
   const originName = (origin: string): string => {
     if (origin === ORIGIN_AGENT_FOLDER) return "Agent Notes";
+    const added = findAdded(origin);
+    if (added) return nameOf(added.folder);
     const mod = findMod(origin);
     if (mod) return nameMod(mod);
     if (origin !== VANILLA) return origin;
@@ -139,7 +151,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         ? record?.gameColor
         : origin === ORIGIN_AGENT_FOLDER
           ? record?.agentFolderColor
-          : findMod(origin)?.color);
+          : (findMod(origin) ?? findAdded(origin))?.color);
     if (!color) return origin === ORIGIN_AGENT_FOLDER ? "var(--fg-2)" : "var(--game)";
 
     return isCustom(color) ? color : `var(--${color})`;
@@ -266,6 +278,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     isOpen,
     active,
     update,
+    isPlainFolder,
     originName,
     describeFolder,
     originColor,

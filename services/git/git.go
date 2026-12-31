@@ -147,7 +147,7 @@ func (s *Service) FindRepository(folder string) (string, bool) {
 func (s *Service) ListRepositories() []Repository {
 	var repositories []Repository
 	for _, place := range s.Workspace.ListRoots() {
-		if place.ReadOnly {
+		if place.ReadOnly || place.Missing {
 			continue
 		}
 

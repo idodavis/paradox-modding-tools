@@ -19,6 +19,7 @@ import LineCounts from "@/components/LineCounts.vue";
 import ModName from "@/components/ModName.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { keepMovedFocus } from "@/lib/focus";
+import { findLanguage } from "@/lib/language";
 import { loadQuery } from "@/lib/query";
 import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
@@ -675,7 +676,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
               :right="model.model.getValue()"
               :left-path="model.place.path"
               :right-path="model.place.path"
-              :language="model.place.language"
+              :language="findLanguage(model.place)"
               left-label="The file on disk"
               right-label="Your unsaved text"
             />

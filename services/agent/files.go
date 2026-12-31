@@ -60,7 +60,7 @@ func (s *Service) ListAgentFiles() []File {
 		})
 	}
 
-	agentFolder := ws.AgentFolder
+	agentFolder := ws.AgentFolder()
 	listed = append(listed, s.listFolderAgentFiles(agentFolder, agentFolder)...)
 	for _, mod := range s.Workspace.ListMods() {
 		if !mod.Broken {

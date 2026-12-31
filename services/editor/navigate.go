@@ -676,6 +676,7 @@ func (s *Service) FindSymbols(
 	return symbols, nil
 }
 
+// makeSymbol returns the symbol of a definition without its Site, which its caller finds.
 func makeSymbol(ws *workspace.Workspace, site index.Site, title string) WorkspaceSymbol {
 	reference := ws.Index.ToReference(site)
 
@@ -684,6 +685,5 @@ func makeSymbol(ws *workspace.Workspace, site index.Site, title string) Workspac
 		Title:    title,
 		Database: reference.Database,
 		Label:    ws.Schema.DescribeDefinition(reference.Database, false),
-		Site:     workspace.ToSite(ws, ws.Index, site),
 	}
 }

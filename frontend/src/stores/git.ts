@@ -46,11 +46,11 @@ export const useGitStore = defineStore("git", () => {
     lines.value = [...lines.value.slice(1 - OUTPUT_LINES), data];
   });
 
-  /** The agent folder's and the user's own mods' roots in no repository: only they may be given one. */
+  /** The roots of the user's own mods and folders in no repository: only they may be given one. */
   const bare = computed(() =>
     (roots.value ?? []).filter(
-      (root) =>
-        !root.readOnly && !repositories.value.some((repo) => repo.origins?.includes(root.origin)),
+      ({ origin, readOnly, missing }) =>
+        !readOnly && !missing && !repositories.value.some((repo) => repo.origins?.includes(origin)),
     ),
   );
 

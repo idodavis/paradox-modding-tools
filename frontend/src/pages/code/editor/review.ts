@@ -323,7 +323,7 @@ function createOriginal(model: Model, baseline: string): monaco.editor.ITextMode
   const uri = monaco.Uri.file(model.place.path).with({ scheme: SCHEME });
   monaco.editor.getModel(uri)?.dispose();
 
-  const original = monaco.editor.createModel(baseline, model.place.language, uri);
+  const original = monaco.editor.createModel(baseline, model.model.getLanguageId(), uri);
   let ending = model.model.getEOL();
   if (baseline.includes("\r\n")) ending = "\r\n";
   else if (baseline.includes("\n")) ending = "\n";

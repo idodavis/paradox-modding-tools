@@ -1,6 +1,6 @@
 // Package files reads and writes text files in their own encoding, hashes bytes, stores gob
-// caches, unpacks zips, compares and joins paths, counts changed lines, and applies gitignore
-// rules.
+// caches, unpacks zips, compares and joins paths, counts changed lines, applies gitignore rules,
+// and walks a folder without what git ignores in it.
 //
 // # Robustness
 //
@@ -48,9 +48,21 @@ type IgnoreRule struct {
 	anchored bool
 }
 
+var gitBraces = strings.NewReplacer(`\{`, `\{`, `\}`, `\}`, "{", `\{`, "}", `\}`)
+
 // ParseIgnore parses ignore rules, one per line, skipping blank lines and `#`
-// comments.
+// comments. A brace stands for itself in them, as in git.
 func ParseIgnore(text string) Ignore {
+	ignore := ParseGlobs(text)
+	for position := range ignore {
+		ignore[position].glob = gitBraces.Replace(ignore[position].glob)
+	}
+
+	return ignore
+}
+
+// ParseGlobs parses rules as ParseIgnore does, but {a,b} stands for a or b.
+func ParseGlobs(text string) Ignore {
 	var ignore Ignore
 
 	number := 0
@@ -68,6 +80,11 @@ func ParseIgnore(text string) Ignore {
 
 		// gitignore anchors a rule with a slash anywhere in it.
 		rule.anchored = rule.anchored || strings.Contains(rule.glob, "/")
+
+		// It covers all that is in a folder there, and not the folder.
+		if strings.HasSuffix(rule.glob, "/**") {
+			rule.glob += "/*"
+		}
 
 		ignore = append(ignore, rule)
 	}

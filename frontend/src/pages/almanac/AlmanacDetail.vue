@@ -822,7 +822,7 @@ function showText({ localization, line }: TextVariant): void {
             variant="ghost"
             size="xs"
             square
-            aria-label="Copy the key"
+            aria-label="Copy key"
             @click="copyText(node.key, 'The key')"
           />
           <SourceLink :place="node.site.place" :line="node.site.line" short plain />

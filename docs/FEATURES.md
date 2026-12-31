@@ -151,9 +151,15 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 
 ### Finding your way
 
-- **The explorer** has two sides. **Files** shows **Your Mods** in load order with the
-  [agent folder](#the-agent-folder), then **External Mods** and **Game Files**, which are read-only. Drag a file or a
-  folder from those two onto a mod of yours to copy it there, to the same path. You can cut, copy and paste files.
+- **The explorer** has two sides. **Files** shows **Your Mods** in load order, **External Mods**, **Folders** and
+  **Game Files**. External mods and game files are read-only. Drag a file or a folder from those two onto a mod or a
+  folder of yours to copy it there, to the same path. Between your own, a drag moves it, and with Ctrl it copies. You
+  can cut, copy and paste files. The sections share the height as in VS Code: a folded one is its header alone, and
+  **Expand all** and **Collapse all** in a header open or fold everything in it.
+- **Folders** holds folders that are no mods, such as scripts, code or assets, beside the
+  [agent folder](#the-agent-folder). Editing, search, git, the Terminal and agents work there as in a mod, and each
+  file has the colors of its own language. The game reads nothing there, so no check runs on it. Search leaves out what
+  a `.gitignore` does.
 - **Definitions**, the explorer's other side, lists what each mod and the game define, such as events, traits and
   decisions, in groups, with their titles and keys. A click opens one, and its menu finds its references or overrides
   it in a mod.
@@ -230,7 +236,7 @@ Mipmaps are optional. PMT starts from the settings of the DDS already there, or 
 
 ![Source control](images/source-control.png)
 
-Git for each of your mods that is a repository, in the sidebar: its branch, its changes, its commit box and its history.
+Git for each of your mods and folders that is a repository, in the sidebar: its branch, its changes, its commit box and its history.
 A branch that is only on your computer can be published from here. Diffs open as tabs, and merge conflicts are resolved
 in the editor. A merge under way is committed or aborted here, and Git Output shows each command you ran with what git
 printed.
@@ -293,7 +299,7 @@ version.
 Each workspace has a folder of its own for its agents: `Documents/Paradox Modding Tools/<workspace>/agent_notes`. They
 start there and keep their **plans, scripts and notes** there, so those never end up in your mod or on the Workshop.
 
-- The explorer shows it above your mods, as Agent Notes, and you open and edit its files like any other.
+- The explorer shows it under Folders, as Agent Notes, and you open and edit its files like any other.
 - **Instructions and skills:** put an `AGENTS.md` in it, or a skill in its `.agents/skills`, and every agent in the
   workspace follows it. Your mods' own instruction files and skills are read on top. A session's first line says what
   the agent follows, as "Claude follows 3 instruction files and 1 skill".

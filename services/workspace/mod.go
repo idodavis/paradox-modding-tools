@@ -431,7 +431,8 @@ func (m Mod) withRecord(record app.Mod) Mod {
 // returns their records in the order given, each with a new id. After an error nothing is recorded,
 // and the disk is as it was.
 func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error) {
-	_, install, row, err := findRecords(s.Config.Config(), workspaceID)
+	records, documents := s.Config.Config(), s.Config.Folders.Documents
+	_, install, row, err := findRecords(records, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +441,11 @@ func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error
 	made := madeFiles{launchers: map[string][]byte{}}
 	err = s.UpdateRecord(workspaceID, func(workspace *app.Workspace) error {
 		var err error
-		added, err = made.addMods(s.Config.Folders.Documents, row, install, workspace.Mods, mods)
+		added, err = made.addMods(documents, row, install, workspace.Mods, mods)
+		if err != nil {
+			return err
+		}
+
 		for position, record := range added {
 			place := len(workspace.Mods)
 			if before := mods[position].Before; before != "" {
@@ -454,7 +459,14 @@ func (s *Service) AddMods(workspaceID string, mods []AddedMod) ([]app.Mod, error
 			workspace.Mods = slices.Insert(workspace.Mods, place, record)
 		}
 
-		return err
+		dropModFolders(workspace)
+		for _, folder := range listPlainFolders(documents, *workspace, records.Workspaces) {
+			if err := verifyModPaths(folder.Folder, added); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	})
 	if err != nil {
 		return nil, made.takeBack(err)
@@ -503,25 +515,35 @@ var colorSlots = []string{
 
 // pickColors gives each added mod without a color a slot that no other mod has, while there is one.
 func pickColors(existing, added []app.Mod) {
-	colored := slices.DeleteFunc(slices.Concat(existing, added), func(mod app.Mod) bool {
-		return mod.Color == ""
-	})
+	colors := listColors(slices.Concat(existing, added))
 	for position := range added {
 		if added[position].Color == "" {
-			added[position].Color = resolveSlot(colored)
-			colored = append(colored, added[position])
+			added[position].Color = resolveSlot(colors)
+			colors = append(colors, added[position].Color)
 		}
 	}
 }
 
-func resolveSlot(mods []app.Mod) string {
+func listColors(mods []app.Mod) []string {
+	var colors []string
+	for _, mod := range mods {
+		if mod.Color != "" {
+			colors = append(colors, mod.Color)
+		}
+	}
+
+	return colors
+}
+
+// resolveSlot returns a slot that is not among colors, while there is one.
+func resolveSlot(colors []string) string {
 	for _, slot := range colorSlots {
-		if !slices.ContainsFunc(mods, func(mod app.Mod) bool { return mod.Color == slot }) {
+		if !slices.Contains(colors, slot) {
 			return slot
 		}
 	}
 
-	return colorSlots[len(mods)%len(colorSlots)]
+	return colorSlots[len(colors)%len(colorSlots)]
 }
 
 // ResolveModFolder returns what CreateWorkspace and AddMods write for a new mod, or Dir alone where

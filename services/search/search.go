@@ -3,8 +3,9 @@
 // [Service.SearchText] searches text files across the chosen origins in parallel, streaming each
 // file's matches as [EventHits] and stopping at 10,000 hits or when [Service.StopSearch] or a newer
 // search cancels it. [Service.SearchFile] returns the matches in one file, [Service.ReplaceText]
-// returns the edits that replace matches across the user's own mods, for the frontend to apply, and
-// [Service.SearchFiles] ranks workspace files by path for Go to File.
+// returns the edits that replace matches across the user's own mods and folders, for the frontend
+// to apply, and [Service.SearchFiles] ranks workspace files by path for Go to File. In a folder
+// that is no mod, none of them reads a hidden folder or a file that git ignores.
 //
 // Unreadable files are skipped during search, while [Service.ReplaceText] fails at the first file
 // it cannot read.
@@ -23,10 +24,10 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"paradox-modding-tools/internal/engine/game"
-	"paradox-modding-tools/internal/engine/index"
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/match"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -55,7 +56,7 @@ type TextSearch struct {
 	WholeWord bool     `json:"wholeWord" jsonschema:"whether a match must be a whole word"`
 	Include   string   `json:"include" jsonschema:"comma-separated glob patterns of files to search; all if empty"`
 	Exclude   string   `json:"exclude" jsonschema:"comma-separated glob patterns of files to skip"`
-	Origins   []string `json:"origins" jsonschema:"origins to search by mod id or vanilla; mods only if empty"`
+	Origins   []string `json:"origins" jsonschema:"ids of mods and folders to search, or vanilla; all but vanilla if empty"`
 }
 
 // Hits holds the search matches found in one workspace file.
@@ -135,8 +136,7 @@ func (s *Service) SearchFile(search TextSearch, filePath string) (Hits, error) {
 	}
 
 	place := ws.Locate(filePath)
-	position, ok := ws.Index.FindFile(filePath)
-	if !ok || !ws.Index.IsListed(position) || !makeFileFilter(search)(ws.Index.Files[position]) {
+	if !search.hasOrigin(place.Origin) || !makeFileFilter(search)(place.File) || !isListed(ws, place) {
 		return Hits{Place: place}, nil
 	}
 
@@ -151,8 +151,22 @@ func (s *Service) SearchFile(search TextSearch, filePath string) (Hits, error) {
 	}, nil
 }
 
-// ReplaceText returns the edits that replace every match of search in the user's own mods, unsaved
-// text included.
+// isListed reports whether a file is among those of its mod, its folder or the game.
+func isListed(ws *workspace.Workspace, place workspace.Place) bool {
+	if position, ok := ws.Index.FindFile(place.Path); ok {
+		return ws.Index.IsListed(position)
+	}
+
+	return slices.ContainsFunc(ws.Folders, func(folder app.PlainFolder) bool {
+		return folder.ID == place.Origin &&
+			slices.ContainsFunc(ws.ListFolderFiles(folder), func(file game.File) bool {
+				return file.FoldedPath == place.FoldedPath
+			})
+	})
+}
+
+// ReplaceText returns the edits that replace every match of search in the user's own mods and
+// folders, unsaved text included.
 func (s *Service) ReplaceText(search TextSearch, replacement string) ([]workspace.FileEdit, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
@@ -169,12 +183,16 @@ func (s *Service) ReplaceText(search TextSearch, replacement string) ([]workspac
 	}
 
 	var edits []workspace.FileEdit
-	for _, file := range listSearchedFiles(ws.Index, search) {
+	for _, file := range listSearchedFiles(ws, search) {
 		if ws.Locate(file.Path).ReadOnly {
 			continue
 		}
 
 		source, err := ws.LoadSource(file.Path)
+		if errors.Is(err, files.ErrBinary) {
+			continue // a folder that is no mod may have any file, whatever its name says
+		}
+
 		if err != nil {
 			return nil, err
 		}
@@ -197,8 +215,8 @@ func (s *Service) ReplaceText(search TextSearch, replacement string) ([]workspac
 	return edits, nil
 }
 
-// SearchFiles returns up to limit workspace files matching searchText, ranking better path fits and
-// mod files ahead of vanilla files.
+// SearchFiles returns up to limit workspace files matching searchText. Of two that fit as well, a
+// mod's file is ahead of one in a folder that is no mod, and that ahead of a vanilla file.
 func (s *Service) SearchFiles(searchText string, limit int) []workspace.Place {
 	if limit <= 0 {
 		return []workspace.Place{}
@@ -209,36 +227,57 @@ func (s *Service) SearchFiles(searchText string, limit int) []workspace.Place {
 		return nil
 	}
 
-	positions := slices.Concat(ws.Index.ListScanned(), ws.Install.ListOwnFiles())
-	parsed := match.ParseSearch(searchText)
+	ranks := map[string]int{game.OriginVanilla: 2}
+	for _, folder := range ws.Folders {
+		ranks[folder.ID] = 1
+	}
+
 	hits := match.List(
-		parsed,
-		slices.Values(positions),
-		func(pos int32) []string {
-			return []string{ws.Index.Files[pos].RelativePath}
-		},
-		func(first, second int32) int {
-			firstMod := ws.Index.Files[first].Origin != game.OriginVanilla
-			secondMod := ws.Index.Files[second].Origin != game.OriginVanilla
-			if firstMod != secondMod {
-				if firstMod {
-					return -1
-				}
-
-				return 1
-			}
-
-			return 0
-		},
+		match.ParseSearch(searchText),
+		slices.Values(listFiles(ws, func(string) bool { return true })),
+		func(file *game.File) []string { return []string{file.RelativePath} },
+		func(first, second *game.File) int { return ranks[first.Origin] - ranks[second.Origin] },
 		limit,
 	)
 
 	places := make([]workspace.Place, len(hits))
 	for i, hit := range hits {
-		places[i] = ws.Locate(ws.Index.Files[hit.Choice].Path)
+		places[i] = ws.Locate(hit.Choice.Path)
 	}
 
 	return places
+}
+
+// listFiles returns the files of the origins asked for: those of the mods, a disabled one's too,
+// then of the folders that are no mods, then of the game.
+func listFiles(
+	ws *workspace.Workspace, hasOrigin func(origin string) bool,
+) []*game.File {
+	var listed []*game.File
+	for _, pos := range ws.Index.ListScanned() {
+		if file := &ws.Index.Files[pos]; hasOrigin(file.Origin) {
+			listed = append(listed, file)
+		}
+	}
+
+	for _, folder := range ws.Folders {
+		if !hasOrigin(folder.ID) {
+			continue
+		}
+
+		folderFiles := ws.ListFolderFiles(folder)
+		for pos := range folderFiles {
+			listed = append(listed, &folderFiles[pos])
+		}
+	}
+
+	if hasOrigin(game.OriginVanilla) {
+		for _, pos := range ws.Install.ListOwnFiles() {
+			listed = append(listed, &ws.Install.Files[pos])
+		}
+	}
+
+	return listed
 }
 
 func (s *Service) setStop(stop chan struct{}) {
@@ -267,7 +306,7 @@ func runTextSearch(
 	group.SetLimit(files.Workers)
 	quickTest := makeQuickTest(search)
 
-	for _, file := range listSearchedFiles(ws.Index, search) {
+	for _, file := range listSearchedFiles(ws, search) {
 		if isClosed(stop) || tally.isFull() {
 			break
 		}
@@ -340,47 +379,47 @@ func containsFoldASCII(text, piece string) bool {
 	return false
 }
 
-func listSearchedFiles(modIndex *index.Index, search TextSearch) []game.File {
+// listSearchedFiles returns the files a search reads.
+func listSearchedFiles(ws *workspace.Workspace, search TextSearch) []game.File {
 	isSearched := makeFileFilter(search)
-	var own, vanilla []game.File
-	for pos, file := range modIndex.Files {
-		if !modIndex.IsListed(int32(pos)) || !isSearched(file) {
-			continue
-		}
-
-		if file.Origin == game.OriginVanilla {
-			vanilla = append(vanilla, file)
-		} else {
-			own = append(own, file)
+	var searched []game.File
+	for _, file := range listFiles(ws, search.hasOrigin) {
+		if isSearched(*file) {
+			searched = append(searched, *file)
 		}
 	}
 
-	return slices.Concat(own, vanilla)
+	return searched
+}
+
+func (s TextSearch) hasOrigin(origin string) bool {
+	if len(s.Origins) == 0 {
+		return origin != game.OriginVanilla
+	}
+
+	return slices.Contains(s.Origins, origin)
 }
 
 func makeFileFilter(search TextSearch) func(file game.File) bool {
 	include, exclude := parseGlobs(search.Include), parseGlobs(search.Exclude)
 
 	return func(file game.File) bool {
-		searched := file.Origin != game.OriginVanilla
-		if len(search.Origins) > 0 {
-			searched = slices.Contains(search.Origins, file.Origin)
-		}
-
-		if !searched || !file.Format.IsText() {
-			return false
-		}
-
-		return (include == nil || include.Match(file.RelativePath, false)) &&
+		return file.Format.IsText() &&
+			(include == nil || include.Match(file.RelativePath, false)) &&
 			!exclude.Match(file.RelativePath, false)
 	}
 }
 
+// parseGlobs parses patterns that commas part. A backslash takes a character as it is.
 func parseGlobs(text string) files.Ignore {
 	var rules strings.Builder
-	depth := 0
+	depth, isEscaped := 0, false
 	for _, char := range text {
+		wasEscaped := isEscaped
+		isEscaped = char == '\\' && !wasEscaped
 		switch {
+		case wasEscaped:
+
 		case char == '{':
 			depth++
 		case char == '}':
@@ -392,7 +431,7 @@ func parseGlobs(text string) files.Ignore {
 		rules.WriteRune(char)
 	}
 
-	return files.ParseIgnore(rules.String())
+	return files.ParseGlobs(rules.String())
 }
 
 func findSites(source string, compiled *regexp.Regexp, wholeWord bool) []workspace.Site {

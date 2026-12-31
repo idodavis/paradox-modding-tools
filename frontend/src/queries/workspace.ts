@@ -35,6 +35,7 @@ export const WORKSPACE_QUERY_KEYS = {
   roots: () => [...WORKSPACE_QUERY_KEYS.root, "roots"] as const,
   folders: () => [...WORKSPACE_QUERY_KEYS.root, "folder"] as const,
   folder: (dir: string) => [...WORKSPACE_QUERY_KEYS.folders(), dir] as const,
+  allFolders: (dirs: string[]) => [...WORKSPACE_QUERY_KEYS.folders(), "all", dirs] as const,
   files: () => [...WORKSPACE_QUERY_KEYS.root, "file"] as const,
   file: (path: string) => [...WORKSPACE_QUERY_KEYS.files(), path] as const,
   header: (path: string) => [...WORKSPACE_QUERY_KEYS.file(path), "header"] as const,
@@ -127,6 +128,15 @@ export const folderQuery = defineQueryOptions((dir: string) => ({
   key: WORKSPACE_QUERY_KEYS.folder(dir),
   query: async () => (await workspace.ListFolder(dir)) ?? [],
   staleTime: UNWATCHED_STALE_TIME,
+}));
+
+/** Lists folders, each with every folder under it, in one call. */
+export const allFoldersQuery = defineQueryOptions((dirs: string[]) => ({
+  key: WORKSPACE_QUERY_KEYS.allFolders(dirs),
+  query: async () => (await workspace.ListAllFolders(dirs)) ?? [],
+  // A list may hold the whole game, so none is kept once the tree has it.
+  staleTime: 0,
+  gcTime: 0,
 }));
 
 /** Reads a file, which may stand outside the workspace. */

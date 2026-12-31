@@ -3,7 +3,7 @@ import { useResizeObserver } from "@vueuse/core";
 import { onActivated, type ShallowRef } from "vue";
 
 /** A Splitter is a USplitter's template ref. Its element is always there, though its type leaves it out. */
-interface Splitter {
+export interface Splitter {
   $el?: HTMLElement;
   panelsRef: ({ resize(size: number): void; isCollapsed: boolean } | null | undefined)[];
 }

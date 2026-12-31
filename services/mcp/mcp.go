@@ -9,10 +9,10 @@
 // [EventAccessTokenCreated].
 //
 // Requests without the access token or carrying a cross-origin browser header are refused. Write
-// tools mutate only writable mod files without unsaved editor buffers, returning a [WritePreview]
-// first and applying the change once when called again with that preview's access token. If
-// another program already holds the configured port on startup, the error is logged and the server
-// stays off until the next start.
+// tools mutate only writable workspace files without unsaved editor buffers, returning a
+// [WritePreview] first and applying the change once when called again with that preview's access
+// token. If another program already holds the configured port on startup, the error is logged and
+// the server stays off until the next start.
 package mcp
 
 import (
@@ -62,7 +62,8 @@ const (
 const instructions = `PMT (Paradox Modding Tools) is the user's tool for modding Crusader Kings III, Victoria 3 and ` +
 	`Europa Universalis V. Their workspace is open in it: one game install and the mods loaded with it. PMT's tools ` +
 	`answer from PMT's own reading of the game's script, the one behind Code and Health. Find a key with them and ` +
-	`never invent one; judge a file with diagnose before calling a change done; write only in the workspace's mods. ` +
+	`never invent one; judge a file with diagnose before calling a change done; write only in the workspace's mods ` +
+	`and in the folders the user added beside them. ` +
 	`For a game update or its patch notes, read list_patches and read_patch, not the web.
 
 Working rules:
@@ -77,13 +78,14 @@ Working rules:
 - Updating a mod after a patch: build_report with the mod's id lists the keys it refers to that a patch removed or ` +
 	`renamed and the game files it replaces that a patch changed. read_patch says what replaced each. Fix them, ` +
 	`then diagnose.
-- Writing: only the user's own mods change; the game's files and external mods are read-only. ` +
+- Writing: only the user's own mods and folders change; the game's files and external mods are read-only. ` +
 	`rename, apply_edit, write_scaffold, override, fix, format and write_listing answer with a ` +
 	`preview and an accessToken, and change the files when called again with that accessToken. A file with unsaved ` +
 	`editor changes is left alone.
 - Your own files: keep the scripts, plans and notes you write in the folder you started in, the workspace's ` +
 	`agent folder, never in a mod, where the game would load them.
-- A mod's own instructions: a mod may keep an AGENTS.md or CLAUDE.md of its own. Read it before you change that mod.
+- A mod's own instructions: a mod or a folder may keep an AGENTS.md or CLAUDE.md of its own. Read it before you ` +
+	`change anything there.
 - The user's own: saving the editor's text, uploading to Steam and Settings. Never do these for them.
 - Showing: show brings a file, a page or a Wiki lookup to the front in PMT; describe_view says what the user has in ` +
 	`front of them.

@@ -304,7 +304,7 @@ func (s *Service) locateFile(path string) (workspace.Place, error) {
 
 	case place.Root == "":
 		return place, fmt.Errorf(
-			"%s is in none of the workspace's mods and the game's folders", path,
+			"%s is in none of the workspace's mods and folders, nor the game's", path,
 		)
 	}
 

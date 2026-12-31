@@ -4,10 +4,7 @@ import Color from "colorjs.io";
 import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/features/register.all";
 import "monaco-editor/editor/contrib/semanticTokens/browser/viewportSemanticTokens";
-import "monaco-editor/languages/definitions/javascript/register";
-import "monaco-editor/languages/definitions/markdown/register";
-import "monaco-editor/languages/definitions/python/register";
-import "monaco-editor/languages/definitions/typescript/register";
+import "monaco-editor/languages/definitions/register.all";
 import { jsonDefaults } from "monaco-editor/languages/features/json/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { watch } from "vue";
@@ -106,9 +103,6 @@ export function setupMonaco(): void {
     .dispose();
   // JSON gets its colors only: Monaco's other JSON features need a worker.
   jsonDefaults.setModeConfiguration({ tokens: true });
-  // Monaco loads the grammar of its own languages at their first model, too late to draw a snippet.
-  for (const id of ["json", "javascript", "typescript", "python", "markdown"])
-    monaco.editor.createModel("", id).dispose();
   for (const { id, label, grammar, word } of LANGUAGES) {
     monaco.languages.register({ id, aliases: [label] });
     monaco.languages.setMonarchTokensProvider(id, grammar);
@@ -163,14 +157,6 @@ function stepInEditor(direction: Direction): void {
   const model = text && findByText(text);
   if (model) void useUndoStore().go(direction, model);
   else void text?.[direction]();
-}
-
-/** describeLanguage returns the name Monaco knows an editor language by, such as Paradox Script or Markdown. */
-export function describeLanguage(id: string): string {
-  return (
-    monaco.languages.getLanguages().find((language) => language.id === id)?.aliases?.[0] ??
-    "Plain text"
-  );
 }
 
 type Theme = ReturnType<ReturnType<typeof useSettingsStore>["theme"]>;

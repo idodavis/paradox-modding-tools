@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, shallowRef } from "vue";
 import { useQuery } from "@pinia/colada";
 import { escape } from "es-toolkit";
 import { editor } from "monaco-editor/editor/editor.api";
 
-import { paintText } from "@/lib/syntax";
+import { nameOf } from "@/lib/file";
+import { findLanguage } from "@/lib/language";
+import { onGrammarLoaded, paintText } from "@/lib/syntax";
 import { textColorsQuery, useLegend } from "@/queries/editor";
 import { useSettingsStore } from "@/stores/settings";
 import { Format } from "@internal/engine/game/models";
@@ -99,16 +101,24 @@ const { data: colors, status } = useQuery(() =>
 // and shows nothing, and a text drawn before is drawn again at once. With no
 // workspace open Go gives no colors and the text is drawn plain.
 const isPending = computed(() => status.value === "pending" || legendStatus.value === "pending");
+const language = computed(() =>
+  findLanguage(colors.value && { name: nameOf(path), language: colors.value.language }),
+);
+/** How many times the language's grammar was loaded since the snippet stands. */
+const loads = shallowRef(0);
+const grammarLoaded = onGrammarLoaded((languages) => {
+  if (languages.includes(language.value)) loads.value++;
+});
+onBeforeUnmount(() => grammarLoaded.dispose());
 const html = computed(() => {
-  // Monaco's classes are the theme's.
-  settings.theme();
+  // Monaco's classes are the theme's, and a text is drawn again in a grammar that has just come.
+  void [settings.theme(), loads.value];
   if (!legend.value || !colors.value)
     return escape(source.value.map((row) => row.slice(indent.value)).join("\n"));
-  const { language, tokens } = colors.value;
 
-  return paintText(source.value.join("\n"), indent.value, language, {
+  return paintText(source.value.join("\n"), indent.value, language.value, {
     legend: legend.value,
-    tokens,
+    tokens: colors.value.tokens,
   });
 });
 </script>

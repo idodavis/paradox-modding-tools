@@ -210,6 +210,19 @@ export interface Mod {
 }
 
 /**
+ * PlainFolder is a folder of a workspace that is no mod, as one of scripts, code or assets.
+ */
+export interface PlainFolder {
+    "id": string;
+    "folder": string;
+
+    /**
+     * Color is an origin color slot, or a CSS color.
+     */
+    "color": string;
+}
+
+/**
  * Release is one published release of PMT, with its notes rendered as safe HTML.
  */
 export interface Release {
@@ -354,6 +367,11 @@ export interface Workspace {
      */
     "agentFolder": string;
     "agentFolderColor": string;
+
+    /**
+     * Folders are those the user added beside the mods. The agent folder is not among them.
+     */
+    "folders": PlainFolder[] | null;
 
     /**
      * GameColor is a slot or a CSS color, or "" for the game's own.

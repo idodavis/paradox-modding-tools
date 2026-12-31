@@ -8,6 +8,7 @@ import { findAppWindow, THIS_WINDOW } from "@/app/windows";
 import { confirm } from "@/lib/feedback";
 import { isWithin } from "@/lib/file";
 import { list, plural } from "@/lib/format";
+import { findLanguage } from "@/lib/language";
 import { loadQuery } from "@/lib/query";
 import { type Colors, paintModel } from "@/lib/syntax";
 import { legendQuery } from "@/queries/editor";
@@ -410,7 +411,7 @@ function buildModel(
 ): Model {
   const uri = monaco.Uri.file(place.path);
   const textModel =
-    monaco.editor.getModel(uri) ?? monaco.editor.createModel(start.text, place.language, uri);
+    monaco.editor.getModel(uri) ?? monaco.editor.createModel(start.text, findLanguage(place), uri);
   const model: Model = shallowReactive<Model>({
     uri: uri.toString(),
     place,

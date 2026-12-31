@@ -14,7 +14,7 @@ import { useEditorStore } from "@/stores/editor";
 import { useSearchStore } from "@/stores/search";
 import { offerUndo, useUndoStore } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
-import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import * as searchApi from "@services/search/service";
 import type { Site } from "@services/workspace/models";
 import type { TextSearch } from "@services/search/models";
@@ -43,14 +43,7 @@ function takeKeyboard(): void {
 }
 
 const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
-// Search reads the index, which holds no file of the agent folder.
-const origins = computed(() => [
-  ...new Set(
-    (roots.value ?? [])
-      .map((root) => root.origin)
-      .filter((origin) => origin !== ORIGIN_AGENT_FOLDER),
-  ),
-]);
+const origins = computed(() => [...new Set((roots.value ?? []).map((root) => root.origin))]);
 const query = computed<TextSearch>(() => {
   const { leftOut, ...asked } = search.form;
 

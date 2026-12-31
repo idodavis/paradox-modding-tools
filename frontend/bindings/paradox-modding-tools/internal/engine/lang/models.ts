@@ -33,6 +33,7 @@ export enum Category {
     CategoryExpression = "expression",
     CategoryScripted = "scripted",
     CategoryDataCall = "data_call",
+    CategoryLead = "lead",
 };
 
 /**

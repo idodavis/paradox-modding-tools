@@ -396,16 +396,12 @@ const WHOLE = {
 /** Asks Go for a whole file's colors. Returns null for a file it has none for. */
 async function fetchColors(place: Place): Promise<Colors | null> {
   if (!place.language.startsWith("paradox-")) return null;
-  const [legend, data] = await Promise.all([
+  const [legend, tokens] = await Promise.all([
     loadQuery(legendQuery),
     editorApi.Tokens(place.path, WHOLE).catch(() => null),
   ]);
-  if (!legend || !data) return null;
 
-  return {
-    legend: { tokenTypes: legend.tokenTypes ?? [], tokenModifiers: legend.tokenModifiers ?? [] },
-    data,
-  };
+  return legend && tokens ? { legend, tokens } : null;
 }
 
 function buildModel(

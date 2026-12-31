@@ -102,6 +102,9 @@ func (w *walker) lookupValue(rec *Record, stmt int32, depth int) {
 	case !slices.Contains(Bools, text) && w.schema.isChain(text):
 		rec.ValueGroup = CategoryEventTarget
 		rec.References = append(rec.References, w.schema.listEventTargetReferences(text, span.Start)...)
+
+	case current.IsListed() && w.isLead(text):
+		rec.ValueGroup = CategoryLead
 	}
 }
 

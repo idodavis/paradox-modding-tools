@@ -106,6 +106,9 @@ export function setupMonaco(): void {
     .dispose();
   // JSON gets its colors only: Monaco's other JSON features need a worker.
   jsonDefaults.setModeConfiguration({ tokens: true });
+  // Monaco loads the grammar of its own languages at their first model, too late to draw a snippet.
+  for (const id of ["json", "javascript", "typescript", "python", "markdown"])
+    monaco.editor.createModel("", id).dispose();
   for (const { id, label, grammar, word } of LANGUAGES) {
     monaco.languages.register({ id, aliases: [label] });
     monaco.languages.setMonarchTokensProvider(id, grammar);

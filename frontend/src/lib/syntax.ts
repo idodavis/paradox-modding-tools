@@ -1,17 +1,15 @@
-/**
- * The colors of code: each token type with the theme variable for it, and
- * Go's colors set on an editor's text.
- */
+import { escape } from "es-toolkit";
 import { toMultilineTokens2 } from "monaco-editor/editor/common/services/semanticTokensProviderStyling";
 import { ISemanticTokensStylingService } from "monaco-editor/editor/common/services/semanticTokensStyling";
-import type { editor, languages } from "monaco-editor/editor/editor.api";
+import { editor } from "monaco-editor/editor/editor.api";
 import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices";
 
 import { Category } from "@internal/engine/lang/models";
+import type { Legend } from "@services/editor/models";
 
 /**
- * SYNTAX holds, by the token type Go or an editor grammar gives, the name of
- * the `--syn-<name>` theme variable that colors it.
+ * Names the `--syn-<name>` theme variable that colors each token type which Go or an editor grammar
+ * gives.
  */
 export const SYNTAX: Readonly<Record<string, string>> = {
   comment: "comment",
@@ -20,6 +18,7 @@ export const SYNTAX: Readonly<Record<string, string>> = {
   icon: "number",
   operator: "operator",
   format: "comment",
+  [Category.CategoryLead]: "keyword",
   [Category.CategoryConditional]: "keyword",
   [Category.CategoryLogic]: "keyword",
   [Category.CategoryControlFlow]: "keyword",
@@ -39,38 +38,83 @@ export const SYNTAX: Readonly<Record<string, string>> = {
   [Category.CategoryExpression]: "macro",
   [Category.CategoryScripted]: "call",
   [Category.CategoryDataCall]: "call",
-  // Monaco's own names for the parts of a JSON file. A value takes the
-  // reference color, as a .mod descriptor's does.
+  // Monaco's own names for the parts of a JSON file. A value takes the reference color, as a .mod
+  // descriptor's does.
   "string.key.json": "field",
   "string.value.json": "reference",
   "number.json": "reference",
   "keyword.json": "reference",
 };
 
-/** Colors is Go's colors of a text, with the legend they are written in. */
+/** Go's semantic tokens of a text, with the legend they are written in. */
 export interface Colors {
-  legend: languages.SemanticTokensLegend;
-  data: number[];
+  legend: Legend;
+  tokens: number[] | null;
+}
+
+/** The part of a text model that colors it, which Monaco's types leave out. */
+interface Tokenization {
+  setSemanticTokens(tokens: unknown[], isComplete: boolean): void;
+  forceTokenization(line: number): void;
+  getLineTokens(line: number): {
+    sliceAndInflate(start: number, end: number, delta: number): LineTokens;
+  };
+}
+
+interface LineTokens {
+  getCount(): number;
+  getTokenText(index: number): string;
+  getClassName(index: number): string;
 }
 
 /**
- * paintModel sets Go's colors on a text model. Monaco asks a provider for
- * colors only a moment after an editor shows a model, so a model painted
- * first is drawn in its colors. complete says the colors are the whole
- * text's: Monaco then asks no provider for any part of it.
+ * Sets Go's colors on a text model. Monaco asks a provider for colors only a moment after an editor
+ * shows a model, so a model painted first is drawn in its colors.
+ * @param isComplete Whether the colors are the whole text's. Monaco then asks no provider.
  */
-export function paintModel(textModel: editor.ITextModel, colors: Colors, complete: boolean): void {
+export function paintModel(
+  textModel: editor.ITextModel,
+  { legend, tokens }: Colors,
+  isComplete: boolean,
+): void {
   if (textModel.isDisposed()) return;
-  const provider = { getLegend: () => colors.legend };
-  const styling = StandaloneServices.get(ISemanticTokensStylingService).getStyling(provider);
-  const tokens = toMultilineTokens2(
-    { data: Uint32Array.from(colors.data) },
-    styling,
-    textModel.getLanguageId(),
-  );
-  // Monaco's types leave a model's own coloring out.
-  const painted = textModel as unknown as {
-    tokenization: { setSemanticTokens(tokens: unknown[], all: boolean): void };
+  const provider = {
+    getLegend: () => ({
+      tokenTypes: legend.tokenTypes ?? [],
+      tokenModifiers: legend.tokenModifiers ?? [],
+    }),
   };
-  painted.tokenization.setSemanticTokens(tokens, complete);
+  const styling = StandaloneServices.get(ISemanticTokensStylingService).getStyling(provider);
+  const data = Uint32Array.from(tokens ?? []);
+  tokenizationOf(textModel).setSemanticTokens(
+    toMultilineTokens2({ data }, styling, textModel.getLanguageId()),
+    isComplete,
+  );
+}
+
+/**
+ * Returns the HTML of a text in the colors an editor would draw it in.
+ * @param indent How many columns to leave out at the start of each line.
+ */
+export function paintText(text: string, indent: number, language: string, colors: Colors): string {
+  const textModel = editor.createModel(text, language);
+  paintModel(textModel, colors, true);
+  const tokenization = tokenizationOf(textModel);
+  tokenization.forceTokenization(textModel.getLineCount());
+  const lines = textModel.getLinesContent().map((line, row) => {
+    const tokens = tokenization.getLineTokens(row + 1).sliceAndInflate(indent, line.length, 0);
+
+    return Array.from({ length: tokens.getCount() }, (_token, index) => {
+      const piece = escape(tokens.getTokenText(index));
+
+      return piece.trim() ? `<span class="${tokens.getClassName(index)}">${piece}</span>` : piece;
+    }).join("");
+  });
+  textModel.dispose();
+
+  return lines.join("\n");
+}
+
+function tokenizationOf(textModel: editor.ITextModel): Tokenization {
+  return (textModel as unknown as { tokenization: Tokenization }).tokenization;
 }

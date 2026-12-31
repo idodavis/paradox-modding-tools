@@ -145,7 +145,7 @@ function showSides(): Promise<void[]> {
  */
 async function showSide(side: editor.ITextModel): Promise<void> {
   const [text, path] = side === original ? [left, leftPath] : [right, rightPath];
-  const [legend, data] =
+  const [legend, colors] =
     path && language.startsWith("paradox-")
       ? await Promise.all([
           loadQuery(legendQuery),
@@ -155,13 +155,7 @@ async function showSide(side: editor.ITextModel): Promise<void> {
   if (side.isDisposed() || text !== (side === original ? left : right)) return;
 
   if (side.getValue() !== text) side.setValue(text);
-  if (!legend || !data) return;
-  const tokenTypes = legend.tokenTypes ?? [];
-  paintModel(
-    side,
-    { legend: { tokenTypes, tokenModifiers: legend.tokenModifiers ?? [] }, data },
-    true,
-  );
+  if (legend && colors) paintModel(side, { legend, tokens: colors.tokens }, true);
 }
 
 /** compareAgain compares the two texts anew, folding the unchanged regions again. */

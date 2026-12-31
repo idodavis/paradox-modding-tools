@@ -884,7 +884,7 @@ func colorHoverCard(document lang.Document, hoverCard *HoverCard) *HoverCard {
 	}
 
 	tree := document.Tree
-	tokens := listTokens(document, jomini.ToSpan(tree.Src, tree.Lines, hoverCard.Range), true)
+	tokens := listTokens(document, jomini.ToSpan(tree.Src, tree.Lines, hoverCard.Range))
 	first := slices.IndexFunc(tokens, func(current semanticToken) bool {
 		return slices.Contains(legend, current.category)
 	})

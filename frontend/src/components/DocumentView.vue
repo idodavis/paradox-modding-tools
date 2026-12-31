@@ -111,10 +111,9 @@ watch(
       (block) => !block.querySelector(BLOCKS),
     );
     texts.value = blocks.value.map((block) => block.textContent ?? "");
-    codeBlocks.value = [...root.querySelectorAll("pre")].map((pre) => ({
-      pre,
-      text: pre.textContent ?? "",
-    }));
+    codeBlocks.value = [...root.querySelectorAll("pre")]
+      .map((pre) => ({ pre, text: pre.textContent ?? "" }))
+      .filter(({ text }) => text.trim());
     // The snippets replace the code blocks' own text, which find has kept.
     for (const { pre } of codeBlocks.value) pre.replaceChildren();
     sections.value = headings.value

@@ -1,25 +1,13 @@
-<!--
-  Shows read-only code in the colors Go gives it. It can number its lines and
-  highlight a run of them.
--->
 <script setup lang="ts">
 import { computed } from "vue";
 import { useQuery } from "@pinia/colada";
+import { escape } from "es-toolkit";
 import { editor } from "monaco-editor/editor/editor.api";
 
-import { SYNTAX } from "@/lib/syntax";
-import { legendQuery, textColorsQuery } from "@/queries/editor";
+import { paintText } from "@/lib/syntax";
+import { textColorsQuery, useLegend } from "@/queries/editor";
 import { useSettingsStore } from "@/stores/settings";
 import { Format } from "@internal/engine/game/models";
-
-/**
- * A Piece is a run of a line's text with the syntax color it is drawn in,
- * none for plain text.
- */
-interface Piece {
-  text: string;
-  color?: string;
-}
 
 const {
   text,
@@ -35,7 +23,7 @@ const {
    * read by its format alone.
    */
   path?: string;
-  /** The format of a text from no file. */
+  /** The format of a text from no file. One of localization is read as that. */
   format?: Format;
   /**
    * The file line the text begins at, from 1. Without it, no line numbers
@@ -85,8 +73,7 @@ const indent = computed(() => {
 
   return shared.length;
 });
-const lines = computed(() => source.value.map((row) => row.slice(indent.value)));
-const lineNumbers = computed(() => (line ? lines.value.map((_text, index) => line + index) : []));
+const lineNumbers = computed(() => (line ? source.value.map((_text, index) => line + index) : []));
 const gutter = computed(() => ({
   width: `${Math.max(settings.codeFont().lineNumbersMinChars, String(lineNumbers.value.at(-1)).length)}ch`,
   marginInlineEnd: `${editor.EditorOptions.lineDecorationsWidth.defaultValue}px`,
@@ -104,79 +91,37 @@ const band = computed(() => {
   };
 });
 
+const { data: legend, status: legendStatus } = useLegend();
+const { data: colors, status } = useQuery(() =>
+  textColorsQuery({ path, format, text: source.value.join("\n"), line }),
+);
 // The text is drawn once, in its colors. Until Go answers it keeps its size
 // and shows nothing, and a text drawn before is drawn again at once. With no
 // workspace open Go gives no colors and the text is drawn plain.
-const { data: legend, status: legendStatus } = useQuery(legendQuery);
-const { data: tokens, status } = useQuery(() =>
-  textColorsQuery({ path, format, text: source.value.join("\n"), line }),
-);
-const painted = computed(() => status.value !== "pending" && legendStatus.value !== "pending");
-const rows = computed<Piece[][]>(() =>
-  tokens.value && legend.value
-    ? colorLines(source.value, tokens.value, legend.value.tokenTypes ?? []).map(dedent)
-    : lines.value.map((row) => [{ text: row }]),
-);
+const isPending = computed(() => status.value === "pending" || legendStatus.value === "pending");
+const html = computed(() => {
+  // Monaco's classes are the theme's.
+  settings.theme();
+  if (!legend.value || !colors.value)
+    return escape(source.value.map((row) => row.slice(indent.value)).join("\n"));
+  const { language, tokens } = colors.value;
 
-/**
- * dedent drops the shared indent from the start of a line's first piece. No
- * token covers the indent.
- */
-function dedent(pieces: Piece[]): Piece[] {
-  const [first, ...rest] = pieces;
-
-  return first && !first.color ? [{ text: first.text.slice(indent.value) }, ...rest] : pieces;
-}
-
-/**
- * colorLines cuts each line into pieces by Go's tokens, which come five
- * numbers each: the lines since the last token, the columns since it (or
- * since the line's start on a new line), the length, the type's place in the
- * legend, and the modifiers.
- */
-function colorLines(source: string[], tokens: number[], types: string[]): Piece[][] {
-  const colored: Piece[][] = source.map(() => []);
-  const ends = source.map(() => 0);
-  let row = 0;
-  let column = 0;
-  for (let at = 0; at + 4 < tokens.length; at += 5) {
-    const [lineDelta = 0, columnDelta = 0, length = 0, type = 0] = tokens.slice(at, at + 4);
-    row += lineDelta;
-    column = lineDelta ? columnDelta : column + columnDelta;
-    const content = source[row];
-    const pieces = colored[row];
-    if (content === undefined || !pieces) break;
-    const end = ends[row] ?? 0;
-    if (column > end) pieces.push({ text: content.slice(end, column) });
-    pieces.push({ text: content.slice(column, column + length), color: SYNTAX[types[type] ?? ""] });
-    ends[row] = column + length;
-  }
-
-  return colored.map((pieces, index) => {
-    const content = source[index] ?? "";
-    const end = ends[index] ?? 0;
-
-    return end < content.length ? [...pieces, { text: content.slice(end) }] : pieces;
+  return paintText(source.value.join("\n"), indent.value, language, {
+    legend: legend.value,
+    tokens,
   });
-}
-
-/** Returns the color a piece is drawn in, none for plain text. */
-function paint({ color }: Piece): { color: string } | undefined {
-  return color ? { color: `var(--syn-${color})` } : undefined;
-}
+});
 </script>
 
+<!-- eslint-disable vue/no-v-html -- the text in it is escaped -->
 <template>
   <span
     v-if="inline"
     class="whitespace-pre-wrap"
-    :class="{ invisible: !painted }"
+    :class="{ invisible: isPending }"
     :style="{ fontFamily: style.fontFamily }"
-  >
-    <template v-for="(pieces, row) in rows" :key="row">
-      <span v-for="(piece, at) in pieces" :key="at" :style="paint(piece)">{{ piece.text }}</span>
-    </template>
-  </span>
+    v-html="html"
+  />
   <div v-else class="relative flex bg-(--bg-0) text-(--fg-1)" :style="style">
     <div
       v-if="band"
@@ -192,11 +137,8 @@ function paint({ color }: Piece): { color: string } | undefined {
     </div>
     <div
       class="relative min-w-0 flex-1 overflow-x-auto whitespace-pre"
-      :class="{ invisible: !painted }"
-    >
-      <div v-for="(pieces, row) in rows" :key="row" :style="{ minHeight: `${lineHeight}px` }">
-        <span v-for="(piece, at) in pieces" :key="at" :style="paint(piece)">{{ piece.text }}</span>
-      </div>
-    </div>
+      :class="{ invisible: isPending }"
+      v-html="html"
+    />
   </div>
 </template>

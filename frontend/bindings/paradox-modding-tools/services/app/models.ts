@@ -325,7 +325,7 @@ export interface Workspace {
 
     /**
      * Folder is the workspace's own folder in Documents. It is "" until PMT first writes there, and
-     * stays when the workspace gets another name.
+     * is renamed with the workspace.
      */
     "folder": string;
 

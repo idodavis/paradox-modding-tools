@@ -436,8 +436,8 @@ export function UpdateMod(workspaceID: string, mod: app$0.Mod): $CancellableProm
 
 /**
  * UpdateWorkspace replaces a workspace's editable record fields while preserving its mods, settings
- * and ignored pairs. Another name renames the workspace's own folder too, and where that is refused
- * nothing changes. It emits EventFolderRenamed.
+ * and ignored pairs. Another name renames the workspace's own folder too and emits
+ * EventFolderRenamed. Where a program holds the folder, nothing changes.
  */
 export function UpdateWorkspace(workspace: app$0.Workspace): $CancellablePromise<void> {
     return $Call.ByID(3617229917, workspace);

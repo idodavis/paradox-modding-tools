@@ -27,5 +27,6 @@ export type {
     Renaming,
     Signature,
     Subgroup,
+    TextColors,
     WorkspaceSymbol
 } from "./models.js";

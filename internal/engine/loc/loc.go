@@ -143,7 +143,7 @@ var loadLanguageLabels = sync.OnceValue(func() map[string]string {
 
 // Parse parses a localization file's text. It keeps the entries it can read
 // and reports the rest as Diagnostics. The language is the header's, else the
-// file name's, else the folder's.
+// file name's, else the folder's. A text with no path is a part of a file, which needs no header.
 func Parse(text, path string) *File {
 	file := &File{Lines: jomini.NewLines(text)}
 	header := ""
@@ -166,7 +166,7 @@ func Parse(text, path string) *File {
 		entry, ok := ParseEntry(content, span.Start)
 
 		switch {
-		case header == "":
+		case header == "" && path != "":
 			file.Diagnostics = append(file.Diagnostics,
 				jomini.MakeDiagnostic("line-above-header", span, facts.Source{}))
 
@@ -189,6 +189,24 @@ func Parse(text, path string) *File {
 	file.Language = cmp.Or(header, FindSuffixLanguage(path), FindFolderLanguage(path))
 
 	return file
+}
+
+// IsLocalization reports whether the first line of a text that is no comment is a header or an
+// entry.
+func IsLocalization(text string) bool {
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+
+		_, isHeader := parseHeader(line)
+		_, isEntry := ParseEntry(line, 0)
+
+		return isHeader || isEntry
+	}
+
+	return false
 }
 
 // parseHeader returns the language a header line names, as english for

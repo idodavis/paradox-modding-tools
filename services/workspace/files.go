@@ -131,6 +131,11 @@ var extensionLanguages = map[string]string{
 	".py":  "python",
 }
 
+// MakePlace returns the Place of a text that is in no file.
+func MakePlace(format game.Format) Place {
+	return Place{File: game.File{Format: format}, Position: -1, Language: editorLanguages[format]}
+}
+
 // Locate resolves path to its Place inside w.
 func (w *Workspace) Locate(path string) Place {
 	extLanguage := extensionLanguages[strings.ToLower(filepath.Ext(path))]

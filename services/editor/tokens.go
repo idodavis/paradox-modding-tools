@@ -18,13 +18,17 @@ type Legend struct {
 	Modifiers []string `json:"tokenModifiers"`
 }
 
+// TextColors is a text's language as Monaco knows it, with the text's semantic tokens.
+type TextColors struct {
+	Language string   `json:"language"`
+	Tokens   []uint32 `json:"tokens"`
+}
+
 const (
-	tokenNumber   lang.Category = "number"
-	tokenFormat   lang.Category = "format"
-	tokenIcon     lang.Category = "icon"
-	tokenComment  lang.Category = "comment"
-	tokenString   lang.Category = "string"
-	tokenOperator lang.Category = "operator"
+	tokenNumber lang.Category = "number"
+	tokenFormat lang.Category = "format"
+	tokenIcon   lang.Category = "icon"
+	tokenString lang.Category = "string"
 )
 
 var legend = []lang.Category{
@@ -47,12 +51,11 @@ var legend = []lang.Category{
 	lang.CategoryExpression,
 	lang.CategoryScripted,
 	lang.CategoryDataCall,
+	lang.CategoryLead,
 	tokenNumber,
 	tokenFormat,
 	tokenIcon,
-	tokenComment,
 	tokenString,
-	tokenOperator,
 }
 
 var markupTokens = map[loc.Markup]lang.Category{
@@ -72,38 +75,40 @@ func (s *Service) Tokens(filePath string, bounds jomini.Range) ([]uint32, error)
 	tree := document.Tree
 	span := jomini.ToSpan(tree.Src, tree.Lines, bounds)
 
-	return encodeTokens(tree.Src, tree.Lines, listTokens(document, span, false)), nil
+	return encodeTokens(tree.Src, tree.Lines, listTokens(document, span)), nil
 }
 
-// ColorText returns semantic tokens for a snippet shown outside the editor, preserving file
-// context when filePath still holds text at 1-based line.
+// ColorText returns the colors of a text shown outside the editor, in the context of its file when
+// filePath still holds the text at 1-based line. A text of no file is read as format, or as
+// localization where it is that.
 func (s *Service) ColorText(
 	filePath string,
 	format game.Format,
 	text string,
 	line int,
-) ([]uint32, error) {
+) (TextColors, error) {
 	ws, err := s.Workspace.OpenWorkspace()
 	if err != nil {
-		return nil, err
+		return TextColors{}, err
 	}
 
-	if colors, ok := colorLines(ws, filePath, text, line); ok {
-		return colors, nil
-	}
-
-	place := workspace.Place{File: game.File{Format: format}}
-	if filePath != "" {
+	place := workspace.MakePlace(format)
+	switch {
+	case filePath != "":
 		place = ws.Locate(filePath)
+
+	case loc.IsLocalization(text):
+		place = workspace.MakePlace(game.FormatLocalization)
 	}
 
-	document := ws.WalkText(place, text)
+	tokens, ok := colorLines(ws, filePath, text, line)
+	if !ok {
+		document := ws.WalkText(place, text)
+		bounds := jomini.Span{End: len(text)}
+		tokens = encodeTokens(text, document.Tree.Lines, listTokens(document, bounds))
+	}
 
-	return encodeTokens(
-		text,
-		document.Tree.Lines,
-		listTokens(document, jomini.Span{End: len(text)}, true),
-	), nil
+	return TextColors{Language: place.Language, Tokens: tokens}, nil
 }
 
 func colorLines(
@@ -134,12 +139,12 @@ func colorLines(
 		return nil, false
 	}
 
-	colors := encodeTokens(tree.Src, tree.Lines, listTokens(document, bounds, true))
-	if len(colors) > 0 {
-		colors[0] -= uint32(line - 1)
+	tokens := encodeTokens(tree.Src, tree.Lines, listTokens(document, bounds))
+	if len(tokens) > 0 {
+		tokens[0] -= uint32(line - 1)
 	}
 
-	return colors, true
+	return tokens, true
 }
 
 // ListLegend returns the token types and modifiers semantic tokens are encoded against.
@@ -157,14 +162,10 @@ type semanticToken struct {
 	category lang.Category
 }
 
-func listTokens(document lang.Document, bounds jomini.Span, whole bool) []semanticToken {
+func listTokens(document lang.Document, bounds jomini.Span) []semanticToken {
 	tree := document.Tree
 	var tokens []semanticToken
 	add := func(span jomini.Span, category lang.Category) {
-		if whole && category == "" && tree.UnquotedSpan(span) != span {
-			category = tokenString
-		}
-
 		if category != "" && span.End > bounds.Start && span.Start < bounds.End {
 			tokens = append(tokens, semanticToken{span: span, category: category})
 		}
@@ -178,29 +179,21 @@ func listTokens(document lang.Document, bounds jomini.Span, whole bool) []semant
 			lang.CategoryField,
 		)
 		add(current.Key, keyCategory)
-		add(current.Value, cmp.Or(record.ValueGroup, classifyPrimitive(tree, current.Value, current.ValueClass)))
-		if whole {
-			add(current.Op, tokenOperator)
+		add(current.Value, classifyValue(tree, current, record))
+		tagCategory := tokenString
+		if current.Op.IsEmpty() {
+			tagCategory = record.Category // the tag names the block, as in template x { }
 		}
+
+		add(current.Tag, tagCategory)
 	}
 
 	if document.Entries != nil {
-		var plain lang.Category
-		if whole {
-			plain = tokenString
-		}
-
 		for _, entry := range document.Entries.Entries {
 			add(entry.KeySpan, lang.CategoryDefinition)
 			for _, segment := range entry.Segments {
-				add(segment.Span, cmp.Or(markupTokens[segment.Markup], plain))
+				add(segment.Span, markupTokens[segment.Markup])
 			}
-		}
-	}
-
-	if whole {
-		for _, comment := range tree.Comments {
-			add(comment, tokenComment)
 		}
 	}
 
@@ -219,6 +212,21 @@ func classifyKey(record *lang.Record) lang.Category {
 	}
 
 	return record.Category
+}
+
+func classifyValue(
+	tree *jomini.Tree, current jomini.Statement, record *lang.Record,
+) lang.Category {
+	category := cmp.Or(
+		record.ValueGroup,
+		classifyPrimitive(tree, current.Value, current.ValueClass),
+	)
+	// A word alone outside any block may be a sentence's, which the wikis write in their code.
+	if category == "" && (current.Parent != 0 || !current.IsListed()) {
+		return tokenString
+	}
+
+	return category
 }
 
 func classifyPrimitive(tree *jomini.Tree, span jomini.Span, class jomini.Class) lang.Category {

@@ -49,10 +49,11 @@ export function CloseFile(filePath: string): $CancellablePromise<void> {
 }
 
 /**
- * ColorText returns semantic tokens for a snippet shown outside the editor, preserving file
- * context when filePath still holds text at 1-based line.
+ * ColorText returns the colors of a text shown outside the editor, in the context of its file when
+ * filePath still holds the text at 1-based line. A text of no file is read as format, or as
+ * localization where it is that.
  */
-export function ColorText(filePath: string, format: game$0.Format, text: string, line: number): $CancellablePromise<number[] | null> {
+export function ColorText(filePath: string, format: game$0.Format, text: string, line: number): $CancellablePromise<$models.TextColors> {
     return $Call.ByID(1573167041, filePath, format, text, line);
 }
 

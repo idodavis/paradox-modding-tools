@@ -1,4 +1,4 @@
-import { defineQueryOptions } from "@pinia/colada";
+import { defineQuery, defineQueryOptions } from "@pinia/colada";
 
 import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import type { Format } from "@internal/engine/game/models";
@@ -53,6 +53,9 @@ export const legendQuery = defineQueryOptions({
   query: () => editor.ListLegend(),
 });
 
+/** Gives the legend by one query for all, since a wiki page can hold thousands of snippets. */
+export const useLegend = defineQuery(legendQuery);
+
 export const indentationQuery = defineQueryOptions((path: string) => ({
   key: EDITOR_QUERY_KEYS.indentation(path),
   query: () => editor.DescribeIndentation(path),
@@ -95,8 +98,7 @@ export const definitionsQuery = defineQueryOptions((asked: DefinitionsId[]) => (
 /** Colors a text. What stands around it in its file can change its colors, which no event tells of. */
 export const textColorsQuery = defineQueryOptions((colored: ColoredText) => ({
   key: EDITOR_QUERY_KEYS.textColorsOf(colored),
-  query: async () =>
-    (await editor.ColorText(colored.path, colored.format, colored.text, colored.line)) ?? [],
+  query: () => editor.ColorText(colored.path, colored.format, colored.text, colored.line),
   staleTime: UNWATCHED_STALE_TIME,
 }));
 

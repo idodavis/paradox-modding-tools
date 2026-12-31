@@ -271,6 +271,14 @@ export interface Subgroup {
 }
 
 /**
+ * TextColors is a text's language as Monaco knows it, with the text's semantic tokens.
+ */
+export interface TextColors {
+    "language": string;
+    "tokens": number[] | null;
+}
+
+/**
  * WorkspaceSymbol is one definition or localization entry matched across the workspace.
  */
 export interface WorkspaceSymbol {

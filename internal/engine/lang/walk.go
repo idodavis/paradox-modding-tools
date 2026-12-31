@@ -48,6 +48,7 @@ const (
 	CategoryExpression  Category = "expression"
 	CategoryScripted    Category = "scripted"
 	CategoryDataCall    Category = "data_call"
+	CategoryLead        Category = "lead"
 )
 
 // IsConstruct reports whether c is one of the four script construct categories.
@@ -766,13 +767,21 @@ func (w *walker) findLead(stmt int32) string {
 	}
 
 	text := w.tree.Text(w.tree.Statements[leadStmt].Value)
-	_, isGUILead := guiDeclaringLeads[text]
-	isGUICaller := w.file.Format == game.FormatGUI && (isGUILead || len(w.schema.Callees[text]) > 0)
-	if w.declaring[text] == "" && !isGUICaller {
+	if !w.isLead(text) {
 		return ""
 	}
 
 	return text
+}
+
+func (w *walker) isLead(text string) bool {
+	if w.file.Format != game.FormatGUI {
+		return w.declaring[text] != ""
+	}
+
+	_, declares := guiDeclaringLeads[text]
+
+	return declares || text == "types" || len(w.schema.Callees[text]) > 0
 }
 
 func (w *walker) resolveLead(rec *Record, lead, label string, span jomini.Span) {

@@ -6,6 +6,10 @@ export {
     Service
 };
 
+export {
+    UploadStep
+} from "./models.js";
+
 export type {
     ChangeNote,
     Comparison,
@@ -16,7 +20,6 @@ export type {
     IgnoreRule,
     Listing,
     Preview,
-    Progress,
     Tags,
     Upload
 } from "./models.js";

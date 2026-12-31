@@ -16,6 +16,7 @@
 // goes by [Service.AskWindow].
 //
 // [Service.ListJobs] lists the long work of every service, which [EventJobsChanged] makes stale.
+// [Service.DismissJob] drops a job that failed.
 //
 // [Service.ApplyUpdate] and [Service.InstallRelease] only download a release. The frontend asks
 // about unsaved text before [Service.RestartToInstall].

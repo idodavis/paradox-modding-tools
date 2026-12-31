@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"paradox-modding-tools/internal/engine/game"
+	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/texture"
+	"paradox-modding-tools/services/workspace"
 )
 
 var (
@@ -74,53 +76,36 @@ func (s *Service) addVideo(dir, videoURL string) error {
 		return fmt.Errorf("the listing has the video %s already", videoURL)
 	}
 
-	return s.writeVideos(dir, append(urls, videoURL))
-}
+	urls = append(urls, videoURL)
 
-// RemovePreview removes an image or video preview from a listing's gallery.
-func (s *Service) RemovePreview(modID, listingKey string, preview Preview) error {
-	if err := verifyChoice(preview.Kind, previewKinds, "kind of preview"); err != nil {
-		return err
-	}
-
-	return s.changeListing(modID, listingKey, func(dir string) error {
-		if preview.Kind == previewImage {
-			return s.deletePicture(dir, preview.Path)
-		}
-
-		urls, err := listVideos(dir)
-		if err != nil {
-			return err
-		}
-
-		if !slices.Contains(urls, preview.URL) {
-			return fmt.Errorf("the listing has no video %s", preview.URL)
-		}
-
-		filtered := slices.DeleteFunc(urls, func(listed string) bool {
-			return listed == preview.URL
-		})
-
-		return s.writeVideos(dir, filtered)
-	})
-}
-
-func (s *Service) deletePicture(dir, picture string) error {
-	if !files.IsUnder(files.Join(dir, previewsFolder), picture) {
-		return fmt.Errorf("%s is not in the listing's previews folder", picture)
-	}
-
-	if _, err := os.Stat(picture); err != nil {
-		return err
-	}
-
-	_, err := s.Workspace.Delete(picture)
-
-	return err
-}
-
-func (s *Service) writeVideos(dir string, urls []string) error {
 	return s.writeFile(files.Join(dir, videosFile), strings.Join(urls, "\n")+"\n")
+}
+
+// RemoveVideo returns the edit that removes a video from a listing's gallery. An image is a file of
+// its own, which is removed by deleting it.
+func (s *Service) RemoveVideo(modID, listingKey, videoURL string) (workspace.FileEdit, error) {
+	_, mod, err := s.findMod(modID)
+	if err != nil {
+		return workspace.FileEdit{}, err
+	}
+
+	file := files.Join(resolveListingFolder(mod.Folder, listingKey), videosFile)
+	text, err := files.ReadText(file)
+	if err != nil {
+		return workspace.FileEdit{}, err
+	}
+
+	source := text.Text
+	urls := slices.DeleteFunc(strings.Fields(source), func(listed string) bool {
+		return listed == videoURL
+	})
+	edits := []jomini.Edit{
+		{Span: jomini.Span{End: len(source)}, Text: strings.Join(urls, "\n") + "\n"},
+	}
+
+	return workspace.MakeFileEdit(
+		file, source, workspace.ToEdits(source, jomini.NewLines(source), edits),
+	), nil
 }
 
 // FetchPreviews imports any gallery previews present on the listing's Steam Workshop item that are

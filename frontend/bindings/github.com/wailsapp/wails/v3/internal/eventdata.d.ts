@@ -13,9 +13,6 @@ import type * as app$0 from "../../../../../paradox-modding-tools/services/app/m
 import type * as mcp$0 from "../../../../../paradox-modding-tools/services/mcp/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as publish$0 from "../../../../../paradox-modding-tools/services/publish/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as search$0 from "../../../../../paradox-modding-tools/services/search/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -37,7 +34,6 @@ declare module "@wailsio/runtime" {
             "mcp:show": mcp$0.Show;
             "patchcenter:updated": void;
             "publish:listing-changed": string;
-            "publish:progress": publish$0.Progress;
             "search:hits": search$0.Hits;
             "terminal:shell-exited": string;
             "terminal:shell-started": string;

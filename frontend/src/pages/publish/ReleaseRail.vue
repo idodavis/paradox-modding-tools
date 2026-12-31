@@ -56,7 +56,9 @@ const { mutate: check, isLoading: checking } = useComparison();
 
 const older = computed(() => listingKey !== "");
 // The version stays as it is for an older listing and while an upload runs.
-const locked = computed(() => older.value || uploads.find(modId, listingKey)?.status === "running");
+const locked = computed(
+  () => older.value || uploads.running?.id === uploads.toJobId(modId, listingKey),
+);
 const bumps = computed(() => {
   const match = RELEASE.exec(listing.value.version);
   if (!match) return [];

@@ -1,6 +1,7 @@
 import { defineQueryOptions, useMutation, useQueryCache } from "@pinia/colada";
 
 import { UNWATCHED_STALE_TIME } from "@/lib/query";
+import type { Listing } from "@services/publish/models";
 import * as publish from "@services/publish/service";
 
 /** Names one listing of a mod. The key is "" for the mod's own listing. */
@@ -35,6 +36,7 @@ export const PUBLISH_QUERY_KEYS = {
   tags: () => [...PUBLISH_QUERY_KEYS.root, "tags"] as const,
   ignoreRules: () => [...PUBLISH_QUERY_KEYS.root, "ignore-rules"] as const,
   steamStatus: () => [...PUBLISH_QUERY_KEYS.root, "steam-status"] as const,
+  uploadSteps: () => [...PUBLISH_QUERY_KEYS.root, "upload-steps"] as const,
   html: (bbcode: string) => [...PUBLISH_QUERY_KEYS.root, "html", bbcode] as const,
   bbcode: (html: string) => [...PUBLISH_QUERY_KEYS.root, "bbcode", html] as const,
 };
@@ -48,6 +50,15 @@ export const listingQuery = defineQueryOptions((listing: ListingId) => ({
   key: PUBLISH_QUERY_KEYS.listing(listing),
   query: () => publish.ReadListing(listing.modId, listing.key),
 }));
+
+/** Writes some fields of a listing, and leaves the others as the mod's files have them by now. */
+export async function writeListing(
+  { modId, key }: ListingId,
+  changes: Partial<Listing>,
+): Promise<void> {
+  const current = await publish.ReadListing(modId, key);
+  await publish.WriteListing(modId, key, { ...current, ...changes });
+}
 
 export const ownListingsQuery = defineQueryOptions((modIds: string[]) => ({
   key: PUBLISH_QUERY_KEYS.ownListingsOf(modIds),
@@ -118,6 +129,11 @@ export const steamStatusQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.steamStatus(),
   query: () => publish.DescribeSteam(),
   staleTime: UNWATCHED_STALE_TIME,
+});
+
+export const uploadStepsQuery = defineQueryOptions({
+  key: PUBLISH_QUERY_KEYS.uploadSteps(),
+  query: async () => (await publish.ListUploadSteps()) ?? [],
 });
 
 export const htmlQuery = defineQueryOptions((bbcode: string) => ({

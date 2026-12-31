@@ -10,10 +10,10 @@ import { useShown } from "@/app/pages";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import { useSeverities } from "@/components/useSeverities";
-import { describeCount, joinSegments, list, plural, toSentence } from "@/lib/format";
+import { describeCount, describeError, joinSegments, list, plural, toSentence } from "@/lib/format";
 import { reportQuery } from "@/queries/health";
-import { comparisonQuery, steamStatusQuery } from "@/queries/publish";
-import { UPLOAD_STEPS, useUploadStore } from "@/stores/uploads";
+import { comparisonQuery, steamStatusQuery, uploadStepsQuery } from "@/queries/publish";
+import { useUploadStore } from "@/stores/uploads";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@services/health/models";
 import type { Listing } from "@services/publish/models";
@@ -26,7 +26,8 @@ const VISIBILITIES = [
   { label: "Public", value: "public" },
   { label: "Unlisted", value: "unlisted" },
 ];
-const PIPS = ["Packed", "Item ready", "Files", "Page and note"];
+/** How many minutes an upload stands still before the page asks whether to wait. */
+const STALL_MINUTES = 15;
 
 const { modId, listingKey, listing } = defineProps<{
   modId: string;
@@ -69,7 +70,9 @@ const group = computed(() =>
 const sentCount = computed(() => comparison.value?.upload.files?.length ?? 0);
 const exclusionCount = computed(() => Object.keys(comparison.value?.upload.excluded ?? {}).length);
 
-const attempt = computed(() => uploads.find(modId, listingKey));
+const jobId = computed(() => uploads.toJobId(modId, listingKey));
+/** The listing's upload, which runs or has failed. */
+const job = computed(() => uploads.jobs.find(({ id }) => id === jobId.value));
 const healthRoute = computed(() => ({
   name: "health" as const,
   params: { id: workspace.activeId() },
@@ -108,33 +111,24 @@ const label = computed(() => {
 const obstacle = computed(() => {
   if (!listing.title) return "Give the listing a title to upload it.";
 
-  return uploads.active ? "Another listing is uploading. This one can start when it ends." : "";
+  return uploads.running ? "Another listing is uploading. This one can start when it ends." : "";
 });
-const step = computed(() => UPLOAD_STEPS[attempt.value?.progress?.step ?? "preparing"]);
-const percent = computed(() => {
-  const progress = attempt.value?.progress;
+const { data: steps } = useQuery(uploadStepsQuery);
+const stepAt = computed(() => steps.value?.findIndex((step) => step === job.value?.step) ?? 0);
 
-  return progress?.total ? Math.round((progress.done * 100) / progress.total) : null;
-});
-const quiet = computed(() =>
-  Math.floor((now.value.getTime() - (attempt.value?.heard ?? 0)) / 60_000),
-);
-const stalled = computed(() => quiet.value >= step.value.stall);
-
-// An ended upload is cleared once the listing is edited. A new item's id from Go is not an edit.
+// When the upload last came further, or the user chose to wait. One tried again may be at the step
+// that it failed at.
+const heardAt = shallowRef(Date.now());
+const quiet = computed(() => Math.floor((now.value.getTime() - heardAt.value) / 60_000));
 watch(
-  () => omit(listing, ["workshopId"]),
-  (edited) => {
-    const ended = attempt.value;
-    if (
-      ended &&
-      ended.status !== "running" &&
-      !isEqual(edited, omit(ended.listing, ["workshopId"]))
-    ) {
-      uploads.clear(modId, listingKey);
-    }
-  },
+  [jobId, () => job.value?.step, () => job.value?.percent, () => job.value?.error],
+  () => (heardAt.value = Date.now()),
 );
+
+// What was sent is no longer the listing once that is edited. A new item's id from Go is no edit.
+watch([() => omit(listing, ["workshopId"]), jobId], ([edited, id], [last, lastId]) => {
+  if (id === lastId && !isEqual(edited, last)) uploads.clear(id);
+});
 
 /** start uploads the listing, after asking about the mod's diagnostics if it has any. */
 function start(): void {
@@ -151,12 +145,12 @@ function open(diagnostic: Diagnostic): void {
 /** submit writes the listing and uploads it. */
 function submit(): void {
   confirming.value = false;
-  void uploads.start(
+  uploads.start({
     modId,
-    listingKey,
+    key: listingKey,
     listing,
-    picked.value || (listing.workshopId ? "" : "private"),
-  );
+    visibility: picked.value || (listing.workshopId ? "" : "private"),
+  });
 }
 </script>
 
@@ -182,8 +176,8 @@ function submit(): void {
       </div>
     </DefineFiles>
 
-    <template v-if="attempt?.status === 'running'">
-      <template v-if="stalled">
+    <template v-if="job && !job.error">
+      <template v-if="quiet >= STALL_MINUTES">
         <div class="flex items-center gap-2 text-12">
           <span class="size-2 shrink-0 rounded-full bg-warning" />
           No progress from Steam for {{ plural(quiet, "minute") }}
@@ -194,46 +188,55 @@ function submit(): void {
             color="neutral"
             variant="subtle"
             class="grow justify-center"
-            @click="uploads.keepWaiting(modId, listingKey)"
+            @click="heardAt = Date.now()"
           />
           <UButton
             label="Stop"
             color="error"
             variant="soft"
             class="grow justify-center"
+            :loading="uploads.isStopping"
             @click="uploads.stop()"
           />
         </div>
       </template>
       <template v-else>
         <div class="flex items-center gap-2 text-12">
-          <span class="grow">{{ step.words }}</span>
-          <span v-if="percent !== null" class="font-mono text-toned">{{ percent }}%</span>
+          <span class="grow">{{ job.step }}</span>
+          <span v-if="job.percent >= 0" class="font-mono text-toned">{{ job.percent }}%</span>
+          <UButton
+            label="Stop"
+            color="error"
+            variant="link"
+            class="p-0 text-12"
+            :loading="uploads.isStopping"
+            @click="uploads.stop()"
+          />
         </div>
-        <UProgress :model-value="percent" size="xs" />
+        <UProgress :model-value="job.percent < 0 ? null : job.percent" size="xs" />
         <div class="flex gap-1" aria-hidden="true">
           <i
-            v-for="(pip, index) in PIPS"
-            :key="pip"
+            v-for="(step, index) in steps"
+            :key="step"
             class="h-1 grow rounded-full"
             :class="
-              index < step.pip ? 'bg-primary' : index === step.pip ? 'bg-primary/50' : 'bg-accented'
+              index < stepAt ? 'bg-primary' : index === stepAt ? 'bg-primary/50' : 'bg-accented'
             "
           />
         </div>
         <span class="flex flex-wrap gap-x-1.5 text-11 text-dimmed">
-          <template v-for="(pip, index) in PIPS" :key="pip">
-            <span :class="{ 'font-medium text-highlighted': index === step.pip }">{{ pip }}</span>
-            <span v-if="index < PIPS.length - 1">·</span>
+          <template v-for="(step, index) in steps" :key="step">
+            <span v-if="index">·</span>
+            <span :class="{ 'font-medium text-highlighted': index === stepAt }">{{ step }}</span>
           </template>
         </span>
       </template>
     </template>
 
-    <template v-else-if="attempt?.status === 'done'">
+    <template v-else-if="uploads.sentVersions[jobId] !== undefined">
       <div class="flex items-center gap-2 text-12">
         <UIcon name="i-lucide-check" class="size-3.5 shrink-0 text-success" />
-        <span class="grow">{{ attempt.listing.version }} is on Steam</span>
+        <span class="grow">{{ uploads.sentVersions[jobId] }} is on Steam</span>
         <UButton
           label="View"
           icon="i-lucide-external-link"
@@ -251,27 +254,13 @@ function submit(): void {
             size="xs"
             square
             aria-label="Dismiss"
-            @click="uploads.clear(modId, listingKey)"
+            @click="uploads.clear(jobId)"
           />
         </UTooltip>
       </div>
       <span class="text-11 text-dimmed"
         >Steam confirmed the files, the page and the change note.</span
       >
-    </template>
-
-    <template v-else-if="attempt?.status === 'failed'">
-      <div class="flex items-start gap-2 text-12">
-        <UIcon name="i-lucide-circle-x" class="mt-0.5 size-3.5 shrink-0 text-error" />
-        <span class="grow wrap-anywhere">{{ attempt.message }}</span>
-      </div>
-      <UButton
-        label="Try again"
-        color="neutral"
-        variant="subtle"
-        class="justify-center"
-        @click="uploads.clear(modId, listingKey)"
-      />
     </template>
 
     <template v-else-if="confirming && worst">
@@ -330,6 +319,10 @@ function submit(): void {
         <SeverityCounts :counts="group?.counts" />
         <UIcon name="i-lucide-chevron-right" class="size-3.5 shrink-0 text-dimmed" />
       </UButton>
+      <div v-if="job" class="flex items-start gap-2 text-12">
+        <UIcon name="i-lucide-circle-x" class="mt-0.5 size-3.5 shrink-0 text-error" />
+        <span class="grow wrap-anywhere">{{ describeError(job.error) }}</span>
+      </div>
       <span v-if="reason" class="flex items-center gap-2 text-11 text-dimmed">
         <span class="min-w-0 truncate" :title="toSentence(reason)">{{ toSentence(reason) }}</span>
         <UButton
@@ -357,6 +350,7 @@ function submit(): void {
           size="lg"
           class="grow justify-center"
           :disabled="!!reason || !!obstacle"
+          :loading="uploads.isStarting && !uploads.running"
           @click="start"
         />
       </div>

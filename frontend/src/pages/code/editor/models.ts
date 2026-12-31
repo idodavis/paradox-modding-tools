@@ -236,9 +236,14 @@ export function renameModel(key: string, place: Place): void {
 /**
  * Asks whether to save the unsaved files of every app window before the given action, such as
  * "Closing PMT". Returns false if the user cancels, or if a file changed on disk and must be looked
- * at first.
+ * at first. With an origin it asks of that origin's files alone. The question ends with the given
+ * consequence of not saving.
  */
-export async function saveUnsaved(action: string): Promise<boolean> {
+export async function saveUnsaved(
+  action: string,
+  origin = "",
+  consequence = `${action} without saving drops them.`,
+): Promise<boolean> {
   // Go has no text while no workspace is open, and an answer would wait for one that is opening.
   const isOpen = useWorkspaceStore().isOpen();
   const holders = isOpen ? [] : describeHolders();
@@ -251,13 +256,15 @@ export async function saveUnsaved(action: string): Promise<boolean> {
 
   const held = isOpen ? await workspace.ListUnsaved() : [];
   const own = unsavedModels().map((model) => model.place);
-  const unsaved = uniqBy([...own, ...(held ?? [])], (place) => place.foldedPath);
+  const unsaved = uniqBy([...own, ...(held ?? [])], (place) => place.foldedPath).filter(
+    (place) => !origin || place.origin === origin,
+  );
   if (!unsaved.length) return true;
   const names = unsaved.slice(0, 4).map((place) => place.relativePath);
   if (unsaved.length > 4) names.push(`${unsaved.length - 4} more`);
   const choice = await confirm.open({
     title: `Save ${plural(unsaved.length, "file")}?`,
-    body: `${list(names)} ${unsaved.length === 1 ? "has" : "have"} changes not saved. ${action} without saving drops them.`,
+    body: `${list(names)} ${unsaved.length === 1 ? "has" : "have"} changes not saved. ${consequence}`,
     confirm: "Save",
     alternative: "Don't save",
   });

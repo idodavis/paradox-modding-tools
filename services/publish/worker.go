@@ -38,7 +38,8 @@ const (
 )
 
 var (
-	copyTurn sync.Mutex
+	// copyTurn is full while a copy runs, since one runs at a time.
+	copyTurn = make(chan struct{}, 1)
 
 	copyWork = map[string]func(client *Client, request CopyRequest) error{
 		publishFlag:  runPublish,
@@ -64,8 +65,22 @@ var (
 func startCopy(
 	ctx context.Context, flag string, request CopyRequest, handle func(line string),
 ) error {
-	copyTurn.Lock()
-	defer copyTurn.Unlock()
+	select {
+	case copyTurn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-copyTurn }()
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	if flag == publishFlag && request.WorkshopID == "" {
+		var stop context.CancelFunc
+		ctx, handle, stop = holdStop(ctx, handle)
+		defer stop()
+	}
 
 	executable, err := os.Executable()
 	if err != nil {
@@ -92,6 +107,23 @@ func startCopy(
 	}
 
 	return err
+}
+
+// holdStop returns a context that ends with ctx, but only once handle has had the first line. That
+// is the id of the item Steam makes, and a copy stopped before it would leave an item nobody knows.
+func holdStop(
+	ctx context.Context, handle func(line string),
+) (context.Context, func(line string), context.CancelFunc) {
+	held, stop := context.WithCancel(context.WithoutCancel(ctx))
+	release := sync.OnceFunc(func() { context.AfterFunc(ctx, stop) })
+
+	// Steam may never answer.
+	context.AfterFunc(ctx, func() { time.AfterFunc(time.Minute, stop) })
+
+	return held, func(line string) {
+		handle(line)
+		release()
+	}, stop
 }
 
 func decodeCopyError(output string) string {

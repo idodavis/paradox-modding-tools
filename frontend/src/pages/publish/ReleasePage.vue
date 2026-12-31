@@ -3,7 +3,9 @@ import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import { useLocalStorage, useTimeoutFn } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
+import { pickBy } from "es-toolkit";
 import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
+import { useRouter } from "vue-router";
 
 import { useShown } from "@/app/pages";
 import FileSelector from "@/components/FileSelector.vue";
@@ -11,7 +13,7 @@ import ModAvatar from "@/components/ModAvatar.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
 import { toDifferenceId } from "@/lib/format";
 import { workspaceKey } from "@/lib/storage";
-import { comparisonQuery, listingQuery, listingsQuery } from "@/queries/publish";
+import { comparisonQuery, listingQuery, listingsQuery, writeListing } from "@/queries/publish";
 import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as app from "@services/app/service";
@@ -29,11 +31,11 @@ import UploadFiles from "./UploadFiles.vue";
 import WorkshopPage from "./WorkshopPage.vue";
 import { AGREEMENT_URL, toPageURL, useZip } from "./workshop";
 
-/** Unsaved is a listing as typed, not yet written to its mod. */
+/** Unsaved is the fields of a listing as typed, not yet written to its mod. */
 interface Unsaved {
   modId: string;
   key: string;
-  listing: Listing;
+  changes: Partial<Listing>;
 }
 
 /** A Badge is the header's mark of what the page shows. */
@@ -97,9 +99,10 @@ const {
 } = defineProps<{ id: string; mod?: string; compare?: string; listing?: string }>();
 
 const workspace = useWorkspaceStore();
+const router = useRouter();
 const queryCache = useQueryCache();
 const visible = useShown();
-/** The mod last shown in the workspace. */
+/** The mod last picked in the workspace, here or by a route. */
 const shownMod = useLocalStorage(() => workspaceKey(id, "publish.mod"), "", {
   writeDefaults: false,
 });
@@ -114,11 +117,14 @@ const older = shallowRef(false);
 const linking = shallowRef(false);
 const workshopItem = shallowRef("");
 const filesOpen = shallowRef(false);
-// Another route or workspace starts over, since the picks made here belong to the last one.
+// Another route or workspace starts over, since the picks made here belong to the last one. The page
+// by itself, as its tab opens it, shows what it showed last.
 watch(
   [() => mod, () => listingProp, () => compare, () => id],
-  ([nextMod, nextKey, nextCompare]) => {
-    selectedMod.value = nextMod || shownMod.value;
+  ([nextMod, nextKey, nextCompare, nextId], [, , , lastId]) => {
+    if (!nextMod && nextId === lastId) return;
+    if (nextMod) shownMod.value = nextMod;
+    selectedMod.value = shownMod.value;
     listingKey.value = nextKey;
     comparing.value = nextCompare === "steam";
     picked.value = "";
@@ -140,14 +146,6 @@ const target = computed(() => ({ modId: modId.value, key: listingKey.value }));
 const enabled = computed(() => workspace.isOpen() && !!modId.value);
 // Steam is never asked about an external mod, and it has no listings of its own.
 const publishable = computed(() => enabled.value && !current.value?.external);
-// The shown mod is kept only once this workspace's state has come, not while the last one's still shows.
-watch(
-  [modId, () => state.value?.id],
-  ([shown, stateId]) => {
-    if (shown && stateId === id) shownMod.value = shown;
-  },
-  { immediate: true },
-);
 
 const {
   data: saved,
@@ -171,11 +169,13 @@ const shown = computed(() => {
   return ids.includes(picked.value) ? picked.value : (ids[0] ?? "");
 });
 
-const draft = computed(() =>
+/** What is typed into the listing shown and not written yet. */
+const changes = computed(() =>
   unsaved.value?.modId === modId.value && unsaved.value.key === listingKey.value
-    ? unsaved.value.listing
-    : saved.value,
+    ? unsaved.value.changes
+    : undefined,
 );
+const draft = computed(() => saved.value && { ...saved.value, ...changes.value });
 const badge = computed((): Badge | undefined => {
   if (current.value?.external) return current.value.workshop ? STEAM_COPY_BADGE : EXTERNAL_BADGE;
   if (!comparison.value) return asking.value ? ASKING : undefined;
@@ -276,17 +276,21 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 ]);
 
 const { start: schedule, stop: cancel } = useTimeoutFn(save, SAVE_DELAY, { immediate: false });
-// The written listing is cached at once, so the page keeps its text until publish:listing-changed reloads it.
+// What was written is cached at once, so the page keeps its text. The listing is then read again, in
+// place of a read under way that may have an older text.
 const {
   mutate: write,
   isLoading: writing,
   error: writeError,
   reset: resetWrite,
 } = useMutation({
-  mutation: (edit: Unsaved) => publish.WriteListing(edit.modId, edit.key, edit.listing),
-  onSuccess: (_, edit) => {
-    queryCache.setQueryData(listingQuery(edit).key, edit.listing);
-    if (unsaved.value === edit) unsaved.value = undefined;
+  mutation: (written: Unsaved) => writeListing(written, written.changes),
+  onSuccess: (_, written) => {
+    const { key } = listingQuery(written);
+    const last = queryCache.getQueryData(key);
+    if (last) queryCache.setQueryData(key, { ...last, ...written.changes });
+    if (unsaved.value === written) unsaved.value = undefined;
+    void queryCache.invalidateQueries({ key, exact: true });
   },
 });
 const { mutate: makeExternal } = useMutation({
@@ -314,9 +318,10 @@ watch(target, flush);
 watch([target, () => id], resetWrite);
 onBeforeUnmount(flush);
 
-/** edit holds a listing as typed and writes it when the typing stops. */
+/** edit holds what was changed in the listing and writes it when the typing stops. */
 function edit(next: Listing): void {
-  unsaved.value = { modId: modId.value, key: listingKey.value, listing: next };
+  const typed = pickBy(next, (value, field) => value !== draft.value?.[field]);
+  unsaved.value = { ...target.value, changes: { ...changes.value, ...typed } };
   schedule();
 }
 
@@ -336,12 +341,14 @@ function submitLink(): void {
   if (workshopItem.value.trim()) link(workshopItem.value);
 }
 
-/** openListing shows one listing of a mod and leaves the compare. */
+/**
+ * openListing shows one listing of a mod and leaves the compare. The address names it, or a link to
+ * what the address already names would do nothing.
+ */
 function openListing(nextMod: string, key: string): void {
-  selectedMod.value = nextMod;
-  listingKey.value = key;
   comparing.value = false;
   picked.value = "";
+  void router.replace({ query: { mod: nextMod, listing: key || undefined } });
 }
 
 /** openOlder opens the dialog that adds an older listing. */
@@ -473,7 +480,7 @@ function openCompare(differenceId: string): void {
               :listing="draft"
               :comparison="comparison"
               @update:picked="picked = $event"
-              @back="comparing = false"
+              @back="openListing(modId, listingKey)"
             />
             <div
               v-else-if="draft"
@@ -586,9 +593,15 @@ function openCompare(differenceId: string): void {
       :mod-id="modId"
       :mod-title="current?.descriptor.name ?? ''"
       :mode="olderMode"
-      @added="listingKey = $event"
+      @added="openListing(modId, $event)"
     />
-    <UploadFiles v-if="current" v-model:open="filesOpen" :mod="current" :listing-key="listingKey" />
+    <UploadFiles
+      v-if="current"
+      :key="modId"
+      v-model:open="filesOpen"
+      :mod="current"
+      :listing-key="listingKey"
+    />
     <UModal
       v-model:open="linking"
       title="Link to another Workshop item"

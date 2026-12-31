@@ -2,22 +2,23 @@
 //
 // It gives the frontend a mod's Workshop listings ([Service.ListListings], [Service.ReadListing],
 // [Service.WriteListing], [Service.CreateListing], [Service.ImportListing], [Service.LinkItem]),
-// gallery preview management ([Service.AddPreview], [Service.RemovePreview],
+// gallery preview management ([Service.AddPreview], [Service.RemoveVideo],
 // [Service.FetchPreviews]), BBCode and HTML conversion ([Service.ToBBCode], [Service.ToHTML]),
 // upload file selection and ignore rules ([Service.ListUpload], [Service.ListIgnoreRules],
 // [Service.ReadIgnore], [Service.WriteIgnore], [Service.ExportDescription], [Service.WriteZip]),
 // Steam Workshop comparisons ([Service.CompareUpload], [Service.FetchItem], [Service.CompareFile]),
 // change-note drafts, DLCs and Workshop tags ([Service.ListChangeNotes], [Service.ListDLC],
 // [Service.ListTags]), Steam readiness ([Service.DescribeSteam]), and mod uploading
-// ([Service.Publish]).
+// ([Service.Publish], [Service.StopUpload], [Service.ListUploadSteps]).
 //
 // Uploading and querying Steam run in a second copy of PMT ([ServePublish]) that loads the game's
-// own Steam shared library. Upload steps emit [EventProgress], and listing edits emit
-// [EventListingChanged]. Leftover temporary upload staging folders in the cache are cleaned in the
-// background on startup.
+// own Steam shared library. An upload is a job of kind [app.JobUpload], and listing edits and
+// uploads emit [EventListingChanged]. Leftover temporary upload staging folders in the cache are
+// cleaned in the background on startup.
 package publish
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,15 +38,13 @@ import (
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/fetch"
 	"paradox-modding-tools/internal/files"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/git"
 	"paradox-modding-tools/services/workspace"
 )
 
-// Events sent by the publish service.
-const (
-	EventProgress       = "publish:progress"
-	EventListingChanged = "publish:listing-changed"
-)
+// EventListingChanged is sent when a listing was edited or uploaded. It carries the mod's id.
+const EventListingChanged = "publish:listing-changed"
 
 const (
 	snapshotPrefix = "snapshot-"
@@ -54,7 +53,6 @@ const (
 )
 
 func init() {
-	application.RegisterEvent[Progress](EventProgress)
 	application.RegisterEvent[string](EventListingChanged)
 }
 
@@ -63,10 +61,12 @@ type Service struct {
 	Workspace *workspace.Service
 	Git       *git.Service
 	Fetch     *fetch.Client
+	Jobs      *app.Jobs
 
 	flight singleflight.Group
 
 	mu         sync.Mutex
+	stopUpload func() string // guarded by mu, nil while no upload runs
 	answers    map[string]Comparison
 	hashes     map[string]string
 	lines      map[string]Difference
@@ -160,34 +160,121 @@ func (s *Service) DescribeSteam() string {
 	return ""
 }
 
-// Publish uploads modID's listing to the Steam Workshop, creating the item when none is linked and
-// emitting [EventProgress].
+// Publish uploads modID's listing to the Steam Workshop, creating the item when none is linked. It
+// is a job whose id is "workspace:mod:listing key", and goes on when another workspace opens. While
+// one upload runs, a second is refused. It returns false for an upload that [Service.StopUpload]
+// stopped.
 func (s *Service) Publish(
 	ctx context.Context, modID, listingKey, visibility string,
-) error {
+) (bool, error) {
 	if visibility != "" {
 		if err := verifyChoice(visibility, visibilities, "visibility"); err != nil {
-			return err
+			return false, err
 		}
 	}
 
 	ws, mod, listing, err := s.findListing(modID, listingKey)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	src, err := s.openArchive(ws, mod, listing)
+	request, err := s.buildCopyRequest(ws)
+	if err != nil {
+		return false, err
+	}
+
+	request.WorkshopID = listing.WorkshopID
+	request.Listing = listing
+	request.Visibility = visibility
+	request.ModWorkshopIDs = slices.Collect(maps.Keys(s.listModTitles()))
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	var stopped string
+	ended := make(chan struct{})
+
+	s.mu.Lock()
+	if s.stopUpload != nil {
+		s.mu.Unlock()
+
+		return false, errors.New("another listing is uploading: this one can start when it ends")
+	}
+
+	s.stopUpload = func() string {
+		stop()
+		<-ended
+
+		return stopped
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.stopUpload = nil
+		s.mu.Unlock()
+		close(ended)
+	}()
+
+	isSending := false
+	err = s.Jobs.Run(app.Job{
+		ID:    strings.Join([]string{ws.ID, modID, listingKey}, ":"),
+		Kind:  app.JobUpload,
+		Title: strings.TrimSpace(listing.Title + " " + listing.Version),
+	}, func(report func(step string, percent int)) error {
+		return s.upload(ctx, ws, mod, request, func(step UploadStep, percent int) {
+			isSending = isSending || step != UploadPreparing
+			report(string(step), percent)
+		})
+	})
+
+	s.removeAnswer(listing.WorkshopID)
+	application.Get().Event.Emit(EventListingChanged, modID)
+
+	if !errors.Is(err, context.Canceled) {
+		return err == nil, err
+	}
+
+	stopped = "No files were sent."
+	if isSending {
+		stopped = "Steam may already have applied part of it."
+	}
+
+	return false, nil
+}
+
+// StopUpload stops the running upload and waits for its end, which for a new item comes once its id
+// is written. It returns what the user should know of it, or "" where nothing was stopped.
+func (s *Service) StopUpload() string {
+	s.mu.Lock()
+	stop := s.stopUpload
+	s.mu.Unlock()
+
+	if stop == nil {
+		return ""
+	}
+
+	return stop()
+}
+
+// ListUploadSteps returns the steps of an upload in their order.
+func (s *Service) ListUploadSteps() []UploadStep {
+	return []UploadStep{UploadPreparing, UploadSending, UploadSaving, UploadFinishing}
+}
+
+func (s *Service) upload(
+	ctx context.Context, ws *workspace.Workspace, mod workspace.Mod, request CopyRequest,
+	report func(step UploadStep, percent int),
+) error {
+	report(UploadPreparing, -1)
+
+	src, err := s.openArchive(ws, mod, request.Listing)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = src.close() }()
 
 	upload, _, err := s.buildUpload(mod, src)
-	if err != nil {
-		return err
-	}
-
-	request, err := s.buildCopyRequest(ws)
 	if err != nil {
 		return err
 	}
@@ -199,34 +286,35 @@ func (s *Service) Publish(
 	}
 	defer func() { _ = removeCacheFolder(cacheFolder, picturesFolder) }()
 
-	if listing, err = resolvePictures(picturesFolder, listing); err != nil {
+	if request.Listing, err = resolvePictures(picturesFolder, request.Listing); err != nil {
 		return err
 	}
 
-	if request.UploadFolder, err = copyUploadFiles(cacheFolder, src, upload.Files); err != nil {
+	request.UploadFolder, err = copyUploadFiles(ctx, cacheFolder, src, upload.Files)
+	if err != nil {
 		return err
 	}
 	defer func() { _ = removeCacheFolder(cacheFolder, request.UploadFolder) }()
 
-	request.WorkshopID = listing.WorkshopID
-	request.Listing = listing
-	request.Visibility = visibility
-	request.ModWorkshopIDs = slices.Collect(maps.Keys(s.listModTitles()))
-
-	pmt := application.Get()
 	var linkErr error
 	err = startCopy(ctx, publishFlag, request, func(line string) {
-		var step Progress
+		var progress Progress
 		if _, parseErr := strconv.ParseUint(line, 10, 64); parseErr == nil {
-			linkErr = s.LinkItem(modID, listingKey, line)
-		} else if json.Unmarshal([]byte(line), &step) == nil {
-			pmt.Event.Emit(EventProgress, step)
+			if err := s.writeWorkshopID(ws, mod, request.Listing.Key, line); err != nil {
+				linkErr = fmt.Errorf("link the mod to its new Workshop item %s yourself: %w", line, err)
+			}
+		} else if json.Unmarshal([]byte(line), &progress) == nil {
+			percent := -1
+			if progress.Total > 0 {
+				percent = int(100 * progress.Done / progress.Total)
+			}
+
+			report(progress.Step, percent)
 		}
 	})
-
-	s.removeAnswer(listing.WorkshopID)
 	if err != nil && ctx.Err() != nil {
-		err = errors.New("the upload was stopped: Steam may already have applied part of it")
+		// A stopped job goes, and would take the id of an item that is not linked with it.
+		return cmp.Or(linkErr, ctx.Err())
 	}
 
 	return errors.Join(err, linkErr)
@@ -256,7 +344,7 @@ func (s *Service) buildCopyRequest(ws *workspace.Workspace) (CopyRequest, error)
 }
 
 func copyUploadFiles(
-	cacheFolder string, src uploadArchive, list []game.File,
+	ctx context.Context, cacheFolder string, src uploadArchive, list []game.File,
 ) (string, error) {
 	dir, err := os.MkdirTemp(cacheFolder, copyPrefix)
 	if err != nil {
@@ -264,8 +352,12 @@ func copyUploadFiles(
 	}
 
 	for _, file := range list {
-		target := files.Join(dir, file.RelativePath)
-		if err := copySingleFile(src, file.RelativePath, target); err != nil {
+		err := ctx.Err()
+		if err == nil {
+			err = copySingleFile(src, file.RelativePath, files.Join(dir, file.RelativePath))
+		}
+
+		if err != nil {
 			return "", errors.Join(err, removeCacheFolder(cacheFolder, dir))
 		}
 	}

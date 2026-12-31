@@ -74,11 +74,6 @@ export const PatchcenterUpdated = "patchcenter:updated";
 export const PublishListingChanged = "publish:listing-changed";
 
 /**
- * Name of the custom event "publish:progress".
- */
-export const PublishProgress = "publish:progress";
-
-/**
  * Name of the custom event "search:hits".
  */
 export const SearchHits = "search:hits";

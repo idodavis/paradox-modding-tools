@@ -66,6 +66,13 @@ export function CrashedLastRun(): $CancellablePromise<boolean> {
 }
 
 /**
+ * DismissJob drops a failed job. One that runs stays.
+ */
+export function DismissJob(kind: $models.JobKind, id: string): $CancellablePromise<void> {
+    return $Call.ByID(2564190528, kind, id);
+}
+
+/**
  * FindDialogFolder returns the folder that a system dialog opens in to replace a path, or "" to
  * leave it to the system.
  */
@@ -119,7 +126,7 @@ export function ListSettings(): $CancellablePromise<$models.Setting[] | null> {
 /**
  * OpenLayout closes the app windows of the workspace that is left, which keep their parts, and
  * opens those of another, with every app window that was open when PMT closed. No workspace is "".
- * The failed jobs of the one that is left go, but a release's stays.
+ * The failed jobs of the one that is left go, but a release's and an upload's stay.
  */
 export function OpenLayout(workspaceID: string): $CancellablePromise<void> {
     return $Call.ByID(1220620885, workspaceID);

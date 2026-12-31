@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as workspace$0 from "../workspace/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -135,10 +139,19 @@ export function ListUpload(modID: string, listingKey: string): $CancellablePromi
 }
 
 /**
- * Publish uploads modID's listing to the Steam Workshop, creating the item when none is linked and
- * emitting [EventProgress].
+ * ListUploadSteps returns the steps of an upload in their order.
  */
-export function Publish(modID: string, listingKey: string, visibility: string): $CancellablePromise<void> {
+export function ListUploadSteps(): $CancellablePromise<$models.UploadStep[] | null> {
+    return $Call.ByID(735334945);
+}
+
+/**
+ * Publish uploads modID's listing to the Steam Workshop, creating the item when none is linked. It
+ * is a job whose id is "workspace:mod:listing key", and goes on when another workspace opens. While
+ * one upload runs, a second is refused. It returns false for an upload that [Service.StopUpload]
+ * stopped.
+ */
+export function Publish(modID: string, listingKey: string, visibility: string): $CancellablePromise<boolean> {
     return $Call.ByID(3282621798, modID, listingKey, visibility);
 }
 
@@ -157,10 +170,19 @@ export function ReadListing(modID: string, listingKey: string): $CancellableProm
 }
 
 /**
- * RemovePreview removes an image or video preview from a listing's gallery.
+ * RemoveVideo returns the edit that removes a video from a listing's gallery. An image is a file of
+ * its own, which is removed by deleting it.
  */
-export function RemovePreview(modID: string, listingKey: string, preview: $models.Preview): $CancellablePromise<void> {
-    return $Call.ByID(2893538101, modID, listingKey, preview);
+export function RemoveVideo(modID: string, listingKey: string, videoURL: string): $CancellablePromise<workspace$0.FileEdit> {
+    return $Call.ByID(807983230, modID, listingKey, videoURL);
+}
+
+/**
+ * StopUpload stops the running upload and waits for its end, which for a new item comes once its id
+ * is written. It returns what the user should know of it, or "" where nothing was stopped.
+ */
+export function StopUpload(): $CancellablePromise<string> {
+    return $Call.ByID(2684114026);
 }
 
 /**

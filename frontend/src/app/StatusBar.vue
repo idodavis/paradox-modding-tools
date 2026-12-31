@@ -32,6 +32,7 @@ import { stateQuery, useRescan } from "@/queries/workspace";
 import { describeLimit, useAgentStore } from "@/stores/agent";
 import { useCompletionStore } from "@/stores/completion";
 import { useEditorStore } from "@/stores/editor";
+import { useUploadStore } from "@/stores/uploads";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 
 import LICENSE from "../../../LICENSE?raw";
@@ -47,6 +48,7 @@ const windows = useWindowsStore();
 const agent = useAgentStore();
 const completion = useCompletionStore();
 const editor = useEditorStore();
+const uploads = useUploadStore();
 
 const page = computed<Page | undefined>(() => (route.name ? PAGES[route.name] : undefined));
 // A workspace page's help is followed by the agent pane's.
@@ -118,7 +120,9 @@ const isListingReleases = shallowRef(false);
 const isDownloaded = shallowRef(false);
 const { mutate: restart } = useMutation({
   mutation: async () => {
-    if (await saveUnsaved("Restarting PMT")) await app.RestartToInstall();
+    if (!(await saveUnsaved("Restarting PMT"))) return;
+    if (!(await uploads.confirmStop("Restarting PMT", "Stop it and restart"))) return;
+    await app.RestartToInstall();
   },
 });
 /** Downloads the given release, or the update for "", and restarts into it. */
@@ -169,6 +173,7 @@ const FAILURES: Partial<Record<JobKind, string>> = {
   [JobKind.JobGit]: "Git failed",
   [JobKind.JobDigest]: "Digest not fetched",
   [JobKind.JobRelease]: "Release not downloaded",
+  [JobKind.JobUpload]: "Upload failed",
 };
 const { data: jobs } = useQuery(jobsQuery);
 const failed = computed(() => (jobs.value ?? []).filter((job) => job.error));
@@ -199,6 +204,16 @@ function describeJob({ title, step, percent }: Job): string {
   if (!step) return `${title}…`;
 
   return `${title}: ${step}${percent < 0 ? "" : ` ${percent}%`}`;
+}
+
+const { mutate: dismiss } = useMutation({
+  mutation: (job: Job) => app.DismissJob(job.kind, job.id),
+});
+
+/** Opens Publish at the listing of an upload, whose workspace may not be the open one. */
+function showUpload({ id: jobId }: Job): void {
+  const [id = "", mod, listing] = jobId.split(":");
+  void router.push({ name: "publish", params: { id }, query: { mod, listing } });
 }
 
 const others = computed(() =>
@@ -345,21 +360,43 @@ const LAUNCH = findCommand("game.launch");
           <li v-for="(job, index) in listed" :key="index" class="flex flex-col items-start gap-2">
             <span class="tabular-nums">{{ job.error ? job.title : describeJob(job) }}</span>
             <p v-if="job.error" class="wrap-anywhere text-toned">{{ job.error }}</p>
-            <UButton
-              v-if="job.kind === JobKind.JobGit"
-              label="Show what git prints"
-              size="xs"
-              @click="
-                editor.showPanel('output');
-                close();
-              "
-            />
-            <UButton
-              v-if="job.kind === JobKind.JobWiki && job.error"
-              label="Retry"
-              size="xs"
-              @click="wikiApi.Refresh()"
-            />
+            <div class="flex flex-wrap gap-2 empty:hidden">
+              <UButton
+                v-if="job.kind === JobKind.JobGit"
+                label="Show what git prints"
+                size="xs"
+                @click="
+                  editor.showPanel('output');
+                  close();
+                "
+              />
+              <UButton
+                v-if="job.kind === JobKind.JobWiki && job.error"
+                label="Retry"
+                size="xs"
+                @click="wikiApi.Refresh()"
+              />
+              <template v-if="job.kind === JobKind.JobUpload">
+                <UButton
+                  label="Open Publish"
+                  size="xs"
+                  @click="
+                    showUpload(job);
+                    close();
+                  "
+                />
+                <UButton
+                  v-if="!job.error"
+                  label="Stop"
+                  size="xs"
+                  color="error"
+                  variant="soft"
+                  :loading="uploads.isStopping"
+                  @click="uploads.stop()"
+                />
+              </template>
+              <UButton v-if="job.error" label="Dismiss" size="xs" @click="dismiss(job)" />
+            </div>
           </li>
         </ul>
       </template>

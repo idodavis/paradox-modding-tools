@@ -66,6 +66,8 @@ const view = shallowRef("visual");
 const chosen = shallowRef(false);
 const lossy = shallowRef(false);
 const html = shallowRef<string>();
+// The BBCode that the visual editor was drawn from, or last made.
+let visualText = "";
 // Counts the drawings, so one that ends late is dropped.
 let drawing = 0;
 const visual = useTemplateRef("visual");
@@ -102,7 +104,9 @@ const exportItems = computed<DropdownMenuItem[][]>(() => [
 const { mutate: convert } = useMutation({
   mutation: (text: string) => publish.ToBBCode(text),
   onSuccess: (bbcode, text) => {
-    if (text === html.value && bbcode !== description.value) description.value = bbcode;
+    if (text !== html.value || bbcode === description.value) return;
+    visualText = bbcode;
+    description.value = bbcode;
   },
 });
 const { mutate: copyAs } = useMutation({
@@ -133,19 +137,24 @@ watch([() => modId, () => listingKey], () => {
   chosen.value = false;
   view.value = "visual";
 });
-// The description is drawn again when the listing or the view changes, never while the user types.
 watch([() => modId, () => listingKey, view], () => showDescription(description.value), {
   immediate: true,
+});
+// What is typed here is not drawn again, which would move the caret. Another text is, as an agent's.
+watch(description, (text) => {
+  if (text !== visualText) void showDescription(text);
 });
 
 /** showDescription draws BBCode in the visual editor and notes whether the editor would change it. */
 async function showDescription(bbcode: string): Promise<void> {
   if (view.value !== "visual") return;
   const turn = ++drawing;
+  visualText = bbcode;
 
   // An open editor would take the new text as an edit.
   html.value = undefined;
   const drawn = await loadQuery(htmlQuery(bbcode));
+  if (turn !== drawing) return;
   html.value = drawn;
   await nextTick();
   const visualEditor = await until(editor).toBeTruthy({ timeout: 2000 });
@@ -173,10 +182,8 @@ function change(text: string): void {
 
 /** copySteamText starts the description from Steam's text. */
 function copySteamText(): void {
-  const text = steamText.value;
-  description.value = text;
+  description.value = steamText.value;
   chosen.value = false;
-  void showDescription(text);
 }
 </script>
 

@@ -115,6 +115,12 @@ func (s *Service) findListing(
 		return nil, workspace.Mod{}, Listing{}, err
 	}
 
+	// The workspace has a changed descriptor only a moment after the disk. One that cannot be read
+	// stays as the workspace has it.
+	if descriptor, err := game.ReadDescriptor(ws.Game, mod.Folder); err == nil {
+		mod.Descriptor = descriptor
+	}
+
 	dir, err := findListingFolder(mod.Folder, listingKey)
 	if err != nil {
 		return nil, workspace.Mod{}, Listing{}, err
@@ -365,17 +371,8 @@ func (s *Service) writeRecord(
 	mod.Descriptor.Version = listing.Version
 	mod.Descriptor.SupportedVersion = listing.SupportedVersion
 	mod.Descriptor.Thumbnail = listing.Thumbnail
-	if err := ws.WriteDescriptor(mod.ID, mod.Descriptor); err != nil {
-		return err
-	}
 
-	if listing.WorkshopID == current.WorkshopID {
-		return nil
-	}
-
-	mod.WorkshopID = listing.WorkshopID
-
-	return s.Workspace.UpdateMod(ws.ID, mod.Mod)
+	return ws.WriteDescriptor(mod.ID, mod.Descriptor)
 }
 
 func toSentTags(listing Listing) []string {
@@ -576,9 +573,7 @@ func (s *Service) LinkItem(modID, listingKey, item string) error {
 		return err
 	}
 
-	listing := current
-	listing.WorkshopID = workshopID
-	if err := s.writeChanges(ws, mod, current, listing); err != nil {
+	if err := s.writeWorkshopID(ws, mod, listingKey, workshopID); err != nil {
 		return err
 	}
 
@@ -590,6 +585,43 @@ func (s *Service) LinkItem(modID, listingKey, item string) error {
 	application.Get().Event.Emit(EventListingChanged, modID)
 
 	return nil
+}
+
+// writeWorkshopID writes the Workshop item of a mod's listing and nothing else of it. The
+// workspace may be closed, and the files are read again, since they may have been edited.
+func (s *Service) writeWorkshopID(
+	ws *workspace.Workspace, mod workspace.Mod, listingKey, workshopID string,
+) error {
+	if listingKey != "" {
+		file := files.Join(resolveListingFolder(mod.Folder, listingKey), listingFile)
+		listing, err := app.ReadJSON[Listing](file)
+		if err != nil {
+			return err
+		}
+
+		listing.WorkshopID = workshopID
+
+		return app.WriteJSON(file, toRecord(listing))
+	}
+
+	descriptor, err := game.ReadDescriptor(ws.Game, mod.Folder)
+	if err == nil {
+		descriptor.WorkshopID = workshopID
+		err = ws.WriteDescriptor(mod.ID, descriptor)
+	}
+
+	return errors.Join(err, s.Workspace.UpdateRecord(ws.ID, func(record *app.Workspace) error {
+		position := slices.IndexFunc(record.Mods, func(other app.Mod) bool {
+			return other.ID == mod.ID
+		})
+		if position < 0 {
+			return fmt.Errorf("the mod %s is no longer in its workspace", mod.Descriptor.Name)
+		}
+
+		record.Mods[position].WorkshopID = workshopID
+
+		return nil
+	}))
 }
 
 func toWorkshopID(item string) (string, error) {

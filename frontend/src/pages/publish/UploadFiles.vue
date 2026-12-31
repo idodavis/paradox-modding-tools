@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy } from "es-toolkit";
-import { computed, shallowRef } from "vue";
+import { computed, shallowRef, watch } from "vue";
 
 import { bytes, describeCount } from "@/lib/format";
 import { ignoreQuery, ignoreRulesQuery, uploadQuery } from "@/queries/publish";
@@ -61,11 +61,26 @@ const tabs = computed(() => [
   },
 ]);
 
+// The mod's own patterns as typed, while the file has others.
+const typed = shallowRef<string>();
 // Writes the patterns to the file, then lists again what an upload sends.
 const { mutate: writeIgnore } = useMutation({
   mutation: (text: string) => publish.WriteIgnore(mod.id, text),
-  onSuccess: () => Promise.all([refetchIgnore(), refetchUpload()]),
+  onSuccess: async (_, text) => {
+    await Promise.all([refetchIgnore(), refetchUpload()]);
+    if (typed.value === text) typed.value = undefined;
+  },
 });
+// Escape takes the box away without a blur.
+watch(open, (isOpen) => !isOpen && save());
+
+function type(text: string): void {
+  typed.value = text === (ignore.value ?? "") ? undefined : text;
+}
+
+function save(): void {
+  if (typed.value !== undefined) writeIgnore(typed.value);
+}
 </script>
 
 <template>
@@ -134,12 +149,12 @@ const { mutate: writeIgnore } = useMutation({
         <section class="flex flex-col gap-2">
           <span class="text-12 font-medium text-toned">The Mod's Own Patterns</span>
           <UTextarea
-            :model-value="ignore ?? ''"
-            :model-modifiers="{ lazy: true }"
+            :model-value="typed ?? ignore ?? ''"
             :rows="6"
             placeholder="Gitignore patterns, one per line, such as gfx/source/**"
             class="w-full font-mono"
-            @update:model-value="writeIgnore(`${$event}`)"
+            @update:model-value="type(`${$event}`)"
+            @blur="save()"
           />
           <span class="text-11 text-dimmed">
             Kept in <span class="font-mono text-toned">.workshop-ignore</span> in the mod's folder.

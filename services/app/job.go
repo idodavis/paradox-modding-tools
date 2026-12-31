@@ -37,6 +37,7 @@ const (
 	JobGit     JobKind = "git"
 	JobDigest  JobKind = "digest"
 	JobRelease JobKind = "release"
+	JobUpload  JobKind = "upload"
 )
 
 // Jobs holds the jobs of every service. Its zero value holds none, and it is safe for use by
@@ -48,16 +49,12 @@ type Jobs struct {
 }
 
 // Run runs a job to its end and returns the error of its work. The work reports its step and
-// percent, which is -1 where it is not known. A job that failed stays until it runs again or
-// [Service.OpenLayout] drops it, but one that was canceled goes.
+// percent, which is -1 where it is not known. A job that failed stays until it runs again, or
+// [Service.DismissJob] or [Service.OpenLayout] drops it, but one that was canceled goes.
 func (j *Jobs) Run(job Job, work func(report func(step string, percent int)) error) error {
 	job.Percent = -1
-	j.change(func() {
-		j.jobs = slices.DeleteFunc(j.jobs, func(other *Job) bool {
-			return other.Error != "" && other.Kind == job.Kind && other.ID == job.ID
-		})
-		j.jobs = append(j.jobs, &job)
-	})
+	j.dismiss(job.Kind, job.ID)
+	j.change(func() { j.jobs = append(j.jobs, &job) })
 
 	err := work(func(step string, percent int) {
 		j.change(func() { job.Step, job.Percent = step, percent })
@@ -73,6 +70,14 @@ func (j *Jobs) Run(job Job, work func(report func(step string, percent int)) err
 	})
 
 	return err
+}
+
+func (j *Jobs) dismiss(kind JobKind, id string) {
+	j.change(func() {
+		j.jobs = slices.DeleteFunc(j.jobs, func(job *Job) bool {
+			return job.Error != "" && job.Kind == kind && job.ID == id
+		})
+	})
 }
 
 // change makes a change, and sends one event for all the changes of a tenth of a second.
@@ -92,6 +97,11 @@ func (j *Jobs) change(apply func()) {
 		j.mu.Unlock()
 		application.Get().Event.Emit(EventJobsChanged)
 	})
+}
+
+// DismissJob drops a failed job. One that runs stays.
+func (s *Service) DismissJob(kind JobKind, id string) {
+	s.Jobs.dismiss(kind, id)
 }
 
 // ListJobs returns the jobs that run and those that failed, the oldest first.

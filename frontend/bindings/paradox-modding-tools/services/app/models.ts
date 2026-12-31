@@ -89,6 +89,7 @@ export enum JobKind {
     JobGit = "git",
     JobDigest = "digest",
     JobRelease = "release",
+    JobUpload = "upload",
 };
 
 /**

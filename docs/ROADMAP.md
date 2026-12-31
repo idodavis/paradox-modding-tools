@@ -46,6 +46,7 @@ feature request.
 ### Outside PMT
 
 - **A language server (LSP)**, so other editors get PMT's hover, completion, go to definition and checks.
+- **A converter between Markdown and Steam's BBCode** as a package of its own, with a page where anybody can use it.
 
 ## Long term
 

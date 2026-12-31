@@ -117,18 +117,6 @@ export interface Preview {
 }
 
 /**
- * Progress reports one step of a Steam Workshop upload.
- */
-export interface Progress {
-    /**
-     * Step is preparing, uploading, committing or done.
-     */
-    "step": string;
-    "done": number;
-    "total": number;
-}
-
-/**
  * Tags holds the category and version Workshop tags a listing may carry.
  */
 export interface Tags {
@@ -144,3 +132,21 @@ export interface Upload {
     "bytes": number;
     "excluded": { [_ in string]?: string } | null;
 }
+
+/**
+ * UploadStep is what an upload is at, in the words the user reads.
+ */
+export enum UploadStep {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The steps of an upload, in their order.
+     */
+    UploadPreparing = "Preparing the upload",
+    UploadSending = "Sending files to Steam",
+    UploadSaving = "Saving the page and note",
+    UploadFinishing = "Finishing",
+};

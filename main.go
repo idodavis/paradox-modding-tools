@@ -79,7 +79,7 @@ func run() error {
 	}
 	searchService := &search.Service{Workspace: workspaceService}
 	publishService := &publish.Service{
-		Workspace: workspaceService, Git: gitService, Fetch: fetchClient,
+		Workspace: workspaceService, Git: gitService, Fetch: fetchClient, Jobs: jobs,
 	}
 	mcpService := &mcp.Service{
 		Workspace: workspaceService, Editor: editorService, Health: healthService,

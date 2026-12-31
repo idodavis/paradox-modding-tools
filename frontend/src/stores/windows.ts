@@ -17,6 +17,7 @@ import * as app from "@services/app/service";
 import type { Place } from "@services/workspace/models";
 
 import { useEditorStore, type Source } from "./editor";
+import { useUploadStore } from "./uploads";
 import { useWorkspaceStore, VANILLA } from "./workspace";
 
 /** A wiki page by its title, or a lexicon row by its database and key. */
@@ -64,6 +65,7 @@ export const useWindowsStore = defineStore("windows", () => {
     mutation: async () => {
       if (IS_MAIN_WINDOW) {
         if (!(await saveUnsaved("Closing PMT"))) return;
+        if (!(await useUploadStore().confirmStop("Closing PMT", "Stop it and close"))) return;
       } else {
         const editor = useEditorStore();
         await letGo(THIS_WINDOW);

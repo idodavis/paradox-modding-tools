@@ -69,7 +69,7 @@ func (s *Service) Layout() Layout {
 
 // OpenLayout closes the app windows of the workspace that is left, which keep their parts, and
 // opens those of another, with every app window that was open when PMT closed. No workspace is "".
-// The failed jobs of the one that is left go, but a release's stays.
+// The failed jobs of the one that is left go, but a release's and an upload's stay.
 func (s *Service) OpenLayout(workspaceID string) {
 	s.opening.Lock()
 	defer s.opening.Unlock()
@@ -87,7 +87,7 @@ func (s *Service) OpenLayout(workspaceID string) {
 	// The other workspace opens after this call, so none of these failures is its own.
 	s.Jobs.change(func() {
 		s.Jobs.jobs = slices.DeleteFunc(s.Jobs.jobs, func(job *Job) bool {
-			return job.Error != "" && job.Kind != JobRelease
+			return job.Error != "" && job.Kind != JobRelease && job.Kind != JobUpload
 		})
 	})
 

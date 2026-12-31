@@ -21,12 +21,21 @@ import (
 
 // Progress reports one step of a Steam Workshop upload.
 type Progress struct {
-	// Step is preparing, uploading, committing or done.
-	Step string `json:"step"`
-
-	Done  int64 `json:"done"`
-	Total int64 `json:"total"`
+	Step  UploadStep `json:"step"`
+	Done  int64      `json:"done"`
+	Total int64      `json:"total"`
 }
+
+// UploadStep is what an upload is at, in the words the user reads.
+type UploadStep string
+
+// The steps of an upload, in their order.
+const (
+	UploadPreparing UploadStep = "Preparing the upload"
+	UploadSending   UploadStep = "Sending files to Steam"
+	UploadSaving    UploadStep = "Saving the page and note"
+	UploadFinishing UploadStep = "Finishing"
+)
 
 // Client is a connection to the game's own copy of Steam's shared library.
 type Client struct {
@@ -52,13 +61,6 @@ const (
 	pollInterval    = 100 * time.Millisecond
 	downloadTimeout = 10 * time.Minute
 	watchLink       = "https://www.youtube.com/watch?v="
-)
-
-const (
-	stepPreparing  = "preparing"
-	stepUploading  = "uploading"
-	stepCommitting = "committing"
-	stepDone       = "done"
 )
 
 // The call results Steam fills in: callback ids, sizes and the offsets of the fields read. Offsets
@@ -124,7 +126,9 @@ var (
 	visibilities = []string{"public", "friends", "private", "unlisted"}
 
 	// updateSteps maps Steam's update statuses to upload steps. Status 0 is no job.
-	updateSteps = []string{"", stepPreparing, stepPreparing, stepUploading, stepUploading, stepCommitting}
+	updateSteps = []UploadStep{
+		"", UploadPreparing, UploadPreparing, UploadSending, UploadSending, UploadSaving,
+	}
 )
 
 var api struct {
@@ -340,7 +344,7 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 		return err
 	}
 
-	progress(Progress{Step: stepPreparing})
+	progress(Progress{Step: UploadPreparing})
 
 	// Steam may not yet answer a query for a newly created item.
 	details := Details{Previews: []Preview{}, DLC: []string{}}
@@ -397,7 +401,7 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 		return err
 	}
 
-	progress(Progress{Step: stepDone, Done: int64(total), Total: int64(total)})
+	progress(Progress{Step: UploadFinishing, Done: int64(total), Total: int64(total)})
 
 	return nil
 }

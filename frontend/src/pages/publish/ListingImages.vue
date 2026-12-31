@@ -6,6 +6,7 @@ import FileSelector, { IMAGES } from "@/components/FileSelector.vue";
 import { fileUrl } from "@/lib/file";
 import { bytes, describeCount, describePicture, plural } from "@/lib/format";
 import { headerQuery } from "@/queries/workspace";
+import { offerUndo, useUndoStore } from "@/stores/undo";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Comparison, Listing, Preview } from "@services/publish/models";
 import * as publish from "@services/publish/service";
@@ -31,6 +32,7 @@ const {
 }>();
 
 const workspace = useWorkspaceStore();
+const undo = useUndoStore();
 const link = shallowRef("");
 const linking = shallowRef(false);
 // The picture stays set while the dialog closes.
@@ -78,12 +80,20 @@ const viewTitle = computed(() => {
   return `${preview.kind === "video" ? "Video" : "Picture"} ${place} of ${previews.value.length}`;
 });
 
-// Each of these sends publish:listing-changed, which reloads the listing.
+// Each of these changes the mod's files, which reloads the listing.
 const { mutate: add } = useMutation({
   mutation: (preview: Preview) => publish.AddPreview(modId, listingKey, preview),
 });
 const { mutate: remove } = useMutation({
-  mutation: (preview: Preview) => publish.RemovePreview(modId, listingKey, preview),
+  mutation: async ({ kind, path, url }: Preview) => {
+    const step =
+      kind === "video"
+        ? await undo.edit("Removed a video", async () => [
+            await publish.RemoveVideo(modId, listingKey, url),
+          ])
+        : await undo.move("Removed a picture", [{ from: path, to: "" }]);
+    if (step) offerUndo(step, kind === "video" ? "Video removed" : "Picture removed");
+  },
 });
 const { mutate: importPreviews, isLoading: importing } = useMutation({
   mutation: () => publish.FetchPreviews(modId, listingKey),

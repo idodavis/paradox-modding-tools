@@ -18,7 +18,8 @@ import type { Fix } from "@services/editor/models";
 import type { Place } from "@services/workspace/models";
 import AddModsDialog from "@/components/AddModsDialog.vue";
 import { confirm, copyText, reportError, toast } from "@/lib/feedback";
-import { list, plural } from "@/lib/format";
+import { describeItems, nameOf } from "@/lib/file";
+import { describeError, list, plural } from "@/lib/format";
 import { toAddedMod } from "@/lib/modFields";
 import { loadQuery } from "@/lib/query";
 import {
@@ -35,7 +36,7 @@ import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
 import { STAGE, useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
-import { offerUndo, useUndoStore, type Direction } from "@/stores/undo";
+import { nameLeft, offerUndo, useUndoStore, type Direction } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 
@@ -386,15 +387,25 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-trash-2",
     color: "error",
     when: canChange,
-    onSelect: actOn(activeFile, (place) => run(() => trashFile(place.path, place.relativePath))),
+    onSelect: actOn(activeFile, (place) => run(() => trashFiles([place.path], place.relativePath))),
   },
   {
     id: "file.copyPath",
     heading: "Files and Tabs",
-    label: "Copy the path",
+    label: "Copy path",
     icon: "i-lucide-copy",
     when: hasFile,
     onSelect: actOn(activeFile, (place) => run(() => copyText(place.path, "Path", place.path))),
+  },
+  {
+    id: "file.copyRelativePath",
+    heading: "Files and Tabs",
+    label: "Copy relative path",
+    icon: "i-lucide-clipboard-list",
+    when: hasFile,
+    onSelect: actOn(activeFile, ({ relativePath }) =>
+      run(() => copyText(relativePath, "Path", relativePath)),
+    ),
   },
   {
     id: "file.reveal",
@@ -907,25 +918,36 @@ export function canCopyToMod(places: Place[]): boolean {
   );
 }
 
+/** How many files a copy makes without asking first. */
+const MANY_FILES = 50;
+const MAX_OPENED = 10;
+
 /**
- * Copies files of the game or of other mods into a mod as one step, and opens the copies. A file
- * the mod has already is reported, and the others are still copied.
+ * Copies files and folders of the game or of other mods into a mod as one step, each file to its
+ * own path, and opens the first copies. What the mod has already is named, and the rest is still
+ * copied. The user picks the mod if none is given.
  */
-export function copyToMod(places: Place[]): void {
-  chooseMod("file.copyToMod", "Choose the mod to copy into", listCopyTargets(places), (modId) =>
+export function copyToMod(places: Place[], modId = ""): void {
+  const mods = modId ? [modId] : listCopyTargets(places);
+  pickMod("file.copyToMod", "Choose the mod to copy into", mods, (target) =>
     run(async () => {
-      const paths: string[] = [];
-      for (const place of places) {
-        await workspaceApi.CreateCopy(place.path, modId).then(
-          (path) => paths.push(path),
-          (error: unknown) => reportError(error, "command"),
+      const copies: string[] = [];
+      const left: string[] = [];
+      const paths = (await listCopied(places)) ?? [];
+      await flushTexts();
+      for (const path of paths) {
+        await workspaceApi.CreateCopy(path, target).then(
+          (copy) => copies.push(copy),
+          (error: unknown) => left.push(describeError(error)),
         );
       }
 
-      if (!paths.length) return;
-      const owner = useWorkspaceStore().originName(modId);
-      await useUndoStore().recordMade(`Copied ${plural(paths.length, "file")} to ${owner}`, paths);
-      for (const path of paths) {
+      if (left.length) nameLeft(left);
+      if (!copies.length) return;
+      const owner = useWorkspaceStore().originName(target);
+      const label = `Copied ${plural(copies.length, "file")} to ${owner}`;
+      offerUndo(await useUndoStore().recordMade(label, copies), label);
+      for (const path of copies.slice(0, MAX_OPENED)) {
         const copy = await loadQuery(placeQuery(path));
         if (copy) useEditorStore().show(copy);
       }
@@ -933,8 +955,40 @@ export function copyToMod(places: Place[]): void {
   );
 }
 
-/** chooseMod runs an action on the only mod of the given ids, or has the palette ask which when there are more. */
-function chooseMod(id: string, label: string, mods: string[], act: (modId: string) => void): void {
+/** Copies files and folders into a folder of a mod as one step. */
+export function copyToFolder(places: Place[], folder: string): void {
+  run(async () => {
+    if (!(await listCopied(places))) return;
+    await flushTexts();
+    const paths = places.map(({ path }) => path);
+    const copies = (await workspaceApi.CopyTo(paths, folder)) ?? [];
+    await useUndoStore().recordMade(`Copied ${describeItems(places)}`, copies);
+  });
+}
+
+/** Lists the files that a copy of files and folders makes, or null if they are many and the user declines. */
+async function listCopied(places: Place[]): Promise<string[] | null> {
+  const held = await Promise.all(
+    places.map(async ({ isDir, path }) => (isDir ? await workspaceApi.ListFiles(path) : [path])),
+  );
+  const paths = held.flatMap((listed) => listed ?? []);
+  if (paths.length <= MANY_FILES) return paths;
+  const isAgreed = await confirm.open({
+    title: `Copy ${plural(paths.length, "file")}?`,
+    body: `They are in ${list(places.map(({ name }) => name))}.`,
+    confirm: "Copy",
+  });
+
+  return isAgreed ? paths : null;
+}
+
+/** Runs an action on the only mod of the given ids, or has the palette ask which when there are more. */
+export function pickMod(
+  id: string,
+  label: string,
+  mods: string[],
+  act: (modId: string) => void,
+): void {
   const [only] = mods;
   if (mods.length === 1 && only) {
     act(only);
@@ -986,7 +1040,7 @@ export function overrideEntry(
   modId?: string,
 ): Promise<void> {
   return new Promise((settle) => {
-    chooseMod(
+    pickMod(
       "editor.override",
       "Choose the mod to override in",
       modId ? [modId] : listCopyTargets([place]),
@@ -1037,17 +1091,23 @@ export function findGameCopy(place: Place, copies: Place[] | null | undefined): 
 }
 
 /**
- * Asks whether to move a file or folder to PMT's trash, moves it and offers to bring it back.
- * Returns whether it went. The question ends with the given consequence.
+ * Asks whether to move files and folders to PMT's trash, moves them as one step and offers to bring
+ * them back. Returns the paths that went. The question ends with the given consequence.
  */
-export async function trashFile(path: string, label: string, consequence = ""): Promise<boolean> {
-  const body = `${label} goes to PMT's trash.${consequence}`;
+export async function trashFiles(
+  paths: string[],
+  label: string,
+  consequence = "",
+): Promise<string[]> {
+  const body = `${label} ${paths.length > 1 ? "go" : "goes"} to PMT's trash.${consequence}`;
   if (!(await confirm.open({ title: "Delete?", body, confirm: "Delete", destructive: true })))
-    return false;
-  const step = await useUndoStore().move(`Deleted ${label}`, [{ from: path, to: "" }]);
-  if (step) offerUndo(step, "Deleted", label);
+    return [];
+  const moves = paths.map((from) => ({ from, to: "" }));
+  const step = await useUndoStore().move(`Deleted ${label}`, moves);
+  const gone = step?.moves.map(({ from }) => from) ?? [];
+  if (step) offerUndo(step, "Deleted", gone.length < paths.length ? list(gone.map(nameOf)) : label);
 
-  return !!step;
+  return gone;
 }
 
 /**

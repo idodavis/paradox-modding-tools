@@ -663,8 +663,8 @@ func TestServiceReadsOpenWorkspace(t *testing.T) {
 
 	modFolder := ws.Order[0].Folder
 	children, err := wsp.ListFolder(modFolder)
-	if err != nil || len(children) != 5 || !children[0].IsDir ||
-		children[4].Name != "descriptor.mod" || children[4].IsDir {
+	if err != nil || len(children) != 4 || !children[0].IsDir ||
+		children[3].Name != "descriptor.mod" || children[3].IsDir {
 		t.Errorf("mod entries = %+v, %v", children, err)
 	}
 

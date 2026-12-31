@@ -82,6 +82,17 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     },
   });
 
+  /** What the drag under way in this app window carries. The browser tells it only at the drop. */
+  const dragged = shallowRef<Place[]>([]);
+
+  /** Puts files and folders in a drag, to be moved, copied or opened where they are dropped. */
+  function carry(event: DragEvent, places: Place[]): void {
+    if (!event.dataTransfer) return;
+    dragged.value = places;
+    event.dataTransfer.effectAllowed = "copyMove";
+    event.dataTransfer.setData(FILE_DRAG, JSON.stringify(places.map(({ path }) => path)));
+  }
+
   const failure = shallowRef<{ id: string; reason: string } | null>(null);
   Events.On("workspace:failed", ({ data }) => (failure.value = { id: id.value, reason: data }));
   Events.On("workspace:opened", () => (failure.value = null));
@@ -242,6 +253,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   return {
+    dragged,
+    carry,
     failure,
     activeId,
     isOpen,

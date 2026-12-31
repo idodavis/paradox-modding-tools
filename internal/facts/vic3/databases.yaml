@@ -19,6 +19,9 @@ databases:
       character_event: character
 
   journal_entries:
+    group: Stories
+    icon: i-lucide-notebook-text
+    color: 108
     subgroup: group
     fires:
       - on_weekly_pulse/random_events/any number
@@ -29,21 +32,32 @@ databases:
       - on_yearly_pulse/events
 
   objective_subgoals:
+    group: Stories
     subgroup: category
 
   laws:
+    group: Politics
+    icon: i-lucide-gavel
+    color: 229
     picture: "{icon}"
     subgroup: group
     relations:
       unlocking_technologies: unlocked by
 
   law_groups:
+    group: Politics
     subgroup: law_group_category
 
   political_movements:
+    group: Politics
+    icon: i-lucide-megaphone
+    color: 108
     subgroup: category
 
   buildings:
+    group: Buildings
+    icon: i-lucide-building-complex
+    color: 229
     picture: "{icon}"
     painting: "{background}"
     subgroup: building_group
@@ -54,12 +68,16 @@ databases:
       unlocking_technologies: unlocked by
 
   building_groups:
+    group: Buildings
     kind: building_group
     relations:
       parent_group: part of
     parent: parent_group
 
   production_method_groups:
+    group: Buildings
+    icon: i-lucide-combine
+    color: 309
     picture: "{texture}"
     kind: production_method_group
     relations:
@@ -69,6 +87,9 @@ databases:
     fields:
       required_input_goods: key from goods
     source: docs
+    group: Buildings
+    icon: i-lucide-pickaxe
+    color: 98
     picture: "{texture}"
     kind: production_method
     relations:
@@ -85,9 +106,13 @@ databases:
       "**/building_employment_*_add": employs pop_types
 
   ship_name_definitions:
+    group: Military
     parent: clone_properties
 
   goods:
+    group: Market
+    icon: i-lucide-package
+    color: 206
     picture: "{texture}"
     subgroup: category
     kind: good
@@ -97,39 +122,59 @@ databases:
       default: key from goods
       entry: pop_need_entry
     source: observed
+    group: Market
+    icon: i-lucide-shopping-basket
+    color: 325
     kind: demand
     relations:
       entry/goods: consumes
 
   eras:
     label: technology era
+    group: Technology
     kind: era
 
   messages:
+    group: Interface
+    icon: i-lucide-bell
+    color: 98
     title_key: notification_*_name
     description_key: notification_*_desc
     kind: message
 
   modifier_type_definitions:
     label: modifier
+    group: Script
+    icon: i-lucide-variable
+    color: 262
     kind: modifier
 
   combat_unit_types:
+    group: Military
+    icon: i-lucide-bow-arrow
+    color: 108
     subgroup: group
     relations:
       unlocking_technologies: unlocked by
 
   mobilization_options:
+    group: Military
+    icon: i-lucide-backpack
+    color: 132
     subgroup: group
     relations:
       unlocking_technologies: unlocked by
 
   ship_types:
+    group: Military
+    icon: i-lucide-ship
+    color: 262
     subgroup: ship_group
     relations:
       unlocking_technologies: unlocked by
 
   ship_modifications:
+    group: Military
     subgroup: type
     relations:
       unlocking_technologies: unlocked by
@@ -137,16 +182,24 @@ databases:
   country_definitions:
     label: country
     plural: countries
+    group: Diplomacy
+    icon: i-lucide-flag
+    color: 108
     subgroup: country_type
 
   country_creation:
     label: releasable country
     plural: releasable countries
+    group: Diplomacy
 
   power_bloc_coa_pieces:
     label: power bloc coat of arms piece
+    group: Power Bloc
 
   technologies:
+    group: Technology
+    icon: i-lucide-flask-conical
+    color: 132
     picture: "{texture}"
     painting: gfx/interface/illustrations/tech_tree/illustration_tech_{category}
     subgroup: category
@@ -156,64 +209,88 @@ databases:
       unlocking_technologies: requires
 
   discrimination_traits:
+    group: Society
+    icon: i-lucide-drama
+    color: 132
     subgroup: type
 
   character_traits:
+    group: Characters
+    icon: i-lucide-star
+    color: 98
     subgroup: type
 
   map_data:
     any_case: true
+    group: Map
 
   army_dioramas:
     entry_modes: all
+    group: Map
 
   city_building_vfx:
     entry_modes: all
     label: city building effect
+    group: Map
 
   city_vfx:
     label: city effect
+    group: Map
 
   season_vfx:
     label: season effect
+    group: Map
 
   building_config:
     label: building on the map
     plural: buildings on the map
+    group: Map
 
   labels:
     label: terrain label
+    group: Map
 
   provinces:
     label: terrain manipulator province
+    group: Map
 
   strait_definitions:
     label: strait
+    group: Map
 
   heroes:
     label: power bloc statue figure
+    group: Map
 
   pedestals:
     label: power bloc statue pedestal
+    group: Map
 
   power_block_statues_accessories:
     label: power bloc statue accessory
     plural: power bloc statue accessories
+    group: Map
 
   mapeditor:
     label: map editor
+    plural: map editor
+    group: Map
 
   city_types:
     entry_modes: all
+    group: Map
 
   fleet_dioramas:
     entry_modes: all
+    group: Map
 
   fleet_entities:
     entry_modes: all
+    group: Map
 
   front_entities:
     entry_modes: all
+    group: Map
 
   post_effects:                     # posteffect_volumes = { posteffect_volume = { name = x } }
     files: gfx/map/post_effects
@@ -237,22 +314,27 @@ databases:
     files: data_binding
     key: field definition
     label: data binding macro
+    group: Interface
 
   loadingscreens:
     label: loading screen
+    group: Interface
 
   music_player_categories:
     files: music/music_player_categories
     key: field id
+    group: Interface
 
   tutorial_lessons:
     subgroup: chain
 
   glossary:
+    group: Interface
     second_keys_of: game_concepts
 
   themes:
     label: interface theme
+    group: Interface
     subgroup: category
 
   coat_of_arms:
@@ -266,21 +348,31 @@ databases:
     entry_modes: all
     label: character DNA
     plural: character DNA
+    group: Interface
+    icon: i-lucide-fingerprint-pattern
+    color: 98
 
   portraits_accessories:
     entry_modes: all
     label: portrait accessory
     plural: portrait accessories
+    group: Interface
+    icon: i-lucide-shirt
+    color: 132
 
   portrait_modifiers:
     entry_modes: all
 
   music:
     entry_modes: all
+    group: Interface
+    icon: i-lucide-music
+    color: 309
 
   main_themes:
     label: main theme music
     plural: main theme music
+    group: Interface
 
   notifications:
     entry_modes: all
@@ -298,6 +390,9 @@ databases:
     accepts: trigger block
     source: observed
     entry_modes: replace only       # a wiki says so
+    group: Script
+    icon: i-lucide-ruler
+    color: 182
 
   on_actions:
     single_fields: [trigger, effect]
@@ -305,6 +400,7 @@ databases:
   scripted_tests:
     files: tools/scripted_tests
     inside: tests
+    group: Script
 
   history:                          # GLOBAL = { create_country = { } }
     accepts: open block
@@ -314,6 +410,9 @@ databases:
     files: common/history/**
     key: none
     keep: all
+    group: Script
+    icon: i-lucide-calendar-days
+    color: 340
 
   short_key:                        # geographic_region_europe = { short_key = "europe" }
     files: common/geographic_regions
@@ -324,11 +423,17 @@ databases:
   static_modifiers:
     accepts: modifier block
     source: observed
+    group: Script
+    icon: i-lucide-badge-percent
+    color: 108
 
   flag_definitions:
     fields:
       flag_definition: flag_definition
     source: observed
+    group: Interface
+    icon: i-lucide-flag-triangle-right
+    color: 287
 
   ai_strategies:
     fields:
@@ -338,19 +443,26 @@ databases:
     source: observed
     label: AI strategy
     plural: AI strategies
+    group: Script
+    icon: i-lucide-cpu
+    color: 229
 
   ai_regional_objectives:
     label: AI regional objective
+    group: Script
 
   ai_ship_categories:
     label: AI ship category
     plural: AI ship categories
+    group: Script
 
   ai_strategic_region_stance_types:
     label: AI strategic region stance type
+    group: Script
 
   dlc_metadata:
     label: DLC
+    group: Script
 
   portrait_animations:
     fields:
@@ -366,36 +478,59 @@ databases:
       home_region: key from state_regions or "random" or string
       role: key from character_roles or character_template_role
     source: observed
+    group: Characters
+    icon: i-lucide-id-card
+    color: 218
 
   alert_groups:
+    group: Interface
     title_key: ag_*_name
     description_key: ag_*_desc
 
   alert_types:
+    group: Interface
+    icon: i-lucide-siren
+    color: 340
     title_key: alert_*_name
     description_key: alert_*_desc
 
   proposal_types:
+    group: Diplomacy
     title_key: "*_name"
     description_key: "*_desc"
 
   war_goal_types:
+    group: Military
+    icon: i-lucide-crosshair
+    color: 309
     title_key: war_goal_*
     description_key: war_goal_*_desc
 
   decrees:
+    group: Politics
+    icon: i-lucide-stamp
+    color: 120
     relations:
       unlocking_technologies: unlocked by
 
   parties:
+    group: Politics
+    icon: i-lucide-vote
+    color: 309
     relations:
       unlocking_technologies: unlocked by
 
   diplomatic_actions:
+    group: Diplomacy
+    icon: i-lucide-mail
+    color: 206
     relations:
       unlocking_technologies: unlocked by
 
   state_regions:                    # capped_resources = { building_iron_mine = 60 }
+    group: Map
+    icon: i-lucide-map-pin
+    color: red
     relations:
       arable_resources:
         relation: has resource
@@ -410,8 +545,310 @@ databases:
         amount: count
 
   pop_types:
+    group: Population
+    icon: i-lucide-hard-hat
+    color: 98
     picture: "{texture}"
 
   company_types:
+    group: Companies
+    icon: i-lucide-store
+    color: 229
     picture: "{icon}"
     painting: "{background}"
+
+  # The databases of which only the group is written, in the order of the groups.
+
+  objectives:
+    group: Stories
+    icon: i-lucide-target
+    color: 350
+
+  scripted_buttons:
+    group: Stories
+    icon: i-lucide-toggle-right
+    color: 229
+
+  scripted_progress_bars:
+    group: Stories
+    icon: i-lucide-gauge
+    color: 132
+
+  journal_entry_groups:
+    group: Stories
+
+  objective_subgoal_categories:
+    group: Stories
+
+  power_bloc_identities:
+    group: Power Bloc
+
+  power_bloc_principles:
+    group: Power Bloc
+
+  power_bloc_principle_groups:
+    group: Power Bloc
+
+  power_bloc_names:
+    group: Power Bloc
+
+  ideologies:
+    group: Politics
+    icon: i-lucide-brain
+    color: 182
+
+  interest_groups:
+    group: Politics
+    icon: i-lucide-chart-pie
+    color: 98
+
+  interest_group_traits:
+    group: Politics
+    icon: i-lucide-medal
+    color: 262
+
+  government_types:
+    group: Politics
+    icon: i-lucide-lectern
+    color: 287
+
+  institutions:
+    group: Politics
+    icon: i-lucide-life-buoy
+    color: 206
+
+  amendments:
+    group: Politics
+    icon: i-lucide-list-plus
+    color: 132
+
+  legitimacy_levels:
+    group: Politics
+
+  political_movement_categories:
+    group: Politics
+
+  political_movement_pop_support:
+    group: Politics
+
+  political_lobbies:
+    group: Politics
+
+  political_lobby_appeasement:
+    group: Politics
+
+  prestige_goods:
+    group: Market
+    icon: i-lucide-gem
+    color: 293
+
+  buy_packages:
+    group: Market
+
+  combat_unit_groups:
+    group: Military
+
+  combat_unit_experience_levels:
+    group: Military
+
+  mobilization_option_groups:
+    group: Military
+
+  battle_conditions:
+    group: Military
+
+  naval_battle_conditions:
+    group: Military
+
+  naval_mission_types:
+    group: Military
+
+  commander_orders:
+    group: Military
+
+  commander_ranks:
+    group: Military
+
+  cohesion_levels:
+    group: Military
+
+  military_formation_flags:
+    group: Military
+
+  ship_groups:
+    group: Military
+
+  ship_modification_slots:
+    group: Military
+
+  ship_veterancy_levels:
+    group: Military
+
+  diplomatic_plays:
+    group: Diplomacy
+    icon: i-lucide-chess-knight
+    color: 350
+
+  treaty_articles:
+    group: Diplomacy
+    icon: i-lucide-signature
+    color: 98
+
+  subject_types:
+    group: Diplomacy
+    icon: i-lucide-umbrella
+    color: 132
+
+  country_formation:
+    group: Diplomacy
+    icon: i-lucide-puzzle
+    color: 293
+
+  dynamic_country_names:
+    group: Diplomacy
+    icon: i-lucide-type
+    color: 325
+
+  country_ranks:
+    group: Diplomacy
+
+  country_types:
+    group: Diplomacy
+
+  dynamic_treaty_names:
+    group: Diplomacy
+
+  diplomatic_catalysts:
+    group: Diplomacy
+
+  diplomatic_catalyst_categories:
+    group: Diplomacy
+
+  interest_tier_types:
+    group: Diplomacy
+
+  liberty_desire_levels:
+    group: Diplomacy
+
+  company_charter_types:
+    group: Companies
+
+  dynamic_company_names:
+    group: Companies
+
+  cultures:
+    group: Society
+    icon: i-lucide-amphora
+    color: 340
+
+  religions:
+    group: Society
+    icon: i-lucide-church
+    color: white
+
+  discrimination_trait_groups:
+    group: Society
+
+  acceptance_statuses:
+    group: Society
+
+  social_classes:
+    group: Society
+
+  social_hierarchies:
+    group: Society
+
+  opinion_modifiers:
+    group: Characters
+    icon: i-lucide-smile
+    color: 108
+
+  character_roles:
+    group: Characters
+
+  regional_exile_pools:
+    group: Characters
+
+  state_traits:
+    group: Map
+    icon: i-lucide-trees
+    color: green
+
+  geographic_regions:
+    group: Map
+    icon: i-lucide-land-plot
+    color: yellow
+
+  terrain:
+    group: Map
+    icon: i-lucide-mountain
+    color: green
+
+  strategic_regions:
+    group: Map
+
+  harvest_condition_types:
+    group: Map
+
+  terrain_manipulators:
+    group: Map
+
+  map_interaction_types:
+    group: Map
+
+  map_mode_defaults:
+    group: Map
+
+  map_notification_types:
+    group: Map
+
+  dynamic_country_map_colors:
+    group: Map
+
+  gradient_border_settings:
+    group: Map
+
+  travel_network:
+    group: Map
+
+  spline_network:
+    group: Map
+
+  route_graphics:
+    group: Map
+
+  military_route_graphics:
+    group: Map
+
+  city_centerpiece:
+    group: Map
+
+  front_graphics:
+    group: Map
+
+  air_graphics:
+    group: Map
+
+  flagship_ornaments:
+    group: Map
+
+  power_bloc_map_textures:
+    group: Map
+
+  zzz_clones:
+    group: Map
+
+  interface:
+    group: Interface
+
+  media_aliases:
+    group: Interface
+
+  culture_graphics:
+    group: Interface
+
+  sound:
+    group: Interface
+
+  console_command_macros:
+    group: Script

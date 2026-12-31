@@ -7,9 +7,12 @@ export {
 };
 
 export type {
+    Breadcrumb,
     ColorSite,
     Completion,
     CompletionList,
+    DatabaseGroup,
+    DefinitionList,
     DocumentSymbol,
     Fix,
     Fold,
@@ -19,7 +22,10 @@ export type {
     Legend,
     LexiconDatabase,
     LexiconRow,
+    ListedDatabase,
+    OriginDatabases,
     Renaming,
     Signature,
+    Subgroup,
     WorkspaceSymbol
 } from "./models.js";

@@ -10,6 +10,8 @@ import { matchQuery } from "@/lib/format";
 export interface GalleryChoice {
   value: string;
   label: string;
+  /** What tells it from others of its name, shown under the name. */
+  detail?: string;
   path?: string;
   color?: string;
 }
@@ -33,25 +35,31 @@ const {
 }>();
 const emit = defineEmits<{ pick: [value: string] }>();
 
-defineSlots<{
+const slots = defineSlots<{
   /** A choice's tile in place of its image or swatch, such as a texture recolored. */
   tile?: (props: { choice: GalleryChoice }) => unknown;
   /** A last cell of the grid, such as a choice of a custom color. */
   extra?: () => unknown;
 }>();
 
-// SHOWN is the most tiles drawn at once. A search finds the rest.
-const SHOWN = 60;
 const SIZES = {
-  square: { preview: "size-14", tile: "aspect-square", columns: "grid-cols-5" },
-  swatch: { preview: "size-9", tile: "h-7", columns: "grid-cols-6" },
+  square: { preview: "size-14", tile: "aspect-square", columns: 5 },
+  swatch: { preview: "size-9", tile: "h-7", columns: 6 },
 };
+const GAP = 8;
+/** What a tile is about as high as, until it is measured. */
+const TILE_HEIGHT = 80;
 
 const isOpen = shallowRef(false);
 const search = shallowRef("");
 const query = refDebounced(search, 150);
 const current = computed(() => choices.find((choice) => choice.value === value));
-const matches = computed(() => choices.filter((choice) => matchQuery(query.value, choice.label)));
+/** The choices found, and null for the last cell where there is one. */
+const cells = computed(() => [
+  ...choices.filter((choice) => matchQuery(query.value, choice.label, choice.value)),
+  ...(slots.extra ? [null] : []),
+]);
+const hasDetails = computed(() => choices.some((choice) => choice.detail));
 const caption = computed(() => {
   const index = choices.findIndex((choice) => choice.value === value);
 
@@ -85,6 +93,7 @@ const caption = computed(() => {
         <span class="truncate text-13 font-semibold text-highlighted">{{
           current?.label ?? (value || "None")
         }}</span>
+        <span v-if="current?.detail" class="truncate text-12 text-toned">{{ current.detail }}</span>
         <span class="text-12 text-dimmed">{{ caption }}</span>
       </span>
       <UIcon
@@ -104,14 +113,26 @@ const caption = computed(() => {
             size="sm"
             :placeholder="`Find one of ${choices.length}`"
           />
-          <div class="grid max-h-72 gap-2 overflow-auto p-0.5" :class="SIZES[shape].columns">
+          <UScrollArea
+            v-slot="{ item: choice }"
+            :items="cells"
+            :virtualize="{
+              lanes: SIZES[shape].columns,
+              gap: GAP,
+              estimateSize: TILE_HEIGHT,
+              paddingStart: 2,
+              paddingEnd: 2,
+            }"
+            class="max-h-72 px-0.5"
+          >
+            <slot v-if="!choice" name="extra" />
             <button
-              v-for="choice in matches.slice(0, SHOWN)"
+              v-else
               :key="choice.value"
               type="button"
-              class="flex min-w-0 flex-col gap-1 text-start text-11 text-toned"
+              class="flex w-full min-w-0 flex-col gap-1 text-start text-11 text-toned"
               :class="choice.value === value && 'text-highlighted'"
-              :title="choice.label"
+              :title="choice.detail ? `${choice.label}\n${choice.detail}` : choice.label"
               @click="emit('pick', choice.value)"
             >
               <span
@@ -132,13 +153,13 @@ const caption = computed(() => {
                   />
                 </slot>
               </span>
-              <span class="truncate">{{ choice.label }}</span>
+              <span class="flex flex-col">
+                <span class="truncate">{{ choice.label }}</span>
+                <!-- Every tile keeps the line, or tiles of two heights would leave their rows. -->
+                <span v-if="hasDetails" class="h-4 truncate text-dimmed">{{ choice.detail }}</span>
+              </span>
             </button>
-            <slot name="extra" />
-          </div>
-          <span v-if="matches.length > SHOWN" class="text-11 text-dimmed">
-            {{ matches.length - SHOWN }} more: search to find them.
-          </span>
+          </UScrollArea>
         </div>
       </template>
     </UCollapsible>

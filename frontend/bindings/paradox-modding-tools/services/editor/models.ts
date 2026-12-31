@@ -12,7 +12,23 @@ import * as lang$0 from "../../internal/engine/lang/models.js";
 import * as schema$0 from "../../internal/engine/schema/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as facts$0 from "../../internal/facts/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as workspace$0 from "../workspace/models.js";
+
+/**
+ * Breadcrumb is the definition or one of the blocks that the caret is in.
+ */
+export interface Breadcrumb {
+    "key": string;
+
+    /**
+     * Title is a definition's title as the game shows it, or "".
+     */
+    "title": string;
+    "line": number;
+}
 
 /**
  * ColorSite is one color literal written in a file.
@@ -46,6 +62,37 @@ export interface CompletionList {
      * Cut reports whether a limit truncated localization keys so typing must ask again.
      */
     "cut": boolean;
+}
+
+/**
+ * DatabaseGroup is one group of an origin's databases, with the count of all their definitions.
+ */
+export interface DatabaseGroup {
+    "name": string;
+    "icon": string;
+    "color": facts$0.Color;
+    "count": number;
+
+    /**
+     * by label
+     */
+    "databases": ListedDatabase[] | null;
+}
+
+/**
+ * DefinitionList holds the subgroups of a database and the first definitions of one of them.
+ */
+export interface DefinitionList {
+    /**
+     * by title
+     */
+    "subgroups": Subgroup[] | null;
+    "definitions": WorkspaceSymbol[] | null;
+
+    /**
+     * of the definitions there are, listed or not
+     */
+    "count": number;
 }
 
 /**
@@ -156,6 +203,34 @@ export interface LexiconRow {
 }
 
 /**
+ * ListedDatabase is one database of a group, with the count of an origin's definitions in it.
+ */
+export interface ListedDatabase {
+    "name": string;
+
+    /**
+     * in the plural
+     */
+    "label": string;
+    "icon": string;
+    "color": facts$0.Color;
+    "count": number;
+}
+
+/**
+ * OriginDatabases holds the databases that a mod or the game defines something in.
+ */
+export interface OriginDatabases {
+    "origin": string;
+    "count": number;
+
+    /**
+     * in the game's order
+     */
+    "groups": DatabaseGroup[] | null;
+}
+
+/**
  * Renaming is what renaming a key changes.
  */
 export interface Renaming {
@@ -176,6 +251,18 @@ export interface Signature {
     "label": string;
     "parameters": string[] | null;
     "active"?: number | null;
+}
+
+/**
+ * Subgroup is one subgroup of a database, with the count of an origin's definitions in it.
+ */
+export interface Subgroup {
+    /**
+     * as the definitions write it
+     */
+    "value": string;
+    "title": string;
+    "count": number;
 }
 
 /**

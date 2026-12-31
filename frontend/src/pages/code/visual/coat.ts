@@ -19,8 +19,8 @@ export type Rgba = [number, number, number, number];
 const CHANNELS = "rgba";
 const REGION_CHANNELS = 3;
 
-/** TILE is the size in pixels of a texture's tile in the picker. */
-const TILE = 96;
+/** Holds the size in pixels of a tile in a gallery. */
+export const TILE = 96;
 
 /** images holds the textures loaded, by the address each was read at. */
 const images = new Map<string, Promise<HTMLImageElement>>();

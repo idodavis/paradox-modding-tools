@@ -2,8 +2,9 @@ import { Events } from "@wailsio/runtime";
 import { defineStore } from "pinia";
 import { shallowRef } from "vue";
 
-import { reportError, toast } from "@/lib/feedback";
-import { describeError, plural } from "@/lib/format";
+import { confirm, reportError, toast } from "@/lib/feedback";
+import { nameOf } from "@/lib/file";
+import { describeError, list, plural } from "@/lib/format";
 import {
   applyEdits,
   findByPath,
@@ -34,14 +35,17 @@ interface StepPart {
   versions: Partial<Record<Direction, number>>;
 }
 
+/** The hash of each file at and under a path, by its path below it. */
+type FileState = Partial<Record<string, string>>;
+
 /** A file or folder that a step moves. It makes one with no `from`, and deletes one with no `to`. */
 export interface Move {
   from: string;
   to: string;
   /** Where it is in PMT's trash while it is deleted. */
   trashed?: string;
-  /** What `readState` gave as the step put it there. */
-  state?: string;
+  /** Its files as the step put it there. */
+  state?: FileState;
 }
 
 /** One change over any number of files, taken back and done again as a whole. */
@@ -167,10 +171,11 @@ export const useUndoStore = defineStore("undo", () => {
 
   /**
    * Takes a step in a direction. What cannot go, as a file typed in since, leaves the step and is
-   * named. Returns false, with the step as it was, where nothing went.
+   * named. Returns false, with the step as it was, where nothing went or the user declined.
    */
   async function take(step: Step, direction: Direction): Promise<boolean> {
     await flushTexts();
+    if (!(await agree(step, direction))) return false;
     const left: string[] = [];
     const parts: StepPart[] = [];
     const moves: Move[] = [];
@@ -194,7 +199,7 @@ export const useUndoStore = defineStore("undo", () => {
         if (part[direction]?.hash) {
           part[OPPOSITE[direction]] = back;
           parts.push(part);
-        } else moves.push({ from: "", to: back.path, state: back.hash });
+        } else moves.push({ from: "", to: back.path, state: await readState(back.path) });
       }
     }
 
@@ -290,32 +295,54 @@ async function takeMove(move: Move, direction: Direction): Promise<void> {
   if (to) {
     await workspace.Restore(move.trashed ?? "", to);
     move.state = await readState(to);
-
-    return;
-  }
-
-  if (move.state !== undefined && move.state !== (await readState(from))) {
-    throw new Error(`${from} has changed since`);
-  }
-
-  move.trashed = await workspace.Delete(from);
+  } else move.trashed = await workspace.Delete(from);
 }
 
-/** Returns what tells that a file or folder has changed: a file's hash, or the names in a folder. */
-async function readState(path: string): Promise<string> {
-  const { isDir } = await workspace.Locate(path);
-  if (isDir) return ((await workspace.ListFolder(path)) ?? []).map(({ name }) => name).join("/");
-  const { hash, unsaved } = await workspace.Read(path);
-
-  return unsaved ? "unsaved" : hash;
+async function readState(path: string): Promise<FileState> {
+  return (await workspace.ReadState(path)) ?? {};
 }
 
-function nameLeft(left: string[]): void {
-  const named = left.slice(0, MAX_NAMED);
-  if (left.length > named.length) named.push(`${left.length - named.length} more`);
+/** Names the files that a move would delete and that are new or changed since the step put them there. */
+async function listChanged(move: Move, direction: Direction): Promise<string[]> {
+  const [path, target] = direction === "undo" ? [move.to, move.from] : [move.from, move.to];
+  const { state } = move;
+  if (target || !state) return [];
+  // What is gone already has nothing to lose, and the move itself says that it is.
+  const current = await readState(path).catch((): FileState => ({}));
+
+  return Object.entries(current).flatMap(([rel, hash]) =>
+    state[rel] === hash ? [] : [rel === "." ? nameOf(path) : `${nameOf(path)}/${rel}`],
+  );
+}
+
+/** Asks before a step takes files to PMT's trash that have changed since. Returns whether it may go on. */
+async function agree(step: Step, direction: Direction): Promise<boolean> {
+  const changed = (
+    await Promise.all(step.moves.map((move) => listChanged(move, direction)))
+  ).flat();
+  if (!changed.length) return true;
+  const isOne = changed.length === 1;
+  const choice = await confirm.open({
+    title: direction === "undo" ? "Undo and delete?" : "Delete again?",
+    body: `${list(nameSome(changed))} ${isOne ? "has" : "have"} changed since "${step.label}", and ${isOne ? "goes" : "go"} to PMT's trash with it.`,
+    confirm: "Delete",
+    destructive: true,
+  });
+
+  return choice === true;
+}
+
+function nameSome(names: string[]): string[] {
+  const rest = names.length - MAX_NAMED;
+
+  return rest > 0 ? [...names.slice(0, MAX_NAMED), `${rest} more`] : names;
+}
+
+/** Says of files that an act has not changed why each was left. */
+export function nameLeft(left: string[]): void {
   toast?.add({
     title: `${plural(left.length, "file")} left as ${left.length === 1 ? "it is" : "they are"}`,
-    description: named.join("\n"),
+    description: nameSome(left).join("\n"),
     color: "warning",
     ui: { description: "whitespace-pre-wrap" },
   });

@@ -55,17 +55,6 @@ type browserMark struct {
 	Lists    bool
 }
 
-type writtenGroup struct {
-	Game      string
-	Database  string
-	Key       string
-	Default   string
-	Titles    map[string]string
-	MarkKey   string
-	MarkValue string
-	Unmarked  string
-}
-
 const (
 	searchShown = 500
 	groupDepth  = 2
@@ -181,49 +170,6 @@ var browserMarks = []browserMark{
 	{Game: game.Vic3, Database: dbBuildings, Key: "building_group", Value: "bg_monuments_hidden"},
 }
 
-var writtenGroups = []writtenGroup{
-	{
-		Game:     game.Vic3,
-		Database: dbGoods,
-		Titles: map[string]string{
-			"staple":     "STAPLE_FILTER_NAME",
-			"industrial": "INDUSTRIAL_FILTER_NAME",
-			"luxury":     "LUXURY_FILTER_NAME",
-			"military":   "MILITARY_FILTER_NAME",
-		},
-	},
-	{
-		Game:     game.CK3,
-		Database: dbDistricts,
-		Key:      "type",
-		Default:  "regular",
-		Titles: map[string]string{
-			"regular":        "game_concept_standard_districts",
-			"special":        "game_concept_special_districts",
-			"resource":       "game_concept_resource_districts",
-			"holding":        "game_concept_holding_districts",
-			"duchy_capital":  "game_concept_duchy_districts",
-			"great_district": "game_concept_great_districts",
-			"trade_post":     "game_concept_trade_post_districts",
-			"entrepot":       "game_concept_entrepot_districts",
-		},
-	},
-	{
-		Game:     game.CK3,
-		Database: "domiciles_types",
-		Default:  "domiciles",
-		Titles:   map[string]string{"domiciles": "game_concept_domiciles"},
-	},
-	{
-		Game:      game.CK3,
-		Database:  dbInnovations,
-		Key:       "group",
-		MarkKey:   "flag",
-		MarkValue: "global_regular",
-		Unmarked:  "culture_group_regional",
-	},
-}
-
 func listGroups(ws *workspace.Workspace, definition index.Site) []Node {
 	var groups []Node
 	for seen := make(map[index.Site]bool); !seen[definition]; {
@@ -245,14 +191,14 @@ func listGroups(ws *workspace.Workspace, definition index.Site) []Node {
 }
 
 func findGroup(ws *workspace.Workspace, definition index.Site) (Node, index.Site, bool) {
-	reference := ws.Index.ToReference(definition)
-	if group, ok := findWrittenGroup(ws, definition); ok {
-		return group, noSite, true
-	}
-
-	nodeKind := ws.Schema.LookupKind(reference.Database)
+	nodeKind := ws.Schema.LookupKind(ws.Index.ToReference(definition).Database)
 	if groupKinds[nodeKind] == "" && nodeKind != lang.KindTechnology {
 		return Node{}, noSite, false
+	}
+
+	// A production method is grouped by the definition that holds it, never by its subgroup.
+	if group, ok := findWrittenGroup(ws, definition); ok && nodeKind != lang.KindProductionMethod {
+		return group, noSite, true
 	}
 
 	var found []index.Site
@@ -300,58 +246,23 @@ func isListed(ws *workspace.Workspace, definition index.Site) bool {
 	return (value == cmp.Or(browserMarks[position].Value, lang.Yes)) == browserMarks[position].Lists
 }
 
-// lookupWrittenGroup returns how a definition of database writes its group, or false when its group
-// is a definition of its own.
-func lookupWrittenGroup(ws *workspace.Workspace, database string) (writtenGroup, bool) {
-	subgroup := ""
-	if slices.Contains(browserKinds, ws.Schema.LookupKind(database)) {
-		db := ws.Schema.Databases[database]
-		if _, isRelation := db.Facts.Relations.Lookup(db.Facts.Subgroup); !isRelation {
-			subgroup = db.Facts.Subgroup
-		}
-	}
-
-	for _, row := range writtenGroups {
-		if row.Game == ws.Game.ID && row.Database == database {
-			row.Key = cmp.Or(row.Key, subgroup)
-
-			return row, true
-		}
-	}
-
-	return writtenGroup{Key: subgroup}, subgroup != ""
-}
-
+// findWrittenGroup returns the subgroup of definition as its group, or false where it has none or
+// the group is a definition that a relation ties it to.
 func findWrittenGroup(ws *workspace.Workspace, definition index.Site) (Node, bool) {
-	reference := ws.Index.ToReference(definition)
-	row, ok := lookupWrittenGroup(ws, reference.Database)
-	tree, statement, err := ws.FindStatement(definition)
-	if !ok || err != nil {
+	database := ws.Index.ToReference(definition).Database
+	relations := ws.Schema.Databases[database].Facts.Relations
+	if _, isRelation := relations.Lookup(ws.LookupSubgroupField(database)); isRelation {
 		return Node{}, false
 	}
 
-	value, _ := tree.FindChildValue(statement, row.Key)
-	value = cmp.Or(value, row.Default)
-	isMarked := row.MarkKey == ""
-	for child := range tree.Children(statement) {
-		written := tree.Statements[child]
-		if tree.Text(written.Key) == row.MarkKey && tree.Unquoted(written.Value) == row.MarkValue {
-			isMarked = true
-		}
-	}
-
-	if !isMarked {
-		value = row.Unmarked
-	}
-
-	if value == "" {
+	subgroup := ws.FindSubgroup(definition)
+	if subgroup == "" {
 		return Node{}, false
 	}
 
-	locText, _, _ := ws.LookupLocalization(cmp.Or(row.Titles[value], value))
-	title := cmp.Or(ws.PlainText(locText), toWords(value))
-	group := makeHeading("group", reference.Database+"="+value, title)
-	group.Database, group.Key = reference.Database, value
+	title := ws.DescribeSubgroup(definition, subgroup)
+	group := makeHeading("group", database+"="+subgroup, title)
+	group.Database, group.Key = database, subgroup
 
 	return group, true
 }
@@ -586,7 +497,7 @@ func readFolder(ws *workspace.Workspace, definition index.Site) []Node {
 }
 
 func readNamespace(ws *workspace.Workspace, definition index.Site) []Node {
-	namespace, _, _ := strings.Cut(ws.Index.ToReference(definition).Name, ".")
+	namespace := ws.FindSubgroup(definition)
 	folder := path.Dir(ws.Index.File(definition).StageRelativePath())
 
 	return []Node{makeHeading("namespace", folder+"/"+namespace, namespace)}

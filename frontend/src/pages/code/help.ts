@@ -7,7 +7,11 @@ export const CODE_START = [
 export const CODE_HELP = [
   {
     heading: "Explorer",
-    text: "The explorer shows this workspace's mods in load order, then its external mods, then the game's files, which are read only; edit in a mod folder. The filter button in each tree's header shows a box that filters that tree's files by path, in folders you have not opened too; pressing it again or Escape hides the box and clears the filter.",
+    text: "Files shows Your Mods in load order, then External Mods and Game Files, which are read only. A click on a header folds its section. A section is as high as its rows until you drag the line under it, and a double click on the line gives that back. New makes a file or folder where a row is picked. Drag a file from the game or an external mod onto one of your mods to copy it there, to the same path. Ctrl C, Ctrl X, Ctrl V and Delete work on the picked rows, and letters go to the next name that begins with them. The filter button in the header of Your Mods filters its files by path, in folders you have not opened too; pressing it again or Escape clears the filter.",
+  },
+  {
+    heading: "Definitions",
+    text: "Definitions, beside Files in the explorer, lists what each mod and the game define: events, traits, decisions and the rest, in groups, with their titles and their keys. A click opens a definition in a preview tab and a double click keeps the tab. Its right-click menu finds its references, overrides it in a mod and shows its file in Files. For the definitions of one file, click the file's name above the script.",
   },
   {
     heading: "Deleting Files",
@@ -43,7 +47,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Visual View",
-    text: "A coat of arms file opens as its script, unless Open in Visual View is on in Settings. The Visual button at the end of the tabs, or Ctrl Shift V, draws the coat in that tab, and Script goes back. While the picture shows, the sidebar's Definitions lists the file's coats with their pictures, and the buttons over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has a Rich Text button instead, which shows the text as it reads, to edit there, and Source goes back. Only the paragraph, list or table you type in is written again; all else in the file stays as it was. A part that rich text cannot hold, such as raw HTML, shows as it is written, to edit in Source.",
+    text: "A coat of arms file opens as its script, unless Open in Visual View is on in Settings. The Visual button at the end of the tabs, or Ctrl Shift V, draws the coat in that tab, and Script goes back. The coat's name over the picture opens a gallery of the file's coats, and the buttons over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has a Rich Text button instead, which shows the text as it reads, to edit there, and Source goes back. Only the paragraph, list or table you type in is written again; all else in the file stays as it was. A part that rich text cannot hold, such as raw HTML, shows as it is written, to edit in Source.",
   },
   {
     heading: "Wiki",
@@ -52,10 +56,6 @@ export const CODE_HELP = [
   {
     heading: "Source Control",
     text: "Source Control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs. When a pull or a merge stops at a conflict, resolve the files in the editor and stage them, then press Commit the merge, or Abort the merge to go back; where git is set to rebase when it pulls, the two are Continue the rebase and Abort the rebase. Git Output, in the panel, shows each command you ran and what git printed.",
-  },
-  {
-    heading: "Definitions",
-    text: "Definitions, the sidebar's fourth view, lists the active file's definitions grouped by database, with their titles and their keys. Find a definition searches both, and a click opens a definition at its line.",
   },
   {
     heading: "Terminal",

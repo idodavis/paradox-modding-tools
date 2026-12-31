@@ -1,21 +1,39 @@
 # What PMT knows of the databases that all three games have.
 
 databases:
-  "*":                              # every database: the keys where it has none, the pictures last
+  "*":                              # what holds where a database has none, the pictures last
+    group: Script
     title_key: "*"
     description_key: "*_desc"
     picture: ["{icon}", "{texture}"]
 
   events:
     files: events/**
+    group: Stories
+    icon: i-lucide-scroll-text
+    color: 195
     kind: event
 
   decisions:
+    group: Stories
+    icon: i-lucide-signpost
+    color: 320
     kind: decision
+
+  achievements:
+    group: Stories
+    icon: i-lucide-trophy
+    color: 98
 
   achievement_groups:
     files: common/achievement_groups.txt
     key: field name
+    group: Stories
+
+  character_interactions:
+    group: Characters
+    icon: i-lucide-hand
+    color: 132
 
   scripted_widgets:
     files: gui/scripted_widgets
@@ -34,23 +52,56 @@ databases:
 
   gui_types:
     label: GUI type
+    group: Interface
+    icon: i-lucide-component
+    color: 262
 
   gui_templates:
     label: GUI template
+    group: Interface
+    icon: i-lucide-layout-template
+    color: 309
+
+  gui_windows:                      # window = { name = my_window }
+    label: GUI window
+    group: Interface
 
   gui_editor:
     label: GUI editor
+    plural: GUI editor
+    group: Interface
 
   scripted_guis:
     label: scripted GUI
+    group: Interface
+    icon: i-lucide-blocks
+    color: 120
 
   game_concepts:
+    group: Interface
+    icon: i-lucide-asterisk
+    color: 229
     kind: concept
+
+  game_rules:
+    group: Interface
+    icon: i-lucide-dices
+    color: 325
 
   setting:                          # difficulty = { categories = { } hard_difficulty = { } }
     files: common/game_rules
     inside: "*"
+    group: Interface
     skip: [categories]
+
+  notifications:
+    group: Interface
+
+  tutorial_lessons:
+    group: Interface
+
+  tutorial_lesson_chains:
+    group: Interface
 
   coat_of_arms:                     # my_coat = { }  and  template = { my_coat = { } }
     fields:
@@ -59,12 +110,18 @@ databases:
     source: observed
     files: common/coat_of_arms/coat_of_arms
     inside: ["", template]
-    skip: [template]
     label: coat of arms
     plural: coats of arms
+    group: Interface
+    icon: i-lucide-shield
+    color: 108
+    skip: [template]
 
   named_colors:                     # colors = { english = { 0.8 0.2 0.2 } }
     inside: colors
+    group: Interface
+    icon: i-lucide-swatch-book
+    color: 350
 
   template_lists:                   # pattern_texture_lists = { my_list = { } }
     files: common/coat_of_arms/template_lists
@@ -74,15 +131,20 @@ databases:
       - pattern_texture_lists
       - textured_emblem_texture_lists
     label: coat of arms template list
+    group: Interface
 
   color_lists:
     files: common/coat_of_arms/template_lists
     inside: color_lists
     label: coat of arms color list
+    group: Interface
     second_keys_of: named_colors
 
   genes:                            # special_genes = { accessory_genes = { my_gene = { } } }
     inside: ["*", special_genes/accessory_genes, special_genes/morph_genes]
+    group: Interface
+    icon: i-lucide-dna
+    color: 229
     skip: [accessory_genes, morph_genes]
 
   gene_templates:                   # morph_genes = { my_gene = { my_template = { } } }
@@ -97,6 +159,7 @@ databases:
   accessory_variations:             # variation = { name = my_variation }
     files: gfx/portraits/accessory_variations
     key: field name
+    group: Interface
 
   options:
     files: common/coat_of_arms/options
@@ -106,37 +169,107 @@ databases:
     files: gfx/portraits
     key: none
 
+  portrait_modifiers:
+    group: Interface
+    icon: i-lucide-scan-face
+    color: 325
+
+  portrait_animations:
+    group: Interface
+    icon: i-lucide-clapperboard
+    color: 287
+
+  cameras:
+    group: Interface
+
+  ambience:
+    group: Interface
+
   environments:
     label: portrait lighting
     plural: portrait lighting
+    group: Interface
 
   environment:
     label: map lighting
     plural: map lighting
+    group: Map
+
+  map_modes:
+    group: Map
+    icon: i-lucide-binoculars
+    color: blue
+
+  post_effects:
+    group: Map
+
+  spline_types:
+    group: Map
+
+  spline_styles:
+    group: Map
 
   generators:
     label: map object generator
+    group: Map
+
+  scripted_effects:
+    group: Script
+    icon: i-lucide-zap
+    color: 55
+
+  scripted_triggers:
+    group: Script
+    icon: i-lucide-list-checks
+    color: 15
+
+  script_values:
+    group: Script
+    icon: i-lucide-calculator
+    color: 218
 
   scripted_lists:
+    group: Script
     kind: list
     parent: base
+
+  constants:                        # @my_constant = 5
+    group: Script
 
   defines:
     files: common/defines/**
     entry_modes: none
+    group: Script
+    icon: i-lucide-hash
+    color: 98
 
   customizable_localization:
     fields:
       text: custom_text
     source: docs
+    group: Script
+    icon: i-lucide-captions
+    color: 325
     parent: parent
+
+  trigger_localization:
+    group: Script
+    icon: i-lucide-spell-check
+    color: 132
+
+  effect_localization:
+    group: Script
 
   on_actions:
     keep: joined
     label: on action
+    group: Script
+    icon: i-lucide-timer
+    color: 245
     kind: on_action
 
   ethnicities:
+    group: Interface
     parent: template
 
   entities:                         # entity = { name = my_entity }

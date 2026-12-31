@@ -14,7 +14,8 @@ game never says, or says wrongly. Those are written here, by hand.
 | `types.yaml` | the blocks and lists of words that have a name |
 | `load_order.yaml` | which copy the game uses where two files define the same key |
 
-`pmt.yaml` stands beside the folders and holds the words PMT shows.
+`groups.yaml` stands in `shared` alone and holds the groups databases are listed in. `pmt.yaml`
+stands beside the folders and holds the words PMT shows.
 
 What is in `shared` holds for all three games. Where a game's folder has the same name, the two are
 joined, `fields` one by one, and the game's wins. The game's folder says only what differs.
@@ -181,8 +182,8 @@ databases:
 ```
 
 The words of an entry stand in the order of the tables below. The database `"*"` in `shared` says
-what holds for every database: its `title_key` and `description_key` where the database has none,
-and its pictures after the database's own.
+what holds for every database: its `group`, `title_key` and `description_key` where the database has
+none, and its pictures after the database's own.
 
 **What a definition accepts:** `accepts`, `fields` and `source`, as everywhere. An entry with
 neither of the first two has no `source`.
@@ -236,6 +237,8 @@ file, `entity = { name = x }`, and a define's key, `NGame|START_DATE`.
 | Word | Says |
 |---|---|
 | `label`, `plural` | its name, where its folder's word reads badly |
+| `group` | the group of `groups.yaml` it is listed in |
+| `icon`, `color` | its own, where it has not those of its group |
 | `title_key`, `description_key` | the localization keys of a definition. `*` is its key: `building_type_*` |
 | `picture`, `silhouette`, `painting` | the game's picture of a definition. `*` is its key, `{icon}` the value of its field `icon` |
 | `subgroup` | the field its definitions are listed by |
@@ -297,6 +300,30 @@ no field names the other definition, `written inside` or `same key` stands in th
 | `single_fields` | fields that are not joined although the copies are: `[trigger, effect]` | two mods' `effect = { }` of one on action |
 | `skip` | keys beside its definitions that are none: `[allow, locked]` | `my_law = { allow = { } my_policy = { } }` |
 | `parent` | the field that names the definition it takes the rest from: `copy_from` | `my_unit = { copy_from = a_footmen }` |
+
+## `groups.yaml`
+
+`groups` holds each group with its icon and color, and `order` the groups of each game as they are
+shown. A database's `group` must be one of its game's.
+
+```yaml
+groups:
+  Realm:
+    icon: i-lucide-landmark         # an icon of Lucide
+    color: 340
+
+order:
+  ck3:
+    - Stories
+    - Realm
+```
+
+| `color` | Is |
+|---|---|
+| `340` | a hue, from 0 to 359 |
+| `deep 12` | a hue, darker and stronger |
+| `white` | the strongest color of a text |
+| `red`, `yellow`, `green`, `blue` | the four colors of a map |
 
 ## `load_order.yaml`
 

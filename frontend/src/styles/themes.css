@@ -85,6 +85,13 @@
   --bracket-1: var(--syn-operator);
   --bracket-2: color-mix(in oklab, var(--syn-operator) 62%, var(--syn-macro));
   --bracket-3: color-mix(in oklab, var(--syn-operator) 55%, var(--syn-comment));
+
+  /* The colors of Google Maps' icon, for the databases of the map. A light theme draws none of them
+     lighter than its other icons. */
+  --marker-red: light-dark(oklch(from #ea4335 min(l, var(--ol)) c h), #ea4335);
+  --marker-yellow: light-dark(oklch(from #fbbc04 min(l, var(--ol)) c h), #fbbc04);
+  --marker-green: light-dark(oklch(from #34a853 min(l, var(--ol)) c h), #34a853);
+  --marker-blue: light-dark(oklch(from #4285f4 min(l, var(--ol)) c h), #4285f4);
 }
 
 [data-theme$="-light"] {

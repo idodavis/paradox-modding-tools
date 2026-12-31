@@ -281,39 +281,51 @@ func findChainStep(cursor cursor) jomini.Step {
 	return jomini.Step{}
 }
 
-// ListAncestors returns the enclosing definition key and block keys around 1-based line and column.
-func (s *Service) ListAncestors(filePath string, line, column int) ([]string, error) {
-	_, document, err := s.loadDocument(filePath)
+// Breadcrumb is the definition or one of the blocks that the caret is in.
+type Breadcrumb struct {
+	Key string `json:"key"`
+
+	// Title is a definition's title as the game shows it, or "".
+	Title string `json:"title"`
+	Line  int    `json:"line"`
+}
+
+// DescribeCaret returns the definition around 1-based line and column and the blocks in it down to
+// the caret, or none outside a definition.
+func (s *Service) DescribeCaret(filePath string, line, column int) ([]Breadcrumb, error) {
+	ws, document, err := s.loadDocument(filePath)
 	if err != nil {
 		return nil, err
 	}
 
+	var crumbs []Breadcrumb
 	tree := document.Tree
-	offset := jomini.ToOffset(tree.Src, tree.Lines, line, column)
-
-	return listAncestors(findCursor(document, offset)), nil
-}
-
-func listAncestors(cursor cursor) []string {
-	var keys []string
-	tree, statement := cursor.tree, cursor.statement
+	cursor := findCursor(document, jomini.ToOffset(tree.Src, tree.Lines, line, column))
+	statement := cursor.statement
 	for record := cursor.record; record != nil; record = record.Parent {
 		current := tree.Statements[statement]
+		crumb := Breadcrumb{
+			Key:  tree.Unquoted(current.Key),
+			Line: jomini.ToRange(tree.Src, tree.Lines, current.Span).StartLine,
+		}
 		if record.Defines && record.Category == lang.CategoryDefinition {
-			keys = append(keys, record.Definition.Name)
-			slices.Reverse(keys)
+			reference := record.Definition.ToReference()
+			crumb.Key = reference.Name
+			crumb.Title = ws.LookupStatementTitle(tree, statement, reference)
+			crumbs = append(crumbs, crumb)
+			slices.Reverse(crumbs)
 
-			return keys
+			return crumbs, nil
 		}
 
 		if !current.Key.IsEmpty() && current.Block.Contains(cursor.offset) {
-			keys = append(keys, tree.Unquoted(current.Key))
+			crumbs = append(crumbs, crumb)
 		}
 
 		statement = current.Parent
 	}
 
-	return nil
+	return nil, nil
 }
 
 func listSites(

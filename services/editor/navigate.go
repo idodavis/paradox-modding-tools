@@ -633,19 +633,26 @@ func (s *Service) FindSymbols(
 	ranked := ws.RankSites(sites, titles, searchText, limit)
 	symbols := make([]WorkspaceSymbol, len(ranked))
 	for position, site := range ranked {
-		reference, title := ws.Index.ToReference(site), titles[site]
+		title := titles[site]
 		if localization {
-			title = ws.FillText(reference.Name, nil)
+			title = ws.FillText(ws.Index.ToReference(site).Name, nil)
 		}
 
-		symbols[position] = WorkspaceSymbol{
-			Name:     reference.Name,
-			Title:    title,
-			Database: reference.Database,
-			Label:    ws.Schema.DescribeDefinition(reference.Database, false),
-			Site:     locateSite(ws, ws.Index, site),
-		}
+		symbols[position] = makeSymbol(ws, site, title)
+		symbols[position].Site = locateSite(ws, ws.Index, site)
 	}
 
 	return symbols, nil
+}
+
+func makeSymbol(ws *workspace.Workspace, site index.Site, title string) WorkspaceSymbol {
+	reference := ws.Index.ToReference(site)
+
+	return WorkspaceSymbol{
+		Name:     reference.Name,
+		Title:    title,
+		Database: reference.Database,
+		Label:    ws.Schema.DescribeDefinition(reference.Database, false),
+		Site:     workspace.ToSite(ws, ws.Index, site),
+	}
 }

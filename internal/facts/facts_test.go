@@ -42,8 +42,8 @@ func TestLoadEmbeddedFacts(t *testing.T) {
 			t.Fatalf("LoadGame(%q): %v", id, err)
 		}
 
-		if len(loaded.Databases) == 0 {
-			t.Errorf("%s: no databases loaded", id)
+		if len(loaded.Databases) == 0 || len(loaded.Groups) == 0 {
+			t.Errorf("%s: no databases or no groups loaded", id)
 		}
 
 		if len(loaded.Script.Conditionals) == 0 || len(loaded.Script.Effects) == 0 {
@@ -325,6 +325,13 @@ func TestLoadGameRejectsInvalidFacts(t *testing.T) {
 			body: "databases:\n  traits:\n    kind: spaceship\n",
 			line: "line 3:",
 			want: "spaceship",
+		},
+		{
+			name: "unknown_group",
+			file: "ck3/databases.yaml",
+			body: "databases:\n  traits:\n    group: Persons\n",
+			line: ":2:",
+			want: "Persons",
 		},
 		{
 			name: "source_without_type",

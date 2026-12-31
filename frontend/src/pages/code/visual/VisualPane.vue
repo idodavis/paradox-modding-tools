@@ -16,6 +16,7 @@ import {
 } from "vue";
 
 import { findCommand, findKbds } from "@/app/commands";
+import ChoiceGallery from "@/components/ChoiceGallery.vue";
 import PictureViewport, { DRAG } from "@/components/PictureViewport.vue";
 import { fileUrl } from "@/lib/file";
 import { describeError } from "@/lib/format";
@@ -30,6 +31,7 @@ import type { Edit } from "@services/workspace/models";
 
 import { drawCoat, findBoxes, isOwn } from "./coat";
 import CoatDetail from "./CoatDetail.vue";
+import CoatTile from "./CoatTile.vue";
 import CodeLink from "./CodeLink.vue";
 import LayerMarks from "./LayerMarks.vue";
 
@@ -98,6 +100,15 @@ const coatKey = computed(() => {
 
   return (shown ?? findCoat(caret.value) ?? listed[0])?.key ?? "";
 });
+/** The file's coats for the gallery. Of a key written twice it has the last, which is the one drawn. */
+const coatChoices = computed(() => [
+  ...new Map(
+    (coats.value ?? []).map(({ key, title }) => [
+      key,
+      { value: key, label: title || key, detail: title && key },
+    ]),
+  ).values(),
+]);
 watchEffect(() => {
   if (coatKey.value) visualStore.showCoat(model.place.path, coatKey.value);
 });
@@ -532,6 +543,19 @@ function followPane(index: number, size: number, previous: number | undefined): 
               </UPopover>
             </template>
           </PictureViewport>
+          <ChoiceGallery
+            v-if="coatKey"
+            :choices="coatChoices"
+            :value="coatKey"
+            title="Coat of Arms"
+            shape="square"
+            class="absolute top-2 left-2 w-80 max-w-[calc(100%-1rem)] rounded-lg border border-default bg-muted px-3 py-2.5 shadow-lg"
+            @pick="(key) => visualStore.showCoat(model.place.path, key)"
+          >
+            <template #tile="{ choice }">
+              <CoatTile :key="choice.value" :path="model.place.path" :coat-key="choice.value" />
+            </template>
+          </ChoiceGallery>
           <div
             v-if="!coat"
             class="pointer-events-none absolute inset-x-0 top-0 bottom-7 flex items-center justify-center p-6"

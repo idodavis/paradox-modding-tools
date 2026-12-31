@@ -37,6 +37,7 @@ const WORKSPACE_KEYS: readonly EntryKey[] = [
   PUBLISH_QUERY_KEYS.root,
   WORKSPACE_QUERY_KEYS.reviews(),
   EDITOR_QUERY_KEYS.symbols(),
+  EDITOR_QUERY_KEYS.databases(),
   EDITOR_QUERY_KEYS.textColors(),
   EDITOR_QUERY_KEYS.lexicons(),
   SEARCH_QUERY_KEYS.root,
@@ -153,6 +154,7 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
     PATCHCENTER_QUERY_KEYS.root,
     AGENT_QUERY_KEYS.files(),
     EDITOR_QUERY_KEYS.symbols(),
+    EDITOR_QUERY_KEYS.databases(),
     EDITOR_QUERY_KEYS.lexicons(),
     SEARCH_QUERY_KEYS.root,
     // A listing is files of its mod too.

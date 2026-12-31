@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -116,6 +117,10 @@ type EntryModesWord string
 // DatabaseKind is a validated database kind value.
 type DatabaseKind string
 
+// Color is a validated color of a database or a group: a hue in degrees, a stronger one after
+// "deep ", or one of colorWords.
+type Color string
+
 // KeepWord is a validated load_order or localization keep value.
 type KeepWord string
 
@@ -127,7 +132,7 @@ type MissingWord string
 
 var (
 	allowedGameFiles = map[string]bool{
-		scriptFile: true, typesFile: true, databasesFile: true, loadOrderFile: true,
+		scriptFile: true, typesFile: true, databasesFile: true, loadOrderFile: true, groupsFile: true,
 	}
 
 	sourceLevels = map[string]Source{
@@ -167,6 +172,10 @@ var (
 		"production_method": true, "production_method_group": true, "demand": true,
 		"technology": true, "era": true, "event": true, "decision": true,
 		"on_action": true, "message": true, "concept": true, "list": true, "modifier": true,
+	}
+
+	colorWords = map[string]bool{
+		"white": true, "red": true, "yellow": true, "green": true, "blue": true,
 	}
 
 	relationVerbs = []string{
@@ -472,6 +481,19 @@ func (w *DatabaseKind) UnmarshalText(text []byte) error {
 	return decodeWord(w, text, databaseKinds, "database kind")
 }
 
+// UnmarshalText validates a color.
+func (c *Color) UnmarshalText(text []byte) error {
+	val := string(text)
+	hue, err := strconv.Atoi(strings.TrimPrefix(val, "deep "))
+	if !colorWords[val] && (err != nil || hue < 0 || hue >= 360) {
+		return fmt.Errorf("unknown color %q", val)
+	}
+
+	*c = Color(val)
+
+	return nil
+}
+
 // UnmarshalText validates a keep vocabulary word.
 func (w *KeepWord) UnmarshalText(text []byte) error {
 	return decodeWord(w, text, keepWords, "keep")
@@ -766,6 +788,17 @@ func decodeGame(fsys fs.FS, gameID string) (*GameFacts, error) {
 		return nil, err
 	}
 
+	groups, err := loadLayers(fsys, gameID, groupsFile, checkGroups)
+	if err != nil {
+		return nil, err
+	}
+
+	order, _ := groups.Order.Lookup(gameID)
+	for _, name := range order {
+		group, _ := groups.Groups.Lookup(name)
+		names.groups = append(names.groups, Named[DatabaseGroup]{Name: name, Item: group})
+	}
+
 	dbs, err := loadLayers(fsys, gameID, databasesFile, names.checkDatabases)
 	if err != nil {
 		return nil, err
@@ -785,6 +818,7 @@ func decodeGame(fsys fs.FS, gameID string) (*GameFacts, error) {
 		Game:      gameID,
 		Script:    script,
 		Types:     types,
+		Groups:    names.groups,
 		Databases: dbs.Databases,
 		LoadOrder: lo,
 	}, nil
@@ -864,9 +898,11 @@ func isBuiltinTypeName(name string) bool {
 		name == "scope" || name == "file path" || name == "anything"
 }
 
-// typeNames holds the blocks and enums the files read so far declare, which a type may name.
+// typeNames holds what the files read so far declare: the blocks and enums a type may name, and the
+// groups a database may.
 type typeNames struct {
 	blocks, enums map[string]bool
+	groups        Ordered[DatabaseGroup]
 }
 
 func (n typeNames) checkTypes(file string, layer, merged TypesFile) error {
@@ -943,8 +979,24 @@ func (n typeNames) checkScript(file string, layer, merged ScriptFile) error {
 	return nil
 }
 
+func checkGroups(file string, layer, merged GroupsFile) error {
+	for _, game := range layer.Order {
+		for _, name := range game.Item {
+			if _, ok := merged.Groups.Lookup(name); !ok {
+				return fmt.Errorf("%s:%d: %s shows an unknown group %q", file, game.Line, game.Name, name)
+			}
+		}
+	}
+
+	return nil
+}
+
 func (n typeNames) checkDatabases(file string, layer, merged DatabasesFile) error {
 	for _, db := range layer.Databases {
+		if _, ok := n.groups.Lookup(db.Item.Group); !ok && db.Item.Group != "" {
+			return fmt.Errorf("%s:%d: %q is in an unknown group %q", file, db.Line, db.Name, db.Item.Group)
+		}
+
 		full, _ := merged.Databases.Lookup(db.Name)
 		if !full.statesType() && full.Source.Kind != 0 {
 			return fmt.Errorf("%s:%d: %q has \"source\" without \"accepts\" or \"fields\"", file, db.Line, db.Name)

@@ -315,19 +315,9 @@ func (s *Service) DraftFile(folder string) (workspace.FileEdit, error) {
 
 func draftFile(folder, base, ending, text string) workspace.FileEdit {
 	return workspace.FileEdit{
-		Path:  files.Join(folder, findFreeName(folder, base, ending)),
+		Path:  files.Join(folder, files.FindFreeName(folder, base, ending)),
 		Edits: []workspace.Edit{{Range: jomini.ToLineRange(1), Text: text}},
 	}
-}
-
-func findFreeName(folder, base, ending string) string {
-	stem := strings.TrimSuffix(base, ending)
-	free := base
-	for count := 2; files.IsFile(files.Join(folder, free)) || files.IsFolder(files.Join(folder, free)); count++ {
-		free = stem + "_" + strconv.Itoa(count) + ending
-	}
-
-	return free
 }
 
 func (s *Service) findLanguage(folder string) string {

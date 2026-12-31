@@ -283,22 +283,48 @@ func (s *Service) ListFolder(dir string) ([]Place, error) {
 		return nil, err
 	}
 
-	hideBinaries, _ := s.Config.LookupSetting(ws.ID, "code.hideBinaries")
+	binaries, _ := s.Config.LookupSetting(ws.ID, "code.hideBinaries")
+	hideBinaries := binaries == "true"
 	hideDots, _ := s.Config.LookupSetting(ws.ID, "code.hideDotFolders")
+	var binaryFolders map[string]bool
+	if hideBinaries {
+		binaryFolders = ws.listBinaryFolders(dir)
+	}
+
 	folders, others := []Place{}, []Place{}
 	for _, child := range children {
 		place := ws.Locate(filepath.Join(dir, child.Name()))
 		place.IsDir = child.IsDir()
 		switch {
+		case place.IsDir && binaryFolders[strings.ToLower(child.Name())]:
+
 		case place.IsDir && isListed(child.Name(), hideDots == "true"):
 			folders = append(folders, place)
 
-		case !place.IsDir && (hideBinaries != "true" || place.Format.IsText()):
+		case !place.IsDir && (!hideBinaries || place.Format.IsText()):
 			others = append(others, place)
 		}
 	}
 
 	return append(folders, others...), nil
+}
+
+// listBinaryFolders returns, by lower-case name, whether each folder of dir that has files in the
+// index has no text among them.
+func (w *Workspace) listBinaryFolders(dir string) map[string]bool {
+	binary, prefix := make(map[string]bool), files.FoldPath(dir)+"/"
+	for position, file := range w.Index.Files {
+		rest, isUnder := strings.CutPrefix(file.FoldedPath, prefix)
+		name, _, isInFolder := strings.Cut(rest, "/")
+		if !isUnder || !isInFolder || !w.Index.IsListed(int32(position)) {
+			continue
+		}
+
+		isBinary, isKnown := binary[name]
+		binary[name] = !file.Format.IsText() && (isBinary || !isKnown)
+	}
+
+	return binary
 }
 
 func isListed(name string, hideDots bool) bool {
@@ -620,19 +646,19 @@ func (s *Service) WriteBytes(path string, content []byte) error {
 	return files.WriteAtomic(path, content)
 }
 
-// CreateCopy copies path to the matching relative path inside modID and returns the new path.
+// CreateCopy copies path, with its unsaved text, to the matching relative path inside modID and
+// returns the new path.
 func (s *Service) CreateCopy(path, modID string) (string, error) {
 	target, err := s.ResolveCopy(path, modID)
 	if err != nil {
 		return "", err
 	}
 
-	content, err := os.ReadFile(path)
-	if err != nil {
+	if err := s.createParentFolder(target); err != nil {
 		return "", err
 	}
 
-	return target, s.WriteBytes(target, content)
+	return target, copyAll(path, target, s.listTyped(path))
 }
 
 // ResolveCopy returns the path that a copy of path has in modID. It fails where modID has the file
@@ -659,6 +685,111 @@ func (s *Service) ResolveCopy(path, modID string) (string, error) {
 	}
 
 	return target, nil
+}
+
+// CopyTo copies files and folders, with their unsaved text, into folder and returns the copies'
+// paths. A copy whose name folder has already gets a number, as traits_2.txt. Where one fails, none
+// is kept.
+func (s *Service) CopyTo(paths []string, folder string) ([]string, error) {
+	if _, err := s.FindWritable(folder); err != nil {
+		return nil, err
+	}
+
+	var copies []string
+	for _, path := range paths {
+		base, ending := filepath.Base(path), ""
+		if files.IsFile(path) {
+			ending = filepath.Ext(path)
+		}
+
+		err := fmt.Errorf("%s cannot be copied into itself", base)
+		if !files.IsWithin(path, folder) {
+			target := files.Join(folder, files.FindFreeName(folder, base, ending))
+			copies = append(copies, target)
+			err = copyAll(path, target, s.listTyped(path))
+		}
+
+		if err != nil {
+			for _, target := range copies {
+				err = errors.Join(err, os.RemoveAll(target))
+			}
+
+			return nil, err
+		}
+	}
+
+	return copies, nil
+}
+
+// ReadState returns the hash of every file at and under path, by its path below it, which is "."
+// for path itself. Files that the explorer hides are among them, and unsaved text counts as a
+// file's.
+func (s *Service) ReadState(path string) (map[string]string, error) {
+	state := make(map[string]string)
+	err := filepath.WalkDir(path, func(child string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		content, err := os.ReadFile(child)
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(path, child)
+		state[filepath.ToSlash(rel)] = files.HashContent(content)
+
+		return err
+	})
+	for rel, text := range s.listTyped(path) {
+		state[rel] = files.HashContent(text.Encode())
+	}
+
+	return state, err
+}
+
+// listTyped returns the unsaved texts of the files on the disk at and under path, by their path
+// below it, which is "." for path itself.
+func (s *Service) listTyped(path string) map[string]files.Text {
+	typed := make(map[string]files.Text)
+	for _, place := range s.ListUnsaved() {
+		rel, isUnder := files.ToRelativePath(path, place.Path)
+		if files.FoldPath(place.Path) == files.FoldPath(path) {
+			rel, isUnder = ".", true
+		}
+
+		file, err := s.Read(place.Path)
+		if isUnder && err == nil && file.Unsaved != nil && !file.Place.Missing {
+			typed[rel] = files.Text{Text: file.Unsaved.Text, Encoding: file.Text.Encoding}
+		}
+	}
+
+	return typed
+}
+
+// ListFiles returns the paths of all files under a folder but those in hidden ones.
+func (s *Service) ListFiles(folder string) ([]string, error) {
+	walked, err := game.Walk(game.Root{Folder: folder})
+	paths := make([]string, len(walked))
+	for position, file := range walked {
+		paths[position] = file.Path
+	}
+
+	return paths, err
+}
+
+// CheckName returns an error that says why what is at path cannot have a name, as one that Windows
+// refuses or that its folder has already.
+func (s *Service) CheckName(path, name string) error {
+	if err := files.CheckName(name); err != nil {
+		return err
+	}
+
+	if isTaken(path, filepath.Join(filepath.Dir(path), name)) {
+		return fmt.Errorf("%s is here already", name)
+	}
+
+	return nil
 }
 
 // CreateFile creates an empty file and its parent folders, failing if path already exists.
@@ -834,7 +965,7 @@ func (s *Service) restoreMod(trashed string, mod deletedMod) error {
 }
 
 func move(source, target string) error {
-	if _, err := os.Lstat(target); err == nil {
+	if isTaken(source, target) {
 		return fmt.Errorf("%s exists already", target)
 	}
 
@@ -849,6 +980,29 @@ func move(source, target string) error {
 		return err
 	}
 
+	if err := copyAll(source, target, nil); err != nil {
+		return err
+	}
+
+	return os.RemoveAll(source)
+}
+
+// isTaken reports whether something other than source, whose letter case may change, is at target.
+func isTaken(source, target string) bool {
+	there, err := os.Lstat(target)
+	if err != nil {
+		return false
+	}
+
+	own, err := os.Lstat(source)
+
+	return err != nil || !os.SameFile(own, there)
+}
+
+// copyAll copies a file or folder to target, where nothing is, with the given texts in place of
+// those on the disk. The texts go by their path below source. Nothing stays of a copy that fails.
+func copyAll(source, target string, typed map[string]files.Text) error {
+	var err error
 	if files.IsFolder(source) {
 		err = os.CopyFS(target, os.DirFS(source))
 	} else {
@@ -858,9 +1012,15 @@ func move(source, target string) error {
 		}
 	}
 
-	if err != nil {
-		return err
+	for rel, text := range typed {
+		if err == nil {
+			err = files.WriteText(files.Join(target, rel), text)
+		}
 	}
 
-	return os.RemoveAll(source)
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(target))
+	}
+
+	return nil
 }

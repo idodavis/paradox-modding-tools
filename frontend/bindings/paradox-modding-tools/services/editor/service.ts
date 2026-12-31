@@ -72,6 +72,14 @@ export function Definition(filePath: string, line: number, column: number): $Can
 }
 
 /**
+ * DescribeCaret returns the definition around 1-based line and column and the blocks in it down to
+ * the caret, or none outside a definition.
+ */
+export function DescribeCaret(filePath: string, line: number, column: number): $CancellablePromise<$models.Breadcrumb[] | null> {
+    return $Call.ByID(313126233, filePath, line, column);
+}
+
+/**
  * DescribeIndentation returns what filePath indents with ("Tabs" or "4 spaces"), or "" when flat.
  */
 export function DescribeIndentation(filePath: string): $CancellablePromise<string> {
@@ -127,17 +135,27 @@ export function Judge(filePath: string): $CancellablePromise<jomini$0.Diagnostic
 }
 
 /**
- * ListAncestors returns the enclosing definition key and block keys around 1-based line and column.
- */
-export function ListAncestors(filePath: string, line: number, column: number): $CancellablePromise<string[] | null> {
-    return $Call.ByID(620005803, filePath, line, column);
-}
-
-/**
  * ListColorSites returns every color written in filePath.
  */
 export function ListColorSites(filePath: string): $CancellablePromise<$models.ColorSite[] | null> {
     return $Call.ByID(2855767878, filePath);
+}
+
+/**
+ * ListDatabases returns, for each mod in load order and then for the game, the databases it has
+ * definitions in, by their groups. A key that is written twice counts twice.
+ */
+export function ListDatabases(): $CancellablePromise<$models.OriginDatabases[] | null> {
+    return $Call.ByID(3336944911);
+}
+
+/**
+ * ListDefinitions returns the subgroups of an origin's definitions in database, and up to limit of
+ * the definitions in subgroup, by title or by key where there is none. Where subgroup is "" these
+ * are the definitions in no subgroup, which are all of them in a database that has none.
+ */
+export function ListDefinitions(origin: string, database: string, subgroup: string, limit: number): $CancellablePromise<$models.DefinitionList> {
+    return $Call.ByID(2448237063, origin, database, subgroup, limit);
 }
 
 /**

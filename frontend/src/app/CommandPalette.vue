@@ -9,9 +9,10 @@ import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
 import type { Place } from "@services/workspace/models";
 import OriginChip from "@/components/OriginChip.vue";
+import { toDatabaseColor } from "@/lib/databaseColor";
 import { keepMovedFocus } from "@/lib/focus";
 import { describeError, list, toSentence } from "@/lib/format";
-import { symbolsQuery } from "@/queries/editor";
+import { databasesQuery, symbolsQuery } from "@/queries/editor";
 import { fileSearchQuery } from "@/queries/search";
 import { workspacesQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
@@ -31,6 +32,8 @@ interface Row extends CommandPaletteItem {
   other?: { label: string; onSelect: () => void };
   /** Tells whether the row's switch is on. */
   isOn?: () => boolean;
+  /** The color of a definition's icon, as CSS. */
+  iconColor?: string;
 }
 
 const GROUPS = {
@@ -138,6 +141,15 @@ const symbols = useQuery(() => ({
   ...symbolsQuery({ query: asked.value, localization: isKeys.value, limit: LIMIT }),
   enabled: asksSymbols.value,
 }));
+const { data: origins } = useQuery(() => ({ ...databasesQuery, enabled: asksSymbols.value }));
+/** The databases by name, with their icons and colors. */
+const databases = computed(() => {
+  const groups = (origins.value ?? []).flatMap((origin) => origin.groups ?? []);
+
+  return new Map(
+    groups.flatMap((group) => group.databases ?? []).map((database) => [database.name, database]),
+  );
+});
 const isAnswered = computed(
   () =>
     !!asked.value &&
@@ -345,26 +357,30 @@ function listHelp(): Row[] {
 
 /** Lists definitions by their titles, or localization keys with their texts. */
 function listSymbols(): Row[] {
-  return (symbols.data.value ?? []).map(({ name, title, label = "", site }) => {
-    const { place, range } = site;
-    const { startLineNumber: lineNumber, startColumn: column } = range;
-    const details = isKeys.value ? [title] : [toSentence(label), title && name];
-    const canOverride = !isKeys.value && place.readOnly && commands.canCopyToMod([place]);
-    const override = {
-      label: "Override in a mod…",
-      onSelect: () => void commands.overrideEntry(place, lineNumber, column, title || name),
-    };
+  return (symbols.data.value ?? []).map(
+    ({ name, title, database: databaseName, label = "", site }) => {
+      const { place, range } = site;
+      const database = isKeys.value ? undefined : databases.value.get(databaseName);
+      const { startLineNumber: lineNumber, startColumn: column } = range;
+      const details = isKeys.value ? [title] : [toSentence(label), title && name];
+      const canOverride = !isKeys.value && place.readOnly && commands.canCopyToMod([place]);
+      const override = {
+        label: "Override in a mod…",
+        onSelect: () => void commands.overrideEntry(place, lineNumber, column, title || name),
+      };
 
-    return {
-      ...makeFile(place),
-      label: isKeys.value ? name : title || name,
-      suffix: undefined,
-      description: [...details, place.relativePath].filter(Boolean).join(" · "),
-      icon: isKeys.value ? "i-lucide-languages" : "i-lucide-braces",
-      other: canOverride ? override : undefined,
-      onSelect: () => editor.show(place, { lineNumber, column }),
-    };
-  });
+      return {
+        ...makeFile(place),
+        label: isKeys.value ? name : title || name,
+        suffix: undefined,
+        description: [...details, place.relativePath].filter(Boolean).join(" · "),
+        icon: isKeys.value ? "i-lucide-languages" : (database?.icon ?? "i-lucide-braces"),
+        iconColor: database && toDatabaseColor(database.color),
+        other: canOverride ? override : undefined,
+        onSelect: () => editor.show(place, { lineNumber, column }),
+      };
+    },
+  );
 }
 
 function listFiles(): Row[] {
@@ -419,6 +435,13 @@ function makeFile(place: Place): Row {
           <template #empty>
             <!-- The component does not say that the row it picked is gone. -->
             <span :ref="() => (picked = undefined)">{{ emptyText }}</span>
+          </template>
+          <template #row-leading="{ item, ui }">
+            <UIcon
+              :name="item.icon"
+              :class="ui.itemLeadingIcon()"
+              :style="{ color: item.iconColor }"
+            />
           </template>
           <template #row-trailing="{ item }">
             <!-- The rows would take its keys for their own. -->

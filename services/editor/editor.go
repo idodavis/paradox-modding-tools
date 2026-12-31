@@ -6,7 +6,8 @@
 // It gives the frontend hover cards ([Service.Hover]), completions ([Service.Complete]),
 // diagnostics ([Service.Judge], [Service.ListNewDiagnostics]), navigation and renaming
 // ([Service.Definition], [Service.References], [Service.PrepareRename], [Service.Rename],
-// [Service.ListDocumentSymbols], [Service.FindSymbols]), semantic tokens ([Service.Tokens],
+// [Service.ListDocumentSymbols], [Service.FindSymbols]), the explorer's Definitions
+// ([Service.ListDatabases], [Service.ListDefinitions]), semantic tokens ([Service.Tokens],
 // [Service.ColorText], [Service.ListLegend]), formatting and quick fixes ([Service.Format],
 // [Service.DescribeIndentation], [Service.ListFixes], [Service.BuildOverride],
 // [Service.DraftFile]), editor details ([Service.ListFolds], [Service.ListHints],

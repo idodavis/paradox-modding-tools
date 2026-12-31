@@ -2,14 +2,15 @@
 //
 // Each game folder (ck3, vic3, eu5) overlays shared/ across four files: script.yaml, types.yaml,
 // databases.yaml and load_order.yaml. Decoding the game file onto the shared struct merges entries
-// and fields by name while preserving file order. pmt.yaml holds check definitions and UI labels.
+// and fields by name while preserving file order. shared/groups.yaml holds the groups each game's
+// databases are listed in, and pmt.yaml the check definitions and UI labels.
 //
 // # Robustness
 //
 // LoadGame returns an error for an unknown game id. Malformed YAML, a second YAML document,
 // unlisted files, unknown or duplicate keys, missing required fields, unknown vocabulary words,
-// unparseable type/key/keep/relation/picture expressions and unresolved block or enum references
-// return errors naming the file and line.
+// unparseable type/key/keep/relation/picture/color expressions and unresolved block, enum or group
+// references return errors naming the file and line.
 package facts
 
 import (
@@ -27,6 +28,7 @@ const (
 	typesFile     = "types.yaml"
 	databasesFile = "databases.yaml"
 	loadOrderFile = "load_order.yaml"
+	groupsFile    = "groups.yaml"
 	pmtFile       = "pmt.yaml"
 )
 
@@ -266,6 +268,9 @@ type Database struct {
 	AnyCase        bool              `yaml:"any_case"`
 	Label          string            `yaml:"label"`
 	Plural         string            `yaml:"plural"`
+	Group          string            `yaml:"group"` // "" for that of the database "*"
+	Icon           string            `yaml:"icon"`  // "" for its group's
+	Color          Color             `yaml:"color"` // "" for its group's
 	TitleKey       StringList        `yaml:"title_key"`
 	DescriptionKey StringList        `yaml:"description_key"`
 	Picture        Pictures          `yaml:"picture"`
@@ -288,6 +293,19 @@ type Database struct {
 // DatabasesFile holds the top-level databases mapping of databases.yaml.
 type DatabasesFile struct {
 	Databases Ordered[Database] `yaml:"databases"`
+}
+
+// DatabaseGroup holds the icon and the color of one group that databases are listed in.
+type DatabaseGroup struct {
+	Icon  string `yaml:"icon"`
+	Color Color  `yaml:"color"`
+}
+
+// GroupsFile holds the sections of groups.yaml: every group, and the names of each game's in the
+// order they are shown.
+type GroupsFile struct {
+	Groups Ordered[DatabaseGroup] `yaml:"groups"`
+	Order  Ordered[[]string]      `yaml:"order"`
 }
 
 // LoadOrder holds the default copy-selection rule from load_order.yaml.
@@ -338,11 +356,12 @@ type LoadOrderFile struct {
 	Localization Localization       `yaml:"localization"`
 }
 
-// GameFacts holds the merged and validated facts of one game across all four YAML files.
+// GameFacts holds the merged and validated facts of one game across all its YAML files.
 type GameFacts struct {
 	Game      string
 	Script    ScriptFile
 	Types     TypesFile
+	Groups    Ordered[DatabaseGroup] // in the order they are shown
 	Databases Ordered[Database]
 	LoadOrder LoadOrderFile
 }

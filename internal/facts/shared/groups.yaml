@@ -1,0 +1,188 @@
+# The groups that databases are listed in, each with its icon and its color.
+
+groups:
+  Stories:
+    icon: i-lucide-feather
+    color: deep 262
+
+  Realm:
+    icon: i-lucide-landmark
+    color: 340
+
+  Government:
+    icon: i-lucide-landmark
+    color: 340
+
+  Politics:
+    icon: i-lucide-landmark
+    color: 340
+
+  Power Bloc:
+    icon: i-lucide-orbit
+    color: 182
+
+  Military:
+    icon: i-lucide-swords
+    color: deep 12
+
+  Diplomacy:
+    icon: i-lucide-handshake
+    color: 250
+
+  Geopolitics:
+    icon: i-lucide-globe
+    color: 108
+
+  Council:
+    icon: i-lucide-messages-square
+    color: 287
+
+  Trade:
+    icon: i-lucide-coins
+    color: 98
+
+  Economy:
+    icon: i-lucide-coins
+    color: 98
+
+  Market:
+    icon: i-lucide-coins
+    color: 98
+
+  Buildings:
+    icon: i-lucide-factory
+    color: 132
+
+  Production:
+    icon: i-lucide-factory
+    color: 132
+
+  Companies:
+    icon: i-lucide-briefcase
+    color: 108
+
+  Technology:
+    icon: i-lucide-telescope
+    color: 218
+
+  Advances:
+    icon: i-lucide-telescope
+    color: 218
+
+  Court:
+    icon: i-lucide-door-open
+    color: 229
+
+  Intrigue:
+    icon: i-lucide-venetian-mask
+    color: deep 295
+
+  Activities:
+    icon: i-lucide-party-popper
+    color: 108
+
+  Situations:
+    icon: i-lucide-hourglass
+    color: 218
+
+  Royal Court:
+    icon: i-lucide-armchair
+    color: 182
+
+  Faith:
+    icon: i-lucide-cross
+    color: white
+
+  Culture:
+    icon: i-lucide-drum
+    color: 309
+
+  Society:
+    icon: i-lucide-users-round
+    color: 309
+
+  Population:
+    icon: i-lucide-person-standing
+    color: 229
+
+  Holding:
+    icon: i-lucide-castle
+    color: 132
+
+  Lifestyle:
+    icon: i-lucide-graduation-cap
+    color: 350
+
+  Dynasty:
+    icon: i-lucide-network
+    color: 270
+
+  Characters:
+    icon: i-lucide-user-round
+    color: 325
+
+  Map:
+    icon: i-lucide-map
+    color: green
+
+  Interface:
+    icon: i-lucide-monitor
+    color: 194
+
+  Script:
+    icon: i-lucide-braces
+    color: deep 40
+
+order:                              # the groups of each game, as they are shown
+  ck3:
+    - Stories
+    - Realm
+    - Military
+    - Council
+    - Trade
+    - Court
+    - Intrigue
+    - Activities
+    - Situations
+    - Royal Court
+    - Faith
+    - Culture
+    - Holding
+    - Lifestyle
+    - Dynasty
+    - Characters
+    - Map
+    - Interface
+    - Script
+
+  vic3:
+    - Stories
+    - Power Bloc
+    - Politics
+    - Buildings
+    - Market
+    - Military
+    - Diplomacy
+    - Technology
+    - Companies
+    - Society
+    - Population
+    - Characters
+    - Map
+    - Interface
+    - Script
+
+  eu5:
+    - Stories
+    - Government
+    - Economy
+    - Production
+    - Society
+    - Diplomacy
+    - Military
+    - Geopolitics
+    - Advances
+    - Characters
+    - Map
+    - Interface
+    - Script

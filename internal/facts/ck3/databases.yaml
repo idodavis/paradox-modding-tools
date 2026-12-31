@@ -17,9 +17,11 @@ databases:
 
   ai_goaltypes:
     label: AI goal type
+    group: Script
 
   ai_war_stances:
     label: AI war stance
+    group: Script
 
   decisions:
     fields:
@@ -29,6 +31,9 @@ databases:
     subgroup: decision_group_type
 
   task_contracts:
+    group: Stories
+    icon: i-lucide-hand-coins
+    color: 108
     title_key: "*_contract"
     description_key: "*_desc"
     subgroup: group
@@ -41,70 +46,108 @@ databases:
     source: observed
     inside: "**"
     key: "[hekdcb]_*"
+    group: Realm
+    icon: i-lucide-crown
+    color: 98
 
   laws:
+    group: Realm
+    icon: i-lucide-gavel
+    color: 229
     subgroup: law_group_type
 
   contracts:
     label: subject contract
+    group: Realm
+    icon: i-lucide-umbrella
+    color: 132
 
   subject_contracts_groups:
     label: subject contract group
+    group: Realm
 
   tax_slots_types:
     label: tax slot type
+    group: Realm
 
   obligations:
     label: tax slot obligation
+    group: Realm
 
   men_at_arms_types:
+    group: Military
+    icon: i-lucide-bow-arrow
+    color: 108
     subgroup: type
 
   casus_belli_types:
+    group: Military
+    icon: i-lucide-flame
+    color: 340
     subgroup: group
 
   raids_intents:
     label: raid intent
+    group: Military
 
   court_positions_types:
     label: court position
+    group: Court
+    icon: i-lucide-concierge-bell
+    color: 108
 
   tasks:
     label: court position task
+    group: Court
 
   council_tasks:
+    group: Council
+    icon: i-lucide-badge-check
+    color: 182
     subgroup: position
     fires: [monthly_on_action]
     parent: clone
 
   scheme_types:
+    group: Intrigue
+    icon: i-lucide-hat-glasses
+    color: 182
     subgroup: category
     fires: [on_monthly/**]
 
   schemes_pulse_actions:
     label: scheme pulse action
+    group: Intrigue
 
   agent_types:
     label: scheme agent type
+    group: Intrigue
 
   activity_types_options:
     files: common/activities/activity_types
     inside: "*/options"
     label: activity option
+    group: Activities
 
   phases:
     files: common/activities/activity_types
     inside: "*/phases"
     label: activity phase
+    group: Activities
 
   activities_intents:
     label: activity intent
+    group: Activities
 
   activities_pulse_actions:
     label: activity pulse action
+    group: Activities
 
   situation_situations:
     label: situation
+    group: Situations
+    icon: i-lucide-chart-gantt
+    color: 182
     title_key: situation_*
     description_key: situation_*_desc
     subgroup: situation_group_type
@@ -112,44 +155,62 @@ databases:
 
   struggle_struggles:
     label: struggle
+    group: Situations
+    icon: i-lucide-infinity
+    color: 340
 
   phase_list:
     files: common/struggle/struggles
     inside: "*/phase_list"
     label: struggle phase
+    group: Situations
 
   legend_seeds:
+    group: Situations
     subgroup: type
 
   artifacts_types:
     label: artifact type
+    group: Royal Court
+    icon: i-lucide-sword
+    color: 98
     title_key: ["*", artifact_*]
     subgroup: slot
 
   features:
     label: artifact feature
+    group: Royal Court
     subgroup: group
 
   feature_groups:
     label: artifact feature group
+    group: Royal Court
 
   slots:
     label: artifact slot
+    group: Royal Court
 
   templates:
     label: artifact template
+    group: Royal Court
 
   visuals:
     label: artifact visual
+    group: Royal Court
 
   blueprints:
     label: artifact blueprint
+    group: Royal Court
 
   doctrine_group_types:
+    group: Faith
     subgroup: category
 
   culture_cultures:
     label: culture
+    group: Culture
+    icon: i-lucide-amphora
+    color: 340
     subgroup: heritage
     dump_word: CULTURE
 
@@ -157,10 +218,16 @@ databases:
     fields:
       category: required
     source: docs
+    group: Culture
+    icon: i-lucide-wheat
+    color: 98
     picture: gfx/interface/icons/culture_tradition/4-items/{layers/4}
     subgroup: category
 
   innovations:
+    group: Culture
+    icon: i-lucide-flask-conical
+    color: 132
     picture: "{icon}"
     subgroup: culture_era
     kind: technology
@@ -170,15 +237,18 @@ databases:
 
   eras:
     label: culture era
+    group: Culture
     painting: gfx/interface/window_culture/culture_era_illustrations/*
     kind: era
 
   pillars:
     label: culture pillar
+    group: Culture
     subgroup: type
 
   name_equivalency:
     label: name equivalent
+    group: Culture
 
   buildings:
     fields:
@@ -191,6 +261,9 @@ databases:
       trade_good_need: trade_good_need
     source: docs
     files: common/buildings/**
+    group: Holding
+    icon: i-lucide-building-complex
+    color: 229
     title_key: ["*", building_type_*]
     description_key: ["*_desc", building_type_*_desc]
     silhouette: gfx/interface/icons/building_types/{type_icon}
@@ -217,6 +290,9 @@ databases:
 
   domiciles_buildings:
     label: domicile building
+    group: Holding
+    icon: i-lucide-tent
+    color: 325
     title_key: "*_domicile_building"
     description_key: "*_domicile_building_desc"
     silhouette: "{asset/icon}"
@@ -227,6 +303,7 @@ databases:
 
   domiciles_types:
     label: domicile type
+    group: Holding
     title_key: "*_domicile_type"
     silhouette: "{icon}"
     painting: "{illustration}"
@@ -234,24 +311,38 @@ databases:
 
   great_projects_types:
     label: great project type
+    group: Holding
+    icon: i-lucide-pyramid
+    color: 98
 
   messages:
     fields:
       message_filter_type: key from message_filter_types
     source: observed
+    group: Interface
+    icon: i-lucide-bell
+    color: 98
     kind: message
 
   lifestyle_perks:
+    group: Lifestyle
+    icon: i-lucide-award
+    color: 108
     subgroup: lifestyle
 
   focuses:
+    group: Lifestyle
     subgroup: lifestyle
 
   dynasty_perks:
+    group: Dynasty
     subgroup: legacy
 
   deathreasons:
     label: death reason
+    group: Characters
+    icon: i-lucide-skull
+    color: 206
 
   characters:                       # 140 = { father = 139 1066.1.1 = { trait = brave } }
     accepts: block or effect block
@@ -262,11 +353,17 @@ databases:
     source: docs
     files: history/characters/**
     keep: highest history_override_priority # history/_characters.info
+    group: Characters
+    icon: i-lucide-id-card
+    color: 218
     joined_fields: [any date]
 
   traits:                           # brave = { category = personality martial = 2 }
     accepts: modifier block
     source: docs
+    group: Characters
+    icon: i-lucide-star
+    color: 98
     picture:
       - gfx/interface/icons/traits/{icon}
       - gfx/interface/icons/traits/{icon/**/desc}
@@ -278,14 +375,21 @@ databases:
     files: common/traits
     inside: "*/tracks"
     label: trait track
+    group: Characters
 
   dna_data:
     label: character DNA
     plural: character DNA
+    group: Interface
+    icon: i-lucide-fingerprint-pattern
+    color: 98
 
   accessories:
     label: portrait accessory
     plural: portrait accessories
+    group: Interface
+    icon: i-lucide-shirt
+    color: 132
 
   character_interactions:
     fields:
@@ -295,11 +399,15 @@ databases:
 
   opinion_modifiers:
     files: common/opinion_modifiers/**
+    group: Characters
+    icon: i-lucide-smile
+    color: 108
 
   province:                         # 2333;126;9;129;PARIS;x;
     files: map_data/definition.csv
     key: first column
     label: province
+    group: Map
 
   environment:
     files: gfx/map/environment
@@ -307,18 +415,24 @@ databases:
 
   borders:
     label: map border
+    group: Map
 
   table_styles:
     label: map table style
+    group: Map
 
   textures:
     label: map effect texture
+    group: Map
 
   mapeditor:
     label: map editor
+    plural: map editor
+    group: Map
 
   patterns:
     label: coat of arms pattern
+    group: Interface
 
   map_object_data:
     files: gfx/map/map_object_data/**
@@ -335,41 +449,54 @@ databases:
 
   hud_skins:
     label: HUD skin
+    group: Interface
 
   event_window_widgets:
     files: gui/event_window_widgets
     key: file name
+    group: Interface
 
   data_binding:                     # macro = { definition = "CalculateScriptValue(Target,Name)" }
     files: data_binding
     key: field definition
+    group: Interface
 
   music_player_categories:
     files: music/music_player_categories
     key: field id
+    group: Interface
 
   in_game:
     label: in-game music
     plural: in-game music
+    group: Interface
+    icon: i-lucide-music
+    color: 309
 
   main_themes:
     label: main theme music
     plural: main theme music
+    group: Interface
 
   ambience:
     label: map sound
 
   message_filter_types:
+    group: Interface
     subgroup: group
 
   tutorial_lessons:
     subgroup: chain
 
   bookmarks:
+    group: Interface
+    icon: i-lucide-bookmark
+    color: 262
     subgroup: group
 
   bookmarks_groups:
     label: bookmark group
+    group: Interface
 
   alias:                            # vassal = { alias = { vassals vassalize } }
     files: common/game_concepts
@@ -379,25 +506,31 @@ databases:
 
   character_groups:
     label: court scene group
+    group: Interface
 
   character_roles:
     label: court scene role
+    group: Interface
 
   scene_settings:
     files: gfx/court_scene/scene_settings/**
     key: file name
     label: court scene setting
+    group: Interface
 
   scene_cultures:
     label: court scene culture
+    group: Interface
 
   scene_environment:
     files: gfx/court_scene/scene_environment
     key: file name
     label: court scene lighting
     plural: court scene lighting
+    group: Interface
 
   colored_emblems:
+    group: Interface
     subgroup: category
 
   on_actions:
@@ -412,31 +545,39 @@ databases:
     key: key from landed_titles
     label: title history
     plural: title history
+    group: Realm
 
   faiths:
     files: history/faiths
     key: key from faith_types
+    group: Faith
 
   provinces:
     files: history/provinces
     key: key from province
     label: province history
     plural: province history
+    group: Map
+    icon: i-lucide-map-pin
+    color: red
 
   province_terrain:                 # 1=mountains
     key: key from province
+    group: Map
 
   province_mapping:                 # 3266 = 3276
     accepts: key from province
     source: docs
     files: history/province_mapping
     key: key from province
+    group: Map
 
   history_cultures:                 # history/cultures/acehnese.txt adds to acehnese
     files: history/cultures
     key: file name from culture_cultures or pillars
     label: culture history
     plural: culture history
+    group: Culture
     title_key: "*"
 
   history_situations:
@@ -449,6 +590,7 @@ databases:
     keep: all
     label: situation history
     plural: situation history
+    group: Situations
 
   history_struggles:
     accepts: open block
@@ -460,6 +602,7 @@ databases:
     keep: all
     label: struggle history
     plural: struggle history
+    group: Situations
 
   wars:
     files: history/wars
@@ -470,6 +613,7 @@ databases:
     files: common/traits
     key: field group
     keep: all
+    group: Characters
     title_key: ["*", trait_*]
     picture: gfx/interface/icons/traits/*
     second_keys_of: traits
@@ -478,6 +622,7 @@ databases:
     files: common/traits
     key: field group_equivalence
     keep: all
+    group: Characters
     second_keys_of: traits
 
   men_at_arms_base_types:           # housecarls = { type = heavy_infantry }
@@ -490,6 +635,7 @@ databases:
     key: key from landed_titles
     label: dynamic coat of arms
     plural: dynamic coats of arms
+    group: Interface
 
   parameters:                       # parameters = { my_parameter = yes other_parameter }
     files: common/**
@@ -501,8 +647,12 @@ databases:
     accepts: modifier block
     source: observed
     files: common/modifiers
+    group: Script
+    icon: i-lucide-badge-percent
+    color: 108
 
   districts:
+    group: Holding
     title_key: "*"
     description_key: "*_desc"
     painting: "{background/reference}"
@@ -512,19 +662,25 @@ databases:
       buildings: has part
 
   faith_types:
+    group: Faith
+    icon: i-lucide-bird
+    color: 325
     dump_word: FAITH
 
   holdings:
+    group: Holding
     kind: building_group
     relations:
       primary_district: has part
       districts: has part
 
   lifestyles:
+    group: Lifestyle
     title_key: "*_name"
     description_key: "*_desc"
 
   trade_good_categories:
+    group: Trade
     title_key: ["*", game_concept_trade_goods]
     picture: gfx/interface/icons/trade/trade_good_categories/*
     kind: good_category
@@ -532,10 +688,14 @@ databases:
       trade_goods: has part trade_good_types
 
   trade_good_types:
+    group: Trade
+    icon: i-lucide-package
+    color: 206
     picture: gfx/interface/icons/trade/trade_goods/*
     kind: good
 
   county_potential_trade_goods:
+    group: Trade
     relations:
       same key: has resource trade_good_types
 
@@ -555,39 +715,56 @@ databases:
     description_key: game_concept_*_desc
 
   confederation_types:
+    group: Dynasty
     title_key: confederation_type_*_name
 
   creation_names:
     label: new culture name
+    group: Culture
     title_key: "*_name"
 
   diarchy_mandates:
+    group: Realm
     title_key: "*_mandate"
     description_key: "*_mandate_desc"
 
   diarchy_types:
+    group: Realm
     title_key: "*_diarchy_type"
 
   epidemics:
+    group: Situations
+    icon: i-lucide-biohazard
+    color: 120
     title_key: epidemic_*
 
   house_aspirations:
+    group: Dynasty
     title_key: "*_house_aspiration"
 
   message_group_types:
+    group: Interface
     title_key: message_group_type_*
 
   modifier_definition_formats:
     label: modifier
+    group: Script
+    icon: i-lucide-variable
+    color: 262
     title_key: [MOD_*, MOD_*_ADD, MOD_MONTHLY_*, "*"]
 
   succession_election:
+    group: Realm
     title_key: "*_succession_law"
 
   tenet_types:
+    group: Faith
     title_key: "*_name"
 
   doctrine_types:
+    group: Faith
+    icon: i-lucide-book-marked
+    color: 120
     silhouette: gfx/interface/icons/faith_doctrines/{icon}
 
   defines:
@@ -598,10 +775,358 @@ databases:
 
   puppets_types:
     label: puppet type
+    group: Characters
 
   actions:
     label: puppet action
+    group: Characters
     fires: [decision]
 
   dlc_metadata:
     label: DLC
+    group: Script
+
+  # The databases of which only the group is written, in the order of the groups.
+
+  story_cycles:
+    group: Stories
+    icon: i-lucide-spool
+    color: 340
+
+  decision_group_types:
+    group: Stories
+
+  governments:
+    group: Realm
+    icon: i-lucide-lectern
+    color: 287
+
+  factions:
+    group: Realm
+    icon: i-lucide-megaphone
+    color: 108
+
+  title_types:
+    group: Realm
+
+  law_groups:
+    group: Realm
+
+  vassal_stances:
+    group: Realm
+
+  lease_contracts:
+    group: Realm
+
+  succession_appointment:
+    group: Realm
+
+  legitimacy:
+    group: Realm
+
+  casus_belli_groups:
+    group: Military
+
+  combat_effects:
+    group: Military
+
+  combat_phase_events:
+    group: Military
+
+  accolade_types:
+    group: Military
+
+  accolade_names:
+    group: Military
+
+  council_positions:
+    group: Council
+
+  trade_market_toll_levels:
+    group: Trade
+
+  trade_tasks:
+    group: Trade
+
+  guest_system:
+    group: Court
+
+  courtier_guest_management:
+    group: Court
+
+  scheme_countermeasures:
+    group: Intrigue
+
+  secret_types:
+    group: Intrigue
+
+  hook_types:
+    group: Intrigue
+
+  activity_types:
+    group: Activities
+    icon: i-lucide-wine
+    color: 325
+
+  activity_group_types:
+    group: Activities
+
+  activity_locales:
+    group: Activities
+
+  activity_pulse_actions:
+    group: Activities
+
+  guest_invite_rules:
+    group: Activities
+
+  travel_options:
+    group: Activities
+
+  point_of_interest_types:
+    group: Activities
+
+  situation_catalysts:
+    group: Situations
+
+  situation_group_types:
+    group: Situations
+
+  struggle_catalysts:
+    group: Situations
+
+  legend_types:
+    group: Situations
+
+  chronicles:
+    group: Situations
+
+  court_types:
+    group: Royal Court
+
+  court_amenities:
+    group: Royal Court
+
+  inspirations:
+    group: Royal Court
+
+  religion_types:
+    group: Faith
+    icon: i-lucide-church
+    color: white
+
+  holy_site_types:
+    group: Faith
+    icon: i-lucide-flame-kindling
+    color: 218
+
+  religion_family_types:
+    group: Faith
+
+  doctrine_category_types:
+    group: Faith
+
+  rite_types:
+    group: Faith
+
+  rite_names:
+    group: Faith
+
+  rite_icons:
+    group: Faith
+
+  holy_orders:
+    group: Faith
+
+  spiritual_fulfillment:
+    group: Faith
+
+  name_lists:
+    group: Culture
+    icon: i-lucide-a-large-small
+    color: 206
+
+  aesthetics_bundles:
+    group: Culture
+
+  dynasties:
+    group: Dynasty
+    icon: i-lucide-tree-deciduous
+    color: 120
+
+  dynasty_houses:
+    group: Dynasty
+
+  dynasty_legacies:
+    group: Dynasty
+
+  dynasty_house_mottos:
+    group: Dynasty
+
+  dynasty_house_motto_inserts:
+    group: Dynasty
+
+  house_relation_types:
+    group: Dynasty
+
+  house_unities:
+    group: Dynasty
+
+  confederation_aspirations:
+    group: Dynasty
+
+  scripted_character_templates:
+    group: Characters
+    icon: i-lucide-user-round-cog
+    color: 287
+
+  scripted_relations:
+    group: Characters
+    icon: i-lucide-heart
+    color: 350
+
+  character_memory_types:
+    group: Characters
+    icon: i-lucide-album
+    color: 182
+
+  nicknames:
+    group: Characters
+    icon: i-lucide-message-square-quote
+    color: 262
+
+  character_interaction_categories:
+    group: Characters
+
+  pool_character_selectors:
+    group: Characters
+
+  flavorization:
+    group: Characters
+
+  geographical_regions:
+    group: Map
+    icon: i-lucide-land-plot
+    color: yellow
+
+  terrain_types:
+    group: Map
+    icon: i-lucide-mountain
+    color: green
+
+  province_effects:
+    group: Map
+
+  connection_arrows:
+    group: Map
+
+  flat_map_styles:
+    group: Map
+
+  road_types:
+    group: Map
+
+  road_modifiers:
+    group: Map
+
+  holding_sprawl_graphics:
+    group: Map
+
+  holding_sprawl_patterns:
+    group: Map
+
+  graphical_unit_types:
+    group: Map
+
+  entity_links:
+    group: Map
+
+  trade_goods_graphics:
+    group: Map
+
+  trade_route_entities:
+    group: Map
+
+  important_actions:
+    group: Interface
+    icon: i-lucide-siren
+    color: 340
+
+  bookmark_portraits:
+    group: Interface
+
+  challenge_characters:
+    group: Interface
+
+  playable_difficulty_infos:
+    group: Interface
+
+  suggestions:
+    group: Interface
+
+  ruler_objective_advice_types:
+    group: Interface
+
+  loading_screens:
+    group: Interface
+
+  scripted_illustrations:
+    group: Interface
+
+  event_backgrounds:
+    group: Interface
+
+  event_themes:
+    group: Interface
+
+  event_transitions:
+    group: Interface
+
+  event_2d_effects:
+    group: Interface
+
+  portrait_types:
+    group: Interface
+
+  trait_portrait_modifiers:
+    group: Interface
+
+  scripted_animations:
+    group: Interface
+
+  customization_rules:
+    group: Interface
+
+  morpheme_strip_rules:
+    group: Interface
+
+  character_backgrounds:
+    group: Interface
+
+  color_palettes:
+    group: Interface
+
+  emblem_layouts:
+    group: Interface
+
+  modifier_icons:
+    group: Interface
+
+  scripted_modifiers:
+    group: Script
+    icon: i-lucide-percent
+    color: 350
+
+  scripted_rules:
+    group: Script
+    icon: i-lucide-ruler
+    color: 182
+
+  scripted_costs:
+    group: Script
+
+  console_groups:
+    group: Script
+
+  tests:
+    group: Script

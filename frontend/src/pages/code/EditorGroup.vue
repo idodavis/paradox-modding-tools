@@ -19,7 +19,6 @@ import LineCounts from "@/components/LineCounts.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
-import { outlineQuery } from "@/queries/editor";
 import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import {
@@ -36,6 +35,7 @@ import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
 
 import CodeEditor from "./CodeEditor.vue";
+import FileOutline from "./FileOutline.vue";
 import GitDiff from "./GitDiff.vue";
 import ImageView from "./ImageView.vue";
 import RichTextPane from "./RichTextPane.vue";
@@ -114,21 +114,23 @@ const reviewStatus = computed(() => {
   return `Change ${Math.max(locateChange(model.value, changes.value), 0) + 1} of ${changes.value.length}`;
 });
 
-// The keys around the caret.
 const {
   mutate: locateCaret,
   data: within,
   variables: located,
 } = useMutation({
   mutation: ({ model: textModel, place: { path }, caret }: Model) =>
-    ask(textModel, () => editorApi.ListAncestors(path, caret.line, caret.column)),
+    ask(textModel, () => editorApi.DescribeCaret(path, caret.line, caret.column)),
 });
-// A file outside the workspace is under no root: its path is its one crumb. A tab with no text has no keys.
-const crumbs = computed(() => [
-  ...((place.value?.relativePath || place.value?.path)?.split("/") ?? []),
-  ...(model.value && located.value === model.value ? (within.value ?? []) : []),
-]);
-const folderCount = computed(() => (place.value?.relativePath.split("/").length ?? 1) - 1);
+/** The definition and the blocks around the caret. A tab with no text has none. */
+const caretCrumbs = computed(() =>
+  model.value && located.value === model.value ? (within.value ?? []) : [],
+);
+/** The folders and the name of the file. One outside the workspace is under no root, so its path is all one. */
+const parts = computed(() =>
+  place.value?.relativePath ? place.value.relativePath.split("/") : [place.value?.path ?? ""],
+);
+const isOutlineOpen = shallowRef(false);
 // The menu of the breadcrumb pressed, filled as it opens.
 const crumbMenu = shallowRef<DropdownMenuItem[]>([]);
 // A game file that a mod replaces shows the replacing mod.
@@ -177,13 +179,10 @@ function closeCompare(): void {
   comparing.value = false;
 }
 
-/**
- * loadCrumb fills the breadcrumbs' menu as one opens: the entries of the given folder, or the active file's entries
- * when no folder is given.
- */
-async function loadCrumb(dir?: string): Promise<void> {
+/** Fills the breadcrumbs' menu with what a folder holds, as the folder's breadcrumb opens. */
+async function loadCrumb(dir: string): Promise<void> {
   crumbMenu.value = [];
-  crumbMenu.value = dir === undefined ? await describeEntries() : await describeFolder(dir);
+  crumbMenu.value = await describeFolder(dir);
 }
 
 /** toFolder returns the path of the folder a breadcrumb names, by its index among the crumbs. */
@@ -214,20 +213,9 @@ async function describeFolder(dir: string): Promise<DropdownMenuItem[]> {
   }));
 }
 
-/** describeEntries returns the menu of the active file's entries, each going to its line. */
-async function describeEntries(): Promise<DropdownMenuItem[]> {
-  const shown = place.value;
-  if (!shown) return [];
-  const symbols = (await loadQuery(outlineQuery(shown.path))) ?? [];
-
-  return symbols.map((symbol) => ({
-    label: symbol.title || symbol.name,
-    onSelect: () =>
-      editor.show(shown, {
-        lineNumber: symbol.range.startLineNumber,
-        column: symbol.range.startColumn,
-      }),
-  }));
+function goTo(lineNumber: number, column = 1): void {
+  isOutlineOpen.value = false;
+  if (place.value) editor.show(place.value, { lineNumber, column });
 }
 
 type Row = ReturnType<typeof describeTab>;
@@ -727,27 +715,43 @@ const actions = computed<DropdownMenuItem[]>(() => [
         <UDropdownMenu
           :items="crumbMenu"
           :content="{ align: 'start' }"
-          @update:open="(open) => open && loadCrumb(place?.root)"
+          @update:open="(open) => open && loadCrumb(place?.root ?? '')"
         >
           <button type="button" :class="CRUMB" class="flex items-center gap-1.5">
             <OriginChip :origin="place.origin" dot />{{ workspace.originName(place.origin) }}
           </button>
         </UDropdownMenu>
-        <template v-for="(part, index) in crumbs" :key="index">
+        <template v-for="(part, index) in parts" :key="index">
           <UIcon name="i-lucide-chevron-right" class="size-3 shrink-0" />
           <UDropdownMenu
-            v-if="index <= folderCount"
+            v-if="index < parts.length - 1"
             :items="crumbMenu"
             :content="{ align: 'start' }"
-            @update:open="
-              (open) => open && loadCrumb(index < folderCount ? toFolder(index) : undefined)
-            "
+            @update:open="(open) => open && loadCrumb(toFolder(index))"
           >
-            <button type="button" :class="[CRUMB, index === folderCount && 'text-toned']">
-              {{ part }}
-            </button>
+            <button type="button" :class="CRUMB">{{ part }}</button>
           </UDropdownMenu>
-          <span v-else class="font-mono text-highlighted">{{ part }}</span>
+          <UPopover v-else v-model:open="isOutlineOpen" :content="{ align: 'start' }">
+            <button type="button" :class="CRUMB" class="text-toned">{{ part }}</button>
+            <template #content>
+              <FileOutline
+                :path="place.path"
+                @pick="({ range }) => goTo(range.startLineNumber, range.startColumn)"
+              />
+            </template>
+          </UPopover>
+        </template>
+        <template v-for="({ key, title, line }, index) in caretCrumbs" :key="index">
+          <UIcon name="i-lucide-chevron-right" class="size-3 shrink-0" />
+          <button
+            type="button"
+            :class="[CRUMB, !title && 'font-mono']"
+            class="text-highlighted"
+            :title="title && key"
+            @click="goTo(line)"
+          >
+            {{ title || key }}
+          </button>
         </template>
       </div>
       <span class="grow" />

@@ -134,6 +134,8 @@ export const useEditorStore = defineStore("editor", () => {
   const compareFile = useLocalStorage<Place | null>("pmt.code.compare", null, {
     serializer: StorageSerializers.object,
   });
+  /** What was copied or cut in an explorer, for a paste in that of any app window. */
+  const copied = useLocalStorage("pmt.code.copied", { places: [] as Place[], isCut: false });
   const recent = useLocalStorage<Place[]>(
     () => workspaceKey(workspace.activeId(), "code.recent"),
     [],
@@ -820,6 +822,7 @@ export const useEditorStore = defineStore("editor", () => {
     wiki,
     panel,
     compareFile,
+    copied,
     loaded,
     handIn,
     takeOut,

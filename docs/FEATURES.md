@@ -131,14 +131,18 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 
 ### Finding your way
 
-- **The explorer** lists the [agent folder](#the-agent-folder), your mods in load order, external mods, then vanilla.
-  Vanilla and external mods are read only.
+- **The explorer** has two sides. **Files** shows **Your Mods** in load order with the
+  [agent folder](#the-agent-folder), then **External Mods** and **Game Files**, which are read only. Drag a file or a
+  folder from those two onto a mod of yours to copy it there, to the same path. You can cut, copy and paste files.
+- **Definitions**, the explorer's other side, lists what each mod and the game define, such as events, traits and
+  decisions, in groups, with their titles and keys. A click opens one, and its menu finds its references or overrides
+  it in a mod.
 - **Find a file** by path with Ctrl P. **Search the text** of every file, and replace it, with Ctrl Shift F.
 - **Tabs:** a single click previews a file, and the next click replaces it. A double click or an edit keeps it. Drag a
   tab beside another, or out to a window of its own, or drag files from the explorer onto the editor. Ctrl Tab goes to
   the last tab. Your tabs come back when you open the workspace again.
-- **Definitions**, in the sidebar, lists what the file defines: its events, traits or decisions, with their titles and
-  keys.
+- **The breadcrumbs** over the script show where you are, with the title the game shows. Click the file's name to find
+  one of its definitions by title or key.
 - **The command palette** (Ctrl K) runs any command. Type `>` for the commands and settings.
 
 ### Reading script
@@ -178,8 +182,8 @@ the end of the tabs, or Ctrl Shift V. Each tab keeps its own view, so a coat and
 
 - **The coat** is drawn from its pattern, emblems and colors. The panel lists its layers, and you can add, move and
   remove them.
-- **Click a layer** in the picture to see where it is written and to change it. **Definitions**, in the sidebar, lists
-  the file's coats while the picture shows.
+- **Click a layer** in the picture to see where it is written and to change it.
+- **The coat's name** over the picture opens a gallery of the file's coats, to find one by its title or key.
 - **Tools:** save the picture, pick the coat's frame, show a grid, or put the code beside the picture.
 
 Your changes are written to the file in the editor, so undo works as always. A Markdown file has a **Rich Text** button

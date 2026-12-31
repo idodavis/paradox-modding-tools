@@ -1,32 +1,26 @@
 <!-- The Code page: the sidebar, the editors, the bottom panel and the Wiki pane. A pop-out shows some of them. -->
 <script setup lang="ts">
-import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
-import {
-  createReusableTemplate,
-  useEventBus,
-  useEventListener,
-  useLocalStorage,
-} from "@vueuse/core";
+import { useEventBus, useEventListener, useLocalStorage } from "@vueuse/core";
 import { countBy } from "es-toolkit";
-import { FILE_TREE_DENSITY_PRESETS, type FileTreeDensityKeyword } from "@pierre/trees";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
-import { findCommand, step } from "@/app/commands";
+import { step } from "@/app/commands";
 import { PAGES, useShown } from "@/app/pages";
-import { THIS_ROW, THIS_WINDOW } from "@/app/windows";
+import { THIS_ROW } from "@/app/windows";
 import CompareView from "@/components/CompareView.vue";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import OriginChip from "@/components/OriginChip.vue";
 import SidePanel from "@/components/SidePanel.vue";
 import { STATUS_ITEM } from "@/components/StatusFacts.vue";
 import { joinSegments, matchQuery, plural } from "@/lib/format";
-import { useKeptPixelSize, useSavedPixelSize } from "@/lib/splitter";
+import { useSavedPixelSize } from "@/lib/splitter";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { indentationQuery } from "@/queries/editor";
 import { gitStatusQuery } from "@/queries/git";
 import { checksQuery, reportQuery, severitiesQuery } from "@/queries/health";
-import { fileQuery, placeQuery, rootsQuery } from "@/queries/workspace";
+import { fileQuery } from "@/queries/workspace";
 import { toFixPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
 import { nameBranch, useGitStore } from "@/stores/git";
@@ -35,7 +29,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useTerminalStore } from "@/stores/terminal";
 import { useChip } from "@/stores/toolView";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
-import { ORIGIN_AGENT_FOLDER, useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { Encoding } from "@internal/files/models";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import type { SeverityRow } from "@services/health/models";
@@ -45,8 +39,7 @@ import type { Place } from "@services/workspace/models";
 import CoatDialog from "./visual/CoatDialog.vue";
 import SaveDdsModal from "./SaveDdsModal.vue";
 import EditorGroup from "./EditorGroup.vue";
-import EntriesView from "./EntriesView.vue";
-import ExplorerTree from "./ExplorerTree.vue";
+import ExplorerView from "./ExplorerView.vue";
 import SearchView from "./SearchView.vue";
 import SourceControlView from "./SourceControlView.vue";
 import TabSwitcher from "./TabSwitcher.vue";
@@ -71,7 +64,6 @@ const SIDEBAR = [
   { value: "explorer", icon: "i-lucide-files", label: "Explorer" },
   { value: "search", icon: "i-lucide-search", label: "Search" },
   { value: "git", icon: "i-lucide-git-compare", label: "Source Control" },
-  { value: "entries", icon: "i-lucide-shapes", label: "Definitions" },
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },
@@ -104,13 +96,6 @@ const workspace = useWorkspaceStore();
 const coatDialog = useOverlay().create(CoatDialog);
 const saveDds = useOverlay().create(SaveDdsModal);
 const sidebar = useLocalStorage("pmt.code.sidebar", "explorer");
-const gameOpen = useLocalStorage("pmt.code.gameOpen", true);
-const externalOpen = useLocalStorage("pmt.code.externalOpen", true);
-/** filtering says which trees show their filter box. */
-const filtering = reactive({ mods: false, own: false });
-const [DefineFilterButton, FilterButton] = createReusableTemplate<{
-  tree: keyof typeof filtering;
-}>();
 const visible = useShown();
 // The active file and its selected lines go with an agent's prompt as a chip. While the active tab is one Follow the
 // agent opened, the chip keeps the file the user had before.
@@ -131,9 +116,7 @@ const fileChip = computed<Chip | null>((previous) => {
 });
 useChip(() => fileChip.value);
 const splitter = useTemplateRef("splitter");
-const modTree = useTemplateRef("modTree");
-const externalTree = useTemplateRef("externalTree");
-const gameTree = useTemplateRef("gameTree");
+const explorer = useTemplateRef("explorer");
 const commandBus = useEventBus(COMMAND_BUS);
 const comparing = shallowRef<{ left: Place; right: Place }>();
 commandBus.on((command, payload: unknown) => {
@@ -170,14 +153,7 @@ commandBus.on((command, payload: unknown) => {
 
   if (command === "explorer.reveal") {
     showSidebar("explorer");
-    if (editor.activeFile()?.origin === VANILLA) gameOpen.value = true;
-    void nextTick().then(() =>
-      Promise.all([
-        modTree.value?.reveal(),
-        externalTree.value?.reveal(),
-        gameTree.value?.reveal(),
-      ]),
-    );
+    void nextTick(() => explorer.value?.reveal());
   }
 
   if (command === "terminal.sendFile") {
@@ -187,47 +163,11 @@ commandBus.on((command, payload: unknown) => {
 
   if (command === "terminal.show" && layout === "full") editor.panel = "terminal";
 });
-// Following the active file unfolds Game files when the file is one of the game's.
-watch(
-  () => editor.activeFile()?.foldedPath,
-  () => {
-    if (editor.activeFile()?.origin === VANILLA && settings.isOn("code.followFile"))
-      gameOpen.value = true;
-  },
-);
 // The mouse's back and forward buttons go where Go back and Go forward do.
 useEventListener(document, "mouseup", (event) => {
   if (!visible.value || (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD)) return;
   event.preventDefault();
   step(event.button === MOUSE_BACK ? -1 : 1);
-});
-
-const isFolder = THIS_WINDOW.startsWith("files:");
-const { data: roots } = useQuery(() => ({ ...rootsQuery, enabled: workspace.isOpen() }));
-const { data: folderPlace } = useQuery(() => ({
-  ...placeQuery(THIS_WINDOW.slice("files:".length)),
-  enabled: isFolder && workspace.isOpen(),
-}));
-const workspaceRoots = computed(() =>
-  (roots.value ?? []).filter(
-    (root) => root.origin !== VANILLA && !workspace.isExternal(root.origin),
-  ),
-);
-// The agent folder is listed with the mods and is none of them.
-const modCount = computed(
-  () => workspaceRoots.value.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER).length,
-);
-const externals = computed(() =>
-  (roots.value ?? []).filter((root) => workspace.isExternal(root.origin)),
-);
-const game = computed(() => (roots.value ?? []).filter((root) => root.origin === VANILLA));
-// Only the setting decides, because a pane that appears as the roots load, while the explorer is hidden, gets no room.
-const gameShown = computed(() => settings.isOn("code.gameFiles"));
-const own = computed(() => {
-  if (THIS_WINDOW === "game") return game.value;
-  if (THIS_WINDOW === "external") return externals.value;
-
-  return folderPlace.value ? [folderPlace.value] : [];
 });
 
 const hasSidebar = layout === "full" || layout === "files";
@@ -271,42 +211,10 @@ const editorPanes = computed<SplitterItem[]>(() => [
     : []),
 ]);
 const editorSplitter = useTemplateRef("editorSplitter");
-const keepModsHeight = useKeptPixelSize(useTemplateRef("explorerSplitter"), 0);
 watch(
   () => editor.panel,
   (tab) => tab && void nextTick(() => editorSplitter.value?.panelsRef.at(-1)?.expand()),
 );
-// The Workspace section opens as high as its header and a row for each mod, so External mods sits right under it.
-const modsHeight = computed(() => {
-  const row =
-    FILE_TREE_DENSITY_PRESETS[settings.value("code.density") as FileTreeDensityKeyword].itemHeight;
-
-  return Math.min(320, settings.toPixels(2.25) + workspaceRoots.value.length * row);
-});
-const explorerPanes = computed<SplitterItem[]>(() => [
-  {
-    id: "mods",
-    slot: "mods",
-    order: 1,
-    ...(gameShown.value && gameOpen.value
-      ? {
-          sizeUnit: PIXELS,
-          defaultSize: modsHeight.value,
-          minSize: Math.min(120, modsHeight.value),
-        }
-      : {}),
-  },
-  ...(!externals.value.length
-    ? []
-    : externalOpen.value
-      ? [{ id: "external", slot: "external", order: 2, defaultSize: 20, minSize: 10 }]
-      : [foldPane("external-folded", "external", 2)]),
-  ...(!gameShown.value
-    ? []
-    : gameOpen.value
-      ? [{ id: "game", slot: "game", order: 3, minSize: 12 }]
-      : [foldPane("folded", "game", 3)]),
-]);
 // The terminal's own window shows the Terminal tab alone.
 const panelTabs = computed(() =>
   PANEL.filter((tab) =>
@@ -432,18 +340,6 @@ const { data: indentation } = useQuery(() => ({
   enabled: !side.value && !!activeModel.value,
 }));
 
-/** foldPane returns an explorer pane folded to its header, which is 2rem tall at the app's scale. */
-function foldPane(id: string, slot: string, order: number): SplitterItem {
-  const size = settings.toPixels(2);
-
-  return { id, slot, order, sizeUnit: PIXELS, defaultSize: size, minSize: size, maxSize: size };
-}
-
-/** show opens a place from the explorer, in a preview tab or a pinned one. */
-function show(place: Place, preview: boolean): void {
-  editor.show(place, undefined, preview ? "explorer" : "navigate");
-}
-
 /** choosePanelTab shows a tab of the panel. The Terminal tab brings the terminal's own window to the front if open. */
 function choosePanelTab(value: string): void {
   if (layout !== "full") return;
@@ -538,31 +434,10 @@ function describeSeverity({ key, noun, nouns }: SeverityRow): string {
 function describePlace(place: Place): string {
   return `${workspace.originName(place.origin)} · ${place.relativePath}`;
 }
-
-/** collapseAll folds every folder of both explorers. */
-function collapseAll(): void {
-  modTree.value?.collapseAll();
-  externalTree.value?.collapseAll();
-  gameTree.value?.collapseAll();
-}
 </script>
 
 <template>
   <div class="flex h-full min-h-0">
-    <DefineFilterButton v-slot="{ tree }">
-      <UTooltip text="Filter files">
-        <UButton
-          icon="i-lucide-list-filter"
-          variant="ghost"
-          size="xs"
-          square
-          :color="filtering[tree] ? 'primary' : 'neutral'"
-          aria-label="Filter files"
-          :aria-pressed="filtering[tree]"
-          @click="filtering[tree] = !filtering[tree]"
-        />
-      </UTooltip>
-    </DefineFilterButton>
     <USplitter
       ref="splitter"
       :items="panes"
@@ -580,194 +455,14 @@ function collapseAll(): void {
           @choose="choose($event, collapsed, collapse)"
         >
           <template #actions>
-            <span id="sidebar-actions" class="contents" />
-            <UTooltip v-if="sidebar === 'explorer'" text="Collapse all">
-              <UButton
-                icon="i-lucide-chevrons-down-up"
-                variant="ghost"
-                square
-                :ui="{ leadingIcon: 'size-4.5' }"
-                aria-label="Collapse all"
-                @click="collapseAll"
-              />
-            </UTooltip>
+            <span v-show="sidebar === 'explorer'" id="explorer-actions" class="contents" />
           </template>
-          <!-- The explorer turns invisible, not hidden, behind another view, so its splitter keeps its height. -->
-          <div class="relative flex min-h-0 flex-1 flex-col">
-            <USplitter
-              v-if="roots"
-              ref="explorerSplitter"
-              :items="explorerPanes"
-              orientation="vertical"
-              :disabled="!gameOpen && !(externals.length && externalOpen)"
-              auto-save-id="pmt.code.explorer"
-              class="absolute inset-0 py-1"
-              :class="sidebar !== 'explorer' && 'invisible'"
-              @layout="keepModsHeight"
-            >
-              <template #mods>
-                <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div
-                    class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
-                  >
-                    Workspace<span class="ms-1 font-normal text-dimmed">{{
-                      plural(modCount, "mod")
-                    }}</span>
-                    <span class="grow" />
-                    <FilterButton tree="mods" />
-                    <UTooltip text="Add mods">
-                      <UButton
-                        icon="i-lucide-plus"
-                        variant="ghost"
-                        size="xs"
-                        square
-                        aria-label="Add mods"
-                        @click="findCommand('mod.add')?.onSelect?.()"
-                      />
-                    </UTooltip>
-                  </div>
-                  <p v-if="!modCount" class="px-2.5 py-1 text-12 text-dimmed">
-                    No mods yet. Add one with +.
-                  </p>
-                  <ExplorerTree
-                    ref="modTree"
-                    v-model:filtering="filtering.mods"
-                    :roots="workspaceRoots"
-                    @open="show"
-                  />
-                </div>
-              </template>
-              <template #external>
-                <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div class="flex h-8 shrink-0 items-center border-t border-default pe-1">
-                    <button
-                      type="button"
-                      class="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1 ps-1.5 text-11 font-semibold whitespace-nowrap text-toned hover:text-highlighted"
-                      :aria-expanded="externalOpen"
-                      @click="externalOpen = !externalOpen"
-                    >
-                      <UIcon
-                        :name="externalOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                        class="size-3.5 shrink-0"
-                      />External Mods<span class="ms-1 truncate font-normal text-dimmed"
-                        >read only</span
-                      >
-                    </button>
-                    <UTooltip text="Open in its own window">
-                      <UButton
-                        icon="i-lucide-app-window"
-                        variant="ghost"
-                        size="xs"
-                        square
-                        aria-label="Open in its own window"
-                        @click="windows.popOut('external')"
-                      />
-                    </UTooltip>
-                  </div>
-                  <div
-                    v-if="windows.isPoppedOut('external')"
-                    v-show="externalOpen"
-                    class="flex flex-col gap-2 px-3 py-1.5 text-12 text-dimmed"
-                  >
-                    In its own window.
-                    <div class="flex gap-1.5">
-                      <UButton
-                        label="Bring back"
-                        size="xs"
-                        variant="soft"
-                        @click="windows.closeOther('external')"
-                      />
-                      <UButton
-                        label="Show window"
-                        size="xs"
-                        variant="ghost"
-                        @click="windows.showWindow('external')"
-                      />
-                    </div>
-                  </div>
-                  <ExplorerTree
-                    v-else
-                    v-show="externalOpen"
-                    ref="externalTree"
-                    :roots="externals"
-                    @open="show"
-                  />
-                </div>
-              </template>
-              <template #game>
-                <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div class="flex h-8 shrink-0 items-center border-t border-default pe-1">
-                    <button
-                      type="button"
-                      class="flex h-8 flex-1 cursor-pointer items-center gap-1 ps-1.5 text-11 font-semibold text-toned hover:text-highlighted"
-                      :aria-expanded="gameOpen"
-                      @click="gameOpen = !gameOpen"
-                    >
-                      <UIcon
-                        :name="gameOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                        class="size-3.5"
-                      />
-                      Game Files<span class="ms-1 truncate font-normal text-dimmed">read only</span>
-                    </button>
-                    <UTooltip text="Open in its own window">
-                      <UButton
-                        icon="i-lucide-app-window"
-                        variant="ghost"
-                        size="xs"
-                        square
-                        aria-label="Open in its own window"
-                        @click="windows.popOut('game')"
-                      />
-                    </UTooltip>
-                  </div>
-                  <div
-                    v-if="windows.isPoppedOut('game')"
-                    v-show="gameOpen"
-                    class="flex flex-col gap-2 px-3 py-1.5 text-12 text-dimmed"
-                  >
-                    In its own window.
-                    <div class="flex gap-1.5">
-                      <UButton
-                        label="Bring back"
-                        size="xs"
-                        variant="soft"
-                        @click="windows.closeOther('game')"
-                      />
-                      <UButton
-                        label="Show window"
-                        size="xs"
-                        variant="ghost"
-                        @click="windows.showWindow('game')"
-                      />
-                    </div>
-                  </div>
-                  <ExplorerTree
-                    v-else
-                    v-show="gameOpen"
-                    ref="gameTree"
-                    :roots="game"
-                    @open="show"
-                  />
-                </div>
-              </template>
-            </USplitter>
-            <SearchView v-show="sidebar === 'search'" />
-            <SourceControlView v-if="sidebar === 'git'" />
-            <EntriesView v-if="sidebar === 'entries'" />
-          </div>
+          <ExplorerView v-show="sidebar === 'explorer'" ref="explorer" />
+          <SearchView v-show="sidebar === 'search'" />
+          <SourceControlView v-if="sidebar === 'git'" />
         </SidePanel>
-        <aside
-          v-else
-          class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted pb-1"
-        >
-          <div
-            class="flex h-7 shrink-0 items-center gap-1 ps-2.5 pe-1 text-11 font-semibold whitespace-nowrap text-toned"
-          >
-            {{ windows.describeWindow(THIS_WINDOW) }}
-            <span class="grow" />
-            <FilterButton v-if="isFolder" tree="own" />
-          </div>
-          <ExplorerTree v-model:filtering="filtering.own" :roots="own" @open="show" />
+        <aside v-else class="flex min-h-0 min-w-0 flex-1 flex-col border-e border-default bg-muted">
+          <ExplorerView />
         </aside>
       </template>
       <template #editors>

@@ -31,6 +31,9 @@ databases:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Stories
+    icon: i-lucide-joystick
+    color: 229
     subgroup: type
 
   laws:
@@ -38,6 +41,9 @@ databases:
       custom_tags: block
       select_trigger: select_trigger
     source: observed
+    group: Government
+    icon: i-lucide-gavel
+    color: 229
     picture: gfx/interface/icons/laws/*
     subgroup: law_category
 
@@ -49,21 +55,30 @@ databases:
     inside: "*"
     label: policy
     plural: policies
+    group: Government
     skip: [potential, allow, locked, law_religion_group]
 
   estate_privileges:
+    group: Government
+    icon: i-lucide-ticket
+    color: 182
     subgroup: estate
 
   parliament_issues:
+    group: Government
     subgroup: estate
 
   parliament_agendas:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Government
     subgroup: estate
 
   goods:
+    group: Economy
+    icon: i-lucide-package
+    color: 206
     picture: gfx/interface/icons/trade_goods/icon_goods_*
     subgroup: category
     kind: good
@@ -71,12 +86,16 @@ databases:
   goods_demand_category:
     label: goods demand category
     plural: goods demand categories
+    group: Economy
 
   goods_demand:
     accepts: block
     fields:
       key from goods: number
     source: observed
+    group: Economy
+    icon: i-lucide-shopping-basket
+    color: 325
     subgroup: category
     kind: demand
     relations:
@@ -84,6 +103,7 @@ databases:
     parent: copy_from               # a wiki says so
 
   town_setups:
+    group: Production
     parent: copy_from
 
   building_types:
@@ -91,6 +111,9 @@ databases:
       obsolete: earlier key from building_types
       possible_production_methods: list of keys from production_methods
     source: observed
+    group: Production
+    icon: i-lucide-building-complex
+    color: 229
     picture: gfx/interface/icons/buildings/*
     subgroup: category
     kind: building
@@ -104,6 +127,7 @@ databases:
         amount: employment_size
 
   building_categories:
+    group: Production
     picture: gfx/interface/icons/building_categories/*
     kind: building_group
 
@@ -112,6 +136,9 @@ databases:
     fields:
       key from goods: number
     source: docs
+    group: Production
+    icon: i-lucide-pickaxe
+    color: 98
     kind: production_method
     relations:
       produced:
@@ -122,6 +149,9 @@ databases:
 
   modifier_type_definitions:
     label: modifier
+    group: Script
+    icon: i-lucide-variable
+    color: 262
     kind: modifier
 
   unique_production_methods:        # { unique_production_methods = { stockade = { clay = 0.2 } } }
@@ -131,6 +161,7 @@ databases:
     source: docs
     files: common/building_types
     inside: "*/unique_production_methods"
+    group: Production
     subgroup: category
     kind: production_method
     relations:
@@ -144,25 +175,37 @@ databases:
     second_keys_of: production_methods
 
   languages:
+    group: Society
+    icon: i-lucide-speech
+    color: 229
     subgroup: family
     second_keys_of: dialects
 
   dialects:
     files: common/languages
     inside: "*/dialects"
+    group: Society
 
   religions:
+    group: Society
+    icon: i-lucide-church
+    color: white
     subgroup: group
 
   omens:
     files: common/gods
     inside: "*/omens"
+    group: Society
     subgroup: god
 
   avatars:
+    group: Society
     subgroup: god
 
   holy_sites:
+    group: Society
+    icon: i-lucide-flame-kindling
+    color: 218
     subgroup: type
 
   bookmarks:
@@ -171,6 +214,9 @@ databases:
     source: observed
     keep: first                     # the game's log says so
     entry_modes: all
+    group: Interface
+    icon: i-lucide-bookmark
+    color: 262
     title_key: "*_name"
     description_key: "*_desc"
 
@@ -180,6 +226,9 @@ databases:
     keep: first
     label: dynasty
     plural: dynasties
+    group: Society
+    icon: i-lucide-tree-deciduous
+    color: 120
     dump_word: DYNASTY
 
   country_interactions:
@@ -187,63 +236,91 @@ databases:
       select_trigger: select_trigger
       diplo_chance: diplo_chance
     source: observed
+    group: Diplomacy
+    icon: i-lucide-mail
+    color: 206
     subgroup: category
 
   international_organizations:
     fields:
       join_diplo_chance: diplo_chance
     source: observed
+    group: Diplomacy
+    icon: i-lucide-waypoints
+    color: 325
 
   unit_types:
     fields:
       copy_from: earlier key from unit_types
     source: wiki
+    group: Military
+    icon: i-lucide-bow-arrow
+    color: 108
     parent: copy_from
 
   wargoals:
     label: war goal
+    group: Military
+    icon: i-lucide-crosshair
+    color: 309
     subgroup: type
 
   death_reason:
     label: death reason
+    group: Characters
+    icon: i-lucide-skull
+    color: 206
 
   designated_heir_reason:
     label: designated heir reason
+    group: Government
 
   recruitment_method:
     label: recruitment method
+    group: Military
 
   unit_formation_preference:
     label: unit formation preference
+    group: Military
 
   international_organization_land_ownership_rules:
     label: land ownership rule
+    group: Diplomacy
 
   artist_work:
     label: work of art
     plural: works of art
+    group: Society
 
   ai_diplochance:
     label: AI diplomacy chance
+    group: Script
 
   ai_personalities:
     label: AI personality
     plural: AI personalities
+    group: Script
 
   ai_scripted_expansion_score:
     label: AI expansion score
+    group: Script
 
   ai_scripted_expansion_target:
     label: AI expansion target
+    group: Script
 
   generic_action_ai_lists:
     label: AI generic action list
+    group: Script
 
   advances:
     accepts: modifier block
     fields:
       requires: earlier key from advances
     source: docs
+    group: Advances
+    icon: i-lucide-flask-conical
+    color: 132
     picture:
       - gfx/interface/advance/{icon}
       - gfx/interface/advance/*
@@ -257,11 +334,13 @@ databases:
 
   age:
     label: age
+    group: Advances
     painting: gfx/interface/illustrations/advances/*
     kind: era
 
   institution:
     label: institution
+    group: Advances
     subgroup: age
 
   character_db:                     # { first_name = { name = name_birger } spouse = random }
@@ -275,34 +354,45 @@ databases:
     inside: character_db
     keep: first                     # the game's log says so
     label: character
+    group: Characters
+    icon: i-lucide-id-card
+    color: 218
     dump_word: CHARACTER
 
   traits:
+    group: Characters
+    icon: i-lucide-star
+    color: 98
     subgroup: category
 
   continent:                        # europe = { western_europe = { scandinavian_region = { } } }
     files: map_data/definitions.txt
     label: continent
+    group: Map
 
   sub_continent:
     files: map_data/definitions.txt
     inside: "*"
     label: subcontinent
+    group: Map
 
   region:
     files: map_data/definitions.txt
     inside: "*/*"
     label: region
+    group: Map
 
   area:
     files: map_data/definitions.txt
     inside: "*/*/*"
     label: area
+    group: Map
 
   province_definition:
     files: map_data/definitions.txt
     inside: "*/*/*/*"
     label: province
+    group: Map
 
   locations:                        # uppland_province = { stockholm norrtalje enkoping }
     files: map_data/definitions.txt
@@ -310,11 +400,15 @@ databases:
     key: value
     label: location at the start
     plural: locations at the start
+    group: Map
+    icon: i-lucide-map-pin
+    color: red
 
   named_locations:                  # stockholm = dda910
     files: map_data/named_locations
     key: key from locations
     label: location
+    group: Map
 
   map_modes:
     subgroup: category
@@ -322,6 +416,7 @@ databases:
   city_data:
     files: gfx/map/city_data
     key: field name
+    group: Map
 
   generated_locators_port:
     files: map_data/generated_locators_port.txt
@@ -340,6 +435,9 @@ databases:
 
   messagetypes:
     label: message type
+    group: Interface
+    icon: i-lucide-bell
+    color: 98
     title_key: ["*", "*_TITLE"]
     subgroup: message_category
 
@@ -379,6 +477,7 @@ databases:
     files: setup/templates
     key: file name
     label: country setup template
+    group: Script
     parent: include
 
   scripted_triggers:
@@ -405,6 +504,7 @@ databases:
     key: key from countries
     label: country at the start
     plural: countries at the start
+    group: Diplomacy
     parent: include                 # a wiki says so
 
   location_setup:                   # locations = { stockholm = { define_pop = { } } }
@@ -421,6 +521,7 @@ databases:
     key: key from institution
     label: institution at the start
     plural: institutions at the start
+    group: Advances
 
   situation_manager:
     files: setup/**
@@ -428,6 +529,7 @@ databases:
     key: key from situations
     label: situation at the start
     plural: situations at the start
+    group: Stories
 
   colony_manager:
     files: setup/**
@@ -435,6 +537,7 @@ databases:
     key: key from province_definition
     label: colony at the start
     plural: colonies at the start
+    group: Geopolitics
 
   building_manager:
     files: setup/**
@@ -467,12 +570,14 @@ databases:
     source: observed
     files: gfx/illustrations/database
     label: illustration database
+    group: Interface
 
   location_templates:               # stockholm = { raw_material = clay }
     files: map_data/location_templates.txt
     key: key from locations
     label: location terrain and goods
     plural: location terrain and goods
+    group: Map
     relations:
       raw_material:
         relation: has resource goods
@@ -480,17 +585,25 @@ databases:
 
   modifier_icons:
     key: key from modifier_type_definitions
+    group: Interface
 
   countries:
     files: setup/countries
+    group: Diplomacy
+    icon: i-lucide-flag
+    color: 108
 
   static_modifiers:
     accepts: modifier block
     source: observed
+    group: Script
+    icon: i-lucide-badge-percent
+    color: 108
 
   auto_modifiers:
     accepts: modifier block
     source: docs
+    group: Script
 
   subject_types:
     fields:
@@ -498,33 +611,46 @@ databases:
       diplo_chance_accept_overlord: diplo_chance
       diplo_chance_accept_subject: diplo_chance
     source: docs
+    group: Diplomacy
+    icon: i-lucide-umbrella
+    color: 132
 
   images:
     fields:
       tag: key from image_tags
     source: observed
+    group: Interface
 
   flag_definitions:
     fields:
       flag_definition: flag_definition
     source: observed
+    group: Interface
+    icon: i-lucide-flag-triangle-right
+    color: 287
 
   attribute_columns:
     fields:
       select_trigger: select_trigger
     source: observed
     label: list column
+    group: Interface
 
   sort_keys:
     label: list sort key
+    group: Interface
 
   filters:
     label: list filter
+    group: Interface
 
   cabinet_actions:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Government
+    icon: i-lucide-badge-check
+    color: 182
 
   character_interactions:
     fields:
@@ -535,21 +661,29 @@ databases:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Geopolitics
 
   missions:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Stories
+    icon: i-lucide-compass
+    color: 132
 
   peace_treaties:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Diplomacy
+    icon: i-lucide-signature
+    color: 98
 
   resolutions:
     fields:
       select_trigger: select_trigger
     source: observed
+    group: Diplomacy
 
   scripted_relations:
     fields:
@@ -558,13 +692,20 @@ databases:
       wants_to_receive_diplo_chance: diplo_chance
       wants_to_keep_diplo_chance: diplo_chance
     source: observed
+    group: Diplomacy
     title_key: "*_relation"
     description_key: "*_relation_desc"
 
   pop_types:
+    group: Society
+    icon: i-lucide-hard-hat
+    color: 98
     picture: gfx/interface/icons/pops/*
 
   government_reforms:
+    group: Government
+    icon: i-lucide-wrench
+    color: 120
     picture:
       - gfx/interface/icons/government_reforms/illustrations/{icon}
       - gfx/interface/icons/government_reforms/illustrations/*
@@ -572,92 +713,406 @@ databases:
 
   audio_culture_types:
     label: audio culture
+    group: Interface
 
   graphical_culture_types:
     label: graphical culture
+    group: Map
 
   persistent_dna:
     label: character DNA
     plural: character DNA
+    group: Interface
+    icon: i-lucide-fingerprint-pattern
+    color: 98
 
   accessories:
     label: portrait accessory
     plural: portrait accessories
+    group: Interface
+    icon: i-lucide-shirt
+    color: 132
 
   persistent_objects:
     label: persistent sound
+    group: Interface
 
   flatmap:
     label: flat map
+    plural: flat map
+    group: Map
 
   papermap_entities:
     label: paper map entity
     plural: paper map entities
+    group: Map
 
   terrain2:
     label: terrain texture
+    group: Map
 
   locators_override:
     label: map locator override
+    group: Map
 
   canal_gfx:
     label: canal graphics
     plural: canal graphics
+    group: Map
 
   units:
     label: unit graphics
     plural: unit graphics
+    group: Map
 
   heads:
     label: unit head
+    group: Map
 
   torsos:
     label: unit torso
+    group: Map
 
   legs:
     label: unit leg
+    group: Map
 
   hairstyles:
     label: unit hairstyle
+    group: Map
 
   beards:
     label: unit beard
+    group: Map
 
   headgear:
     label: unit headgear
     plural: unit headgear
+    group: Map
 
   backpacks:
     label: unit backpack
+    group: Map
 
   shields:
     label: unit shield
+    group: Map
 
   weapons:
     label: unit weapon
+    group: Map
 
   offhand:
     label: unit offhand item
+    group: Map
 
   artillery:
     label: unit artillery
     plural: unit artillery
+    group: Map
 
   cavalry:
     label: unit cavalry
     plural: unit cavalry
+    group: Map
 
   materials:
     label: unit material
+    group: Map
 
   colors:
     label: unit color
+    group: Map
 
   texture_variations:
     label: unit texture variation
+    group: Map
 
   vehicles:
     label: trade vehicle
+    group: Map
 
   dlc:
     label: DLC
+    group: Script
+
+  # The databases of which only the group is written, in the order of the groups.
+
+  situations:
+    group: Stories
+    icon: i-lucide-chart-gantt
+    color: 182
+
+  disasters:
+    group: Stories
+    icon: i-lucide-tornado
+    color: 350
+
+  formable_countries:
+    group: Stories
+    icon: i-lucide-puzzle
+    color: 293
+
+  decision_categories:
+    group: Stories
+
+  historical_scores:
+    group: Stories
+
+  government_types:
+    group: Government
+    icon: i-lucide-lectern
+    color: 287
+
+  estates:
+    group: Government
+    icon: i-lucide-chart-pie
+    color: 98
+
+  societal_values:
+    group: Government
+    icon: i-lucide-blend
+    color: 229
+
+  parliament_types:
+    group: Government
+
+  bureaucracies:
+    group: Government
+
+  regencies:
+    group: Government
+
+  heir_selections:
+    group: Government
+
+  prices:
+    group: Economy
+    icon: i-lucide-receipt
+    color: 287
+
+  town_rights:
+    group: Production
+    icon: i-lucide-key-round
+    color: 340
+
+  industry_types:
+    group: Production
+
+  employment_systems:
+    group: Production
+
+  cultures:
+    group: Society
+    icon: i-lucide-amphora
+    color: 340
+
+  diseases:
+    group: Society
+    icon: i-lucide-biohazard
+    color: 120
+
+  culture_groups:
+    group: Society
+
+  language_families:
+    group: Society
+
+  religion_groups:
+    group: Society
+
+  religious_aspects:
+    group: Society
+
+  religious_factions:
+    group: Society
+
+  religious_figures:
+    group: Society
+
+  religious_focuses:
+    group: Society
+
+  religious_schools:
+    group: Society
+
+  religious_order_types:
+    group: Society
+
+  religious_order_callings:
+    group: Society
+
+  religious_order_zeal_modifiers:
+    group: Society
+
+  gods:
+    group: Society
+
+  holy_site_types:
+    group: Society
+
+  artist_types:
+    group: Society
+
+  movements:
+    group: Society
+
+  rebel_demands:
+    group: Society
+
+  biases:
+    group: Diplomacy
+    icon: i-lucide-smile
+    color: 108
+
+  country_ranks:
+    group: Diplomacy
+
+  country_description_categories:
+    group: Diplomacy
+
+  scripted_country_names:
+    group: Diplomacy
+
+  diplomatic_costs:
+    group: Diplomacy
+
+  subject_military_stances:
+    group: Diplomacy
+
+  rival_criteria:
+    group: Diplomacy
+
+  insults:
+    group: Diplomacy
+
+  hegemons:
+    group: Diplomacy
+
+  international_organization_payments:
+    group: Diplomacy
+
+  international_organization_special_statuses:
+    group: Diplomacy
+
+  casus_belli:
+    group: Military
+    icon: i-lucide-flame
+    color: 340
+
+  unit_categories:
+    group: Military
+
+  unit_families:
+    group: Military
+
+  unit_abilities:
+    group: Military
+
+  levies:
+    group: Military
+
+  join_war_rules:
+    group: Military
+
+  chivalric_orders:
+    group: Military
+
+  colonial_charter_goals:
+    group: Geopolitics
+
+  trait_flavor:
+    group: Characters
+
+  child_educations:
+    group: Characters
+
+  topography:
+    group: Map
+    icon: i-lucide-mountain
+    color: green
+
+  scripted_geography:
+    group: Map
+    icon: i-lucide-land-plot
+    color: yellow
+
+  location_ranks:
+    group: Map
+
+  climates:
+    group: Map
+
+  vegetation:
+    group: Map
+
+  road_types:
+    group: Map
+
+  map:
+    group: Map
+
+  biome_definitions:
+    group: Map
+
+  city_materials:
+    group: Map
+
+  ambience_generators:
+    group: Map
+
+  route_graphics:
+    group: Map
+
+  unit_graphics_attachments:
+    group: Map
+
+  trade_graphics_attachments:
+    group: Map
+
+  alert_descriptions:
+    group: Interface
+    icon: i-lucide-siren
+    color: 340
+
+  music_player_tracks:
+    group: Interface
+    icon: i-lucide-music
+    color: 309
+
+  scenarios:
+    group: Interface
+
+  scriptable_hints:
+    group: Interface
+
+  illustrations:
+    group: Interface
+
+  scenes:
+    group: Interface
+
+  unit_illustrations:
+    group: Interface
+
+  location_backdrop_presets:
+    group: Interface
+
+  character_visuals:
+    group: Interface
+
+  sound:
+    group: Interface
+
+  windows:                          # what the sound tool Wwise lists beside its banks, no script
+    files: sound/banks/windows
+    key: none
+
+  scripted_diplomatic_objectives:
+    group: Script
+
+  area_preferences:
+    group: Script
+
+  tests:
+    group: Script

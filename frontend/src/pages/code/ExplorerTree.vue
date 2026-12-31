@@ -1,7 +1,3 @@
-<!--
-  The file explorer: the roots in the workspace's load order and their folders, with rename, drag and drop, git marks,
-  a filter box and a context menu.
--->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation } from "@pinia/colada";
@@ -23,15 +19,19 @@ import {
   canSaveAsDds,
   COMMANDS,
   compare,
+  copyToFolder,
   copyToMod,
   findCommand,
   hideDisabled,
   openPage,
+  pickMod,
   removeMod,
-  trashFile,
+  trashFiles,
 } from "@/app/commands";
+import { toast } from "@/lib/feedback";
+import { describeItems } from "@/lib/file";
 import { keepMovedFocus } from "@/lib/focus";
-import { plural } from "@/lib/format";
+import { describeError, list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { gitStatusQuery } from "@/queries/git";
 import { fileSearchQuery } from "@/queries/search";
@@ -45,6 +45,7 @@ import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import {
   FILE_DRAG,
   isUnmounted,
+  loadDragged,
   ORIGIN_AGENT_FOLDER,
   useWorkspaceStore,
   VANILLA,
@@ -52,15 +53,15 @@ import {
 import * as app from "@services/app/service";
 import * as editorApi from "@services/editor/service";
 import type { FileChange, Place } from "@services/workspace/models";
+import * as workspaceApi from "@services/workspace/service";
 
 import { findIcon, listIcons } from "./editor/tabs";
 import SaveDdsModal from "./SaveDdsModal.vue";
 
 const { roots } = defineProps<{ roots: Place[] }>();
-const emit = defineEmits<{ open: [place: Place, preview: boolean] }>();
 // Hiding the filter box clears the filter, so a hidden box hides no row.
 const filtering = defineModel<boolean>("filtering", { default: false });
-defineExpose({ collapseAll, reveal });
+defineExpose({ add, collapseAll, reload, reveal });
 
 /** GIT_MARKS maps each git status to the mark the tree shows. */
 const GIT_MARKS: Record<string, GitStatus> = {
@@ -91,6 +92,10 @@ const SPRITE = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" sty
   .join(
     "",
   )}<symbol id="${EXTERNAL.name}" viewBox="0 0 48 24" ${STROKE}>${PACKAGE_PATHS}<g transform="translate(24 0)">${LOCK_PATHS}</g></symbol></svg>`;
+const DIMMED = "color: var(--fg-3)";
+/** How long letters typed one after another are read as one beginning of a name. */
+const LETTERS_MS = 500;
+const MAX_NAMED = 5;
 /** FILTER_HITS is how many files the filter asks the file search for. */
 const FILTER_HITS = 500;
 /** MENU_CONTENT is the context menu's content options, one object so the menu is not drawn again on each render. */
@@ -113,6 +118,8 @@ const commandBus = useEventBus(COMMAND_BUS);
 const saveDds = useOverlay().create(SaveDdsModal);
 const host = useTemplateRef("host");
 const view = shallowRef<FileTree>();
+/** The height of the tree's rows in pixels, which is the tree's own while there is room for it. */
+const height = shallowRef(0);
 const menu = shallowRef<ContextMenuItem[][]>([]);
 const filter = shallowRef("");
 
@@ -130,7 +137,12 @@ const ignoredSheet = new CSSStyleSheet();
 const undrawableSheet = new CSSStyleSheet();
 // A dot folder or file, and what a dot folder holds, is dimmed as hidden.
 const dotSheet = new CSSStyleSheet();
-dotSheet.replaceSync('[data-item-path*="/."] { color: var(--fg-3); }');
+paint(dotSheet, ['[data-item-path*="/."]'], DIMMED);
+// The app's scrollbar color, which the tree inherits, would bring back the system's bar with its arrows.
+const scrollSheet = new CSSStyleSheet();
+paint(scrollSheet, ['[data-file-tree-virtualized-scroll="true"]'], "scrollbar-color: auto");
+// A folder in which every change is a new file has the color of a new file.
+const newFilesSheet = new CSSStyleSheet();
 // What a menu item chose to do, run once the menu has closed and released the keyboard.
 let deferred: (() => void) | undefined;
 
@@ -210,15 +222,21 @@ function mount(): void {
 
         return isWritable(row) && !isRoot(row);
       },
-      onRename: ({ sourcePath, destinationPath, isFolder }) => {
-        const source = rowOf(sourcePath, isFolder);
-        const row = { source, destination: rowOf(destinationPath, isFolder) };
-        const made = drafts.get(source)?.made;
-        if (made) nameDraft({ ...row, made });
-        else rename({ label: `Renamed ${takeName(source)}`, rows: [row] });
+      onRename: ({ sourcePath, destinationPath, isFolder }) =>
+        rename({
+          source: rowOf(sourcePath, isFolder),
+          destination: rowOf(destinationPath, isFolder),
+        }),
+      onError: (words) => {
+        const row = view.value?.getFocusedPath() ?? "";
+        // Go says it in PMT's words.
+        void workspaceApi.CheckName(findPath(row), typed.trim()).then(
+          () => refuse(row, words),
+          (reason: unknown) => refuse(row, reason),
+        );
       },
     },
-    dragAndDrop: writable.value && {
+    dragAndDrop: {
       canDrop: ({ target }) =>
         target.kind === "directory" && isWritable(target.directoryPath ?? ""),
       onDropComplete: ({ draggedPaths, target }) => {
@@ -228,17 +246,34 @@ function mount(): void {
             destination: `${target.directoryPath}${takeName(source)}${source.endsWith("/") ? "/" : ""}`,
           }))
           .filter(({ source, destination }) => source !== destination);
-        const [first] = rows;
-        const moved = rows.length > 1 ? plural(rows.length, "file") : takeName(first?.source ?? "");
-        if (first) rename({ label: `Moved ${moved}`, rows });
+        if (rows.length) moveRows(rows);
+      },
+      onDropError: (words, { draggedPaths, target }) => {
+        const isTaken = (name: string) => hasRow(`${target.directoryPath}${name}`);
+        const taken = draggedPaths.map(takeName).find(isTaken);
+        warn(taken ? `${taken} is here already` : words);
       },
     },
   });
-  tree.subscribe(loadExpanded);
+  const measure = () => (height.value = tree.getVisibleCount() * tree.getItemHeight());
+  tree.subscribe(() => {
+    measure();
+    loadExpanded();
+  });
+  measure();
   tree.render({ containerWrapper: host.value });
-  const shadow = host.value.querySelector("*")?.shadowRoot;
-  const sheets = [rootSheet, ignoredSheet, undrawableSheet, dotSheet];
-  if (shadow) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, ...sheets];
+  const shadow = findShadow();
+  if (shadow) {
+    shadow.adoptedStyleSheets.push(
+      rootSheet,
+      newFilesSheet,
+      ignoredSheet,
+      undrawableSheet,
+      dotSheet,
+      scrollSheet,
+    );
+  }
+
   view.value = tree;
   void markGit();
   follow();
@@ -332,22 +367,85 @@ function findPath(row: string): string {
   return places.get(row)?.path ?? drafts.get(row)?.made.to ?? "";
 }
 
-/**
- * tagDrag adds the paths on disk of the dragged rows to the drag, so a drop outside the tree, such
- * as on the agent's prompt box, knows the files. The tree puts only the row under the pointer in
- * the drag, a folder's without its slash, and drags the selected rows with it if it is one of them.
- */
-function tagDrag(event: DragEvent): void {
+/** Lists the rows an act on one is for: all that are picked if it is one of them, but none inside another. */
+function listActed(row: string): string[] {
+  const picked = view.value?.getSelectedPaths() ?? [];
+  if (!picked.includes(row)) return [row];
+
+  return picked.filter(
+    (path) =>
+      !picked.some((other) => other !== path && other.endsWith("/") && path.startsWith(other)),
+  );
+}
+
+function listPlaces(rows: string[]): Place[] {
+  return rows.flatMap((row) => places.get(row) ?? []);
+}
+
+/** The mod that a drag from another tree would be copied into, and where the pointer is. */
+const copyTarget = shallowRef<{ root: Place; left: number; top: number }>();
+const isOwnDrag = shallowRef(false);
+const copyWords = computed(() => {
+  const folders = new Set(
+    workspace.dragged.map(({ isDir, relativePath, folder }) => (isDir ? relativePath : folder)),
+  );
+  const [only] = folders.size === 1 ? folders : [];
+  const mod = workspace.originName(copyTarget.value?.root.origin ?? "");
+
+  return `Copy to ${[mod, only].filter(Boolean).join(", ")}`;
+});
+/** The place of the pointer, for the tooltip that goes with it. */
+const pointer = computed(() => {
+  const { left = 0, top = 0 } = copyTarget.value ?? {};
+
+  return { getBoundingClientRect: () => new DOMRect(left, top, 0, 0) };
+});
+
+/** Puts the rows of a drag in it as files. The tree itself puts in only the row under the pointer, as text. */
+function startDrag(event: DragEvent): void {
   const text = event.dataTransfer?.getData("text/plain") ?? "";
-  const row = places.has(text) ? text : `${text}/`;
-  const selected = view.value?.getSelectedPaths() ?? [];
-  const paths = (selected.includes(row) ? selected : [row]).map(findPath).filter(Boolean);
-  if (paths.length) event.dataTransfer?.setData(FILE_DRAG, JSON.stringify(paths));
+  workspace.carry(event, listPlaces(listActed(places.has(text) ? text : `${text}/`)));
+  isOwnDrag.value = true;
+}
+
+function endDrag(): void {
+  workspace.dragged = [];
+  isOwnDrag.value = false;
+}
+
+function hoverCopy(event: DragEvent): void {
+  const root = roots[rootIndex(findRowElement(event)?.dataset.itemPath ?? "")];
+  const isFile = !isOwnDrag.value && event.dataTransfer?.types.includes(FILE_DRAG);
+  copyTarget.value =
+    isFile && root && !root.readOnly && root.origin !== ORIGIN_AGENT_FOLDER
+      ? { root, left: event.clientX, top: event.clientY }
+      : undefined;
+  if (!copyTarget.value || !event.dataTransfer) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+}
+
+function leaveCopy(event: DragEvent): void {
+  const to = event.relatedTarget;
+  if (!(to instanceof Node && host.value?.contains(to))) copyTarget.value = undefined;
+}
+
+async function dropCopy(event: DragEvent): Promise<void> {
+  const target = copyTarget.value;
+  if (!target) return;
+  event.preventDefault();
+  copyTarget.value = undefined;
+  copyToMod(await loadDragged(event), target.root.origin);
 }
 
 /** listRows lists the rows the explorer knows: each root's, then each row a folder's listing gave. */
 function listRows(): string[] {
   return [...places.keys()];
+}
+
+/** Tells whether the tree has a file or a folder at a path. */
+function hasRow(path: string): boolean {
+  return !!(view.value?.getItem(path) ?? view.value?.getItem(`${path}/`));
 }
 
 /** findParent finds the folder a row is in. */
@@ -444,6 +542,12 @@ const refresh = useDebounceFn(() => {
   void markGit();
 }, 150);
 
+/** Lists every listed folder again, and reads the git marks. */
+function reload(): void {
+  for (const row of members.keys()) pending.add(row);
+  void refresh();
+}
+
 /** Queues the listed folders that hold a changed path to be listed again, and the git marks to be read. */
 function changed(changes: FileChange[]): void {
   for (const row of members.keys()) {
@@ -460,12 +564,18 @@ async function markGit(): Promise<void> {
   if (!tree) return;
   const marks: GitStatusEntry[] = [];
   const dimmed: string[] = [];
+  const holdsNew = new Map<string, boolean>(); // whether all that changed in a folder is new
   for (const { root: dir } of git.repositories) {
     // git:changed has already marked the status stale, and loadQuery shares a fetch under way.
     const data = await loadQuery(gitStatusQuery(dir));
     for (const change of data?.changes ?? []) {
       const row = buildRow(change.place);
-      if (row) marks.push({ path: row, status: GIT_MARKS[change.status] ?? "modified" });
+      if (!row) continue;
+      const status = GIT_MARKS[change.status] ?? "modified";
+      marks.push({ path: row, status });
+      const isNew = status === "added" || status === "untracked";
+      for (let folder = findParent(row); folder; folder = findParent(folder))
+        holdsNew.set(folder, isNew && (holdsNew.get(folder) ?? true));
     }
 
     for (const place of data?.ignored ?? []) {
@@ -477,12 +587,18 @@ async function markGit(): Promise<void> {
   }
 
   tree.setGitStatus(marks);
-  dim(ignoredSheet, dimmed);
+  paint(ignoredSheet, dimmed, DIMMED);
+  const newFolders = [...holdsNew].flatMap(([row, isAllNew]) => (isAllNew ? [row] : []));
+  paint(
+    newFilesSheet,
+    newFolders.map((row) => `${buildSelector(row, false)} > [data-item-section="git"]`),
+    "color: var(--green-text)",
+  );
 }
 
-/** dim sets a sheet to dim the rows the given selectors match. No selectors clear the sheet. */
-function dim(sheet: CSSStyleSheet, selectors: string[]): void {
-  sheet.replaceSync(selectors.length ? `${selectors.join(",")} { color: var(--fg-3); }` : "");
+/** Sets a sheet to give a style to the rows that the selectors match. No selectors clear the sheet. */
+function paint(sheet: CSSStyleSheet, selectors: string[], style: string): void {
+  sheet.replaceSync(selectors.length ? `${selectors.join(",")} { ${style}; }` : "");
 }
 
 /** buildSelector builds the CSS selector of a row, or of every row under it when it is a folder's. */
@@ -496,9 +612,10 @@ function dimUndrawable(): void {
     editor.viewOf(editor.activeTab()) === "Visual"
       ? [...places].filter(([, place]) => !place.isDir && !place.drawable)
       : [];
-  dim(
+  paint(
     undrawableSheet,
     rows.map(([row]) => buildSelector(row, false)),
+    DIMMED,
   );
 }
 
@@ -523,20 +640,26 @@ function buildRow(place: Place): string {
   return `${labels.value[index]}/${[...folders, place.relativePath].filter(Boolean).join("/")}`;
 }
 
-/** select records the selected files with the editor store, and opens a file selected alone as a preview tab. */
+/** Records the picked files with the editor store, and opens a file picked alone as a preview tab. */
 function select(paths: readonly string[]): void {
   const files = paths.flatMap((path) => (path.endsWith("/") ? [] : (places.get(path) ?? [])));
   editor.selectFiles(files);
   const [place] = files;
   const isActive = place?.foldedPath === editor.activeFile()?.foldedPath;
-  if (paths.length === 1 && place && !isActive) emit("open", place, true);
+  if (paths.length === 1 && place && !isActive) editor.show(place, undefined, "explorer");
+}
+
+/** Opens a file that is clicked while it is picked already, as after one of another tree. The tree tells only of a change. */
+function reopen(event: MouseEvent): void {
+  const picked = view.value?.getSelectedPaths() ?? [];
+  if (picked.length === 1 && findRowElement(event)?.dataset.itemPath === picked[0]) select(picked);
 }
 
 /** pin opens the selected file as a pinned tab instead of a preview. */
 function pin(): void {
   const [only] = view.value?.getSelectedPaths() ?? [];
   const place = only && !only.endsWith("/") ? places.get(only) : undefined;
-  if (place) emit("open", place, false);
+  if (place) editor.show(place, undefined, "navigate");
 }
 
 /** follow reveals the active file in the tree, when the explorer follows the active file. */
@@ -595,27 +718,49 @@ function collapseAll(): void {
   for (const row of listRows()) findHandle(row)?.collapse();
 }
 
+function describePicked(rows: string[]): string {
+  return describeItems(rows.map((row) => ({ name: takeName(row), isDir: row.endsWith("/") })));
+}
+
 // The tree has moved the rows already, and those that Go refuses to move go back.
-const { mutate: rename } = useMutation({
-  mutation: async ({ label, rows }: { label: string; rows: Renamed[] }) => {
+const { mutate: moveRows } = useMutation({
+  mutation: async (rows: Renamed[]) => {
     const moves = rows.map(toMove);
-    const step = await undo.move(label, moves);
+    const moved = describePicked(rows.map(({ source }) => source));
+    const making = await undo.move(`Moved ${moved}`, moves);
     rows.forEach(({ source, destination }, index) => {
-      if (step?.moves.some((move) => move === moves[index])) forget(source);
+      if (making?.moves.some((move) => move === moves[index])) forget(source);
       else view.value?.move(destination, source);
     });
   },
 });
 
-// A new row's name is part of the step that made it.
-const { mutate: nameDraft } = useMutation({
-  mutation: async ({ made, ...row }: Renamed & { made: Move }) => {
-    const { from, to } = toMove(row);
-    await editor.rename(from, to);
-    made.to = to;
-    drafts.get(row.source)?.stop();
-    drafts.delete(row.source);
-    forget(row.source);
+// The tree has moved the row already. A new row's name is part of the step that made it.
+const { mutate: rename } = useMutation({
+  mutation: async (row: Renamed) => {
+    const { source, destination } = row;
+    const move = toMove(row);
+    try {
+      await workspaceApi.CheckName(move.from, takeName(destination));
+    } catch (error) {
+      view.value?.move(destination, source);
+      refuse(source, error);
+
+      return;
+    }
+
+    const draft = drafts.get(source);
+    if (draft) {
+      await editor.rename(move.from, move.to);
+      draft.made.to = move.to;
+      void finish(source);
+    } else if (!(await undo.move(`Renamed ${takeName(source)}`, [move]))) {
+      view.value?.move(destination, source);
+
+      return;
+    }
+
+    forget(source);
   },
   onError: (_error, { source, destination }) => view.value?.move(destination, source),
 });
@@ -627,18 +772,169 @@ function toMove({ source, destination }: Renamed): Move {
   };
 }
 
-/**
- * Undoes or redoes the newest step for a key pressed in the tree. The app's shortcuts are kept from
- * it, since they do not see that the tree's name box has the focus, and in Visual they act on the
- * file.
- */
-function step(event: KeyboardEvent): void {
+/** The text of the name box as it was last typed. */
+let typed = "";
+/** A name that was refused, for the box that opens again. */
+let refused = "";
+
+function findShadow(): ShadowRoot | null | undefined {
+  return host.value?.querySelector("*")?.shadowRoot;
+}
+
+/** Opens the box for a row's name. A new row leaves the tree if its naming is cancelled. */
+async function startNaming(row: string): Promise<void> {
+  findHandle(findParent(row))?.expand();
+  // The tree grows by the rows of an opened folder and draws them anew, which would close the box.
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  view.value?.startRenaming(row, { removeIfCanceled: drafts.has(row) });
+}
+
+/** Says why a name is refused, and opens its box again with what was typed. */
+function refuse(row: string, reason: unknown): void {
+  warn(describeError(reason));
+  refused = typed;
+  void startNaming(row);
+}
+
+function warn(title: string): void {
+  toast?.add({ title, color: "warning" });
+}
+
+/** Fills the name box as it opens, and picks the name without its ending. */
+function fillNameBox(event: FocusEvent): void {
+  const [box] = event.composedPath();
+  if (!(box instanceof HTMLInputElement)) return;
+  // The tree picks the whole text right after it gives the box the focus.
+  queueMicrotask(() => {
+    if (refused) {
+      box.value = refused;
+      box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      refused = "";
+    }
+
+    typed = box.value;
+    const isFolder = view.value?.getFocusedPath()?.endsWith("/");
+    const ending = isFolder ? 0 : typed.lastIndexOf(".");
+    box.setSelectionRange(0, ending > 0 ? ending : typed.length);
+  });
+}
+
+function keepTyped(event: Event): void {
+  const [box] = event.composedPath();
+  if (box instanceof HTMLInputElement) typed = box.value;
+}
+
+/** Ends the naming of a new row, and opens a new file in a tab that stays. */
+async function finish(row: string): Promise<void> {
+  const draft = drafts.get(row);
+  if (!draft) return;
+  draft.stop();
+  drafts.delete(row);
+  const place = row.endsWith("/") ? undefined : await loadQuery(placeQuery(draft.made.to));
+  if (place) editor.show(place, undefined, "navigate");
+}
+
+/** Ends the naming of a new row that keeps the name it got, once its box is gone. The tree does not tell of it. */
+function finishUnchanged(): void {
+  setTimeout(() => {
+    if (findShadow()?.querySelector("input")) return;
+    for (const row of drafts.keys())
+      if (view.value?.getItem(row) && typed === takeName(row)) void finish(row);
+  });
+}
+
+/** Handles a key pressed in the tree that the tree has not. */
+function pressKey(event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
-  if (!event.ctrlKey || (key !== "z" && key !== "y")) return;
-  event.stopPropagation();
-  if (event.composedPath().some((node) => node instanceof HTMLInputElement)) return;
-  event.preventDefault();
-  void undo.go(key === "z" && !event.shiftKey ? "undo" : "redo");
+  const isNaming = event.composedPath()[0] instanceof HTMLInputElement;
+  const row = view.value?.getFocusedPath();
+  const isLetter = /^[^\s]$/.test(key) && !event.ctrlKey && !event.altKey && !event.metaKey;
+  const act = KEYS[event.ctrlKey ? `ctrl+${key}` : key];
+  if (act) {
+    // The app's shortcuts do not see that the name box has the focus, and in Visual they act on the file.
+    event.stopPropagation();
+    if (isNaming || !row) return;
+    event.preventDefault();
+    act(listActed(row), event);
+  } else if (isLetter && !isNaming) jump(key);
+}
+
+const KEYS: Record<string, ((rows: string[], event: KeyboardEvent) => void) | undefined> = {
+  "ctrl+c": (rows) => take(rows, false),
+  "ctrl+x": (rows) => take(rows, true),
+  "ctrl+v": ([row = ""]) => paste(row),
+  "ctrl+y": () => void undo.go("redo"),
+  "ctrl+z": (_rows, event) => void undo.go(event.shiftKey ? "redo" : "undo"),
+  delete: (rows) => rows.every(isWritable) && remove(rows),
+};
+
+let letters = "";
+const forgetLetters = useDebounceFn(() => (letters = ""), LETTERS_MS);
+
+/** Goes to the next row whose name begins with the letters typed. */
+function jump(letter: string): void {
+  const tree = view.value;
+  if (!tree) return;
+  letters += letter;
+  void forgetLetters();
+  const rows = tree.getVisibleRows(0, tree.getVisibleCount() - 1);
+  const start = tree.getFocusedIndex() + (letters.length > 1 ? 0 : 1);
+  const next = [...rows.slice(start), ...rows.slice(0, start)].find(({ name }) =>
+    name.toLowerCase().startsWith(letters),
+  );
+  if (next) tree.scrollToPath(next.path, { focus: true, offset: "nearest" });
+}
+
+function canTake(rows: string[], isCut: boolean): boolean {
+  return rows.every((row) => places.has(row) && !isRoot(row) && (!isCut || isWritable(row)));
+}
+
+function take(rows: string[], isCut: boolean): void {
+  if (canTake(rows, isCut)) editor.copied = { places: listPlaces(rows), isCut };
+}
+
+/** Finds the folder a paste on a row goes to. A copied folder pasted on itself lands beside itself. */
+function findPasted(row: string): string {
+  const isCopied = editor.copied.places.some(({ path }) => path === findPath(row));
+
+  return isCopied ? findParent(row) : findFolder(row);
+}
+
+function paste(row: string): void {
+  const { places: copied, isCut } = editor.copied;
+  const folder = findPasted(row);
+  if (!copied.length || !isWritable(folder)) return;
+  if (!isCut) {
+    copyToFolder(copied, findPath(folder));
+
+    return;
+  }
+
+  editor.copied = { places: [], isCut: false };
+  const here = `${places.get(folder)?.foldedPath}/`;
+  const cut = copied.filter(({ foldedPath }) => findParent(foldedPath) !== here);
+  const moves = cut.map(({ path, name }) => ({ from: path, to: `${findPath(folder)}/${name}` }));
+  if (cut.length) void undo.move(`Moved ${describeItems(cut)}`, moves);
+}
+
+/** Makes a file or folder in the picked row's folder, or in a mod the user picks. */
+function add(dir: boolean): void {
+  const [picked] = view.value?.getSelectedPaths() ?? [];
+  if (picked && isWritable(picked)) {
+    create({ folder: findFolder(picked), dir });
+
+    return;
+  }
+
+  const own = roots.filter((root) => !root.readOnly);
+  const mods = own.filter((root) => root.origin !== ORIGIN_AGENT_FOLDER);
+  const origins = (mods.length ? mods : own).map((root) => root.origin);
+  const label = dir ? "New folder in" : "New file in";
+  if (!origins.length) return;
+  pickMod(dir ? "file.newFolder" : "file.new", label, origins, (origin) => {
+    const folder = `${labels.value[roots.findIndex((root) => root.origin === origin)]}/`;
+    create({ folder, dir });
+  });
 }
 
 /** create makes a new file or folder in a folder row and asks for its name in the tree. */
@@ -652,10 +948,8 @@ const { mutate: create } = useMutation({
       return { folder, step: await undo.edit("New file", () => Promise.resolve([draft])) };
     }
 
-    const occupied = (label: string) =>
-      view.value?.getItem(`${folder}${label}`) ?? view.value?.getItem(`${folder}${label}/`);
     let label = "new_folder";
-    for (let count = 2; occupied(label); count++) label = `new_folder_${count}`;
+    for (let count = 2; hasRow(`${folder}${label}`); count++) label = `new_folder_${count}`;
 
     return { folder, step: await undo.makeFolder(`${parent}/${label}`) };
   },
@@ -669,68 +963,90 @@ const { mutate: create } = useMutation({
     const stop = tree.onMutation("remove", (event) => {
       if (event.path !== row) return;
       stop();
-      remove(row);
+      remove([row]);
     });
     drafts.set(row, { step: making, made, stop });
-    tree.startRenaming(row, { removeIfCanceled: true });
+    void startNaming(row);
   },
 });
 
-/** ROOT_DELETES holds the words for deleting a root's own folder: the menu's label, and what the question adds. */
-const ROOT_DELETES = {
-  agentFolder: {
-    label: "Delete the agent folder",
-    note: " PMT makes it again when an agent next starts.",
-  },
-  mod: { label: "Delete the mod's folder", note: " The mod also leaves this workspace." },
-};
+/** Says what deleting rows does beyond the files, where some are roots' own rows. */
+function describeConsequence(rows: string[]): string {
+  const origins = rows.filter(isRoot).map((row) => roots[rootIndex(row)]?.origin ?? "");
+  const mods = origins.filter((origin) => origin !== ORIGIN_AGENT_FOLDER);
+  const leaving = `${list(mods.map(workspace.originName))} also ${mods.length > 1 ? "leave" : "leaves"} this workspace.`;
 
-/** describeRootDelete returns the words for deleting a root's own row, or undefined for any other row. */
-function describeRootDelete(row: string): (typeof ROOT_DELETES)["mod"] | undefined {
+  return [
+    mods.length ? ` ${leaving}` : "",
+    mods.length < origins.length
+      ? " PMT makes the agent folder again when an agent next starts."
+      : "",
+  ].join("");
+}
+
+/** Names the deleting of a root's own row for the menu. */
+function describeRootDelete(row: string): string | undefined {
   if (!isRoot(row)) return undefined;
+  const isAgentFolder = roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER;
 
-  return roots[rootIndex(row)]?.origin === ORIGIN_AGENT_FOLDER
-    ? ROOT_DELETES.agentFolder
-    : ROOT_DELETES.mod;
+  return isAgentFolder ? "Delete the agent folder" : "Delete the mod's folder";
 }
 
 /**
- * Moves a row to PMT's trash once the user agrees. A new row that never got a name, which the tree
+ * Moves rows to PMT's trash once the user agrees. A new row that never got a name, which the tree
  * has taken away, takes back the step that made it.
  */
 const { mutate: remove } = useMutation({
-  mutation: async (row: string) => {
+  mutation: async (rows: string[]) => {
+    const [row = ""] = rows;
     const draft = view.value?.getItem(row) ? undefined : drafts.get(row);
-    if (!draft) return trashFile(findPath(row), findPath(row), describeRootDelete(row)?.note);
+    if (!draft)
+      return trashFiles(rows.map(findPath), describeRows(rows), describeConsequence(rows));
     await undo.undo(draft.step);
 
-    return true;
+    return [draft.made.to];
   },
-  onSuccess: (trashed, row) => {
-    if (!trashed) return;
-    drafts.get(row)?.stop();
-    drafts.delete(row);
-    if (view.value?.getItem(row)) view.value.remove(row, { recursive: true });
-    forget(row);
+  onSuccess: (paths, rows) => {
+    const gone = rows.filter((row) => paths.includes(findPath(row)));
+    // All at once, since a row still picked while the others go would be picked alone, and open.
+    view.value?.batch(
+      gone
+        .filter((row) => view.value?.getItem(row))
+        .map((path) => ({ type: "remove", path, recursive: true })),
+    );
+    for (const row of gone) {
+      drafts.get(row)?.stop();
+      drafts.delete(row);
+      forget(row);
+    }
   },
 });
+
+/** Names one row by its path, a few by their names and more by their count. */
+function describeRows(rows: string[]): string {
+  if (rows.length === 1) return findPath(rows[0]);
+
+  return rows.length > MAX_NAMED ? describePicked(rows) : list(rows.map(takeName));
+}
 
 const { mutate: leaveWorkspace } = useMutation({
   mutation: (root: Place) =>
     removeMod(workspace.activeId(), root.origin, workspace.originName(root.origin)),
 });
 
-// What each command of the command table does in the context menu. `writes` marks one that changes files, `shows`
-// limits one to some rows, and `label` names it otherwise on some.
-const ACTIONS: Record<
-  string,
-  {
-    writes: boolean;
-    shows?: (row: string) => boolean;
-    label?: (row: string) => string | undefined;
-    run: (row: string) => void;
-  }
-> = {
+/** What a command of the command table does in the context menu. */
+interface Action {
+  /** Whether it changes files, so that a read-only row has none. */
+  writes?: true;
+  /** Whether it works on several rows. */
+  several?: true;
+  kbds?: string[];
+  shows?: (row: string, rows: string[]) => boolean;
+  label?: (row: string) => string | undefined;
+  run: (row: string, rows: string[]) => void;
+}
+
+const ACTIONS: Record<string, Action | undefined> = {
   "file.new": {
     writes: true,
     run: (row) => (deferred = () => create({ folder: findFolder(row), dir: false })),
@@ -739,18 +1055,28 @@ const ACTIONS: Record<
     writes: true,
     run: (row) => (deferred = () => create({ folder: findFolder(row), dir: true })),
   },
-  "file.rename": { writes: true, run: (row) => (deferred = () => view.value?.startRenaming(row)) },
+  "file.rename": {
+    writes: true,
+    kbds: ["F2"],
+    run: (row) => (deferred = () => void startNaming(row)),
+  },
   "file.delete": {
     writes: true,
-    label: (row) => describeRootDelete(row)?.label,
-    run: (row) => remove(row),
+    several: true,
+    kbds: ["delete"],
+    label: describeRootDelete,
+    run: (_row, rows) => remove(rows),
   },
-  "file.copyPath": { writes: false, run: (row) => void Clipboard.SetText(findPath(row)) },
-  "file.reveal": { writes: false, run: (row) => void app.ShowFolder(findPath(row)) },
+  "file.copyPath": { run: (row) => void Clipboard.SetText(findPath(row)) },
+  "file.copyRelativePath": {
+    shows: (row) => !isRoot(row),
+    run: (row) => void Clipboard.SetText(places.get(row)?.relativePath ?? ""),
+  },
+  "file.reveal": { run: (row) => void app.ShowFolder(findPath(row)) },
   "file.copyToMod": {
-    writes: false,
-    shows: (row) => canCopyToMod(listMenuFiles(row)),
-    run: (row) => copyToMod(listMenuFiles(row)),
+    several: true,
+    shows: (_row, rows) => canCopyToMod(listPlaces(rows)),
+    run: (_row, rows) => copyToMod(listPlaces(rows)),
   },
   "image.saveDds": {
     writes: true,
@@ -769,20 +1095,6 @@ function holdsPictures(row: string): boolean {
   return [...(members.get(row) ?? [])].some((child) => canSaveAsDds(places.get(child)));
 }
 
-/**
- * listMenuFiles lists the places a row's menu acts on: every selected file
- * when the row is one of them, else the row's own. A row the tree lacks has
- * none.
- */
-function listMenuFiles(row: string): Place[] {
-  const place = places.get(row);
-  if (!place) return [];
-
-  const selection = editor.listSelection();
-
-  return selection.some((file) => file.foldedPath === place.foldedPath) ? selection : [place];
-}
-
 /** onPlace returns a menu action that runs the given function on the clicked row's place. */
 function onPlace(act: (place: Place) => void): (row: string) => void {
   return (row) => {
@@ -791,29 +1103,88 @@ function onPlace(act: (place: Place) => void): (row: string) => void {
   };
 }
 
-/** buildMenu returns the context menu of a row. */
+/** Builds the menu items of the commands that work on the rows an act on one is for. */
+function buildCommands(row: string, rows: string[]): ContextMenuItem[] {
+  return COMMANDS.flatMap(({ id, label, icon, kbds }) => {
+    const action = ACTIONS[id];
+    const isOffered =
+      action &&
+      (rows.length === 1 || action.several) &&
+      (!action.writes || rows.every(isWritable)) &&
+      (action.shows?.(row, rows) ?? true);
+    if (!isOffered) return [];
+
+    return [
+      {
+        label: action.label?.(row) ?? label,
+        icon,
+        kbds: action.kbds ?? kbds,
+        disabled: id === "file.rename" && isRoot(row),
+        onSelect: () => action.run(row, rows),
+      },
+    ];
+  });
+}
+
+function buildClipboardItems(row: string, rows: string[]): ContextMenuItem[] {
+  const canPaste =
+    rows.length === 1 && editor.copied.places.length > 0 && isWritable(findPasted(row));
+
+  return [
+    {
+      label: "Cut",
+      icon: "i-lucide-scissors",
+      kbds: ["meta", "X"],
+      disabled: !canTake(rows, true),
+      onSelect: () => take(rows, true),
+    },
+    {
+      label: "Copy",
+      icon: "i-lucide-files",
+      kbds: ["meta", "C"],
+      disabled: !canTake(rows, false),
+      onSelect: () => take(rows, false),
+    },
+    {
+      label: "Paste",
+      icon: "i-lucide-clipboard-paste",
+      kbds: ["meta", "V"],
+      disabled: !canPaste,
+      onSelect: () => paste(row),
+    },
+  ];
+}
+
+/** Builds the context menu of a row, or of all that are picked where it is one of them. */
 function buildMenu(row: string): ContextMenuItem[][] {
+  const rows = listActed(row);
+  const commands = buildCommands(row, rows);
+  const clipboard = buildClipboardItems(row, rows);
+  const [left, right, ...more] = listPlaces(rows);
+  const canCompare = left && right && !more.length && !left.isDir && !right.isDir;
+  const compareSelected = canCompare
+    ? [
+        {
+          label: "Compare the two selected",
+          icon: findCommand("compare.selected")?.icon,
+          onSelect: () => compare(left, right),
+        },
+      ]
+    : [];
+  if (rows.length > 1) return hideDisabled([clipboard, commands, compareSelected]);
+
   const place = places.get(row);
   const file = row.endsWith("/") ? undefined : place;
   const dir = findPath(row);
-  const commands = COMMANDS.flatMap((command) => {
-    const action = ACTIONS[command.id];
-    if (!action || (action.writes && !isWritable(row)) || (action.shows && !action.shows(row)))
-      return [];
-    const disabled = command.id === "file.rename" && isRoot(row);
-    const label = action.label?.(row) ?? command.label;
-
-    return [
-      { label, icon: command.icon, kbds: command.kbds, disabled, onSelect: () => action.run(row) },
-    ];
-  });
   const readme: ContextMenuItem[] = place?.readme
     ? [
         {
           label: "Open the game's readme/info",
           icon: "i-lucide-book-open",
           onSelect: () =>
-            void loadQuery(placeQuery(place.readme)).then((doc) => doc && emit("open", doc, false)),
+            void loadQuery(placeQuery(place.readme)).then(
+              (doc) => doc && editor.show(doc, undefined, "navigate"),
+            ),
         },
       ]
     : [];
@@ -869,18 +1240,19 @@ function buildMenu(row: string): ContextMenuItem[][] {
           },
         ]
       : [];
-  const selected = findCommand("compare.selected");
   const comparisons = file
     ? [
-        { label: "Select for compare", onSelect: () => (editor.compareFile = file) },
+        {
+          label: "Select for compare",
+          icon: "i-lucide-square-check",
+          onSelect: () => (editor.compareFile = file),
+        },
         {
           label: "Compare with selected",
+          icon: "i-lucide-diff",
           disabled: !editor.compareFile || editor.compareFile.foldedPath === file.foldedPath,
           onSelect: () => editor.compareFile && compare(editor.compareFile, file),
         },
-        ...(selected?.when()
-          ? [{ label: "Compare the two selected", onSelect: selected.onSelect }]
-          : []),
       ]
     : [];
 
@@ -890,6 +1262,7 @@ function buildMenu(row: string): ContextMenuItem[][] {
     coat,
     init,
     moveItems,
+    clipboard,
     commands,
     modItems,
     comparisons,
@@ -981,7 +1354,7 @@ function resume(event: Event): void {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div class="flex min-h-0 flex-auto flex-col">
     <div v-if="filtering" class="shrink-0 px-2 pt-1 pb-1.5" @keydown.esc="filtering = false">
       <UInput
         v-model="filter"
@@ -994,11 +1367,16 @@ function resume(event: Event): void {
     </div>
     <!-- The menu's trigger takes its child's ref, so the tree's element sits inside the wrapper div. -->
     <UContextMenu :items="menu" :content="MENU_CONTENT">
-      <div class="flex min-h-0 flex-1 flex-col">
+      <div class="flex min-h-0 flex-auto flex-col">
         <div
           ref="host"
-          class="min-h-0 flex-1"
+          class="relative min-h-0 *:absolute *:inset-0"
           :style="{
+            flex: `1 1 ${height}px`,
+            '--trees-padding-inline-override': '0px',
+            '--trees-item-margin-x-override': '0px',
+            '--trees-border-radius-override': '0px',
+            '--trees-scrollbar-thumb-override': 'var(--line-2)',
             '--trees-bg-override': 'var(--bg-2)',
             '--trees-fg-override': 'color-mix(in oklab, var(--fg-2), var(--fg-1) 35%)',
             '--trees-fg-muted-override': 'var(--fg-3)',
@@ -1016,11 +1394,26 @@ function resume(event: Event): void {
             '--trees-status-renamed-override': 'var(--blue-text)',
           }"
           @contextmenu.capture="pick"
-          @keydown="step"
+          @keydown="pressKey"
+          @keydown.enter.capture="finishUnchanged"
+          @focusin="fillNameBox"
+          @focusout="finishUnchanged"
+          @input="keepTyped"
+          @click="reopen"
           @dblclick="pin"
-          @dragstart="tagDrag"
+          @dragstart="startDrag"
+          @dragend="endDrag"
+          @dragover="hoverCopy"
+          @dragleave="leaveCopy"
+          @drop="dropCopy"
         />
       </div>
     </UContextMenu>
+    <UTooltip
+      :open="!!copyTarget"
+      :reference="pointer"
+      :text="copyWords"
+      :content="{ side: 'right', align: 'start', sideOffset: 14 }"
+    />
   </div>
 </template>

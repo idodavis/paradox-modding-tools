@@ -3,9 +3,14 @@
 package files
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -90,6 +95,46 @@ func ToSlug(text string) string {
 	}
 
 	return slug.String()
+}
+
+var (
+	refusedCharacters = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]`)
+	refusedNames      = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)`)
+)
+
+// CheckName returns an error that says why no file or folder can have a name on Windows, or nil.
+func CheckName(name string) error {
+	refused := refusedCharacters.FindAllString(name, -1)
+	slices.Sort(refused)
+	switch {
+	case strings.TrimSpace(name) == "":
+		return errors.New("a name cannot be empty")
+
+	case len(refused) > 0:
+		return fmt.Errorf("a name cannot have %s", strings.Join(slices.Compact(refused), " or "))
+
+	case strings.HasSuffix(name, "."):
+		return errors.New("a name cannot end in a dot")
+
+	case strings.HasSuffix(name, " "):
+		return errors.New("a name cannot end in a space")
+
+	case refusedNames.MatchString(name):
+		return fmt.Errorf("%s is a name that Windows keeps for itself", name)
+	}
+
+	return nil
+}
+
+// FindFreeName returns base, or base with a number before its ending where folder has it already.
+func FindFreeName(folder, base, ending string) string {
+	stem := strings.TrimSuffix(base, ending)
+	free := base
+	for count := 2; IsFile(Join(folder, free)) || IsFolder(Join(folder, free)); count++ {
+		free = stem + "_" + strconv.Itoa(count) + ending
+	}
+
+	return free
 }
 
 // toSlash cleans a path and writes it with forward slashes. A backslash is

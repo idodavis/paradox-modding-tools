@@ -62,6 +62,23 @@ export function Baseline(path: string): $CancellablePromise<string> {
 }
 
 /**
+ * CheckName returns an error that says why what is at path cannot have a name, as one that Windows
+ * refuses or that its folder has already.
+ */
+export function CheckName(path: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(2229683720, path, name);
+}
+
+/**
+ * CopyTo copies files and folders, with their unsaved text, into folder and returns the copies'
+ * paths. A copy whose name folder has already gets a number, as traits_2.txt. Where one fails, none
+ * is kept.
+ */
+export function CopyTo(paths: string[] | null, folder: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1815745825, paths, folder);
+}
+
+/**
  * CreateAgentFile ensures an instruction or skill file exists under origin (OriginAgentFolder or a
  * writable mod id) and returns its Place.
  */
@@ -70,7 +87,8 @@ export function CreateAgentFile(origin: string, rel: string, text: string): $Can
 }
 
 /**
- * CreateCopy copies path to the matching relative path inside modID and returns the new path.
+ * CreateCopy copies path, with its unsaved text, to the matching relative path inside modID and
+ * returns the new path.
  */
 export function CreateCopy(path: string, modID: string): $CancellablePromise<string> {
     return $Call.ByID(1678022200, path, modID);
@@ -162,6 +180,13 @@ export function Launch(withMods: boolean): $CancellablePromise<void> {
  */
 export function ListCopies(path: string): $CancellablePromise<$models.Place[] | null> {
     return $Call.ByID(26420408, path);
+}
+
+/**
+ * ListFiles returns the paths of all files under a folder but those in hidden ones.
+ */
+export function ListFiles(folder: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1299882056, folder);
 }
 
 /**
@@ -265,6 +290,15 @@ export function Read(path: string): $CancellablePromise<$models.FileText> {
  */
 export function ReadHeader(path: string): $CancellablePromise<texture$0.Header> {
     return $Call.ByID(815431044, path);
+}
+
+/**
+ * ReadState returns the hash of every file at and under path, by its path below it, which is "."
+ * for path itself. Files that the explorer hides are among them, and unsaved text counts as a
+ * file's.
+ */
+export function ReadState(path: string): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(2945938578, path);
 }
 
 /**

@@ -5,13 +5,15 @@
 // [Service.ReadStatus] and [Service.ListRefs] inspect working-tree changes and branches,
 // [Service.ListCommits], [Service.ListSubjects] and [Service.ListCommitFiles] read history,
 // [Service.ListRemotes] lists fetch remotes, [Service.ReadFile] reads a file at a git revision,
-// and [Service.DiffFile] computes changed line hunks against HEAD.
+// [Service.DiffStaged] returns what is staged as a diff, and [Service.DiffFile] computes changed
+// line hunks against HEAD.
 //
-// [Service.Run] executes an arbitrary git command in a repository folder and emits [EventChanged]
-// even when git fails, since a failed command can still alter working files; [Service.Discard],
-// [Service.Merge], [Service.Pull] and [Service.DeleteBranch] wrap commands with merge-conflict and
-// unmerged-branch rules. A long command is a job of [app.Jobs], and every stderr line git writes is
-// emitted on [EventOutput].
+// [Service.Run] executes a git command of the user's in a repository folder and emits
+// [EventChanged] even when git fails, since a failed command can still alter working files;
+// [Service.Discard], [Service.Merge], [Service.Pull] and [Service.DeleteBranch] run theirs by it. A
+// command that stops at a merge conflict has not failed, and [Service.ReadStatus] has its files. A
+// long command is a job of [app.Jobs]. Each command and what it prints are emitted on
+// [EventOutput], and nothing of what the service asks git for itself.
 package git
 
 import (
@@ -20,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,9 +37,11 @@ import (
 	"paradox-modding-tools/services/workspace"
 )
 
-// Events emitted by the git service.
 const (
-	EventOutput  = "git:output"
+	// EventOutput carries a command of the user's as it starts, and then what it prints.
+	EventOutput = "git:output"
+
+	// EventChanged carries the folder a command of the user's ran in.
 	EventChanged = "git:changed"
 )
 
@@ -49,6 +54,8 @@ var gitVariables = []string{
 	"GIT_TERMINAL_PROMPT=0",
 	"LC_ALL=C",
 	"GIT_OPTIONAL_LOCKS=0",
+	"GIT_LITERAL_PATHSPECS=1", // a file may be named x[1].txt, which is a pattern to git
+	"GIT_EDITOR=:",            // a rebase goes on with the messages its commits have
 }
 
 var commandLabels = map[string]string{
@@ -57,6 +64,7 @@ var commandLabels = map[string]string{
 	"fetch":  "Fetching",
 	"pull":   "Pulling",
 	"push":   "Pushing",
+	"rebase": "Rebasing",
 }
 
 // A Service runs the system git binary over writable workspace repositories.
@@ -88,29 +96,40 @@ func (s *Service) IsInstalled() bool {
 	return err == nil
 }
 
-// Run executes git with args in folder and emits [EventChanged] afterward. A command that may run
-// slowly is a job, which does not fail where git stops at merge conflicts.
+// Run executes a command of the user's in folder and returns what it printed. A command that stops
+// at a merge conflict returns no error.
 func (s *Service) Run(folder string, args ...string) (string, error) {
 	defer application.Get().Event.Emit(EventChanged, folder)
 
-	title := describeCommand(args)
-	if title == "" {
-		return s.run(folder, args...)
-	}
-
 	var stdout string
-	var err error
-	job := app.Job{ID: folder, Kind: app.JobGit, Title: title}
-	_ = s.Jobs.Run(job, func(func(string, int)) error {
-		stdout, err = s.run(folder, args...)
-		if isConflict(stdout) {
+	work := func(func(string, int)) error {
+		emitOutput("> git " + strings.Join(args, " "))
+		var err error
+		stdout, err = s.runGit(folder, args, func(line []byte) { emitOutput(string(line)) })
+		emitOutput(stdout)
+		if strings.Contains(stdout, "CONFLICT") {
 			return nil
 		}
 
 		return err
-	})
+	}
+
+	title := describeCommand(args)
+	if title == "" {
+		err := work(nil)
+
+		return stdout, err
+	}
+
+	err := s.Jobs.Run(app.Job{ID: folder, Kind: app.JobGit, Title: title}, work)
 
 	return stdout, err
+}
+
+func emitOutput(text string) {
+	if text = strings.TrimRight(text, " \r\n"); text != "" {
+		application.Get().Event.Emit(EventOutput, text)
+	}
 }
 
 // FindRepository returns the top-level repository folder containing folder, or false when folder is
@@ -159,6 +178,11 @@ func (s *Service) ReadFile(folder, revision, filePath string) (string, error) {
 	return files.DecodeText([]byte(stdout)).Text, err
 }
 
+// DiffStaged returns the diff between the last commit of root and what is staged.
+func (s *Service) DiffStaged(root string) (string, error) {
+	return s.run(root, "diff", "--cached")
+}
+
 // ListRemotes returns every fetch remote configured on root.
 func (s *Service) ListRemotes(root string) ([]Remote, error) {
 	stdout, err := s.run(root, "remote", "-v")
@@ -177,8 +201,8 @@ func (s *Service) ListRemotes(root string) ([]Remote, error) {
 	return remotes, nil
 }
 
-// Discard restores tracked paths to HEAD's worktree state, deletes untracked paths, and clears any
-// pending agent review on each path.
+// Discard restores tracked paths to what is staged of them, or to the last commit, deletes
+// untracked paths, and clears any pending agent review on each path. The paths are root's own.
 func (s *Service) Discard(root string, paths []string) error {
 	if len(paths) == 0 {
 		return nil
@@ -189,42 +213,37 @@ func (s *Service) Discard(root string, paths []string) error {
 		return err
 	}
 
-	if tracked := splitRecords(stdout); len(tracked) > 0 {
-		_, err = s.run(root, slices.Concat([]string{"restore", "--worktree", "--"}, tracked)...)
+	tracked := splitRecords(stdout)
+	if len(tracked) > 0 {
+		_, err = s.Run(root, slices.Concat([]string{"restore", "--worktree", "--"}, tracked)...)
 		if err != nil {
 			return err
 		}
 	}
 
-	if _, err := s.Run(root, slices.Concat([]string{"clean", "-f", "--"}, paths)...); err != nil {
-		return err
+	untracked := slices.DeleteFunc(slices.Clone(paths), func(rel string) bool {
+		return slices.Contains(tracked, rel)
+	})
+	if len(untracked) > 0 {
+		_, err = s.Run(root, slices.Concat([]string{"clean", "-f", "--"}, untracked)...)
+		if err != nil {
+			return err
+		}
 	}
 
-	for _, relPath := range paths {
-		fullPath := relPath
-		if !filepath.IsAbs(fullPath) {
-			fullPath = filepath.Join(root, relPath)
-		}
-
-		_ = s.Workspace.KeepFile(fullPath)
+	for _, rel := range paths {
+		// A review ends only in an open workspace, and there is none to end without one.
+		_ = s.Workspace.KeepFile(filepath.Join(root, rel))
 	}
 
 	return nil
 }
 
-// Merge merges branch name into the current branch, treating merge conflicts left in working files
-// as non-errors.
+// Merge merges branch name into the current branch.
 func (s *Service) Merge(root, name string) error {
-	stdout, err := s.Run(root, "merge", "--no-edit", name)
-	if isConflict(stdout) {
-		return nil
-	}
+	_, err := s.Run(root, "merge", "--no-edit", name)
 
 	return err
-}
-
-func isConflict(stdout string) bool {
-	return strings.Contains(stdout, "CONFLICT")
 }
 
 // Pull pulls a remote branch formatted as "remote/branch" into the current branch.
@@ -235,20 +254,23 @@ func (s *Service) Pull(root, gitRef string) error {
 	return err
 }
 
-// DeleteBranch deletes branch name, returning false without an error when force is false and git
-// refuses because the branch has unmerged commits.
-func (s *Service) DeleteBranch(root, name string, force bool) (bool, error) {
-	flag := "-d"
-	if force {
-		flag = "-D"
+// DeleteBranch returns how many commits branch name has that no other branch, remote branch or git
+// tag has. It deletes the branch where there are none, or where force is true.
+func (s *Service) DeleteBranch(root, name string, force bool) (int, error) {
+	stdout, err := s.run(root, "rev-list", "--count", "refs/heads/"+name,
+		"--not", "--exclude="+name, "--branches", "--remotes", "--tags")
+	if err != nil {
+		return 0, err
 	}
 
-	_, err := s.Run(root, "branch", flag, name)
-	if err != nil && strings.Contains(err.Error(), "not fully merged") {
-		return false, nil
+	count, err := strconv.Atoi(strings.TrimSpace(stdout))
+	if err != nil || count > 0 && !force {
+		return count, err
 	}
 
-	return err == nil, err
+	_, err = s.Run(root, "branch", "-D", name)
+
+	return count, err
 }
 
 func (s *Service) lookupGit() (string, error) {
@@ -267,6 +289,10 @@ func (s *Service) lookupGit() (string, error) {
 }
 
 func (s *Service) run(folder string, args ...string) (string, error) {
+	return s.runGit(folder, args, nil)
+}
+
+func (s *Service) runGit(folder string, args []string, onError func([]byte)) (string, error) {
 	gitPath, err := s.lookupGit()
 	if err != nil {
 		return "", err
@@ -276,9 +302,7 @@ func (s *Service) run(folder string, args ...string) (string, error) {
 		Path:      gitPath,
 		Args:      slices.Concat([]string{"-C", folder}, args),
 		Variables: gitVariables,
-		OnError: func(line []byte) {
-			application.Get().Event.Emit(EventOutput, string(line))
-		},
+		OnError:   onError,
 	})
 
 	return string(output), err

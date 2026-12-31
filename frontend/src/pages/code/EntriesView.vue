@@ -41,7 +41,7 @@ const scroll = useTemplateRef<{ virtualizer?: { range?: { startIndex: number } |
 const [DefineHeading, ReuseHeading] = createReusableTemplate<{ row: Heading }>();
 
 const place = computed(() => editorStore.activeFile());
-const isVisual = computed(() => editorStore.mode === "visual");
+const isVisual = computed(() => editorStore.viewOf(editorStore.activeTab()) === "Visual");
 const { data: coats } = useQuery(() => ({
   ...coatsQuery(place.value?.path ?? ""),
   enabled: workspaceStore.isOpen() && !!place.value && isVisual.value,

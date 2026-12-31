@@ -1,4 +1,4 @@
-/** How a tab shows each file format, and each file's icon. */
+import { useEditorStore, type Tab } from "@/stores/editor";
 import type { Format } from "@internal/engine/game/models";
 import type { Place } from "@services/workspace/models";
 import animIcon from "../fileicons/paradox-anim.svg?url";
@@ -22,6 +22,7 @@ import shaderIcon from "../fileicons/paradox-shader.svg?url";
 import textIcon from "../fileicons/paradox-text.svg?url";
 import textureIcon from "../fileicons/paradox-texture.svg?url";
 import videoIcon from "../fileicons/paradox-video.svg?url";
+import { findModel } from "./models";
 
 /** VIEWS gives the view and the icon of each file format. A null view means the format is not opened. */
 export const VIEWS: Readonly<Record<Format, { view: "code" | "image" | null; icon: string }>> = {
@@ -55,6 +56,25 @@ const EXTENSION_ICONS: Partial<Record<Format, Readonly<Record<string, string>>>>
     ".anim": animIcon,
   },
 };
+
+/** Returns what a list of tabs shows for one: its file, label, icon and marks. */
+export function describeTab(tab: Tab) {
+  const tabPlace = useEditorStore().placeOf(tab.key);
+  const path = tabPlace?.relativePath ?? tab.key;
+
+  return {
+    tab,
+    tabPlace,
+    path,
+    label: tab.start ? "Start" : (tabPlace?.name ?? path),
+    symbol: tab.start ? "i-lucide-house" : tab.side ? "i-lucide-git-compare" : "",
+    icon: tabPlace ? findIcon(tabPlace) : "",
+    suffix: tab.side ? (tab.hash?.slice(0, 7) ?? tab.side) : "",
+    readOnly: !!tabPlace?.readOnly && !tab.side,
+    unsaved: !!findModel(tab.key)?.unsaved,
+    stale: !!findModel(tab.key)?.diskFile,
+  };
+}
 
 /** findIcon returns the icon of a file: its extension's icon if its format has one, else its format's icon. */
 export function findIcon(place: Place): string {

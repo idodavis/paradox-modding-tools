@@ -1,4 +1,3 @@
-<!-- One editor group: its tab strip and the active tab, as code, an image, a diff, a picture or the start page. -->
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
@@ -18,34 +17,33 @@ import { BACK_LABEL, IS_MAIN_WINDOW, THIS_WINDOW } from "@/app/windows";
 import CompareView from "@/components/CompareView.vue";
 import LineCounts from "@/components/LineCounts.vue";
 import OriginChip from "@/components/OriginChip.vue";
-import RichEditor from "@/components/RichEditor.vue";
+import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
 import { outlineQuery } from "@/queries/editor";
 import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
-import { canSplit, useEditorStore, type Group, type Side, type Tab } from "@/stores/editor";
+import {
+  canSplit,
+  useEditorStore,
+  type Group,
+  type Side,
+  type Tab,
+  type View,
+} from "@/stores/editor";
 import { useWindowsStore } from "@/stores/windows";
-import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
+import { FILE_DRAG, loadDragged, useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
 
 import CodeEditor from "./CodeEditor.vue";
 import GitDiff from "./GitDiff.vue";
 import ImageView from "./ImageView.vue";
+import RichTextPane from "./RichTextPane.vue";
 import StartPage from "./StartPage.vue";
 import VisualPane from "./visual/VisualPane.vue";
-import {
-  applyEdits,
-  ask,
-  findModel,
-  isBinary,
-  keepDisk,
-  keepMine,
-  save,
-  type Model,
-} from "./editor/models";
+import { ask, findModel, isBinary, keepDisk, keepMine, save, type Model } from "./editor/models";
 import { findFileReview, goToChange, keepFile, locateChange, undoFile } from "./editor/review";
-import { findIcon, VIEWS } from "./editor/tabs";
+import { describeTab, findIcon, VIEWS } from "./editor/tabs";
 
 const { group, active } = defineProps<{ group: Group; active: boolean }>();
 
@@ -62,11 +60,13 @@ const ZONES: Record<Zone, string> = {
   down: "inset-x-0 bottom-0 h-1/2",
   middle: "inset-0",
 };
-/** MODES are the options of the Code or Visual switch. */
-const MODES = [
-  { label: "Code", icon: "i-lucide-code", value: "code" },
-  { label: "Visual", icon: "i-lucide-eye", value: "visual" },
-];
+/** The icon of the button that leads to each view. */
+const VIEW_ICONS: Record<View | "Source", string> = {
+  Script: "i-lucide-code",
+  Source: "i-lucide-code",
+  Visual: "i-lucide-eye",
+  "Rich Text": "i-lucide-text",
+};
 /** CRUMB holds the classes of a breadcrumb that opens a menu. */
 const CRUMB = "-mx-1 rounded-sm px-1 hover:bg-accented hover:text-highlighted";
 const REVEAL = findCommand("explorer.reveal");
@@ -90,16 +90,18 @@ const model = computed(() =>
 const isUnshown = computed(
   () => !!place.value && (!VIEWS[place.value.format].view || isBinary(place.value.foldedPath)),
 );
-const isDrawable = computed(() => editor.isDrawable(activeTab.value));
-const isVisual = computed(() => active && editor.mode === "visual" && isDrawable.value);
-const isMarkdown = computed(() => editor.isMarkdown(activeTab.value));
-// A Markdown file shown rendered, in its tab's own Visual.
-const isRendered = computed(() => isMarkdown.value && editor.viewOf(activeTab.value) === "visual");
-const markdownBar = useTemplateRef<HTMLElement>("markdownBar");
+const view = computed(() => editor.viewOf(activeTab.value));
+/** The view the button in the row of tabs leads to, if the file has more than one. Markdown is no script. */
+const nextView = computed(() => {
+  if (view.value === "Script") return editor.findOtherView(activeTab.value);
+
+  return view.value === "Rich Text" ? "Source" : "Script";
+});
+const viewBar = useTemplateRef<HTMLElement>("viewBar");
 const isTopRight = computed(
   () => windows.holds("code") && editor.layout().rows[0]?.columns.at(-1)?.id === group.id,
 );
-const rows = computed(() => group.tabs.map(describe));
+const rows = computed(() => group.tabs.map(describeTab));
 const code = useTemplateRef("code");
 
 // The bar over a file whose agent's edits are under review.
@@ -228,50 +230,12 @@ async function describeEntries(): Promise<DropdownMenuItem[]> {
   }));
 }
 
-/** describe returns what the strip shows for a tab: its file, label, icon and marks. */
-function describe(tab: Tab) {
-  const tabPlace = editor.placeOf(tab.key);
-  const path = tabPlace?.relativePath ?? tab.key;
+type Row = ReturnType<typeof describeTab>;
 
-  return {
-    tab,
-    tabPlace,
-    path,
-    label: tab.start ? "Start" : (tabPlace?.name ?? path),
-    symbol: tab.start ? "i-lucide-house" : tab.side ? "i-lucide-git-compare" : "",
-    icon: tabPlace ? findIcon(tabPlace) : "",
-    suffix: tab.side ? (tab.hash?.slice(0, 7) ?? tab.side) : "",
-    readOnly: !!tabPlace?.readOnly && !tab.side,
-    unsaved: !!findModel(tab.key)?.unsaved,
-    stale: !!findModel(tab.key)?.diskFile,
-  };
-}
-
-type Row = ReturnType<typeof describe>;
-
-/** setMode activates this group and shows its tab's code or Visual, as the switch picked. */
-function setMode(choice: string | number): void {
+/** Turns this group's tab to its other view, or back to the script. */
+function switchView(): void {
   editor.activate(group.id);
-  editor.showView(choice === "visual" ? "visual" : "code");
-}
-
-/**
- * renderedText returns a file's text without the line break it ends in, as the rendered view writes it. A text that
- * differs from the view's own is drawn again, which moves the caret.
- */
-function renderedText(fileModel: Model): string {
-  return fileModel.model.getValue().replace(/\r?\n$/, "");
-}
-
-/**
- * writeMarkdown puts the Markdown the rendered view writes in its file's text, as one undoable edit. The file keeps the
- * line break it ends in.
- */
-function writeMarkdown(fileModel: Model, markdown: string): void {
-  const current = fileModel.model.getValue();
-  const text = current.endsWith("\n") && !markdown.endsWith("\n") ? `${markdown}\n` : markdown;
-  if (text !== current)
-    applyEdits(fileModel, [{ range: fileModel.model.getFullModelRange(), text }]);
+  editor.showView(view.value === "Script");
 }
 
 /** select makes this group active and shows a row's tab, if the tab has a file or is the start tab. */
@@ -286,12 +250,14 @@ function activateGroup(event: PointerEvent): void {
     editor.activate(group.id);
 }
 
-/** closeTabs closes the given tabs of this group. It asks about unsaved files first and closes none on a no. */
-async function closeTabs(tabs: Tab[]): Promise<void> {
-  if (!(await editor.confirmClose(tabs))) return;
-  editor.activate(group.id);
-  for (const tab of [...tabs]) editor.close(tab.id);
-}
+const { mutate: closeTabs } = useMutation({
+  mutation: (tabs: Tab[]) => {
+    // Another group may have the same file open, and the active one is looked in first.
+    editor.activate(group.id);
+
+    return editor.closeTabs(tabs);
+  },
+});
 
 /** listOthers lists the tabs of this group except the one with the given id. */
 function listOthers(keep: string): Tab[] {
@@ -304,9 +270,13 @@ function split(row: Row, direction: "row" | "column"): void {
   editor.split(direction);
 }
 
-/** startDrag starts the drag of a tab. The drag carries the tab's id. */
+/**
+ * Starts the drag of a tab. The drag carries the tab's id, so its group becomes the active
+ * one, where an id is looked up first: another group may have the same file open.
+ */
 function startDrag(event: DragEvent, row: Row): void {
   if (!event.dataTransfer) return;
+  editor.activate(group.id);
   event.dataTransfer.setData(TAB, row.tab.id);
   event.dataTransfer.setData(TAB_HOLDER, THIS_WINDOW);
   event.dataTransfer.effectAllowed = "move";
@@ -333,9 +303,14 @@ function dropTab(event: DragEvent, destination: number | Side): void {
   const id = event.dataTransfer?.getData(TAB);
   const holder = event.dataTransfer?.getData(TAB_HOLDER);
   if (!id || !holder) return;
+  if (holder === THIS_WINDOW) {
+    editor.move(id, group.id, destination);
+
+    return;
+  }
+
   editor.activate(group.id);
-  if (holder === THIS_WINDOW) editor.move(id, group.id, destination);
-  else windows.ask(holder, { type: "tab-requested", tab: id, from: THIS_WINDOW }, false);
+  windows.ask(holder, { type: "tab-requested", tab: id, from: THIS_WINDOW }, false);
 }
 
 /** findLanding returns the index in this group a tab dragged over the strip would land at. */
@@ -369,9 +344,10 @@ function leaveStrip(event: DragEvent): void {
   if (!isEnteringChild(event)) landing.value = null;
 }
 
-/** enter shows the drop zones while a tab is dragged over the group. */
+/** enter shows the drop zones while a tab or rows of the explorer are dragged over the group. */
 function enter(event: DragEvent): void {
-  if (event.dataTransfer?.types.includes(TAB)) isDraggedOver.value = true;
+  if (event.dataTransfer?.types.some((type) => type === TAB || type === FILE_DRAG))
+    isDraggedOver.value = true;
 }
 
 /** isEnteringChild tells whether a leaving drag goes to an element inside the one that handles the event. */
@@ -390,7 +366,7 @@ function leave(event: DragEvent): void {
   zone.value = null;
 }
 
-/** lightZone lights the drop zone under the dragged tab. */
+/** lightZone lights the drop zone under the pointer. */
 function lightZone(event: DragEvent): void {
   event.preventDefault();
   if (!(event.currentTarget instanceof HTMLElement)) return;
@@ -404,13 +380,15 @@ function lightZone(event: DragEvent): void {
   else zone.value = "middle";
 }
 
-/** dropOnEditor drops a tab on the lit zone. */
-function dropOnEditor(event: DragEvent): void {
-  const target = zone.value;
-  dropTab(event, !target || target === "middle" ? group.tabs.length : target);
+/** Drops a tab, or files of the explorer, on the lit zone. */
+async function dropOnEditor(event: DragEvent): Promise<void> {
+  const side = zone.value && zone.value !== "middle" ? zone.value : undefined;
+  dropTab(event, side ?? group.tabs.length);
+  const files = await loadDragged(event);
+  if (files.length) editor.showDropped(files, group.id, side);
 }
 
-/** endDrag stops showing a tab drag in this group. */
+/** endDrag stops showing a drag in this group. */
 function endDrag(): void {
   landing.value = null;
   isDraggedOver.value = false;
@@ -437,20 +415,18 @@ function buildMenu(row: Row): ContextMenuItem[][] {
       },
     ],
     [
-      { label: "Close", onSelect: () => void closeTabs([row.tab]) },
-      { label: "Close the others", onSelect: () => void closeTabs(listOthers(row.tab.id)) },
+      { label: "Close", onSelect: () => closeTabs([row.tab]) },
+      { label: "Close the others", onSelect: () => closeTabs(listOthers(row.tab.id)) },
       {
         label: "Close tabs to the right",
         onSelect: () =>
-          void closeTabs(
-            group.tabs.slice(group.tabs.findIndex((tab) => tab.id === row.tab.id) + 1),
-          ),
+          closeTabs(group.tabs.slice(group.tabs.findIndex((tab) => tab.id === row.tab.id) + 1)),
       },
       {
         label: "Close saved",
-        onSelect: () => void closeTabs(group.tabs.filter((tab) => !findModel(tab.key)?.unsaved)),
+        onSelect: () => closeTabs(group.tabs.filter((tab) => !findModel(tab.key)?.unsaved)),
       },
-      { label: "Close all", onSelect: () => void closeTabs(group.tabs) },
+      { label: "Close all", onSelect: () => closeTabs(group.tabs) },
     ],
     [
       {
@@ -499,7 +475,10 @@ function buildMenu(row: Row): ContextMenuItem[][] {
             {
               label: "Move into a new window",
               icon: "i-lucide-app-window",
-              onSelect: () => windows.popOut("editor", [row.tab.id]),
+              onSelect: () => {
+                editor.activate(group.id);
+                windows.popOut("editor", [row.tab.id]);
+              },
             },
             ...(IS_MAIN_WINDOW
               ? []
@@ -538,8 +517,8 @@ const actions = computed<DropdownMenuItem[]>(() => [
     disabled: !canSplit(activeTab.value),
     onSelect: () => editor.split("row"),
   },
-  { label: "Close the others", onSelect: () => void closeTabs(listOthers(group.active)) },
-  { label: "Close all", onSelect: () => void closeTabs(group.tabs) },
+  { label: "Close the others", onSelect: () => closeTabs(listOthers(group.active)) },
+  { label: "Close all", onSelect: () => closeTabs(group.tabs) },
 ]);
 </script>
 
@@ -552,126 +531,118 @@ const actions = computed<DropdownMenuItem[]>(() => [
     @dragleave="leave"
   >
     <div class="flex h-9 shrink-0 items-stretch border-b border-default bg-muted">
-      <template v-if="!isVisual">
-        <div
-          ref="strip"
-          class="flex min-w-0 [scrollbar-width:auto] [scrollbar-color:auto] items-start overflow-x-auto overflow-y-hidden"
-          @wheel.passive="strip && !$event.deltaX && (strip.scrollLeft += $event.deltaY)"
-          @dragover="overStrip"
-          @dragleave="leaveStrip"
-          @drop="dropOnStrip"
-          @dragend="dropOutside"
-        >
-          <UContextMenu
-            v-for="(row, index) in rows"
-            :key="row.tab.id"
-            :items="buildMenu(row)"
-            :ui="{ content: 'w-64' }"
-            @update:open="(open) => open && (menuPlace = row.tabPlace)"
-          >
-            <div
-              :data-tab="row.tab.id"
-              class="group relative flex h-8.75 shrink-0 cursor-pointer items-center gap-1.75 border-e border-default ps-3 pe-1.5 text-12 whitespace-nowrap"
-              :class="
-                row.tab.id === group.active
-                  ? 'bg-(--bg-0) text-highlighted before:absolute before:inset-x-0 before:bottom-0 before:h-0.5 before:bg-primary'
-                  : 'text-dimmed hover:text-toned'
-              "
-              :title="row.path"
-              draggable="true"
-              @dragstart="startDrag($event, row)"
-              @click="select(row)"
-              @dblclick="editor.pin(row.tab.id)"
-              @auxclick.middle="closeTabs([row.tab])"
-            >
-              <span
-                v-if="landing === index || (landing === rows.length && index === rows.length - 1)"
-                class="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary"
-                :class="landing === index ? 'left-0' : 'right-0'"
-              />
-              <UIcon
-                v-if="row.symbol"
-                :name="row.symbol"
-                class="size-3.5 shrink-0"
-                :class="row.tab.start ? 'text-primary' : 'text-dimmed'"
-              />
-              <img v-else-if="row.icon" :src="row.icon" alt="" class="size-3.5 shrink-0" />
-              <UIcon v-else name="i-lucide-file" class="size-3.5 shrink-0 text-dimmed" />
-              <span class="truncate" :class="{ italic: row.tab.preview }">{{ row.label }}</span>
-              <span v-if="row.suffix" class="text-dimmed">{{ row.suffix }}</span>
-              <UIcon
-                v-else-if="row.readOnly"
-                name="i-lucide-lock"
-                class="size-3 shrink-0 text-dimmed"
-              />
-              <span
-                v-if="row.stale"
-                class="size-1.5 shrink-0 rounded-full bg-warning"
-                title="Changed on disk"
-              />
-              <span class="flex size-5 shrink-0 items-center justify-center">
-                <span
-                  v-if="row.unsaved"
-                  class="size-1.5 rounded-full bg-(--fg-2) group-hover:hidden"
-                />
-                <UButton
-                  icon="i-lucide-x"
-                  variant="ghost"
-                  size="xs"
-                  square
-                  aria-label="Close"
-                  :class="{
-                    'hidden group-hover:flex': row.unsaved,
-                    'invisible group-hover:visible': !row.unsaved && row.tab.id !== group.active,
-                  }"
-                  @click.stop="closeTabs([row.tab])"
-                />
-              </span>
-            </div>
-          </UContextMenu>
-        </div>
-        <span class="grow" />
-        <div class="flex shrink-0 items-center gap-0.5 px-2">
-          <UDropdownMenu :items="actions">
-            <UButton
-              icon="i-lucide-ellipsis"
-              variant="ghost"
-              size="sm"
-              square
-              aria-label="Tab actions"
-            />
-          </UDropdownMenu>
-          <UTooltip v-if="isTopRight" text="Wiki pane" :kbds="findKbds('editor.toggleWiki')">
-            <UButton
-              icon="i-lucide-book-text"
-              square
-              size="sm"
-              :color="editor.wiki ? 'primary' : 'neutral'"
-              :variant="editor.wiki ? 'soft' : 'ghost'"
-              :ui="{ leadingIcon: !editor.wiki && 'text-info' }"
-              aria-label="Wiki pane"
-              :aria-pressed="editor.wiki"
-              @click="editor.wiki = !editor.wiki"
-            />
-          </UTooltip>
-        </div>
-      </template>
       <div
-        v-else
-        id="visual-tools"
-        class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-2"
-      />
-      <UTooltip v-if="isDrawable || isMarkdown" text="Code or Visual" :kbds="findKbds('code.mode')">
-        <UTabs
-          :model-value="isVisual || isRendered ? 'visual' : 'code'"
-          :items="MODES"
-          :content="false"
-          size="xs"
-          class="shrink-0 self-center pe-2"
-          :ui="{ list: 'h-5.5', trigger: 'h-4.5 px-2 text-11', leadingIcon: 'size-3' }"
-          @update:model-value="setMode"
-        />
-      </UTooltip>
+        ref="strip"
+        class="flex min-w-0 [scrollbar-width:auto] [scrollbar-color:auto] items-start overflow-x-auto overflow-y-hidden"
+        @wheel.passive="strip && !$event.deltaX && (strip.scrollLeft += $event.deltaY)"
+        @dragover="overStrip"
+        @dragleave="leaveStrip"
+        @drop="dropOnStrip"
+        @dragend="dropOutside"
+      >
+        <UContextMenu
+          v-for="(row, index) in rows"
+          :key="row.tab.id"
+          :items="buildMenu(row)"
+          :content="{ onCloseAutoFocus: keepMovedFocus }"
+          :ui="{ content: 'w-64' }"
+          @update:open="(open) => open && (menuPlace = row.tabPlace)"
+        >
+          <div
+            :data-tab="row.tab.id"
+            class="group relative flex h-8.75 shrink-0 cursor-pointer items-center gap-1.75 border-e border-default ps-3 pe-1.5 text-12 whitespace-nowrap"
+            :class="
+              row.tab.id === group.active
+                ? 'bg-(--bg-0) text-highlighted before:absolute before:inset-x-0 before:bottom-0 before:h-0.5 before:bg-primary'
+                : 'text-dimmed hover:text-toned'
+            "
+            :title="row.path"
+            draggable="true"
+            @dragstart="startDrag($event, row)"
+            @click="select(row)"
+            @dblclick="editor.pin(row.tab.id)"
+            @auxclick.middle="closeTabs([row.tab])"
+          >
+            <span
+              v-if="landing === index || (landing === rows.length && index === rows.length - 1)"
+              class="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary"
+              :class="landing === index ? 'left-0' : 'right-0'"
+            />
+            <UIcon
+              v-if="row.symbol"
+              :name="row.symbol"
+              class="size-3.5 shrink-0"
+              :class="row.tab.start ? 'text-primary' : 'text-dimmed'"
+            />
+            <img v-else-if="row.icon" :src="row.icon" alt="" class="size-3.5 shrink-0" />
+            <UIcon v-else name="i-lucide-file" class="size-3.5 shrink-0 text-dimmed" />
+            <span class="truncate" :class="{ italic: row.tab.preview }">{{ row.label }}</span>
+            <span v-if="row.suffix" class="text-dimmed">{{ row.suffix }}</span>
+            <UIcon
+              v-else-if="row.readOnly"
+              name="i-lucide-lock"
+              class="size-3 shrink-0 text-dimmed"
+            />
+            <span
+              v-if="row.stale"
+              class="size-1.5 shrink-0 rounded-full bg-warning"
+              title="Changed on disk"
+            />
+            <span class="flex size-5 shrink-0 items-center justify-center">
+              <span
+                v-if="row.unsaved"
+                class="size-1.5 rounded-full bg-(--fg-2) group-hover:hidden"
+              />
+              <UButton
+                icon="i-lucide-x"
+                variant="ghost"
+                size="xs"
+                square
+                aria-label="Close"
+                :class="{
+                  'hidden group-hover:flex': row.unsaved,
+                  'invisible group-hover:visible': !row.unsaved && row.tab.id !== group.active,
+                }"
+                @click.stop="closeTabs([row.tab])"
+              />
+            </span>
+          </div>
+        </UContextMenu>
+      </div>
+      <span class="grow" />
+      <div class="flex shrink-0 items-center gap-0.5 px-2">
+        <UTooltip v-if="nextView" :text="`Show the ${nextView} view`" :kbds="findKbds('code.mode')">
+          <UButton
+            :label="nextView"
+            :icon="VIEW_ICONS[nextView]"
+            variant="outline"
+            size="xs"
+            @click="switchView"
+          />
+        </UTooltip>
+        <UDropdownMenu :items="actions" :content="{ onCloseAutoFocus: keepMovedFocus }">
+          <UButton
+            icon="i-lucide-ellipsis"
+            variant="ghost"
+            size="sm"
+            square
+            aria-label="Tab actions"
+          />
+        </UDropdownMenu>
+        <UTooltip v-if="isTopRight" text="Wiki pane" :kbds="findKbds('editor.toggleWiki')">
+          <UButton
+            icon="i-lucide-book-text"
+            square
+            size="sm"
+            :color="editor.wiki ? 'primary' : 'neutral'"
+            :variant="editor.wiki ? 'soft' : 'ghost'"
+            :ui="{ leadingIcon: !editor.wiki && 'text-info' }"
+            aria-label="Wiki pane"
+            :aria-pressed="editor.wiki"
+            @click="editor.wiki = !editor.wiki"
+          />
+        </UTooltip>
+      </div>
     </div>
     <div
       v-if="model?.diskFile"
@@ -752,37 +723,41 @@ const actions = computed<DropdownMenuItem[]>(() => [
       v-if="place && !activeTab?.side"
       class="flex h-7 shrink-0 items-center gap-1.5 overflow-hidden border-b border-default bg-(--bg-0) px-3.5 text-12 whitespace-nowrap text-dimmed"
     >
-      <UDropdownMenu
-        :items="crumbMenu"
-        :content="{ align: 'start' }"
-        @update:open="(open) => open && loadCrumb(place?.root)"
-      >
-        <button type="button" :class="CRUMB" class="flex items-center gap-1.5">
-          <OriginChip :origin="place.origin" dot />{{ workspace.originName(place.origin) }}
-        </button>
-      </UDropdownMenu>
-      <template v-for="(part, index) in crumbs" :key="index">
-        <UIcon name="i-lucide-chevron-right" class="size-3 shrink-0" />
+      <div class="flex min-w-0 items-center gap-1.5 overflow-hidden px-1">
         <UDropdownMenu
-          v-if="index <= folderCount"
           :items="crumbMenu"
           :content="{ align: 'start' }"
-          @update:open="
-            (open) => open && loadCrumb(index < folderCount ? toFolder(index) : undefined)
-          "
+          @update:open="(open) => open && loadCrumb(place?.root)"
         >
-          <button type="button" :class="[CRUMB, index === folderCount && 'text-toned']">
-            {{ part }}
+          <button type="button" :class="CRUMB" class="flex items-center gap-1.5">
+            <OriginChip :origin="place.origin" dot />{{ workspace.originName(place.origin) }}
           </button>
         </UDropdownMenu>
-        <span v-else class="font-mono text-highlighted">{{ part }}</span>
-      </template>
+        <template v-for="(part, index) in crumbs" :key="index">
+          <UIcon name="i-lucide-chevron-right" class="size-3 shrink-0" />
+          <UDropdownMenu
+            v-if="index <= folderCount"
+            :items="crumbMenu"
+            :content="{ align: 'start' }"
+            @update:open="
+              (open) => open && loadCrumb(index < folderCount ? toFolder(index) : undefined)
+            "
+          >
+            <button type="button" :class="[CRUMB, index === folderCount && 'text-toned']">
+              {{ part }}
+            </button>
+          </UDropdownMenu>
+          <span v-else class="font-mono text-highlighted">{{ part }}</span>
+        </template>
+      </div>
       <span class="grow" />
       <template v-if="replacement">
         Replaced by <OriginChip :origin="replacement.origin" dot />
         <span class="text-toned">{{ workspace.originName(replacement.origin) }}</span>
         <UButton label="Compare" variant="ghost" size="xs" @click="compare(place, replacement)" />
       </template>
+      <!-- A view's own buttons are shown here by the view. -->
+      <div ref="viewBar" class="flex shrink-0 items-center gap-1.5 empty:hidden" />
     </div>
     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <GitDiff
@@ -799,23 +774,14 @@ const actions = computed<DropdownMenuItem[]>(() => [
           :place="place"
         />
         <template v-else-if="model">
-          <VisualPane v-if="isVisual" :key="place.foldedPath" :model="model" />
-          <template v-else-if="isRendered">
-            <div
-              ref="markdownBar"
-              class="flex h-9 shrink-0 items-center border-b border-default bg-elevated px-2"
-            />
-            <RichEditor
-              :key="place.foldedPath"
-              :model-value="renderedText(model)"
-              content-type="markdown"
-              :editable="!place.readOnly"
-              :toolbar="markdownBar"
-              class="flex min-h-0 flex-1 flex-col"
-              :ui="{ content: 'min-h-0 grow overflow-auto bg-(--bg-0) px-6 py-4' }"
-              @update:model-value="writeMarkdown(model, $event)"
-            />
-          </template>
+          <VisualPane
+            v-if="view === 'Visual'"
+            :key="place.foldedPath"
+            :model="model"
+            :active="active"
+            :toolbar="viewBar"
+          />
+          <RichTextPane v-else-if="view === 'Rich Text'" :key="place.foldedPath" :model="model" />
           <template v-else>
             <div
               v-if="review"

@@ -1,20 +1,26 @@
-<!-- One repository's section of the Source Control view: its header, the commit box and the changed files. -->
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery, useQueryCache } from "@pinia/colada";
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from "@nuxt/ui";
 
+import { hideDisabled } from "@/app/commands";
 import GitFileRow from "@/components/GitFileRow.vue";
 import OriginChip from "@/components/OriginChip.vue";
-import { confirm } from "@/lib/feedback";
+import { confirm, toast } from "@/lib/feedback";
 import { describeAge, describeError, plural } from "@/lib/format";
-import { commitsQuery, GIT_QUERY_KEYS, gitStatusQuery, refsQuery } from "@/queries/git";
+import {
+  commitsQuery,
+  GIT_QUERY_KEYS,
+  gitStatusQuery,
+  refsQuery,
+  remotesQuery,
+} from "@/queries/git";
 import { useAgentStore } from "@/stores/agent";
-import { useEditorStore } from "@/stores/editor";
-import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
+import { tabId, useEditorStore, type Source } from "@/stores/editor";
+import { nameBranch, STAGE, useGitStore } from "@/stores/git";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as gitApi from "@services/git/service";
-import type { Change, Ref } from "@services/git/models";
+import { Operation, type Change, type Ref, type Remote } from "@services/git/models";
 import type { Place } from "@services/workspace/models";
 
 const { root, origins } = defineProps<{ root: string; origins: string[] }>();
@@ -40,11 +46,12 @@ const PLACEHOLDERS: Record<Mode, string> = {
   merge: "The branch to merge",
   delete: "The branch to delete",
 };
-const SYNC = [
-  { label: "Fetch", icon: "i-lucide-cloud-download", args: ["fetch"] },
-  { label: "Pull", icon: "i-lucide-arrow-down-to-line", args: ["pull"] },
-  { label: "Push", icon: "i-lucide-arrow-up-from-line", args: ["push"] },
-] as const;
+/** What the main button says while something is under way. */
+const FINISH_LABELS: Record<Operation, string> = {
+  [Operation.$zero]: "",
+  [Operation.OperationMerge]: "Commit the merge",
+  [Operation.OperationRebase]: "Continue the rebase",
+};
 // What an agent is asked for a commit's message, ahead of the staged diff,
 // and how many characters of the diff it is sent.
 const DRAFT_PROMPT =
@@ -63,6 +70,7 @@ const queryCache = useQueryCache();
 
 const { data: status, error } = useQuery(() => gitStatusQuery(root));
 const { data: refs } = useQuery(() => ({ ...refsQuery(root), enabled: !!status.value }));
+const { data: remotes } = useQuery(() => ({ ...remotesQuery(root), enabled: !!status.value }));
 const message = shallowRef("");
 const branchMenu = shallowRef(false);
 const mode = shallowRef<Mode>("main");
@@ -98,78 +106,94 @@ watch(
 );
 
 const changes = computed(() => status.value?.changes ?? []);
+const conflicts = computed(() => changes.value.filter(isConflict));
+const staged = computed(() => changes.value.filter((file) => file.staged));
+const unstaged = computed(() => changes.value.filter((file) => file.unstaged));
 const sections = computed<Section[]>(() => [
   {
     title: "Merge Conflicts",
-    rows: changes.value.filter((file) => file.status === "conflict"),
+    rows: conflicts.value,
     side: "conflict",
     all: [],
   },
   {
-    title: "Staged",
-    rows: changes.value.filter((file) => file.staged && file.status !== "conflict"),
+    title: "Staged Changes",
+    rows: staged.value,
     side: "staged",
-    all: [{ label: "Unstage all", icon: "i-lucide-minus", run: (rows) => change(UNSTAGE, rows) }],
+    all: [{ label: "Unstage all", icon: "i-lucide-minus", run: unstage }],
   },
   {
     title: "Changes",
-    rows: changes.value.filter((file) => file.unstaged && file.status !== "conflict"),
+    rows: unstaged.value,
     side: "changes",
     all: [
       {
         label: "Discard all changes",
         icon: "i-lucide-undo-2",
         color: "error",
-        run: (rows) => discard(rows),
+        run: discard,
       },
-      { label: "Stage all changes", icon: "i-lucide-plus", run: (rows) => change(STAGE, rows) },
+      { label: "Stage all changes", icon: "i-lucide-plus", run: stage },
     ],
   },
 ]);
-const stagedCount = computed(() => changes.value.filter((file) => file.staged).length);
-const canCommit = computed(() => !!message.value.trim() && stagedCount.value > 0);
+const operation = computed(() => status.value?.operation ?? Operation.$zero);
+const isRebasing = computed(() => operation.value === Operation.OperationRebase);
+const canCommit = computed(() =>
+  operation.value ? !conflicts.value.length : !!message.value.trim() && staged.value.length > 0,
+);
 
-const current = computed(() => status.value?.branch || "HEAD");
+const { data: log } = useQuery(() => ({
+  ...commitsQuery({ dir: root, refs: [], limit: 1 }),
+  enabled: !!status.value && !status.value.branch,
+}));
+// The branch checked out, or the commit where there is none.
+const current = computed(() => status.value?.branch || log.value?.[0]?.short || "HEAD");
 const local = computed(() => (refs.value ?? []).filter((ref) => ref.kind === "branch"));
 const remoteBranches = computed(() => (refs.value ?? []).filter((ref) => ref.kind === "remote"));
 
 const { mutate: run } = useMutation({
   mutation: (work: () => Promise<unknown>) => work(),
 });
-const {
-  mutate: listRemotes,
-  mutateAsync: listRemotesAsync,
-  data: remoteList,
-} = useMutation({ mutation: () => gitApi.ListRemotes(root) });
 const { mutate: commit } = useMutation({
-  mutation: async ({ amend = false, push = false }: { amend?: boolean; push?: boolean }) => {
-    if (amend) await gitApi.Run(root, "commit", "--amend", "-m", message.value);
-    else await gitApi.Run(root, "commit", "-m", message.value);
-    if (push) await gitApi.Run(root, "push");
+  mutation: async ({ amend = false, pushes = false }: { amend?: boolean; pushes?: boolean }) => {
+    if (isRebasing.value) return continueRebase();
+    // A merge has a message of git's own, with notes in it that are not part of it.
+    const text = message.value.trim() ? ["-m", message.value] : ["--no-edit", "--cleanup=strip"];
+    await gitApi.Run(root, "commit", ...(amend ? ["--amend"] : []), ...text);
+    message.value = "";
+    if (pushes) await push();
   },
-  onSuccess: () => (message.value = ""),
 });
 // Drafts the commit's message from the staged changes, with the agent used
 // last on its Quick model, in a session no list shows.
 const { mutate: draft, isLoading: drafting } = useMutation({
   mutation: async () => {
-    const diff = await gitApi.Run(root, "diff", "--cached");
+    const diff = await gitApi.DiffStaged(root);
     message.value = (await agent.run(`${DRAFT_PROMPT}\n\n${diff.slice(0, DRAFT_DIFF)}`)).trim();
   },
 });
 
-// The main button commits. With nothing staged or written, it publishes a branch that has commits and no upstream,
-// or syncs one that is ahead of or behind its upstream.
+const placeholder = computed(() =>
+  operation.value
+    ? "Message for the merge, or none for git's own"
+    : `Message for the commit${status.value?.branch ? ` on ${status.value.branch}` : ""}`,
+);
+const canPublish = computed(
+  () => !!status.value?.branch && !status.value.upstream && !status.value.initial,
+);
+// The main button commits, or finishes what is under way. With nothing staged or written, it publishes a branch that
+// has commits and no upstream, or syncs one that is ahead of or behind its upstream.
 const mainAction = computed(() => {
-  const { branch = "", upstream = "", initial = false, ahead = 0, behind = 0 } = status.value ?? {};
-  const idle = !stagedCount.value && !message.value.trim();
-  if (idle && branch && !upstream && !initial)
+  const { ahead = 0, behind = 0 } = status.value ?? {};
+  const idle = !operation.value && !staged.value.length && !message.value.trim();
+  if (idle && canPublish.value)
     return { label: "Publish the branch", icon: "i-lucide-cloud-upload", onClick: sync };
   if (idle && (ahead || behind))
     return { label: `Sync ${ahead}↑ ${behind}↓`, icon: "i-lucide-arrow-down-up", onClick: sync };
 
   return {
-    label: `Commit ${plural(stagedCount.value, "staged file")}`,
+    label: FINISH_LABELS[operation.value] || `Commit ${plural(staged.value.length, "staged file")}`,
     icon: "i-lucide-check",
     disabled: !canCommit.value,
     onClick: () => commit({}),
@@ -180,63 +204,94 @@ const commitOptions = computed<DropdownMenuItem[]>(() => [
     label: "Commit and push",
     icon: "i-lucide-arrow-up-from-line",
     disabled: !canCommit.value,
-    onSelect: () => commit({ push: true }),
+    onSelect: () => commit({ pushes: true }),
   },
   {
     label: "Amend the last commit",
     icon: "i-lucide-pencil",
-    disabled: !message.value.trim(),
+    disabled: !!operation.value || !message.value.trim(),
     onSelect: () => commit({ amend: true }),
   },
 ]);
-const moreActions = computed<DropdownMenuItem[][]>(() => [
-  [
-    ...SYNC.map(({ label, icon, args }) => ({
-      label,
-      icon,
-      onSelect: () => run(buildCommand(...args)),
-    })),
-    ...(status.value?.upstream
-      ? []
-      : [{ label: "Publish the branch", icon: "i-lucide-cloud-upload", onSelect: sync }]),
-  ],
-  [
-    {
-      label: "Stage all changes",
-      icon: "i-lucide-plus",
-      onSelect: () => change(STAGE, changes.value),
-    },
-    {
-      label: "Unstage all",
-      icon: "i-lucide-minus",
-      onSelect: () => change(UNSTAGE, changes.value),
-    },
-  ],
-  [
-    {
-      label: "Show the Git Output",
-      icon: "i-lucide-terminal",
-      onSelect: () => (editor.panel = "output"),
-    },
-  ],
+/** Fetch, Pull and Push, each disabled where git would refuse it. */
+const transfers = computed(() => [
+  {
+    label: "Fetch",
+    icon: "i-lucide-cloud-download",
+    disabled: !remotes.value?.length,
+    onSelect: () => act(fetchCommits),
+  },
+  {
+    label: "Pull",
+    icon: "i-lucide-arrow-down-to-line",
+    disabled: !!operation.value || !status.value?.upstream,
+    onSelect: () => act(pull),
+  },
+  {
+    label: "Push",
+    icon: "i-lucide-arrow-up-from-line",
+    disabled: !status.value?.upstream,
+    onSelect: () => act(push),
+  },
 ]);
-const footer = computed(() => {
-  const [fetchButton, pullButton, pushButton] = SYNC.map(({ label, icon, args }) => ({
-    label,
-    icon,
-    onClick: () => act(buildCommand(...args)),
-  }));
-
-  return [
-    fetchButton,
-    pullButton,
-    { label: "Pull from…", onClick: () => show("pull") },
-    pushButton,
-    { label: `Merge into ${current.value}…`, onClick: () => show("merge") },
-    { label: "Remotes…", icon: "i-lucide-server", onClick: showRemotes },
-    { label: "Delete…", color: "error", variant: "ghost", onClick: () => show("delete") },
-  ] as const;
-});
+const moreActions = computed(() =>
+  hideDisabled([
+    [
+      ...transfers.value,
+      {
+        label: "Publish the branch",
+        icon: "i-lucide-cloud-upload",
+        disabled: !canPublish.value,
+        onSelect: sync,
+      },
+    ],
+    [
+      {
+        label: "Stage all changes",
+        icon: "i-lucide-plus",
+        disabled: !unstaged.value.length,
+        onSelect: () => stage(unstaged.value),
+      },
+      {
+        label: "Unstage all",
+        icon: "i-lucide-minus",
+        disabled: !staged.value.length,
+        onSelect: () => unstage(staged.value),
+      },
+    ],
+    [
+      {
+        label: "Show the Git Output",
+        icon: "i-lucide-terminal",
+        onSelect: () => (editor.panel = "output"),
+      },
+    ],
+  ]),
+);
+const footer = computed(() =>
+  hideDisabled([
+    [
+      ...transfers.value,
+      {
+        label: "Pull from…",
+        disabled: !!operation.value || !remoteBranches.value.length,
+        onSelect: () => show("pull"),
+      },
+      {
+        label: `Merge into ${current.value}…`,
+        disabled: !!operation.value || !picks.value.merge.refs.length,
+        onSelect: () => show("merge"),
+      },
+      { label: "Remotes…", icon: "i-lucide-server", onSelect: showRemotes },
+      {
+        label: "Delete…",
+        color: "error",
+        disabled: !picks.value.delete.refs.length,
+        onSelect: () => show("delete"),
+      },
+    ],
+  ]).flat(),
+);
 const picks = computed(() => {
   const all = [...local.value, ...remoteBranches.value];
 
@@ -249,12 +304,12 @@ const picks = computed(() => {
     pull: {
       label: "Pull from",
       refs: remoteBranches.value,
-      pick: (ref: string) => act(() => gitApi.Pull(root, ref)),
+      pick: (ref: string) => act(() => bring(ref, "pulled", () => gitApi.Pull(root, ref))),
     },
     merge: {
       label: `Merge into ${current.value}`,
       refs: all.filter((ref) => !ref.current),
-      pick: (ref: string) => act(() => gitApi.Merge(root, ref)),
+      pick: (ref: string) => act(() => bring(ref, "merged", () => gitApi.Merge(root, ref))),
     },
     delete: {
       label: "Delete a branch",
@@ -403,100 +458,182 @@ function show(next: Mode, start = ""): void {
   term.value = "";
 }
 
-/** showRemotes closes the branch menu and opens the remotes dialog with the remotes listed. */
+/** Opens the branch menu on the name of a new branch at the commit checked out. */
+function startBranch(): void {
+  show("name", current.value);
+  branchMenu.value = true;
+}
+
+/** Closes the branch menu and opens the remotes dialog. */
 function showRemotes(): void {
   branchMenu.value = false;
   remotesOpen.value = true;
-  listRemotes();
 }
 
-/** toggle folds the section, or unfolds it when it is folded. */
+/** Folds the section, or unfolds it when it is folded. */
 function toggle(): void {
   if (folded.value) git.folded.delete(root);
   else git.folded.add(root);
 }
 
-/** open opens a changed file, or its diff on the given side. A conflicted file opens as a file. */
-function open(place: Place, side?: Section["side"]): void {
-  if (side && side !== "conflict")
-    editor.open({ key: place.foldedPath, side, root }, place, undefined, "changes");
-  else editor.show(place);
+/** Opens a changed file, or its diff on the given side. A conflicted file opens as a file. */
+function open(place: Place, side?: Section["side"], source: Source = "navigate"): void {
+  if (!side || side === "conflict") {
+    editor.show(place, undefined, source);
+
+    return;
+  }
+
+  const diff = { key: place.foldedPath, side, root };
+  editor.open(diff, place, undefined, source);
+  if (source === "navigate") editor.pin(tabId(diff));
 }
 
-/** isLit reports whether the active tab is the diff of the given side of the given changed file. */
+/** Tells whether the active tab is the diff of the given side of the given changed file. */
 function isLit(side: Section["side"], row: Change): boolean {
   const tab = editor.activeTab();
 
   return tab?.side === side && tab.key === row.place.foldedPath;
 }
 
-/** change stages or unstages the given files, by the given git command. */
-function change(command: readonly string[], files: Change[]): void {
-  run(() => gitApi.Run(root, ...command, ...files.map((file) => file.path)));
+function isConflict(file: Change): boolean {
+  return file.status === "conflict";
 }
 
-/** discard throws away the working changes of the given files, after asking the user. */
+function stage(files: Change[]): void {
+  run(() => gitApi.Run(root, ...STAGE, ...files.map((file) => file.path)));
+}
+
+function unstage(files: Change[]): void {
+  run(() => git.unstage(root, files));
+}
+
 function discard(files: Change[]): void {
-  const body = `The changes to ${files.length === 1 ? files[0]?.path : plural(files.length, "file")} go, and a file git does not track yet is deleted. This cannot be undone.`;
-  run(async () => {
-    if (
-      await confirm.open({
-        title: "Discard the changes?",
-        body,
-        confirm: "Discard",
-        destructive: true,
-      })
-    )
-      await gitApi.Discard(
-        root,
-        files.map((file) => file.path),
-      );
-  });
+  run(() => git.discard(root, files));
 }
 
-/** sync pulls and pushes the branch, or publishes it if it has no upstream. With no remote it asks for one. */
+function tell(title: string): void {
+  toast?.add({ title, color: "success" });
+}
+
+async function fetchCommits(): Promise<void> {
+  await gitApi.Run(root, "fetch");
+  const { upstream, behind } = await gitApi.ReadStatus(root);
+  if (!upstream) tell("Fetched.");
+  else tell(behind ? `${plural(behind, "commit")} to pull.` : "Up to date.");
+}
+
+/** Pulls from the upstream, as `bring` does. */
+function pull(): Promise<boolean> {
+  return bring(status.value?.upstream ?? "", "pulled", buildCommand("pull"));
+}
+
+async function push(): Promise<void> {
+  const { ahead } = await gitApi.ReadStatus(root);
+  await gitApi.Run(root, "push");
+  tell(ahead ? `${plural(ahead, "commit")} pushed.` : "Up to date.");
+}
+
+/** Runs a pull or a merge of a branch and tells what it brought. Returns false where git stopped at a conflict. */
+async function bring(
+  ref: string,
+  done: "pulled" | "merged",
+  work: () => Promise<unknown>,
+): Promise<boolean> {
+  const head = (await gitApi.ListCommits(root, 1, []))?.[0]?.hash;
+  await work();
+  if (await tellConflicts()) return false;
+  // A limit of -1 is none.
+  const brought = await gitApi.ListCommits(root, -1, [head ? `${head}..${ref}` : ref]);
+  tell(brought?.length ? `${plural(brought.length, "commit")} ${done}.` : "Up to date.");
+
+  return true;
+}
+
+/** Tells what git stopped at. Returns false if there is no conflict. */
+async function tellConflicts(): Promise<boolean> {
+  const { operation: stopped, changes: files } = await gitApi.ReadStatus(root);
+  const count = files?.filter(isConflict).length;
+  if (!count) return false;
+  const conflicts = `${plural(count, "file")} ${count === 1 ? "has a conflict" : "have conflicts"}`;
+  toast?.add({ title: `The ${stopped || "merge"} stopped: ${conflicts}.`, color: "warning" });
+
+  return true;
+}
+
+/** Pulls, then pushes what the branch has, or publishes a branch with no upstream. With no remote it asks for one. */
 function sync(): void {
   run(async () => {
-    const label = (await gitApi.ListRemotes(root))?.[0]?.label;
-    if (!label) remotesOpen.value = true;
-    else if (status.value?.upstream) {
-      await gitApi.Run(root, "pull");
-      await gitApi.Run(root, "push");
-    } else await gitApi.Run(root, "push", "-u", label, status.value?.branch ?? "");
+    const label = remotes.value?.[0]?.label;
+    const { upstream, ahead } = status.value ?? {};
+    if (!label) showRemotes();
+    else if (!upstream) await publish(label);
+    else if ((await pull()) && ahead) await push();
   });
 }
 
-/** saveRemote adds a remote, or changes the address of one with the same label. The first remote also gets a push. */
+/** Pushes the branch to a remote, which becomes its upstream. */
+async function publish(label: string): Promise<void> {
+  const branch = status.value?.branch ?? "";
+  await gitApi.Run(root, "push", "-u", label, branch);
+  tell(`${branch} is on ${label}.`);
+}
+
+async function continueRebase(): Promise<void> {
+  await gitApi.Run(root, "rebase", "--continue");
+  if (!(await tellConflicts())) tell("The rebase is finished.");
+}
+
+/** Gives up the merge or the rebase under way, after asking the user. */
+function abort(): void {
+  const name = operation.value;
+  run(async () => {
+    const confirmed = await confirm.open({
+      title: `Abort the ${name}?`,
+      body: `The files go back to how they were before the ${name}. Conflicts you resolved are lost.`,
+      confirm: `Abort the ${name}`,
+      destructive: true,
+    });
+    if (confirmed) await gitApi.Run(root, name, "--abort");
+  });
+}
+
+/** Adds a remote, or changes the address of one with the same label. The first remote also gets a push. */
 function saveRemote(): void {
   const { label, url } = remote.value;
-  const exists = !!remoteList.value?.some((row) => row.label === label);
-  const isFirst = !remoteList.value?.length;
+  const exists = !!remotes.value?.some((row) => row.label === label);
+  const publishes = !remotes.value?.length && canPublish.value;
   run(async () => {
     await gitApi.Run(root, "remote", exists ? "set-url" : "add", label, url.trim());
-    await listRemotesAsync();
-    if (isFirst) await gitApi.Run(root, "push", "-u", label, status.value?.branch ?? "");
+    if (publishes) await publish(label);
   });
   remote.value = { label: "origin", url: "" };
 }
 
-/** removeRemote removes a remote and lists the rest. */
-function removeRemote(label: string): void {
+/** Removes a remote, after asking the user. */
+function removeRemote({ label, url }: Remote): void {
   run(async () => {
-    await gitApi.Run(root, "remote", "remove", label);
-    listRemotes();
+    const confirmed = await confirm.open({
+      title: `Remove ${label}?`,
+      body: `This repository no longer fetches from or pushes to ${url}. Nothing there changes.`,
+      confirm: "Remove",
+      destructive: true,
+    });
+    if (confirmed) await gitApi.Run(root, "remote", "remove", label);
   });
 }
 
-/** deleteBranch deletes a branch. One with commits no other branch has is deleted only when the user confirms. */
+/** Deletes a branch. It asks first where the branch alone has commits. */
 async function deleteBranch(branch: string): Promise<void> {
-  if (await gitApi.DeleteBranch(root, branch, false)) return;
+  const count = await gitApi.DeleteBranch(root, branch, false);
+  if (!count) return;
   const confirmed = await confirm.open({
     title: `Delete ${branch}?`,
-    body: `${branch} has commits no other branch has. Deleting it loses them.`,
+    body: `${branch} has ${plural(count, "commit")} that no other branch, remote or tag has. Deleting it loses ${count === 1 ? "it" : "them"}.`,
     confirm: "Delete anyway",
     destructive: true,
   });
-  if (confirmed) run(() => gitApi.DeleteBranch(root, branch, true));
+  if (confirmed) await gitApi.DeleteBranch(root, branch, true);
 }
 </script>
 
@@ -527,7 +664,7 @@ async function deleteBranch(branch: string): Promise<void> {
           size="xs"
           class="min-w-0 shrink"
           :ui="{ label: 'truncate font-mono' }"
-          :label="status?.branch || 'detached HEAD'"
+          :label="status && nameBranch(status)"
         />
         <template #content>
           <UCommandPalette
@@ -539,7 +676,16 @@ async function deleteBranch(branch: string): Promise<void> {
           >
             <template #footer>
               <div v-if="mode === 'main'" class="flex flex-wrap gap-1.5">
-                <UButton v-for="button in footer" :key="button.label" v-bind="button" size="sm" />
+                <UButton
+                  v-for="{ label, icon, color, onSelect } in footer"
+                  :key="label"
+                  :label="label"
+                  :icon="icon"
+                  :color="color"
+                  :variant="color && 'ghost'"
+                  size="sm"
+                  @click="onSelect?.($event)"
+                />
               </div>
               <UButton
                 v-else
@@ -558,11 +704,12 @@ async function deleteBranch(branch: string): Promise<void> {
           :label="`${status.ahead}↑ ${status.behind}↓`"
           variant="ghost"
           size="xs"
+          :disabled="!!operation"
           @click="sync"
         />
       </UTooltip>
       <UTooltip
-        v-else-if="status?.branch"
+        v-else-if="canPublish"
         text="This branch is only on your computer. Publish pushes it to a remote."
       >
         <UButton
@@ -613,10 +760,24 @@ async function deleteBranch(branch: string): Promise<void> {
             class="flex flex-col gap-2 px-3 pt-1 pb-2"
             @keydown.ctrl.enter="canCommit && commit({})"
           >
+            <div
+              v-if="status && !status.branch && !isRebasing"
+              class="flex flex-col items-start text-12"
+            >
+              <p>No branch checked out. New commits are on no branch.</p>
+              <UButton
+                label="Create a branch here…"
+                variant="link"
+                size="sm"
+                class="px-0"
+                @click="startBranch"
+              />
+            </div>
             <UTextarea
+              v-if="!isRebasing"
               ref="box"
               v-model="message"
-              :placeholder="`Message for the commit on ${status?.branch || 'HEAD'}`"
+              :placeholder="placeholder"
               :rows="3"
               size="sm"
               class="[&_textarea]:resize-none"
@@ -629,7 +790,7 @@ async function deleteBranch(branch: string): Promise<void> {
                 size="sm"
                 class="grow justify-center"
               />
-              <UDropdownMenu :items="commitOptions">
+              <UDropdownMenu v-if="!isRebasing" :items="commitOptions">
                 <UButton
                   icon="i-lucide-chevron-down"
                   size="sm"
@@ -638,9 +799,9 @@ async function deleteBranch(branch: string): Promise<void> {
                 />
               </UDropdownMenu>
               <UTooltip
-                v-if="agent.current"
+                v-if="agent.current && !isRebasing"
                 :text="
-                  stagedCount
+                  staged.length
                     ? `Draft the message with ${agent.current.name}`
                     : 'Stage a change, and the agent can draft the message'
                 "
@@ -650,7 +811,7 @@ async function deleteBranch(branch: string): Promise<void> {
                   size="sm"
                   square
                   :loading="drafting"
-                  :disabled="!stagedCount"
+                  :disabled="!staged.length"
                   :aria-label="`Draft the message with ${agent.current.name}`"
                   @click="draft()"
                 />
@@ -658,11 +819,19 @@ async function deleteBranch(branch: string): Promise<void> {
             </div>
           </div>
           <template v-for="section in sections" :key="section.title">
-            <template v-if="section.rows.length || section.side !== 'conflict'">
+            <template v-if="section.rows.length || section.side !== 'conflict' || operation">
               <div :class="HEADING_CLASS">
                 {{ section.title
                 }}<span class="font-normal text-dimmed">{{ section.rows.length }}</span>
                 <span class="grow" />
+                <UButton
+                  v-if="section.side === 'conflict' && operation"
+                  :label="`Abort the ${operation}…`"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  @click="abort"
+                />
                 <UButton
                   v-for="action in section.rows.length ? section.all : []"
                   :key="action.label"
@@ -679,15 +848,16 @@ async function deleteBranch(branch: string): Promise<void> {
                 v-for="row in section.rows"
                 :key="row.path"
                 class="contents"
-                @click="open(row.place, section.side)"
+                @click="open(row.place, section.side, 'changes')"
+                @dblclick="open(row.place, section.side)"
               >
                 <GitFileRow
                   :class="{ 'bg-accented': isLit(section.side, row) }"
                   :change="row"
                   :side="section.side"
                   @open="open(row.place)"
-                  @stage="change(STAGE, [row])"
-                  @unstage="change(UNSTAGE, [row])"
+                  @stage="stage([row])"
+                  @unstage="unstage([row])"
                   @discard="discard([row])"
                 />
               </div>
@@ -704,12 +874,8 @@ async function deleteBranch(branch: string): Promise<void> {
     >
       <template #body>
         <div class="flex flex-col gap-2 text-12">
-          <p v-if="!remoteList?.length" class="text-dimmed">This repository has no remote yet.</p>
-          <div
-            v-for="row in remoteList ?? []"
-            :key="row.label"
-            class="flex h-7 items-center gap-1.5"
-          >
+          <p v-if="!remotes?.length" class="text-dimmed">This repository has no remote yet.</p>
+          <div v-for="row in remotes" :key="row.label" class="flex h-7 items-center gap-1.5">
             <span class="w-16 shrink-0 truncate font-mono text-highlighted">{{ row.label }}</span>
             <span class="min-w-0 grow truncate font-mono text-toned">{{ row.url }}</span>
             <UButton
@@ -727,7 +893,7 @@ async function deleteBranch(branch: string): Promise<void> {
               size="xs"
               square
               :aria-label="`Remove ${row.label}`"
-              @click="removeRemote(row.label)"
+              @click="removeRemote(row)"
             />
           </div>
           <form

@@ -40,6 +40,23 @@ export interface Hunk {
 }
 
 /**
+ * An Operation is a git command that stopped partway and is to be finished or aborted. Its value is
+ * the command's name.
+ */
+export enum Operation {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The operations that git status tells of.
+     */
+    OperationMerge = "merge",
+    OperationRebase = "rebase",
+};
+
+/**
  * A Ref is one branch, remote branch or git tag of a repository.
  */
 export interface Ref {
@@ -73,6 +90,11 @@ export interface Status {
     "branch": string;
     "upstream": string;
     "initial": boolean;
+
+    /**
+     * what is under way, or ""
+     */
+    "operation": Operation;
     "ahead": number;
     "behind": number;
     "changes": Change[] | null;

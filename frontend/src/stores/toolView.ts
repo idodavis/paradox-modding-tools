@@ -112,11 +112,11 @@ export const useToolViewStore = defineStore("toolView", () => {
         const coat = (await loadQuery(coatsQuery(place.path)))?.find(
           ({ key }) => key === request.coat,
         );
-        editor.showVisual(place, coat?.range ?? range);
+        editor.showVisual(place, coat?.range ?? range, "tool");
         useVisualStore().showCoat(place.path, request.coat);
         if (request.picks) useVisualStore().pick(request.picks);
       } else {
-        editor.show(place, range);
+        editor.show(place, range, "tool");
       }
     }
 

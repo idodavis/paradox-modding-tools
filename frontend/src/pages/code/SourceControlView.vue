@@ -1,4 +1,3 @@
-<!-- The Source Control view: a section for each git repository of the workspace's mods, then the commit Graph. -->
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import { useQuery } from "@pinia/colada";
@@ -342,6 +341,7 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
                       side: 'commit',
                       root: dir,
                       hash: entry.row.commit.hash,
+                      from: entry.change.from,
                     },
                     entry.change.place,
                     undefined,

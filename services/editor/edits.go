@@ -167,6 +167,7 @@ func (s *Service) buildKeysFix(
 		return Fix{}, false
 	}
 
+	target = cmp.Or(findKeysFile(ws, place.Origin, keys[0]), target)
 	text, _ := ws.LoadSource(target)
 	subject := keys[0]
 	if len(keys) > 1 {
@@ -188,6 +189,37 @@ func (s *Service) buildKeysFix(
 	fix.Code, fix.Title = code, title
 
 	return fix, true
+}
+
+// findKeysFile returns the mod's localization file with the most keys that begin as key does, by
+// the longest beginning that any of them shares, or "" where none does.
+func findKeysFile(ws *workspace.Workspace, origin, key string) string {
+	end := strings.LastIndexAny(key, "._")
+	if end < 0 {
+		return ""
+	}
+
+	found, most := "", 0
+	for _, pos := range ws.Index.ListOwnFiles() {
+		file, count := ws.Index.Files[pos], 0
+		for _, entry := range ws.Index.Occurrences[pos] {
+			if file.Origin == origin && entry.Role == index.RoleLocalizes &&
+				ws.Index.Languages.Texts[entry.Language] == loc.BaseLanguage &&
+				strings.HasPrefix(ws.Index.Names.Texts[entry.Name], key[:end+1]) {
+				count++
+			}
+		}
+
+		if count > most {
+			found, most = file.Path, count
+		}
+	}
+
+	if found == "" {
+		return findKeysFile(ws, origin, key[:end])
+	}
+
+	return found
 }
 
 func buildAppendFix(

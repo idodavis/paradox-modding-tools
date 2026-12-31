@@ -66,8 +66,7 @@ async function open(document: PlanDocument): Promise<void> {
     return;
   }
 
-  editor.show(place);
-  if (editor.activeFile()?.foldedPath === place.foldedPath) editor.showView("visual");
+  editor.showVisual(place);
 }
 </script>
 

@@ -26,6 +26,7 @@ import {
 } from "@/app/commands";
 import { DIFF_OPTIONS } from "@/components/CompareView.vue";
 import HoverCard from "@/components/HoverCard.vue";
+import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
 import { detailQuery } from "@/queries/almanac";
 import { reportQuery } from "@/queries/health";
@@ -229,7 +230,7 @@ function closeAsk(): void {
 let isRevealing = false;
 
 onMounted(() => {
-  const isAsked = active && !!editorStore.findRequest(model.place.foldedPath);
+  const isAsked = active && !!editorStore.findRequest(model.place.foldedPath)?.range;
   isRevealing =
     isUnderReview.value && !isAsked && model.caret.line === 1 && model.caret.column === 1;
   build();
@@ -327,15 +328,17 @@ watch(editorOptions, (options) => {
   if (diff.value) diff.value.updateOptions({ ...options, ...DIFF_OPTIONS });
   else view.value?.updateOptions(options);
 });
-// A range requested when the file was shown is selected once, in the active group's editor. The editor takes focus
-// unless Follow the agent opened the file, so the focus stays where the user is typing.
+// What was asked as the file was shown is done once, in the active group's editor.
 watch(
   [view, () => (active ? editorStore.findRequest(model.place.foldedPath) : undefined)],
-  ([codeEditor, range]) => {
-    if (!codeEditor || !range) return;
-    codeEditor.setSelection(range);
-    codeEditor.revealRangeInCenterIfOutsideViewport(range);
-    if (!editorStore.isFollowed()) codeEditor.focus();
+  ([codeEditor, request]) => {
+    if (!codeEditor || !request) return;
+    if (request.range) {
+      codeEditor.setSelection(request.range);
+      codeEditor.revealRangeInCenterIfOutsideViewport(request.range);
+    }
+
+    if (request.focuses) codeEditor.focus();
     editorStore.clearRequest();
   },
   { immediate: true },
@@ -359,12 +362,6 @@ function describeReadOnly(place: Place): string {
     : " If it is your own mod, switch off External Mod in Load Order, under Mod Settings.";
 
   return `${workspace.originName(place.origin)} is an external mod, so PMT keeps it read only. Make a mod for your changes.${advice}`;
-}
-
-/** keepMovedFocus stops the menu from taking focus back after an item moved it to another text box. */
-function keepMovedFocus(event: Event): void {
-  const focused = document.activeElement;
-  if (focused?.tagName === "TEXTAREA" && !host.value?.contains(focused)) event.preventDefault();
 }
 
 /** run triggers one of Monaco's actions in this editor, by its id. */

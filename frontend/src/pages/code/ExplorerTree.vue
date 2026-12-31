@@ -30,6 +30,7 @@ import {
   removeMod,
   trashFile,
 } from "@/app/commands";
+import { keepMovedFocus } from "@/lib/focus";
 import { plural } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { gitStatusQuery } from "@/queries/git";
@@ -174,7 +175,7 @@ watch(() => git.repositories, markGit);
 // Setting the git marks draws the rows again, with their review marks.
 watch(() => agent.reviews, markGit);
 watch(() => editor.activeFile()?.foldedPath, follow);
-watch(() => editor.mode, dimUndrawable);
+watch(() => editor.viewOf(editor.activeTab()), dimUndrawable);
 watchDebounced(filter, (query) => void filterRows(query), { debounce: 200 });
 watch(filtering, (shown) => {
   if (shown) return;
@@ -332,14 +333,16 @@ function findPath(row: string): string {
 }
 
 /**
- * tagDrag adds a dragged row's path on disk to the drag, so a drop outside
- * the tree, such as on the agent's prompt box, knows the file. The tree
- * itself puts only its own row in the drag, a folder's without its slash.
+ * tagDrag adds the paths on disk of the dragged rows to the drag, so a drop outside the tree, such
+ * as on the agent's prompt box, knows the files. The tree puts only the row under the pointer in
+ * the drag, a folder's without its slash, and drags the selected rows with it if it is one of them.
  */
 function tagDrag(event: DragEvent): void {
-  const row = event.dataTransfer?.getData("text/plain") ?? "";
-  const path = findPath(row) || findPath(`${row}/`);
-  if (path) event.dataTransfer?.setData(FILE_DRAG, path);
+  const text = event.dataTransfer?.getData("text/plain") ?? "";
+  const row = places.has(text) ? text : `${text}/`;
+  const selected = view.value?.getSelectedPaths() ?? [];
+  const paths = (selected.includes(row) ? selected : [row]).map(findPath).filter(Boolean);
+  if (paths.length) event.dataTransfer?.setData(FILE_DRAG, JSON.stringify(paths));
 }
 
 /** listRows lists the rows the explorer knows: each root's, then each row a folder's listing gave. */
@@ -487,10 +490,10 @@ function buildSelector(row: string, isFolder: boolean): string {
   return `[data-item-path${isFolder ? "^" : ""}="${row.replaceAll('"', '\\"')}"]`;
 }
 
-/** dimUndrawable dims the files listed that Visual cannot draw. In Code nothing is dimmed. */
+/** Dims the files listed that Visual cannot draw, while the active tab shows Visual. */
 function dimUndrawable(): void {
   const rows =
-    editor.mode === "visual"
+    editor.viewOf(editor.activeTab()) === "Visual"
       ? [...places].filter(([, place]) => !place.isDir && !place.drawable)
       : [];
   dim(
@@ -965,7 +968,12 @@ function pick(event: MouseEvent): void {
 
 /** resume runs the action the menu deferred, now that the menu has closed and released the keyboard. */
 function resume(event: Event): void {
-  if (!deferred) return;
+  if (!deferred) {
+    keepMovedFocus(event);
+
+    return;
+  }
+
   event.preventDefault();
   deferred();
   deferred = undefined;

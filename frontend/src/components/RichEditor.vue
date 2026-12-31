@@ -1,10 +1,8 @@
-<!--
-  The rich text editor of a listing's description and of a Markdown file's Visual view, with its toolbar in a bar the
-  page holds.
--->
 <script lang="ts">
-import { generateJSON } from "@tiptap/core";
+import { generateJSON, Node, type JSONContent } from "@tiptap/core";
+import Code from "@tiptap/extension-code";
 import Image from "@tiptap/extension-image";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit, { type StarterKitOptions } from "@tiptap/starter-kit";
@@ -31,6 +29,39 @@ const markdown = new MarkdownManager({ extensions: MARKDOWN_EXTENSIONS });
 export function toMarkdown(html: string): string {
   return markdown.serialize(generateJSON(html, MARKDOWN_EXTENSIONS));
 }
+
+/** The name of the node that shows Markdown as it is written, and that nothing can be typed in. */
+export const RAW_NODE = "rawMarkdown";
+const FILE_STARTER_KIT = { ...STARTER_KIT, heading: {} };
+const FILE_IMAGE = { inline: true };
+/** What a Markdown file has beside the editor's own blocks and marks. */
+const FILE_BLOCKS = [
+  ...TABLES,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  Node.create({
+    name: RAW_NODE,
+    group: "block",
+    atom: true,
+    addAttributes: () => ({
+      text: { default: "", rendered: false, parseHTML: (element) => element.textContent },
+    }),
+    parseHTML: () => [{ tag: "pre[data-raw]", priority: 100 }],
+    renderHTML: ({ node }) => [
+      "pre",
+      { "data-raw": "", title: "Edit this in Source" },
+      String(node.attrs.text),
+    ],
+    renderMarkdown: ({ attrs }) => String(attrs?.text),
+  }),
+];
+/** All that the editor holds of a Markdown file, with inline code as Nuxt UI has it. */
+export const FILE_EXTENSIONS = [
+  StarterKit.configure({ ...FILE_STARTER_KIT, code: false }),
+  Code.extend({ excludes: "code" }),
+  Image.configure(FILE_IMAGE),
+  ...FILE_BLOCKS,
+];
 </script>
 
 <script setup lang="ts">
@@ -171,12 +202,12 @@ const {
   ui = undefined,
 } = defineProps<{
   toolbar: HTMLElement | null; // the bar the toolbar is shown in; null until the page has drawn it
-  contentType: "html" | "markdown";
+  contentType: "html" | "json"; // a listing's HTML, or a Markdown file's document
   editable?: boolean;
   placeholder?: string;
   ui?: EditorProps["ui"];
 }>();
-const text = defineModel<string>({ required: true });
+const text = defineModel<string | JSONContent>({ required: true });
 
 const address = shallowRef("");
 const openSlot = shallowRef("");
@@ -201,8 +232,9 @@ function insert(target: Editor, run: (target: Editor, address: string) => unknow
     :placeholder="placeholder"
     :ui="ui"
     :mention="false"
-    :starter-kit="STARTER_KIT"
-    :extensions="TABLES"
+    :starter-kit="contentType === 'json' ? FILE_STARTER_KIT : STARTER_KIT"
+    :image="contentType === 'json' ? FILE_IMAGE : true"
+    :extensions="contentType === 'json' ? FILE_BLOCKS : TABLES"
     :handlers="TABLE_HANDLERS"
   >
     <!-- Inside the editor, so it gets the table handlers, and shown in the page's bar. -->

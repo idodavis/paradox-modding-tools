@@ -6,6 +6,7 @@ import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 import { useResizeObserver, useThrottleFn } from "@vueuse/core";
 
 import FindBox from "@/components/FindBox.vue";
+import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
 import { useKeptPixelSize } from "@/lib/splitter";
 import { installedShellsQuery, shellsQuery } from "@/queries/terminal";
@@ -256,7 +257,7 @@ function closeFind(): void {
           v-if="collapsed"
           :items="newShellItems"
           :open="choosing"
-          :content="{ side: 'left', align: 'end' }"
+          :content="{ side: 'left', align: 'end', onCloseAutoFocus: keepMovedFocus }"
           @update:open="choosing = $event && asks"
         >
           <UButton
@@ -273,7 +274,7 @@ function closeFind(): void {
           <UDropdownMenu
             :items="newShellItems"
             :open="choosing"
-            :content="{ align: 'start' }"
+            :content="{ align: 'start', onCloseAutoFocus: keepMovedFocus }"
             @update:open="choosing = $event && asks"
           >
             <UButton
@@ -285,7 +286,10 @@ function closeFind(): void {
               @click="newShell"
             />
           </UDropdownMenu>
-          <UDropdownMenu :items="programItems" :content="{ align: 'end' }">
+          <UDropdownMenu
+            :items="programItems"
+            :content="{ align: 'end', onCloseAutoFocus: keepMovedFocus }"
+          >
             <UButton
               icon="i-lucide-chevron-down"
               variant="ghost"

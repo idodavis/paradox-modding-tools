@@ -195,7 +195,7 @@ watch(listed, ({ length }) => {
 
 /** Shows or hides the list of jobs. Git alone shows its output in place of the list. */
 function showJobs(isShown: boolean): void {
-  if (isShown && isGitAlone.value) editor.showPanel("output");
+  if (isShown && isGitAlone.value) editor.panel = "output";
   else isListingJobs.value = isShown;
 }
 
@@ -373,7 +373,7 @@ const launchHint = computed(() =>
                 label="Show what git prints"
                 size="xs"
                 @click="
-                  editor.showPanel('output');
+                  editor.panel = 'output';
                   close();
                 "
               />

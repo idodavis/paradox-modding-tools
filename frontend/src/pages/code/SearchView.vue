@@ -9,7 +9,7 @@ import OriginChip from "@/components/OriginChip.vue";
 import { confirm } from "@/lib/feedback";
 import { plural } from "@/lib/format";
 import { rootsQuery } from "@/queries/workspace";
-import { tabId, useEditorStore } from "@/stores/editor";
+import { useEditorStore } from "@/stores/editor";
 import { useSearchStore } from "@/stores/search";
 import { offerUndo, useUndoStore } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
@@ -284,7 +284,7 @@ const { mutate: replaceAll } = useMutation({
               @click="
                 editor.show(file.place, { lineNumber: hit.line, column: hit.column }, 'search')
               "
-              @dblclick="editor.pin(tabId({ key: file.place.foldedPath }))"
+              @dblclick="editor.show(file.place, { lineNumber: hit.line, column: hit.column })"
             >
               <span class="truncate"
                 >{{ hit.before

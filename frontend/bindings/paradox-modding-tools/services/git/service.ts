@@ -15,10 +15,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * DeleteBranch deletes branch name, returning false without an error when force is false and git
- * refuses because the branch has unmerged commits.
+ * DeleteBranch returns how many commits branch name has that no other branch, remote branch or git
+ * tag has. It deletes the branch where there are none, or where force is true.
  */
-export function DeleteBranch(root: string, name: string, force: boolean): $CancellablePromise<boolean> {
+export function DeleteBranch(root: string, name: string, force: boolean): $CancellablePromise<number> {
     return $Call.ByID(361097653, root, name, force);
 }
 
@@ -31,8 +31,15 @@ export function DiffFile(filePath: string, text: string): $CancellablePromise<$m
 }
 
 /**
- * Discard restores tracked paths to HEAD's worktree state, deletes untracked paths, and clears any
- * pending agent review on each path.
+ * DiffStaged returns the diff between the last commit of root and what is staged.
+ */
+export function DiffStaged(root: string): $CancellablePromise<string> {
+    return $Call.ByID(2925605015, root);
+}
+
+/**
+ * Discard restores tracked paths to what is staged of them, or to the last commit, deletes
+ * untracked paths, and clears any pending agent review on each path. The paths are root's own.
  */
 export function Discard(root: string, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(1247901612, root, paths);
@@ -98,8 +105,7 @@ export function ListSubjects(folder: string, cutoff: string): $CancellablePromis
 }
 
 /**
- * Merge merges branch name into the current branch, treating merge conflicts left in working files
- * as non-errors.
+ * Merge merges branch name into the current branch.
  */
 export function Merge(root: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(2586819794, root, name);
@@ -129,8 +135,8 @@ export function ReadStatus(root: string): $CancellablePromise<$models.Status> {
 }
 
 /**
- * Run executes git with args in folder and emits [EventChanged] afterward. A command that may run
- * slowly is a job, which does not fail where git stops at merge conflicts.
+ * Run executes a command of the user's in folder and returns what it printed. A command that stops
+ * at a merge conflict returns no error.
  */
 export function Run(folder: string, ...args: string[]): $CancellablePromise<string> {
     return $Call.ByID(2670563755, folder, args);

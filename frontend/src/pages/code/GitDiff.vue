@@ -1,4 +1,3 @@
-<!-- A diff tab that compares a file's text with a revision. -->
 <script setup lang="ts">
 import { computed, shallowRef, watchEffect } from "vue";
 import { useQuery } from "@pinia/colada";
@@ -25,7 +24,11 @@ const entry = computed(() =>
   status.value?.changes?.find((change) => change.place.foldedPath === tab.key),
 );
 const deleted = computed(() => entry.value?.status === "deleted");
-const gitPath = computed(() => entry.value?.path ?? place.value?.relativePath ?? "");
+const gitPath = computed(
+  () => entry.value?.path ?? place.value?.path.slice(root.length + 1).replaceAll("\\", "/") ?? "",
+);
+/** The file's old path, where the two sides have it under two names. */
+const from = computed(() => (side === "staged" ? entry.value?.from : tab.from));
 const sides = computed(() => {
   const last = `Last commit, ${log.value?.[0]?.short ?? ""}`;
   const short = tab.hash?.slice(0, 7);
@@ -45,8 +48,12 @@ const sides = computed(() => {
 });
 
 const { data: left } = useQuery(() => ({
-  ...gitFileQuery({ dir: root, revision: sides.value.revisions[0] ?? "", path: gitPath.value }),
-  enabled: !!root && !!place.value,
+  ...gitFileQuery({
+    dir: root,
+    revision: sides.value.revisions[0] ?? "",
+    path: from.value ?? gitPath.value,
+  }),
+  enabled: !!root && !!place.value && !!status.value,
 }));
 const { data: revised } = useQuery(() => ({
   ...gitFileQuery({ dir: root, revision: sides.value.revisions[1] ?? "", path: gitPath.value }),
@@ -88,7 +95,9 @@ const right = computed(() => (side === "changes" ? working.value : (revised.valu
   >
     <template #header>
       <OriginChip v-if="place" :origin="place.origin" dot />
-      <span class="truncate font-medium text-toned">{{ place?.relativePath }}</span>
+      <span class="truncate font-medium text-toned">{{
+        from ? `${from} → ${gitPath}` : place?.relativePath
+      }}</span>
       <span v-if="unreadable" class="truncate text-error">{{ unreadable.message }}</span>
     </template>
   </CompareView>

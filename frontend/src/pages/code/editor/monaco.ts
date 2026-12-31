@@ -196,6 +196,8 @@ export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
     "semanticHighlighting.enabled": true,
     automaticLayout: true,
     contextmenu: false,
+    // A row of the explorer opens its file, and would be typed in as its path.
+    dropIntoEditor: { enabled: false },
     hover: { enabled: "off" },
     fixedOverflowWidgets: true,
     wordBasedSuggestions: "off",

@@ -30,7 +30,7 @@ import { checksQuery, reportQuery, severitiesQuery } from "@/queries/health";
 import { fileQuery, placeQuery, rootsQuery } from "@/queries/workspace";
 import { toFixPrompt, useAgentStore } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
-import { useGitStore } from "@/stores/git";
+import { nameBranch, useGitStore } from "@/stores/git";
 import { useSearchStore, type References } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
 import { useTerminalStore } from "@/stores/terminal";
@@ -50,6 +50,7 @@ import EntriesView from "./EntriesView.vue";
 import ExplorerTree from "./ExplorerTree.vue";
 import SearchView from "./SearchView.vue";
 import SourceControlView from "./SourceControlView.vue";
+import TabSwitcher from "./TabSwitcher.vue";
 import TerminalPanel from "./terminal/TerminalPanel.vue";
 import WikiPane from "./WikiPane.vue";
 import { describeLanguage } from "./editor/monaco";
@@ -67,12 +68,11 @@ interface Listed {
 type Row = { place: Place; count: number } | ({ place: Place } & Listed);
 
 const PIXELS = "px" as const;
-/** The sidebar's tabs. A tab with a `visual` label also shows in Visual, under that label. */
-const SIDEBAR: { value: string; icon: string; label: string; visual?: string }[] = [
-  { value: "explorer", icon: "i-lucide-files", label: "Explorer", visual: "Explorer" },
+const SIDEBAR = [
+  { value: "explorer", icon: "i-lucide-files", label: "Explorer" },
   { value: "search", icon: "i-lucide-search", label: "Search" },
   { value: "git", icon: "i-lucide-git-compare", label: "Source Control" },
-  { value: "entries", icon: "i-lucide-shapes", label: "Definitions", visual: "Structure" },
+  { value: "entries", icon: "i-lucide-shapes", label: "Definitions" },
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },
@@ -105,21 +105,10 @@ const workspace = useWorkspaceStore();
 const coatDialog = useOverlay().create(CoatDialog);
 const saveDds = useOverlay().create(SaveDdsModal);
 const sidebar = useLocalStorage("pmt.code.sidebar", "explorer");
-const isVisual = computed(() => editor.mode === "visual");
-// A saved tab that Visual hides falls back to Entries.
-const modeTabs = computed(() =>
-  isVisual.value
-    ? SIDEBAR.flatMap(({ visual, ...tab }) => (visual ? [{ ...tab, label: visual }] : []))
-    : SIDEBAR,
-);
-const shownSidebar = computed(() =>
-  modeTabs.value.some((tab) => tab.value === sidebar.value) ? sidebar.value : "entries",
-);
 // The simple interface leaves out the tabs it hides, unless one is the open one.
 const tabs = computed(() =>
-  modeTabs.value.filter((tab) => tab.value === shownSidebar.value || !settings.isHidden(tab.value)),
+  SIDEBAR.filter((tab) => tab.value === sidebar.value || !settings.isHidden(tab.value)),
 );
-const visualGroup = computed(() => (isVisual.value ? editor.activeGroup() : null));
 const gameOpen = useLocalStorage("pmt.code.gameOpen", true);
 const externalOpen = useLocalStorage("pmt.code.externalOpen", true);
 /** filtering says which trees show their filter box. */
@@ -168,9 +157,16 @@ commandBus.on((command, payload: unknown) => {
     showSidebar("git");
   }
 
-  if (command === "editor.toggleWiki") toggleWiki();
-  if (command === "editor.togglePanel") togglePanel();
-  if (command === "editor.toggleProblems") toggleProblems();
+  if (command === "editor.toggleWiki") editor.wiki = !editor.wiki;
+  if (command === "editor.togglePanel") editor.panel = editor.panel ? "" : "problems";
+  if (command === "editor.toggleProblems") togglePanel("problems");
+  if (command === "terminal.toggle" && layout === "full") {
+    togglePanel("terminal");
+    if (editor.panel) useTerminalStore().focusNext();
+    else editor.focus();
+  }
+
+  if (command === "explorer.show") showSidebar("explorer");
   if (command === "visual.newCoat") void coatDialog.open();
   if (command === "image.saveDds") {
     const active = editor.activeFile();
@@ -190,19 +186,12 @@ commandBus.on((command, payload: unknown) => {
   }
 
   if (command === "terminal.sendFile") {
-    if (layout === "full") editor.showPanel("terminal");
+    if (layout === "full") editor.panel = "terminal";
     useTerminalStore().sendFile();
   }
 
-  if (command === "terminal.show" && layout === "full") editor.showPanel("terminal");
+  if (command === "terminal.show" && layout === "full") editor.panel = "terminal";
 });
-defineShortcuts(
-  computed(() =>
-    visible.value
-      ? { meta_shift_e: { handler: () => showSidebar("explorer"), usingInput: true } }
-      : {},
-  ),
-);
 // Following the active file unfolds Game files when the file is one of the game's.
 watch(
   () => editor.activeFile()?.foldedPath,
@@ -264,16 +253,15 @@ const panes = computed<SplitterItem[]>(() => [
       ]
     : []),
   ...(layout === "wiki" ? [] : [{ id: "editors", slot: "editors", order: 2, minSize: 33 }]),
-  // The Wiki pane leaves Code while it has a window of its own, and while Visual takes the screen.
-  ...((layout === "full" && editor.wiki && !isVisual.value && !windows.isPoppedOut("wiki")) ||
-  layout === "wiki"
+  // The Wiki pane leaves Code while it has a window of its own.
+  ...((layout === "full" && editor.wiki && !windows.isPoppedOut("wiki")) || layout === "wiki"
     ? [{ id: "wiki", slot: "wiki", order: 3, defaultSize: 25, minSize: 16 }]
     : []),
 ]);
 const editorPanes = computed<SplitterItem[]>(() => [
   ...(layout === "terminal" ? [] : [{ id: "code", slot: "code", order: 1, minSize: 50 }]),
-  // The terminal's own window shows the panel on the Terminal tab alone, and Visual hides the panel.
-  ...(layout === "terminal" || (editor.panel && !isVisual.value)
+  // The terminal's own window shows the panel on the Terminal tab alone.
+  ...(layout === "terminal" || editor.panel
     ? [
         {
           id: "panel",
@@ -385,7 +373,7 @@ const rows = computed<Row[]>(() =>
   }),
 );
 watch(
-  () => git.output().length,
+  [output, () => git.output()],
   () => output.value?.scrollTo({ top: output.value.scrollHeight }),
   { flush: "post" },
 );
@@ -476,35 +464,21 @@ function popOutTerminal(): void {
   editor.panel = "problems";
 }
 
-/** showSidebar shows a sidebar tab, unfolding the sidebar. A tab Visual hides brings Code back. */
+/** showSidebar shows a sidebar tab, unfolding the sidebar. */
 function showSidebar(value: string): void {
-  if (!modeTabs.value.some((tab) => tab.value === value)) editor.mode = "code";
   sidebar.value = value;
   splitter.value?.panelsRef[0]?.expand();
 }
 
 /** choose shows a sidebar tab, or folds the sidebar when its open tab is chosen again. */
 function choose(value: string, collapsed: boolean, collapse: () => void): void {
-  if (!collapsed && shownSidebar.value === value) collapse();
+  if (!collapsed && sidebar.value === value) collapse();
   else showSidebar(value);
 }
 
-/** toggleProblems shows the panel on Problems, or closes it if it shows Problems already. */
-function toggleProblems(): void {
-  if (editor.panel === "problems" && !isVisual.value) editor.panel = "";
-  else editor.showPanel("problems");
-}
-
-/** togglePanel shows the panel, or closes it if it shows. */
-function togglePanel(): void {
-  if (editor.panel && !isVisual.value) editor.panel = "";
-  else editor.showPanel(editor.panel || "problems");
-}
-
-/** toggleWiki shows the Wiki pane, or closes it if it shows. */
-function toggleWiki(): void {
-  if (editor.wiki && !isVisual.value) editor.wiki = false;
-  else editor.showWiki();
+/** togglePanel shows the panel on a tab, or closes it if it shows that tab already. */
+function togglePanel(value: string): void {
+  editor.panel = editor.panel === value ? "" : value;
 }
 
 /** listOpenDiagnostics lists the editor's and Health's diagnostics of each file open in a tab, the active file first. */
@@ -607,14 +581,14 @@ function collapseAll(): void {
         <SidePanel
           v-if="layout === 'full'"
           :tabs="tabs"
-          :shown="shownSidebar"
+          :shown="sidebar"
           :collapsed="collapsed"
           class="text-(length:--code-ui-font)"
           @choose="choose($event, collapsed, collapse)"
         >
           <template #actions>
             <span id="sidebar-actions" class="contents" />
-            <UTooltip v-if="shownSidebar === 'explorer'" text="Collapse all">
+            <UTooltip v-if="sidebar === 'explorer'" text="Collapse all">
               <UButton
                 icon="i-lucide-chevrons-down-up"
                 variant="ghost"
@@ -635,7 +609,7 @@ function collapseAll(): void {
               :disabled="!gameOpen && !(externals.length && externalOpen)"
               auto-save-id="pmt.code.explorer"
               class="absolute inset-0 py-1"
-              :class="shownSidebar !== 'explorer' && 'invisible'"
+              :class="sidebar !== 'explorer' && 'invisible'"
               @layout="keepModsHeight"
             >
               <template #mods>
@@ -785,9 +759,9 @@ function collapseAll(): void {
                 </div>
               </template>
             </USplitter>
-            <SearchView v-show="shownSidebar === 'search'" />
-            <SourceControlView v-if="shownSidebar === 'git'" />
-            <EntriesView v-if="shownSidebar === 'entries'" />
+            <SearchView v-show="sidebar === 'search'" />
+            <SourceControlView v-if="sidebar === 'git'" />
+            <EntriesView v-if="sidebar === 'entries'" />
           </div>
         </SidePanel>
         <aside
@@ -814,8 +788,7 @@ function collapseAll(): void {
           @collapse="(index) => editorPanes[index]?.id === 'panel' && (editor.panel = '')"
         >
           <template #code>
-            <EditorGroup v-if="visualGroup" :group="visualGroup" active />
-            <div v-else class="flex min-h-0 min-w-0 flex-1">
+            <div class="flex min-h-0 min-w-0 flex-1">
               <USplitter
                 :items="groupRows"
                 orientation="vertical"
@@ -998,9 +971,10 @@ function collapseAll(): void {
                   <pre
                     v-for="(line, index) in git.output()"
                     :key="index"
-                    class="pb-0.5 whitespace-pre-wrap text-toned"
-                    >{{ line }}
-    </pre>
+                    class="pb-0.5 whitespace-pre-wrap"
+                    :class="line.startsWith('> git') ? 'text-highlighted' : 'text-toned'"
+                    v-text="line"
+                  />
                   <p v-if="!git.output().length" class="font-sans text-12 text-dimmed">
                     The output of git shows here.
                   </p>
@@ -1027,7 +1001,7 @@ function collapseAll(): void {
         <button
           :class="STATUS_ITEM"
           :aria-label="describeSeverity(severity)"
-          @click="toggleProblems"
+          @click="togglePanel('problems')"
         >
           <!-- Inside the button, so that its hover does not take the color. -->
           <span class="contents" :class="`text-${severity.color}`">
@@ -1045,7 +1019,7 @@ function collapseAll(): void {
         </RouterLink>
       </UTooltip>
       <button v-if="status" :class="STATUS_ITEM" @click="showSidebar('git')">
-        <UIcon name="i-lucide-git-branch" class="size-3" />{{ status.branch || "detached HEAD" }}
+        <UIcon name="i-lucide-git-branch" class="size-3" />{{ nameBranch(status) }}
         <template v-if="status.upstream">
           <UIcon name="i-lucide-arrow-down-up" class="size-3" />{{ status.ahead }} up,
           {{ status.behind }} down
@@ -1068,6 +1042,7 @@ function collapseAll(): void {
         </UDropdownMenu>
       </template>
     </Teleport>
+    <TabSwitcher />
     <UModal :open="!!comparing" title="Compare" fullscreen @update:open="comparing = undefined">
       <template #body>
         <div

@@ -48,7 +48,13 @@ interface Message {
 /** ANSI holds the eight ANSI colors, as xterm's theme names them. */
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 /** APP_COMMANDS holds the commands whose shortcuts still reach the app from a terminal. */
-const APP_COMMANDS = ["palette.open", "editor.goToFile"];
+const APP_COMMANDS = [
+  "palette.open",
+  "editor.goToFile",
+  "editor.togglePanel",
+  "terminal.toggle",
+  "editor.lastTab",
+];
 const decoder = new TextDecoder();
 
 export const useTerminalStore = defineStore("terminal", () => {
@@ -60,6 +66,8 @@ export const useTerminalStore = defineStore("terminal", () => {
   const active = useLocalStorage("pmt.terminal.active", "");
   const findOpen = shallowRef(false);
   const away = shallowRef(false);
+  // Whether the next shell drawn takes the keyboard.
+  let isFocusing = false;
   const holding = computed(() => !away.value && windows.holds("terminal"));
   const { data: shells } = useQuery(() => ({ ...shellsQuery, enabled: holding.value }));
 
@@ -95,6 +103,11 @@ export const useTerminalStore = defineStore("terminal", () => {
     { flush: "post" },
   );
 
+  /** Gives the keyboard to the next shell that is drawn. */
+  function focusNext(): void {
+    isFocusing = true;
+  }
+
   /** launch starts a shell through the given call and shows it. It starts in the given folder, else the active file's. */
   async function launch(
     begin: (path: string, columns: number, rows: number) => Promise<Shell>,
@@ -102,6 +115,7 @@ export const useTerminalStore = defineStore("terminal", () => {
   ): Promise<void> {
     const size = consoles.get(active.value)?.xterm;
     const shell = await begin(folder ?? findFile()?.path ?? "", size?.cols ?? 80, size?.rows ?? 24);
+    focusNext();
     active.value = shell.id;
   }
 
@@ -125,6 +139,8 @@ export const useTerminalStore = defineStore("terminal", () => {
   function attach(shell: Shell): Console {
     const xterm = new Terminal({
       allowProposedApi: true,
+      // A program picks its own colors, as PowerShell does for a folder's name.
+      minimumContrastRatio: 4.5,
       windowsPty: shell.build ? { backend: "conpty", buildNumber: shell.build } : undefined,
       linkHandler: { activate: (_event, uri) => openAddress(uri) },
     });
@@ -271,6 +287,8 @@ export const useTerminalStore = defineStore("terminal", () => {
     else shellConsole.xterm.open(host);
     fitConsole(shellConsole);
     shellConsole.xterm.refresh(0, shellConsole.xterm.rows - 1);
+    if (isFocusing) shellConsole.xterm.focus();
+    isFocusing = false;
   };
 
   /** handOver gives every shell's screen to Go for the next window that holds the shells. Failures are ignored. */
@@ -298,6 +316,7 @@ export const useTerminalStore = defineStore("terminal", () => {
     close,
     sendFile,
     findFile,
+    focusNext,
     show,
     fitConsole,
     handOver,

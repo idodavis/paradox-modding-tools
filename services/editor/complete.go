@@ -354,36 +354,47 @@ func listScopeTargets(
 	}
 
 	var targets []Completion
-	offer := func(target, scope, detail, description string) {
-		if scope != "" && fits(scope) {
-			targets = append(targets, Completion{
-				Label:       target,
-				Insert:      target,
-				Category:    lang.CategoryEventTarget,
-				Detail:      detail,
-				Description: description,
-				Rank:        rank(target),
-			})
-		}
+	offer := func(target, detail, description string, rank int) {
+		targets = append(targets, Completion{
+			Label:       target,
+			Insert:      target,
+			Category:    lang.CategoryEventTarget,
+			Detail:      detail,
+			Description: description,
+			Rank:        rank,
+		})
 	}
 
 	eventTarget := lang.TermLabel(string(lang.SymbolEventTarget))
-	offer(lang.EventTargetThis, holder.Scope, eventTarget, "the scope this line runs in")
-	offer(lang.EventTargetRoot, holder.Root, eventTarget, "the scope the definition starts in")
-	previous := ""
-	if len(holder.Previous) > 0 {
-		previous = holder.Previous[0]
+	offerKnown := func(target, scope, description string) {
+		if scope != "" && fits(scope) {
+			offer(target, eventTarget, description, rank(target))
+		}
 	}
 
-	offer(lang.EventTargetPrevious, previous, eventTarget, "the scope before this one")
+	offerKnown(lang.EventTargetThis, holder.Scope, "the scope this line runs in")
+	offerKnown(lang.EventTargetRoot, holder.Root, "the scope the definition starts in")
+	if len(holder.Previous) > 0 {
+		offerKnown(lang.EventTargetPrevious, holder.Previous[0], "the scope before this one")
+	}
 
 	savedDetail := lang.DescribeDefinition(lang.SavedScopesDatabase, false)
 	offered := map[string]bool{}
 	for _, savedScope := range slices.Backward(record.SavedScopes) {
-		if key := savedScope.Key; !offered[key] {
-			offered[key] = true
-			scope := lang.FindSavedScopeType(record.SavedScopes, key)
-			offer("scope:"+key, scope, savedDetail, "saved earlier in the definition")
+		key := savedScope.Key
+		if offered[key] {
+			continue
+		}
+
+		offered[key] = true
+		target, description := "scope:"+key, "saved earlier in the definition"
+		scope := lang.FindSavedScopeType(record.SavedScopes, key)
+		switch {
+		case scope == "":
+			offer(target, savedDetail, description+", with a scope type PMT does not know", -1)
+
+		case fits(scope):
+			offer(target, savedDetail, description, rank(target))
 		}
 	}
 

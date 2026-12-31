@@ -1,4 +1,3 @@
-/** The editor store: this window's groups of tabs, its mode, and the history of places the user jumped between. */
 import { defineStore } from "pinia";
 import { useMutation } from "@pinia/colada";
 import { StorageSerializers, until, useLocalStorage, watchDebounced } from "@vueuse/core";
@@ -8,20 +7,21 @@ import type { IPosition, IRange } from "monaco-editor";
 import { ref, shallowReactive, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { IS_MAIN_WINDOW } from "@/app/windows";
-import { confirm } from "@/lib/feedback";
+import { IS_MAIN_WINDOW, THIS_WINDOW } from "@/app/windows";
 import { isWithin } from "@/lib/file";
-import { list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { workspaceKey } from "@/lib/storage";
 import {
   applyChanges,
+  askToSave,
   closeModel,
   findModel,
+  keepDisk,
   openModel,
   renameModel,
   takeTurn,
   unsavedModels,
+  type Model,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
 import { settingsQuery } from "@/queries/app";
@@ -38,8 +38,8 @@ import { useUndoStore, type Step } from "./undo";
 import { useWindowsStore } from "./windows";
 import { useWorkspaceStore } from "./workspace";
 
-/** A Mode is what Code shows of the active file: its code, or Visual, the picture it draws. */
-export type Mode = "code" | "visual";
+/** A View is what a tab shows of its file, by the name of the button that leads to it. */
+export type View = "Script" | "Visual" | "Rich Text";
 
 /** A DiffSide names the two revisions a diff tab compares. */
 export type DiffSide = "changes" | "staged" | "conflict" | "commit";
@@ -51,9 +51,10 @@ export interface Tab {
   side?: DiffSide;
   root?: string;
   hash?: string;
+  from?: string; // in a diff of a renamed file, its old path in the repository
   start?: true;
   preview: boolean;
-  visual?: true; // a Markdown file's tab shows the file's text rendered; absent shows its code
+  visual?: true; // the tab shows its other view; absent shows the script
   line?: number; // where the caret was after its last rest
 }
 /** A Group is one column of tabs, one of them active, or none with "". */
@@ -74,9 +75,9 @@ export interface Layout {
 /**
  * A Source is what showed a place: the explorer, a list of changed files
  * (Source control's, or the files under review), the Search view, a jump,
- * the history, or Follow the agent.
+ * the history, Follow the agent, or an agent's tool that shows the user a file.
  */
-export type Source = "explorer" | "changes" | "search" | "navigate" | "history" | "agent";
+export type Source = "explorer" | "changes" | "search" | "navigate" | "history" | "agent" | "tool";
 
 /** A Visit is one place the user was in: a file and a caret position in it. */
 interface Visit {
@@ -91,15 +92,26 @@ const RECENT = 5;
 /** START is the start page's tab. */
 const START = { key: "", start: true } as const;
 
-/** SOURCES holds what each source does to the place it shows: preview tab, history record, Follow the agent. */
-const SOURCES: Record<Source, { preview?: true; record?: false; follow?: true }> = {
+/**
+ * SOURCES holds what each source does to the place it shows: preview tab, history record, Follow the agent, and
+ * whether its editor takes the keyboard.
+ */
+const SOURCES: Record<Source, { preview?: true; focuses?: true; record?: false; follow?: true }> = {
   explorer: { preview: true },
   changes: { preview: true },
   search: { preview: true },
-  navigate: {},
-  history: { record: false },
+  navigate: { focuses: true },
+  history: { focuses: true, record: false },
   agent: { preview: true, follow: true },
+  tool: {},
 };
+
+/** What the next editor to show a file does: go to a range, and take the keyboard. */
+interface Request {
+  key: string;
+  range?: IRange;
+  focuses?: true;
+}
 
 export const useEditorStore = defineStore("editor", () => {
   const workspace = useWorkspaceStore();
@@ -127,7 +139,6 @@ export const useEditorStore = defineStore("editor", () => {
     [],
     { writeDefaults: false },
   );
-  const mode = shallowRef<Mode>("code");
   const state = ref<Layout>(makeLayout());
   const activeId = shallowRef(state.value.rows[0]?.columns[0]?.id ?? "");
   // A tab holds only a file's key, which is not a path, so the place is kept here.
@@ -136,7 +147,7 @@ export const useEditorStore = defineStore("editor", () => {
   const loaded = shallowRef<{ workspaceId: string; part: string } | null>(null);
   let loads = 0;
   const handing = { turn: Promise.resolve() as Promise<unknown> };
-  const request = shallowRef<{ key: string; range: IRange } | null>(null);
+  const request = shallowRef<Request | null>(null);
   const agentTab = shallowRef("");
   const selectedFiles = shallowRef<Place[]>([]);
   const visits = shallowRef<Visit[]>([]);
@@ -151,7 +162,19 @@ export const useEditorStore = defineStore("editor", () => {
   });
 
   const { mutate: openPlace } = useMutation({
-    mutation: ({ place, range }: { place: Place; range?: IRange }) => openFile(place, range),
+    mutation: async ({
+      place,
+      range,
+      focuses,
+      arrival,
+    }: Omit<Request, "key"> & { place: Place; arrival?: Promise<unknown> }) => {
+      const model = await openFile(place);
+      if (!model) return;
+      // An editor takes no keyboard before its page shows.
+      await arrival;
+      if (range) model.caret = { line: range.startLineNumber, column: range.startColumn };
+      request.value = { key: place.foldedPath, range, focuses };
+    },
     onError: (_error, { place }) => {
       recent.value = recent.value.filter((other) => other.foldedPath !== place.foldedPath);
     },
@@ -163,7 +186,7 @@ export const useEditorStore = defineStore("editor", () => {
       // A file gone since the workspace was left loses its tab.
       if (place.missing) return dropFile(place);
       const line = listTabs().find((tab) => tab.key === place.foldedPath)?.line;
-      await openFile(place, undefined, line).catch((error: unknown) => {
+      await openFile(place, line).catch((error: unknown) => {
         dropFile(place);
         throw error;
       });
@@ -296,13 +319,10 @@ export const useEditorStore = defineStore("editor", () => {
   }
 
   /** Remembers a file's place and opens its model, if it is text, with the caret at the line. */
-  async function openFile(place: Place, range?: IRange, line?: number): Promise<void> {
+  async function openFile(place: Place, line?: number): Promise<Model | null> {
     places.set(place.foldedPath, place);
-    if (VIEWS[place.format].view !== "code") return;
-    const model = await openModel(place, line);
-    if (!model || !range) return;
-    model.caret = { line: range.startLineNumber, column: range.startColumn };
-    request.value = { key: place.foldedPath, range };
+
+    return VIEWS[place.format].view === "code" ? openModel(place, line) : null;
   }
 
   function listGroups(): Group[] {
@@ -377,6 +397,21 @@ export const useEditorStore = defineStore("editor", () => {
     return group?.tabs.find((tab) => tab.id === group.active) ?? null;
   };
 
+  // The ids of the tabs that were active, the last one first.
+  const used = shallowRef<string[]>([]);
+  watch(
+    () => activeTab()?.id,
+    (id) => id && (used.value = [id, ...used.value.filter((other) => other !== id)]),
+  );
+
+  /** Lists the open tabs, each once, the one used last first. */
+  function listUsed(): Tab[] {
+    const tabs = listTabs();
+    const last = used.value.flatMap((id) => tabs.find((tab) => tab.id === id) ?? []);
+
+    return uniqBy([...last, ...tabs], (tab) => tab.id);
+  }
+
   const layout = (): Layout => state.value;
 
   /** placeOf returns the place of the file with the given key, or null if no open tab shows it. */
@@ -389,38 +424,24 @@ export const useEditorStore = defineStore("editor", () => {
     return tab ? placeOf(tab.key) : null;
   };
 
-  /** isDrawable reports whether the given tab is a file tab whose file Visual can draw. */
-  function isDrawable(tab: Tab | null | undefined): boolean {
-    return !!tab && !tab.side && !!placeOf(tab.key)?.drawable;
+  /** Returns the view a tab can show in place of the script, if its file has one. */
+  function findOtherView(tab: Tab | null | undefined): View | undefined {
+    const place = tab && !tab.side && placeOf(tab.key);
+    if (!place) return undefined;
+    if (place.format === Format.FormatMarkdown) return "Rich Text";
+
+    return place.drawable ? "Visual" : undefined;
   }
 
-  watch(
-    () => isDrawable(activeTab()),
-    (drawable) => {
-      if (!drawable) mode.value = "code";
-    },
-  );
-
-  /** isMarkdown reports whether the given tab is a file tab of a Markdown file, which has a Visual view of its own. */
-  function isMarkdown(tab: Tab | null | undefined): boolean {
-    return !!tab && !tab.side && placeOf(tab.key)?.format === Format.FormatMarkdown;
+  function viewOf(tab: Tab | null | undefined): View {
+    return (tab?.visual && findOtherView(tab)) || "Script";
   }
 
-  const viewOf = (tab: Tab | null | undefined): Mode => {
-    if (isMarkdown(tab)) return tab?.visual ? "visual" : "code";
-
-    return isDrawable(tab) ? mode.value : "code";
-  };
-
-  /**
-   * showView shows the active tab's code or Visual. A Markdown file's tab switches alone; a drawable file takes the
-   * page into Visual or out of it.
-   */
-  const showView = (view: Mode): void => {
+  /** Turns the active tab to its other view, if it has one, or back to the script. */
+  function showView(isVisual: boolean): void {
     const tab = activeTab();
-    if (tab && isMarkdown(tab)) tab.visual = view === "visual" || undefined;
-    else mode.value = view;
-  };
+    if (tab && findOtherView(tab)) tab.visual = isVisual || undefined;
+  }
 
   /** isFollowed reports whether the active tab is the one Follow the agent showed last. */
   const isFollowed = (): boolean => !!agentTab.value && activeTab()?.id === agentTab.value;
@@ -447,7 +468,13 @@ export const useEditorStore = defineStore("editor", () => {
     add(group, { ...target, id, preview: !!SOURCES[source].preview });
     activeId.value = group.id;
     release(id);
+    if (SOURCES[source].focuses) focus();
   };
+
+  /** Gives the keyboard to the editor of the active tab. */
+  function focus(): void {
+    request.value = { key: activeTab()?.key ?? "", focuses: true };
+  }
 
   /** Opens a file at a position or range, in the app window that is to show it. Skips a folder. */
   const show = (
@@ -476,12 +503,12 @@ export const useEditorStore = defineStore("editor", () => {
     const start = range && { lineNumber: range.startLineNumber, column: range.startColumn };
     if (row.record !== false) record(start ? { place, position: start } : locate(place));
     const page = router.currentRoute.value.name;
-    if (page && page !== "code") {
-      void router.push({ name: "code", params: { id: workspace.activeId() } });
-    }
+    const arrival =
+      page && page !== "code"
+        ? router.push({ name: "code", params: { id: workspace.activeId() } })
+        : undefined;
 
     const id = tabId({ key: place.foldedPath });
-    const isShown = activeTab()?.id === id;
     // Follow replaces only its own preview tab, so the user's is pinned.
     if (row.follow && row.preview) {
       group.tabs
@@ -493,22 +520,42 @@ export const useEditorStore = defineStore("editor", () => {
     const tab = group.tabs.find((candidate) => candidate.id === id);
     if (tab && !row.preview) tab.preview = false;
     places.set(place.foldedPath, place);
-    add(group, { id, key: place.foldedPath, preview: !!row.preview });
-    openPlace({ place, range });
-    if (!isShown && !row.follow && place.drawable && useSettingsStore().isOn("visual.openVisual")) {
-      mode.value = "visual";
+    // A line that is jumped to shows in the script alone.
+    if (tab && range) tab.visual = undefined;
+    const isVisual =
+      place.drawable && !range && !row.follow && useSettingsStore().isOn("visual.openVisual");
+    add(group, {
+      id,
+      key: place.foldedPath,
+      preview: !!row.preview,
+      visual: isVisual || undefined,
+    });
+    openPlace({ place, range, focuses: row.focuses, arrival });
+  };
+
+  /** Shows files dropped on a group there, or in a new group on a side of it. Skips the folders. */
+  function showDropped(dropped: Place[], groupId: string, side?: Side): void {
+    const group = listGroups().find(({ id }) => id === groupId);
+    if (!group) return;
+    const target = side ? insertGroup(group, side, [], "") : group;
+    activeId.value = target.id;
+    for (const place of dropped.filter((other) => !other.isDir)) {
+      const holder = windows.holderOf(place.foldedPath) || THIS_WINDOW;
+      windows.ask(holder, { type: "show", place });
     }
+
+    closeGroup(target);
+  }
+
+  /** Shows a place in its other view, if the file is active in this window. */
+  const showVisual = (place: Place, selection?: IPosition | IRange, source?: Source): void => {
+    show(place, selection, source);
+    if (activeFile()?.foldedPath === place.foldedPath) showView(true);
   };
 
-  /** showVisual shows a place, then enters Visual if the file is drawable and active in this window. */
-  const showVisual = (place: Place, selection?: IPosition | IRange): void => {
-    show(place, selection);
-    if (place.drawable && activeFile()?.foldedPath === place.foldedPath) mode.value = "visual";
-  };
-
-  /** findRequest returns the range a file was shown with, or undefined once an editor has moved to it. */
-  const findRequest = (key: string): IRange | undefined =>
-    request.value?.key === key ? request.value.range : undefined;
+  /** Returns what is asked of a file's editor, or undefined once an editor has done it. */
+  const findRequest = (key: string): Request | undefined =>
+    request.value?.key === key ? request.value : undefined;
 
   const clearRequest = (): void => {
     request.value = null;
@@ -518,18 +565,6 @@ export const useEditorStore = defineStore("editor", () => {
 
   /** listRecent lists the last files shown in the active workspace, the newest first. */
   const listRecent = (): Place[] => recent.value;
-
-  /** showPanel shows the bottom panel on the given tab, leaving Visual. */
-  const showPanel = (tab: string): void => {
-    mode.value = "code";
-    panel.value = tab;
-  };
-
-  /** showWiki shows the Wiki pane, leaving Visual. */
-  const showWiki = (): void => {
-    mode.value = "code";
-    wiki.value = true;
-  };
 
   const selectFiles = (files: Place[]): void => {
     selectedFiles.value = files;
@@ -605,17 +640,29 @@ export const useEditorStore = defineStore("editor", () => {
     );
   };
 
-  /** confirmClose asks whether to close the given tabs if that leaves unsaved files. It is true if none would. */
-  const confirmClose = async (tabs: Tab[]): Promise<boolean> => {
-    const unsaved = listUnsaved(tabs);
-    const body = `${list(unsaved)} ${unsaved.length > 1 ? "have" : "has"} changes that are not saved.`;
-    const question = { title: "Close without saving?", body, confirm: "Close", destructive: true };
+  /** Closes tabs, but first asks whether to save their unsaved files. Returns false if they stay. */
+  async function closeTabs(tabs: Tab[]): Promise<boolean> {
+    const closing = [...tabs];
+    const action = closing.length > 1 ? "Closing the tabs" : "Closing the tab";
+    if (!(await askToSave(listUnsaved(closing), action))) return false;
+    closing.forEach((tab) => close(tab.id));
+    if (closing.length) focus();
 
-    return !unsaved.length || (await confirm.open(question)) === true;
-  };
+    return true;
+  }
 
-  /** listUnsaved lists the relative paths of the given tabs' unsaved files that no other tab shows. */
-  function listUnsaved(tabs: Tab[]): string[] {
+  /** Drops a file's unsaved text here, after a discard. A file that the discard deleted closes. */
+  async function dropUnsaved({ path, foldedPath }: Place): Promise<void> {
+    const model = findModel(foldedPath);
+    if (!model) return;
+    const place = await workspaceApi.Locate(path);
+    if (place.missing) return dropFile(place);
+    await applyChanges([path]);
+    await keepDisk(model);
+  }
+
+  /** listUnsaved lists the given tabs' unsaved files that no other tab shows. */
+  function listUnsaved(tabs: Tab[]): Place[] {
     const others = listTabs()
       .filter((tab) => !tabs.includes(tab))
       .map((tab) => tab.key);
@@ -623,7 +670,7 @@ export const useEditorStore = defineStore("editor", () => {
     return [...new Set(tabs.map((tab) => tab.key))].flatMap((key) => {
       const model = findModel(key);
 
-      return model?.unsaved && !others.includes(key) ? [model.place.relativePath] : [];
+      return model?.unsaved && !others.includes(key) ? [model.place] : [];
     });
   }
 
@@ -644,7 +691,9 @@ export const useEditorStore = defineStore("editor", () => {
    * other tab of their files goes along, since a file is open in one app window alone.
    */
   function takeOut(ids: string[]): LayoutPart {
-    const [picked, others] = partition(listTabs(), (tab) => ids.includes(tab.id) && !tab.start);
+    // Of a file open in two groups, the active one's tab stands first and so gives its view.
+    const all = [...(activeGroup()?.tabs ?? []), ...listTabs()];
+    const [picked, others] = partition(all, (tab) => ids.includes(tab.id) && !tab.start);
     const keys = picked.map((tab) => tab.key);
     const tabs = [...others.filter((tab) => keys.includes(tab.key)), ...picked];
     const pinned = uniqBy(tabs, (tab) => tab.id).map((tab) => ({ ...tab, preview: false }));
@@ -665,9 +714,10 @@ export const useEditorStore = defineStore("editor", () => {
       const place = path && (await loadQuery(placeQuery(path)));
       if (!place) continue;
       if (tab.side) open(tab, place);
-      else showHere(place, { lineNumber: tab.line ?? 1, column: 1 });
-      // Showing a drawable file could open it in Visual, so the editor goes back to Code.
-      mode.value = "code";
+      else {
+        showHere(place, { lineNumber: tab.line ?? 1, column: 1 });
+        showView(!!tab.visual);
+      }
     }
   }
 
@@ -770,7 +820,6 @@ export const useEditorStore = defineStore("editor", () => {
     wiki,
     panel,
     compareFile,
-    mode,
     loaded,
     handIn,
     takeOut,
@@ -778,31 +827,32 @@ export const useEditorStore = defineStore("editor", () => {
     layout,
     listGroups,
     listTabs,
+    listUsed,
     activeGroup,
     activeTab,
     activeFile,
     isFollowed,
     placeOf,
-    isDrawable,
-    isMarkdown,
+    findOtherView,
     viewOf,
     showView,
     show,
     showHere,
     showVisual,
+    showDropped,
     open,
+    focus,
     findRequest,
     clearRequest,
     listSelection,
     listRecent,
-    showPanel,
-    showWiki,
     selectFiles,
     record,
     go,
     activate,
     pin,
-    confirmClose,
+    closeTabs,
+    dropUnsaved,
     close,
     split,
     move,

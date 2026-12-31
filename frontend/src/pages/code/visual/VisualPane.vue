@@ -33,7 +33,12 @@ import CoatDetail from "./CoatDetail.vue";
 import CodeLink from "./CodeLink.vue";
 import LayerMarks from "./LayerMarks.vue";
 
-const { model } = defineProps<{ model: Model }>();
+const { model, active, toolbar } = defineProps<{
+  model: Model;
+  active: boolean;
+  /** The bar the view's buttons are shown in, null until the page has drawn it. */
+  toolbar: HTMLElement | null;
+}>();
 
 /** An instance being dragged. A dropped one is kept until the coat is drawn with its new position. */
 interface Drag {
@@ -419,31 +424,30 @@ function followPane(index: number, size: number, previous: number | undefined): 
 
 <template>
   <div class="flex min-h-0 min-w-0 flex-1">
-    <Teleport defer to="#visual-tools">
+    <Teleport v-if="toolbar" :to="toolbar">
       <UTooltip text="Save" :kbds="findKbds('editor.save')">
         <UButton
           label="Save picture"
           icon="i-lucide-save"
-          size="sm"
+          size="xs"
           :disabled="!model.unsaved"
           @click="SAVE?.onSelect?.($event)"
         />
       </UTooltip>
-      <USeparator orientation="vertical" class="mx-1 h-4" />
       <USelect
         v-if="frameOptions.length > 1"
         v-model="visualStore.frame"
         placeholder="Field"
         :items="frameOptions"
         icon="i-lucide-shield"
-        size="sm"
+        size="xs"
         class="w-36 shrink-0"
       />
       <UTooltip text="Draw a grid over the picture">
         <UButton
           icon="i-lucide-grid-3x3"
           square
-          size="sm"
+          size="xs"
           :color="hasGrid ? 'primary' : 'neutral'"
           :variant="hasGrid ? 'soft' : 'ghost'"
           aria-label="Grid"
@@ -451,12 +455,11 @@ function followPane(index: number, size: number, previous: number | undefined): 
           @click="hasGrid = !hasGrid"
         />
       </UTooltip>
-      <span class="grow" />
       <UTooltip v-for="button in PANE_BUTTONS" :key="button.pane" :text="button.tooltip">
         <UButton
           :icon="button.icon"
           square
-          size="sm"
+          size="xs"
           :color="button.isOpen.value ? 'primary' : 'neutral'"
           :variant="button.isOpen.value ? 'soft' : 'ghost'"
           :aria-label="button.tooltip"
@@ -473,7 +476,7 @@ function followPane(index: number, size: number, previous: number | undefined): 
       @resize="followPane"
     >
       <template #code="{ collapsed }">
-        <CodeEditor v-if="!collapsed" ref="code" :model="model" active />
+        <CodeEditor v-if="!collapsed" ref="code" :model="model" :active="active" />
       </template>
       <template #picture>
         <div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">

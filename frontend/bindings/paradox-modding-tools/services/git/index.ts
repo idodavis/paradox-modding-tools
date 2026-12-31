@@ -6,6 +6,10 @@ export {
     Service
 };
 
+export {
+    Operation
+} from "./models.js";
+
 export type {
     Change,
     Commit,

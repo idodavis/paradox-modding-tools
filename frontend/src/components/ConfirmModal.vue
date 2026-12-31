@@ -1,6 +1,6 @@
-<!-- A confirmation dialog. It resolves true to confirm, "alternative" for a second action, which discards or
-deletes, and false to cancel. -->
 <script setup lang="ts">
+import { keepMovedFocus } from "@/lib/focus";
+
 const {
   title,
   body,
@@ -14,11 +14,19 @@ const {
   alternative?: string;
   destructive?: boolean;
 }>();
-const emit = defineEmits<{ close: [choice: boolean | "alternative"] }>();
+const emit = defineEmits<{
+  /** True to confirm, "alternative" for a second action, which discards or deletes, false to cancel. */
+  close: [choice: boolean | "alternative"];
+}>();
 </script>
 
 <template>
-  <UModal :title="title" :description="body" @update:open="(open) => !open && emit('close', false)">
+  <UModal
+    :title="title"
+    :description="body"
+    :content="{ onCloseAutoFocus: keepMovedFocus }"
+    @update:open="(open) => !open && emit('close', false)"
+  >
     <template #footer>
       <span class="grow" />
       <UButton label="Cancel" @click="emit('close', false)" />

@@ -11,6 +11,7 @@ import type { LocationQueryRaw } from "vue-router";
 import { Format } from "@internal/engine/game/models";
 import * as appApi from "@services/app/service";
 import * as editorApi from "@services/editor/service";
+import type { Change } from "@services/git/models";
 import * as git from "@services/git/service";
 import * as workspaceApi from "@services/workspace/service";
 import type { Fix } from "@services/editor/models";
@@ -29,7 +30,7 @@ import {
 import { copiesQuery, placeQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
-import { STAGE, UNSTAGE, useGitStore } from "@/stores/git";
+import { STAGE, useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
 import { offerUndo, useUndoStore, type Direction } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
@@ -61,6 +62,8 @@ export type Command = Omit<CommandPaletteItem, "kbds"> & {
 
 /** OWN_KEYS holds the commands a focused editor or input handles itself. Their shortcuts are off while typing. */
 const OWN_KEYS = new Set(["editor.undo", "editor.redo", "editor.find"]);
+/** The commands whose shortcuts work while a dialog is open: those that show the search. */
+const SEARCH_COMMANDS = new Set(["palette.open", "editor.goToFile"]);
 /** The keys the editor has for itself, which no command can take. */
 export const EDITOR_KEYS: readonly { label: string; kbds: string[] }[] = [
   { label: "Go to definition", kbds: ["F12"] },
@@ -147,11 +150,21 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-x",
     kbds: ["meta", "W"],
     when: hasTab,
-    onSelect: actOn(activeTab, (tab) =>
-      run(async () => {
-        if (await useEditorStore().confirmClose([tab])) useEditorStore().close(tab.id);
-      }),
-    ),
+    onSelect: actOn(activeTab, (tab) => run(() => useEditorStore().closeTabs([tab]))),
+  },
+  {
+    id: "editor.lastTab",
+    heading: "Files and Tabs",
+    label: "Go to the last tab",
+    prefix: "Code:",
+    icon: "i-lucide-history",
+    kbds: ["meta", "tab"],
+    when: () => isCode() && useEditorStore().listUsed().length > 1,
+    onSelect: (event: Event) =>
+      commandBus.emit(
+        "editor.lastTab",
+        event instanceof KeyboardEvent && (event.ctrlKey || event.altKey),
+      ),
   },
   {
     id: "editor.splitRight",
@@ -296,6 +309,17 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => commandBus.emit("editor.toggleProblems"),
   },
   {
+    id: "terminal.toggle",
+    heading: "Views",
+    label: "Show or hide the Terminal",
+    prefix: "Code:",
+    icon: "i-lucide-square-terminal",
+    kbds: ["meta", "`"],
+    when: isCode,
+    onSelect: () =>
+      useWindowsStore().sendCommand("terminal.toggle", useWindowsStore().findHolder("terminal")),
+  },
+  {
     id: "editor.undo",
     heading: "Files and Tabs",
     label: "Undo",
@@ -393,6 +417,16 @@ export const COMMANDS: readonly Command[] = [
     onSelect: () => useWindowsStore().sendCommand("image.saveDds", findCodePage()),
   },
   {
+    id: "explorer.show",
+    heading: "Views",
+    label: "Show the explorer",
+    prefix: "Code:",
+    icon: "i-lucide-files",
+    kbds: ["meta", "shift", "E"],
+    when: isCode,
+    onSelect: () => commandBus.emit("explorer.show"),
+  },
+  {
     id: "explorer.reveal",
     heading: "Views",
     label: "Reveal in explorer",
@@ -465,19 +499,12 @@ export const COMMANDS: readonly Command[] = [
   {
     id: "code.mode",
     heading: "Views",
-    label: "Switch between Code and Visual",
+    label: "Switch the tab to its other view",
     prefix: "Code:",
     icon: "i-lucide-eye",
     kbds: ["meta", "shift", "V"],
-    when: () => {
-      const editor = useEditorStore();
-
-      return editor.isDrawable(editor.activeTab()) || editor.isMarkdown(editor.activeTab());
-    },
-    onSelect: () => {
-      const editor = useEditorStore();
-      editor.showView(editor.viewOf(editor.activeTab()) === "visual" ? "code" : "visual");
-    },
+    when: () => !!useEditorStore().findOtherView(activeTab()),
+    onSelect: () => useEditorStore().showView(useEditorStore().viewOf(activeTab()) === "Script"),
   },
   {
     id: "window.popOut",
@@ -544,9 +571,7 @@ export const COMMANDS: readonly Command[] = [
     label: "Unstage the file",
     icon: "i-lucide-minus",
     when: canUseGit,
-    onSelect: actOn(activeFile, (place) =>
-      run(() => git.Run(useGitStore().findRoot(place), ...UNSTAGE, place.path)),
-    ),
+    onSelect: actOnChange("staged", (root, file) => useGitStore().unstage(root, [file])),
   },
   {
     id: "git.commit",
@@ -566,21 +591,7 @@ export const COMMANDS: readonly Command[] = [
     icon: "i-lucide-undo",
     color: "error",
     when: canUseGit,
-    onSelect: actOn(activeFile, (place) =>
-      run(async () => {
-        const body = `The changes to ${place.relativePath} are lost.`;
-        if (
-          await confirm.open({
-            title: "Discard the changes?",
-            body,
-            confirm: "Discard",
-            destructive: true,
-          })
-        ) {
-          await git.Discard(useGitStore().findRoot(place), [place.path]);
-        }
-      }),
-    ),
+    onSelect: actOnChange("unstaged", (root, file) => useGitStore().discard(root, [file])),
   },
   {
     id: "visual.newCoat",
@@ -728,7 +739,9 @@ export function registerShortcuts(): void {
       for (const command of COMMANDS.filter((row) => row.when())) {
         for (const kbds of listShortcuts(command).filter((keys) => keys.length)) {
           shortcuts[joinShortcut(kbds)] = {
-            handler: (event) => command.onSelect?.(event),
+            handler: (event) => {
+              if (SEARCH_COMMANDS.has(command.id) || !isDialogOpen()) command.onSelect?.(event);
+            },
             usingInput: !OWN_KEYS.has(command.id),
           };
         }
@@ -737,6 +750,11 @@ export function registerShortcuts(): void {
       return shortcuts;
     }),
   );
+}
+
+/** Tells whether a dialog covers the page. Its overlay tells it from a popover, whose role is the same. */
+function isDialogOpen(): boolean {
+  return !!document.querySelector('[data-slot="overlay"][data-state="open"]');
 }
 
 /** Returns a command's shortcuts as PMT has them. One with none has an empty one, to be set. */
@@ -1024,8 +1042,7 @@ export async function removeMod(workspaceId: string, modId: string, name: string
   const tabs = isActive
     ? editor.listTabs().filter((tab) => editor.placeOf(tab.key)?.origin === modId)
     : [];
-  if (!confirmed || !(await editor.confirmClose(tabs))) return;
-  tabs.forEach((tab) => editor.close(tab.id));
+  if (!confirmed || !(await editor.closeTabs(tabs))) return;
   await workspaceApi.RemoveMod(workspaceId, modId);
 }
 
@@ -1063,6 +1080,24 @@ function hasGameCopy(): boolean {
 /** canUseGit reports whether the active tab's file is a mod's, and that mod is in a repository. */
 function canUseGit(): boolean {
   return canChange() && !!useGitStore().findRoot(useEditorStore().activeFile());
+}
+
+/** Returns a command that acts on the active file's staged or unstaged change, or tells that it has none. */
+function actOnChange(
+  kind: "staged" | "unstaged",
+  act: (root: string, change: Change) => Promise<void>,
+): () => void {
+  return actOn(activeFile, (place) =>
+    run(async () => {
+      const root = useGitStore().findRoot(place);
+      const { changes } = await git.ReadStatus(root);
+      const change = changes?.find(
+        (file) => file[kind] && file.place.foldedPath === place.foldedPath,
+      );
+      if (change) await act(root, change);
+      else toast?.add({ title: `${place.name} has no ${kind} changes.` });
+    }),
+  );
 }
 
 /** chooseRepository runs an action on the active file's repository, or has the palette ask which. */
@@ -1154,13 +1189,14 @@ async function createPath(place: Place, folder: boolean): Promise<void> {
 }
 
 /**
- * Undoes or redoes the newest step for a key, which comes here only from outside a text editor. In
- * Visual, from the palette, and where there is no step, it undoes or redoes in the active file.
+ * Undoes or redoes the newest step for a key, which comes here only from outside a text editor. In a
+ * tab's other view, from the palette, and where there is no step, it undoes or redoes in the active
+ * file.
  */
 function undoOrRedo(direction: Direction, event?: Event): void {
   const editor = useEditorStore();
   const undoStore = useUndoStore();
-  const isInFile = !(event instanceof KeyboardEvent) || editor.viewOf(activeTab()) === "visual";
+  const isInFile = !(event instanceof KeyboardEvent) || editor.viewOf(activeTab()) !== "Script";
   const hasStep = undoStore.steps[direction].length > 0;
   void undoStore.go(direction, isInFile || !hasStep ? activeModel() : null);
 }

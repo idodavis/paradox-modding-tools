@@ -9,6 +9,7 @@ import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
 import type { Place } from "@services/workspace/models";
 import OriginChip from "@/components/OriginChip.vue";
+import { keepMovedFocus } from "@/lib/focus";
 import { describeError, list, toSentence } from "@/lib/format";
 import { symbolsQuery } from "@/queries/editor";
 import { fileSearchQuery } from "@/queries/search";
@@ -389,6 +390,7 @@ function makeFile(place: Place): Row {
   <UModal
     v-model:open="open"
     title="Search and Commands"
+    :content="{ onCloseAutoFocus: keepMovedFocus }"
     :ui="{ content: 'top-14 translate-y-0 sm:max-w-195' }"
   >
     <template #content>

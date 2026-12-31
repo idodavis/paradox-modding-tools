@@ -28,6 +28,7 @@ type Asked =
   | { type: "tab-requested"; tab: string; from: string }
   | { type: "tabs-handed"; part: LayoutPart }
   | { type: "show"; place: Place; selection?: IPosition | IRange; source?: Source }
+  | { type: "discarded"; place: Place }
   | { type: "page"; path: string }
   | { type: "prompt"; text: string }
   | { type: "wiki"; lookup: WikiLookup }
@@ -125,6 +126,7 @@ export const useWindowsStore = defineStore("windows", () => {
     if (asked.type === "tab-requested") give({ ids: [asked.tab], to: asked.from });
     else if (asked.type === "tabs-handed") void editor.takeIn(asked.part);
     else if (asked.type === "show") editor.showHere(asked.place, asked.selection, asked.source);
+    else if (asked.type === "discarded") void editor.dropUnsaved(asked.place);
     else if (asked.type === "page") void router.push(asked.path);
     else if (asked.type === "prompt") commandBus.emit("agent.ask", asked.text);
     else if (asked.type === "wiki") void showLookup(asked.lookup);
@@ -240,7 +242,7 @@ export const useWindowsStore = defineStore("windows", () => {
   /** Shows a lookup in Code's Wiki pane. */
   async function showLookup(lookup: WikiLookup): Promise<void> {
     await showCode();
-    useEditorStore().showWiki();
+    useEditorStore().wiki = true;
     await nextTick();
     wikiBus.emit(lookup);
   }

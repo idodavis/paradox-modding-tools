@@ -1,6 +1,8 @@
 package git
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -35,14 +37,25 @@ type Change struct {
 
 // A Status summarizes one git repository's branch, ahead/behind counts, changes and ignored paths.
 type Status struct {
-	Branch   string            `json:"branch"`
-	Upstream string            `json:"upstream"`
-	Initial  bool              `json:"initial"`
-	Ahead    int               `json:"ahead"`
-	Behind   int               `json:"behind"`
-	Changes  []Change          `json:"changes"`
-	Ignored  []workspace.Place `json:"ignored"`
+	Branch    string            `json:"branch"`
+	Upstream  string            `json:"upstream"`
+	Initial   bool              `json:"initial"`
+	Operation Operation         `json:"operation"` // what is under way, or ""
+	Ahead     int               `json:"ahead"`
+	Behind    int               `json:"behind"`
+	Changes   []Change          `json:"changes"`
+	Ignored   []workspace.Place `json:"ignored"`
 }
+
+// An Operation is a git command that stopped partway and is to be finished or aborted. Its value is
+// the command's name.
+type Operation string
+
+// The operations that git status tells of.
+const (
+	OperationMerge  Operation = "merge"
+	OperationRebase Operation = "rebase"
+)
 
 // A Ref is one branch, remote branch or git tag of a repository.
 type Ref struct {
@@ -94,8 +107,37 @@ func (s *Service) ReadStatus(root string) (Status, error) {
 
 	s.locateChanges(root, status.Changes)
 	status.Ignored = s.locate(root, ignored)
+	status.Operation, err = s.findOperation(root)
 
-	return status, nil
+	return status, err
+}
+
+// findOperation tells an operation by the file or folder that git keeps while it is under way.
+func (s *Service) findOperation(root string) (Operation, error) {
+	stdout, err := s.run(root, "rev-parse", "--git-path", "rebase-merge",
+		"--git-path", "rebase-apply/rebasing", "--git-path", "MERGE_HEAD")
+	if err != nil {
+		return "", err
+	}
+
+	for line := range strings.Lines(stdout) {
+		path := strings.TrimRight(line, "\r\n")
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+
+		if filepath.Base(path) == "MERGE_HEAD" {
+			return OperationMerge, nil
+		}
+
+		return OperationRebase, nil
+	}
+
+	return "", nil
 }
 
 // ListRefs returns the local branches, remote branches and git tags of folder.

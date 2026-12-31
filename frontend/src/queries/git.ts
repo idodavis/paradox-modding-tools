@@ -14,6 +14,7 @@ export const GIT_QUERY_KEYS = {
   /** Covers what a repository's history holds: all that is read of it but its status. */
   history: (dir: string) => [...GIT_QUERY_KEYS.repositories(), "history", dir] as const,
   refs: (dir: string) => [...GIT_QUERY_KEYS.history(dir), "refs"] as const,
+  remotes: (dir: string) => [...GIT_QUERY_KEYS.history(dir), "remotes"] as const,
   commits: (dir: string, refs: string[], limit: number) =>
     [...GIT_QUERY_KEYS.history(dir), "commits", refs, limit] as const,
   commitFiles: (dir: string, hash: string) =>
@@ -45,6 +46,12 @@ export const gitStatusQuery = defineQueryOptions((dir: string) => ({
 export const refsQuery = defineQueryOptions((dir: string) => ({
   key: GIT_QUERY_KEYS.refs(dir),
   query: async () => (await git.ListRefs(dir)) ?? [],
+  staleTime: UNWATCHED_STALE_TIME,
+}));
+
+export const remotesQuery = defineQueryOptions((dir: string) => ({
+  key: GIT_QUERY_KEYS.remotes(dir),
+  query: async () => (await git.ListRemotes(dir)) ?? [],
   staleTime: UNWATCHED_STALE_TIME,
 }));
 

@@ -134,7 +134,8 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
   Vanilla and external mods are read only.
 - **Find a file** by path with Ctrl P. **Search the text** of every file, and replace it, with Ctrl Shift F.
 - **Tabs:** a single click previews a file, and the next click replaces it. A double click or an edit keeps it. Drag a
-  tab beside another, or out to a window of its own. Your tabs come back when you open the workspace again.
+  tab beside another, or out to a window of its own, or drag files from the explorer onto the editor. Ctrl Tab goes to
+  the last tab. Your tabs come back when you open the workspace again.
 - **Definitions**, in the sidebar, lists what the file defines: its events, traits or decisions, with their titles and
   keys.
 - **The command palette** (Ctrl K) runs any command. Type `>` for the commands and settings.
@@ -171,17 +172,18 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 
 ![A coat of arms in the Visual view](images/visual-view-coat.png)
 
-Open a coat of arms file as a picture instead of code, without starting the game. Switch with the Code and Visual
-buttons at the end of the tab, or Ctrl Shift V.
+Open a coat of arms file as a picture instead of script, without starting the game. Switch with the **Visual** button at
+the end of the tabs, or Ctrl Shift V. Each tab keeps its own view, so a coat and its script can stand side by side.
 
 - **The coat** is drawn from its pattern, emblems and colors. The panel lists its layers, and you can add, move and
   remove them.
-- **Click a layer** in the picture to see where it is written and to change it. **Structure**, in the sidebar, lists the
-  file's coats.
+- **Click a layer** in the picture to see where it is written and to change it. **Definitions**, in the sidebar, lists
+  the file's coats while the picture shows.
 - **Tools:** save the picture, pick the coat's frame, show a grid, or put the code beside the picture.
 
-Your changes are written to the file in the editor, so undo works as always. A Markdown file has the same switch, to
-read and edit it as it looks.
+Your changes are written to the file in the editor, so undo works as always. A Markdown file has a **Rich Text** button
+there, to read and edit it as it looks. Only the paragraph, list or table you type in is written again, and all else in
+the file stays as it was.
 
 ### Save as DDS
 
@@ -205,7 +207,8 @@ Mipmaps are optional. PMT starts from the settings of the DDS already there, or 
 
 Git for each of your mods that is a repository, in the sidebar: its branch, its changes, its commit box and its history.
 A branch that is only on your computer can be published from here. Diffs open as tabs, and merge conflicts are resolved
-in the editor.
+in the editor. A merge under way is committed or aborted here, and Git Output shows each command you ran with what git
+printed.
 
 PMT uses the git on your computer, so install git first. It never runs git in an external mod.
 
@@ -224,9 +227,9 @@ on actions and data functions, each with where vanilla uses it. Look one up from
 
 ![Terminal](images/terminal.png)
 
-A shell at the bottom of Code, or in a window of its own, started in the folder of the mod you are editing. A file
-name with a line number in its output is a link to that line. Windows offers PowerShell, Git Bash and WSL where they are
-installed, and Linux your `$SHELL` and the shells in `/etc/shells`.
+A shell at the bottom of Code (Ctrl `` ` ``), or in a window of its own, started in the folder of the mod you are
+editing. A file name with a line number in its output is a link to that line. Windows offers PowerShell, Git Bash and
+WSL where they are installed, and Linux your `$SHELL` and the shells in `/etc/shells`.
 
 ## Agents
 

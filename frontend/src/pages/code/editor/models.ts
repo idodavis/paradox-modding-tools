@@ -234,15 +234,12 @@ export function renameModel(key: string, place: Place): void {
 }
 
 /**
- * Asks whether to save the unsaved files of every app window before the given action, such as
- * "Closing PMT". Returns false if the user cancels, or if a file changed on disk and must be looked
- * at first. With an origin it asks of that origin's files alone. The question ends with the given
- * consequence of not saving.
+ * Asks as `askToSave` does about the unsaved files of every app window, or of one origin alone.
  */
 export async function saveUnsaved(
   action: string,
   origin = "",
-  consequence = `${action} without saving drops them.`,
+  consequence?: string,
 ): Promise<boolean> {
   // Go has no text while no workspace is open, and an answer would wait for one that is opening.
   const isOpen = useWorkspaceStore().isOpen();
@@ -254,17 +251,42 @@ export async function saveUnsaved(
     return (await confirm.open({ title, body, confirm: "Go on" })) === true;
   }
 
-  const held = isOpen ? await workspace.ListUnsaved() : [];
-  const own = unsavedModels().map((model) => model.place);
-  const unsaved = uniqBy([...own, ...(held ?? [])], (place) => place.foldedPath).filter(
-    (place) => !origin || place.origin === origin,
+  const unsaved = isOpen ? await listUnsaved() : unsavedModels().map(({ place }) => place);
+
+  return askToSave(
+    unsaved.filter((place) => !origin || place.origin === origin),
+    action,
+    consequence,
   );
+}
+
+/** Lists the unsaved files of every app window. */
+export async function listUnsaved(): Promise<Place[]> {
+  const own = unsavedModels().map((model) => model.place);
+
+  return uniqBy([...own, ...((await workspace.ListUnsaved()) ?? [])], (place) => place.foldedPath);
+}
+
+/** Names files in a sentence, the first four of them if there are more. */
+export function nameFiles(paths: string[]): string {
+  return list(paths.length > 4 ? [...paths.slice(0, 4), `${paths.length - 4} more`] : paths);
+}
+
+/**
+ * Asks whether to save files before an action that drops their unsaved text, such as "Closing PMT".
+ * The question ends with the given consequence of not saving. Returns false if the user cancels, or
+ * if a file changed on disk and must be looked at first.
+ */
+export async function askToSave(
+  unsaved: Place[],
+  action: string,
+  consequence = `${action} without saving drops them.`,
+): Promise<boolean> {
   if (!unsaved.length) return true;
-  const names = unsaved.slice(0, 4).map((place) => place.relativePath);
-  if (unsaved.length > 4) names.push(`${unsaved.length - 4} more`);
+  const names = nameFiles(unsaved.map((place) => place.relativePath));
   const choice = await confirm.open({
     title: `Save ${plural(unsaved.length, "file")}?`,
-    body: `${list(names)} ${unsaved.length === 1 ? "has" : "have"} changes not saved. ${consequence}`,
+    body: `${names} ${unsaved.length === 1 ? "has" : "have"} changes not saved. ${consequence}`,
     confirm: "Save",
     alternative: "Don't save",
   });

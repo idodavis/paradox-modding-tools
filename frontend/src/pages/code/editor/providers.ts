@@ -138,6 +138,9 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
     triggerCharacters: [".", "@", "$", ":", "["],
     provideCompletionItems: async (model, position) => {
       const { word, completions, cut } = await resolveCompletions(model, position);
+      const rest = model.getLineContent(position.lineNumber).slice(word.endColumn - 1);
+      // The rest of a chain may stand between the word and the operator.
+      const hasOperator = /^(?:\.[^\s?!=<>]*)?\s*[?!=<>]/.test(rest);
       const range = new monaco.Range(
         position.lineNumber,
         word.startColumn,
@@ -152,8 +155,8 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
         suggestions: completions.map((completion): ImageCompletion => ({
           label: completion.label,
           kind: monaco.languages.CompletionItemKind.Property,
-          insertText: completion.insert,
-          insertTextRules: completion.snippet ? snippet : undefined,
+          insertText: hasOperator ? completion.label : completion.insert,
+          insertTextRules: completion.snippet && !hasOperator ? snippet : undefined,
           detail: completion.detail,
           documentation: completion.description,
           sortText: String(Number.MAX_SAFE_INTEGER - completion.rank).padStart(16, "0"),
@@ -212,7 +215,7 @@ function registerCompletion(selector: languages.LanguageFilter[]): void {
       const value = {
         signatures: [{ label: signature.label, parameters }],
         activeSignature: 0,
-        activeParameter: signature.active ?? 0,
+        activeParameter: signature.active ?? -1,
       };
 
       return { value, dispose: () => undefined };
@@ -347,14 +350,17 @@ function registerDecoration(
 }
 
 /**
- * Returns the completions at a position, whether Go cut their list short, and the word typed up to
- * the position, which they replace. Monaco keeps a list that is not cut.
+ * Returns the completions at a position, whether Go cut their list short, and the word they replace:
+ * what is typed up to the position, and past it to the next dot. Monaco keeps a list that is not cut.
  */
 async function resolveCompletions(
   model: monaco.editor.ITextModel,
   position: monaco.Position,
 ): Promise<{ word: monaco.editor.IWordAtPosition; completions: Completion[]; cut: boolean }> {
-  const word = model.getWordUntilPosition(position);
+  const typed = model.getWordUntilPosition(position);
+  const whole = typed.word ? model.getWordAtPosition(position) : null;
+  const past = whole?.word.slice(position.column - whole.startColumn).split(".")[0] ?? "";
+  const word = { ...typed, endColumn: position.column + past.length };
   const { completions, cut } = await ask(model, () =>
     editorApi.Complete(model.uri.fsPath, position.lineNumber, position.column),
   );

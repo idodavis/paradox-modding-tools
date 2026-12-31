@@ -15,7 +15,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Tabs",
-    text: "A single click opens a file in a preview tab that the next single click replaces; a double click or an edit keeps it. Drag a tab to another group, or out to a window of its own. A tab's right-click menu closes the others, the tabs to its right, the saved ones or all of them, asking once before it drops changes not saved; Reveal in explorer selects its file in the explorer. The open tabs come back when you reopen the workspace, unless Restore Tabs is off in Settings.",
+    text: "A single click opens a file in a preview tab that the next single click replaces; a double click or an edit keeps it, and a double click puts the caret in it. Ctrl Tab goes to the last tab, and shows the open tabs while you hold Ctrl. Drag a tab to another group, or out to a window of its own; drag files from the explorer onto the editor to open them there, or beside it. A tab's right-click menu closes the others, the tabs to its right, the saved ones or all of them, asking once whether to save what is not saved; Reveal in explorer selects its file in the explorer. The open tabs come back when you reopen the workspace, unless Restore Tabs is off in Settings.",
   },
   {
     heading: "Hover, Go To and Rename",
@@ -23,7 +23,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Problems",
-    text: "Problems show as squiggles and with quick fixes. The Problems panel (Ctrl J) lists them for the open files, then what Health's Compatibility says of those files.",
+    text: "Problems show as squiggles and with quick fixes. The fix for a missing localization key adds it to the file that has your mod's other keys like it. The Problems panel (Ctrl J) lists them for the open files, then what Health's Compatibility says of those files.",
   },
   {
     heading: "Search and Quick Open",
@@ -43,7 +43,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Visual View",
-    text: "A coat of arms file opens as its code, unless Open in Visual View is on in Settings. The Code and Visual switch at the end of its tabs, or Ctrl Shift V, draws it in Visual: the sidebar's Structure lists the file's coats with their pictures, and the tools over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has the switch too: its Visual shows the text as it reads, to edit there, in its own tab, and the rest of the page stays as it is.",
+    text: "A coat of arms file opens as its script, unless Open in Visual View is on in Settings. The Visual button at the end of the tabs, or Ctrl Shift V, draws the coat in that tab, and Script goes back. While the picture shows, the sidebar's Definitions lists the file's coats with their pictures, and the buttons over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has a Rich Text button instead, which shows the text as it reads, to edit there, and Source goes back. Only the paragraph, list or table you type in is written again; all else in the file stays as it was. A part that rich text cannot hold, such as raw HTML, shows as it is written, to edit in Source.",
   },
   {
     heading: "Wiki",
@@ -51,7 +51,7 @@ export const CODE_HELP = [
   },
   {
     heading: "Source Control",
-    text: "Source Control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
+    text: "Source Control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs. When a pull or a merge stops at a conflict, resolve the files in the editor and stage them, then press Commit the merge, or Abort the merge to go back; where git is set to rebase when it pulls, the two are Continue the rebase and Abort the rebase. Git Output, in the panel, shows each command you ran and what git printed.",
   },
   {
     heading: "Definitions",
@@ -59,6 +59,6 @@ export const CODE_HELP = [
   },
   {
     heading: "Terminal",
-    text: "New shell asks which mod's folder to open in when the workspace has more than one mod; with one it opens there, and with none in your home folder. The shell that starts when Terminal opens is in the active file's mod. Default Shell, in Settings under Tools, picks the shell.",
+    text: "Ctrl ` shows or hides the Terminal. New shell asks which mod's folder to open in when the workspace has more than one mod; with one it opens there, and with none in your home folder. The shell that starts when Terminal opens is in the active file's mod. Default Shell, in Settings under Tools, picks the shell.",
   },
 ];

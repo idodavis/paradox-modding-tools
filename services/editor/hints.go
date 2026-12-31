@@ -37,7 +37,8 @@ type ColorSite struct {
 	Color jomini.RGBA  `json:"color"`
 }
 
-// Signature is the parameter list of a scripted definition at an invocation site.
+// Signature is the parameter list of a scripted definition at an invocation site. Active is the
+// parameter at the cursor, else the first not written, or nil where all are.
 type Signature struct {
 	Label      string   `json:"label"`
 	Parameters []string `json:"parameters"`
@@ -189,13 +190,24 @@ func (s *Service) Signature(filePath string, line, column int) (*Signature, erro
 	}
 
 	parameters := listDeclared(callee)
+	written := make([]bool, len(parameters))
 
 	var active *int
 	for child := range tree.Children(callStmt) {
-		position := slices.Index(parameters, tree.Unquoted(tree.Statements[child].Key))
-		if position >= 0 && tree.Statements[child].Span.Contains(offset) {
+		current := tree.Statements[child]
+		position := slices.Index(parameters, tree.Unquoted(current.Key))
+		if position < 0 {
+			continue
+		}
+
+		written[position] = current.IsBlock() || !current.Value.IsEmpty()
+		if current.Span.Start <= offset && offset <= current.Span.End {
 			active = &position
 		}
+	}
+
+	if next := slices.Index(written, false); active == nil && next >= 0 {
+		active = &next
 	}
 
 	return &Signature{

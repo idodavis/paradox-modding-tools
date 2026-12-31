@@ -169,7 +169,8 @@ export interface Renaming {
 }
 
 /**
- * Signature is the parameter list of a scripted definition at an invocation site.
+ * Signature is the parameter list of a scripted definition at an invocation site. Active is the
+ * parameter at the cursor, else the first not written, or nil where all are.
  */
 export interface Signature {
     "label": string;

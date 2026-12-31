@@ -227,7 +227,7 @@ function copySteamText(): void {
       :placeholder="PLACEHOLDER"
       :toolbar="toolbarSpot"
       :ui="{ content: 'min-h-96 px-5.5 py-4' }"
-      @update:model-value="change"
+      @update:model-value="change(String($event))"
     />
     <UTextarea
       v-else-if="view === 'bbcode'"

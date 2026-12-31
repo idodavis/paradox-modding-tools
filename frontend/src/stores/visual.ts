@@ -91,7 +91,7 @@ export const useVisualStore = defineStore("visual", () => {
   /** Opens the code beside the picture with the caret at the start of a range. */
   function showCode(place: Place, range: IRange): void {
     isCodeOpen.value = true;
-    editor.show(place, Range.getStartPosition(range));
+    editor.showVisual(place, Range.getStartPosition(range));
   }
 
   return {

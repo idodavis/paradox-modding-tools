@@ -25,11 +25,9 @@ import type { Place } from "@services/workspace/models";
 import AgentSignIn from "@/components/AgentSignIn.vue";
 import { reportError } from "@/lib/feedback";
 import { describeCost, describeDuration, list, plural } from "@/lib/format";
-import { loadQuery } from "@/lib/query";
 import { agentFilesQuery } from "@/queries/agent";
 import { symbolsQuery } from "@/queries/editor";
 import { fileSearchQuery } from "@/queries/search";
-import { placeQuery } from "@/queries/workspace";
 import {
   CHOICE_CATEGORIES,
   createAgentFile,
@@ -44,7 +42,7 @@ import { useEditorStore } from "@/stores/editor";
 import { useSettingsStore } from "@/stores/settings";
 import { useToolViewStore } from "@/stores/toolView";
 import { COMMAND_BUS } from "@/stores/windows";
-import { FILE_DRAG, ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
+import { FILE_DRAG, loadDragged, ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 
 import AgentPlan from "./AgentPlan.vue";
 import AgentSetting from "./AgentSetting.vue";
@@ -172,7 +170,7 @@ useEventListener(card, "keydown", recall);
 useEventListener(card, "dragover", (event: DragEvent) => {
   if (event.dataTransfer?.types.includes(FILE_DRAG)) event.preventDefault();
 });
-useEventListener(card, "drop", (event: DragEvent) => void dropFile(event));
+useEventListener(card, "drop", (event: DragEvent) => void dropFiles(event));
 useEventListener(card, "paste", (event: ClipboardEvent) => void pasteImages(event));
 const frame = computed(() => (narrow ? FRAMES.narrow : FRAMES.wide));
 const busy = computed(() => session.state === "running");
@@ -492,13 +490,11 @@ function toChip(
   return { label, path: place.path, startLine, endLine, text: "" };
 }
 
-/** dropFile adds a file dragged from the explorer to the next prompt. */
-async function dropFile(event: DragEvent): Promise<void> {
-  const path = event.dataTransfer?.getData(FILE_DRAG);
-  if (!path) return;
+/** dropFiles adds what is dragged from the explorer to the next prompt. */
+async function dropFiles(event: DragEvent): Promise<void> {
+  if (!event.dataTransfer?.types.includes(FILE_DRAG)) return;
   event.preventDefault();
-  const place = await loadQuery(placeQuery(path));
-  if (place) pick(toChip(place));
+  (await loadDragged(event)).forEach((place) => pick(toChip(place)));
 }
 
 /**

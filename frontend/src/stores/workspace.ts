@@ -9,9 +9,10 @@ import { useRouter, type LocationQueryRaw } from "vue-router";
 import type { WorkspacePage } from "@/app/pages";
 import { confirm } from "@/lib/feedback";
 import { nameOf } from "@/lib/file";
+import { loadQuery } from "@/lib/query";
 import { deleteStored, workspaceKey } from "@/lib/storage";
 import { saveUnsaved } from "@/pages/code/editor/models";
-import { stateQuery, workspacesQuery } from "@/queries/workspace";
+import { placeQuery, stateQuery, workspacesQuery } from "@/queries/workspace";
 import { Hiding } from "@internal/engine/game/models";
 import type { Mod as ModRecord, Workspace } from "@services/app/models";
 import * as app from "@services/app/service";
@@ -34,11 +35,16 @@ export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): 
   );
 }
 
-/**
- * FILE_DRAG is the kind of drag data that holds a dragged file's path on
- * disk, which the explorer adds beside the tree's own.
- */
+/** The kind of drag data that holds the paths of the rows dragged from the explorer, as JSON. */
 export const FILE_DRAG = "application/x-pmt-file";
+
+/** Returns the files and folders that a drag from the explorer carries, or none for another drag. */
+export async function loadDragged(event: DragEvent): Promise<Place[]> {
+  const paths = JSON.parse(event.dataTransfer?.getData(FILE_DRAG) || "[]") as string[];
+  const places = await Promise.all(paths.map((path) => loadQuery(placeQuery(path))));
+
+  return places.flatMap((place) => place ?? []);
+}
 
 export const useWorkspaceStore = defineStore("workspace", () => {
   const id = useLocalStorage("pmt.workspace.activeId", "");

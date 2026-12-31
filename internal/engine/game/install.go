@@ -87,6 +87,11 @@ func (g *Game) FindInstalls() []DetectedInstall {
 	return installs
 }
 
+// HasSteam reports whether the Steam app has a folder on this computer.
+func HasSteam() bool {
+	return slices.ContainsFunc(findSteamLibraries(), files.IsFolder)
+}
+
 func findSteamLibraries() []string {
 	seen := map[string]bool{}
 	var libraries []string

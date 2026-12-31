@@ -18,12 +18,12 @@ const { data: dlc } = useQuery(dlcQuery);
 const categories = computed(() => [
   ...new Set([...(tags.value?.categories ?? []), ...(listing.value.tags ?? [])]),
 ]);
-const requirement = computed(() => {
+const dependencies = computed(() => {
   const mods = (listing.value.dependencies ?? []).map((dependency) => dependency.name);
   const count = listing.value.dlc?.length ?? 0;
   const needs = [...mods, ...(count ? [plural(count, "DLC", "DLC")] : [])];
 
-  return `Requires ${needs.length ? list(needs) : "nothing"}`;
+  return `Dependencies: ${needs.length ? list(needs) : "none"}`;
 });
 
 /** update changes some fields of the listing. */
@@ -142,7 +142,7 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
       <div class="flex flex-wrap items-center gap-1.5">
         <UPopover :content="{ align: 'start' }">
           <UButton
-            :label="requirement"
+            :label="dependencies"
             icon="i-lucide-package"
             trailing-icon="i-lucide-chevron-down"
             size="sm"

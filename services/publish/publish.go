@@ -4,11 +4,11 @@
 // [Service.WriteListing], [Service.CreateListing], [Service.ImportListing], [Service.LinkItem]),
 // gallery preview management ([Service.AddPreview], [Service.RemoveVideo],
 // [Service.FetchPreviews]), BBCode and HTML conversion ([Service.ToBBCode], [Service.ToHTML]),
-// upload file selection and ignore rules ([Service.ListUpload], [Service.ListIgnoreRules],
-// [Service.ReadIgnore], [Service.WriteIgnore], [Service.ExportDescription], [Service.WriteZip]),
+// upload file selection and ignore rules ([Service.ListUpload], [Service.ReadIgnore],
+// [Service.WriteIgnore], [Service.ExportDescription], [Service.WriteZip]),
 // Steam Workshop comparisons ([Service.CompareUpload], [Service.FetchItem], [Service.CompareFile]),
 // change-note drafts, DLCs and Workshop tags ([Service.ListChangeNotes], [Service.ListDLC],
-// [Service.ListTags]), Steam readiness ([Service.DescribeSteam]), and mod uploading
+// [Service.ListTags]), Steam itself ([Service.DescribeSteam], [Service.HasSteam]), and uploading
 // ([Service.Publish], [Service.StopUpload], [Service.ListUploadSteps]).
 //
 // Uploading and querying Steam run in a second copy of PMT ([ServePublish]) that loads the game's
@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sync/singleflight"
@@ -67,6 +68,7 @@ type Service struct {
 
 	mu         sync.Mutex
 	stopUpload func() string // guarded by mu, nil while no upload runs
+	isUploaded bool          // guarded by mu, true once an upload went through
 	answers    map[string]Comparison
 	hashes     map[string]string
 	lines      map[string]Difference
@@ -178,11 +180,24 @@ func (s *Service) Publish(
 		return false, err
 	}
 
+	if len(listing.Obstacles) > 0 {
+		return false, errors.New(strings.Join(listing.Obstacles, "\n"))
+	}
+
+	gallery := loadGallery(s.Workspace.Config.Folders.Cache, listing.WorkshopID)
+	replaced, err := listReplaced(gallery, listing.Previews)
+	if err != nil {
+		return false, err
+	}
+
 	request, err := s.buildCopyRequest(ws)
 	if err != nil {
 		return false, err
 	}
 
+	request.Replaced = replaced
+	request.GalleryAt = gallery.SentAt
+	request.Names = s.listSteamNames()
 	request.WorkshopID = listing.WorkshopID
 	request.Listing = listing
 	request.Visibility = visibility
@@ -274,7 +289,12 @@ func (s *Service) upload(
 	}
 	defer func() { _ = src.close() }()
 
-	upload, _, err := s.buildUpload(mod, src)
+	upload, err := s.buildUpload(mod, src)
+	if err != nil {
+		return err
+	}
+
+	hashes, err := hashPictures(request.Listing.Previews)
 	if err != nil {
 		return err
 	}
@@ -297,27 +317,62 @@ func (s *Service) upload(
 	defer func() { _ = removeCacheFolder(cacheFolder, request.UploadFolder) }()
 
 	var linkErr error
+	workshopID := request.WorkshopID
 	err = startCopy(ctx, publishFlag, request, func(line string) {
-		var progress Progress
 		if _, parseErr := strconv.ParseUint(line, 10, 64); parseErr == nil {
+			workshopID = line
 			if err := s.writeWorkshopID(ws, mod, request.Listing.Key, line); err != nil {
 				linkErr = fmt.Errorf("link the mod to its new Workshop item %s yourself: %w", line, err)
 			}
-		} else if json.Unmarshal([]byte(line), &progress) == nil {
-			percent := -1
-			if progress.Total > 0 {
-				percent = int(100 * progress.Done / progress.Total)
+
+			return
+		}
+
+		var progress Progress
+		if json.Unmarshal([]byte(line), &progress) != nil {
+			return
+		}
+
+		// From here on Steam may have the old picture or the new one, however the upload ends.
+		if progress.Step != UploadPreparing && len(request.Replaced) > 0 {
+			unknown := make(map[string]string)
+			for _, label := range request.Replaced {
+				unknown[label] = ""
 			}
 
-			report(progress.Step, percent)
+			changeGallery(cacheFolder, workshopID, unknown)
+			request.Replaced = nil
 		}
+
+		percent := -1
+		if progress.Total > 0 {
+			percent = int(100 * progress.Done / progress.Total)
+		}
+
+		report(progress.Step, percent)
 	})
 	if err != nil && ctx.Err() != nil {
 		// A stopped job goes, and would take the id of an item that is not linked with it.
 		return cmp.Or(linkErr, ctx.Err())
 	}
 
+	if err == nil {
+		writeGallery(cacheFolder, workshopID, sentGallery{SentAt: time.Now(), Hashes: hashes})
+		s.mu.Lock()
+		s.isUploaded = true
+		s.mu.Unlock()
+	}
+
 	return errors.Join(err, linkErr)
+}
+
+// HasSteam reports whether the Steam app is on this computer, to open a Workshop item in it.
+func (s *Service) HasSteam() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// An upload needs Steam, which may stand in a folder of the user's own.
+	return s.isUploaded || game.HasSteam()
 }
 
 func (s *Service) listModTitles() map[string]string {

@@ -210,7 +210,7 @@ func TestService_CompareFiles(t *testing.T) {
 		t.Fatalf("WriteJSON(snapshot): %v", err)
 	}
 
-	got, err := svc.compareFiles(ws, nil, Listing{WorkshopID: "1", Version: "1.0"}, src, upload)
+	got, _, err := svc.compareFiles(ws, Listing{WorkshopID: "1", Version: "1.0"}, src, upload)
 	if err != nil {
 		t.Fatalf("compareFiles(): %v", err)
 	}

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useMutation } from "@pinia/colada";
-import { Browser } from "@wailsio/runtime";
 import { groupBy, partition, sortBy, sumBy } from "es-toolkit";
 import { computed } from "vue";
 
@@ -11,8 +10,9 @@ import ModTitle from "@/components/ModTitle.vue";
 import PaneSection from "@/components/PaneSection.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { nameOf } from "@/lib/file";
-import { countWinners, describeCount, ordinal, plural, shortDay, toPageURL } from "@/lib/format";
+import { countWinners, describeCount, ordinal, plural, shortDay } from "@/lib/format";
 import type { Moved } from "@/lib/order";
+import { openItem } from "@/queries/publish";
 import { useEditorStore } from "@/stores/editor";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { SentenceSegment } from "@internal/facts/models";
@@ -281,7 +281,7 @@ function pathIn(modId: string, relativePath: string): string {
           v-if="workshopId"
           label="Workshop page"
           icon="i-lucide-external-link"
-          @click="Browser.OpenURL(toPageURL(workshopId))"
+          @click="openItem(workshopId)"
         />
         <UTooltip :text="offHint">
           <UButton :label="mod.leftOut ? 'Turn on' : 'Turn off'" @click="turn(mod)" />

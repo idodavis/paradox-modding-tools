@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@pinia/colada";
-import { groupBy } from "es-toolkit";
+import { groupBy, sortBy } from "es-toolkit";
 import { computed, shallowRef, watch } from "vue";
 
 import { bytes, describeCount } from "@/lib/format";
-import { ignoreQuery, ignoreRulesQuery, uploadQuery } from "@/queries/publish";
+import { ignoreQuery, uploadQuery } from "@/queries/publish";
 import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as publish from "@services/publish/service";
@@ -18,7 +18,6 @@ const settings = useSettingsStore();
 const tab = shallowRef("included");
 
 const enabled = computed(() => open.value && workspace.isOpen());
-const { data: ignoreRules } = useQuery(ignoreRulesQuery);
 const { data: upload, refetch: refetchUpload } = useQuery(() => ({
   ...uploadQuery({ modId: mod.id, key: listingKey }),
   enabled: enabled.value,
@@ -31,31 +30,26 @@ const { data: ignore, refetch: refetchIgnore } = useQuery(() => ({
 }));
 
 const included = computed(() => upload.value?.files?.map((file) => file.relativePath) ?? []);
-const excluded = computed(() => Object.keys(upload.value?.excluded ?? {}).sort());
-/** Every ignore rule with the files it leaves out, then each other reason a file is left out for, with its files. */
-const exclusions = computed(() => {
-  const byReason = groupBy(
-    excluded.value,
-    (relativePath) => upload.value?.excluded?.[relativePath] ?? "",
-  );
-  const ruleRows = (ignoreRules.value ?? []).map((row) => ({
-    ...row,
-    files: byReason[row.reason] ?? [],
-  }));
-  const others = Object.entries(byReason)
-    .filter(([reason]) => !ruleRows.some((row) => row.reason === reason))
-    .map(([reason, files]) => ({ rule: "", reason, files }));
+const excluded = computed(() => sortBy(Object.entries(upload.value?.excluded ?? {}), [0]));
+/** The ignore rules by where they stand, each time with the files that they leave out. */
+const ignoreRules = computed(() => {
+  const byName = groupBy(excluded.value, ([, rule]) => rule?.file ?? "");
 
-  return [...ruleRows, ...others];
+  return (upload.value?.ignoreRules ?? []).map((row) => ({
+    ...row,
+    // PMT's own rules are in no file, so their lines say nothing.
+    isFile: row.name.startsWith("."),
+    files: byName[row.name] ?? [],
+  }));
 });
 const tabs = computed(() => [
   {
-    label: `Sent (${describeCount(included.value.length)})`,
+    label: `Included Files (${describeCount(included.value.length)})`,
     value: "included",
     icon: "i-lucide-upload",
   },
   {
-    label: `Left out (${describeCount(excluded.value.length)})`,
+    label: `Ignored Files (${describeCount(excluded.value.length)})`,
     value: "excluded",
     icon: "i-lucide-eye-off",
   },
@@ -86,8 +80,8 @@ function save(): void {
 <template>
   <UModal
     v-model:open="open"
-    title="What an Upload Sends"
-    description="The files of the next upload, the files it leaves out, and the rule that leaves each one out."
+    title="Upload Contents"
+    description="The files of the next upload, the files it ignores, and the rule that ignores each one."
     :ui="{
       content: 'h-[min(48rem,90vh)] sm:max-w-[min(70rem,92vw)]',
       body: 'flex min-h-0 grow gap-6 overflow-hidden',
@@ -117,37 +111,48 @@ function save(): void {
             <span class="min-w-0 truncate" :title="item">{{ item }}</span>
           </div>
         </UScrollArea>
-        <div v-else class="flex min-h-0 grow flex-col gap-2 overflow-y-auto">
-          <section
-            v-for="row in exclusions"
-            :key="`${row.rule}:${row.reason}`"
-            class="flex flex-col gap-1.5 rounded-lg border border-default bg-muted px-3 py-2.5 text-12"
-          >
-            <p class="text-dimmed">
-              <code
-                v-if="row.rule"
-                class="me-1.5 rounded-sm bg-elevated px-1 py-px font-mono text-default"
-              >
-                {{ row.rule }}
-              </code>
-              {{ row.reason }}
-            </p>
-            <p
-              v-for="file in row.files"
-              :key="file"
-              class="truncate font-mono text-toned"
-              :title="file"
-            >
-              {{ file }}
-            </p>
-            <p v-if="!row.files.length" class="text-11 text-dimmed">Nothing in this mod.</p>
-          </section>
-        </div>
+        <template v-else>
+          <p class="shrink-0 text-12 text-dimmed">
+            Checked from top to bottom. The first list that matches a file ignores it.
+          </p>
+          <ol class="flex min-h-0 grow flex-col divide-y divide-default overflow-y-auto text-12">
+            <li v-for="(row, index) in ignoreRules" :key="row.name" class="flex gap-3 py-2.5">
+              <span class="text-dimmed tabular-nums">{{ index + 1 }}</span>
+              <div class="flex min-w-0 grow flex-col gap-1.5">
+                <p class="text-dimmed">
+                  <b class="font-medium text-highlighted">{{ row.name }}</b> {{ row.reason }}
+                </p>
+                <p v-if="row.rules?.length" class="flex flex-wrap gap-x-3 gap-y-1 text-dimmed">
+                  <span v-for="rule in row.rules" :key="rule.line">
+                    <span v-if="row.isFile" class="me-1">line {{ rule.line }}</span>
+                    <code class="rounded-sm bg-accented px-1 py-px font-mono text-default">{{
+                      rule.text
+                    }}</code>
+                  </span>
+                </p>
+                <p v-for="[file, rule] in row.files" :key="file" class="flex items-center gap-2">
+                  <span class="min-w-0 grow truncate font-mono text-toned" :title="file">{{
+                    file
+                  }}</span>
+                  <span class="shrink-0 text-dimmed">
+                    <span v-if="row.isFile" class="me-1">line {{ rule?.line }}</span>
+                    <code class="rounded-sm bg-accented px-1 py-px font-mono text-default">{{
+                      rule?.text
+                    }}</code>
+                  </span>
+                </p>
+                <p v-if="!row.files.length" class="text-dimmed">
+                  {{ row.missing ? "No such file in this mod" : "Nothing in this mod" }}
+                </p>
+              </div>
+            </li>
+          </ol>
+        </template>
       </div>
 
       <div class="flex min-h-0 w-88 shrink-0 flex-col gap-5 overflow-y-auto">
         <section class="flex flex-col gap-2">
-          <span class="text-12 font-medium text-toned">The Mod's Own Patterns</span>
+          <span class="text-12 font-medium text-toned">Ignore Rules</span>
           <UTextarea
             :model-value="typed ?? ignore ?? ''"
             :rows="6"

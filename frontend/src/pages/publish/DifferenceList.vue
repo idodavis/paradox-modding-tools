@@ -3,8 +3,8 @@ import { describeDifference, describeDifferenceLabel, MARKS, toDifferenceId } fr
 import type { Difference } from "@services/publish/models";
 
 defineProps<{
-  /** The groups to list, each under its label. */
-  groups: { label: string; differences: Difference[] }[];
+  /** The groups to list, each under its label. The count is given where not all are listed. */
+  groups: { label: string; differences: Difference[]; count?: number }[];
   /** The id of the lit difference, or "" for none. */
   lit: string;
 }>();
@@ -15,7 +15,7 @@ const emit = defineEmits<{ pick: [id: string] }>();
   <template v-for="group in groups" :key="group.label">
     <div class="flex items-center gap-1.5 px-3 pt-2.5 pb-1 text-11 font-semibold text-dimmed">
       {{ group.label }}
-      <span class="font-normal tabular-nums">{{ group.differences.length }}</span>
+      <span class="font-normal tabular-nums">{{ group.count ?? group.differences.length }}</span>
     </div>
     <button
       v-for="difference in group.differences"

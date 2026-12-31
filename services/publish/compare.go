@@ -67,6 +67,7 @@ type Comparison struct {
 	Upload    Upload       `json:"upload"`
 	CheckedAt time.Time    `json:"checkedAt"`
 	Steam     *Details     `json:"steam,omitempty"`
+	Folder    string       `json:"folder"` // where Steam keeps its copy of the files, or ""
 	Reason    string       `json:"reason"`
 	Status    string       `json:"status"`
 }
@@ -98,7 +99,7 @@ func (s *Service) CompareUpload(modID, listingKey string) (Comparison, error) {
 	}
 	defer func() { _ = src.close() }()
 
-	upload, ignoredRules, err := s.buildUpload(mod, src)
+	upload, err := s.buildUpload(mod, src)
 	if err != nil {
 		return Comparison{}, err
 	}
@@ -118,14 +119,24 @@ func (s *Service) CompareUpload(modID, listingKey string) (Comparison, error) {
 	comparison.Reason = answer.Reason
 	comparison.CheckedAt = answer.CheckedAt
 	if answer.Steam != nil {
+		gallery := loadGallery(s.Workspace.Config.Folders.Cache, listing.WorkshopID)
+		if answer.Steam.UpdatedAt.After(gallery.SentAt) {
+			gallery = sentGallery{}
+		}
+
+		replaced, err := listReplaced(gallery, listing.Previews)
+		if err != nil {
+			return Comparison{}, err
+		}
+
 		modIDs := slices.Collect(maps.Keys(s.listModTitles()))
 		comparison.Listing = compareListing(
-			listing, *answer.Steam, modIDs, sync.OnceValue(s.listSteamNames),
+			listing, *answer.Steam, modIDs, replaced, sync.OnceValue(s.listSteamNames),
 		)
 	}
 
 	if answer.Reason == "" {
-		comparison.Files, err = s.compareFiles(ws, ignoredRules, listing, src, upload)
+		comparison.Files, comparison.Folder, err = s.compareFiles(ws, listing, src, upload)
 		if err != nil {
 			return Comparison{}, err
 		}
@@ -255,7 +266,7 @@ func (s *Service) listSteamNames() map[string]string {
 }
 
 func compareListing(
-	listing Listing, details Details, modIDs []string, names func() map[string]string,
+	listing Listing, details Details, modIDs, replaced []string, names func() map[string]string,
 ) []Difference {
 	differences := []Difference{}
 	if listing.Title != details.Title {
@@ -280,11 +291,11 @@ func compareListing(
 		})
 	}
 
-	return append(differences, compareLists(listing, details, modIDs, names)...)
+	return append(differences, compareLists(listing, details, modIDs, replaced, names)...)
 }
 
 func compareLists(
-	listing Listing, details Details, modIDs []string, names func() map[string]string,
+	listing Listing, details Details, modIDs, replaced []string, names func() map[string]string,
 ) []Difference {
 	tagsAdded, tagsRemoved := diffTags(toSentTags(listing), details.Tags)
 	labelsAdded, labelsRemoved := diffPreviewLabels(listing.Previews, details.Previews)
@@ -297,26 +308,35 @@ func compareLists(
 	}
 
 	lists := []struct {
-		field                        string
-		steam, added, removed, extra []string
-		known, named                 bool
+		field                                  string
+		steam, added, removed, replaced, extra []string
+		known, named                           bool
 	}{
-		{"tags", details.Tags, tagsAdded, tagsRemoved, nil, true, false},
-		{"previews", listPreviewLabels(details.Previews), labelsAdded, labelsRemoved, nil, true, false},
-		{"dlc", details.DLC, dlcAdded, dlcRemoved, dlcExtra, details.DLC != nil, true},
-		{"dependencies", details.Dependencies, requiredAdded, requiredRemoved, nil, details.Dependencies != nil, true},
+		{"tags", details.Tags, tagsAdded, tagsRemoved, nil, nil, true, false},
+		{"previews", listPreviewLabels(details.Previews), labelsAdded, labelsRemoved, replaced, nil, true, false},
+		{"dlc", details.DLC, dlcAdded, dlcRemoved, nil, dlcExtra, details.DLC != nil, true},
+		{"dependencies", details.Dependencies, requiredAdded, requiredRemoved, nil, nil, details.Dependencies != nil, true},
 	}
 
 	differences := []Difference{}
 	for _, row := range lists {
+		kept := slices.DeleteFunc(slices.Clone(row.steam), func(entry string) bool {
+			return slices.Contains(row.removed, entry)
+		})
+		var renamed []string
+		for position, entry := range kept {
+			if slices.Contains(row.replaced, entry) {
+				kept[position] = entry + " (replaced)"
+				renamed = append(renamed, kept[position])
+			}
+		}
+
+		after := slices.Concat(kept, row.added)
+		row.added = slices.Concat(renamed, row.added)
 		if !row.known || len(row.added)+len(row.removed) == 0 {
 			continue
 		}
 
-		kept := slices.DeleteFunc(slices.Clone(row.steam), func(entry string) bool {
-			return slices.Contains(row.removed, entry)
-		})
-		after := slices.Concat(kept, row.added)
 		if row.named {
 			lookup := names()
 			row.steam, after = toNames(row.steam, lookup), toNames(after, lookup)
@@ -372,20 +392,17 @@ func toParagraphs(text string) string {
 	return strings.Join(paragraphs, "\n")
 }
 
+// compareFiles returns how an upload's files differ from Steam's, and the folder of Steam's copy.
 func (s *Service) compareFiles(
-	ws *workspace.Workspace,
-	ignoredRules []ignoredRule,
-	listing Listing,
-	src uploadArchive,
-	upload Upload,
-) ([]Difference, error) {
+	ws *workspace.Workspace, listing Listing, src uploadArchive, upload Upload,
+) ([]Difference, string, error) {
 	snapshot, err := s.loadSnapshot(ws, listing.WorkshopID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	maps.DeleteFunc(snapshot.Files, func(rel, _ string) bool {
-		_, ignored := findIgnoredRule(ignoredRules, rel)
+		_, ignored := findExclusion(upload.IgnoreRules, rel)
 
 		return ignored
 	})
@@ -435,7 +452,7 @@ func (s *Service) compareFiles(
 		differences = append(differences, difference)
 	}
 
-	return differences, nil
+	return differences, snapshot.Folder, nil
 }
 
 func (s *Service) buildUploadHashes(src uploadArchive, list []game.File) map[string]string {

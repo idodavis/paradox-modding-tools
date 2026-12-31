@@ -6,5 +6,7 @@ export {
 } from "./models.js";
 
 export type {
+    Ignore,
+    IgnoreRule,
     Text
 } from "./models.js";

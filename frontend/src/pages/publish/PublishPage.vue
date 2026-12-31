@@ -11,9 +11,16 @@ import { useShown } from "@/app/pages";
 import FileSelector from "@/components/FileSelector.vue";
 import ModAvatar from "@/components/ModAvatar.vue";
 import StatusFacts from "@/components/StatusFacts.vue";
-import { toDifferenceId, toPageURL } from "@/lib/format";
+import { toDifferenceId } from "@/lib/format";
 import { workspaceKey } from "@/lib/storage";
-import { comparisonQuery, listingQuery, listingsQuery, writeListing } from "@/queries/publish";
+import {
+  comparisonQuery,
+  hasSteamQuery,
+  listingQuery,
+  listingsQuery,
+  openItem,
+  writeListing,
+} from "@/queries/publish";
 import { stateQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import * as app from "@services/app/service";
@@ -25,8 +32,8 @@ import * as workspaceApi from "@services/workspace/service";
 import DescriptionEditor from "./DescriptionEditor.vue";
 import ListingImages from "./ListingImages.vue";
 import OlderListing from "./OlderListing.vue";
-import ReleaseRail from "./ReleaseRail.vue";
 import SteamCompareView from "./SteamCompareView.vue";
+import UpdateRail from "./UpdateRail.vue";
 import UploadFiles from "./UploadFiles.vue";
 import WorkshopPage from "./WorkshopPage.vue";
 import { AGREEMENT_URL, useZip } from "./workshop";
@@ -236,6 +243,7 @@ const picker = computed(
           ]),
     ] satisfies DropdownMenuItem[][],
 );
+const { data: hasSteam } = useQuery(hasSteamQuery);
 const menu = computed<DropdownMenuItem[][]>(() => [
   [
     ...(draft.value?.workshopId
@@ -243,7 +251,12 @@ const menu = computed<DropdownMenuItem[][]>(() => [
           {
             label: "Open the Steam page",
             icon: "i-lucide-external-link",
-            onSelect: () => void Browser.OpenURL(toPageURL(draft.value?.workshopId ?? "")),
+            description:
+              hasSteam.value === false && comparison.value?.steam?.visibility !== "public"
+                ? "Only visible in a browser that is signed in to Steam."
+                : undefined,
+            class: TWO_LINES,
+            onSelect: () => openItem(draft.value?.workshopId ?? ""),
           },
         ]
       : []),
@@ -448,7 +461,7 @@ function openCompare(differenceId: string): void {
           <span class="grow" />
           <UButton
             v-if="!current.external"
-            label="What an upload sends"
+            label="Review files"
             icon="i-lucide-files"
             class="shrink-0"
             @click="filesOpen = true"
@@ -457,7 +470,7 @@ function openCompare(differenceId: string): void {
             v-if="!current.external"
             :items="menu"
             :content="{ align: 'end', onCloseAutoFocus: keepFocus }"
-            :ui="{ content: 'w-80' }"
+            :ui="{ content: 'w-80', itemDescription: 'whitespace-normal' }"
           >
             <UTooltip text="Steam page, links, older versions, a zip and the mod's folder">
               <UButton
@@ -571,7 +584,7 @@ function openCompare(differenceId: string): void {
         :class="notice && BLURRED"
         :inert="!!notice"
       >
-        <ReleaseRail
+        <UpdateRail
           :mod-id="modId"
           :listing-key="listingKey"
           :listing="draft"

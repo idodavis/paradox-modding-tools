@@ -16,6 +16,7 @@ import {
   toSentence,
 } from "@/lib/format";
 import { comparedFileQuery, useComparison } from "@/queries/publish";
+import { placeQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { Format } from "@internal/engine/game/models";
 import type { Comparison, Listing } from "@services/publish/models";
@@ -51,17 +52,42 @@ const current = computed(() =>
     .flatMap((group) => group.differences)
     .find((difference) => toDifferenceId(difference) === picked.value),
 );
+const relativePath = computed(() => current.value?.relativePath ?? "");
 const file = computed(() =>
-  current.value?.field === "file"
-    ? comparison.upload.files?.find((one) => one.relativePath === current.value?.relativePath)
-    : undefined,
+  comparison.upload.files?.find((one) => one.relativePath === relativePath.value),
 );
+// Where the mod has the file, or had it. It tells the language of both sides.
+const path = computed(() => {
+  const folder = workspace.listMods().find((mod) => mod.id === modId)?.dir;
+
+  return folder && relativePath.value ? `${folder}/${relativePath.value}` : "";
+});
+const { data: place } = useQuery(() => ({
+  ...placeQuery(path.value),
+  enabled: enabled.value && !!path.value,
+}));
 const textual = computed(
-  () => file.value?.format !== Format.FormatImage && file.value?.format !== Format.FormatBinary,
+  () => place.value?.format !== Format.FormatImage && place.value?.format !== Format.FormatBinary,
 );
+/** Steam's side of the compare, then the mod's, each with its picture's address. */
+const pictures = computed(() => [
+  {
+    label: comparison.steam ? `On Steam · ${day(comparison.steam.updatedAt)}` : "On Steam",
+    color: "error" as const,
+    url: current.value?.status !== "added" && fileUrl(`${comparison.folder}/${relativePath.value}`),
+    missing: "Not on Steam",
+  },
+  {
+    label: `Local · ${listing.version}`,
+    color: "success" as const,
+    url: file.value && fileUrl(file.value.path),
+    missing: "Not in the upload",
+  },
+]);
+// The texts wait for the language, or they would be drawn without colors.
 const { data: sides } = useQuery(() => ({
-  ...comparedFileQuery({ modId, key: listingKey, relativePath: current.value?.relativePath ?? "" }),
-  enabled: enabled.value && current.value?.field === "file" && textual.value,
+  ...comparedFileQuery({ modId, key: listingKey, relativePath: relativePath.value }),
+  enabled: enabled.value && !!place.value && textual.value,
 }));
 const texts = computed(() => {
   const difference = current.value;
@@ -91,9 +117,9 @@ onKeyStroke("Escape", (event) => {
           @click="emit('back')"
         />
       </UTooltip>
-      <span class="shrink-0 text-13 font-semibold text-highlighted">What Changes on Steam</span>
+      <span class="shrink-0 text-13 font-semibold text-highlighted">Changes on Steam</span>
       <span class="truncate text-12 text-dimmed"
-        >Steam asked {{ describeAge(comparison.checkedAt, "short") }}</span
+        >Checked {{ describeAge(comparison.checkedAt, "short") }}.</span
       >
       <span class="grow" />
       <UButton
@@ -121,20 +147,18 @@ onKeyStroke("Escape", (event) => {
         class="flex w-65 shrink-0 flex-col overflow-y-auto border-e border-default bg-muted py-2"
       >
         <DifferenceList :groups="groups" :lit="picked" @pick="picked = $event" />
-        <p class="px-3 pt-3 text-11 text-dimmed">
-          Files the upload never sends are left out of this list.
-        </p>
+        <p class="px-3 pt-3 text-11 text-dimmed">Ignored files are not in this list.</p>
       </nav>
 
       <CompareView
         v-if="textual"
         :left="texts[0] ?? ''"
         :right="texts[1] ?? ''"
-        language="plaintext"
-        :left-label="
-          comparison.steam ? `On Steam · ${day(comparison.steam.updatedAt)}` : 'On Steam'
-        "
-        :right-label="`Local · ${listing.version}`"
+        :left-path="path"
+        :right-path="path"
+        :language="place?.language ?? 'plaintext'"
+        :left-label="pictures[0]!.label"
+        :right-label="pictures[1]!.label"
       >
         <template #header>
           <b class="font-mono font-semibold" :class="MARKS[current.status]?.color">
@@ -149,18 +173,26 @@ onKeyStroke("Escape", (event) => {
         </template>
       </CompareView>
       <div
-        v-else-if="file?.format === Format.FormatImage"
+        v-else-if="place?.format === Format.FormatImage"
         class="grid min-w-0 grow grid-cols-2 divide-x divide-default"
       >
-        <div class="flex items-center justify-center p-4 text-12 text-dimmed">
-          Steam's copy is not shown
-        </div>
-        <div class="flex items-center justify-center p-4">
-          <img
-            :src="fileUrl(file.path)"
-            :alt="describeDifferenceLabel(current)"
-            class="max-h-full max-w-full object-contain"
-          />
+        <div
+          v-for="{ label, color, url, missing } in pictures"
+          :key="missing"
+          class="flex min-h-0 min-w-0 flex-col"
+        >
+          <div class="flex h-8 shrink-0 items-center border-b border-default bg-muted px-3">
+            <UBadge :label="label" :color="color" variant="subtle" size="md" />
+          </div>
+          <div class="flex min-h-0 grow items-center justify-center p-4 text-12 text-dimmed">
+            <img
+              v-if="url"
+              :src="url"
+              :alt="describeDifferenceLabel(current)"
+              class="max-h-full max-w-full object-contain"
+            />
+            <template v-else>{{ missing }}</template>
+          </div>
         </div>
       </div>
       <p v-else class="grow p-5 text-13 text-dimmed">

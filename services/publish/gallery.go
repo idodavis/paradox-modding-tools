@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	_ "image/gif" // decodes a GIF's header, so a GIF is told from a picture PMT cannot read
 	"image/jpeg"
 	"image/png"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -22,6 +22,7 @@ import (
 	"paradox-modding-tools/internal/engine/jomini"
 	"paradox-modding-tools/internal/files"
 	"paradox-modding-tools/internal/texture"
+	"paradox-modding-tools/services/app"
 	"paradox-modding-tools/services/workspace"
 )
 
@@ -127,16 +128,17 @@ func (s *Service) FetchPreviews(modID, listingKey string) error {
 	}
 
 	return s.changeListing(modID, listingKey, func(dir string) error {
-		return s.addPreviews(dir, answer.Steam.Previews)
+		return s.addPreviews(dir, listing.WorkshopID, answer.Steam.Previews)
 	})
 }
 
-func (s *Service) addPreviews(dir string, steamPreviews []Preview) error {
+func (s *Service) addPreviews(dir, workshopID string, steamPreviews []Preview) error {
 	current, err := listPreviews(dir)
 	if err != nil {
 		return err
 	}
 
+	imported := make(map[string]string)
 	labels := make(map[string]bool, len(current))
 	for _, preview := range current {
 		labels[toPreviewLabel(preview)] = true
@@ -150,12 +152,26 @@ func (s *Service) addPreviews(dir string, steamPreviews []Preview) error {
 		if preview.Kind == previewVideo {
 			err = s.addVideo(dir, preview.URL)
 		} else {
-			err = s.fetchPicture(dir, preview)
+			imported[toPreviewLabel(preview)], err = s.fetchPicture(dir, preview)
 		}
 
 		if err != nil {
 			return err
 		}
+	}
+
+	if len(imported) == 0 {
+		return nil
+	}
+
+	pictures := slices.DeleteFunc(slices.Clone(steamPreviews), func(preview Preview) bool {
+		return preview.Kind != previewImage
+	})
+	cacheFolder := s.Workspace.Config.Folders.Cache
+	if len(imported) == len(pictures) {
+		writeGallery(cacheFolder, workshopID, sentGallery{SentAt: time.Now(), Hashes: imported})
+	} else {
+		changeGallery(cacheFolder, workshopID, imported)
 	}
 
 	return nil
@@ -171,13 +187,14 @@ func toPreviewLabel(preview Preview) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-func (s *Service) fetchPicture(dir string, preview Preview) error {
+// fetchPicture writes one of Steam's pictures into the gallery and returns its hash.
+func (s *Service) fetchPicture(dir string, preview Preview) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	content, err := s.Fetch.Fetch(ctx, preview.URL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	name := filepath.Base(preview.Path)
@@ -185,7 +202,9 @@ func (s *Service) fetchPicture(dir string, preview Preview) error {
 		name += cmp.Or(contentExtensions[http.DetectContentType(content)], ".png")
 	}
 
-	return s.writePicture(dir, path.Join(previewsFolder, name), content)
+	err = s.writePicture(dir, path.Join(previewsFolder, name), content)
+
+	return files.HashContent(content), err
 }
 
 const (
@@ -194,11 +213,84 @@ const (
 	jpegQuality  = 90
 )
 
-var errGIF = errors.New("resize the GIF: Steam takes pictures under 1 MB")
+// sentGallery is the pictures of an item that Steam has, as far as PMT knows on this computer. Its
+// zero value is of an item PMT knows none of.
+type sentGallery struct {
+	// SentAt is when the hashes were right. A later change on Steam makes them unknown.
+	SentAt time.Time `json:"sentAt"`
+
+	// Hashes are of the pictures' files, by label, and "" for one that Steam may have or not.
+	Hashes map[string]string `json:"hashes"`
+}
+
+func resolveGalleryPath(cacheFolder, workshopID string) string {
+	return filepath.Join(cacheFolder, "gallery-"+workshopID+".json")
+}
+
+func loadGallery(cacheFolder, workshopID string) sentGallery {
+	// A record that cannot be read counts as none.
+	gallery, _ := app.ReadJSON[sentGallery](resolveGalleryPath(cacheFolder, workshopID))
+
+	return gallery
+}
+
+func writeGallery(cacheFolder, workshopID string, gallery sentGallery) {
+	// An upload without the record sends every picture, so nothing is lost where this fails.
+	_ = app.WriteJSON(resolveGalleryPath(cacheFolder, workshopID), gallery)
+}
+
+// changeGallery changes some hashes of an item's record, if it has one. Its time stays, since that
+// holds for the other pictures.
+func changeGallery(cacheFolder, workshopID string, hashes map[string]string) {
+	gallery := loadGallery(cacheFolder, workshopID)
+	if gallery.Hashes == nil {
+		return
+	}
+
+	maps.Copy(gallery.Hashes, hashes)
+	writeGallery(cacheFolder, workshopID, gallery)
+}
+
+// hashPictures returns the hash of each gallery picture's file, by its label.
+func hashPictures(previews []Preview) (map[string]string, error) {
+	hashes := make(map[string]string)
+	for _, preview := range previews {
+		if preview.Kind != previewImage {
+			continue
+		}
+
+		content, err := os.ReadFile(preview.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		hashes[toPreviewLabel(preview)] = files.HashContent(content)
+	}
+
+	return hashes, nil
+}
+
+// listReplaced returns the labels of the gallery pictures that Steam has another file for.
+func listReplaced(gallery sentGallery, previews []Preview) ([]string, error) {
+	hashes, err := hashPictures(previews)
+	if err != nil {
+		return nil, err
+	}
+
+	var replaced []string
+	for _, preview := range previews {
+		label := toPreviewLabel(preview)
+		if last, ok := gallery.Hashes[label]; ok && last != hashes[label] {
+			replaced = append(replaced, label)
+		}
+	}
+
+	return replaced, nil
+}
 
 // resolvePictures returns a listing whose pictures fit under Steam's 1 MB limit, writing smaller
-// copies into dir when needed. It fails if an oversized picture is an animated GIF, unreadable or
-// cannot shrink below 1 MB.
+// copies into dir when needed. It fails if an oversized picture is unreadable or cannot shrink
+// below 1 MB.
 func resolvePictures(dir string, listing Listing) (Listing, error) {
 	listing.Previews = append([]Preview{}, listing.Previews...)
 	pictures := []*string{&listing.Thumbnail}
@@ -233,10 +325,6 @@ func resolvePicture(dir, file string) (string, error) {
 	content, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
-	}
-
-	if _, format, err := image.DecodeConfig(bytes.NewReader(content)); err == nil && format == "gif" {
-		return "", errGIF
 	}
 
 	picture, _, err := image.Decode(bytes.NewReader(content))

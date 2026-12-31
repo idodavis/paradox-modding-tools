@@ -1,4 +1,5 @@
 import { defineQueryOptions, useMutation, useQueryCache } from "@pinia/colada";
+import { Browser } from "@wailsio/runtime";
 
 import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import type { Listing } from "@services/publish/models";
@@ -34,8 +35,8 @@ export const PUBLISH_QUERY_KEYS = {
   ownListingsOf: (modIds: string[]) => [...PUBLISH_QUERY_KEYS.ownListings(), modIds] as const,
   dlc: () => [...PUBLISH_QUERY_KEYS.root, "dlc"] as const,
   tags: () => [...PUBLISH_QUERY_KEYS.root, "tags"] as const,
-  ignoreRules: () => [...PUBLISH_QUERY_KEYS.root, "ignore-rules"] as const,
   steamStatus: () => [...PUBLISH_QUERY_KEYS.root, "steam-status"] as const,
+  hasSteam: () => [...PUBLISH_QUERY_KEYS.root, "has-steam"] as const,
   uploadSteps: () => [...PUBLISH_QUERY_KEYS.root, "upload-steps"] as const,
   html: (bbcode: string) => [...PUBLISH_QUERY_KEYS.root, "html", bbcode] as const,
   bbcode: (html: string) => [...PUBLISH_QUERY_KEYS.root, "bbcode", html] as const,
@@ -83,7 +84,7 @@ export const comparisonQuery = defineQueryOptions((listing: ListingId) => ({
   staleTime: UNWATCHED_STALE_TIME,
 }));
 
-/** Returns a mutation that asks Steam again about a listing's item. */
+/** Returns a mutation that asks Steam again whether it is ready and what it has of a listing. */
 export function useComparison() {
   const cache = useQueryCache();
 
@@ -91,6 +92,7 @@ export function useComparison() {
     mutation: (listing: ListingId) => publish.FetchItem(listing.modId, listing.key),
     onSuccess: (comparison, listing) =>
       cache.setQueryData(comparisonQuery(listing).key, comparison),
+    onSettled: () => cache.invalidateQueries({ key: steamStatusQuery.key }),
   });
 }
 
@@ -120,16 +122,28 @@ export const tagsQuery = defineQueryOptions({
   staleTime: UNWATCHED_STALE_TIME,
 });
 
-export const ignoreRulesQuery = defineQueryOptions({
-  key: PUBLISH_QUERY_KEYS.ignoreRules(),
-  query: async () => (await publish.ListIgnoreRules()) ?? [],
-});
-
 export const steamStatusQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.steamStatus(),
   query: () => publish.DescribeSteam(),
   staleTime: UNWATCHED_STALE_TIME,
 });
+
+export const hasSteamQuery = defineQueryOptions({
+  key: PUBLISH_QUERY_KEYS.hasSteam(),
+  query: () => publish.HasSteam(),
+});
+
+/**
+ * Opens a Workshop item's page in the Steam app, where its owner is signed in, or in the browser
+ * where Steam is not on the computer.
+ */
+export async function openItem(workshopId: string): Promise<void> {
+  await Browser.OpenURL(
+    (await publish.HasSteam())
+      ? `steam://url/CommunityFilePage/${workshopId}`
+      : `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`,
+  );
+}
 
 export const uploadStepsQuery = defineQueryOptions({
   key: PUBLISH_QUERY_KEYS.uploadSteps(),

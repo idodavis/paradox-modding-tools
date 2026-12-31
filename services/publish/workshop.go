@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"golang.org/x/net/html"
@@ -26,12 +25,6 @@ type DLC struct {
 	Name string `json:"name"`
 }
 
-// IgnoreRule is one built-in file rule every Workshop upload leaves out, with its reason.
-type IgnoreRule struct {
-	Rule   string `json:"rule"`
-	Reason string `json:"reason"`
-}
-
 // Tags holds the category and version Workshop tags a listing may carry.
 type Tags struct {
 	Categories []string `json:"categories"`
@@ -42,31 +35,6 @@ const (
 	browsePage = "https://steamcommunity.com/workshop/browse/?appid=%d&l=english"
 	pageScript = "valve-ssr-data"
 )
-
-// ListIgnoreRules returns the built-in ignore rules for files every upload leaves out.
-func (s *Service) ListIgnoreRules() []IgnoreRule {
-	instructions := []string{}
-	for _, file := range app.ListAgentFiles() {
-		if !strings.HasPrefix(file, ".") {
-			instructions = append(instructions, file)
-		}
-	}
-
-	return []IgnoreRule{
-		{
-			Rule:   ".*",
-			Reason: "Files that start with a dot belong to the author's tools, not to the game.",
-		},
-		{
-			Rule:   gitignoreFile,
-			Reason: "What the mod's own .gitignore names stays out too.",
-		},
-		{
-			Rule:   strings.Join(instructions, "\n"),
-			Reason: "Instructions for coding agents belong to the author's tools, not to the game.",
-		},
-	}
-}
 
 // ListDLC returns the DLCs of the open workspace's install that carry a Steam app id.
 func (s *Service) ListDLC() ([]DLC, error) {

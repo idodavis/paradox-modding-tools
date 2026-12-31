@@ -76,11 +76,6 @@ export function plural(count: number, noun: string, pluralNoun?: string): string
   return `${describeCount(count)} ${PLURALS.select(count) === "one" ? noun : (pluralNoun ?? `${noun}s`)}`;
 }
 
-/** Returns the address of a Workshop item's Steam page. */
-export function toPageURL(workshopId: string): string {
-  return `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`;
-}
-
 /** Returns a place as an ordinal, such as "3rd". */
 export function ordinal(place: number): string {
   return `${place}${SUFFIXES[ORDINALS.select(place)]}`;
@@ -311,9 +306,9 @@ const DIFFERENCE_FIELDS: Readonly<Record<string, string>> = {
   title: "Title",
   description: "Description",
   tags: "Tags",
-  previews: "Pictures and videos",
+  previews: "Gallery",
   dlc: "Required DLC",
-  dependencies: "Required mods",
+  dependencies: "Dependencies",
   version: "Version",
 };
 

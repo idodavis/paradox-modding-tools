@@ -2,6 +2,7 @@ package publish
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -47,11 +48,11 @@ type Client struct {
 }
 
 const (
-	resultOK          = 1
-	resultNotFound    = 9
-	communityFileType = 0
-	imagePreviewType  = 0
-	videoPreviewType  = 1
+	resultOK         = 1
+	resultNotFound   = 9
+	modFileType      = 0
+	imagePreviewType = 0
+	videoPreviewType = 1
 
 	// invalidHandle and invalidPending are what Steam returns when it could not create a handle or
 	// start a request.
@@ -106,6 +107,8 @@ const (
 const (
 	detailsBytes       = 10 << 10
 	detailsResult      = 8
+	detailsType        = 12
+	detailsApp         = 20
 	detailsTitle       = 24
 	detailsTitleBytes  = 129
 	detailsDescription = 153
@@ -125,9 +128,10 @@ var (
 	// visibilities are in the order of Steam's numbers for them.
 	visibilities = []string{"public", "friends", "private", "unlisted"}
 
-	// updateSteps maps Steam's update statuses to upload steps. Status 0 is no job.
+	// updateSteps maps Steam's update statuses to upload steps. Status 0 is no job, and in the next
+	// two Steam reads what it is given.
 	updateSteps = []UploadStep{
-		"", UploadPreparing, UploadPreparing, UploadSending, UploadSending, UploadSaving,
+		"", UploadSending, UploadSending, UploadSending, UploadSending, UploadSaving,
 	}
 )
 
@@ -303,7 +307,15 @@ func (c *Client) FetchDetails(workshopID string) (Details, error) {
 		return Details{}, fmt.Errorf("steam has no details of the item %s", workshopID)
 	}
 
+	if binary.LittleEndian.Uint32(raw[detailsResult:]) == resultNotFound {
+		return Details{}, errors.New("steam does not find the item")
+	}
+
 	if err := toResultError(raw, detailsResult); err != nil {
+		return Details{}, err
+	}
+
+	if err := verifyItem(raw, workshopID, c.appID); err != nil {
 		return Details{}, err
 	}
 
@@ -322,7 +334,7 @@ func (c *Client) FetchDetails(workshopID string) (Details, error) {
 // CreateItem creates a new Steam Workshop item and returns its id, returning errAgreement alongside
 // the created id when the Workshop legal agreement still needs acceptance.
 func (c *Client) CreateItem() (string, error) {
-	pending := api.createItem(c.ugc, uint32(c.appID), communityFileType)
+	pending := api.createItem(c.ugc, uint32(c.appID), modFileType)
 	result, err := c.fetchOK(pending, createItemResultID, createItemResultBytes, nil)
 	if err != nil {
 		return "", err
@@ -365,10 +377,6 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 	}
 
 	listing := request.Listing
-	if err := c.setDependencies(id, listing, details, request.ModWorkshopIDs); err != nil {
-		return err
-	}
-
 	update := api.startUpdate(c.ugc, uint32(c.appID), id)
 	if update == invalidHandle {
 		return errors.New("steam did not start the update")
@@ -377,9 +385,15 @@ func (c *Client) Submit(workshopID string, request CopyRequest, progress func(Pr
 	err = errors.Join(
 		c.setTexts(update, listing),
 		c.setVisibility(update, request.Visibility),
-		c.setFiles(update, listing, details.Previews, request.UploadFolder),
+		c.setFiles(update, request, details),
 	)
 	if err != nil {
+		return err
+	}
+
+	// Steam changes these at once, and the rest only when it is submitted.
+	progress(Progress{Step: UploadSending})
+	if err := c.setDependencies(id, request, details); err != nil {
 		return err
 	}
 
@@ -422,17 +436,19 @@ func (c *Client) listQueryPreviews(query uint64) []Preview {
 		switch previewType {
 		case imagePreviewType:
 			previews = append(previews, Preview{
-				Kind: previewImage,
-				URL:  toText(previewURL[:]),
-				Path: toText(name[:]),
+				Kind:     previewImage,
+				URL:      toText(previewURL[:]),
+				Path:     toText(name[:]),
+				Position: pos,
 			})
 
 		case videoPreviewType:
 			id := toText(previewURL[:])
 			previews = append(previews, Preview{
-				Kind:  previewVideo,
-				URL:   watchLink + id,
-				Video: id,
+				Kind:     previewVideo,
+				URL:      watchLink + id,
+				Video:    id,
+				Position: pos,
 			})
 		}
 	}
@@ -512,29 +528,30 @@ func (c *Client) fetchFolder(workshopID string, updatedAt time.Time) (string, er
 	return "", errors.New("steam did not finish downloading the item")
 }
 
-func (c *Client) setDependencies(
-	id uint64, listing Listing, details Details, modIDs []string,
-) error {
+func (c *Client) setDependencies(id uint64, request CopyRequest, details Details) error {
+	listing, names := request.Listing, request.Names
 	var errs []error
 	if details.DLC != nil {
 		added, removed := diffDLC(listing.DLC, details)
 		errs = append(errs,
-			c.applyChanges(removed, func(dlc uint64) uint64 {
+			c.applyChanges(removed, names, func(dlc uint64) uint64 {
 				return api.removeAppDependency(c.ugc, id, uint32(dlc))
 			}, removeAppDependencyResultID, appDependencyResultBytes),
-			c.applyChanges(added, func(dlc uint64) uint64 {
+			c.applyChanges(added, names, func(dlc uint64) uint64 {
 				return api.addAppDependency(c.ugc, id, uint32(dlc))
 			}, addAppDependencyResultID, appDependencyResultBytes),
 		)
 	}
 
 	if details.Dependencies != nil {
-		added, removed := diffRequired(listing.Dependencies, details.Dependencies, modIDs)
+		added, removed := diffRequired(
+			listing.Dependencies, details.Dependencies, request.ModWorkshopIDs,
+		)
 		errs = append(errs,
-			c.applyChanges(removed, func(child uint64) uint64 {
+			c.applyChanges(removed, names, func(child uint64) uint64 {
 				return api.removeDependency(c.ugc, id, child)
 			}, removeDependencyResultID, dependencyResultBytes),
-			c.applyChanges(added, func(child uint64) uint64 {
+			c.applyChanges(added, names, func(child uint64) uint64 {
 				return api.addDependency(c.ugc, id, child)
 			}, addDependencyResultID, dependencyResultBytes),
 		)
@@ -544,7 +561,7 @@ func (c *Client) setDependencies(
 }
 
 func (c *Client) applyChanges(
-	ids []string, change func(id uint64) uint64, callbackID, size int32,
+	ids []string, names map[string]string, change func(id uint64) uint64, callbackID, size int32,
 ) error {
 	for _, steamID := range ids {
 		number, err := strconv.ParseUint(steamID, 10, 64)
@@ -553,7 +570,9 @@ func (c *Client) applyChanges(
 		}
 
 		if _, err := c.fetchOK(change(number), callbackID, size, nil); err != nil {
-			return err
+			return fmt.Errorf(
+				"the dependency on %s was not changed: %w", cmp.Or(names[steamID], steamID), err,
+			)
 		}
 	}
 
@@ -595,20 +614,29 @@ func (c *Client) setVisibility(update uint64, visibility string) error {
 	return toError(api.setVisibility(c.ugc, update, int32(number)), "visibility")
 }
 
-func (c *Client) setFiles(
-	update uint64, listing Listing, previous []Preview, uploadFolder string,
-) error {
-	errs := []error{toError(api.setContent(c.ugc, update, uploadFolder), "content folder")}
+// sendsGallery reports whether an upload sends the gallery again, whose pictures Steam only takes
+// or removes: it does for a changed one, and where Steam's may have changed since GalleryAt.
+func sendsGallery(request CopyRequest, details Details) bool {
+	added, removed := diffPreviewLabels(request.Listing.Previews, details.Previews)
+
+	return len(added)+len(removed)+len(request.Replaced) > 0 ||
+		details.UpdatedAt.After(request.GalleryAt)
+}
+
+func (c *Client) setFiles(update uint64, request CopyRequest, details Details) error {
+	listing := request.Listing
+	errs := []error{toError(api.setContent(c.ugc, update, request.UploadFolder), "content folder")}
 	if listing.Thumbnail != "" {
 		errs = append(errs, toError(api.setPreview(c.ugc, update, listing.Thumbnail), "thumbnail"))
 	}
 
-	if added, removed := diffPreviewLabels(listing.Previews, previous); len(added)+len(removed) == 0 {
+	if !sendsGallery(request, details) {
 		return errors.Join(errs...)
 	}
 
-	for pos := range slices.Backward(previous) {
-		errs = append(errs, toError(api.removePreview(c.ugc, update, uint32(pos)), "removal of a preview"))
+	for _, preview := range slices.Backward(details.Previews) {
+		isRemoved := api.removePreview(c.ugc, update, preview.Position)
+		errs = append(errs, toError(isRemoved, "removal of a preview"))
 	}
 
 	for _, preview := range listing.Previews {
@@ -680,6 +708,19 @@ func toItemID(workshopID string) (uint64, error) {
 func canChangeDependencies() bool {
 	return api.setChildrenReturned != nil && api.getChildren != nil &&
 		api.addDependency != nil && api.removeDependency != nil
+}
+
+// verifyItem fails for an item that is no mod of the game, whose upload Steam would refuse.
+func verifyItem(raw []byte, workshopID string, appID int) error {
+	switch {
+	case binary.LittleEndian.Uint32(raw[detailsApp:]) != uint32(appID):
+		return fmt.Errorf("workshop item %s is for another game", workshopID)
+
+	case binary.LittleEndian.Uint32(raw[detailsType:]) != modFileType:
+		return fmt.Errorf("workshop item %s is a collection, not a mod", workshopID)
+	}
+
+	return nil
 }
 
 func decodeDetails(raw []byte) Details {
@@ -786,15 +827,33 @@ func toVideoID(videoURL string) string {
 	return videoURL
 }
 
+// refusals are the results, by Steam's number, that its documentation explains for the Workshop's
+// calls, in ISteamUGC and steam_api's EResult.
+var refusals = map[uint32]string{
+	2:  "steam failed the request: try again later",
+	3:  "steam has no connection to the internet",
+	8:  "steam refused a field of the listing, or a picture that is too small",
+	9:  "steam does not find the item on the Workshop, or cannot read a picture or the files",
+	10: "steam is busy: try again in a minute",
+	15: "steam denied access: the account signed in must own the game and the item",
+	16: "steam took too long to answer: try again",
+	20: "steam cannot reach the Workshop now: try again later",
+	21: "steam is not signed in: sign in and try again",
+	24: "steam does not let this account upload now: ask Steam Support why",
+	25: "a picture is over 1 MB, or your Steam Cloud storage is full",
+	33: "steam is still working on the item: try again in a few minutes",
+	44: "steam blocks uploads for some days after a password or email change",
+}
+
 func toResultError(result []byte, offset int) error {
-	switch code := binary.LittleEndian.Uint32(result[offset:]); code {
-	case resultOK:
+	code := binary.LittleEndian.Uint32(result[offset:])
+	if code == resultOK {
 		return nil
-
-	case resultNotFound:
-		return errors.New("steam does not find the item on the Workshop")
-
-	default:
-		return fmt.Errorf("steam answered with the result code %d", code)
 	}
+
+	if refusal, ok := refusals[code]; ok {
+		return errors.New(refusal)
+	}
+
+	return fmt.Errorf("steam answered with the result code %d", code)
 }

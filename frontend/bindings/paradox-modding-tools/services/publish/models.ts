@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as game$0 from "../../internal/engine/game/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as files$0 from "../../internal/files/models.js";
 
 /**
  * ChangeNote is one drafted Workshop change note built from git commits or a mod's changelog file.
@@ -24,6 +27,11 @@ export interface Comparison {
     "upload": Upload;
     "checkedAt": string;
     "steam"?: Details | null;
+
+    /**
+     * where Steam keeps its copy of the files, or ""
+     */
+    "folder": string;
     "reason": string;
     "status": string;
 }
@@ -76,11 +84,17 @@ export interface Difference {
 }
 
 /**
- * IgnoreRule is one built-in file rule every Workshop upload leaves out, with its reason.
+ * IgnoreRules is the ignore rules of one file of the mod, or some of PMT's own.
  */
-export interface IgnoreRule {
-    "rule": string;
+export interface IgnoreRules {
+    "name": string;
     "reason": string;
+
+    /**
+     * whether the mod has no such file
+     */
+    "missing": boolean;
+    "rules": files$0.Ignore;
 }
 
 /**
@@ -103,6 +117,11 @@ export interface Listing {
     "dlc": string[] | null;
     "dependencies": Dependency[] | null;
     "archive": string;
+
+    /**
+     * Obstacles are why Steam would refuse the listing, in sentences.
+     */
+    "obstacles"?: string[] | null;
 }
 
 /**
@@ -130,7 +149,16 @@ export interface Tags {
 export interface Upload {
     "files": game$0.File[] | null;
     "bytes": number;
-    "excluded": { [_ in string]?: string } | null;
+
+    /**
+     * Excluded has the rule that leaves each file out, whose File names its IgnoreRules.
+     */
+    "excluded": { [_ in string]?: files$0.IgnoreRule } | null;
+
+    /**
+     * IgnoreRules are in the order they are read. The first that covers a file leaves it out.
+     */
+    "ignoreRules": IgnoreRules[] | null;
 }
 
 /**

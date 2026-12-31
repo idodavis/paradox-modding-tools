@@ -516,22 +516,25 @@ with the old one when the game updates.
 
 ![Publish](images/publish.png)
 
-Your mod's Steam Workshop page, as players see it. Click the name, tags, requirements, pictures or description to
+Your mod's Steam Workshop page, as players see it. Click the title, tags, dependencies, gallery or description to
 change them. What you change is saved in your mod as you type, and reaches Steam only when you upload.
 
 - **The description** is written as it looks on Steam, or as BBCode. Export copies or saves it as BBCode or Markdown.
-- **This update**, on the right, holds the mod's version, the game version it is for and the change note. PMT can draft
-  the note from the mod's git history. It lists what the upload will change on Steam, and a click compares a change
-  with Steam's copy.
-- **What an upload sends** counts the files that go up and the ones left out. Review shows each file left out and why.
-  Your own patterns are in the mod's `.workshop-ignore` file. The page itself is in the mod's `.workshop` folder, which
-  is never uploaded.
+- **Update**, on the right, holds the mod's version, the game version it is for and the change note. PMT can draft
+  the note from the mod's git history. **Changes on Steam** lists what the upload will change, and a click compares a
+  change with Steam's copy, script in its colors and pictures side by side.
+- **Upload Contents** lists the files that go up and the ones ignored, each with the rule that ignores it, its file and
+  its line. Your own rules are in the mod's `.workshop-ignore` file. The page itself is in the mod's `.workshop` folder,
+  which is never uploaded.
+- **The upload** shows in the status bar and in every app window, and you can stop it from any. PMT asks before it
+  closes over one, and before it leaves out text you have not saved. It says beforehand what Steam would refuse, such as
+  a description that is too long, and says in words what Steam refused.
 - **Older versions:** a mod can have a second Workshop item for players on an older game version.
 - **Paradox Mods** gives tools no way in. Copy the description with Export › Copy as BBCode, and paste it in the
   Paradox Launcher.
 
 Steam must be running, and signed in to the account that owns the item. A new item stays private until you make it
-public on its Workshop page. PMT never uploads to an item someone else owns, and never publishes an
+public on its Workshop page, which PMT opens in the Steam app. PMT never uploads to an item someone else owns, and never publishes an
 [external mod](#external-mods).
 
 ## Settings

@@ -126,7 +126,7 @@ export const PAGES = {
   },
   publish: {
     title: "Publish",
-    component: () => import("@/pages/publish/ReleasePage.vue"),
+    component: () => import("@/pages/publish/PublishPage.vue"),
     icon: "i-lucide-upload",
     workspace: true,
     start: PUBLISH_START,

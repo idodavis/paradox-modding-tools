@@ -10,17 +10,15 @@ import { useShown } from "@/app/pages";
 import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import SeverityCounts from "@/components/SeverityCounts.vue";
 import { useSeverities } from "@/components/useSeverities";
-import {
-  describeCount,
-  describeError,
-  joinSegments,
-  list,
-  plural,
-  toPageURL,
-  toSentence,
-} from "@/lib/format";
+import { describeCount, describeError, joinSegments, list, plural, toSentence } from "@/lib/format";
 import { reportQuery } from "@/queries/health";
-import { comparisonQuery, steamStatusQuery, uploadStepsQuery } from "@/queries/publish";
+import {
+  comparisonQuery,
+  openItem,
+  steamStatusQuery,
+  uploadStepsQuery,
+  useComparison,
+} from "@/queries/publish";
 import { useUploadStore } from "@/stores/uploads";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@services/health/models";
@@ -55,11 +53,8 @@ const picked = shallowRef("");
 const confirming = shallowRef(false);
 
 const enabled = computed(() => workspace.isOpen());
-const {
-  data: reason,
-  refetch: checkSteam,
-  isLoading: checkingSteam,
-} = useQuery(() => ({ ...steamStatusQuery, enabled: enabled.value }));
+const { data: reason } = useQuery(() => ({ ...steamStatusQuery, enabled: enabled.value }));
+const { mutate: check, isLoading: checking } = useComparison();
 const { severities, findSeverity } = useSeverities();
 const { data: report } = useQuery(() => ({
   ...reportQuery(workspace.listModIds()),
@@ -116,11 +111,11 @@ const label = computed(() => {
 
   return listing.workshopId ? "Upload to Steam" : "Create on Steam";
 });
-const obstacle = computed(() => {
-  if (!listing.title) return "Give the listing a title to upload it.";
-
-  return uploads.running ? "Another listing is uploading. This one can start when it ends." : "";
-});
+const obstacle = computed(() =>
+  uploads.running
+    ? "Another listing is uploading. This one can start when it ends."
+    : (listing.obstacles?.[0] ?? ""),
+);
 const { data: steps } = useQuery(uploadStepsQuery);
 const stepAt = computed(() => steps.value?.findIndex((step) => step === job.value?.step) ?? 0);
 
@@ -144,10 +139,12 @@ function start(): void {
   else submit();
 }
 
-/** open shows a diagnostic in Health. */
+/** open shows a diagnostic in Health, in the view that lists it. */
 function open(diagnostic: Diagnostic): void {
-  const row = String(group.value?.diagnostics?.indexOf(diagnostic));
-  void router.push({ ...healthRoute.value, query: { ...healthRoute.value.query, row } });
+  const patched = report.value?.patch.diagnostics?.indexOf(diagnostic) ?? -1;
+  const row = group.value?.diagnostics?.indexOf(diagnostic);
+  const query = patched < 0 ? { ...healthRoute.value.query, row } : { view: "patch", row: patched };
+  void router.push({ ...healthRoute.value, query });
 }
 
 /** submit writes the listing and uploads it. */
@@ -168,11 +165,9 @@ function submit(): void {
       <div v-if="comparison" class="flex items-center gap-2 text-12 text-dimmed">
         <UIcon name="i-lucide-files" class="size-3.5 shrink-0" />
         <span class="grow truncate">
-          What gets uploaded:
-          <span class="font-medium text-toned tabular-nums"
-            >{{ plural(sentCount, "file") }} sent</span
-          >
-          · {{ describeCount(exclusionCount) }} left out
+          Uploads
+          <span class="font-medium text-toned tabular-nums">{{ plural(sentCount, "file") }}</span>
+          · {{ describeCount(exclusionCount) }} ignored
         </span>
         <UButton
           label="Review"
@@ -252,7 +247,7 @@ function submit(): void {
           color="neutral"
           size="xs"
           :disabled="!listing.workshopId"
-          @click="Browser.OpenURL(toPageURL(listing.workshopId))"
+          @click="openItem(listing.workshopId)"
         />
         <UTooltip text="Dismiss">
           <UButton
@@ -296,6 +291,7 @@ function submit(): void {
         </DiagnosticRow>
       </div>
       <div class="flex gap-2">
+        <UButton label="Cancel" color="neutral" variant="ghost" @click="confirming = false" />
         <UButton
           label="Show in Health"
           :to="healthRoute"
@@ -338,15 +334,17 @@ function submit(): void {
           variant="link"
           size="xs"
           class="shrink-0 p-0 text-11"
-          :loading="checkingSteam"
-          @click="checkSteam()"
+          :loading="checking"
+          @click="check({ modId, key: listingKey })"
         />
       </span>
+      <span v-if="obstacle" class="text-12 text-warning">{{ obstacle }}</span>
       <div class="flex gap-2">
         <USelect
           v-model="visibility"
           :items="VISIBILITIES"
           placeholder="Unchanged"
+          aria-label="Visibility"
           size="lg"
           class="w-34 shrink-0"
         />
@@ -363,7 +361,6 @@ function submit(): void {
         />
       </div>
       <ReuseFiles />
-      <span v-if="obstacle" class="text-center text-11 text-dimmed">{{ obstacle }}</span>
       <span v-if="listing.workshopId" class="text-center text-11 text-dimmed">
         Updates Workshop item {{ listing.workshopId }}
       </span>

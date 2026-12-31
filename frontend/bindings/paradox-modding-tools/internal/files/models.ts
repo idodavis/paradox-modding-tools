@@ -19,6 +19,24 @@ export enum Encoding {
 };
 
 /**
+ * Ignore is a list of ignore rules with gitignore's meaning. A nil Ignore
+ * matches nothing.
+ */
+export type Ignore = IgnoreRule[] | null;
+
+/**
+ * IgnoreRule is one line of ignore rules.
+ */
+export interface IgnoreRule {
+    /**
+     * File is where the line stands, as the caller names it.
+     */
+    "file": string;
+    "line": number;
+    "text": string;
+}
+
+/**
  * Text is a file's text and its encoding, so it is written back the same way.
  */
 export interface Text {

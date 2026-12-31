@@ -29,9 +29,15 @@ func IsBinary(bytes []byte) bool {
 
 // Ignore is a list of ignore rules with gitignore's meaning. A nil Ignore
 // matches nothing.
-type Ignore []ignoreRule
+type Ignore []IgnoreRule
 
-type ignoreRule struct {
+// IgnoreRule is one line of ignore rules.
+type IgnoreRule struct {
+	// File is where the line stands, as the caller names it.
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+
 	glob string
 
 	// negates is set by a leading !, dirOnly by a trailing slash, and
@@ -47,13 +53,15 @@ type ignoreRule struct {
 func ParseIgnore(text string) Ignore {
 	var ignore Ignore
 
+	number := 0
 	for line := range strings.Lines(text) {
+		number++
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 
-		rule := ignoreRule{}
+		rule := IgnoreRule{Line: number, Text: line}
 		rule.glob, rule.negates = strings.CutPrefix(line, "!")
 		rule.glob, rule.dirOnly = strings.CutSuffix(rule.glob, "/")
 		rule.glob, rule.anchored = strings.CutPrefix(rule.glob, "/")
@@ -70,19 +78,25 @@ func ParseIgnore(text string) Ignore {
 // Match reports whether the rules cover a path below the root, given whether
 // it is a folder. A path inside a covered folder is covered.
 func (i Ignore) Match(rel string, dir bool) bool {
+	_, ok := i.Find(rel, dir)
+
+	return ok
+}
+
+// Find returns the rule that covers a path as Match has it, and false where none does.
+func (i Ignore) Find(rel string, dir bool) (IgnoreRule, bool) {
 	for folder := path.Dir(rel); folder != "."; folder = path.Dir(folder) {
-		if i.matchRel(folder, true) {
-			return true
+		if rule, ok := i.findRel(folder, true); ok {
+			return rule, true
 		}
 	}
 
-	return i.matchRel(rel, dir)
+	return i.findRel(rel, dir)
 }
 
-func (i Ignore) matchRel(rel string, dir bool) bool {
-	result := false
-
-	for _, rule := range i {
+func (i Ignore) findRel(rel string, dir bool) (IgnoreRule, bool) {
+	// The last matching rule decides, as in gitignore.
+	for _, rule := range slices.Backward(i) {
 		if rule.dirOnly && !dir {
 			continue
 		}
@@ -92,11 +106,10 @@ func (i Ignore) matchRel(rel string, dir bool) bool {
 			subject = path.Base(rel)
 		}
 
-		// The last matching rule decides, as in gitignore.
 		if ok, _ := doublestar.Match(rule.glob, subject); ok {
-			result = !rule.negates
+			return rule, !rule.negates
 		}
 	}
 
-	return result
+	return IgnoreRule{}, false
 }

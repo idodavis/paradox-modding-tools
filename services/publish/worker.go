@@ -28,6 +28,13 @@ type CopyRequest struct {
 	Listing        Listing   `json:"listing"`
 	Visibility     string    `json:"visibility"`
 	ModWorkshopIDs []string  `json:"modWorkshopIds"`
+
+	// Names are of the mods and DLC that the listing may require, by their Steam id.
+	Names map[string]string `json:"names"`
+
+	// Replaced are the labels of the pictures Steam has another file for, as it was at GalleryAt.
+	Replaced  []string  `json:"replaced"`
+	GalleryAt time.Time `json:"galleryAt"`
 }
 
 const (

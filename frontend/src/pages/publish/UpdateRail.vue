@@ -90,13 +90,12 @@ const hint = computed(() => {
 
 const groups = computed(() => {
   const page = comparison.value?.listing ?? [];
-  const version = (comparison.value?.files ?? []).filter(
-    (difference) => difference.field === "version",
-  );
+  const files = comparison.value?.files ?? [];
+  const version = files.filter((difference) => difference.field === "version");
 
   return [
     ...(page.length ? [{ label: "Page", differences: page }] : []),
-    { label: "Files", differences: version },
+    { label: "Files", differences: version, count: files.length },
   ];
 });
 const fileSummary = computed(() => {
@@ -129,7 +128,7 @@ function change(changes: Partial<Listing>): void {
 <template>
   <aside class="flex h-full w-100 shrink-0 flex-col border-s border-default bg-muted">
     <div class="flex min-h-0 grow flex-col gap-3.5 overflow-y-auto px-4.5 py-4">
-      <span class="text-13 font-semibold text-highlighted">This Update</span>
+      <span class="text-13 font-semibold text-highlighted">Update</span>
 
       <div class="grid grid-cols-2 items-start gap-5">
         <div class="flex min-w-0 flex-col gap-1.5">
@@ -162,7 +161,7 @@ function change(changes: Partial<Listing>): void {
         </div>
         <div class="flex min-w-0 flex-col gap-1.5">
           <UFormField
-            label="For game version"
+            label="Game Version"
             :help="
               state?.install.version ? `Installed game is ${state.install.version}` : undefined
             "
@@ -186,7 +185,7 @@ function change(changes: Partial<Listing>): void {
         </div>
       </div>
 
-      <UFormField label="Change note" :ui="{ label: 'text-12 text-toned', hint: 'flex gap-2' }">
+      <UFormField label="Change Note" :ui="{ label: 'text-12 text-toned', hint: 'flex gap-2' }">
         <template #hint>
           <UButton
             v-for="note in notes ?? []"
@@ -233,9 +232,9 @@ function change(changes: Partial<Listing>): void {
 
       <section v-else class="shrink-0 overflow-hidden rounded-lg border border-default bg-default">
         <div class="flex h-9 items-center gap-2 border-b border-default ps-3 pe-2.5">
-          <span class="grow text-12 font-semibold">What Changes on Steam</span>
+          <span class="grow text-12 font-semibold">Changes on Steam</span>
           <span v-if="comparison?.checkedAt" class="text-11 text-dimmed">
-            checked {{ describeAge(comparison.checkedAt, "short") }}
+            Checked {{ describeAge(comparison.checkedAt, "short") }}.
           </span>
           <UTooltip text="Check again">
             <UButton

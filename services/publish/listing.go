@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 
 	"paradox-modding-tools/internal/engine/game"
 	"paradox-modding-tools/internal/files"
@@ -34,6 +36,9 @@ type Preview struct {
 	URL   string `json:"url"`
 	Video string `json:"video"`
 	Bytes int64  `json:"bytes"`
+
+	// Position is where Steam has it among all the previews of its item, of which PMT lists some.
+	Position uint32 `json:"-"`
 }
 
 // Dependency is one mod dependency declared by a listing's mod.
@@ -60,18 +65,29 @@ type Listing struct {
 	DLC              []string     `json:"dlc"`
 	Dependencies     []Dependency `json:"dependencies"`
 	Archive          string       `json:"archive"`
+
+	// Obstacles are why Steam would refuse the listing, in sentences.
+	Obstacles []string `json:"obstacles,omitempty"`
 }
 
 // Upload lists the files included in and excluded from a listing's next upload.
 type Upload struct {
-	Files    []game.File       `json:"files"`
-	Bytes    int64             `json:"bytes"`
-	Excluded map[string]string `json:"excluded"`
+	Files []game.File `json:"files"`
+	Bytes int64       `json:"bytes"`
+
+	// Excluded has the rule that leaves each file out, whose File names its IgnoreRules.
+	Excluded map[string]files.IgnoreRule `json:"excluded"`
+
+	// IgnoreRules are in the order they are read. The first that covers a file leaves it out.
+	IgnoreRules []IgnoreRules `json:"ignoreRules"`
 }
 
-type ignoredRule struct {
-	ignore files.Ignore
-	reason string
+// IgnoreRules is the ignore rules of one file of the mod, or some of PMT's own.
+type IgnoreRules struct {
+	Name    string       `json:"name"`
+	Reason  string       `json:"reason"`
+	Missing bool         `json:"missing"` // whether the mod has no such file
+	Rules   files.Ignore `json:"rules"`
 }
 
 type uploadArchive struct {
@@ -147,8 +163,65 @@ func (s *Service) findListing(
 	}
 
 	listing, err = loadListingFiles(dir, listing)
+	listing.Obstacles = listObstacles(listing)
 
 	return ws, mod, listing, err
+}
+
+func listObstacles(listing Listing) []string {
+	var obstacles []string
+	if listing.Title == "" {
+		obstacles = append(obstacles, "Give the listing a title to upload it.")
+	}
+
+	// Steam's limits are in bytes, here without the end mark of a text.
+	limits := []struct {
+		subject string
+		text    string
+		bytes   int
+	}{
+		{"The title is", listing.Title, 128},
+		{"The description is", listing.Description, 7999},
+		{"The change note is", listing.Changelog, 7999},
+		{"The tags are", strings.Join(toSentTags(listing), ","), 1024},
+	}
+	for _, limit := range limits {
+		if over := len(limit.text) - limit.bytes; over > 0 {
+			obstacles = append(obstacles, describeExcess(limit.subject, over, limit.bytes)+
+				" Accented and non-Latin letters take 2 or more.")
+		}
+	}
+
+	pictures := []string{listing.Thumbnail}
+	for _, preview := range listing.Previews {
+		pictures = append(pictures, preview.Path)
+	}
+
+	// PMT makes any other picture smaller itself.
+	for _, picture := range pictures {
+		stat, err := os.Stat(picture)
+		if err != nil || !strings.EqualFold(filepath.Ext(picture), ".gif") {
+			continue
+		}
+
+		if over := int(stat.Size()) - (pictureBytes - 1); over > 0 {
+			subject := "The GIF " + filepath.Base(picture) + " is"
+			obstacles = append(obstacles, describeExcess(subject, over, pictureBytes-1))
+		}
+	}
+
+	return obstacles
+}
+
+func describeExcess(subject string, over, limit int) string {
+	unit := "bytes"
+	if over == 1 {
+		unit = "byte"
+	}
+
+	return message.NewPrinter(language.English).Sprintf(
+		"%s %d %s over Steam's limit of %d.", subject, over, unit, limit,
+	)
 }
 
 func resolveListingFolder(modFolder, listingKey string) string {
@@ -488,7 +561,7 @@ func (s *Service) createListing(
 	}
 
 	dir := resolveListingFolder(mod.Folder, listing.Key)
-	if err := s.addPreviews(dir, listing.Previews); err != nil {
+	if err := s.addPreviews(dir, listing.WorkshopID, listing.Previews); err != nil {
 		return Listing{}, err
 	}
 
@@ -655,87 +728,95 @@ func (s *Service) ListUpload(modID, listingKey string) (Upload, error) {
 	}
 	defer func() { _ = src.close() }()
 
-	upload, _, err := s.buildUpload(mod, src)
-
-	return upload, err
+	return s.buildUpload(mod, src)
 }
 
-func (s *Service) buildUpload(
-	mod workspace.Mod, src uploadArchive,
-) (Upload, []ignoredRule, error) {
-	ignoredRules, err := s.buildIgnoredRules(mod)
+func (s *Service) buildUpload(mod workspace.Mod, src uploadArchive) (Upload, error) {
+	ignoreRules, err := buildIgnoreRules(mod.Folder)
 	if err != nil {
-		return Upload{}, nil, err
+		return Upload{}, err
 	}
 
 	walked, err := src.list(mod.ID)
 	if err != nil {
-		return Upload{}, nil, err
+		return Upload{}, err
 	}
 
-	upload := Upload{Files: []game.File{}, Excluded: make(map[string]string)}
+	upload := Upload{
+		Files:       []game.File{},
+		Excluded:    make(map[string]files.IgnoreRule),
+		IgnoreRules: ignoreRules,
+	}
 	for _, file := range walked {
-		if reason, ignored := findIgnoredRule(ignoredRules, file.RelativePath); ignored {
-			upload.Excluded[file.RelativePath] = reason
+		if rule, ignored := findExclusion(ignoreRules, file.RelativePath); ignored {
+			upload.Excluded[file.RelativePath] = rule
 
 			continue
 		}
 
 		stat, err := fs.Stat(src.files, file.RelativePath)
 		if err != nil {
-			return Upload{}, nil, err
+			return Upload{}, err
 		}
 
 		upload.Files = append(upload.Files, file)
 		upload.Bytes += stat.Size()
 	}
 
-	return upload, ignoredRules, nil
+	return upload, nil
 }
 
-func (s *Service) buildIgnoredRules(mod workspace.Mod) ([]ignoredRule, error) {
-	gitignore, err := files.ReadOptionalText(files.Join(mod.Folder, gitignoreFile))
-	if err != nil {
-		return nil, err
-	}
-
-	keepMetadata := "\n!" + game.MetadataFolder + "/"
-	var ignoredRules []ignoredRule
-	for _, ignoreRule := range s.ListIgnoreRules() {
-		if ignoreRule.Rule == gitignoreFile {
-			ignoredRules = append(ignoredRules, ignoredRule{
-				ignore: files.ParseIgnore(gitignore.Text),
-				reason: ignoreRule.Reason,
-			})
-
-			continue
-		}
-
-		ignoredRules = append(ignoredRules, ignoredRule{
-			ignore: files.ParseIgnore(ignoreRule.Rule + keepMetadata),
-			reason: ignoreRule.Reason,
-		})
-	}
-
-	own, err := files.ReadOptionalText(files.Join(mod.Folder, ignoreFile))
-	if err != nil {
-		return nil, err
-	}
-
-	return append(ignoredRules, ignoredRule{
-		ignore: files.ParseIgnore(own.Text),
-		reason: "One of the mod's own ignore rules names it.",
-	}), nil
-}
-
-func findIgnoredRule(ignoredRules []ignoredRule, rel string) (string, bool) {
-	for _, row := range ignoredRules {
-		if row.ignore.Match(rel, false) {
-			return row.reason, true
+func buildIgnoreRules(modFolder string) ([]IgnoreRules, error) {
+	var instructions []string
+	for _, file := range app.ListAgentFiles() {
+		if !strings.HasPrefix(file, ".") {
+			instructions = append(instructions, file)
 		}
 	}
 
-	return "", false
+	ignoreRules := []IgnoreRules{
+		{
+			Name:   "PMT Defaults",
+			Reason: "Files and folders that start with a dot, except " + game.MetadataFolder + ".",
+			Rules:  files.ParseIgnore(".*\n!" + game.MetadataFolder + "/"),
+		},
+		{Name: gitignoreFile, Reason: "The mod's git ignore rules."},
+		{
+			Name:   "Agent Files",
+			Reason: "Instruction files of coding agents.",
+			Rules:  files.ParseIgnore(strings.Join(instructions, "\n")),
+		},
+		{Name: ignoreFile, Reason: "The mod's own rules for uploads."},
+	}
+	for position := range ignoreRules {
+		row := &ignoreRules[position]
+		if row.Rules == nil {
+			file := files.Join(modFolder, row.Name)
+			text, err := files.ReadOptionalText(file)
+			if err != nil {
+				return nil, err
+			}
+
+			row.Missing = !files.IsFile(file)
+			row.Rules = files.ParseIgnore(text.Text)
+		}
+
+		for number := range row.Rules {
+			row.Rules[number].File = row.Name
+		}
+	}
+
+	return ignoreRules, nil
+}
+
+func findExclusion(ignoreRules []IgnoreRules, rel string) (files.IgnoreRule, bool) {
+	for _, row := range ignoreRules {
+		if rule, ignored := row.Rules.Find(rel, false); ignored {
+			return rule, true
+		}
+	}
+
+	return files.IgnoreRule{}, false
 }
 
 func (s *Service) openArchive(

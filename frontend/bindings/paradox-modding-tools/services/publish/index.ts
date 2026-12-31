@@ -17,7 +17,7 @@ export type {
     Dependency,
     Details,
     Difference,
-    IgnoreRule,
+    IgnoreRules,
     Listing,
     Preview,
     Tags,

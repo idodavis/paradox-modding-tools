@@ -78,6 +78,13 @@ export function FetchPreviews(modID: string, listingKey: string): $CancellablePr
 }
 
 /**
+ * HasSteam reports whether the Steam app is on this computer, to open a Workshop item in it.
+ */
+export function HasSteam(): $CancellablePromise<boolean> {
+    return $Call.ByID(1916835691);
+}
+
+/**
  * ImportListing imports an existing Steam Workshop item as an older version listing of modID,
  * archiving its downloaded files to zipPath.
  */
@@ -106,13 +113,6 @@ export function ListChangeNotes(modID: string, listingKey: string): $Cancellable
  */
 export function ListDLC(): $CancellablePromise<$models.DLC[] | null> {
     return $Call.ByID(1174194052);
-}
-
-/**
- * ListIgnoreRules returns the built-in ignore rules for files every upload leaves out.
- */
-export function ListIgnoreRules(): $CancellablePromise<$models.IgnoreRule[] | null> {
-    return $Call.ByID(1447720664);
 }
 
 /**

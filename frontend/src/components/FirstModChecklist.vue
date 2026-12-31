@@ -146,7 +146,7 @@ function hide(): void {
     aria-label="Your first mod"
   >
     <div class="flex items-center gap-2 pb-1.5">
-      <h2 class="text-13 font-semibold">Your first mod</h2>
+      <h2 class="text-13 font-semibold">Your First Mod</h2>
       <span class="text-12 text-dimmed">{{ done }} of {{ rows.length }}</span>
       <span class="flex gap-0.75">
         <span

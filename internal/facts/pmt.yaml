@@ -469,7 +469,7 @@ labels:
     label: References
 
   topic.values:
-    label: Scopes and values
+    label: Scopes and Values
 
   topic.localization:
     label: Localization

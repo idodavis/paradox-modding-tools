@@ -91,7 +91,7 @@ onKeyStroke("Escape", (event) => {
           @click="emit('back')"
         />
       </UTooltip>
-      <span class="shrink-0 text-13 font-semibold text-highlighted">What changes on Steam</span>
+      <span class="shrink-0 text-13 font-semibold text-highlighted">What Changes on Steam</span>
       <span class="truncate text-12 text-dimmed"
         >Steam asked {{ describeAge(comparison.checkedAt, "short") }}</span
       >

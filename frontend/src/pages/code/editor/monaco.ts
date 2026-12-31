@@ -212,7 +212,7 @@ export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
     quickSuggestions: settings.isOn("code.complete")
       ? { other: true, comments: false, strings: true }
       : false,
-    // PMT's predicted text and Copilot's suggestions each check their own.
+    // PMT's inline suggestions and Copilot's each check their own setting.
     inlineSuggest: { enabled: settings.isOn("code.predict") || settings.isOn("agents.completion") },
     parameterHints: { enabled: settings.isOn("code.signature") },
     minimap: { enabled: settings.isOn("code.minimap") },

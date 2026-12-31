@@ -100,7 +100,7 @@ watch(
 const changes = computed(() => status.value?.changes ?? []);
 const sections = computed<Section[]>(() => [
   {
-    title: "Merge conflicts",
+    title: "Merge Conflicts",
     rows: changes.value.filter((file) => file.status === "conflict"),
     side: "conflict",
     all: [],
@@ -214,7 +214,7 @@ const moreActions = computed<DropdownMenuItem[][]>(() => [
   ],
   [
     {
-      label: "Show the Git output",
+      label: "Show the Git Output",
       icon: "i-lucide-terminal",
       onSelect: () => (editor.panel = "output"),
     },

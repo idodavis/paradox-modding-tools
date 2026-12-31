@@ -90,7 +90,7 @@ async function removeInstall(id: string): Promise<void> {
 <template>
   <div class="grid grid-cols-2 gap-6">
     <div class="flex min-w-0 flex-col gap-2.5">
-      <span class="text-12 font-medium text-toned">Added installs</span>
+      <span class="text-12 font-medium text-toned">Added Installs</span>
       <URadioGroup
         v-if="items.length"
         v-model="installId"
@@ -147,12 +147,12 @@ async function removeInstall(id: string): Promise<void> {
     </div>
 
     <div class="flex min-w-0 flex-col gap-2.5">
-      <span class="text-12 font-medium text-toned">Add an install</span>
+      <span class="text-12 font-medium text-toned">Add an Install</span>
       <div
         v-if="detected?.length"
         class="flex flex-col gap-2 rounded-lg border border-default bg-muted px-3 py-2.5"
       >
-        <span class="text-12 text-dimmed">Found on this computer</span>
+        <span class="text-12 text-dimmed">Found on This Computer</span>
         <div v-for="install in detected" :key="install.path" class="flex items-center gap-2">
           <div class="flex min-w-0 grow flex-col gap-px">
             <span class="text-12 font-medium">{{ install.name }} {{ install.version }}</span>

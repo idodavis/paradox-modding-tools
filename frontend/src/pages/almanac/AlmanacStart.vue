@@ -13,7 +13,7 @@ import { useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
 import OriginChip from "@/components/OriginChip.vue";
-import { describeCount, list, toSentence } from "@/lib/format";
+import { describeCount, list } from "@/lib/format";
 import { browserQuery, browserTabsQuery, ownSubjectsQuery } from "@/queries/almanac";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 import type { BrowserSection } from "@services/almanac/models";
@@ -109,7 +109,7 @@ function listSubjects(section: BrowserSection): Node[] {
       <div class="grid items-start gap-8 @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section v-if="goods.tab.value && goods.sections.value?.length" class="flex flex-col gap-3">
           <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
-            {{ toSentence(goods.tab.value.label) }}
+            {{ goods.tab.value.label }}
             <small class="text-12 font-normal text-dimmed">{{
               describeCount(goods.count.value)
             }}</small>
@@ -148,7 +148,7 @@ function listSubjects(section: BrowserSection): Node[] {
         <div class="flex min-w-0 flex-col gap-6">
           <section v-for="shelf in shelves" :key="shelf.label" class="flex flex-col gap-3">
             <h2 class="flex items-baseline gap-2.5 text-16 font-semibold text-highlighted">
-              {{ toSentence(shelf.label) }}
+              {{ shelf.label }}
               <small class="text-12 font-normal text-dimmed">{{
                 describeCount(shelf.count)
               }}</small>
@@ -200,7 +200,7 @@ function listSubjects(section: BrowserSection): Node[] {
           </section>
           <div v-if="own?.length || recent.length" class="grid items-start gap-6 @2xl:grid-cols-2">
             <section v-if="own?.length" class="flex min-w-0 flex-col gap-1">
-              <h2 class="px-2 pb-1.5 text-16 font-semibold text-highlighted">From your mods</h2>
+              <h2 class="px-2 pb-1.5 text-16 font-semibold text-highlighted">From Your Mods</h2>
               <div class="flex max-h-72 flex-col gap-1 overflow-y-auto">
                 <button
                   v-for="row in own"
@@ -226,7 +226,7 @@ function listSubjects(section: BrowserSection): Node[] {
               </div>
             </section>
             <section v-if="recent.length" class="flex min-w-0 flex-col gap-1">
-              <h2 class="px-2 pb-1.5 text-16 font-semibold text-highlighted">Recently opened</h2>
+              <h2 class="px-2 pb-1.5 text-16 font-semibold text-highlighted">Recently Opened</h2>
               <button
                 v-for="row in recent"
                 :key="row.id"

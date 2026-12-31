@@ -71,12 +71,12 @@ const PIXELS = "px" as const;
 const SIDEBAR: { value: string; icon: string; label: string; visual?: string }[] = [
   { value: "explorer", icon: "i-lucide-files", label: "Explorer", visual: "Explorer" },
   { value: "search", icon: "i-lucide-search", label: "Search" },
-  { value: "git", icon: "i-lucide-git-compare", label: "Source control" },
+  { value: "git", icon: "i-lucide-git-compare", label: "Source Control" },
   { value: "entries", icon: "i-lucide-shapes", label: "Definitions", visual: "Structure" },
 ];
 const PANEL = [
   { value: "problems", label: "Problems" },
-  { value: "output", label: "Git output", git: true }, // shown only while a folder of the workspace is in a repository
+  { value: "output", label: "Git Output", git: true }, // shown only while a folder of the workspace is in a repository
   { value: "terminal", label: "Terminal" },
 ] as const;
 const COMPARES = {
@@ -683,7 +683,7 @@ function collapseAll(): void {
                       <UIcon
                         :name="externalOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
                         class="size-3.5 shrink-0"
-                      />External mods<span class="ms-1 truncate font-normal text-dimmed"
+                      />External Mods<span class="ms-1 truncate font-normal text-dimmed"
                         >read only</span
                       >
                     </button>
@@ -741,7 +741,7 @@ function collapseAll(): void {
                         :name="gameOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
                         class="size-3.5"
                       />
-                      Game files<span class="ms-1 truncate font-normal text-dimmed">read only</span>
+                      Game Files<span class="ms-1 truncate font-normal text-dimmed">read only</span>
                     </button>
                     <UTooltip text="Open in its own window">
                       <UButton

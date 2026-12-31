@@ -67,7 +67,7 @@ const { mutate: create, isLoading: creating } = useMutation({
 
 <template>
   <UModal
-    title="Create a mod"
+    title="Create a Mod"
     description="A descriptor, the game's mod folders and a localization file."
     @update:open="(open) => !open && emit('close')"
   >
@@ -103,7 +103,7 @@ const { mutate: create, isLoading: creating } = useMutation({
           />
         </UFormField>
         <div class="grid grid-cols-2 gap-4">
-          <UFormField label="Localization language">
+          <UFormField label="Localization Language">
             <USelect
               v-model="language"
               :items="languages ?? []"

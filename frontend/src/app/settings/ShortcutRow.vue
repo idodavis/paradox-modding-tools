@@ -68,7 +68,7 @@ function refuse(kbds: string[]): string {
     <span
       v-if="isChanged"
       class="absolute -start-3.5 size-1.5 rounded-full bg-primary"
-      title="Changed by you"
+      title="Modified"
     />
     <UFormField
       class="px-0"

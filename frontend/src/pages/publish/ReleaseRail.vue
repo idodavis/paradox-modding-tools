@@ -127,7 +127,7 @@ function change(changes: Partial<Listing>): void {
 <template>
   <aside class="flex h-full w-100 shrink-0 flex-col border-s border-default bg-muted">
     <div class="flex min-h-0 grow flex-col gap-3.5 overflow-y-auto px-4.5 py-4">
-      <span class="text-13 font-semibold text-highlighted">This update</span>
+      <span class="text-13 font-semibold text-highlighted">This Update</span>
 
       <div class="grid grid-cols-2 items-start gap-5">
         <div class="flex min-w-0 flex-col gap-1.5">
@@ -231,7 +231,7 @@ function change(changes: Partial<Listing>): void {
 
       <section v-else class="shrink-0 overflow-hidden rounded-lg border border-default bg-default">
         <div class="flex h-9 items-center gap-2 border-b border-default ps-3 pe-2.5">
-          <span class="grow text-12 font-semibold">What changes on Steam</span>
+          <span class="grow text-12 font-semibold">What Changes on Steam</span>
           <span v-if="comparison?.checkedAt" class="text-11 text-dimmed">
             checked {{ describeAge(comparison.checkedAt, "short") }}
           </span>

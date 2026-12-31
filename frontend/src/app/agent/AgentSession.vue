@@ -979,7 +979,7 @@ function describeSource(source = ""): string {
                         v-if="picker.category === 'model'"
                         class="flex flex-col items-start gap-1.5 border-t border-default px-3 py-2.5"
                       >
-                        <span class="text-13 font-semibold">This session</span>
+                        <span class="text-13 font-semibold">This Session</span>
                         <p v-if="session.usage?.cost" class="text-12 text-toned tabular-nums">
                           {{ describeCost(session.usage.cost) }} at API prices so far
                         </p>

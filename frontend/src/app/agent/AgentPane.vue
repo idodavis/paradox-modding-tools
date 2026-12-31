@@ -487,7 +487,7 @@ async function sendToolPrompt({ text }: ToolPrompt): Promise<void> {
         <UButton label="Start" size="xs" @click="agent.start(row.id)" />
       </div>
       <template v-if="recent.length">
-        <span class="mt-2 text-11 font-semibold text-dimmed">Recent sessions</span>
+        <span class="mt-2 text-11 font-semibold text-dimmed">Recent Sessions</span>
         <button
           v-for="{ record, line } in recent"
           :key="record.id"

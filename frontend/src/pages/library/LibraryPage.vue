@@ -165,7 +165,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
           <div class="flex flex-col gap-3.5 rounded-lg border border-default bg-muted p-6">
             <UIcon name="i-lucide-file-plus" class="size-5 text-dimmed" />
             <div class="flex flex-col gap-1">
-              <h2 class="text-16">Make a new mod</h2>
+              <h2 class="text-16">Make a New Mod</h2>
               <p class="text-13 text-toned">
                 Pick the game and name your mod. PMT makes its folders, its descriptor and a
                 localization file, then opens it in Code.
@@ -195,7 +195,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
           <div class="flex flex-col gap-3.5 rounded-lg border border-default bg-muted p-6">
             <UIcon name="i-lucide-folder" class="size-5 text-dimmed" />
             <div class="flex flex-col gap-1">
-              <h2 class="text-16">Work on a mod I have</h2>
+              <h2 class="text-16">Work on a Mod I Have</h2>
               <p class="text-13 text-toned">
                 Choose your mod's folder. PMT sets up a workspace with it and its game, and Health
                 lists its problems.
@@ -212,7 +212,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
 
         <section class="flex flex-col gap-2.5">
           <div class="flex items-center gap-2">
-            <span class="text-13 font-semibold">Found on this computer</span>
+            <span class="text-13 font-semibold">Found on This Computer</span>
             <span class="text-12 text-dimmed">
               PMT reads each game's files from its install. Nothing is changed in them.
             </span>
@@ -297,7 +297,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
         <div class="grid grid-cols-3 gap-6">
           <div class="flex min-w-0 flex-col gap-2">
             <span class="flex items-center gap-1 text-12 font-medium text-toned">
-              Load order
+              Load Order
               <TermInfo term="load order" />
             </span>
             <div class="flex flex-wrap gap-1.5">
@@ -307,7 +307,7 @@ function describeMenu(record: Workspace): DropdownMenuItem[] {
           </div>
           <div class="flex min-w-0 flex-col gap-2">
             <span class="flex items-center gap-1 text-12 font-medium text-toned">
-              Game documentation
+              Game Documentation
               <TermInfo term="game documentation" />
             </span>
             <button

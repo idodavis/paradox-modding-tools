@@ -32,7 +32,7 @@ const STEPS = [
 
 const COLUMNS = [
   {
-    title: "With the game's documentation",
+    title: "With the Game's Documentation",
     icon: "i-lucide-check",
     color: "text-success",
     lines: [
@@ -43,7 +43,7 @@ const COLUMNS = [
     ],
   },
   {
-    title: "Works without it",
+    title: "Works Without It",
     icon: "i-lucide-dot",
     color: "text-dimmed",
     lines: [
@@ -63,7 +63,7 @@ const name = computed(() => games.value?.find((row) => row.id === game)?.name ??
 <template>
   <UModal
     v-model:open="open"
-    title="Get the game's documentation"
+    title="Get the Game's Documentation"
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>

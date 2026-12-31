@@ -11,14 +11,14 @@ import { useZip, ZIP } from "./workshop";
 /** MODES holds the dialog's words for each way of adding a listing. */
 const MODES = {
   create: {
-    title: "New listing for an older game version",
+    title: "New Listing for an Older Game Version",
     description:
       "A separate Workshop item for players on an older game. Its files come from a zip, not the mod's folder.",
     zip: "Zip with its files",
     action: "Create listing",
   },
   import: {
-    title: "Import a listing from the Workshop",
+    title: "Import a Listing from the Workshop",
     description:
       "Takes an item that is on the Workshop into this mod as an older listing, with its page and files.",
     zip: "Save its files as",

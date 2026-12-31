@@ -24,18 +24,16 @@ export const GAMES: readonly { id: string; icon: string }[] = [
 
 const GAME_THEME = "game";
 
-/** Names the texts of a setting, beside its label, that a search finds it by. */
+/** The texts of a setting or a command, beside its label, that a search finds it by. */
 export const SETTING_TEXTS = [
-  "section",
-  "heading",
-  "description",
-  "words",
-  "choices.label",
-  "choices.value",
+  { name: "name", getFn: listNames },
+  ...["prefix", "section", "heading", "description", "words", "choices.label", "choices.value"].map(
+    (name) => ({ name }),
+  ),
 ];
 
 const THEMES: readonly Choice[] = [
-  { value: GAME_THEME, label: "The game's own" },
+  { value: GAME_THEME, label: "Game Theme" },
   { value: "pmt", label: "PMT" },
   { value: "catppuccin", label: "Catppuccin" },
   { value: "one", label: "One" },
@@ -59,6 +57,13 @@ const SIMPLE_HIDES = new Set([
   "hover.details",
 ]);
 
+/** Returns the full name a row is shown by, as "Theme: Color Mode", with its colon and without. */
+function listNames(row: { prefix?: string; heading?: string; label?: string }): string[] {
+  const name = `${row.prefix || `${row.heading ?? ""}:`} ${row.label}`;
+
+  return [name, name.replace(":", "")];
+}
+
 /** Returns the URL of a game's icon, or "" if the app has none. */
 export function gameIcon(id: string): string {
   return GAMES.find((row) => row.id === id)?.icon ?? "";
@@ -74,7 +79,10 @@ export const useSettingsStore = defineStore("settings", () => {
       theme: THEMES,
       page: TOOL_CHOICES,
       pages: TOOL_CHOICES,
-      checks: checks.value?.map(({ code, label }) => ({ value: code, label })),
+      // What the game logged itself is listed among the checks with no topic, and has no switch.
+      checks: checks.value
+        ?.filter(({ topic }) => topic)
+        .map(({ code, label }) => ({ value: code, label })),
     };
 
     return (listed.value ?? []).map((row) => ({

@@ -114,7 +114,7 @@ games Steam installed, and you can add one by hand. Add a mod folder you have or
 mods that are not yours, to check yours against: see [External mods](#external-mods). You can change all of it later in
 Settings.
 
-**Make a new mod** is the short way in. Pick the game, name the mod and choose the language of its text. PMT shows the
+**Make a New Mod** is the short way in. Pick the game, name the mod and choose the language of its text. PMT shows the
 folder it will make, then makes the descriptor, the game's mod folders and a localization file, and opens Code. The
 mod goes in the game's mod folder. CK3 can read a mod from any other folder too; Victoria 3 and EU5 read local mods
 only from there.
@@ -156,7 +156,7 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
   scripted effects and triggers among them.
 - **Problems** are underlined as you type, such as an effect in the wrong scope, a key that nothing defines, a missing
   localization key or a brace left open. Many have a quick fix. The Problems panel (Ctrl J) lists them for the open
-  files, with the conflicts Health found in them. Settings turns each check on or off.
+  files, with the conflicts Health found in them. **Health Checks**, in Settings, turns each check on or off.
 - **Override one definition:** right-click it in a vanilla file to copy just that one into your mod. Where the game has
   entry modes, the copy starts with `REPLACE:`.
 - **Rename** (F2) changes a key in every file of your mods, with the localization keys the game makes from it.
@@ -368,15 +368,15 @@ PMT makes the three work as alike as they allow. These are the differences:
 
 ### Settings for agents
 
-![Settings › Agents and tools](images/settings-agents.png)
+![Settings › Agents](images/settings-agents.png)
 
-**Settings › Agents and tools** has four tabs:
+**Settings › Agents** has four tabs:
 
 - **Agents:** install or update each, sign in, and pick the models a chat and a quick job start on.
-- **Files:** the agent folder, and every instruction file and skill, from your home folder, the agent folder and each
+- **Sessions:** the agent folder, and every instruction file and skill, from your home folder, the agent folder and each
   mod, with what each agent does with it.
 - **Permissions:** what you always allow, and Claude's shell rules.
-- **Outside PMT:** how to give PMT's tools to an agent you run yourself, such as Claude Code in a terminal.
+- **MCP:** how to give PMT's tools to an agent you run yourself, such as Claude Code in a terminal.
 
 ## Almanac
 
@@ -458,7 +458,7 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 
 - **Compatibility:** where your mods conflict with each other and with vanilla, and whose copy the game uses.
 - **Mods:** what is wrong inside each mod.
-- **Error log:** what the game wrote to `error.log` the last time it ran.
+- **Error Log:** what the game wrote to `error.log` the last time it ran.
 
 | Severity | What it costs you |
 |---|---|
@@ -469,7 +469,7 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 
 - **Open any row** to read what is wrong, why the game uses the copy it does, and what to do. You see each copy and can
   compare the two. You can ignore the conflicts between two mods.
-- **How the game picks a copy**, at the top of Compatibility, explains the rules of your game. In all three, the load
+- **How the Game Picks a Copy**, at the top of Compatibility, explains the rules of your game. In all three, the load
   order decides only files two mods have at the same path, and in EU5 also GUI types and templates. Most conflicts
   between definitions are decided by other rules, such as file names and entry modes.
 - **Try another load order:** drag the mods to see what would change before you save it. Where another order fixes a
@@ -486,7 +486,7 @@ What is wrong with your mods, and what to do about it. Three panels, the worst f
 
 What a game patch changed, and what that breaks in your mods.
 
-- **Your mods** compares each mod's game version with the game's version now, and lists:
+- **Your Mods** compares each mod's game version with the game's version now, and lists:
   - the effects, triggers, modifiers and other keys the mod uses that were removed or renamed, each with the line it is
     on;
   - the vanilla files the mod replaces and the definitions it overrides that have changed, each beside vanilla's new
@@ -504,9 +504,9 @@ What a game patch changed, and what that breaks in your mods.
 
 ![A version's script changes](images/patch-center-changes.png)
 
-- **Script changes** and **Data types** list every effect, trigger, event target, scope type, modifier, on action and
+- **Script Changes** and **Data Types** list every effect, trigger, event target, scope type, modifier, on action and
   data function the version added, changed or removed. Open one to see what it takes and what changed in each version.
-- **Game files** lists every file the version added, changed or removed, and marks the ones your mods replace.
+- **Game Files** lists every file the version added, changed or removed, and marks the ones your mods replace.
 
 Victoria 3's and EU5's digests are written by their Modding Co-ops. CK3 has none, so PMT ships its own comparison:
 every change from 1.19 on, and the script changes of 1.0.3 to 1.10.2. For any game, PMT also compares the new version
@@ -541,14 +541,20 @@ public on its Workshop page. PMT never uploads to an item someone else owns, and
 Open it from the gear menu in the top bar, or with Ctrl ,. The gear menu also switches the theme, lists the keyboard
 shortcuts and opens Help.
 
-- **App**, for every workspace: the theme (PMT, VS Code Modern, Catppuccin, One, Pierre, JetBrains, or one for each
-  game), light or dark, the size of everything, the pages shown, a simple interface that hides Code's advanced parts,
-  guidance for new modders, keyboard shortcuts, the Terminal's shell, and [Agents and tools](#settings-for-agents).
-- **Code**, for every workspace: the editor, the explorer, the language features, the Visual view and the wiki. The
-  checks that mark problems are kept for each workspace.
-- **Workspace:** its name, localization language and first page, its game install, and its mods in load order. Each
-  mod's card has its color, calendar, Workshop link, what an upload leaves out, and its
+- **General:** the pages shown, what a workspace opens with, messages about errors, a simple interface that hides Code's
+  advanced parts, and guidance for new modders.
+- **Appearance:** the theme (PMT, VS Code Modern, Catppuccin, One, Pierre Soft, JetBrains, or one for each game), light or
+  dark, with high contrast or without, and the size of everything.
+- **Editor:** its font, how you type, what it suggests and what it shows.
+- **Health Checks:** each check by its topic, on or off.
+- **Tools:** the explorer, the Wiki, the Visual view and the Terminal's shell.
+- **Keyboard Shortcuts:** every command with its keys, which you can change.
+- **Agents:** see [Settings for agents](#settings-for-agents).
+- **The open workspace**, by its name: its name, localization language and game install, and every setting that has a value
+  of its own there. The menu at the end of a setting's row gives it one.
+- **Mods and Load Order:** the workspace's mods. Each mod's card has its color, calendar, Workshop link and its
   [external mod](#external-mods) switch.
+- **Modified:** every setting you changed, each with a way back.
 
 ## Pop-out windows
 
@@ -569,7 +575,7 @@ workspace to check your mod against them, or to read how they do something.
   your game.
 - **Read only:** PMT never changes, publishes or runs git in an external mod. To change one, make a mod of your own for
   the changes.
-- **A Workshop copy is always external.** Any other mod has an **External mod** switch on its card in Settings. Turn it
+- **A Workshop copy is always external.** Any other mod has an **External Mod** switch on its card in Settings. Turn it
   off for a mod that is yours.
 - **Health** still finds where your mods conflict with them, and counts only your own mods in its totals.
 - **Publish** holds external mods back. If you pick one, it explains how to publish a version of your own. A mod whose
@@ -589,7 +595,7 @@ workspace to check your mod against them, or to read how they do something.
 | Patch Center's script changes | From PMT's own comparison | From the Modding Co-op's digest | From the Modding Co-op's digest |
 | Almanac | Events, goods, buildings, innovations | Events, goods, buildings, technologies | Events, goods, buildings, advances |
 
-Health's **How the game picks a copy** has each game's rules in full.
+Health's **How the Game Picks a Copy** has each game's rules in full.
 
 ## Windows and Linux
 

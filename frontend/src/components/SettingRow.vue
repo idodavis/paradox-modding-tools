@@ -3,13 +3,11 @@ import type { SelectItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
 import { computed } from "vue";
 
-import { matchQuery, plural } from "@/lib/format";
-import { checksQuery, topicsQuery } from "@/queries/health";
+import { plural } from "@/lib/format";
 import { installedShellsQuery } from "@/queries/terminal";
 import { useSettingsStore } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 
-import ChoiceGallery from "./ChoiceGallery.vue";
 import { pickPath } from "./FileSelector.vue";
 import ValueField from "./ValueField.vue";
 
@@ -18,7 +16,7 @@ const {
   isForApp = false,
   isCompared = false,
   isHighlighted = false,
-  search = "",
+  isAway = false,
 } = defineProps<{
   settingKey: string;
   /** Whether the row leaves the open workspace's own value alone. */
@@ -26,8 +24,8 @@ const {
   /** Whether the row says the value used everywhere, in place of its description. */
   isCompared?: boolean;
   isHighlighted?: boolean;
-  /** What the health checks are narrowed to, where it finds any. */
-  search?: string;
+  /** Whether the row stands off its own page, where its name alone would not say what it sets. */
+  isAway?: boolean;
 }>();
 const emit = defineEmits<{
   /** The setting's own place on a page is asked for. */
@@ -41,12 +39,21 @@ const FIELD_KINDS: Record<string, "switch" | "number" | "port" | "text"> = {
   font: "text",
 };
 
+/** The control beside the words, or under them where both do not fit. */
+const BESIDE =
+  "flex-wrap gap-y-1.5 px-0 *:first:grow *:first:basis-56 *:last:max-w-full *:last:shrink-0";
+
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 
 const setting = computed(() => settings.find(settingKey));
-// The control stands under the words.
-const isWide = computed(() => ["theme", "checks"].includes(setting.value?.type ?? ""));
+const name = computed(() => {
+  const { heading, label } = setting.value ?? {};
+
+  return (isAway && heading ? `${heading}: ${label}` : label) ?? "";
+});
+// The cards of the themes stand under the words.
+const isWide = computed(() => setting.value?.type === "theme");
 const value = computed(() =>
   isForApp ? settings.appValue(settingKey) : settings.value(settingKey),
 );
@@ -62,7 +69,7 @@ const description = computed(() =>
   [
     isHidden.value && "Off in the simple interface.",
     isOwn.value && !isCompared && `Set for ${workspaceName.value} alone.`,
-    isCompared ? `Everywhere: ${describeEverywhere()}` : setting.value?.description,
+    isCompared ? `All workspaces:${describeEverywhere()}` : setting.value?.description,
   ]
     .filter(Boolean)
     .join(" "),
@@ -77,10 +84,10 @@ const menu = computed(() => [
 ]);
 
 const PREVIEW_LINES = [
-  { color: "bg-(--syn-name)", width: "w-3/5" },
-  { color: "bg-(--syn-field)", width: "ms-2 w-2/5" },
-  { color: "bg-(--syn-string)", width: "ms-2 w-1/2" },
-  { color: "bg-(--syn-comment)", width: "ms-2 w-1/3" },
+  "w-1/3 bg-(--accent)",
+  "w-3/4 bg-(--syn-name)",
+  "w-1/2 bg-(--syn-string)",
+  "w-3/5 bg-(--syn-field)",
 ];
 const theme = computed(() => settings.theme());
 
@@ -90,20 +97,9 @@ const pages = computed(() =>
   offered.value.map((choice) => ({ ...choice, disabled: choice.value === value.value })),
 );
 
-const { data: checks } = useQuery(checksQuery);
-const { data: topics } = useQuery(topicsQuery);
-const off = computed(() => settings.list(settingKey));
-const checkGroups = computed(() => {
-  const found = checks.value?.filter((row) => matchQuery(search, row.label, row.code));
-  const shown = found?.length ? found : checks.value;
-
-  return (topics.value ?? [])
-    .map(({ key, label }) => ({ label, checks: shown?.filter((row) => row.topic === key) ?? [] }))
-    .filter((group) => group.checks.length);
-});
-
 // The two choices of a shell that are no path. The setting holds the first as "".
 const DEFAULT_SHELL = "default";
+const AUTO_SHELL = "Auto-detect";
 const OTHER_SHELL = "other";
 const { data: installedShells } = useQuery(() => ({
   ...installedShellsQuery,
@@ -115,7 +111,7 @@ const shells = computed<SelectItem[]>(() => {
 
   return [
     {
-      label: "Found by PMT",
+      label: AUTO_SHELL,
       description: installed[0]?.name ?? "No shell was found",
       value: DEFAULT_SHELL,
     },
@@ -137,6 +133,20 @@ const { mutate: writeShell } = useMutation({
   },
 });
 
+/** Gives the keyboard to the card that was clicked, which the browser does not. */
+function focusCard({ target }: MouseEvent): void {
+  (target as Element).closest("label")?.querySelector<HTMLElement>("[role=radio]")?.focus();
+}
+
+/** Picks the card before or after the one that has the keyboard, round the ends. */
+function stepCard(event: KeyboardEvent, steps: number): void {
+  const group = event.currentTarget as Element;
+  const cards = [...group.querySelectorAll<HTMLElement>("[role=radio]")];
+  const next = cards.at((cards.indexOf(event.target as HTMLElement) + steps) % cards.length);
+  next?.focus();
+  next?.click();
+}
+
 function write(text: string): void {
   settings.write(settingKey, text, isForApp ? "" : undefined);
 }
@@ -148,7 +158,7 @@ function describeEverywhere(): string {
   if (setting.value?.type === "checks") return `${plural(items.length, "check")} off`;
   const names = offered.value.filter((choice) => items.includes(choice.value));
 
-  return names.map((choice) => choice.label).join(", ") || text || "Found by PMT";
+  return names.map((choice) => choice.label).join(", ") || text || AUTO_SHELL;
 }
 </script>
 
@@ -166,14 +176,14 @@ function describeEverywhere(): string {
       v-if="isChanged"
       class="absolute -start-3.5 size-1.5 rounded-full bg-primary"
       :class="isWide && 'mt-3.5'"
-      title="Changed by you"
+      title="Modified"
     />
     <ValueField
       v-if="FIELD_KINDS[setting.type]"
-      class="px-0 *:last:shrink-0"
+      :class="BESIDE"
       :kind="FIELD_KINDS[setting.type]!"
       :value="isHidden ? 'false' : value"
-      :label="setting.label"
+      :label="name"
       :help="description"
       :disabled="isHidden"
       :min="setting.min"
@@ -182,8 +192,8 @@ function describeEverywhere(): string {
     />
     <UFormField
       v-else
-      class="px-0 *:last:shrink-0"
-      :label="setting.label"
+      :class="isWide ? 'px-0' : BESIDE"
+      :label="name"
       :description="description"
       :orientation="isWide ? 'vertical' : 'horizontal'"
       :ui="{ root: 'py-1.75', label: 'text-13 text-highlighted' }"
@@ -193,6 +203,11 @@ function describeEverywhere(): string {
         :model-value="value"
         :items="offered"
         :content="false"
+        :ui="{
+          list: '@max-3xl:h-auto @max-3xl:flex-wrap',
+          indicator: '@max-3xl:hidden',
+          trigger: '@max-3xl:data-[state=active]:bg-accented',
+        }"
         @update:model-value="write(String($event))"
       />
       <USelect
@@ -225,84 +240,55 @@ function describeEverywhere(): string {
         }"
         @update:model-value="writeShell(String($event))"
       />
-      <ChoiceGallery
+      <div
         v-else-if="setting.type === 'theme'"
-        :choices="offered"
-        :value="value"
-        :title="setting.label"
-        shape="wide"
-        @pick="write"
+        @click="focusCard"
+        @keydown.capture.up.left.prevent.stop="stepCard($event, -1)"
+        @keydown.capture.down.right.prevent.stop="stepCard($event, 1)"
       >
-        <template #tile="{ choice }">
-          <div
-            :data-theme="`${settings.resolveFamily(choice.value)}-${theme.dark ? 'dark' : 'light'}`"
-            :data-contrast="theme.contrast ? 'high' : undefined"
-            class="flex size-full flex-col bg-(--bg-1)"
-          >
-            <div class="flex h-1/5 items-center gap-1 border-b border-(--line-1) bg-(--bg-2) px-1">
-              <span class="size-1.5 rounded-[2px] bg-(--accent)" />
-              <span class="h-0.5 w-3 rounded-full bg-(--fg-2)" />
-              <span class="h-0.5 w-3 rounded-full bg-(--fg-3)" />
-            </div>
-            <div class="flex min-h-0 grow">
-              <div
-                class="flex w-1/4 flex-col gap-1 border-e border-(--line-1) bg-(--bg-2) py-1 ps-1"
-              >
-                <span
-                  v-for="n in 3"
-                  :key="n"
-                  class="h-0.5 w-3/4 rounded-full"
-                  :style="{ background: `var(--o${n})` }"
-                />
-              </div>
-              <div class="flex grow flex-col justify-center gap-1 bg-(--bg-0) px-1.5">
-                <span
-                  v-for="line in PREVIEW_LINES"
-                  :key="line.color"
-                  class="h-0.5 rounded-full"
-                  :class="[line.color, line.width]"
-                />
-              </div>
-            </div>
-            <div class="flex h-1/5 items-center gap-1 border-t border-(--line-1) bg-(--bg-1) px-1">
-              <span class="h-1.5 w-3 rounded-[2px] bg-(--accent)" />
-              <span class="h-1.5 w-1.5 rounded-[2px] bg-(--red)" />
-              <span class="h-1.5 w-1.5 rounded-[2px] bg-(--orange)" />
-            </div>
-          </div>
-        </template>
-      </ChoiceGallery>
-      <UCollapsible v-else-if="setting.type === 'checks'" :key="search" :default-open="!!search">
-        <UButton
-          :label="`${(checks?.length ?? 0) - off.length} of ${plural(checks?.length ?? 0, 'check')} shown`"
-          trailing-icon="i-lucide-chevron-down"
-        />
-        <template #content>
-          <div v-for="group in checkGroups" :key="group.label" class="mt-3">
-            <h3 class="text-13 font-medium text-highlighted">{{ group.label }}</h3>
-            <div class="mt-1 flex flex-col divide-y divide-accented *:px-0">
-              <ValueField
-                v-for="check in group.checks"
-                :key="check.code"
-                kind="switch"
-                :value="String(!off.includes(check.code))"
-                :label="check.label"
-                :help="check.description"
-                @update:value="settings.writeItem(settingKey, check.code, $event !== 'true')"
+        <URadioGroup
+          :aria-label="setting.label"
+          :model-value="value"
+          :items="offered"
+          variant="card"
+          indicator="hidden"
+          orientation="horizontal"
+          :ui="{
+            fieldset: 'grid max-w-160 grid-cols-3 gap-2.5 @3xl:grid-cols-5',
+            item: 'cursor-pointer gap-0 rounded-lg border-2 border-transparent bg-transparent p-1 text-toned has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-data-[state=checked]:bg-transparent has-data-[state=checked]:text-highlighted',
+            label: 'w-full text-11 text-inherit',
+          }"
+          @update:model-value="write(String($event))"
+        >
+          <template #label="{ item }">
+            <span
+              :data-theme="`${settings.resolveFamily(item.value)}-${theme.dark ? 'dark' : 'light'}`"
+              :data-contrast="theme.contrast ? 'high' : undefined"
+              class="mb-1 flex h-13 flex-col justify-center gap-1.25 rounded-md border border-(--line-2) bg-(--bg-0) px-2"
+            >
+              <span
+                v-for="line in PREVIEW_LINES"
+                :key="line"
+                class="h-0.75 rounded-full"
+                :class="line"
               />
-            </div>
-          </div>
-        </template>
-      </UCollapsible>
+            </span>
+            {{ item.label }}
+          </template>
+        </URadioGroup>
+      </div>
       <UButton
-        v-else
+        v-else-if="isAway"
         label="Open"
         trailing-icon="i-lucide-arrow-right"
         :aria-label="`Open ${setting.label}`"
         @click="emit('open')"
       />
+      <span v-else class="text-12 text-toned"
+        >{{ offered.length - settings.list(settingKey).length }} of {{ offered.length }} on</span
+      >
     </UFormField>
-    <UTooltip :text="isOwn ? 'As everywhere' : 'Back to PMT\'s own value'">
+    <UTooltip :text="isOwn ? 'Use the value for all workspaces' : 'Reset to default'">
       <UButton
         icon="i-lucide-rotate-ccw"
         variant="ghost"

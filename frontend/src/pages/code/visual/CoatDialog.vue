@@ -32,7 +32,7 @@ const { mutate: create } = useMutation({
 
 <template>
   <UModal
-    title="New coat of arms"
+    title="New Coat of Arms"
     description="A coat on the game's solid pattern to make your own, or one the game's coat designer copied."
     :ui="{ content: 'sm:max-w-xl' }"
     :close="{ onClick: () => emit('close', null) }"

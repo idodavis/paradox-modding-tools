@@ -43,7 +43,7 @@ import { BACK_LABEL, IS_MAIN_WINDOW, THIS_ROW, THIS_WINDOW } from "./windows";
 const createMod = useOverlay().create(CreateModForm);
 
 /** The headings that Settings lists the commands under, in its order. */
-export const HEADINGS = ["Files and tabs", "Views", "Workspaces and mods", "PMT"] as const;
+export const HEADINGS = ["Files and Tabs", "Views", "Workspaces and Mods", "PMT"] as const;
 
 /** A Command is one command: a menu item whose id names its area, such as `editor.save`. */
 export type Command = Omit<CommandPaletteItem, "kbds"> & {
@@ -121,7 +121,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.save",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Save",
     prefix: "Code:",
     icon: "i-lucide-save",
@@ -131,7 +131,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.saveAll",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Save all",
     prefix: "Code:",
     icon: "i-lucide-save-all",
@@ -141,7 +141,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.close",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Close the tab",
     icon: "i-lucide-x",
     kbds: ["meta", "W"],
@@ -154,7 +154,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.splitRight",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Split right",
     prefix: "Code:",
     icon: "i-lucide-columns-2",
@@ -164,7 +164,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.splitDown",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Split down",
     prefix: "Code:",
     icon: "i-lucide-rows-2",
@@ -173,7 +173,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.moveToNextGroup",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Move the editor into the next group",
     prefix: "Code:",
     icon: "i-lucide-arrow-right-to-line",
@@ -182,7 +182,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.format",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Format document",
     prefix: "Code:",
     icon: "i-lucide-align-left",
@@ -192,7 +192,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.foldAll",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Fold all in the file",
     prefix: "Code:",
     icon: "i-lucide-fold-vertical",
@@ -201,7 +201,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.unfoldAll",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Unfold all in the file",
     prefix: "Code:",
     icon: "i-lucide-unfold-vertical",
@@ -210,7 +210,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.find",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Find in the file",
     icon: "i-lucide-search",
     kbds: ["meta", "F"],
@@ -229,7 +229,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.goToFile",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Go to file",
     icon: "i-lucide-file-search",
     kbds: ["meta", "P"],
@@ -238,7 +238,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.back",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Go back",
     icon: "i-lucide-arrow-left",
     kbds: ["alt", "arrowleft"],
@@ -247,7 +247,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.forward",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Go forward",
     icon: "i-lucide-arrow-right",
     kbds: ["alt", "arrowright"],
@@ -296,7 +296,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.undo",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Undo",
     icon: "i-lucide-undo-2",
     kbds: ["meta", "Z"],
@@ -305,7 +305,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "editor.redo",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Redo",
     icon: "i-lucide-redo-2",
     kbds: ["meta", "Y"],
@@ -315,7 +315,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.new",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "New file",
     icon: "i-lucide-file-plus",
     when: canChange,
@@ -323,7 +323,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.newFolder",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "New folder",
     icon: "i-lucide-folder-plus",
     when: canChange,
@@ -331,7 +331,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.rename",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Rename",
     icon: "i-lucide-pencil",
     when: canChange,
@@ -351,7 +351,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.delete",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Delete",
     icon: "i-lucide-trash-2",
     color: "error",
@@ -360,7 +360,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.copyPath",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Copy the path",
     icon: "i-lucide-copy",
     when: hasFile,
@@ -368,7 +368,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.reveal",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Show in the file manager",
     icon: "i-lucide-folder-open",
     when: hasFile,
@@ -376,7 +376,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "file.copyToMod",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Copy into a mod…",
     icon: "i-lucide-copy-plus",
     when: () => canCopyToMod([activeFile()].flatMap((place) => place ?? [])),
@@ -384,7 +384,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "image.saveDds",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Save as DDS…",
     prefix: "Image:",
     icon: "i-lucide-file-image",
@@ -403,7 +403,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.lastCommit",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Active file with the last commit",
     prefix: "Compare:",
     icon: "i-lucide-git-compare",
@@ -424,7 +424,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.file",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Active file with another file",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -433,7 +433,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.game",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Active file with the game's copy",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -442,7 +442,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "compare.selected",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Two files selected in the explorer",
     prefix: "Compare:",
     icon: "i-lucide-diff",
@@ -451,7 +451,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "publish.compare",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Compare this mod with Steam",
     prefix: "Publish:",
     icon: "i-lucide-cloud",
@@ -480,7 +480,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "window.popOut",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Open the group in a new window",
     icon: "i-lucide-app-window",
     when: () =>
@@ -519,7 +519,7 @@ export const COMMANDS: readonly Command[] = [
   // The window that shows the panel carries this out, since it holds the shells.
   {
     id: "terminal.sendFile",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Send the file to the shell",
     prefix: "Code:",
     icon: "i-lucide-at-sign",
@@ -529,7 +529,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.stage",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Stage the file",
     icon: "i-lucide-plus",
     when: canUseGit,
@@ -539,7 +539,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.unstage",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Unstage the file",
     icon: "i-lucide-minus",
     when: canUseGit,
@@ -549,7 +549,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.commit",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Commit",
     icon: "i-lucide-git-commit-horizontal",
     when: () => useGitStore().repositories.length > 0,
@@ -560,7 +560,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "git.discard",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "Discard the file's changes",
     icon: "i-lucide-undo",
     color: "error",
@@ -583,7 +583,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "visual.newCoat",
-    heading: "Files and tabs",
+    heading: "Files and Tabs",
     label: "New coat of arms",
     prefix: "Coat of arms:",
     icon: "i-lucide-shield-plus",
@@ -592,7 +592,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "workspace.open",
-    heading: "Workspaces and mods",
+    heading: "Workspaces and Mods",
     label: "Open a workspace",
     icon: "i-lucide-layout-grid",
     when: () => true,
@@ -609,7 +609,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "mod.create",
-    heading: "Workspaces and mods",
+    heading: "Workspaces and Mods",
     label: "Create a new mod",
     icon: "i-lucide-folder-plus",
     when: isOpen,
@@ -634,7 +634,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "docs.guide",
-    heading: "Workspaces and mods",
+    heading: "Workspaces and Mods",
     label: "How to get the game's documentation",
     icon: "i-lucide-book-open",
     when: () => true,
@@ -642,7 +642,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: "game.launch",
-    heading: "Workspaces and mods",
+    heading: "Workspaces and Mods",
     label: "Launch the game",
     icon: "i-lucide-play",
     when: isOpen,

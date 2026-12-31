@@ -9,6 +9,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import type { Setting } from "@services/app/models";
+import type { Check } from "@services/health/models";
 import type { Mod } from "@services/workspace/models";
 import * as workspace from "@services/workspace/service";
 import {
@@ -28,8 +29,11 @@ import OriginChip from "@/components/OriginChip.vue";
 import ScriptSnippet from "@/components/ScriptSnippet.vue";
 import SettingRow from "@/components/SettingRow.vue";
 import TermInfo from "@/components/TermInfo.vue";
+import { useHeadingInView } from "@/components/useHeadingInView";
+import ValueField from "@/components/ValueField.vue";
 import { confirm } from "@/lib/feedback";
-import { plural } from "@/lib/format";
+import { matchQuery, plural } from "@/lib/format";
+import { checksQuery, topicsQuery } from "@/queries/health";
 import { ownListingsQuery } from "@/queries/publish";
 import { languagesQuery, stateQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
@@ -38,18 +42,10 @@ import { COMMAND_BUS } from "@/stores/windows";
 import { useWorkspaceStore, VANILLA } from "@/stores/workspace";
 
 import AgentsSection, { findAgentsTab } from "./AgentsSection.vue";
+import { SETTINGS_PAGES } from "./pages";
+import SettingsHeading from "./SettingsHeading.vue";
 import ShortcutRow from "./ShortcutRow.vue";
 import WorkspaceModCard from "./WorkspaceModCard.vue";
-
-/** One page of Settings. */
-interface Section {
-  value: string;
-  /** Empty for the open workspace's, which has its name. */
-  label: string;
-  icon: string;
-  about: string;
-  isReset?: boolean;
-}
 
 /** What the open workspace's page holds that is no setting, as its name. */
 interface Field {
@@ -62,79 +58,17 @@ interface Field {
 }
 
 type CommandRow = Command & { section: string; words: string };
-type Row = Setting | CommandRow | Field;
+type CheckRow = Check & { section: string; heading: string; prefix: string; words: string };
+type Row = Setting | CommandRow | CheckRow | Field;
 type EditorKey = (typeof EDITOR_KEYS)[number];
 
-/** Rows under one heading. */
+/** Rows under one heading, which is "" for those with none. */
 interface Group {
   label: string;
   description?: string;
   rows: readonly (Row | EditorKey)[];
 }
 
-/** The pages in the rail's order, a list for each part of it. The second is the open workspace's. */
-const SECTIONS: readonly (readonly Section[])[] = [
-  [
-    {
-      value: "general",
-      label: "General",
-      icon: "i-lucide-settings",
-      about: "What new modders are shown, the pages a workspace has, and what it opens with.",
-      isReset: true,
-    },
-    {
-      value: "appearance",
-      label: "Appearance",
-      icon: "i-lucide-palette",
-      about: "The theme, light or dark, the sizes, and the editor's text.",
-      isReset: true,
-    },
-    {
-      value: "code",
-      label: "Code",
-      icon: "i-lucide-code",
-      about: "Typing and reading script, the explorer, coats of arms and the Terminal's shell.",
-      isReset: true,
-    },
-    {
-      value: "keyboard",
-      label: "Keyboard",
-      icon: "i-lucide-keyboard",
-      about:
-        "A shortcut works where its command applies. Click one to press new keys; Escape keeps it.",
-      isReset: true,
-    },
-    {
-      value: "agents",
-      label: "Agents",
-      icon: "i-lucide-sparkles",
-      about:
-        "The agents the agent pane runs, the files they follow, their permissions, and PMT's tools for agents you run yourself.",
-    },
-  ],
-  [
-    {
-      value: "workspace",
-      label: "",
-      icon: "i-lucide-folder",
-      about: "This workspace's name, language, install and mods, and what it sets differently.",
-    },
-    {
-      value: "mods",
-      label: "Mods and load order",
-      icon: "i-lucide-layers",
-      about: "Mods load top to bottom after the game.",
-    },
-  ],
-  [
-    {
-      value: "changed",
-      label: "Changed by you",
-      icon: "i-lucide-pencil",
-      about: "Every setting that is not as PMT has it, each with a way back.",
-    },
-  ],
-];
 const FIELDS: readonly Field[] = (
   [
     {
@@ -145,42 +79,43 @@ const FIELDS: readonly Field[] = (
     },
     {
       field: "language",
-      label: "Localization language",
+      label: "Localization Language",
       description: "Used for localization gaps, hover text and new mods' localization files.",
       words: "translation english",
     },
     {
       field: "install",
-      label: "Game install",
+      label: "Game Install",
       description: "The game files this workspace reads. Changing it reads the workspace again.",
       words: "folder version path",
     },
     {
       field: "mods",
-      label: "Mods and load order",
+      label: "Mods and Load Order",
       description: "The mods in the order the game loads them, each with its name, color and eras.",
       words: "add external workshop",
     },
     {
       field: "colors",
-      label: "Mod colors",
+      label: "Mod Colors",
       description: "Each mod gets a color when it joins a workspace and keeps it.",
       words: "origin automatic",
     },
     {
       field: "checklist",
-      label: "Show the first-mod checklist",
-      description: "On the Library's card while a step is left, with Guidance for new modders on.",
+      label: "Show the First-Mod Checklist",
+      description: "On the Library's card while a step is left, with Guidance for New Modders on.",
       words: "tutorial beginner",
     },
     {
       field: "remove",
-      label: "Remove this workspace",
+      label: "Remove This Workspace",
       description: "Its mods' folders stay on your disk.",
       words: "delete",
     },
   ] as const
-).map((field) => ({ ...field, section: "workspace", heading: "This workspace" }));
+).map((field) => ({ ...field, section: "workspace", heading: "Workspace" }));
+const CHECKS_SETTING = "code.checks";
 const SAMPLE = `my_events.0001 = {
 \ttype = character_event
 \ttitle = my_events.0001.t
@@ -197,7 +132,7 @@ const open = shallowRef(false);
 const isHelpOpen = shallowRef(false);
 const section = shallowRef("general");
 const agentsTab = shallowRef("agents");
-// The setting that Settings was opened at, until the next click.
+// The setting or the check that Settings was opened at, until the next click.
 const highlighted = shallowRef("");
 
 commandBus.on((command, target) => {
@@ -213,40 +148,48 @@ useEditorStore().$onAction(({ name, args }) => {
     open.value = false;
 });
 
-/** Shows a page by its name, a setting by its key, a mod by its id, or the agent folder. */
+/** Shows a page or a check by its id, a setting by its key, a mod by its id, or the agent folder. */
 function openAt(target = ""): void {
   const setting = settings.find(target);
+  const check = checks.value?.find((row) => row.code === target);
   const mod = store.listMods().find((row) => row.id === target);
   const tab = findAgentsTab(target);
   if (tab) agentsTab.value = tab;
   if (mod) origin.value = mod.id;
-  highlighted.value = setting?.key ?? "";
-  if (target) show(mod ? "mods" : tab ? "agents" : (setting?.section ?? target));
+  highlighted.value = setting?.key ?? check?.code ?? "";
+  if (target) show(mod ? "mods" : tab ? "agents" : check ? "checks" : (setting?.section ?? target));
 }
 
 const page = useTemplateRef("page");
 // The dialog draws its page some ticks after it opens.
-watch([page, highlighted], ([shown, key]) => shown && key && scrollTo(`setting-${key}`, "center"), {
-  flush: "post",
-});
+watch(
+  [page, highlighted],
+  ([shown, key]) =>
+    shown &&
+    key &&
+    void nextTick(() => findInPage(`setting-${key}`)?.scrollIntoView({ block: "center" })),
+  { flush: "post" },
+);
 
 function show(name: string): void {
   section.value = name;
   search.value = "";
+  filter.value = "";
   isHelpOpen.value = false;
+  page.value?.scrollTo(0, 0);
 }
 
-/** Scrolls to an element of the page. The start page behind the dialog has a setting's row too. */
-function scrollTo(id: string, block: ScrollLogicalPosition = "start"): void {
-  void nextTick(() => page.value?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block }));
+/** Returns an element of the page. The start page behind the dialog has a setting's row too. */
+function findInPage(id: string): HTMLElement | null | undefined {
+  return page.value?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
 }
 
 const { data: state } = useQuery(stateQuery);
 const id = computed(() => store.activeId());
 const record = computed(() => (store.isOpen() ? store.active()?.record : undefined));
 const sections = computed(() =>
-  SECTIONS.filter((_, part) => part !== 1 || record.value).map((part) =>
-    part.map((row) => ({ ...row, label: row.label || (record.value?.name ?? "") })),
+  SETTINGS_PAGES.filter((_, part) => part !== 1 || record.value).map((part) =>
+    part.map((row) => ({ ...row, label: row.label ?? record.value?.name ?? "" })),
   ),
 );
 const current = computed(() => {
@@ -254,6 +197,23 @@ const current = computed(() => {
 
   return all.find((row) => row.value === section.value) ?? all[0];
 });
+
+const { data: checks } = useQuery(checksQuery);
+const { data: topics } = useQuery(topicsQuery);
+const checkRows = computed<CheckRow[]>(() =>
+  (topics.value ?? []).flatMap(({ key, label }) =>
+    (checks.value ?? [])
+      .filter((check) => check.topic === key)
+      .map((check) => ({
+        ...check,
+        section: "checks",
+        heading: label,
+        prefix: "Check:",
+        words: check.code,
+      })),
+  ),
+);
+const filter = shallowRef("");
 
 const rows = computed<Row[]>(() => {
   const shortcuts = settings.rows.find((row) => row.type === "shortcuts");
@@ -264,7 +224,11 @@ const rows = computed<Row[]>(() => {
   ]);
 
   return [
-    ...settings.rows.filter((row) => row !== shortcuts),
+    // Each check has a row of its own, so the setting is not found by their names.
+    ...settings.rows
+      .filter((row) => row !== shortcuts)
+      .map((row) => (row.type === "checks" ? { ...row, choices: [] } : row)),
+    ...checkRows.value,
     ...commands.map((command) => ({
       ...command,
       section: "keyboard",
@@ -284,7 +248,7 @@ const search = shallowRef("");
 const query = computed(() => search.value.trim().replaceAll("+", " "));
 const { results } = useFuse(query, rows, {
   fuseOptions: {
-    keys: ["label", "prefix", ...SETTING_TEXTS],
+    keys: ["label", ...SETTING_TEXTS],
     // Looser, "ctrl shift p" finds the shortcuts one letter off it.
     threshold: 0.07,
     ignoreLocation: true,
@@ -302,21 +266,24 @@ const groups = computed<Group[]>(() => {
   if (query.value) return groupByPage(found.value);
   if (name === "changed") return groupByPage(changed.value);
   if (name === "agents") return [];
-  const own = rows.value.filter((row) => row.section === name);
+  const own = rows.value.filter(
+    (row) =>
+      row.section === name && (!isCheck(row) || matchQuery(filter.value, row.label, row.code)),
+  );
   const listed: Group[] = Object.entries(groupBy(own, (row) => row.heading)).map(
-    ([label, rows]) => ({ label, rows }),
+    ([label, rows]) => ({ label, description: countChecks(label), rows }),
   );
   if (name === "keyboard") {
-    const description = "The editor's own keys, which stay as they are.";
+    const description = "Built into the editor. These cannot be changed.";
     listed.push({ label: "Editor", description, rows: EDITOR_KEYS });
   }
 
   if (name === "workspace") {
     const different = rows.value.filter((row) => isSetting(row) && settings.isOwn(row.key));
     const description = different.length
-      ? "Every other setting is as it is everywhere."
-      : "The menu at the end of a setting's row sets it for this one alone.";
-    listed.push({ label: `Different in ${current.value.label}`, description, rows: different });
+      ? "All other settings use the values for all workspaces."
+      : "To override a setting here, open the … menu at the end of its row.";
+    listed.push({ label: "Overrides", description, rows: different });
   }
 
   return listed;
@@ -324,35 +291,57 @@ const groups = computed<Group[]>(() => {
 
 const rail = computed<NavigationMenuItem[][]>(() =>
   sections.value.map((part) =>
-    part.flatMap((row) => {
-      const isCurrent = !query.value && row.value === current.value.value;
+    part.map((row) => {
       const listed = query.value ? found.value.filter((hit) => hit.section === row.value) : [];
       const count = row.value === "changed" ? changed.value.length : listed.length;
       const game = row.value === "workspace" && gameIcon(state.value?.game?.id ?? "");
-      const headings = isCurrent && groups.value.length > 1 ? groups.value : [];
 
-      return [
-        {
-          label: row.label,
-          ...(game ? { avatar: { src: game } } : { icon: row.icon }),
-          active: isCurrent,
-          badge: count || undefined,
-          disabled: !!query.value && !count,
-          class: query.value && !count ? "opacity-45" : undefined,
-          onSelect: () => show(row.value),
-        },
-        ...headings.map(({ label }) => ({
-          label,
-          class: "ps-8.5 text-12 text-dimmed",
-          onSelect: () => scrollTo(`settings-${label}`),
-        })),
-      ];
+      return {
+        label: row.label,
+        ...(game ? { avatar: { src: game } } : { icon: row.icon }),
+        active: !query.value && row.value === current.value.value,
+        badge: count || undefined,
+        disabled: !!query.value && !count,
+        class: query.value && !count ? "opacity-45" : undefined,
+        onSelect: () => show(row.value),
+      };
     }),
   ),
 );
 
+const headings = computed(() =>
+  query.value ? [] : groups.value.map((group) => group.label).filter(Boolean),
+);
+const { inView, goTo } = useHeadingInView(page, () =>
+  headings.value.length ? [...(page.value?.querySelectorAll("h2") ?? [])] : [],
+);
+/** The headings of the page to go to, the one in view marked. */
+const contents = computed<NavigationMenuItem[]>(() =>
+  headings.value.map((label, index) => ({
+    label,
+    active: index === Math.max(0, inView.value),
+    onSelect: () => goTo(index),
+  })),
+);
+
 function isSetting(row: Row | EditorKey): row is Setting {
   return "appOnly" in row;
+}
+
+function isCheck(row: Row | EditorKey): row is CheckRow {
+  return "topic" in row;
+}
+
+/** Returns how many checks under a heading are on, or undefined if it has none. */
+function countChecks(heading: string): string | undefined {
+  const all = checkRows.value.filter((row) => row.heading === heading);
+
+  return all.length ? `${all.filter(isCheckOn).length} of ${all.length} on` : undefined;
+}
+
+/** The setting lists the checks that are off. */
+function isCheckOn({ code }: Check): boolean {
+  return !settings.list(CHECKS_SETTING).includes(code);
 }
 
 function isCommand(row: Row | EditorKey): row is CommandRow {
@@ -378,16 +367,20 @@ function describeKeys(command: Command): string {
   return typed.replaceAll("meta", "ctrl").replaceAll("arrow", "");
 }
 
+/** The settings that the page lists as rows, which the page of the agents does not. */
+const pageSettings = computed(() =>
+  query.value || !groups.value.length
+    ? []
+    : settings.rows.filter((row) => row.section === current.value.value),
+);
 const resettable = computed(() =>
-  settings.rows.filter(
-    (row) => row.section === current.value.value && settings.appValue(row.key) !== row.default,
-  ),
+  pageSettings.value.filter((row) => settings.appValue(row.key) !== row.default),
 );
 
 async function resetSection(): Promise<void> {
   const confirmed = await confirm.open({
     title: `Reset ${current.value.label}?`,
-    body: "What you changed on this page goes back to PMT's own. What is set for one workspace alone stays.",
+    body: "The settings on this page go back to their defaults. Values set for one workspace stay.",
     confirm: "Reset",
     destructive: true,
   });
@@ -489,12 +482,12 @@ function pickIcon(mod: Mod): string {
   <UModal
     v-model:open="open"
     title="Settings"
-    description="Saved as you change them"
+    description="Changes are saved automatically."
     :ui="{
       content: 'h-[min(55rem,92vh)] sm:max-w-[min(85rem,94vw)]',
       header: 'min-h-13 py-2.5 pe-14 sm:pe-14',
       wrapper: 'flex-1',
-      body: 'flex min-h-0 flex-1 overflow-hidden p-0 sm:p-0',
+      body: '@container flex min-h-0 flex-1 overflow-hidden p-0 sm:p-0',
     }"
   >
     <template #actions>
@@ -527,7 +520,10 @@ function pickIcon(mod: Mod): string {
           :ui="{ linkLabel: 'text-start whitespace-normal', link: 'text-13' }"
         />
       </nav>
-      <div ref="page" class="flex min-w-0 grow flex-col gap-5 overflow-y-auto px-8 py-6">
+      <div
+        ref="page"
+        class="relative flex min-w-0 grow scroll-pt-5 flex-col gap-5 overflow-y-auto px-8 py-6"
+      >
         <div class="flex items-center gap-3">
           <div class="flex min-w-0 grow flex-col gap-0.5">
             <h1 class="flex items-center gap-2 text-20">
@@ -539,8 +535,8 @@ function pickIcon(mod: Mod): string {
             </p>
           </div>
           <UButton
-            v-if="!query && current.isReset"
-            label="Reset this section"
+            v-if="pageSettings.length"
+            label="Reset this page"
             icon="i-lucide-rotate-ccw"
             variant="ghost"
             :disabled="!resettable.length"
@@ -558,28 +554,45 @@ function pickIcon(mod: Mod): string {
             </AddModMenu>
           </template>
         </div>
+        <UInput
+          v-if="!query && current.value === 'checks'"
+          v-model="filter"
+          icon="i-lucide-search"
+          :placeholder="`Filter ${plural(checkRows.length, 'check')}`"
+        />
+        <p v-if="filter && !headings.length" class="text-13 text-dimmed">No check matches.</p>
 
         <section
           v-for="group in groups"
-          :id="`settings-${group.label}`"
           :key="group.label"
-          :class="isSampled(group) && 'items-center gap-x-6 xl:grid xl:grid-cols-2'"
+          :class="isSampled(group) && 'items-center gap-x-6 @7xl:grid @7xl:grid-cols-[3fr_2fr]'"
         >
-          <h2 class="col-span-full mt-2 flex items-baseline gap-2.5 text-16">
+          <SettingsHeading v-if="group.label" class="col-span-full mt-2">
             {{ group.label }}
             <span v-if="group.description" class="text-12 font-normal text-dimmed">{{
               group.description
             }}</span>
-          </h2>
-          <div class="divide-y divide-accented">
+          </SettingsHeading>
+          <div class="divide-y divide-default">
             <template v-for="row in group.rows" :key="row.label">
               <SettingRow
                 v-if="isSetting(row)"
                 :setting-key="row.key"
                 :is-compared="!query && current.value === 'workspace'"
                 :is-highlighted="row.key === highlighted"
-                :search="search"
+                :is-away="group.label !== row.heading"
                 @open="openAt(row.key)"
+              />
+              <ValueField
+                v-else-if="isCheck(row)"
+                v-bind="{ id: `setting-${row.code}` }"
+                class="px-0"
+                :class="row.code === highlighted && 'bg-(--accent-soft)'"
+                kind="switch"
+                :value="String(isCheckOn(row))"
+                :label="row.label"
+                :help="row.description"
+                @update:value="settings.writeItem(CHECKS_SETTING, row.code, $event !== 'true')"
               />
               <ShortcutRow v-else-if="isCommand(row)" :command="row" />
               <div v-else-if="'kbds' in row" class="flex min-h-11 items-center gap-2.5 text-13">
@@ -624,7 +637,7 @@ function pickIcon(mod: Mod): string {
                 </template>
                 <UButton
                   v-else-if="row.field === 'mods'"
-                  label="Open Mods and load order"
+                  label="Open Mods and Load Order"
                   icon="i-lucide-layers"
                   @click="show('mods')"
                 />
@@ -685,7 +698,7 @@ function pickIcon(mod: Mod): string {
               class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-default bg-muted"
             >
               <div class="flex h-10 shrink-0 items-center border-b border-default px-3.5">
-                <span class="text-13 font-semibold">Load order</span>
+                <span class="text-13 font-semibold">Load Order</span>
                 <span class="grow" />
                 <span class="text-12 text-dimmed">Drag to reorder</span>
               </div>
@@ -789,6 +802,23 @@ function pickIcon(mod: Mod): string {
             </div>
           </template>
         </USplitter>
+      </div>
+      <div
+        v-if="headings.length > 1"
+        class="hidden w-46 shrink-0 overflow-y-auto py-6.5 pe-4 @6xl:block"
+      >
+        <span class="text-12 font-semibold">On This Page</span>
+        <UNavigationMenu
+          :items="contents"
+          orientation="vertical"
+          variant="link"
+          class="mt-2"
+          :ui="{
+            list: 'border-s border-accented',
+            link: '-ms-px border-s-2 border-transparent text-12 data-active:border-primary',
+            linkLabel: 'text-start whitespace-normal',
+          }"
+        />
       </div>
     </template>
   </UModal>

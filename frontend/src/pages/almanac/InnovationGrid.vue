@@ -4,7 +4,7 @@ import { computed, nextTick, onActivated, shallowRef, useTemplateRef, watch } fr
 
 import StatusFacts from "@/components/StatusFacts.vue";
 import { PICTURE_SIDES } from "@/lib/file";
-import { describeCount, plural, toSentence } from "@/lib/format";
+import { describeCount, plural } from "@/lib/format";
 import type { Canvas, Node } from "@services/almanac/models";
 
 import NodePicture, { labelOf } from "./NodePicture.vue";
@@ -48,7 +48,7 @@ watch(
 onActivated(() => showCard(canvas.root));
 const facts = computed(() => [
   {
-    label: toSentence(title),
+    label: title,
     value: `${describeCount(technologies.value.length)} in ${plural(eras.value.length, "era")} and ${plural(canvas.subjectTrees?.length ?? 0, "group")}`,
   },
 ]);
@@ -79,7 +79,7 @@ function describeEra(era: Node): string {
     <div
       class="flex h-11 shrink-0 items-center gap-2 overflow-x-auto border-b border-default bg-muted px-3 whitespace-nowrap"
     >
-      <h2 class="text-14 font-semibold text-highlighted">{{ toSentence(title) }}</h2>
+      <h2 class="text-14 font-semibold text-highlighted">{{ title }}</h2>
       <span class="text-12 text-dimmed">by era and group</span>
       <template v-if="canvas.unlocks?.length">
         <span class="ps-3 text-12 text-dimmed">Unlocks</span>

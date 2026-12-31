@@ -412,7 +412,7 @@ const LAUNCH = findCommand("game.launch");
         <div class="flex flex-col gap-3 text-13 text-toned">
           <section class="flex flex-col gap-3 rounded-lg bg-elevated p-3.5">
             <template v-if="page?.start">
-              <h3 class="text-13 font-semibold text-highlighted">Start here</h3>
+              <h3 class="text-13 font-semibold text-highlighted">Start Here</h3>
               <ol class="flex flex-col gap-2.5">
                 <li
                   v-for="(step, index) in page.start"
@@ -432,7 +432,7 @@ const LAUNCH = findCommand("game.launch");
               class="flex flex-col gap-2"
               :class="page?.start && 'border-t border-default pt-2.5'"
             >
-              <span class="text-12 text-dimmed">Words PMT uses</span>
+              <span class="text-12 text-dimmed">Words PMT Uses</span>
               <div class="flex flex-wrap gap-1.5">
                 <TermInfo
                   v-for="row in terms"
@@ -453,7 +453,7 @@ const LAUNCH = findCommand("game.launch");
             <p>{{ section.text }}</p>
           </section>
           <section v-if="hasShells" class="flex flex-col gap-1">
-            <h3 class="text-13 font-semibold text-highlighted">What every shell is given</h3>
+            <h3 class="text-13 font-semibold text-highlighted">What Every Shell Is Given</h3>
             <dl
               class="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-12"
             >

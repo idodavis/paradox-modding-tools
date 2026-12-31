@@ -206,15 +206,15 @@ const rail = computed((): { title: string; rows: RailRow[] }[] =>
       ],
     },
     {
-      title: "Your mods",
+      title: "Your Mods",
       rows: mods.value.filter((workspaceMod) => !workspaceMod.external).map(toModRow),
     },
     {
-      title: "External mods · not yours to fix",
+      title: "External Mods · not yours to fix",
       rows: mods.value.filter((workspaceMod) => workspaceMod.external).map(toModRow),
     },
     {
-      title: "Error log",
+      title: "Error Log",
       rows: [{ view: "log", label: "error.log", icon: "i-lucide-terminal", lines: yours.value }],
     },
   ].filter((group) => group.rows.length),

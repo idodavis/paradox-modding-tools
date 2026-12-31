@@ -239,7 +239,7 @@ function buildLines(row: GraphRow): { path: string; lane: number }[] {
           >
         </div>
         <p class="text-12 text-toned">
-          Source control shows your mods' git history: what you changed, and every earlier version
+          Source Control shows your mods' git history: what you changed, and every earlier version
           of a file. It runs the git on your computer, which PMT doesn't include.
         </p>
         <UButton

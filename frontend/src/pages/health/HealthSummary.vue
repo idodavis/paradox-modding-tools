@@ -157,7 +157,7 @@ const infoChecks = computed(() =>
 const panels = computed(() => [
   {
     view: "conflicts",
-    kicker: "Workspace compatibility",
+    kicker: "Workspace Compatibility",
     icon: "i-lucide-git-merge",
     color: resolveColor(report.conflicts),
     verdict: describeVerdict(
@@ -176,7 +176,7 @@ const panels = computed(() => [
   },
   {
     view: "mod",
-    kicker: "Your mods",
+    kicker: "Your Mods",
     icon: "i-lucide-package",
     color: resolveColor(report.own),
     verdict: describeVerdict(
@@ -189,7 +189,7 @@ const panels = computed(() => [
   },
   {
     view: "log",
-    kicker: "Error log",
+    kicker: "Error Log",
     icon: "i-lucide-terminal",
     color: "neutral",
     verdict: yours ? `${plural(yours, "line")} from your mods` : "Nothing from your mods",
@@ -242,7 +242,7 @@ function describeLogPlace(row: Diagnostic): SentenceSegment[] {
   <div class="flex h-full min-h-0 flex-col gap-4 px-6 py-4.5">
     <div class="flex shrink-0 items-start gap-2">
       <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted"
-        >Load order</span
+        >Load Order</span
       >
       <LoadOrder :order="order" :editable="false" class="min-w-0" />
       <span class="grow" />

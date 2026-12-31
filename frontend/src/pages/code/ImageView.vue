@@ -103,7 +103,7 @@ async function snapshot(): Promise<Blob | null> {
       class="flex w-64 shrink-0 flex-col border-l border-default bg-muted"
     >
       <div class="flex h-9 shrink-0 items-center gap-1.5 px-3 text-12 font-semibold text-toned">
-        Mip levels<span class="font-normal text-dimmed">{{ levels.length }}</span>
+        Mip Levels<span class="font-normal text-dimmed">{{ levels.length }}</span>
       </div>
       <div class="flex min-h-0 flex-1 flex-col overflow-auto">
         <button

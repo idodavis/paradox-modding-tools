@@ -108,7 +108,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
 <template>
   <div class="flex h-full min-h-0 min-w-0 flex-col">
     <div class="flex min-h-12 shrink-0 items-center gap-2.5 px-4 pt-1.5">
-      <span class="shrink-0 text-16 text-highlighted">Workspace compatibility</span>
+      <span class="shrink-0 text-16 text-highlighted">Workspace Compatibility</span>
       <span class="min-w-0 text-12 text-dimmed">
         {{
           dirty
@@ -147,7 +147,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
             class="size-3.5 text-dimmed transition-transform"
             :class="guiding && 'rotate-90'"
           />
-          <span class="font-medium">How the game picks a copy</span>
+          <span class="font-medium">How the Game Picks a Copy</span>
         </button>
       </template>
       <template #content>
@@ -183,7 +183,7 @@ function buildMenu(diagnostic: Diagnostic): DropdownMenuItem[][] {
     </UCollapsible>
     <div class="flex shrink-0 items-start gap-2 px-4 pb-2.5">
       <span class="me-1.5 shrink-0 text-12 leading-7 font-medium whitespace-nowrap text-muted"
-        >Load order</span
+        >Load Order</span
       >
       <LoadOrder v-model:order="order" editable class="min-w-0" @toggle="switchMod" />
     </div>

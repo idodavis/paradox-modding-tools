@@ -143,7 +143,7 @@ function show(version: string): void {
             @click="show('')"
           >
             <UIcon name="i-lucide-layers" class="size-3.5" />
-            Your mods
+            Your Mods
             <span class="grow" />
             <SeverityCounts v-if="report" :counts="report.ownPatch.counts" />
           </button>
@@ -263,7 +263,7 @@ function show(version: string): void {
           <PatchDetail v-if="patch" :version="patch" :find="find" :tab="tab" :article="article" />
           <section v-else class="flex min-h-0 min-w-0 grow flex-col bg-(--bg-0)">
             <div class="flex h-13 shrink-0 items-center gap-3 border-b border-default px-6">
-              <h1 class="text-16">Your mods</h1>
+              <h1 class="text-16">Your Mods</h1>
               <span class="min-w-0 truncate text-12 text-dimmed">
                 What changed between the version each mod is made for and the game's
                 {{ state?.install.version }}

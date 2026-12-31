@@ -1,5 +1,3 @@
-<!-- Settings' Files tab: the open workspace's agent folder, and every file its agents follow, by where it lives, with
-what each agent does with it. -->
 <script setup lang="ts">
 import { useMutation, useQuery } from "@pinia/colada";
 import { groupBy } from "es-toolkit";
@@ -16,6 +14,8 @@ import { createAgentFile, FILE_STATES } from "@/stores/agent";
 import { useEditorStore } from "@/stores/editor";
 import { ORIGIN_AGENT_FOLDER, useWorkspaceStore } from "@/stores/workspace";
 
+import SettingsHeading from "./SettingsHeading.vue";
+
 const workspace = useWorkspaceStore();
 const editor = useEditorStore();
 const { data: listed } = useQuery(() => ({ ...agentFilesQuery, enabled: workspace.isOpen() }));
@@ -31,7 +31,7 @@ const layers = computed(() => [
     title: "Personal",
     note: "Each agent's own file in your home folder, for every workspace",
   },
-  { origin: ORIGIN_AGENT_FOLDER, title: "This workspace", note: "The agent folder", canMake: true },
+  { origin: ORIGIN_AGENT_FOLDER, title: "This Workspace", note: "The agent folder", canMake: true },
   ...workspace
     .listMods()
     .filter((mod) => !mod.broken)
@@ -102,14 +102,12 @@ function describeFile(file: File): string {
     Open a workspace to see the files its agents follow.
   </p>
   <template v-else>
-    <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 border-b border-accented pb-5">
-      <div class="min-w-0">
-        <h2 class="text-13 font-semibold">Agent folder</h2>
-        <p class="mt-0.75 text-12 leading-4.5 text-dimmed">
-          Where this workspace's agents start and keep their plans, scripts and notes. The explorer
-          lists it above your mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
-        </p>
-      </div>
+    <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-x-8 gap-y-2.5">
+      <SettingsHeading class="col-span-full">Agent Folder</SettingsHeading>
+      <p class="text-12 leading-4.5 text-dimmed">
+        Where this workspace's agents start and keep their plans, scripts and notes. The explorer
+        lists it above your mods, as {{ workspace.originName(ORIGIN_AGENT_FOLDER) }}.
+      </p>
       <div class="flex min-w-0 flex-col gap-5">
         <div class="flex min-w-0 flex-col gap-3">
           <h3 class="flex items-baseline gap-2.5 text-13 font-semibold">

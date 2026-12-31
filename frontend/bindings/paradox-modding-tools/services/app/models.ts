@@ -237,9 +237,14 @@ export interface Setting {
     "description": string;
 
     /**
-     * Section is the page of Settings it stands on: general, appearance, code, keyboard or agents.
+     * Section is the page of Settings it stands on: general, appearance, editor, checks, tools,
+     * keyboard or agents.
      */
     "section": string;
+
+    /**
+     * Heading is "" for a setting that has its page to itself.
+     */
     "heading": string;
 
     /**
@@ -261,7 +266,7 @@ export interface Setting {
     "max"?: number;
 
     /**
-     * Words are what else a search finds the setting by.
+     * Words are what else a search finds the setting by, such as what other editors call it.
      */
     "words": string;
 }

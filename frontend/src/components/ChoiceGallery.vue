@@ -26,8 +26,8 @@ const {
   value: string;
   /** What is being chosen, in words. */
   title: string;
-  /** How a choice is shown: a wide picture, a square texture or a color swatch. */
-  shape: "wide" | "square" | "swatch";
+  /** How a choice is shown: a square texture or a color swatch. */
+  shape: "square" | "swatch";
   /** Whether the choice cannot be changed. */
   disabled?: boolean;
 }>();
@@ -43,7 +43,6 @@ defineSlots<{
 // SHOWN is the most tiles drawn at once. A search finds the rest.
 const SHOWN = 60;
 const SIZES = {
-  wide: { preview: "h-14 w-25", tile: "aspect-video", columns: "grid-cols-4" },
   square: { preview: "size-14", tile: "aspect-square", columns: "grid-cols-5" },
   swatch: { preview: "size-9", tile: "h-7", columns: "grid-cols-6" },
 };

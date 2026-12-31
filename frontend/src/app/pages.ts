@@ -74,12 +74,12 @@ export const PAGES = {
     help: LIBRARY_HELP,
   },
   "new-mod": {
-    title: "Make a new mod",
+    title: "Make a New Mod",
     component: () => import("@/pages/newmod/NewModPage.vue"),
     help: NEW_MOD_HELP,
   },
   wizard: {
-    title: "New workspace",
+    title: "New Workspace",
     component: () => import("@/pages/wizard/WizardPage.vue"),
     help: WIZARD_HELP,
   },
@@ -128,19 +128,19 @@ export const PAGES = {
 /** The agent pane's help, shown after every workspace page's own. */
 export const PANE_HELP: readonly HelpSection[] = [
   {
-    heading: "The agent pane",
+    heading: "The Agent Pane",
     text: "The agent pane chats with coding agents: Claude, GitHub Copilot and Codex, and agents of your own that Settings adds. Each runs on your computer and signs in to its own account; PMT never sees it. The button beside search (Ctrl Alt I) shows it beside any workspace page; ⤢ shows the session over the whole window, and the window button moves it into a window of its own.",
   },
   {
-    heading: "Setting up an agent",
+    heading: "Setting Up an Agent",
     text: "Settings, Agents, sets an agent up. PMT installs it from the Agent Client Protocol's registry into its own folder, with Node when your system has none new enough. An agent signs in its own way: in PMT's Terminal, or in your browser.",
   },
   {
-    heading: "Tools and permissions",
+    heading: "Tools and Permissions",
     text: "Every session is given PMT's tools, so the agent finds names, problems, Health's rows and what Almanac draws as PMT does, with your unsaved text. What the agent asks permission for shows in the session, and a link it asks to open shows as a card; nothing opens before you choose.",
   },
   {
-    heading: "Attachments and sessions",
+    heading: "Attachments and Sessions",
     text: "What the page has in front of you goes with your prompt as an attachment, and ✕ leaves it out. Follow the agent opens the files it reads in the preview tab and keeps those it edits open. The session menu lists every session, with Rename, Archive and Delete. An edit can be undone from its row, or all of a session's at once from the files button.",
   },
 ];

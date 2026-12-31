@@ -304,7 +304,7 @@ function listHits(diagnostic: Diagnostic): Diagnostic[] {
               @open="emit('conflict', related)"
             />
           </HealthSection>
-          <HealthSection v-if="hits[0]" title="In the error log" :count="hitLines">
+          <HealthSection v-if="hits[0]" title="In the Error Log" :count="hitLines">
             <template #actions>
               <UButton
                 label="Show in the log"

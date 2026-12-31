@@ -107,7 +107,7 @@ function run(command: string): void {
       </DefineActions>
       <div class="w-72">
         <section class="flex flex-col gap-2 border-b border-default px-3.5 py-3">
-          <span class="text-12 font-semibold">Context window</span>
+          <span class="text-12 font-semibold">Context Window</span>
           <UProgress :model-value="percent" size="sm" :ui="{ base: 'bg-(--line-2)' }" />
           <span class="text-12 text-toned tabular-nums">
             {{ describeCount(session.usage.used) }} of

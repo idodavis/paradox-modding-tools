@@ -183,7 +183,7 @@ function describeSourceControl(): Line | undefined {
     color: "var(--fg-3)",
     title: `${plural(sumBy(changed, countChanges), "file")} changed since your last commit`,
     note: describeMods(changed.map((mod) => mod.id)),
-    action: { label: "Open Source control", onSelect: () => windows.sendCommand("git.commit") },
+    action: { label: "Open Source Control", onSelect: () => windows.sendCommand("git.commit") },
   };
 }
 
@@ -219,7 +219,7 @@ function countChanges(mod: Mod): number {
       <section v-if="lines.length" class="flex flex-col rounded-lg border border-default bg-muted">
         <div class="flex h-10 items-center gap-2 border-b border-default px-3.5">
           <UIcon name="i-lucide-flag" class="size-3.5 text-toned" />
-          <h2 class="text-13 font-semibold">Where you left off</h2>
+          <h2 class="text-13 font-semibold">Where You Left Off</h2>
           <span class="grow" />
           <span class="text-12 text-dimmed">
             What needs you in {{ mods.length > 1 ? "these mods" : "this mod" }} now
@@ -288,7 +288,7 @@ function countChanges(mod: Mod): number {
       </div>
 
       <section v-if="known.length" class="flex flex-col gap-2.5">
-        <h2 class="text-12 font-semibold text-dimmed">Worth knowing</h2>
+        <h2 class="text-12 font-semibold text-dimmed">Worth Knowing</h2>
         <div class="grid grid-cols-3 gap-x-6 gap-y-2.5">
           <span
             v-for="hint in known"

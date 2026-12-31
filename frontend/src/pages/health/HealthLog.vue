@@ -211,7 +211,7 @@ function showGame(): void {
 <template>
   <div class="flex h-full min-h-0 min-w-0 flex-col">
     <div class="flex shrink-0 items-center gap-2.5 px-4 pt-3.5 pb-2.5">
-      <span class="text-16 text-highlighted">Error log</span>
+      <span class="text-16 text-highlighted">Error Log</span>
       <span v-if="workspace.isOpen()" class="flex items-center gap-1.5 text-11 text-dimmed">
         <span class="size-1.5 rounded-full" style="background: var(--ui-success)" />
         Live<template v-if="lastRun"> · last run {{ lastRun }}</template>
@@ -334,7 +334,7 @@ function showGame(): void {
         </p>
       </template>
       <template #detail>
-        <HealthFrame v-if="opened" icon="i-lucide-terminal" label="Error log">
+        <HealthFrame v-if="opened" icon="i-lucide-terminal" label="Error Log">
           <template #title><FactText :segments="opened.sentence" /></template>
           <template #line>
             <span v-if="opened.count > 1" class="whitespace-nowrap text-toned">
@@ -353,7 +353,7 @@ function showGame(): void {
               @click="sites[0] && openSite(sites[0])"
             />
           </template>
-          <HealthSection title="What the game logged">
+          <HealthSection title="What the Game Logged">
             <pre
               class="overflow-auto rounded-md bg-(--bg-0) px-3 py-2.5 font-mono text-11.5 leading-4.5 whitespace-pre-wrap text-toned"
             >
@@ -361,7 +361,7 @@ function showGame(): void {
           </HealthSection>
           <HealthSection
             v-if="opened.origin"
-            :title="`Why it's listed under ${workspace.originName(opened.origin)}`"
+            :title="`Why It's Listed Under ${workspace.originName(opened.origin)}`"
           >
             <p class="max-w-[74ch] text-13 leading-5.5 text-toned">
               <FactText :segments="opened.why" />
@@ -369,7 +369,7 @@ function showGame(): void {
           </HealthSection>
           <HealthSection
             v-if="sites[0]"
-            title="Where it points"
+            title="Where It Points"
             @open="sites[0] && openSite(sites[0])"
           >
             <HealthSite
@@ -379,7 +379,7 @@ function showGame(): void {
               :snippet="snippets?.[index]"
             />
           </HealthSection>
-          <HealthSection v-if="same" title="Health found it too">
+          <HealthSection v-if="same" title="Health Found It Too">
             <HealthLink
               :severity="same.diagnostic.severity"
               :sentence="same.sentence"

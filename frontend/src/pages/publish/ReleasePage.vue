@@ -66,17 +66,17 @@ interface Notice {
 /** NOTICES holds the notice of each case. */
 const NOTICES: Record<"steam" | "external" | "foreign", Notice> = {
   steam: {
-    title: "Steam's copy of a Workshop mod",
+    title: "Steam's Copy of a Workshop Mod",
     why: "This is Steam's copy of a Workshop mod you subscribe to. PMT never publishes it.",
     how: "To make your own version, copy its folder, or what's in it, to wherever you develop, add the copy to your workspace as a mod of yours, and give it a new name.",
   },
   external: {
-    title: "An external mod",
-    why: "This is an external mod, so PMT does not publish it. If it is yours, switch off External mod on its card in Settings.",
+    title: "An External Mod",
+    why: "This is an external mod, so PMT does not publish it. If it is yours, switch off External Mod on its card in Settings.",
     how: "To publish your own version of someone's mod, give it a new name.",
   },
   foreign: {
-    title: "Someone else's Workshop item",
+    title: "Someone Else's Workshop Item",
     why: "This mod's Workshop item belongs to another Steam user, so PMT cannot update it.",
     how: "To publish it as your own, give it a new name.",
     button: "Make it an external mod",
@@ -195,11 +195,11 @@ const picker = computed(
     [
       ...(mods.value.length > 1
         ? [
-            [{ type: "label" as const, label: "Your mods" }, ...ownMods.value.map(toModItem)],
+            [{ type: "label" as const, label: "Your Mods" }, ...ownMods.value.map(toModItem)],
             ...(externalMods.value.length
               ? [
                   [
-                    { type: "label" as const, label: "External mods · never published" },
+                    { type: "label" as const, label: "External Mods · never published" },
                     ...externalMods.value.map(toModItem),
                   ],
                 ]
@@ -210,7 +210,7 @@ const picker = computed(
         ? []
         : [
             [
-              { type: "label" as const, label: "Listings of this mod" },
+              { type: "label" as const, label: "Listings of This Mod" },
               ...(listings.value ?? []).map((modListing) => ({
                 label: modListing.title,
                 description: describeListing(modListing),

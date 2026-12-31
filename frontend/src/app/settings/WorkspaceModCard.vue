@@ -1,4 +1,3 @@
-<!-- One mod's card in Settings' Mods and load order, where its details are edited. -->
 <script setup lang="ts">
 import { computed, shallowRef } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
@@ -121,7 +120,7 @@ function updateMonth(index: number, text: string): void {
 
     <section class="border-b border-default px-5 py-4">
       <UFormField
-        label="External mod"
+        label="External Mod"
         description="Someone else's mod, which your mods are checked against. PMT keeps it read only and never publishes it, and Health keeps its problems out of your totals."
         orientation="horizontal"
         :ui="{ root: 'px-0' }"
@@ -202,7 +201,7 @@ function updateMonth(index: number, text: string): void {
                 @update:model-value="updateEra(index, { name: `${$event}` })"
               />
             </UFormField>
-            <UFormField label="Starts in year" class="w-30">
+            <UFormField label="Starts in Year" class="w-30">
               <UInput
                 type="number"
                 :model-value="era.year"
@@ -223,7 +222,7 @@ function updateMonth(index: number, text: string): void {
             <UFormField label="Era" class="w-30">
               <UInput v-model="newEra.name" placeholder="AD" />
             </UFormField>
-            <UFormField label="Starts in year" class="w-30">
+            <UFormField label="Starts in Year" class="w-30">
               <UInput v-model.number="newEra.year" type="number" />
             </UFormField>
             <UButton
@@ -256,7 +255,7 @@ function updateMonth(index: number, text: string): void {
               :to="{ name: 'publish', params: { id: workspaceId } }"
             />
           </div>
-          <UFormField label="Workshop item">
+          <UFormField label="Workshop Item">
             <div v-if="listing?.workshopId" class="flex gap-2">
               <UInput :model-value="listing.workshopId" readonly class="grow font-mono" />
               <UButton

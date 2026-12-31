@@ -91,7 +91,7 @@ const { mutate: make, isLoading: making } = useMutation({
           aria-label="Back to Library"
           :to="{ name: 'library' }"
         />
-        <h1 class="text-20">Make a new mod</h1>
+        <h1 class="text-20">Make a New Mod</h1>
         <span class="grow" />
         <UButton label="Cancel" size="md" :to="{ name: 'library' }" />
       </div>

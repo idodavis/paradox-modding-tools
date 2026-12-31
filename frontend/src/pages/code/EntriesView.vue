@@ -112,7 +112,7 @@ async function drawThumbnail(canvas: unknown, key: string): Promise<void> {
       </div>
     </DefineHeading>
     <div class="flex h-9 shrink-0 items-center gap-1.5 ps-3 pe-1.5 font-semibold text-toned">
-      In this file<span class="font-normal text-dimmed">{{ count }}</span>
+      In This File<span class="font-normal text-dimmed">{{ count }}</span>
       <span class="grow" />
       <UTooltip v-if="isVisual && !place?.readOnly" text="New coat of arms">
         <UButton

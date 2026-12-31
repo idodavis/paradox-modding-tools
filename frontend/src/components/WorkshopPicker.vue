@@ -72,7 +72,7 @@ function add(): void {
 <template>
   <UModal
     v-model:open="open"
-    title="Your downloaded Workshop mods"
+    title="Your Downloaded Workshop Mods"
     description="Each is added as an external mod. PMT never publishes it."
     :ui="{ content: 'sm:max-w-md' }"
   >

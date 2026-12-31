@@ -85,7 +85,7 @@ var queryKeys = []queryKey{
 	{
 		Page:   "patch-center",
 		Key:    "patch",
-		Help:   "the version shown, left out for Your mods",
+		Help:   "the version shown, left out for Your Mods",
 		Verify: (*Service).verifyPatch,
 	},
 	{

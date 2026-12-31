@@ -15,7 +15,7 @@ const TABS = [
     targets: ["agents", "agents.completion"],
   },
   {
-    label: "Files",
+    label: "Sessions",
     value: "files",
     slot: "files" as const,
     targets: [ORIGIN_AGENT_FOLDER, "agents.following"],
@@ -26,7 +26,7 @@ const TABS = [
     slot: "permissions" as const,
     targets: ["agents.allowed", "agents.shellAllowed", "agents.shellDenied"],
   },
-  { label: "Outside PMT", value: "outside", slot: "outside" as const, targets: ["agents.port"] },
+  { label: "MCP", value: "outside", slot: "outside" as const, targets: ["agents.port"] },
 ];
 
 /** findAgentsTab returns the tab that shows a target of settings.open, or undefined for one no tab shows. */
@@ -64,6 +64,7 @@ import * as agentApi from "@services/agent/service";
 import * as mcp from "@services/mcp/service";
 
 import AgentFilesSection from "./AgentFilesSection.vue";
+import SettingsHeading from "./SettingsHeading.vue";
 
 /** DOTS replaces the access token in the register text shown. */
 const DOTS = "••••••••";
@@ -502,6 +503,7 @@ function mask(text: string): string {
           </template>
         </UCollapsible>
       </section>
+      <SettingsHeading class="-mb-4">Completion</SettingsHeading>
       <SettingRow
         setting-key="agents.completion"
         :is-highlighted="highlight === 'agents.completion'"
@@ -545,7 +547,7 @@ function mask(text: string): string {
           <span class="text-13 font-semibold">{{ row.name }}</span>
         </div>
         <div class="flex flex-col gap-1.5 px-3 py-2.5">
-          <span class="text-12 font-semibold text-toned">Allowed without asking</span>
+          <span class="text-12 font-semibold text-toned">Allowed Tools</span>
           <div
             v-for="permit in permits[row.id] ?? []"
             :key="permit.permit"
@@ -569,7 +571,7 @@ function mask(text: string): string {
           :id="row.shellRules ? 'setting-agents.shellAllowed' : undefined"
           class="flex flex-col gap-1.5 border-s border-default px-3 py-2.5"
         >
-          <span class="text-12 font-semibold text-toned">Shell commands, by how they start</span>
+          <span class="text-12 font-semibold text-toned">Allowed and Blocked Commands</span>
           <template v-if="row.shellRules">
             <form class="flex items-center gap-2" @submit.prevent="addShellRule(SHELL_ALLOWED)">
               <UInput
@@ -585,7 +587,7 @@ function mask(text: string): string {
                 :disabled="!isShellPrefix"
               />
               <UButton
-                label="Refuse"
+                label="Block"
                 icon="i-lucide-ban"
                 color="error"
                 variant="soft"
@@ -599,7 +601,7 @@ function mask(text: string): string {
               class="flex items-center gap-2 border-b border-default py-1 last:border-b-0"
             >
               <UBadge
-                :label="rule.key === SHELL_ALLOWED ? 'Allowed' : 'Refused'"
+                :label="rule.key === SHELL_ALLOWED ? 'Allowed' : 'Blocked'"
                 :color="rule.key === SHELL_ALLOWED ? 'success' : 'error'"
                 variant="subtle"
                 class="w-16 justify-center"
@@ -629,13 +631,11 @@ function mask(text: string): string {
 
     <template #outside>
       <SettingRow setting-key="agents.port" :is-highlighted="highlight === 'agents.port'" />
-      <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 border-b border-accented pb-5">
-        <div class="min-w-0">
-          <h2 class="text-13 font-semibold">Token</h2>
-          <p class="mt-0.75 text-12 leading-4.5 text-dimmed">
-            Kept in PMT's config folder. An agent sends it with every request.
-          </p>
-        </div>
+      <section class="grid grid-cols-[260px_minmax(0,1fr)] gap-x-8 gap-y-2.5">
+        <SettingsHeading class="col-span-full">Token</SettingsHeading>
+        <p class="text-12 leading-4.5 text-dimmed">
+          Kept in PMT's config folder. An agent sends it with every request.
+        </p>
         <div class="flex items-center gap-2 self-start">
           <UInput :model-value="DOTS + DOTS" readonly class="w-48 font-mono" />
           <UButton
@@ -652,7 +652,7 @@ function mask(text: string): string {
         </div>
       </section>
       <section class="flex flex-col gap-2.5">
-        <h2 class="text-13 font-semibold">Register PMT with an agent you run yourself</h2>
+        <SettingsHeading>Register PMT with an Agent You Run Yourself</SettingsHeading>
         <p class="text-12 text-dimmed">
           Once for each agent, in any terminal or its own settings file. Each carries this
           computer's port and token, so after New token you register again. Sessions in the agent

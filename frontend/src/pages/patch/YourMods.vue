@@ -110,7 +110,7 @@ const groups = computed(() => {
     { title: "", cards: own.filter((card) => !card.quiet) },
     { title: `Made for ${end.value}, nothing to do`, cards: own.filter((card) => card.quiet) },
     {
-      title: "External mods · not yours to fix",
+      title: "External Mods · not yours to fix",
       cards: ranked.value.filter((card) => card.mod.external),
     },
   ].filter((group) => group.cards.length);
@@ -121,11 +121,11 @@ const current = computed(
 /** The user's own mods, which the panels count. */
 const owned = computed(() => cards.value.filter((card) => !card.mod.external));
 const keyBlocks = computed(() => [
-  { tone: "error", title: "Keys the game renamed", diagnostics: current.value?.renamed ?? [] },
-  { tone: "error", title: "Keys the game removed", diagnostics: current.value?.removed ?? [] },
+  { tone: "error", title: "Keys the Game Renamed", diagnostics: current.value?.renamed ?? [] },
+  { tone: "error", title: "Keys the Game Removed", diagnostics: current.value?.removed ?? [] },
   {
     tone: "warning",
-    title: "Game definitions your mod overrides",
+    title: "Game Definitions Your Mod Overrides",
     diagnostics: current.value?.definitions ?? [],
   },
 ]);
@@ -133,13 +133,13 @@ const tieBlocks = computed(() => [
   {
     tone: "error",
     icon: "i-lucide-triangle-alert",
-    title: "Breaking changes in what it holds",
+    title: "Breaking Changes in What It Holds",
     ties: current.value?.breaking ?? [],
   },
   {
     tone: "success",
     icon: "i-lucide-star",
-    title: "New features it can use",
+    title: "New Features It Can Use",
     ties: current.value?.added ?? [],
   },
 ]);
@@ -163,7 +163,7 @@ const panels = computed(() => {
   return [
     {
       icon: "i-lucide-tag",
-      kicker: "Names the game changed",
+      kicker: "Names the Game Changed",
       color: names.length ? "error" : "success",
       verdict: describeVerdict(
         [
@@ -182,7 +182,7 @@ const panels = computed(() => {
     },
     {
       icon: "i-lucide-file",
-      kicker: "Game files and definitions your mods replace",
+      kicker: "Game Files and Definitions Your Mods Replace",
       color: withFiles.length
         ? severityColor(withFiles[0]?.files[0] ?? withFiles[0]?.definitions[0])
         : "success",
@@ -206,7 +206,7 @@ const panels = computed(() => {
     },
     {
       icon: "i-lucide-newspaper",
-      kicker: "Patch notes about your mods",
+      kicker: "Patch Notes About Your Mods",
       color: breaking ? "error" : "success",
       verdict: describeVerdict(
         [
@@ -496,7 +496,7 @@ function describeEmpty({ mod }: Card): string {
                     v-slot="{ row: file }"
                     tone="warning"
                     icon="i-lucide-file"
-                    title="Game files your mod replaces"
+                    title="Game Files Your Mod Replaces"
                     :rows="current.files"
                   >
                     <!-- The diagnostic's site is the mod's own file: its path -->

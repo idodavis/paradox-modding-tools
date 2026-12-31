@@ -10,15 +10,15 @@ export const CODE_HELP = [
     text: "The explorer shows this workspace's mods in load order, then its external mods, then the game's files, which are read only; edit in a mod folder. The filter button in each tree's header shows a box that filters that tree's files by path, in folders you have not opened too; pressing it again or Escape hides the box and clears the filter.",
   },
   {
-    heading: "Deleting files",
+    heading: "Deleting Files",
     text: "A deleted file goes to PMT's trash, and Undo in the message that follows brings it back. Deleting a mod's root folder in the explorer also removes it from this workspace.",
   },
   {
     heading: "Tabs",
-    text: "A single click opens a file in a preview tab that the next single click replaces; a double click or an edit keeps it. Drag a tab to another group, or out to a window of its own. A tab's right-click menu closes the others, the tabs to its right, the saved ones or all of them, asking once before it drops changes not saved; Reveal in explorer selects its file in the explorer. The open tabs come back when you reopen the workspace, unless you turn that off in Settings.",
+    text: "A single click opens a file in a preview tab that the next single click replaces; a double click or an edit keeps it. Drag a tab to another group, or out to a window of its own. A tab's right-click menu closes the others, the tabs to its right, the saved ones or all of them, asking once before it drops changes not saved; Reveal in explorer selects its file in the explorer. The open tabs come back when you reopen the workspace, unless Restore Tabs is off in Settings.",
   },
   {
-    heading: "Hover, go to and rename",
+    heading: "Hover, Go To and Rename",
     text: "Rest the pointer on any word of script for what it is and where it is defined. Ctrl click goes to a definition, F2 renames a definition in every mod file, and completion offers what fits the block you are in.",
   },
   {
@@ -26,32 +26,32 @@ export const CODE_HELP = [
     text: "Problems show as squiggles and with quick fixes. The Problems panel (Ctrl J) lists them for the open files, then what Health's Compatibility says of those files.",
   },
   {
-    heading: "Search and quick open",
+    heading: "Search and Quick Open",
     text: "Ctrl P lists the files you opened last and finds any other by its path, from two letters on. Ctrl Shift F searches the files' text and can replace it.",
   },
   {
-    heading: "The editor's right-click menu",
+    heading: "The Editor's Right-Click Menu",
     text: "The editor's right-click menu also finds what fires an event, an on action, a decision or a scripted effect, listed in the sidebar's search; looks the key up in the Wiki pane, in the lexicon or its file's page; and compares a mod's file with the game's copy or with another file you pick. Ctrl Shift D compares the active file with its last commit.",
   },
   {
-    heading: "Going back",
+    heading: "Going Back",
     text: "Alt Left and Alt Right, or the mouse's back and forward buttons, go back and forward through the places you jumped between: a definition, a search hit, a file opened, a tab switched to, or a move of the caret of more than ten lines. Each window keeps its own last 50.",
   },
   {
-    heading: "The search in the top bar",
+    heading: "The Search in the Top Bar",
     text: "Ctrl K opens the search over everything at once: settings, commands and pages, workspaces, help, definitions by the title the game shows or by their key, and files. With nothing typed it lists the files and commands you used last. Type > first for commands and settings alone, @ for definitions or # for localization keys; Backspace in the empty box brings all back. Enter turns a switch, a page or a check on or off at once; a setting with a value opens where it is set. A definition of the game or of an external mod has a button in its row that overrides it in a mod. Compare this mod with Steam opens Publish's compare for the active file's mod.",
   },
   {
-    heading: "Visual view",
-    text: "A coat of arms file opens as its code, unless Open drawable files in Visual is on. The Code and Visual switch at the end of its tabs, or Ctrl Shift V, draws it in Visual: the sidebar's Structure lists the file's coats with their pictures, and the tools over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has the switch too: its Visual shows the text as it reads, to edit there, in its own tab, and the rest of the page stays as it is.",
+    heading: "Visual View",
+    text: "A coat of arms file opens as its code, unless Open in Visual View is on in Settings. The Code and Visual switch at the end of its tabs, or Ctrl Shift V, draws it in Visual: the sidebar's Structure lists the file's coats with their pictures, and the tools over the picture are Save, the coat's frame, Grid, the code beside the picture and the panel, which lists the coat's layers. The panel starts closed and opens when you click a layer. Its button opens and closes it, and dragging its edge past its least width closes it too; the code beside the picture opens and closes the same way. A Markdown file has the switch too: its Visual shows the text as it reads, to edit there, in its own tab, and the rest of the page stays as it is.",
   },
   {
     heading: "Wiki",
     text: "The Wiki button at the end of the editor's tabs (Ctrl Shift W) opens the wiki's pages for the file you are in, and the Lexicon of the game's triggers, effects and scope types.",
   },
   {
-    heading: "Source control",
-    text: "Source control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
+    heading: "Source Control",
+    text: "Source Control, the sidebar's third view, runs the git installed on your computer on each mod that is a repository. Each repository has a section of its own, named for its first mod, with its branch, its commit box and its changes; mods that share a repository are counted in its header, and its commit, refresh and other actions show when the pointer is on the header. The Graph at the bottom shows the log of the active file's repository, or of the one you pick in its header. Commit in the top bar's search opens the active file's repository's commit box, and asks which repository when the file is in none. Diffs open as tabs, and merge conflicts are resolved in the editor.",
   },
   {
     heading: "Definitions",
@@ -59,6 +59,6 @@ export const CODE_HELP = [
   },
   {
     heading: "Terminal",
-    text: "New shell asks which mod's folder to open in when the workspace has more than one mod; with one it opens there, and with none in your home folder. The shell that starts when Terminal opens is in the active file's mod. Settings, Code, picks the shell.",
+    text: "New shell asks which mod's folder to open in when the workspace has more than one mod; with one it opens there, and with none in your home folder. The shell that starts when Terminal opens is in the active file's mod. Default Shell, in Settings under Tools, picks the shell.",
   },
 ];

@@ -664,7 +664,7 @@ func (s *Service) describeWorkspace() (string, error) {
 
 	if guided, _ := s.Workspace.Config.LookupSetting(ws.ID, settingGuidance); guided == "true" {
 		guide.WriteString(
-			"The user has Guidance for new modders on: explain the game's terms when you use " +
+			"The user has Guidance for New Modders on: explain the game's terms when you use " +
 				"them.\n",
 		)
 	}

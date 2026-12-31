@@ -56,8 +56,8 @@ Get the latest zip from [Releases](https://github.com/idodavis/paradox-modding-t
    downloads its updates beside itself.
 2. **Run it:** `paradox-modding-tools.exe` on Windows, `paradox-modding-tools` on Linux.
 3. **Pick how to start:**
-   - **Make a new mod**, if you have none. Pick the game and name the mod. PMT makes its folder and opens the editor.
-   - **Work on a mod I have**, if you do. Pick the game and its install, add your mod folders and put them in load
+   - **Make a New Mod**, if you have none. Pick the game and name the mod. PMT makes its folder and opens the editor.
+   - **Work on a Mod I Have**, if you do. Pick the game and its install, add your mod folders and put them in load
      order. PMT finds the games Steam installed, and you can add one by hand.
 4. **Let the first scan finish.** PMT reads the game's files once, and again when the game is patched.
 5. **Get the game's script docs** when the Library says they are missing or old. They are the game's own list of its

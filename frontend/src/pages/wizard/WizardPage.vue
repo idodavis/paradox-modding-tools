@@ -138,7 +138,7 @@ function setStep(index: string | number | undefined): void {
           aria-label="Back to Library"
           :to="{ name: 'library' }"
         />
-        <h1 class="text-20">New workspace</h1>
+        <h1 class="text-20">New Workspace</h1>
         <span class="grow" />
         <UButton label="Cancel" size="md" :to="{ name: 'library' }" />
       </div>
@@ -278,7 +278,7 @@ function setStep(index: string | number | undefined): void {
 
         <template #details>
           <div class="flex flex-col gap-1">
-            <h2 class="text-16">Name the workspace</h2>
+            <h2 class="text-16">Name the Workspace</h2>
             <p class="text-13 text-dimmed">Shown in the Library and the workspace switcher.</p>
           </div>
           <div class="grid grid-cols-2 gap-6">
@@ -290,7 +290,7 @@ function setStep(index: string | number | undefined): void {
               />
             </UFormField>
             <UFormField
-              label="Localization language"
+              label="Localization Language"
               help="Used for localization gaps, hover text and new mods' files."
             >
               <USelect

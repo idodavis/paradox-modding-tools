@@ -71,7 +71,7 @@ const { mutate: writeIgnore } = useMutation({
 <template>
   <UModal
     v-model:open="open"
-    title="What an upload sends"
+    title="What an Upload Sends"
     description="The files of the next upload, the files it leaves out, and the rule that leaves each one out."
     :ui="{
       content: 'h-[min(48rem,90vh)] sm:max-w-[min(70rem,92vw)]',
@@ -132,7 +132,7 @@ const { mutate: writeIgnore } = useMutation({
 
       <div class="flex min-h-0 w-88 shrink-0 flex-col gap-5 overflow-y-auto">
         <section class="flex flex-col gap-2">
-          <span class="text-12 font-medium text-toned">The mod's own patterns</span>
+          <span class="text-12 font-medium text-toned">The Mod's Own Patterns</span>
           <UTextarea
             :model-value="ignore ?? ''"
             :model-modifiers="{ lazy: true }"

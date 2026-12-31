@@ -152,7 +152,7 @@ function toggleDLC(id: string, required: boolean | "indeterminate"): void {
           />
           <template #content>
             <div class="flex max-h-96 w-96 flex-col gap-1 overflow-y-auto p-2.5">
-              <span class="text-11 font-medium text-dimmed">Required mods</span>
+              <span class="text-11 font-medium text-dimmed">Required Mods</span>
               <p v-if="!listing.dependencies?.length" class="text-12 text-dimmed">
                 The descriptor names none.
               </p>

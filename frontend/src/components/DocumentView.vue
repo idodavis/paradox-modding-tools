@@ -4,7 +4,7 @@
 -->
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
-import { useEventListener, useLocalStorage } from "@vueuse/core";
+import { useLocalStorage } from "@vueuse/core";
 import { Browser } from "@wailsio/runtime";
 import { useRoute, useRouter } from "vue-router";
 
@@ -13,6 +13,7 @@ import { useWindowsStore } from "@/stores/windows";
 
 import FindBox from "./FindBox.vue";
 import ScriptSnippet from "./ScriptSnippet.vue";
+import { useHeadingInView } from "./useHeadingInView";
 
 const {
   html,
@@ -62,7 +63,7 @@ const railWidth = useSavedPixelSize(
 const headings = shallowRef<HTMLElement[]>([]);
 const blocks = shallowRef<HTMLElement[]>([]);
 const texts = shallowRef<string[]>([]);
-const active = shallowRef(-1);
+const { inView, goTo } = useHeadingInView(body, () => headings.value);
 const codeBlocks = shallowRef<{ pre: HTMLElement; text: string }[]>([]);
 /** Where the section slot is drawn: under each heading that has an id. */
 const sections = shallowRef<{ id: string; place: HTMLElement }[]>([]);
@@ -125,24 +126,14 @@ watch(
         return { id: heading.id, place };
       });
     body.value?.scrollTo({ top: 0 });
-    active.value = -1;
     reveal(anchor);
   },
   { flush: "post" },
 );
 watch(() => anchor, reveal);
-useEventListener(body, "scroll", markActive, { passive: true });
-watch(active, (index) =>
+watch(inView, (index) =>
   rail.value?.querySelector(`[data-heading="${index}"]`)?.scrollIntoView({ block: "nearest" }),
 );
-
-/** markActive marks the last heading that has scrolled past the top. */
-function markActive(): void {
-  const top = (body.value?.getBoundingClientRect().top ?? 0) + 24;
-  active.value = headings.value.findLastIndex(
-    (heading) => heading.getBoundingClientRect().top <= top,
-  );
-}
 
 /** show marks one of the find's hits as the current one and scrolls to it. */
 function show(index: number): void {
@@ -201,7 +192,7 @@ function follow(event: MouseEvent): void {
         class="flex min-w-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-auto border-e border-default ps-3.5 pe-2 pt-2"
       >
         <div class="flex items-center ps-2.5">
-          <span class="grow text-11 font-medium text-dimmed">On this page</span>
+          <span class="grow text-11 font-medium text-dimmed">On This Page</span>
           <UTooltip text="Hide the contents">
             <UButton
               icon="i-lucide-panel-left-close"
@@ -230,10 +221,10 @@ function follow(event: MouseEvent): void {
           :data-heading="index"
           :title="heading.textContent ?? ''"
           :class="[
-            index === active ? 'border-primary text-highlighted' : 'border-default',
+            index === inView ? 'border-primary text-highlighted' : 'border-default',
             HEADING_CLASSES[Number(heading.tagName.slice(1))],
           ]"
-          @click="heading.scrollIntoView({ block: 'start' })"
+          @click="goTo(index)"
         >
           <!-- the clamp sits inside the padding, which would show a third -->
           <!-- line -->

@@ -41,8 +41,8 @@ const {
 
 /** The groups the digest's articles are drawn in. Plain notes have none. */
 const GROUPS: { title: string; has: (article: Article) => boolean }[] = [
-  { title: "Breaking changes", has: (article) => article.breaking },
-  { title: "New features", has: (article) => article.new },
+  { title: "Breaking Changes", has: (article) => article.breaking },
+  { title: "New Features", has: (article) => article.new },
   { title: "", has: (article) => !article.breaking && !article.new },
 ];
 /** The lexicon database of the data functions. Script changes lists the others. */
@@ -115,11 +115,11 @@ const changed = computed(() => {
 });
 /** The version's tabs. The digest has one only where it has written notes. */
 const tabs = computed(() => [
-  { label: "Patch notes", value: "notes" },
-  ...(articles.value.length ? [{ label: "Modding digest", value: "digest" }] : []),
-  { label: "Script changes", value: "script", badge: describeCount(changed.value.script) },
-  { label: "Data types", value: "data", badge: describeCount(changed.value.data) },
-  { label: "Game files", value: "files", badge: describeCount(gameFiles.value.length) },
+  { label: "Patch Notes", value: "notes" },
+  ...(articles.value.length ? [{ label: "Modding Digest", value: "digest" }] : []),
+  { label: "Script Changes", value: "script", badge: describeCount(changed.value.script) },
+  { label: "Data Types", value: "data", badge: describeCount(changed.value.data) },
+  { label: "Game Files", value: "files", badge: describeCount(gameFiles.value.length) },
 ]);
 /** The tab asked for, else the digest, the notes or the script changes. */
 const shown = computed(() => {

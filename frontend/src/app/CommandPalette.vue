@@ -3,6 +3,7 @@ import type { CommandPaletteGroup, CommandPaletteItem } from "@nuxt/ui";
 import { sanitizeSnippet } from "@nuxt/ui/utils/search";
 import { useQuery } from "@pinia/colada";
 import { refDebounced, useEventBus, useLocalStorage } from "@vueuse/core";
+import type { UseFuseOptions } from "@vueuse/integrations/useFuse";
 import { escapeRegExp } from "es-toolkit";
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 
@@ -20,6 +21,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import * as commands from "./commands";
 import { homeRoute, listShownTools, PAGES, type Page, type PageName } from "./pages";
 import { router } from "./router";
+import { SETTINGS_PAGES } from "./settings/pages";
 
 interface Row extends CommandPaletteItem {
   /** What Enter does, as the foot's button says it. A switch says its own. */
@@ -36,7 +38,7 @@ const GROUPS = {
   workspaces: { label: "Workspaces", list: listWorkspaces },
   help: { label: "Help", list: listHelp },
   definitions: { label: "Definitions", list: listSymbols },
-  keys: { label: "Localization keys", list: listSymbols },
+  keys: { label: "Localization Keys", list: listSymbols },
   files: { label: "Files", list: listFiles },
 };
 type GroupId = keyof typeof GROUPS;
@@ -54,10 +56,10 @@ const LIMIT = 50;
 /** The most rows of a group that stands beside others. */
 const SHOWN = 5;
 const RECENT = 5;
-const FUSE = {
+const FUSE: UseFuseOptions<Row> = {
   // The component adds the label itself, with a weight of 1, which these stay under.
   fuseOptions: {
-    keys: ["prefix", ...SETTING_TEXTS].map((name) => ({ name, weight: 0.1 })),
+    keys: SETTING_TEXTS.map((key) => ({ ...key, weight: 0.1 })),
     threshold: 0.3,
   },
   resultLimit: Infinity,
@@ -163,7 +165,7 @@ const groups = computed<CommandPaletteGroup<Row>[]>((held) => {
     .filter((id) => !FOUND.includes(id) || isAnswered.value)
     .map((id) => makeGroup(id, GROUPS[id].label, GROUPS[id].list()));
 
-  return words.value ? listed : [makeGroup("recent", "Recently used", listRecent()), ...listed];
+  return words.value ? listed : [makeGroup("recent", "Recently Used", listRecent()), ...listed];
 });
 
 function hold(event: Event): void {
@@ -238,10 +240,11 @@ function listSettings(): Row[] {
   const listed = settings.rows.filter(({ key }) => !settings.isHidden(key));
 
   return listed.flatMap(({ type, ...setting }) => {
-    const { key } = setting;
+    const { key, heading } = setting;
     const act = "Show in Settings";
     const onSelect = () => commandBus.emit("settings.open", key);
-    const row = { ...setting, icon: "i-lucide-settings", slot: "row", act, onSelect };
+    const prefix = heading && `${heading}:`;
+    const row = { ...setting, prefix, icon: "i-lucide-settings", slot: "row", act, onSelect };
     const toggle = {
       ...row,
       words: `toggle ${setting.words}`,
@@ -260,10 +263,15 @@ function listSettings(): Row[] {
 
       return {
         ...toggle,
-        label: type === "pages" ? `Show the ${label} page` : `Check: ${label}`,
+        prefix: type === "pages" ? "" : "Check:",
+        label: type === "pages" ? `Show the ${label} page` : label,
         description: setting.label,
         words: `${toggle.words} ${value}`,
         choices: [],
+        other: {
+          label: act,
+          onSelect: () => commandBus.emit("settings.open", type === "pages" ? key : value),
+        },
         // The setting of the checks lists those that are off.
         isOn: () => isListed() !== (type === "checks"),
         onSelect: () => settings.writeItem(key, value, !isListed()),
@@ -380,7 +388,7 @@ function makeFile(place: Place): Row {
 <template>
   <UModal
     v-model:open="open"
-    title="Search and commands"
+    title="Search and Commands"
     :ui="{ content: 'top-14 translate-y-0 sm:max-w-195' }"
   >
     <template #content>
@@ -428,7 +436,7 @@ function makeFile(place: Place): Row {
             </span>
             <OriginChip v-if="item.origin" :origin="item.origin" />
             <span v-else-if="!item.isOn" class="text-12 text-dimmed">
-              opens {{ toSentence(item.section) }}
+              opens {{ SETTINGS_PAGES.flat().find((row) => row.value === item.section)?.label }}
             </span>
             <template v-else>
               <UBadge v-if="settings.isOwn(item.key)" label="Workspace" size="sm" />

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
 
+import OriginChip from "@/components/OriginChip.vue";
 import { nameOf } from "@/lib/file";
 import { placeQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Place } from "@services/workspace/models";
-
-import OriginChip from "./OriginChip.vue";
 
 const { path } = defineProps<{
   /** The file's path, of which the name shows before the workspace is open. */

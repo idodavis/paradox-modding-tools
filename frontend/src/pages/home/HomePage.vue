@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useQuery } from "@pinia/colada";
-import { keyBy, sortBy, sumBy, uniqBy } from "es-toolkit";
+import { keyBy, sortBy, uniqBy } from "es-toolkit";
 import { computed, onActivated } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import { findCommand, LAUNCHES } from "@/app/commands";
 import { homeRoute, listShownTools, PAGES } from "@/app/pages";
+import DiagnosticRow from "@/components/DiagnosticRow.vue";
 import FactText from "@/components/FactText.vue";
 import InstallVersion from "@/components/InstallVersion.vue";
 import LaunchButton from "@/components/LaunchButton.vue";
@@ -13,26 +14,25 @@ import ModAvatar from "@/components/ModAvatar.vue";
 import ModList from "@/components/ModList.vue";
 import ModName from "@/components/ModName.vue";
 import ProblemCount from "@/components/ProblemCount.vue";
-import RecentFile from "@/components/RecentFile.vue";
 import TipStrip from "@/components/TipStrip.vue";
 import { useSeverities } from "@/components/useSeverities";
 import { nameOf } from "@/lib/file";
 import { describeError, describeTime, joinSegments, list, plural } from "@/lib/format";
 import { listModChecks } from "@/lib/report";
 import { layoutQuery } from "@/queries/app";
-import { repositoryWorkQuery } from "@/queries/git";
 import { errorLogQuery, reportQuery } from "@/queries/health";
 import { isItemId, openChangeNotes } from "@/queries/publish";
-import { placeQuery, stateQuery } from "@/queries/workspace";
+import { placeQuery } from "@/queries/workspace";
 import { useEditorStore, type Layout } from "@/stores/editor";
-import { useGitStore } from "@/stores/git";
 import { gameIcon, useSettingsStore } from "@/stores/settings";
 import { useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { SentenceSegment } from "@internal/facts/models";
+import { Severity, type SentenceSegment } from "@internal/facts/models";
 import type { LayoutPart } from "@services/app/models";
 import type { Diagnostic } from "@services/health/models";
 import type { Mod, Place } from "@services/workspace/models";
+
+import RecentFile from "./RecentFile.vue";
 
 const { id } = defineProps<{ id: string }>();
 
@@ -42,19 +42,13 @@ interface RecentFileRow {
   line?: number;
 }
 
-/** A row of Problems, with the button that leads to what it tells. */
-interface Issue {
+/** A row of Problems, and where a press on it leads. */
+interface LinkedDiagnostic {
   key: string;
-  icon: string;
-  color: string;
-  title: SentenceSegment[];
+  severity: string;
+  sentence: SentenceSegment[];
   detail?: string;
-  /** The button's words. A row without them has no button. */
-  label?: string;
-  to?: RouteLocationRaw;
-  onSelect?: () => void;
-  /** Keeps the place of the rows that the check of the mods may find. */
-  isChecking?: boolean;
+  to: RouteLocationRaw;
 }
 
 const FILES_SHOWN = 5;
@@ -69,7 +63,6 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const windows = useWindowsStore();
 const editor = useEditorStore();
-const git = useGitStore();
 const settings = useSettingsStore();
 const { severities, findSeverity } = useSeverities();
 
@@ -156,20 +149,15 @@ const gameNote = computed(() => {
     : "Nothing that your mods use has changed";
 });
 
-const { data: state } = useQuery(stateQuery);
-const roots = computed(() => [
-  ...new Set(ownMods.value.flatMap((mod) => git.findRoot({ origin: mod.id }) || [])),
-]);
-const { data: work, refresh: refreshWork } = useQuery(() => ({
-  ...repositoryWorkQuery(roots.value),
-  enabled: workspace.isOpen() && roots.value.length > 0,
-}));
-const issues = computed(() => [
-  ...listMissing(),
-  ...describeCheck(),
-  ...describeDumps(),
-  ...describeChanges(),
-]);
+const missing = computed(listMissing);
+const diagnostics = computed(listDiagnostics);
+/** What stands under Problems until the mods are checked, and where no diagnostic is found. */
+const checkNote = computed(() => {
+  if (report.value) return diagnostics.value.length ? "" : "No errors in your own mods";
+  if (hasFailed.value) return "Not checked, since the workspace did not open";
+
+  return error.value ? describeError(error.value) : "Checking the mods…";
+});
 
 const rows = computed(() =>
   mods.value.map((mod) => ({ id: mod.id, name: workspace.nameMod(mod), mod })),
@@ -208,7 +196,6 @@ onActivated(() => {
   if (!workspace.isOpen()) return;
   void refreshReport();
   void refreshLog();
-  if (roots.value.length) void refreshWork();
 });
 
 /** Lists the files of a part's tabs, each with the line its caret was at. */
@@ -241,8 +228,8 @@ function openFile(place: Place, line?: number): void {
   editor.show(place, left.value && line ? { lineNumber: line, column: 1 } : undefined);
 }
 
-function openMod(modId: string): void {
-  void router.push({ name: "load-order", params: { id }, query: { mod: modId } });
+function toModRoute(modId: string): RouteLocationRaw {
+  return { name: "load-order", params: { id }, query: { mod: modId } };
 }
 
 function nameMods(ids: string[]): string {
@@ -252,118 +239,24 @@ function nameMods(ids: string[]): string {
   return list(more > 0 ? [...names.slice(0, NAMES_SHOWN), `${more} more`] : names);
 }
 
-/** Returns the icon and the color of a severity. */
-function markSeverity(key: string): Pick<Issue, "icon" | "color"> {
-  const severity = findSeverity(key);
-
-  return { icon: severity?.icon ?? "", color: `text-${severity?.color}` };
-}
-
-function listMissing(): Issue[] {
+function listMissing(): LinkedDiagnostic[] {
   return mods.value
     .filter((mod) => mod.broken)
     .map((mod) => ({
       key: `missing ${mod.id}`,
-      ...markSeverity("error"),
-      title: [
+      severity: Severity.SeverityError,
+      sentence: [
         { text: "The folder of " },
         { text: workspace.nameMod(mod), style: "mod" },
         { text: " was not found" },
       ],
       detail: mod.dir,
-      label: "Open Load Order",
-      onSelect: () => openMod(mod.id),
+      to: toModRoute(mod.id),
     }));
 }
 
-/** Lists what the check of the mods found, or has one row that says how it stands. */
-function describeCheck(): Issue[] {
-  const diagnostics = listDiagnostics();
-  const found = [...(diagnostics.length ? diagnostics : describeWarnings()), ...describePatches()];
-  if (found.length) return found;
-  if (hasFailed.value) return [makeNote("The workspace did not open, so its mods are not checked")];
-  if (!mods.value.length) return [makeNote("No mods to check")];
-  if (!checkedMods.value.length) return [makeNote("None of your own mods is enabled")];
-  if (report.value)
-    return [makeNote("No problems in your own mods", "i-lucide-circle-check", "text-success")];
-  if (error.value)
-    return [makeNote(describeError(error.value), "i-lucide-circle-alert", "text-error")];
-  const checking = makeNote(
-    "Checking the mods…",
-    "i-lucide-loader-circle",
-    "animate-spin text-dimmed",
-  );
-
-  return [{ ...checking, isChecking: true }];
-}
-
-/** Makes the row that stands in the place of what the check may find. */
-function makeNote(text: string, icon = "i-lucide-info", color = "text-dimmed"): Issue {
-  return { key: "check", icon, color, title: [{ text }] };
-}
-
-/** Says that the game's documentation is not the game's own, or not of its version. */
-function describeDumps(): Issue[] {
-  const dumps = workspace.isOpen() ? state.value?.dumps : undefined;
-  if (!dumps || dumps.current) return [];
-
-  return [
-    {
-      key: "documentation",
-      ...markSeverity("warning"),
-      title: [{ text: dumps.label ?? "" }],
-      detail: `It may be older than ${state.value?.install.version || "the game"}`,
-      label: "Show me how",
-      onSelect: () => findCommand("docs.guide")?.onSelect?.(),
-    },
-  ];
-}
-
-/** Says how many warnings Mods counts beside the user's own mods, each of which shows in Health. */
-function describeWarnings(): Issue[] {
-  const warned = checkedMods.value.filter((mod) => modChecks.value[mod.id]?.length);
-  if (!warned.length) return [];
-  const checks = warned.flatMap((mod) => modChecks.value[mod.id]);
-  const query = warned.length === 1 ? { view: "mod", mod: warned[0].id } : undefined;
-
-  return [
-    {
-      key: "warnings",
-      ...markSeverity("warning"),
-      title: [
-        {
-          text: plural(
-            sumBy(checks, ({ count }) => count),
-            "warning",
-          ),
-        },
-      ],
-      detail: nameMods(warned.map((mod) => mod.id)),
-      label: "Open Health",
-      to: { name: "health", params: { id }, query },
-    },
-  ];
-}
-
-/** Says what the game's patches changed under the user's mods. */
-function describePatches(): Issue[] {
-  const [change] = patched.value;
-  if (!change) return [];
-
-  return [
-    {
-      key: "patches",
-      ...markSeverity(change.severity),
-      title: [{ text: change.label }],
-      detail: nameMods(patched.value.map(({ origin }) => origin)),
-      label: "Open Patch Center",
-      to: { name: "patch-center", params: { id } },
-    },
-  ];
-}
-
 /** Lists the worst diagnostics to fix in the user's own mods, each with its row in Health. */
-function listDiagnostics(): Issue[] {
+function listDiagnostics(): LinkedDiagnostic[] {
   const groups = keyBy(report.value?.mods ?? [], (group) => group.mod);
   const conflicts = (report.value?.conflicts.diagnostics ?? [])
     .map((diagnostic, index) => ({ diagnostic, query: { view: "conflicts", row: `${index}` } }))
@@ -382,44 +275,15 @@ function listDiagnostics(): Issue[] {
 
   return worst.slice(0, DIAGNOSTICS_SHOWN).map(({ diagnostic, query }) => ({
     key: Object.values(query).join(" "),
-    ...markSeverity(diagnostic.severity),
-    title: diagnostic.sentence ?? [],
+    severity: diagnostic.severity,
+    sentence: diagnostic.sentence ?? [],
     detail: diagnostic.detail,
-    label: "Open Health",
     to: { name: "health", params: { id }, query },
   }));
 }
 
 function concerns({ origin, mods: concerned }: Diagnostic, mod: Mod): boolean {
   return origin === mod.id || !!concerned?.includes(mod.id);
-}
-
-/** Says how many files of the user's own mods changed since their last commit. */
-function describeChanges(): Issue[] {
-  const changed = ownMods.value
-    .map((mod) => ({ mod, count: countChanges(mod) }))
-    .filter(({ count }) => count);
-  if (!changed.length) return [];
-  const total = sumBy(changed, ({ count }) => count);
-
-  return [
-    {
-      key: "changes",
-      icon: "i-lucide-git-branch",
-      color: "text-dimmed",
-      title: [{ text: `${plural(total, "file")} changed since your last commit` }],
-      detail: nameMods(changed.map(({ mod }) => mod.id)),
-      label: "Open Source Control",
-      onSelect: () => windows.sendCommand("git.commit"),
-    },
-  ];
-}
-
-function countChanges(mod: Mod): number {
-  const repository = work.value?.[roots.value.indexOf(git.findRoot({ origin: mod.id }))];
-  if (!repository?.commit) return 0;
-
-  return repository.status?.changes?.filter((change) => change.place.origin === mod.id).length ?? 0;
 }
 </script>
 
@@ -568,34 +432,28 @@ function countChanges(mod: Mod): number {
             </section>
 
             <section class="flex flex-col gap-2">
-              <h2 :class="HEADING">Problems</h2>
-              <div :class="BOX">
-                <div
-                  v-for="issue in issues"
-                  :key="issue.key"
-                  class="flex items-center gap-3 px-4 py-2"
-                  :class="issue.isChecking ? 'min-h-39' : 'min-h-13'"
+              <div class="flex items-center justify-between">
+                <h2 :class="HEADING">Problems</h2>
+                <UButton
+                  label="Open Health"
+                  variant="link"
+                  color="secondary"
+                  class="p-0"
+                  :to="{ name: 'health', params: { id } }"
+                />
+              </div>
+              <div :class="BOX" class="overflow-hidden">
+                <DiagnosticRow
+                  v-for="diagnostic in [...missing, ...diagnostics]"
+                  :key="diagnostic.key"
+                  :severity="diagnostic.severity"
+                  :sentence="joinSegments(diagnostic.sentence)"
+                  :detail="diagnostic.detail"
+                  @open="router.push(diagnostic.to)"
                 >
-                  <UIcon :name="issue.icon" class="size-4 shrink-0" :class="issue.color" />
-                  <div class="flex min-w-0 grow flex-col gap-px">
-                    <span class="line-clamp-2 text-13" :title="joinSegments(issue.title)"
-                      ><FactText :segments="issue.title"
-                    /></span>
-                    <span
-                      v-if="issue.detail"
-                      class="truncate text-12 text-dimmed"
-                      :title="issue.detail"
-                      >{{ issue.detail }}</span
-                    >
-                  </div>
-                  <UButton
-                    v-if="issue.label"
-                    :label="issue.label"
-                    :to="issue.to"
-                    class="shrink-0"
-                    @click="issue.onSelect?.()"
-                  />
-                </div>
+                  <template #sentence><FactText :segments="diagnostic.sentence" /></template>
+                </DiagnosticRow>
+                <p v-if="checkNote" class="px-4 py-2.5 text-13 text-dimmed">{{ checkNote }}</p>
               </div>
             </section>
           </div>
@@ -614,7 +472,7 @@ function countChanges(mod: Mod): number {
                 picked=""
                 columns="minmax(0, 6rem)"
                 disabled
-                @update:picked="openMod"
+                @update:picked="router.push(toModRoute($event))"
               >
                 <template #header><span /></template>
                 <template #cells="{ row: { mod } }">

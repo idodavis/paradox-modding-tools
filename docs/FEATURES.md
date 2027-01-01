@@ -138,8 +138,8 @@ The page a workspace opens on. **Open it in Code instead**, at the bottom, chang
   that were open.
 - **Updates** lists what is newer than when you last left the workspace: the game, and each Workshop mod with its
   **Change notes** on Steam.
-- **Problems** has up to three problems of your own mods, each with a button that opens it in Health. A missing mod
-  folder, what a patch changed under your mods, and files changed since your last commit stand there too.
+- **Problems** has any mod whose folder is missing, then up to three errors of your own mods. Pick one to open it in
+  Load Order or Health.
 - **Mods** lists the mods in load order, with those that were updated, made for another version, or have problems.
 - **New** makes a file or a mod, and **Launch** starts the game with the workspace's mods.
 

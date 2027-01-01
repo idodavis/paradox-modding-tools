@@ -30,11 +30,11 @@ import * as editorApi from "@services/editor/service";
 import type { Place } from "@services/workspace/models";
 
 import CodeEditor from "./CodeEditor.vue";
+import EmptyEditor from "./EmptyEditor.vue";
 import FileOutline from "./FileOutline.vue";
 import GitDiff from "./GitDiff.vue";
 import ImageView from "./ImageView.vue";
 import RichTextPane from "./RichTextPane.vue";
-import StartPage from "./StartPage.vue";
 import VisualPane from "./visual/VisualPane.vue";
 import { ask, findModel, isBinary, keepDisk, keepMine, save, type Model } from "./editor/models";
 import { findFileReview, goToChange, keepFile, locateChange, undoFile } from "./editor/review";
@@ -823,7 +823,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
         </p>
       </template>
       <template v-else-if="!activeTab">
-        <StartPage v-if="windows.holds('code')" />
+        <EmptyEditor v-if="windows.holds('code')" />
         <p v-else class="flex flex-1 items-center justify-center bg-(--bg-0) text-12 text-dimmed">
           Open a file from the explorer.
         </p>

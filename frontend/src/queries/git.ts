@@ -1,6 +1,6 @@
 import { defineQueryOptions } from "@pinia/colada";
 
-import { loadQuery, UNWATCHED_STALE_TIME } from "@/lib/query";
+import { UNWATCHED_STALE_TIME } from "@/lib/query";
 import * as git from "@services/git/service";
 
 export const GIT_QUERY_KEYS = {
@@ -21,8 +21,6 @@ export const GIT_QUERY_KEYS = {
     [...GIT_QUERY_KEYS.history(dir), "commit", hash] as const,
   file: (dir: string, revision: string, path: string) =>
     [...GIT_QUERY_KEYS.history(dir), "file", revision, path] as const,
-  repositoryWork: () => [...GIT_QUERY_KEYS.repositories(), "work"] as const,
-  repositoryWorkOf: (roots: string[]) => [...GIT_QUERY_KEYS.repositoryWork(), roots] as const,
 };
 
 export const gitInstalledQuery = defineQueryOptions({
@@ -77,16 +75,3 @@ export const gitFileQuery = defineQueryOptions(
     staleTime: UNWATCHED_STALE_TIME,
   }),
 );
-
-/** Reads the status and last commit of each of the given repositories. */
-export const repositoryWorkQuery = defineQueryOptions((roots: string[]) => ({
-  key: GIT_QUERY_KEYS.repositoryWorkOf(roots),
-  query: () =>
-    Promise.all(
-      roots.map(async (dir) => ({
-        status: await loadQuery(gitStatusQuery(dir)),
-        commit: (await loadQuery(commitsQuery({ dir, refs: [], limit: 1 })))?.[0],
-      })),
-    ),
-  staleTime: UNWATCHED_STALE_TIME,
-}));

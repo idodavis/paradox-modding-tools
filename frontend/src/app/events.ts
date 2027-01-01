@@ -102,14 +102,12 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
       VISUAL_QUERY_KEYS.coats(path),
     ],
   },
-  // The explorer reads the status as the event comes, so it goes stale first. Home's
-  // reads of the repositories go last, after the reads they are made of.
+  // The explorer reads the status as the event comes, so it goes stale first.
   "git:changed": {
     stale: (dir) => [
       GIT_QUERY_KEYS.status(dir),
       GIT_QUERY_KEYS.history(dir),
       GIT_QUERY_KEYS.repositoryList(),
-      GIT_QUERY_KEYS.repositoryWork(),
     ],
   },
   "publish:listing-changed": {
@@ -162,7 +160,6 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
     ...(changes?.some(({ root }) => root)
       ? [WORKSPACE_QUERY_KEYS.roots(), GIT_QUERY_KEYS.repositories()]
       : []),
-    GIT_QUERY_KEYS.repositoryWork(),
     ...(isPlain ? [] : listIndexKeys(changes)),
   ];
 }

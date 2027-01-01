@@ -1,7 +1,7 @@
 export const HOME_START = [
   "Recent Files has the file you last worked in, at its line. Open in Code goes back to it.",
   "Updates lists what changed since you last left the workspace: the game's version and Workshop mods.",
-  "Problems has the first problems of your own mods. Open Health shows one with all it knows.",
+  "Problems has the worst errors of your own mods. Pick one to open it in Health.",
 ];
 
 export const HOME_HELP = [
@@ -15,7 +15,7 @@ export const HOME_HELP = [
   },
   {
     heading: "Problems",
-    text: "Up to three problems of your own mods, the worst first, each with a button that opens it in Health. Where there are warnings alone, their number. Beside them stand a mod whose folder is missing, what a patch of the game changed under your mods, game documentation that is not the game's own, and files changed since your last commit.",
+    text: "Any mod whose folder is missing, then up to three errors of your own mods, the worst first. Pick one to open it in Load Order or Health. Health has the rest, with the warnings.",
   },
   {
     heading: "Mods",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import { useMutation, useQuery } from "@pinia/colada";
-import { useEventListener, watchDebounced } from "@vueuse/core";
+import { until, useEventListener, watchDebounced } from "@vueuse/core";
 import { Clipboard } from "@wailsio/runtime";
 import type { ContextMenuItem, DropdownMenuItem } from "@nuxt/ui";
 
@@ -265,31 +265,34 @@ function startDrag(event: DragEvent, row: Row): void {
 
 /** dropOutside moves a tab into a window of its own when it was dropped outside this window. */
 function dropOutside(event: DragEvent): void {
-  const id =
+  const dragged =
     event.target instanceof HTMLElement
       ? event.target.closest<HTMLElement>("[data-tab]")?.dataset.tab
       : "";
+  // One that another app window took is no longer here.
+  const tab = group.tabs.find(({ id }) => id === dragged);
   const outside =
     event.screenX < window.screenX ||
     event.screenX > window.screenX + window.outerWidth ||
     event.screenY < window.screenY ||
     event.screenY > window.screenY + window.outerHeight;
-  if (id && outside && event.dataTransfer?.dropEffect === "none") windows.popOut("editor", [id]);
+  if (tab && outside && event.dataTransfer?.dropEffect === "none")
+    windows.popOut("editor", [tab.id]);
 }
 
 /** dropTab brings a dragged tab, from this window or another, to this group or to a new group beside it. */
-function dropTab(event: DragEvent, destination: number | Side): void {
+async function dropTab(event: DragEvent, destination: number | Side): Promise<void> {
   const id = event.dataTransfer?.getData(TAB);
   const holder = event.dataTransfer?.getData(TAB_HOLDER);
   if (!id || !holder) return;
-  if (holder === THIS_WINDOW) {
-    editor.move(id, group.id, destination);
-
-    return;
+  if (holder !== THIS_WINDOW) {
+    editor.activate(group.id);
+    windows.ask(holder, { type: "tab-requested", tab: id, from: THIS_WINDOW }, false);
+    // It opens beside the active tab, and goes on from there.
+    await until(() => group.tabs.some((tab) => tab.id === id)).toBe(true, { timeout: 5000 });
   }
 
-  editor.activate(group.id);
-  windows.ask(holder, { type: "tab-requested", tab: id, from: THIS_WINDOW }, false);
+  editor.move(id, group.id, destination);
 }
 
 /** findLanding returns the index in this group a tab dragged over the strip would land at. */
@@ -308,7 +311,7 @@ function findLanding(event: DragEvent): number {
 function dropOnStrip(event: DragEvent): void {
   const index = findLanding(event);
   const start = group.tabs.findIndex((tab) => tab.id === event.dataTransfer?.getData(TAB));
-  dropTab(event, start >= 0 && start < index ? index - 1 : index);
+  void dropTab(event, start >= 0 && start < index ? index - 1 : index);
 }
 
 /** overStrip lets a dragged tab be dropped on the strip. */
@@ -362,7 +365,7 @@ function lightZone(event: DragEvent): void {
 /** Drops a tab, or files of the explorer, on the lit zone. */
 async function dropOnEditor(event: DragEvent): Promise<void> {
   const side = zone.value && zone.value !== "middle" ? zone.value : undefined;
-  dropTab(event, side ?? group.tabs.length);
+  void dropTab(event, side ?? group.tabs.length);
   const files = await loadDragged(event);
   if (files.length) editor.showDropped(files, group.id, side);
 }
@@ -505,7 +508,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
     <div class="flex h-9 shrink-0 items-stretch border-b border-default bg-muted">
       <div
         ref="strip"
-        class="flex min-w-0 [scrollbar-width:auto] [scrollbar-color:auto] items-start overflow-x-auto overflow-y-hidden"
+        class="flex min-w-0 grow [scrollbar-width:auto] [scrollbar-color:auto] items-start overflow-x-auto overflow-y-hidden"
         @wheel.passive="strip && !$event.deltaX && (strip.scrollLeft += $event.deltaY)"
         @dragover="overStrip"
         @dragleave="leaveStrip"
@@ -576,7 +579,6 @@ const actions = computed<DropdownMenuItem[]>(() => [
           </div>
         </UContextMenu>
       </div>
-      <span class="grow" />
       <div class="flex shrink-0 items-center gap-0.5 px-2">
         <UTooltip v-if="nextView" :text="`Show the ${nextView} view`" :kbds="findKbds('code.mode')">
           <UButton

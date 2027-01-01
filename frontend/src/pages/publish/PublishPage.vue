@@ -638,7 +638,9 @@ function openCompare(differenceId: string): void {
         :class="notice && BLURRED"
         :inert="!!notice"
       >
+        <!-- Made anew for each listing, so that no visibility picked for one goes up with the next. -->
         <UpdateRail
+          :key="`${workspace.activeId()} ${modId} ${listingKey}`"
           :mod-id="modId"
           :listing-key="listingKey"
           :listing="draft"

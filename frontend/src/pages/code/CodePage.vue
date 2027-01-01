@@ -27,7 +27,7 @@ import { useEditorStore } from "@/stores/editor";
 import { nameBranch, useGitStore } from "@/stores/git";
 import { useSearchStore, type References } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
-import { useTerminalStore } from "@/stores/terminal";
+import { useTerminalStore, type ShellStart } from "@/stores/terminal";
 import { useChip } from "@/stores/toolView";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -166,7 +166,7 @@ commandBus.on((command, payload: unknown) => {
     useTerminalStore().sendFile();
   }
 
-  if (command === "terminal.show" && layout === "full") editor.panel = "terminal";
+  if (command === "terminal.open") void openTerminal(payload as ShellStart);
 });
 // The mouse's back and forward buttons go where Go back and Go forward do.
 useEventListener(document, "mouseup", (event) => {
@@ -354,6 +354,12 @@ function choosePanelTab(value: string): void {
 function popOutTerminal(): void {
   windows.popOut("terminal");
   editor.panel = "problems";
+}
+
+async function openTerminal(start: ShellStart): Promise<void> {
+  // The panel, once shown, starts a shell of its own where none runs yet.
+  await useTerminalStore().startAsync(start);
+  if (layout === "full") editor.panel = "terminal";
 }
 
 /** showSidebar shows a sidebar tab, unfolding the sidebar. */

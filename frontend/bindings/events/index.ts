@@ -19,6 +19,11 @@ export const AgentChanged = "agent:changed";
 export const AppConfigChanged = "app:config-changed";
 
 /**
+ * Name of the custom event "app:files-dropped".
+ */
+export const AppFilesDropped = "app:files-dropped";
+
+/**
  * Name of the custom event "app:jobs-changed".
  */
 export const AppJobsChanged = "app:jobs-changed";

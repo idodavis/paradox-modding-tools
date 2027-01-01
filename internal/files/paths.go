@@ -5,6 +5,7 @@ package files
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -77,6 +78,18 @@ func ResolveLinks(path string) string {
 	}
 
 	return resolved
+}
+
+// IsLink reports whether what is at path, of which entry tells, is a symbolic link or a junction of
+// Windows. What OneDrive keeps is irregular as a junction is, and no link.
+func IsLink(path string, entry fs.DirEntry) bool {
+	if entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return false
+	}
+
+	_, err := os.Readlink(path)
+
+	return err == nil
 }
 
 // ToSlug turns a text into lower-case ASCII words joined by `_`. It returns

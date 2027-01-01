@@ -35,6 +35,16 @@ interface Console {
   offset: number; // the output xterm has drawn up to
 }
 
+/** What a new shell runs, and where. */
+export interface ShellStart {
+  /** The path of a shell program. The default one runs without it. */
+  program?: string;
+  /** A program with its arguments, to run in place of a shell program. */
+  command?: string[];
+  /** The workspace folder of the active file without it. */
+  folder?: string;
+}
+
 /** A Message is what this window sends Go on a shell's stream. */
 interface Message {
   shell?: string;
@@ -71,13 +81,16 @@ export const useTerminalStore = defineStore("terminal", () => {
   const holding = computed(() => !away.value && windows.holds("terminal"));
   const { data: shells } = useQuery(() => ({ ...shellsQuery, enabled: holding.value }));
 
-  const { mutate: start } = useMutation({
-    mutation: ({ program, folder }: { program: string; folder?: string }) =>
-      launch((path, columns, rows) => terminal.Start(path, program, columns, rows), folder),
-  });
-  const { mutateAsync: run } = useMutation({
-    mutation: (command: string[]) =>
-      launch((path, columns, rows) => terminal.Run(path, command, columns, rows)),
+  const { mutate: start, mutateAsync: startAsync } = useMutation({
+    mutation: async ({ program = "", command, folder }: ShellStart) => {
+      const path = folder ?? findFile()?.path ?? "";
+      const { cols = 80, rows = 24 } = consoles.get(active.value)?.xterm ?? {};
+      const shell = await (command
+        ? terminal.Run(path, command, cols, rows)
+        : terminal.Start(path, program, cols, rows));
+      focusNext();
+      active.value = shell.id;
+    },
   });
   const { mutate: close } = useMutation({ mutation: (id: string) => terminal.Close(id) });
   const { mutate: sendFile } = useMutation({
@@ -106,17 +119,6 @@ export const useTerminalStore = defineStore("terminal", () => {
   /** Gives the keyboard to the next shell that is drawn. */
   function focusNext(): void {
     isFocusing = true;
-  }
-
-  /** launch starts a shell through the given call and shows it. It starts in the given folder, else the active file's. */
-  async function launch(
-    begin: (path: string, columns: number, rows: number) => Promise<Shell>,
-    folder?: string,
-  ): Promise<void> {
-    const size = consoles.get(active.value)?.xterm;
-    const shell = await begin(folder ?? findFile()?.path ?? "", size?.cols ?? 80, size?.rows ?? 24);
-    focusNext();
-    active.value = shell.id;
   }
 
   /** syncConsoles keeps one console for each shell this window holds. */
@@ -312,7 +314,7 @@ export const useTerminalStore = defineStore("terminal", () => {
     findOpen,
     holding,
     start,
-    run,
+    startAsync,
     close,
     sendFile,
     findFile,

@@ -60,10 +60,11 @@ export function ResolveReference(id: string, filePath: string): $CancellableProm
 }
 
 /**
- * Run launches command under a pseudo-terminal in filePath's workspace folder.
+ * Run launches command under a pseudo-terminal in the folder at path, or in the workspace folder
+ * of the file there.
  */
-export function Run(filePath: string, command: string[] | null, columns: number, rows: number): $CancellablePromise<$models.Shell> {
-    return $Call.ByID(2499983721, filePath, command, columns, rows);
+export function Run(path: string, command: string[] | null, columns: number, rows: number): $CancellablePromise<$models.Shell> {
+    return $Call.ByID(2499983721, path, command, columns, rows);
 }
 
 /**
@@ -74,9 +75,9 @@ export function SetScreen(id: string, screen: $models.Screen): $CancellablePromi
 }
 
 /**
- * Start launches a shell running programPath in filePath's workspace folder, using the configured
- * or system default shell when programPath is empty.
+ * Start launches a shell running programPath as Run does, using the configured or system default
+ * shell when programPath is empty.
  */
-export function Start(filePath: string, programPath: string, columns: number, rows: number): $CancellablePromise<$models.Shell> {
-    return $Call.ByID(2994279040, filePath, programPath, columns, rows);
+export function Start(path: string, programPath: string, columns: number, rows: number): $CancellablePromise<$models.Shell> {
+    return $Call.ByID(2994279040, path, programPath, columns, rows);
 }

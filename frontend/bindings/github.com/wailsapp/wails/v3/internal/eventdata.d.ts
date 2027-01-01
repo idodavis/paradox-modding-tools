@@ -23,6 +23,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "agent:changed": string;
             "app:config-changed": string;
+            "app:files-dropped": app$0.FileDrop;
             "app:jobs-changed": void;
             "app:layout-changed": void;
             "app:window-asked": app$0.WindowRequest;

@@ -64,7 +64,7 @@ const settings = useSettingsStore();
 const windows = useWindowsStore();
 const workspace = useWorkspaceStore();
 
-/** Which lines are open until the user turns one: those of isOpenFirst, all or none. */
+/** Which lines down to the databases are open until turned: those of isOpenFirst, all or none. */
 const base = useLocalStorage<"first" | "open" | "folded">(
   () => workspaceKey(workspace.activeId(), `code.definitionsBase.${name}`),
   "first",
@@ -73,6 +73,12 @@ const base = useLocalStorage<"first" | "open" | "folded">(
 /** The keys of the lines that the user opened or folded, so that they are not as base has them. */
 const turned = useLocalStorage<string[]>(
   () => workspaceKey(workspace.activeId(), `code.definitions.${name}`),
+  [],
+  { writeDefaults: false },
+);
+/** The keys of the databases that were opened with all under them. Their subgroups are open until turned. */
+const whole = useLocalStorage<string[]>(
+  () => workspaceKey(workspace.activeId(), `code.definitionsWhole.${name}`),
   [],
   { writeDefaults: false },
 );
@@ -94,35 +100,33 @@ const headings = computed(() =>
         : [{ key: origin, label: workspace.originName(origin), origin, count, children }];
     }),
 );
-/** The lists of every database and subgroup, which one answer of Go has while all are open. */
+/** The lists of the whole databases that are open in view and of all their subgroups, in one answer of Go. */
 const everyAsked = computed(() =>
-  base.value === "open"
-    ? headings.value
-        .flatMap((line) => (line.origin ? (line.children ?? []) : [line]))
-        .flatMap((group) => group.children ?? [])
-        .flatMap(({ asked: id }) => (id ? [{ ...id, everySubgroup: true }] : []))
-    : [],
+  listShown(headings.value).flatMap((line) =>
+    line.asked && isOpen(line) && whole.value.includes(line.key)
+      ? [{ ...line.asked, everySubgroup: true }]
+      : [],
+  ),
 );
 /**
  * The lists to ask Go for one by one: those of the open databases in view and of their open
- * subgroups, and while all are open, those that were made longer.
+ * subgroups, and of a whole database, those that were made longer.
  */
-const asked = computed(() => {
-  const open = base.value === "open" ? Object.keys(limits.value) : turned.value;
-
-  return listShown(headings.value).flatMap((database) => {
+const asked = computed(() =>
+  listShown(headings.value).flatMap((database) => {
     const { key, asked: id } = database;
     if (!id || !isOpen(database)) return [];
+    const open = whole.value.includes(key) ? Object.keys(limits.value) : [key, ...turned.value];
 
-    return open
+    return [...new Set(open)]
       .filter((line) => line === key || line.startsWith(`${key}/`))
       .map((line) => ({
         ...id,
         subgroup: line.slice(key.length + 1),
         limit: limits.value[line] ?? PAGE,
       }));
-  });
-});
+  }),
+);
 const { data: everyList, error: everyError } = useQuery(() => ({
   ...definitionsQuery(everyAsked.value),
   enabled: shown && workspace.isOpen() && everyAsked.value.length > 0,
@@ -226,10 +230,24 @@ function describeFailure(error: Error): string {
   return `The definitions could not be read. ${describeError(error)}`;
 }
 
-function isOpen({ key, children, isOpenFirst = false }: Line): boolean {
-  const isOpenAtBase = base.value === "first" ? isOpenFirst : base.value === "open";
+function isOpen(line: Line): boolean {
+  return !!line.children && turned.value.includes(line.key) !== isOpenAtBase(line);
+}
 
-  return !!children && turned.value.includes(key) !== isOpenAtBase;
+/** Tells whether a line is open until the user turns it. */
+function isOpenAtBase({ asked: id, isOpenFirst = false }: Line): boolean {
+  if (id?.subgroup) return whole.value.includes(`${id.origin}/${id.database}`);
+
+  return base.value === "first" ? isOpenFirst : base.value === "open";
+}
+
+/** Lists a line and those under it, down to the databases. */
+function listUnder(line: Line): Line[] {
+  return [line, ...(line.asked ? [] : (line.children ?? []).flatMap(listUnder))];
+}
+
+function listDatabases(listed: Line[]): Line[] {
+  return listed.flatMap(listUnder).filter(({ asked: id }) => id && !id.subgroup);
 }
 
 /** Lists the lines in view, those of an open line right after it. */
@@ -253,7 +271,27 @@ function turn(keys: string[]): void {
 function turnAll(open: boolean): void {
   base.value = open ? "open" : "folded";
   turned.value = [];
+  whole.value = open ? listDatabases(headings.value).map(({ key }) => key) : [];
   limits.value = {};
+}
+
+/** Opens a line with all under it, or folds them. */
+function clickWithAlt(event: MouseEvent, line: Line): void {
+  if (!event.altKey || !line.children) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const isOpening = !isOpen(line);
+  const under = listUnder(line);
+  const isOther = (key: string) =>
+    !under.some((each) => key === each.key || key.startsWith(`${each.key}/`));
+  whole.value = [
+    ...whole.value.filter(isOther),
+    ...(isOpening ? listDatabases([line]).map(({ key }) => key) : []),
+  ];
+  turned.value = [
+    ...turned.value.filter(isOther),
+    ...under.filter((each) => isOpenAtBase(each) !== isOpening).map(({ key }) => key),
+  ];
 }
 
 /** The line of the definition that was picked last. */
@@ -363,6 +401,7 @@ function openMenu(event: Event, { symbol }: Line): void {
             :aria-current="line.key === picked"
             :title="line.symbol?.name ?? (line.children || line.longer ? undefined : line.label)"
             :draggable="!!line.symbol"
+            @click.capture="clickWithAlt($event, line)"
             @dragstart="line.symbol && workspace.carry($event, [line.symbol.site.place])"
             @dragend="workspace.dragged = []"
             @dblclick="line.symbol && open(line.symbol, 'navigate')"

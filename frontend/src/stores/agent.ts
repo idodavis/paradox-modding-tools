@@ -66,6 +66,7 @@ import {
 import { useEditorStore } from "./editor";
 import { confirmUndo, trackEdits, type FileEdit } from "./edits";
 import { useSettingsStore } from "./settings";
+import type { ShellStart } from "./terminal";
 import { useToolViewStore } from "./toolView";
 import { COMMAND_BUS, useWindowsStore } from "./windows";
 import { useWorkspaceStore, VANILLA } from "./workspace";
@@ -2182,12 +2183,11 @@ function flash(): void {
 }
 
 /** runSignIn runs a sign-in command in PMT's terminal and shows it. */
-export async function runSignIn(command: string[]): Promise<void> {
-  // Imported here because the terminal store needs the command table.
-  await (await import("./terminal")).useTerminalStore().run(command);
-
+export function runSignIn(command: string[]): void {
   const windows = useWindowsStore();
-  windows.sendCommand("terminal.show", windows.findHolder("terminal"));
+  windows.sendCommand("terminal.open", windows.findHolder("terminal"), {
+    command,
+  } satisfies ShellStart);
 }
 
 /** toSignIn returns how to sign in with a method. Its command is empty if PMT asks the agent itself. */

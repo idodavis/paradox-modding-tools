@@ -698,9 +698,13 @@ func (s *Service) WriteBytes(path string, content []byte) error {
 	return files.WriteAtomic(path, content)
 }
 
-// CreateCopy copies path, with its unsaved text, to the matching relative path inside a mod or one
-// of the Folders, by its origin, and returns the new path.
+// CreateCopy copies the file at path, with its unsaved text, to the matching relative path inside a
+// mod or one of the Folders, by its origin, and returns the new path.
 func (s *Service) CreateCopy(path, origin string) (string, error) {
+	if files.IsFolder(path) {
+		return "", fmt.Errorf("%s is a folder or a link to one", path)
+	}
+
 	target, err := s.ResolveCopy(path, origin)
 	if err != nil {
 		return "", err
@@ -710,7 +714,7 @@ func (s *Service) CreateCopy(path, origin string) (string, error) {
 		return "", err
 	}
 
-	return target, copyAll(path, target, s.listTyped(path))
+	return target, copyAll(path, target, s.listTyped(path), nil)
 }
 
 // ResolveCopy returns the path that a copy of path has in a mod or one of the Folders, by its
@@ -745,15 +749,23 @@ func (s *Service) ResolveCopy(path, origin string) (string, error) {
 	return target, nil
 }
 
-// CopyTo copies files and folders, with their unsaved text, into folder and returns the copies'
-// paths. A copy whose name folder has already gets a number, as traits_2.txt. Where one fails, none
-// is kept.
-func (s *Service) CopyTo(paths []string, folder string) ([]string, error) {
+// CopiedFiles is what a copy into a folder made.
+type CopiedFiles struct {
+	Paths []string `json:"paths"`
+
+	// Links are the links that the copied folders hold and that were left out.
+	Links []string `json:"links"`
+}
+
+// CopyTo copies files and folders, with their unsaved text, into folder. A copy whose name folder
+// has already gets a number, as traits_2.txt. Where one fails, none is kept.
+func (s *Service) CopyTo(paths []string, folder string) (CopiedFiles, error) {
 	if _, err := s.FindWritable(folder); err != nil {
-		return nil, err
+		return CopiedFiles{}, err
 	}
 
-	var copies []string
+	var copied CopiedFiles
+	resolved := files.ResolveLinks(folder)
 	for _, path := range paths {
 		base, ending := filepath.Base(path), ""
 		if files.IsFile(path) {
@@ -761,23 +773,31 @@ func (s *Service) CopyTo(paths []string, folder string) ([]string, error) {
 		}
 
 		err := fmt.Errorf("%s cannot be copied into itself", base)
-		if !files.IsWithin(path, folder) {
+		if !files.IsWithin(files.ResolveLinks(path), resolved) {
 			target := files.Join(folder, files.FindFreeName(folder, base, ending))
-			copies = append(copies, target)
-			err = copyAll(path, target, s.listTyped(path))
+			copied.Paths = append(copied.Paths, target)
+			err = copyAll(path, target, s.listTyped(path), func(link, _ string) error {
+				copied.Links = append(copied.Links, link)
+
+				return nil
+			})
 		}
 
 		if err != nil {
-			for _, target := range copies {
+			for _, target := range copied.Paths {
 				err = errors.Join(err, os.RemoveAll(target))
 			}
 
-			return nil, err
+			return CopiedFiles{}, err
 		}
 	}
 
-	return copies, nil
+	return copied, nil
 }
+
+// ListCopiedFiles returns the paths of the files and folders on the clipboard, as the file manager
+// puts them there, or none where it holds something else.
+func (s *Service) ListCopiedFiles() ([]string, error) { return listCopiedFiles() }
 
 // ReadState returns the hash of every file at and under path, by its path below it, which is "."
 // for path itself. Files that the explorer hides are among them, and unsaved text counts as a
@@ -1075,7 +1095,15 @@ func move(source, target string) error {
 		return err
 	}
 
-	if err := copyAll(source, target, nil); err != nil {
+	err = copyAll(source, target, nil, func(link, target string) error {
+		to, err := os.Readlink(link)
+		if err != nil {
+			return err
+		}
+
+		return os.Symlink(to, target)
+	})
+	if err != nil {
 		return err
 	}
 
@@ -1095,17 +1123,44 @@ func isTaken(source, target string) bool {
 }
 
 // copyAll copies a file or folder to target, where nothing is, with the given texts in place of
-// those on the disk. The texts go by their path below source. Nothing stays of a copy that fails.
-func copyAll(source, target string, typed map[string]files.Text) error {
-	var err error
-	if files.IsFolder(source) {
-		err = os.CopyFS(target, os.DirFS(source))
-	} else {
-		var content []byte
-		if content, err = os.ReadFile(source); err == nil {
-			err = os.WriteFile(target, content, 0o644)
-		}
-	}
+// those on the disk. The texts go by their path below source. Each link in a folder is left to
+// onLink, with the path it would have in target. Nothing stays of a copy that fails.
+func copyAll(
+	source, target string, typed map[string]files.Text, onLink func(link, target string) error,
+) error {
+	base := filepath.Base(source)
+	// os.CopyFS refuses what OneDrive keeps.
+	err := fs.WalkDir(os.DirFS(filepath.Dir(source)), base,
+		func(name string, entry fs.DirEntry, err error) error {
+			rel := strings.TrimPrefix(name, base)
+			from, to := files.Join(source, rel), files.Join(target, rel)
+			switch {
+			case err != nil:
+				return err
+
+			case files.IsLink(from, entry):
+				return onLink(from, to)
+
+			case entry.IsDir():
+				return os.MkdirAll(to, 0o755)
+
+			case entry.Type()&^fs.ModeIrregular != 0:
+				return fmt.Errorf("%s is neither a file nor a folder", from)
+			}
+
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+
+			content, err := os.ReadFile(from)
+			if err != nil {
+				return err
+			}
+
+			return os.WriteFile(to, content, 0o644|info.Mode().Perm())
+		},
+	)
 
 	for rel, text := range typed {
 		if err == nil {

@@ -169,6 +169,11 @@ function pressHeaderKey(event: KeyboardEvent, section: Section): void {
     ArrowRight: () => turn(section.id, true),
     ArrowUp: () => moveTo(-1),
     ArrowDown: () => moveTo(1),
+    F3: () => {
+      if (view.value !== FILES || !hasTree(section)) return;
+      turn(section.id, true);
+      filtered.value[section.id] = true;
+    },
   };
   const act = acts[event.key];
   if (event.target !== header || !act) return;
@@ -301,8 +306,8 @@ const definitionTrees = new Map<string, Tree>();
 /** The sections in which something is open, by their ids, in each of the two views. */
 const unfoldedFiles = ref<Record<string, boolean>>({});
 const unfoldedDefinitions = ref<Record<string, boolean>>({});
-/** The id of the section whose filter box is shown, or "". */
-const filtered = shallowRef("");
+/** The sections whose filter box is shown, by their ids. */
+const filtered = ref<Record<string, boolean>>({});
 
 function keepTree<T extends Tree>(trees: Map<string, T>, id: string, tree: unknown): void {
   if (tree) trees.set(id, tree as T);
@@ -318,15 +323,6 @@ const newItems = ["file.new", "file.newFolder"].flatMap((id): DropdownMenuItem[]
     : [];
 });
 
-function hasFilter({ id }: Section): boolean {
-  return view.value === FILES && (id === MODS || id === FOLDERS || isFolder);
-}
-
-/** Shows a section's filter box, or hides it. F3 asks for one in every tree. */
-function setFilter(section: Section, on: boolean): void {
-  if (hasFilter(section)) filtered.value = on ? section.id : "";
-}
-
 function isWritable(root: Place): boolean {
   return !root.readOnly && !root.missing;
 }
@@ -338,6 +334,11 @@ function add(isDir: boolean): void {
   if (!section) return;
   turn(section.id, true);
   fileTrees.get(section.id)?.add(isDir);
+}
+
+/** Tells whether this app window shows the section's tree, folded or not. */
+function hasTree(section: Section): boolean {
+  return !section.isEmpty && (isAlone || !windows.isPoppedOut(section.id));
 }
 
 function isUnfolded({ id }: Section): boolean {
@@ -447,16 +448,16 @@ async function reveal(): Promise<void> {
                 "
                 @click.stop
               >
-                <UTooltip v-if="hasFilter(section)" text="Filter files">
+                <UTooltip v-if="view === FILES && hasTree(section)" text="Filter files">
                   <UButton
                     icon="i-lucide-list-filter"
                     variant="ghost"
                     size="xs"
                     square
-                    :color="filtered === section.id ? 'primary' : 'neutral'"
+                    :color="filtered[section.id] ? 'primary' : 'neutral'"
                     aria-label="Filter files"
-                    :aria-pressed="filtered === section.id"
-                    @click="setFilter(section, filtered !== section.id)"
+                    :aria-pressed="!!filtered[section.id]"
+                    @click="filtered[section.id] = !filtered[section.id]"
                   />
                 </UTooltip>
                 <UTooltip v-if="section.button" :text="section.button.label">
@@ -470,7 +471,7 @@ async function reveal(): Promise<void> {
                   />
                 </UTooltip>
                 <UTooltip
-                  v-if="!section.isEmpty && (isAlone || !windows.isPoppedOut(section.id))"
+                  v-if="hasTree(section)"
                   :text="isUnfolded(section) ? 'Collapse all' : 'Expand all'"
                 >
                   <UButton
@@ -540,9 +541,9 @@ async function reveal(): Promise<void> {
                 v-show="isOpen(section) && view === FILES && !section.isEmpty"
                 :ref="(tree) => keepTree(fileTrees, section.id, tree)"
                 v-model:unfolded="unfoldedFiles[section.id]"
-                :filtering="filtered === section.id && hasFilter(section)"
+                :filtering="view === FILES && filtered[section.id]"
                 :roots="section.roots"
-                @update:filtering="setFilter(section, $event)"
+                @update:filtering="filtered[section.id] = $event"
               />
               <DefinitionTree
                 v-if="view !== FILES && isShown(section)"

@@ -12,10 +12,9 @@ import { findLanguage } from "@/lib/language";
 import { loadQuery } from "@/lib/query";
 import { type Colors, paintModel } from "@/lib/syntax";
 import { legendQuery } from "@/queries/editor";
-import { placeQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
 import { useWindowsStore } from "@/stores/windows";
-import { useWorkspaceStore } from "@/stores/workspace";
+import { loadPlaces, useWorkspaceStore } from "@/stores/workspace";
 import type { Diagnostic } from "@internal/engine/jomini/models";
 import { Severity } from "@internal/facts/models";
 import type { Encoding } from "@internal/files/models";
@@ -348,9 +347,9 @@ export function repaintModels(): void {
 
 /** Reads the open files at the given paths, and in the folders among them, from the disk again. */
 export async function applyChanges(paths: string[]): Promise<void> {
-  const places = await Promise.all(paths.map((path) => loadQuery(placeQuery(path))));
+  const places = await loadPlaces(paths);
   const changed = [...models.values()].filter((model) =>
-    places.some((place) => place && isWithin(place.foldedPath, model.place.foldedPath)),
+    places.some(({ foldedPath }) => isWithin(foldedPath, model.place.foldedPath)),
   );
   await Promise.all(changed.map(readAgain));
 }

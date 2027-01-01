@@ -79,11 +79,10 @@ export function CheckName(path: string, name: string): $CancellablePromise<void>
 }
 
 /**
- * CopyTo copies files and folders, with their unsaved text, into folder and returns the copies'
- * paths. A copy whose name folder has already gets a number, as traits_2.txt. Where one fails, none
- * is kept.
+ * CopyTo copies files and folders, with their unsaved text, into folder. A copy whose name folder
+ * has already gets a number, as traits_2.txt. Where one fails, none is kept.
  */
-export function CopyTo(paths: string[] | null, folder: string): $CancellablePromise<string[] | null> {
+export function CopyTo(paths: string[] | null, folder: string): $CancellablePromise<$models.CopiedFiles> {
     return $Call.ByID(1815745825, paths, folder);
 }
 
@@ -96,8 +95,8 @@ export function CreateAgentFile(origin: string, rel: string, text: string): $Can
 }
 
 /**
- * CreateCopy copies path, with its unsaved text, to the matching relative path inside a mod or one
- * of the Folders, by its origin, and returns the new path.
+ * CreateCopy copies the file at path, with its unsaved text, to the matching relative path inside a
+ * mod or one of the Folders, by its origin, and returns the new path.
  */
 export function CreateCopy(path: string, origin: string): $CancellablePromise<string> {
     return $Call.ByID(1678022200, path, origin);
@@ -192,6 +191,14 @@ export function Launch(withMods: boolean): $CancellablePromise<void> {
  */
 export function ListAllFolders(dirs: string[] | null): $CancellablePromise<($models.Place[] | null)[] | null> {
     return $Call.ByID(2195928801, dirs);
+}
+
+/**
+ * ListCopiedFiles returns the paths of the files and folders on the clipboard, as the file manager
+ * puts them there, or none where it holds something else.
+ */
+export function ListCopiedFiles(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(110477832);
 }
 
 /**

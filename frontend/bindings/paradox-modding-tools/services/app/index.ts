@@ -15,6 +15,7 @@ export type {
     Choice,
     Closed,
     Era,
+    FileDrop,
     Install,
     Job,
     Layout,

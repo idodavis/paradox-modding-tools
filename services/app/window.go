@@ -24,6 +24,13 @@ type WindowRequest struct {
 	Asked json.RawMessage `json:"asked"`
 }
 
+// FileDrop is what was dropped on an app window from outside PMT, and where in its page.
+type FileDrop struct {
+	Paths []string `json:"paths"`
+	X     int      `json:"x"`
+	Y     int      `json:"y"`
+}
+
 // AskWindow sends a request to the app window it is for, by [EventWindowAsked].
 func (s *Service) AskWindow(request WindowRequest) error {
 	if _, err := s.lookupAppWindow(request.To); err != nil {
@@ -202,9 +209,15 @@ func (s *Service) newAppWindow(options application.WebviewWindowOptions) *applic
 		options.InitialPosition = application.WindowCentered
 	}
 
-	options.Frameless = true
+	options.Frameless, options.EnableFileDrop = true, true
 	options.Width, options.Height = place.Width, place.Height
 	window := pmt.Window.NewWithOptions(options)
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		if target := event.Context().DropTargetDetails(); target != nil {
+			drop := FileDrop{Paths: event.Context().DroppedFiles(), X: target.X, Y: target.Y}
+			window.EmitEvent(EventFilesDropped, drop)
+		}
+	})
 
 	s.mu.Lock()
 	s.windows = append(s.windows, window)

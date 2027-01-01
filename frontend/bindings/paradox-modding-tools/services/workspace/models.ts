@@ -79,6 +79,18 @@ export interface AppliedEdits {
 }
 
 /**
+ * CopiedFiles is what a copy into a folder made.
+ */
+export interface CopiedFiles {
+    "paths": string[] | null;
+
+    /**
+     * Links are the links that the copied folders hold and that were left out.
+     */
+    "links": string[] | null;
+}
+
+/**
  * Edit is one change to a file's text in Monaco's range form.
  */
 export interface Edit {

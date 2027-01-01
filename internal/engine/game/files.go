@@ -192,7 +192,9 @@ func Walk(root Root) ([]File, error) {
 	var mu sync.Mutex
 	var list []File
 
-	visitor := func(filePath string, child fs.DirEntry, err error) error {
+	// walk goes through folder with so many workers, or with fastwalk's own number for 0.
+	var walk func(folder string, workers int) error
+	visit := func(folder, filePath string, child fs.DirEntry, err error) error {
 		file, below := NewFile(root, filePath)
 
 		switch {
@@ -219,6 +221,12 @@ func Walk(root Root) ([]File, error) {
 		}
 
 		switch {
+		// fastwalk goes into no folder that OneDrive keeps, and SkipDir would end the one it is in.
+		case dir && child.Type()&fs.ModeIrregular != 0:
+			if filePath != folder && !IsHiddenDir(child.Name()) {
+				_ = walk(filePath, 1) // one that cannot be read is passed over too
+			}
+
 		case dir && IsHiddenDir(child.Name()):
 			return fastwalk.SkipDir
 
@@ -231,8 +239,15 @@ func Walk(root Root) ([]File, error) {
 
 		return nil
 	}
+	walk = func(folder string, workers int) error {
+		config := &fastwalk.Config{Follow: true, NumWorkers: workers}
 
-	if err := fastwalk.Walk(&fastwalk.Config{Follow: true}, root.Folder, visitor); err != nil {
+		return fastwalk.Walk(config, folder, func(path string, child fs.DirEntry, err error) error {
+			return visit(folder, path, child, err)
+		})
+	}
+
+	if err := walk(root.Folder, 0); err != nil {
 		return nil, err
 	}
 

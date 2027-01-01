@@ -78,6 +78,10 @@ const EventWindowClosing = "app:window-closing"
 // [WindowRequest] to every app window, and those it is not for leave it.
 const EventWindowAsked = "app:window-asked"
 
+// EventFilesDropped is sent when files from outside PMT were dropped on an app window. It carries
+// the [FileDrop] to every app window, and its sender is the name of the one they were dropped on.
+const EventFilesDropped = "app:files-dropped"
+
 // EventLayoutChanged is sent when an app window opened or closed, or the tabs of one changed. It
 // carries no data.
 const EventLayoutChanged = "app:layout-changed"
@@ -93,6 +97,7 @@ func init() {
 	application.RegisterEvent[string](EventConfigChanged)
 	application.RegisterEvent[string](EventWindowClosing)
 	application.RegisterEvent[WindowRequest](EventWindowAsked)
+	application.RegisterEvent[FileDrop](EventFilesDropped)
 	application.RegisterEvent[application.Void](EventLayoutChanged)
 	application.RegisterEvent[application.Void](EventJobsChanged)
 }

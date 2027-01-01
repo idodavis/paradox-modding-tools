@@ -154,8 +154,9 @@ Where you write your mod: script, localization and GUI files, with vanilla besid
 - **The explorer** has two sides. **Files** shows **Your Mods** in load order, **External Mods**, **Folders** and
   **Game Files**. External mods and game files are read-only. Drag a file or a folder from those two onto a mod or a
   folder of yours to copy it there, to the same path. Between your own, a drag moves it, and with Ctrl it copies. You
-  can cut, copy and paste files. The sections share the height as in VS Code: a folded one is its header alone, and
-  **Expand all** and **Collapse all** in a header open or fold everything in it.
+  can cut, copy and paste files, and drop or paste files from the system's file manager. A right click opens the
+  Terminal in any folder. F3 filters a section's files by path. The sections share the height as in VS Code: a folded
+  one is its header alone, and **Expand all** and **Collapse all** in a header open or fold everything in it.
 - **Folders** holds folders that are no mods, such as scripts, code or assets, beside the
   [agent folder](#the-agent-folder). Editing, search, git, the Terminal and agents work there as in a mod, and each
   file has the colors of its own language. The game reads nothing there, so no check runs on it. Search leaves out what
@@ -645,6 +646,7 @@ PMT runs on Windows 10 and 11 and on desktop Linux. macOS is not supported.
 | Needs | Microsoft Edge WebView2 | GTK 4 and WebKitGTK 6 |
 | Finds Steam's games in | Steam's default and extra libraries | Native Steam, Flatpak Steam and extra libraries |
 | Terminal shells | PowerShell, Windows PowerShell, Git Bash, WSL | `$SHELL` and the shells in `/etc/shells` |
+| Files from the file manager | Dropped or pasted into the explorer | Dropped into the explorer |
 | Launching the game | CK3, Victoria 3 and EU5 | CK3 and Victoria 3 |
 | EU5 | Yes | It has no Linux build and runs through Proton. PMT finds its files, but cannot start it. Publishing EU5 from Linux is untested |
 | Your settings and caches | `%AppData%` and `%LocalAppData%` | `~/.config` and `~/.cache` |

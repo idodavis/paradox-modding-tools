@@ -31,29 +31,32 @@ import {
   removeMod,
   trashFiles,
 } from "@/app/commands";
+import { THIS_WINDOW } from "@/app/windows";
 import { toast } from "@/lib/feedback";
 import { describeItems } from "@/lib/file";
 import { keepMovedFocus } from "@/lib/focus";
 import { describeError, list } from "@/lib/format";
 import { loadQuery } from "@/lib/query";
 import { gitStatusQuery } from "@/queries/git";
-import { fileSearchQuery } from "@/queries/search";
 import { allFoldersQuery, folderQuery, placeQuery, rootsQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
 import { tabId, useEditorStore } from "@/stores/editor";
 import { useGitStore } from "@/stores/git";
 import { useSearchStore } from "@/stores/search";
 import { useSettingsStore } from "@/stores/settings";
+import type { ShellStart } from "@/stores/terminal";
 import { useUndoStore, type Move, type Step } from "@/stores/undo";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
 import {
   FILE_DRAG,
   isUnmounted,
   loadDragged,
+  loadPlaces,
   ORIGIN_AGENT_FOLDER,
   useWorkspaceStore,
   VANILLA,
 } from "@/stores/workspace";
+import type { FileDrop } from "@services/app/models";
 import * as app from "@services/app/service";
 import * as editorApi from "@services/editor/service";
 import type { FileChange, Place } from "@services/workspace/models";
@@ -102,8 +105,6 @@ const DIMMED = "color: var(--fg-3)";
 /** How long letters typed one after another are read as one beginning of a name. */
 const LETTERS_MS = 500;
 const MAX_NAMED = 5;
-/** FILTER_HITS is how many files the filter asks the file search for. */
-const FILTER_HITS = 500;
 /** How many listed folders are listed again one by one. More are listed in one call, with all under them. */
 const MANY_FOLDERS = 50;
 /** MENU_CONTENT is the context menu's content options, one object so the menu is not drawn again on each render. */
@@ -129,10 +130,14 @@ const host = useTemplateRef("host");
 const view = shallowRef<FileTree>();
 const menu = shallowRef<ContextMenuItem[][]>([]);
 const filter = shallowRef("");
+/** Whether the filter waits for the files. */
+const isListing = shallowRef(false);
 
 // Every row of the tree is a path with its root's label first and a slash after each folder.
 const places = new Map<string, Place>(); // a row's place: each root's, and each row a folder listing gave
 const members = new Map<string, Set<string>>(); // the rows of each listed folder row
+// The one listing of every folder, under way or done. It is missing until something needs them all.
+let listing: Promise<void> | undefined;
 // Each new row's step, the move in it that made the file or folder, and the function that stops
 // watching for its naming to be cancelled.
 const drafts = new Map<string, { step: Step; made: Move; stop: () => void }>();
@@ -150,6 +155,9 @@ const scrollSheet = new CSSStyleSheet();
 paint(scrollSheet, ['[data-file-tree-virtualized-scroll="true"]'], "scrollbar-color: auto");
 // A folder in which every change is a new file has the color of a new file.
 const newFilesSheet = new CSSStyleSheet();
+const cutSheet = new CSSStyleSheet();
+// The tree lights the folder of its own moves alone.
+const dropSheet = new CSSStyleSheet();
 // What a menu item chose to do, run once the menu has closed and released the keyboard.
 let deferred: (() => void) | undefined;
 
@@ -182,6 +190,9 @@ const shape = computed(() =>
 const stops = [
   Events.On("workspace:file-changed", ({ data }) => changed(data ?? [])),
   Events.On("git:changed", () => void markGit()),
+  Events.On("app:files-dropped", ({ data, sender }) => {
+    if (sender === THIS_WINDOW) void takeDropped(data);
+  }),
 ];
 onMounted(mount);
 onBeforeUnmount(() => {
@@ -196,11 +207,15 @@ watch(() => agent.reviews, markGit);
 watch(() => roots.map((root) => workspace.isDisabled(root.origin)).join(), markGit);
 watch(() => editor.activeFile()?.foldedPath, follow);
 watch(() => editor.viewOf(editor.activeTab()), dimUndrawable);
-watchDebounced(filter, (query) => void filterRows(query), { debounce: 200 });
+watch(
+  () => (editor.copied.isCut ? listSelectors(editor.copied.places) : []),
+  (rows) => paint(cutSheet, rows, "opacity: 0.5"),
+  { immediate: true },
+);
+watchDebounced(filter, filterRows, { debounce: 200 });
 watch(filtering, (shown) => {
-  if (shown) return;
-  filter.value = "";
-  void filterRows("");
+  if (!shown) filter.value = "";
+  void filterRows();
 });
 
 /** mount builds the tree of the roots, with nothing listed yet. */
@@ -209,6 +224,7 @@ function mount(): void {
   view.value?.getFileTreeContainer()?.remove();
   view.value?.cleanUp();
   [places, members, drafts].forEach((map) => map.clear());
+  listing = undefined;
   Object.keys(icons).forEach((name) => delete icons[name]);
   if (!host.value || !roots.length) return;
   roots.forEach((root, index) => places.set(`${labels.value[index]}/`, root));
@@ -277,13 +293,15 @@ function mount(): void {
       undrawableSheet,
       dotSheet,
       scrollSheet,
+      cutSheet,
+      dropSheet,
     );
   }
 
   view.value = tree;
   void markGit();
   follow();
-  void filterRows(filter.value);
+  void filterRows();
 }
 
 /**
@@ -402,6 +420,13 @@ function listPlaces(rows: string[]): Place[] {
 
 /** The row of the folder that a drag from another tree is over, and where the pointer is. */
 const dropTarget = shallowRef<{ folder: string; left: number; top: number; isCopy: boolean }>();
+watch(
+  () => dropTarget.value?.folder,
+  (folder) => {
+    const rows = folder ? [buildSelector(folder, false)] : [];
+    paint(dropSheet, rows, "background-color: var(--trees-selected-bg)");
+  },
+);
 const isOwnDrag = shallowRef(false);
 const dropWords = computed(() => {
   const { folder = "", isCopy = false } = dropTarget.value ?? {};
@@ -443,16 +468,24 @@ function isOurs({ readOnly }: Place): boolean {
 /** Follows a drag from another tree, and one of this tree with Ctrl. The tree itself only moves rows. */
 function hoverDrop(event: DragEvent): void {
   const folder = findFolder(findRowElement(event)?.dataset.itemPath ?? "");
-  const isCopy = event.ctrlKey;
+  const isOutside = isFromOutside(event.dataTransfer);
+  const isCopy = isOutside || event.ctrlKey;
   const isFile = (!isOwnDrag.value || isCopy) && event.dataTransfer?.types.includes(FILE_DRAG);
   dropTarget.value =
-    isFile && places.has(folder) && isWritable(folder)
+    (isFile || isOutside) && places.has(folder) && isWritable(folder)
       ? { folder, left: event.clientX, top: event.clientY, isCopy }
       : undefined;
-  if (!dropTarget.value || !event.dataTransfer) return;
+  // Wails would show that files from outside can be dropped on any row.
+  if (!event.dataTransfer || (!dropTarget.value && !isOutside)) return;
   event.preventDefault();
   event.stopPropagation();
-  event.dataTransfer.dropEffect = !isCopy && workspace.dragged.every(isOurs) ? "move" : "copy";
+  const effect = !isCopy && workspace.dragged.every(isOurs) ? "move" : "copy";
+  event.dataTransfer.dropEffect = dropTarget.value ? effect : "none";
+}
+
+/** Tells whether a drag has files of another program, as the file manager. */
+function isFromOutside(drag: DataTransfer | null): boolean {
+  return !!drag?.types.includes("Files");
 }
 
 function leaveDrop(event: DragEvent): void {
@@ -462,14 +495,33 @@ function leaveDrop(event: DragEvent): void {
 
 async function drop(event: DragEvent): Promise<void> {
   const { folder, isCopy } = dropTarget.value ?? {};
+  dropTarget.value = undefined;
   if (!folder) return;
+  // Wails takes files from outside, and Go then tells their paths.
+  if (isFromOutside(event.dataTransfer)) {
+    litFolder = folder;
+
+    return;
+  }
+
   event.preventDefault();
   event.stopPropagation();
-  dropTarget.value = undefined;
   const carried = await loadDragged(event);
   if (!carried.every(isOurs)) copyToMod(carried, places.get(folder)?.origin);
   else if (isCopy) copyToFolder(carried, findPath(folder));
   else moveInto(carried, folder);
+}
+
+/** The row of the folder that files from outside were dropped on. It stays "" on Linux, which tells no page of a drop. */
+let litFolder = "";
+
+/** Copies the files from outside that were dropped on this tree. */
+async function takeDropped({ paths, x, y }: FileDrop): Promise<void> {
+  if (!host.value?.contains(document.elementFromPoint(x, y))) return;
+  const element = findShadow()?.elementFromPoint(x, y)?.closest<HTMLElement>("[data-item-path]");
+  const folder = litFolder || findFolder(element?.dataset.itemPath ?? "");
+  litFolder = "";
+  if (isWritable(folder)) copyToFolder(await loadPlaces(paths ?? []), findPath(folder));
 }
 
 /** Moves files and folders into the folder of a row, but for those that are in it already. */
@@ -535,7 +587,17 @@ async function load(row: string): Promise<void> {
   // The tree may have been built again meanwhile, without the row's root.
   if (!places.has(row)) return;
 
+  const before = members.get(row);
   apply(row, children);
+  const made = [...(members.get(row) ?? [])].filter(
+    (path) => path.endsWith("/") && !before?.has(path),
+  );
+  // Once every folder is listed, so is one that is made later.
+  if (listing && before && made.length) {
+    await loadAll(made);
+    draw(listRows().filter((path) => made.some((folder) => path.startsWith(folder))));
+  }
+
   const [only] = children;
   const outer = findHandle(row);
   const inner = children.length === 1 && only.isDir ? findHandle(`${row}${only.name}/`) : undefined;
@@ -549,10 +611,18 @@ async function load(row: string): Promise<void> {
 /** apply makes a folder row hold the listed rows, adding the new ones and removing those that are gone. */
 function apply(row: string, children: Place[]): void {
   const before = [...(members.get(row) ?? [])];
-  const listing = record(row, children);
+  const held = record(row, children);
+  draw(
+    [...held],
+    before.filter((path) => !held.has(path)),
+  );
+}
+
+/** Puts the rows in the tree that it lacks, and takes out those that are gone. */
+function draw(rows: string[], gone: string[] = []): void {
   const tree = view.value;
-  const removed = before.filter((path) => !listing.has(path) && tree?.getItem(path));
-  const added = [...listing].filter((path) => !tree?.getItem(path));
+  const removed = gone.filter((path) => tree?.getItem(path));
+  const added = rows.filter((path) => !tree?.getItem(path));
   tree?.batch([
     ...removed.map((path) => ({ type: "remove" as const, path, recursive: true })),
     ...added.map((path) => ({ type: "add" as const, path })),
@@ -563,16 +633,26 @@ function apply(row: string, children: Place[]): void {
 
 /** Records the rows that a folder row holds, and returns them. */
 function record(row: string, children: Place[]): Set<string> {
-  const listing = new Set<string>();
+  const held = new Set<string>();
   for (const child of children) {
     const path = `${row}${child.name}${child.isDir ? "/" : ""}`;
-    listing.add(path);
+    held.add(path);
     places.set(path, child);
     if (!child.isDir)
       icons[child.name] = { name: SYMBOLS.get(findIcon(child)) ?? "", viewBox: "0 0 800 800" };
   }
 
-  members.set(row, listing);
+  members.set(row, held);
+
+  return held;
+}
+
+/** Lists every folder, unless that was done already. */
+function listAll(): Promise<void> {
+  listing ??= loadAll(listRows().filter(isRoot)).catch((error: unknown) => {
+    listing = undefined;
+    throw error;
+  });
 
   return listing;
 }
@@ -629,11 +709,11 @@ function isExpanded(row: string): boolean {
 /** How many times folders were folded with all under them. */
 let folds = 0;
 
-/** Opens folder rows with every folder under them, or folds them. */
-async function turnAll(isOpen: boolean, rows = listRows().filter(isRoot)): Promise<void> {
+/** Opens folder rows, or all without them, with every folder under them, or folds them. */
+async function turnAll(isOpen: boolean, rows?: string[]): Promise<void> {
   // A new row that has no name yet would be lost.
   if (drafts.size) return;
-  const isUnder = (folder: string) => rows.some((row) => folder.startsWith(row));
+  const isUnder = (folder: string) => !rows || rows.some((row) => folder.startsWith(row));
   if (!isOpen) {
     folds++;
     showAll((folder) => !isUnder(folder) && isExpanded(folder));
@@ -642,7 +722,7 @@ async function turnAll(isOpen: boolean, rows = listRows().filter(isRoot)): Promi
   }
 
   const before = folds;
-  await loadAll(rows);
+  await (rows && !listing ? loadAll(rows) : listAll());
   // What was folded while they were listed stays so, and a folder that was not listed stays closed.
   showAll(
     (folder) => isExpanded(folder) || (folds === before && members.has(folder) && isUnder(folder)),
@@ -668,7 +748,8 @@ const refresh = useDebounceFn(() => {
 /** Lists every listed folder again, and reads the git marks. */
 async function reload(): Promise<void> {
   if (members.size > MANY_FOLDERS) {
-    await loadAll(listRows().filter(isRoot));
+    listing = undefined;
+    await listAll();
     showAll(isExpanded);
   } else members.forEach((_rows, row) => pending.add(row));
   void refresh();
@@ -705,12 +786,7 @@ async function markGit(): Promise<void> {
         holdsNew.set(folder, isNew && (holdsNew.get(folder) ?? true));
     }
 
-    for (const place of data?.ignored ?? []) {
-      const row = buildRow(place);
-      if (!row) continue;
-      // A folder stands for every row under it.
-      dimmed.push(buildSelector(row + (place.isDir ? "/" : ""), place.isDir));
-    }
+    dimmed.push(...listSelectors(data?.ignored ?? []));
   }
 
   tree.setGitStatus(marks);
@@ -731,6 +807,15 @@ function paint(sheet: CSSStyleSheet, selectors: string[], style: string): void {
 /** buildSelector builds the CSS selector of a row, or of every row under it when it is a folder's. */
 function buildSelector(row: string, isFolder: boolean): string {
   return `[data-item-path${isFolder ? "^" : ""}="${row.replaceAll('"', '\\"')}"]`;
+}
+
+/** Lists the CSS selectors of the rows that places have here. A folder stands for every row under it. */
+function listSelectors(listed: Place[]): string[] {
+  return listed.flatMap((place) => {
+    const row = buildRow(place);
+
+    return row ? [buildSelector(row + (place.isDir ? "/" : ""), place.isDir)] : [];
+  });
 }
 
 /** Dims the files listed that Visual cannot draw, while the active tab shows Visual. */
@@ -847,16 +932,16 @@ async function loadFolders(place: Place): Promise<string[]> {
   return folders;
 }
 
-/**
- * filterRows shows only the rows whose path contains the given query, in folders not yet opened too. An empty query
- * shows every row.
- */
-async function filterRows(query: string): Promise<void> {
-  const text = query.trim();
-  const hits = text ? await loadQuery(fileSearchQuery({ query: text, limit: FILTER_HITS })) : [];
-  await Promise.all((hits ?? []).map(loadFolders));
-  // A query typed since this one began is filtered by its own call.
-  if (filter.value.trim() === text) view.value?.setSearch(text || null);
+/** Shows only the rows whose path has the filter's text, in folders not yet opened too, or every row without one. */
+async function filterRows(): Promise<void> {
+  if (filtering.value) {
+    isListing.value = true;
+    await listAll().finally(() => (isListing.value = false));
+    if (listRows().some((row) => !view.value?.getItem(row))) showAll(isExpanded);
+  }
+
+  // What was typed while the files were listed counts too.
+  view.value?.setSearch(filter.value.trim() || null);
 }
 
 function describePicked(rows: string[]): string {
@@ -1064,29 +1149,32 @@ function canTake(rows: string[], isCut: boolean): boolean {
 }
 
 function take(rows: string[], isCut: boolean): void {
-  if (canTake(rows, isCut)) editor.copied = { places: listPlaces(rows), isCut };
+  if (!canTake(rows, isCut)) return;
+  editor.copied = { places: listPlaces(rows), isCut };
+  // Files that another program copied before leave the clipboard, and a paste takes the newer ones.
+  void Clipboard.SetText(rows.map(findPath).join("\n"));
 }
 
 /** Finds the folder a paste on a row goes to. A copied folder pasted on itself lands beside itself. */
-function findPasted(row: string): string {
-  const isCopied = editor.copied.places.some(({ path }) => path === findPath(row));
+function findPasted(row: string, copied: Place[]): string {
+  const isCopied = copied.some(({ path }) => path === findPath(row));
 
   return isCopied ? findParent(row) : findFolder(row);
 }
 
-function paste(row: string): void {
-  const { places: copied, isCut } = editor.copied;
-  const folder = findPasted(row);
-  if (!copied.length || !isWritable(folder)) return;
-  if (!isCut) {
-    copyToFolder(copied, findPath(folder));
-
-    return;
-  }
-
-  editor.copied = { places: [], isCut: false };
-  moveInto(copied, folder);
-}
+const { mutate: paste } = useMutation({
+  mutation: async (row: string) => {
+    const outside = await loadPlaces((await workspaceApi.ListCopiedFiles()) ?? []);
+    const isCut = editor.copied.isCut && !outside.length;
+    const copied = outside.length ? outside : editor.copied.places;
+    const folder = findPasted(row, copied);
+    if (!copied.length || !isWritable(folder)) return;
+    // Files from outside were copied later than what an explorer has.
+    if (outside.length || isCut) editor.copied = { places: [], isCut: false };
+    if (isCut) moveInto(copied, folder);
+    else copyToFolder(copied, findPath(folder));
+  },
+});
 
 /** Makes a file or folder in the picked row's folder, or in a root the user picks. */
 function add(dir: boolean): void {
@@ -1306,7 +1394,9 @@ function buildCommands(row: string, rows: string[]): ContextMenuItem[] {
 
 function buildClipboardItems(row: string, rows: string[]): ContextMenuItem[] {
   const canPaste =
-    rows.length === 1 && editor.copied.places.length > 0 && isWritable(findPasted(row));
+    rows.length === 1 &&
+    editor.copied.places.length > 0 &&
+    isWritable(findPasted(row, editor.copied.places));
 
   return [
     {
@@ -1452,6 +1542,14 @@ function buildMenu(row: string): ContextMenuItem[][] {
 
 /** buildOpenItems builds the menu items that open a row elsewhere: beside the editor, in a window or in Visual. */
 function buildOpenItems(file: Place | undefined, row: string, dir: string): ContextMenuItem[] {
+  const terminal = {
+    label: "Open in integrated terminal",
+    icon: "i-lucide-square-terminal",
+    onSelect: () =>
+      windows.sendCommand("terminal.open", windows.findHolder("terminal"), {
+        folder: findPath(findFolder(row)),
+      } satisfies ShellStart),
+  };
   if (file) {
     return [
       {
@@ -1476,6 +1574,7 @@ function buildOpenItems(file: Place | undefined, row: string, dir: string): Cont
             },
           ]
         : []),
+      terminal,
     ];
   }
 
@@ -1498,6 +1597,7 @@ function buildOpenItems(file: Place | undefined, row: string, dir: string): Cont
       icon: "i-lucide-text-search",
       onSelect: () => (deferred = () => void findInFolder(row)),
     },
+    terminal,
   ];
 }
 
@@ -1552,6 +1652,7 @@ function resume(event: Event): void {
         v-model="filter"
         placeholder="Filter files"
         icon="i-lucide-search"
+        :loading="isListing"
         size="xs"
         autofocus
         class="w-full"
@@ -1584,6 +1685,7 @@ function resume(event: Event): void {
             '--trees-status-deleted-override': 'var(--red-text)',
             '--trees-status-renamed-override': 'var(--blue-text)',
           }"
+          data-file-drop-target
           @contextmenu.capture="pick"
           @click.capture="clickWithAlt"
           @keydown.capture="foldByKey"

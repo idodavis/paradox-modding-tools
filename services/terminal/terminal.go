@@ -1,12 +1,13 @@
 // Package terminal is the service of Code's Terminal panel.
 //
 // [Service.Start] and [Service.Run] launch shells under a pseudo-terminal in the active file's
-// folder, [Service.ListShells] lists running shells, [Service.ListInstalledShells] lists the
-// shells installed on this computer, [Service.ListShellVariables] lists the environment variables
-// added to every shell, [Service.SetScreen] records the last terminal size for window hand-off,
-// and [Service.Close] ends a running shell. [Service.FindOutputSites] locates workspace file paths
-// with line numbers in shell output, and [Service.ResolveReference] formats a file path for an
-// agent prompt in the shell.
+// workspace folder or in a folder the user picks, [Service.ListShells] lists running shells,
+// [Service.ListInstalledShells] lists the shells installed on this computer,
+// [Service.ListShellVariables] lists the environment variables added to every shell,
+// [Service.SetScreen] records the last terminal size for window hand-off, and [Service.Close] ends
+// a running shell. [Service.FindOutputSites] locates workspace file paths with line numbers in
+// shell output, and [Service.ResolveReference] formats a file path for an agent prompt in the
+// shell.
 //
 // When a shell starts or ends, the service sends [EventShellStarted] or [EventShellExited] with the
 // shell's ID. Each window showing a shell opens the Wails stream "terminal", receives the shell's
@@ -137,24 +138,29 @@ func (s *Service) ListShellVariables() []ShellVariable {
 	return append(extra, listShellVariables()...)
 }
 
-// Start launches a shell running programPath in filePath's workspace folder, using the configured
-// or system default shell when programPath is empty.
-func (s *Service) Start(filePath, programPath string, columns, rows int) (Shell, error) {
+// Start launches a shell running programPath as Run does, using the configured or system default
+// shell when programPath is empty.
+func (s *Service) Start(path, programPath string, columns, rows int) (Shell, error) {
 	resolvedPath, args, err := s.resolveShellProgram(programPath)
 	if err != nil {
 		return Shell{}, err
 	}
 
-	return s.Run(filePath, append([]string{resolvedPath}, args...), columns, rows)
+	return s.Run(path, append([]string{resolvedPath}, args...), columns, rows)
 }
 
-// Run launches command under a pseudo-terminal in filePath's workspace folder.
-func (s *Service) Run(filePath string, command []string, columns, rows int) (Shell, error) {
+// Run launches command under a pseudo-terminal in the folder at path, or in the workspace folder
+// of the file there.
+func (s *Service) Run(path string, command []string, columns, rows int) (Shell, error) {
 	if len(command) == 0 {
 		return Shell{}, errors.New("no program was given to run")
 	}
 
-	folder, origin := s.Workspace.ResolveFolder(filePath)
+	folder, origin := s.Workspace.ResolveFolder(path)
+	if files.IsFolder(path) {
+		folder, origin = path, s.Workspace.Locate(path).Origin
+	}
+
 	var extra []string
 	if s.ExtraVariables != nil {
 		for _, variable := range s.ExtraVariables() {

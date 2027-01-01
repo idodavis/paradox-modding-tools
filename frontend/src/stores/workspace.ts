@@ -40,8 +40,11 @@ export function isUnmounted(place: Pick<Place, "origin" | "hiding" | "isDir">): 
 export const FILE_DRAG = "application/x-pmt-file";
 
 /** Returns the files and folders that a drag from the explorer carries, or none for another drag. */
-export async function loadDragged(event: DragEvent): Promise<Place[]> {
-  const paths = JSON.parse(event.dataTransfer?.getData(FILE_DRAG) || "[]") as string[];
+export function loadDragged(event: DragEvent): Promise<Place[]> {
+  return loadPlaces(JSON.parse(event.dataTransfer?.getData(FILE_DRAG) || "[]") as string[]);
+}
+
+export async function loadPlaces(paths: string[]): Promise<Place[]> {
   const places = await Promise.all(paths.map((path) => loadQuery(placeQuery(path))));
 
   return places.flatMap((place) => place ?? []);

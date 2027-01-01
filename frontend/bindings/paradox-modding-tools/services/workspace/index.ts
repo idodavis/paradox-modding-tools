@@ -9,6 +9,7 @@ export {
 export type {
     AddedMod,
     AppliedEdits,
+    CopiedFiles,
     Edit,
     FileChange,
     FileEdit,

@@ -324,7 +324,8 @@ func (w *Workspace) ListFolderFiles(folder app.PlainFolder) []game.File {
 			case path == filepath.Clean(folder.Folder) && isOther(path):
 				return fs.SkipAll // a mod has all of it
 
-			case entry.Type().IsRegular():
+			// A file that OneDrive keeps is irregular.
+			case entry.Type()&^fs.ModeIrregular == 0 && !files.IsLink(path, entry):
 				listed = append(listed, newFolderFile(folder, path))
 			}
 

@@ -996,14 +996,17 @@ export function copyToMod(places: Place[], modId = ""): void {
   );
 }
 
-/** Copies files and folders into a folder of a mod as one step. */
+/** Copies files and folders into a folder of a mod as one step, without the links in them, which are named. */
 export function copyToFolder(places: Place[], folder: string): void {
   run(async () => {
     if (!(await listCopied(places))) return;
     await flushTexts();
-    const paths = places.map(({ path }) => path);
-    const copies = (await workspaceApi.CopyTo(paths, folder)) ?? [];
-    await useUndoStore().recordMade(`Copied ${describeItems(places)}`, copies);
+    const copied = await workspaceApi.CopyTo(
+      places.map(({ path }) => path),
+      folder,
+    );
+    if (copied.links?.length) nameLeft(copied.links.map((link) => `${link} is a link`));
+    await useUndoStore().recordMade(`Copied ${describeItems(places)}`, copied.paths ?? []);
   });
 }
 

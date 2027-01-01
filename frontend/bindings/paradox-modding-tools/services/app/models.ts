@@ -52,6 +52,15 @@ export interface Era {
 }
 
 /**
+ * FileDrop is what was dropped on an app window from outside PMT, and where in its page.
+ */
+export interface FileDrop {
+    "paths": string[] | null;
+    "x": number;
+    "y": number;
+}
+
+/**
  * Install is one game install PMT has recorded.
  */
 export interface Install {

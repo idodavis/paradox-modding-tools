@@ -39,6 +39,8 @@ interface Section {
 const FOLDER_WINDOW = "files:";
 const MODS = "mods";
 const GAME = "game";
+/** Whether this app window shows one section alone, as Code whole does not in a window of its own. */
+const isAlone = !!THIS_ROW?.part;
 
 const editor = useEditorStore();
 const settings = useSettingsStore();
@@ -93,18 +95,18 @@ function listSections(): Section[] {
   ];
 
   return listed.filter(({ id }) =>
-    THIS_ROW ? id === THIS_WINDOW : id !== GAME || settings.isOn("code.gameFiles"),
+    isAlone ? id === THIS_WINDOW : id !== GAME || settings.isOn("code.gameFiles"),
   );
 }
 
 const folded = useLocalStorage<string[]>("pmt.code.foldedSections", []);
 
 function isOpen({ id, isEmpty, emptyWords }: Section): boolean {
-  return !!THIS_ROW || (!folded.value.includes(id) && (!isEmpty || !!emptyWords));
+  return isAlone || (!folded.value.includes(id) && (!isEmpty || !!emptyWords));
 }
 
 function toggle({ id }: Section): void {
-  if (THIS_ROW) return;
+  if (isAlone) return;
   folded.value = folded.value.includes(id)
     ? folded.value.filter((other) => other !== id)
     : [...folded.value, id];
@@ -173,7 +175,7 @@ function findHeight(section: Section): string | undefined {
 /** Tells how a section shares the explorer's height. */
 function describeShare(section: Section): string {
   if (!isOpen(section)) return "shrink-0";
-  if (THIS_ROW || section.id === GAME) return "min-h-30 flex-1";
+  if (isAlone || section.id === GAME) return "min-h-30 flex-1";
   if (heights.value[section.id]) return "min-h-30";
 
   // The mods alone give way where the rows of both are too many.
@@ -245,7 +247,7 @@ async function reveal(): Promise<void> {
     <div class="@container/explorer flex h-10 shrink-0 items-center gap-1 px-2">
       <UTabs v-if="!isFolder" v-model="view" :items="VIEWS" :content="false" variant="pill" />
       <span class="grow" />
-      <Teleport defer to="#explorer-actions" :disabled="!!THIS_ROW">
+      <Teleport defer to="#explorer-actions" :disabled="isAlone">
         <UTooltip text="Refresh">
           <UButton
             icon="i-lucide-refresh-cw"
@@ -307,7 +309,7 @@ async function reveal(): Promise<void> {
         >
           <div
             class="flex h-8 shrink-0 items-center gap-1 ps-2.5 pe-1 text-13 whitespace-nowrap"
-            :class="!THIS_ROW && 'cursor-pointer'"
+            :class="!isAlone && 'cursor-pointer'"
             @click="toggle(section)"
           >
             <span class="shrink-0 font-bold text-highlighted">{{ section.title }}</span>
@@ -337,7 +339,7 @@ async function reveal(): Promise<void> {
                 />
               </UTooltip>
               <UTooltip
-                v-if="!THIS_ROW && findAppWindow(section.id) && !section.isEmpty"
+                v-if="!isAlone && findAppWindow(section.id) && !section.isEmpty"
                 text="Open in its own window"
               >
                 <UButton
@@ -351,7 +353,7 @@ async function reveal(): Promise<void> {
               </UTooltip>
             </span>
             <button
-              v-if="!THIS_ROW"
+              v-if="!isAlone"
               type="button"
               class="grid size-6 shrink-0 cursor-pointer place-items-center text-dimmed"
               :aria-label="section.title"
@@ -364,7 +366,7 @@ async function reveal(): Promise<void> {
             </button>
           </div>
           <div
-            v-if="!THIS_ROW && windows.isPoppedOut(section.id)"
+            v-if="!isAlone && windows.isPoppedOut(section.id)"
             v-show="isOpen(section)"
             class="flex flex-col gap-2 px-3 py-1.5 text-12 text-dimmed"
           >

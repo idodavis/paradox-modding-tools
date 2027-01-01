@@ -77,6 +77,7 @@ describe("showing a place", () => {
       workspaceId: "",
       appWindows: { "editor:1": "" },
       parts: { "editor:1": { groups: null, file: "", paths: { a: "a" } } },
+      left: { groups: null, file: "", paths: null },
       places: {},
     });
     const ask = vi.spyOn(windows, "ask").mockImplementation(() => undefined);

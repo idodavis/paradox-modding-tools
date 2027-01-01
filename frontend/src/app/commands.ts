@@ -33,7 +33,7 @@ import {
 import { COLLECTION } from "@/queries/publish";
 import { copiesQuery, placeQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
-import { canSplit, useEditorStore, type Tab } from "@/stores/editor";
+import { useEditorStore, type Tab } from "@/stores/editor";
 import { STAGE, useGitStore } from "@/stores/git";
 import { useSettingsStore } from "@/stores/settings";
 import { nameLeft, offerUndo, useUndoStore, type Direction } from "@/stores/undo";
@@ -179,7 +179,7 @@ export const COMMANDS: readonly Command[] = [
     prefix: "Code:",
     icon: "i-lucide-columns-2",
     kbds: ["meta", "\\"],
-    when: () => canSplit(activeTab()),
+    when: hasTab,
     onSelect: () => useEditorStore().split("row"),
   },
   {
@@ -188,7 +188,7 @@ export const COMMANDS: readonly Command[] = [
     label: "Split down",
     prefix: "Code:",
     icon: "i-lucide-rows-2",
-    when: () => canSplit(activeTab()),
+    when: hasTab,
     onSelect: () => useEditorStore().split("column"),
   },
   {
@@ -349,16 +349,16 @@ export const COMMANDS: readonly Command[] = [
     heading: "Files and Tabs",
     label: "New file",
     icon: "i-lucide-file-plus",
-    when: canChange,
-    onSelect: actOn(activeFile, (place) => run(() => createPath(place, false))),
+    when: () => isOpen() && !!findModFolder(),
+    onSelect: actOn(findModFolder, (folder) => run(() => createPath(folder, false))),
   },
   {
     id: "file.newFolder",
     heading: "Files and Tabs",
     label: "New folder",
     icon: "i-lucide-folder-plus",
-    when: canChange,
-    onSelect: actOn(activeFile, (place) => run(() => createPath(place, true))),
+    when: () => isOpen() && !!findModFolder(),
+    onSelect: actOn(findModFolder, (folder) => run(() => createPath(folder, true))),
   },
   {
     id: "file.rename",
@@ -535,10 +535,7 @@ export const COMMANDS: readonly Command[] = [
     heading: "Files and Tabs",
     label: "Open the group in a new window",
     icon: "i-lucide-app-window",
-    when: () =>
-      !!useEditorStore()
-        .activeGroup()
-        ?.tabs.some((tab) => !tab.start),
+    when: hasTab,
     onSelect: () =>
       useWindowsStore().popOut(
         "editor",
@@ -1168,6 +1165,11 @@ function canChange(): boolean {
   return !!place && !place.readOnly;
 }
 
+/** Returns the folder of the active file's mod, or of the first of the user's own where that is none. */
+function findModFolder(): string | undefined {
+  return canChange() ? activeFile()?.root : useWorkspaceStore().listOwnMods()[0]?.dir;
+}
+
 /** hasGameCopy reports whether the active tab's file is a mod's with a game copy already loaded. */
 function hasGameCopy(): boolean {
   const place = useEditorStore().activeFile();
@@ -1293,19 +1295,21 @@ async function openAlmanac(model: Model): Promise<void> {
   }
 }
 
-/** createPath asks where to make a new file or folder. Cancelling does nothing. */
-async function createPath(place: Place, folder: boolean): Promise<void> {
-  const title = folder ? "New folder" : "New file";
-  const path = await Dialogs.SaveFile({
-    Title: title,
-    Directory: place.root,
-    ButtonText: "Create",
-  });
+/** Asks where to make a new file or folder, from a folder on. A new file opens. Cancelling does nothing. */
+async function createPath(from: string, isFolder: boolean): Promise<void> {
+  const title = isFolder ? "New folder" : "New file";
+  const path = await Dialogs.SaveFile({ Title: title, Directory: from, ButtonText: "Create" });
   if (!path) return;
   const undoStore = useUndoStore();
-  await (folder
-    ? undoStore.makeFolder(path)
-    : undoStore.edit(title, () => Promise.resolve([{ path, hash: "", edits: null }])));
+  if (isFolder) {
+    await undoStore.makeFolder(path);
+
+    return;
+  }
+
+  const edits = [{ path, hash: "", edits: null }];
+  if (await undoStore.edit(title, () => Promise.resolve(edits)))
+    useEditorStore().show(await workspaceApi.Locate(path));
 }
 
 /**

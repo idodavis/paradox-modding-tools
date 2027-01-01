@@ -22,14 +22,7 @@ import { keepMovedFocus } from "@/lib/focus";
 import { loadQuery } from "@/lib/query";
 import { copiesQuery, folderQuery } from "@/queries/workspace";
 import { useAgentStore } from "@/stores/agent";
-import {
-  canSplit,
-  useEditorStore,
-  type Group,
-  type Side,
-  type Tab,
-  type View,
-} from "@/stores/editor";
+import { useEditorStore, type Group, type Side, type Tab, type View } from "@/stores/editor";
 import { useWindowsStore } from "@/stores/windows";
 import { FILE_DRAG, loadDragged, VANILLA } from "@/stores/workspace";
 import * as editorApi from "@services/editor/service";
@@ -226,9 +219,9 @@ function switchView(): void {
   editor.showView(view.value === "Script");
 }
 
-/** select makes this group active and shows a row's tab, if the tab has a file or is the start tab. */
+/** select makes this group active and shows a row's tab, if the tab has a file. */
 function select(row: Row): void {
-  if (row.tabPlace || row.tab.start) editor.open(row.tab, row.tabPlace, group.id);
+  if (row.tabPlace) editor.open(row.tab, row.tabPlace, group.id);
   else editor.activate(group.id);
 }
 
@@ -270,7 +263,7 @@ function startDrag(event: DragEvent, row: Row): void {
   event.dataTransfer.effectAllowed = "move";
 }
 
-/** dropOutside moves a tab into a window of its own when it was dropped outside this window. The start tab stays. */
+/** dropOutside moves a tab into a window of its own when it was dropped outside this window. */
 function dropOutside(event: DragEvent): void {
   const id =
     event.target instanceof HTMLElement
@@ -281,9 +274,7 @@ function dropOutside(event: DragEvent): void {
     event.screenX > window.screenX + window.outerWidth ||
     event.screenY < window.screenY ||
     event.screenY > window.screenY + window.outerHeight;
-  const isStart = group.tabs.some((tab) => tab.id === id && tab.start);
-  if (id && !isStart && outside && event.dataTransfer?.dropEffect === "none")
-    windows.popOut("editor", [id]);
+  if (id && outside && event.dataTransfer?.dropEffect === "none") windows.popOut("editor", [id]);
 }
 
 /** dropTab brings a dragged tab, from this window or another, to this group or to a new group beside it. */
@@ -421,13 +412,11 @@ function buildMenu(row: Row): ContextMenuItem[][] {
         label: "Split right",
         icon: "i-lucide-columns-2",
         kbds: findKbds("editor.splitRight"),
-        disabled: !canSplit(row.tab),
         onSelect: () => split(row, "row"),
       },
       {
         label: "Split down",
         icon: "i-lucide-rows-2",
-        disabled: !canSplit(row.tab),
         onSelect: () => split(row, "column"),
       },
     ],
@@ -455,30 +444,25 @@ function buildMenu(row: Row): ContextMenuItem[][] {
         onSelect: () => filePlace && editor.compareFile && compare(editor.compareFile, filePlace),
       },
     ],
-    // The start page never leaves Code.
-    ...(row.tab.start
-      ? []
-      : [
-          [
+    [
+      {
+        label: "Move into a new window",
+        icon: "i-lucide-app-window",
+        onSelect: () => {
+          editor.activate(group.id);
+          windows.popOut("editor", [row.tab.id]);
+        },
+      },
+      ...(IS_MAIN_WINDOW
+        ? []
+        : [
             {
-              label: "Move into a new window",
-              icon: "i-lucide-app-window",
-              onSelect: () => {
-                editor.activate(group.id);
-                windows.popOut("editor", [row.tab.id]);
-              },
+              label: BACK_LABEL,
+              icon: "i-lucide-panel-top-close",
+              onSelect: () => windows.dockBack(),
             },
-            ...(IS_MAIN_WINDOW
-              ? []
-              : [
-                  {
-                    label: BACK_LABEL,
-                    icon: "i-lucide-panel-top-close",
-                    onSelect: () => windows.dockBack(),
-                  },
-                ]),
-          ],
-        ]),
+          ]),
+    ],
     [
       {
         label: "Copy path",
@@ -502,7 +486,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
     label: "Split right",
     icon: "i-lucide-columns-2",
     kbds: findKbds("editor.splitRight"),
-    disabled: !canSplit(activeTab.value),
+    disabled: !activeTab.value,
     onSelect: () => editor.split("row"),
   },
   { label: "Close the others", onSelect: () => closeTabs(listOthers(group.active)) },
@@ -556,12 +540,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
               class="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary"
               :class="landing === index ? 'left-0' : 'right-0'"
             />
-            <UIcon
-              v-if="row.symbol"
-              :name="row.symbol"
-              class="size-3.5 shrink-0"
-              :class="row.tab.start ? 'text-primary' : 'text-dimmed'"
-            />
+            <UIcon v-if="row.symbol" :name="row.symbol" class="size-3.5 shrink-0 text-dimmed" />
             <img v-else-if="row.icon" :src="row.icon" alt="" class="size-3.5 shrink-0" />
             <UIcon v-else name="i-lucide-file" class="size-3.5 shrink-0 text-dimmed" />
             <span class="truncate" :class="{ italic: row.tab.preview }">{{ row.label }}</span>
@@ -840,7 +819,7 @@ const actions = computed<DropdownMenuItem[]>(() => [
           PMT can't show this file.
         </p>
       </template>
-      <template v-else-if="!activeTab || activeTab.start">
+      <template v-else-if="!activeTab">
         <StartPage v-if="windows.holds('code')" />
         <p v-else class="flex flex-1 items-center justify-center bg-(--bg-0) text-12 text-dimmed">
           Open a file from the explorer.

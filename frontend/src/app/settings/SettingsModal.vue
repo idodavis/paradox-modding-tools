@@ -161,7 +161,9 @@ watch(
   ([shown, key]) =>
     shown &&
     key &&
-    void nextTick(() => findInPage(`setting-${key}`)?.scrollIntoView({ block: "center" })),
+    void nextTick(() =>
+      document.getElementById(`setting-${key}`)?.scrollIntoView({ block: "center" }),
+    ),
   { flush: "post" },
 );
 
@@ -171,11 +173,6 @@ function show(name: string): void {
   filter.value = "";
   isHelpOpen.value = false;
   page.value?.scrollTo(0, 0);
-}
-
-/** Returns an element of the page. The start page behind the dialog has a setting's row too. */
-function findInPage(id: string): HTMLElement | null | undefined {
-  return page.value?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
 }
 
 const id = computed(() => store.activeId());

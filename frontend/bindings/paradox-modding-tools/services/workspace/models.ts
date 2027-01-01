@@ -205,13 +205,19 @@ export interface KnownMods {
 }
 
 /**
- * ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
+ * ListedWorkspace is one recorded workspace as the pages list it.
  */
 export interface ListedWorkspace {
     "record": app$0.Workspace;
     "install": Install;
     "game": game$0.Game | null;
     "mods": Mod[] | null;
+
+    /**
+     * UpdatedFrom is the game's version when the user last left the workspace, or "" where the game
+     * was not updated since.
+     */
+    "updatedFrom": string;
     "agentFolder": string;
     "defaultAgentFolder": string;
 }
@@ -269,6 +275,12 @@ export interface Mod {
      * UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
      */
     "updatedAt": string;
+
+    /**
+     * Updated is true for a Workshop copy that Steam replaced after the user last left the
+     * workspace. ListWorkspaces alone sets it.
+     */
+    "updated": boolean;
 
     /**
      * Needs are the ids of the mods of the same list that its descriptor names as dependencies.
@@ -528,7 +540,6 @@ export interface State {
     "id": string;
     "game": game$0.Game | null;
     "install": Install;
-    "updatedFrom": string;
     "dumps": lang$0.SourceState;
     "effects": number;
     "triggers": number;

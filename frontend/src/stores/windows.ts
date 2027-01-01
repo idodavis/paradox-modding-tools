@@ -26,7 +26,7 @@ export type WikiLookup = { title: string } | { database: string; key: string };
 /** What one app window asks of another. */
 type Asked =
   | { type: "tab-requested"; tab: string; from: string }
-  | { type: "tabs-handed"; part: LayoutPart }
+  | { type: "tabs-handed"; part: LayoutPart; skipsMissing?: boolean }
   | { type: "show"; place: Place; selection?: IPosition | IRange; source?: Source }
   | { type: "discarded"; place: Place }
   | { type: "page"; path: string }
@@ -124,7 +124,7 @@ export const useWindowsStore = defineStore("windows", () => {
   function answer(asked: Asked): void {
     const editor = useEditorStore();
     if (asked.type === "tab-requested") give({ ids: [asked.tab], to: asked.from });
-    else if (asked.type === "tabs-handed") void editor.takeIn(asked.part);
+    else if (asked.type === "tabs-handed") void editor.takeIn(asked.part, asked.skipsMissing);
     else if (asked.type === "show") editor.showHere(asked.place, asked.selection, asked.source);
     else if (asked.type === "discarded") void editor.dropUnsaved(asked.place);
     else if (asked.type === "page") void router.push(asked.path);

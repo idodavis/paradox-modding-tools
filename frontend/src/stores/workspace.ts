@@ -6,6 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { shallowRef } from "vue";
 import { useRouter } from "vue-router";
 
+import { homeRoute } from "@/app/pages";
 import { confirm } from "@/lib/feedback";
 import { nameOf } from "@/lib/file";
 import { list } from "@/lib/format";
@@ -196,8 +197,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   /**
-   * Makes a workspace with its mods, opens it and shows Code. Returns false, with nothing made, if
-   * the user cancels to keep the unsaved text of the open workspace.
+   * Makes a workspace with its mods and opens it on its first page. Returns false, with nothing
+   * made, if the user cancels to keep the unsaved text of the open workspace.
    */
   async function create(
     { name, install, language }: Pick<Workspace, "name" | "install" | "language">,
@@ -206,9 +207,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!(await saveUnsaved(`Opening ${name}`))) return false;
     const record = await workspace.CreateWorkspace(name, install, language, mods);
     open(record.id);
-    // Another app window may show Code.
+    // Another app window may show that page.
     void router
-      .replace({ name: "code", params: { id: record.id } })
+      .replace(homeRoute(record))
       .then((failure) => failure && useWindowsStore().showFreePage());
 
     return true;

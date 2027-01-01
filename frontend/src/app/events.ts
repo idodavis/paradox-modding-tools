@@ -29,11 +29,12 @@ const WORKSPACE_KEYS: readonly EntryKey[] = [
   EDITOR_QUERY_KEYS.indentations(),
   VISUAL_QUERY_KEYS.root,
   EDITOR_QUERY_KEYS.outlines(),
+  // The report takes up to a minute, and what git says does not wait for it.
+  GIT_QUERY_KEYS.repositories(),
   HEALTH_QUERY_KEYS.root,
   ALMANAC_QUERY_KEYS.root,
   WIKI_QUERY_KEYS.root,
   PATCHCENTER_QUERY_KEYS.root,
-  GIT_QUERY_KEYS.repositories(),
   PUBLISH_QUERY_KEYS.root,
   WORKSPACE_QUERY_KEYS.reviews(),
   EDITOR_QUERY_KEYS.symbols(),
@@ -59,9 +60,9 @@ const SECTIONS: Record<string, readonly EntryKey[]> = {
     WORKSPACE_QUERY_KEYS.workspaces(),
     WORKSPACE_QUERY_KEYS.state(),
     WORKSPACE_QUERY_KEYS.roots(),
+    GIT_QUERY_KEYS.repositories(),
     HEALTH_QUERY_KEYS.root,
     PATCHCENTER_QUERY_KEYS.root,
-    GIT_QUERY_KEYS.repositories(),
     PUBLISH_QUERY_KEYS.root,
     AGENT_QUERY_KEYS.files(),
   ],
@@ -85,7 +86,8 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
   },
   "app:layout-changed": { stale: () => [APP_QUERY_KEYS.layout()] },
   "app:jobs-changed": { stale: () => [APP_QUERY_KEYS.jobs()] },
-  "workspace:opened": { stale: () => [...WORKSPACE_KEYS, WORKSPACE_QUERY_KEYS.workspaces()] },
+  // The list says what changed since a workspace was last left, which Home shows at once.
+  "workspace:opened": { stale: () => [WORKSPACE_QUERY_KEYS.workspaces(), ...WORKSPACE_KEYS] },
   // The state is read with no workspace open too. Go gives it once the next one has opened, if any.
   "workspace:closed": { stale: () => [WORKSPACE_QUERY_KEYS.state()], forgets: WORKSPACE_KEYS },
   "workspace:install-scanned": {
@@ -100,7 +102,7 @@ const EVENTS: { [E in keyof Events.CustomEvents]?: EventRow<E> } = {
       VISUAL_QUERY_KEYS.coats(path),
     ],
   },
-  // The explorer reads the status as the event comes, so it goes stale first. The start page's
+  // The explorer reads the status as the event comes, so it goes stale first. Home's
   // reads of the repositories go last, after the reads they are made of.
   "git:changed": {
     stale: (dir) => [
@@ -156,6 +158,7 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
     EDITOR_QUERY_KEYS.indentations(),
     VISUAL_QUERY_KEYS.root,
     EDITOR_QUERY_KEYS.outlines(),
+    GIT_QUERY_KEYS.repositoryWork(),
     HEALTH_QUERY_KEYS.root,
     ALMANAC_QUERY_KEYS.root,
     PATCHCENTER_QUERY_KEYS.root,
@@ -169,7 +172,6 @@ function listFileKeys(changes: FileChange[] | null): EntryKey[] {
       ? [WORKSPACE_QUERY_KEYS.workspaces(), PUBLISH_QUERY_KEYS.root]
       : [PUBLISH_QUERY_KEYS.uploads(), PUBLISH_QUERY_KEYS.mods()]),
     ...(changes?.some(({ root }) => root) ? [WORKSPACE_QUERY_KEYS.roots()] : []),
-    GIT_QUERY_KEYS.repositoryWork(),
   ];
 }
 
@@ -201,9 +203,10 @@ async function refresh(
   }
 }
 
-/** Empties the data of every cached query under a key. */
+/** Empties the data of every cached query under a key, and drops what its read under way will answer. */
 function forget(cache: ReturnType<typeof useQueryCache>, key: EntryKey): void {
   for (const entry of cache.getEntries({ key })) {
+    cache.cancel(entry);
     cache.setEntryState(entry, { status: "pending", data: undefined, error: null });
   }
 }

@@ -33,6 +33,8 @@ const ROMAN_DIGITS: [number, string][] = [
   [1, "I"],
 ];
 const DAYS = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
+const WEEKDAYS = new Intl.DateTimeFormat("en", { weekday: "long" });
+const DAY = 86_400_000; // in milliseconds
 const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 // Short units keep the install line on one line.
@@ -262,15 +264,19 @@ export function countWinners(changes: readonly WinnerChange[]): string {
   ]);
 }
 
-/** describeTime returns a time such as "today at 14:02" or "21 April at 14:02", or "" if it is unset. */
-export function describeTime(time: Date | string): string {
+/**
+ * Returns a time such as "today at 14:02", "Monday at 20:05" within a week or "21 April at 20:05",
+ * or "" if it is unset. A comma in place of "at" is for a time that stands alone.
+ */
+export function describeTime(time: Date | string, separator: " at " | ", " = " at "): string {
   const parsed = parseTime(time);
   if (!parsed) return "";
-  const clock = CLOCK.format(parsed);
+  const isToday = parsed.toDateString() === new Date().toDateString();
+  // Seven days away, the weekday's name is today's again.
+  const isThisWeek = Math.abs(Date.now() - parsed.getTime()) < 6 * DAY;
+  const day = isToday ? "today" : (isThisWeek ? WEEKDAYS : DAYS).format(parsed);
 
-  return parsed.toDateString() === new Date().toDateString()
-    ? `today at ${clock}`
-    : `${DAYS.format(parsed)} at ${clock}`;
+  return `${day}${separator}${CLOCK.format(parsed)}`;
 }
 
 /** Returns when an install was scanned, such as "scanned 4 min ago" or "not scanned". */

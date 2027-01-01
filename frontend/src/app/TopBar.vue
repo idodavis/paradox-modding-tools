@@ -26,7 +26,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 
 import { findKbds } from "./commands";
 import { homeRoute, isWorkspacePage, listShownTools, PAGES, type WorkspacePage } from "./pages";
-import { IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
+import { findAppWindow, IS_MAIN_WINDOW, THIS_WINDOW } from "./windows";
 
 const ROUND = System.IsLinux();
 const SQUARE_BUTTON = "flex w-11.5 items-center justify-center text-toned";
@@ -218,8 +218,9 @@ function tabClass(isShown: boolean): string[] {
   return [TAB, isShown ? "border-b-primary text-highlighted" : "text-toned hover:text-highlighted"];
 }
 
-/** tabMenu returns a tab's context menu. */
+/** Returns a tab's context menu, which is empty for a page that has no app window of its own. */
 function tabMenu(name: WorkspacePage): ContextMenuItem[] {
+  if (!findAppWindow(name)) return [];
   if (!windows.isPoppedOut(name))
     return [
       {
@@ -385,7 +386,12 @@ function styleButton(region: string): string[] {
         v-if="active"
         class="-my-px ms-1 flex min-w-0 shrink gap-0.5 self-stretch overflow-hidden"
       >
-        <UContextMenu v-for="name in tools" :key="name" :items="tabMenu(name)">
+        <UContextMenu
+          v-for="name in tools"
+          :key="name"
+          :items="tabMenu(name)"
+          :disabled="!findAppWindow(name)"
+        >
           <button
             v-if="windows.isPoppedOut(name)"
             type="button"
@@ -412,7 +418,7 @@ function styleButton(region: string): string[] {
                 :title="tabDots[name]?.title"
               />
             </RouterLink>
-            <UTooltip v-if="route.name === name" text="Open in a new window">
+            <UTooltip v-if="route.name === name && findAppWindow(name)" text="Open in a new window">
               <UButton
                 icon="i-lucide-app-window"
                 variant="ghost"

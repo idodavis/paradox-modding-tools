@@ -5,6 +5,7 @@ import type { Workspace } from "@services/app/models";
 import { ALMANAC_HELP, ALMANAC_START } from "@/pages/almanac/help";
 import { CODE_HELP, CODE_START } from "@/pages/code/help";
 import { HEALTH_HELP, HEALTH_START } from "@/pages/health/help";
+import { HOME_HELP, HOME_START } from "@/pages/home/help";
 import { LIBRARY_HELP, LIBRARY_START } from "@/pages/library/help";
 import { LOAD_ORDER_HELP, LOAD_ORDER_START } from "@/pages/loadorder/help";
 import { NEW_WORKSPACE_HELP } from "@/pages/newworkspace/help";
@@ -87,6 +88,14 @@ export const PAGES = {
     title: "New Workspace",
     component: () => import("@/pages/newworkspace/NewWorkspacePage.vue"),
     help: NEW_WORKSPACE_HELP,
+  },
+  home: {
+    title: "Home",
+    component: () => import("@/pages/home/HomePage.vue"),
+    icon: "i-lucide-house",
+    workspace: true,
+    start: HOME_START,
+    help: HOME_HELP,
   },
   code: {
     title: "Code",

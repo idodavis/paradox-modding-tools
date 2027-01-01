@@ -48,7 +48,6 @@ type Workspace struct {
 	// CollectionFolder holds the listing of the workspace's Workshop collection, once there is one.
 	CollectionFolder string
 
-	updatedFrom     string
 	patchFolder     string
 	installVersions []string
 	caches          string

@@ -139,6 +139,11 @@ export async function openItem(id: string): Promise<void> {
   if (isItemId(id)) await openPage(`sharedfiles/filedetails/?id=${id}`);
 }
 
+/** Opens the change notes of a Workshop item. An id that is none opens nothing. */
+export async function openChangeNotes(id: string): Promise<void> {
+  if (isItemId(id)) await openPage(`sharedfiles/filedetails/changelog/${id}`);
+}
+
 /** Opens a search for a mod's name in the Workshop of the game with a Steam app id. */
 export async function openSearch(steamAppId: number, name: string): Promise<void> {
   await openPage(`workshop/browse/?appid=${steamAppId}&searchtext=${encodeURIComponent(name)}`);

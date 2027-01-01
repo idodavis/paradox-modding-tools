@@ -16,6 +16,7 @@ import { useSeverities } from "@/components/useSeverities";
 import { countWinners, describeCount, labelMod, ordinal, plural, shortDay } from "@/lib/format";
 import { toAddedMod } from "@/lib/modFields";
 import type { Moved } from "@/lib/order";
+import { listModConflicts, listOverwrites } from "@/lib/report";
 import { isItemId, openItem, openSearch } from "@/queries/publish";
 import { knownModsQuery } from "@/queries/workspace";
 import { useEditorStore } from "@/stores/editor";
@@ -28,7 +29,6 @@ import type { Mod } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 
 import ModSettings from "./ModSettings.vue";
-import { listModConflicts, listOverwrites } from "./report";
 
 /** Something to act on in the load order, in words. */
 interface Issue {

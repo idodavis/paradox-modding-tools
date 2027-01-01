@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { useMutation } from "@pinia/colada";
 import { StorageSerializers, until, useLocalStorage, watchDebounced } from "@vueuse/core";
 import { Events } from "@wailsio/runtime";
-import { partition, uniqBy } from "es-toolkit";
+import { partition, sortBy, uniqBy } from "es-toolkit";
 import type { IPosition, IRange } from "monaco-editor";
 import { ref, shallowReactive, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -24,7 +24,6 @@ import {
   type Model,
 } from "@/pages/code/editor/models";
 import { VIEWS } from "@/pages/code/editor/tabs";
-import { settingsQuery } from "@/queries/app";
 import { placeQuery } from "@/queries/workspace";
 import { Format } from "@internal/engine/game/models";
 import type { LayoutPart } from "@services/app/models";
@@ -44,7 +43,7 @@ export type View = "Script" | "Visual" | "Rich Text";
 /** A DiffSide names the two revisions a diff tab compares. */
 export type DiffSide = "changes" | "staged" | "conflict" | "commit";
 
-/** A Tab is one tab in a group. It shows a file, a diff of a file, or the start page, whose key is empty. */
+/** A Tab is one tab in a group. It shows a file or a diff of a file. */
 export interface Tab {
   id: string;
   key: string;
@@ -52,7 +51,6 @@ export interface Tab {
   root?: string;
   hash?: string;
   from?: string; // in a diff of a renamed file, its old path in the repository
-  start?: true;
   preview: boolean;
   visual?: true; // the tab shows its other view; absent shows the script
   line?: number; // where the caret was after its last rest
@@ -87,10 +85,8 @@ interface Visit {
 
 /** HISTORY is how many places the history keeps. */
 const HISTORY = 50;
-/** RECENT is how many recent files the start page lists. */
+/** RECENT is how many recent files are kept. */
 const RECENT = 5;
-/** START is the start page's tab. */
-const START = { key: "", start: true } as const;
 
 /**
  * SOURCES holds what each source does to the place it shows: preview tab, history record, Follow the agent, and
@@ -185,8 +181,10 @@ export const useEditorStore = defineStore("editor", () => {
     mutation: async (path: string) => {
       const place = await loadQuery(placeQuery(path));
       if (!place) return;
-      // A file gone since the workspace was left loses its tab.
-      if (place.missing) return dropFile(place);
+      // A file gone since the workspace was left loses its tab, unless Go holds unsaved text of it.
+      const unsaved = place.missing ? await workspaceApi.ListUnsaved() : null;
+      const isUnsaved = unsaved?.some(({ foldedPath }) => foldedPath === place.foldedPath);
+      if (place.missing && !isUnsaved) return dropFile(place);
       const line = listTabs().find((tab) => tab.key === place.foldedPath)?.line;
       await openFile(place, line).catch((error: unknown) => {
         dropFile(place);
@@ -267,7 +265,6 @@ export const useEditorStore = defineStore("editor", () => {
     state.value = makeLayout();
     activeId.value = state.value.rows[0]?.columns[0]?.id ?? "";
     if (!workspaceId || !name) return;
-    const settings = await loadQuery(settingsQuery(workspaceId));
     // Go finds a file's place only once the workspace is open.
     await until(() => workspace.isOpen() && windows.layout?.workspaceId === workspaceId).toBe(true);
     if (load !== loads) return;
@@ -283,8 +280,6 @@ export const useEditorStore = defineStore("editor", () => {
       if (load !== loads) return;
     }
 
-    const isOpening = !part || part.restored;
-    if (name === "code" && isOpening && settings?.["general.startPage"] === "true") showStart();
     loaded.value = { workspaceId, part: name };
     await handIn();
   }
@@ -308,17 +303,6 @@ export const useEditorStore = defineStore("editor", () => {
     const tab = group?.tabs.find(({ id }) => id === group.active);
 
     return { groups: { rows, active }, paths, file: paths[tab?.key ?? ""] ?? "" };
-  }
-
-  /** showStart makes the start tab the first group's active one. */
-  function showStart(): void {
-    const group = listGroups()[0];
-    const id = tabId(START);
-    if (!group) return;
-    if (find(id)) move(id, group.id, 0);
-    else group.tabs.unshift({ ...START, id, preview: false });
-    group.active = id;
-    activeId.value = group.id;
   }
 
   /** Remembers a file's place and opens its model, if it is text, with the caret at the line. */
@@ -427,6 +411,17 @@ export const useEditorStore = defineStore("editor", () => {
     return tab ? placeOf(tab.key) : null;
   };
 
+  watch(
+    () => (activeTab()?.side ? null : activeFile()),
+    (place) => place && remember(place),
+  );
+
+  /** Puts a file first among the recent ones. */
+  function remember(place: Place): void {
+    const others = recent.value.filter((other) => other.foldedPath !== place.foldedPath);
+    recent.value = [place, ...others].slice(0, RECENT);
+  }
+
   /** Returns the view a tab can show in place of the script, if its file has one. */
   function findOtherView(tab: Tab | null | undefined): View | undefined {
     const place = tab && !tab.side && placeOf(tab.key);
@@ -450,8 +445,8 @@ export const useEditorStore = defineStore("editor", () => {
   const isFollowed = (): boolean => !!agentTab.value && activeTab()?.id === agentTab.value;
 
   /**
-   * open makes a tab of a file, a diff or the start page the active one, as the user's pick. A new tab is a preview tab
-   * if the given source opens one.
+   * open makes a tab of a file or a diff the active one, as the user's pick. A new tab is a preview tab if the given
+   * source opens one.
    */
   const open = (
     target: Omit<Tab, "id" | "preview">,
@@ -500,8 +495,7 @@ export const useEditorStore = defineStore("editor", () => {
     const group = activeGroup();
     if (!group) return;
     const row = SOURCES[source];
-    const others = recent.value.filter((other) => other.foldedPath !== place.foldedPath);
-    recent.value = [place, ...others].slice(0, RECENT);
+    remember(place);
     const range = selection && toRange(selection);
     const start = range && { lineNumber: range.startLineNumber, column: range.startColumn };
     if (row.record !== false) record(start ? { place, position: start } : locate(place));
@@ -696,7 +690,7 @@ export const useEditorStore = defineStore("editor", () => {
   function takeOut(ids: string[]): LayoutPart {
     // Of a file open in two groups, the active one's tab stands first and so gives its view.
     const all = [...(activeGroup()?.tabs ?? []), ...listTabs()];
-    const [picked, others] = partition(all, (tab) => ids.includes(tab.id) && !tab.start);
+    const [picked, others] = partition(all, (tab) => ids.includes(tab.id));
     const keys = picked.map((tab) => tab.key);
     const tabs = [...others.filter((tab) => keys.includes(tab.key)), ...picked];
     const pinned = uniqBy(tabs, (tab) => tab.id).map((tab) => ({ ...tab, preview: false }));
@@ -706,22 +700,37 @@ export const useEditorStore = defineStore("editor", () => {
     return part;
   }
 
-  /** Opens the tabs that another app window took out, once this one has its own. */
-  async function takeIn({ groups, paths }: LayoutPart): Promise<void> {
+  /**
+   * Opens the tabs that another app window took out, or that Home opens again, once this one has its
+   * own. The one that was active comes last. A file that is gone may still have unsaved text in Go,
+   * so it is skipped only where that is asked.
+   */
+  async function takeIn({ groups, paths, file }: LayoutPart, skipsMissing = false): Promise<void> {
     const id = workspace.activeId();
     const { workspaceId } = await until(loaded).toBeTruthy();
     if (workspaceId !== id) return;
     const columns = (groups as Layout).rows.flatMap((row) => row.columns);
-    for (const tab of columns.flatMap((group) => group.tabs)) {
-      const path = paths?.[tab.key];
-      const place = path && (await loadQuery(placeQuery(path)));
-      if (!place) continue;
-      if (tab.side) open(tab, place);
-      else {
-        showHere(place, { lineNumber: tab.line ?? 1, column: 1 });
-        showView(!!tab.visual);
+    const tabs = sortBy(
+      columns.flatMap((group) => group.tabs),
+      [({ key }) => paths?.[key] === file],
+    );
+    // Found one by one, each would be active for a moment. The explorer follows the active file a
+    // little later, and would open an earlier one again over the last.
+    const found = await Promise.all(
+      tabs.map(async ({ key }) => (paths?.[key] ? loadQuery(placeQuery(paths[key])) : undefined)),
+    );
+    tabs.forEach((tab, index) => {
+      const place = found[index];
+      if (!place || (place.missing && skipsMissing)) return;
+      if (tab.side) {
+        open(tab, place);
+
+        return;
       }
-    }
+
+      showHere(place, { lineNumber: tab.line ?? 1, column: 1 });
+      showView(!!tab.visual);
+    });
   }
 
   /** insertGroup adds a group with the given tabs on a side of a group and returns it as the layout holds it. */
@@ -738,10 +747,10 @@ export const useEditorStore = defineStore("editor", () => {
     return listGroups().find((candidate) => candidate.id === newGroup.id) ?? newGroup;
   }
 
-  /** split copies the active tab into a new group beside it ("row") or below it ("column"), if canSplit allows. */
+  /** split copies the active tab into a new group beside it ("row") or below it ("column"). */
   const split = (direction: "row" | "column"): void => {
     const group = activeGroup();
-    if (!group || !canSplit(activeTab())) return;
+    if (!group?.active) return;
     const active = group.tabs
       .filter((tab) => tab.id === group.active)
       .map((tab) => ({ ...tab, preview: false }));
@@ -870,21 +879,8 @@ export const useEditorStore = defineStore("editor", () => {
   };
 });
 
-export function tabId({
-  key,
-  side,
-  start,
-  root = "",
-  hash = "",
-}: Omit<Tab, "id" | "preview">): string {
-  if (start) return "start";
-
+export function tabId({ key, side, root = "", hash = "" }: Omit<Tab, "id" | "preview">): string {
   return side ? `diff:${side}@${hash}:${root}:${key}` : `file:${key}`;
-}
-
-/** canSplit reports whether a group can be split from the given tab. The start page and no tab cannot. */
-export function canSplit(tab: Tab | null | undefined): boolean {
-  return !!tab && !tab.start;
 }
 
 /** toRange returns a position as the empty range at it, and a range as it is. */

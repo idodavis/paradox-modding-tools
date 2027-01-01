@@ -36,6 +36,7 @@ import { useEditorStore } from "@/stores/editor";
 import { useSettingsStore } from "@/stores/settings";
 import { useUploadStore } from "@/stores/uploads";
 import { COMMAND_BUS, useWindowsStore } from "@/stores/windows";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 import LICENSE from "../../../LICENSE?raw";
 import NOTICE from "../../../NOTICE?raw";
@@ -53,6 +54,7 @@ const completion = useCompletionStore();
 const editor = useEditorStore();
 const settings = useSettingsStore();
 const uploads = useUploadStore();
+const workspace = useWorkspaceStore();
 
 const page = computed<Page | undefined>(() => (route.name ? PAGES[route.name] : undefined));
 // A workspace page's help is followed by the agent pane's.
@@ -251,7 +253,7 @@ const others = computed(() =>
 
 const toasted = new Set<string>();
 watch(
-  [crashed, configError, state],
+  [crashed, configError, () => (workspace.isOpen() ? workspace.active() : undefined)],
   ([wasCrashed, error, current]) => {
     if (!IS_MAIN_WINDOW) return;
     if (error) {
@@ -278,20 +280,23 @@ watch(
       });
     }
 
-    if (!current?.open) return;
-    if (current.updatedFrom) {
-      showToast(`updated ${current.install.id}`, {
+    if (current?.updatedFrom) {
+      const { install, updatedFrom, record } = current;
+      const key = `updated ${install.id}`;
+      // Home says so itself.
+      if (route.name === "home") toasted.add(key);
+      showToast(key, {
         title: "Game updated",
-        description: current.install.updatedSince
-          ? `Updated since ${current.updatedFrom} and scanned again`
-          : `Updated from ${current.updatedFrom} to ${current.install.version} and scanned again`,
+        description: install.updatedSince
+          ? `Updated since ${updatedFrom} and scanned again`
+          : `Updated from ${updatedFrom} to ${install.version} and scanned again`,
         color: "warning",
         icon: "i-lucide-refresh-cw",
         actions: [
           {
             label: "Open Patch Center",
             color: "warning",
-            onClick: () => void router.push({ name: "patch-center", params: { id: current.id } }),
+            onClick: () => void router.push({ name: "patch-center", params: { id: record.id } }),
           },
         ],
       });

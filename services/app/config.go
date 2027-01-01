@@ -112,6 +112,21 @@ type Workspace struct {
 
 	// IgnoredPairs are sorted pairs of mods whose conflicts are ignored.
 	IgnoredPairs [][2]string `json:"ignoredPairs"`
+
+	// Closed is nil until the user first leaves the workspace.
+	Closed *Closed `json:"closed"`
+}
+
+// Closed is how a workspace was when the user last left it, which its next opening is compared
+// with.
+type Closed struct {
+	At time.Time `json:"at"`
+
+	// Version is the game's, or "" where it was not known.
+	Version string `json:"version"`
+
+	// WorkshopTimes are when each Workshop copy was published, by the mod's id.
+	WorkshopTimes map[string]time.Time `json:"workshopTimes"`
 }
 
 // ScreenPlace is where an app window was left on the screens, in device-independent pixels.
@@ -205,17 +220,13 @@ var settings = []Setting{
 		Description: "The tabs in the top bar of a workspace.",
 		Words:       "pages a workspace shows sidebar navigation hide"},
 	{Key: "general.opensOn", Label: "Startup Page",
-		Section: "general", Heading: "Startup", Type: "page", Default: "code",
+		Section: "general", Heading: "Startup", Type: "page", Default: "home",
 		Description: "The page a workspace opens on.",
 		Words:       "page it opens on start home first page"},
 	{Key: "general.reopenTabs", Label: "Restore Tabs",
 		Section: "general", Heading: "Startup", Type: "switch", Default: "true",
 		Description: "Reopens the files you had open in Code when the workspace was last closed.",
 		Words:       "reopen code's tabs files session"},
-	{Key: "general.startPage", Label: "Open the Start Page",
-		Section: "general", Heading: "Startup", Type: "switch", Default: "true",
-		Description: "Opens Code's start page in front of the restored tabs. It also shows whenever no tab is open.",
-		Words:       "welcome where you left off"},
 	{Key: "general.errorMessages", Label: "Error Notifications",
 		Section: "general", Heading: "Notifications", Type: "switch", Default: "true",
 		Description: "Shows a red message in the corner when something in PMT fails. When off, PMT only writes it to " +

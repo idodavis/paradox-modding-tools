@@ -6,6 +6,7 @@ const {
   launches,
   label = "",
   size = undefined,
+  color = "primary",
   disabled = false,
   isBare = false,
 } = defineProps<{
@@ -14,6 +15,8 @@ const {
   /** The words on the button. Without them it is the icon alone. */
   label?: string;
   size?: ButtonProps["size"];
+  /** Neutral where another button is the page's main one. */
+  color?: "primary" | "neutral";
   disabled?: boolean;
   /** Draws it as an item of the status bar, with its menu above it. */
   isBare?: boolean;
@@ -25,7 +28,7 @@ const isOff = computed(() => disabled || !shown.value.length);
 const shared = computed(() =>
   isBare
     ? ({ variant: "ghost", size: "xs", class: "h-5 px-0.5" } as const)
-    : ({ variant: "solid", color: "primary", size } as const),
+    : ({ variant: color === "primary" ? "solid" : "outline", color, size } as const),
 );
 </script>
 

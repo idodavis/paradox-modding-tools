@@ -22,6 +22,7 @@ function stores() {
         workspaceId: "",
         appWindows: Object.fromEntries(names.map((name) => [name, ""])),
         parts: Object.fromEntries(parts),
+        left: { groups: null, file: "", paths: null },
         places: {},
       });
     };

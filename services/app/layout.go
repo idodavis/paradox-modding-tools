@@ -27,6 +27,10 @@ type Layout struct {
 	// Parts are by the name of the app window each has or would have, as "code".
 	Parts map[string]LayoutPart `json:"parts"`
 
+	// Left is Code's part as it was when the workspace was last left. It is empty once Code has
+	// shown a file again.
+	Left LayoutPart `json:"left"`
+
 	// Places are those of the workspace's own app windows, which open again with it.
 	Places map[string]ScreenPlace `json:"places"`
 }
@@ -42,9 +46,6 @@ type LayoutPart struct {
 
 	// Paths are those of the tabs' files, by folded path.
 	Paths map[string]string `json:"paths"`
-
-	// Restored is true until an app window hands the part in after its workspace opened.
-	Restored bool `json:"restored,omitempty"`
 }
 
 // Layout returns what the workspace whose layout is open has open.
@@ -133,7 +134,12 @@ func (s *Service) SetLayoutPart(workspaceID, name string, part LayoutPart) error
 
 	old := s.layout.Parts[name]
 	s.layout.Parts[name] = part
-	if part.File != old.File || !maps.Equal(part.Paths, old.Paths) {
+	endsLeft := name == "code" && part.File != "" && s.layout.Left.File != ""
+	if endsLeft {
+		s.layout.Left = LayoutPart{}
+	}
+
+	if endsLeft || part.File != old.File || !maps.Equal(part.Paths, old.Paths) {
 		application.Get().Event.Emit(EventLayoutChanged)
 	}
 
@@ -146,21 +152,20 @@ func ResolveLayout(folders Folders, workspaceID string) string {
 }
 
 func (s *Service) readLayout(workspaceID string) Layout {
-	var layout Layout
+	// A layout that cannot be read starts anew.
+	layout, _ := ReadJSON[Layout](ResolveLayout(s.Config.Folders, workspaceID))
+	if code := layout.Parts["code"]; code.File != "" {
+		layout.Left = code
+	}
+
 	setting, _ := s.Config.LookupSetting(workspaceID, "general.reopenTabs")
-	if reopens, _ := strconv.ParseBool(setting); reopens {
-		// A layout that cannot be read starts anew.
-		layout, _ = ReadJSON[Layout](ResolveLayout(s.Config.Folders, workspaceID))
+	if reopens, _ := strconv.ParseBool(setting); !reopens {
+		layout = Layout{Left: layout.Left}
 	}
 
 	layout.WorkspaceID = workspaceID
 	if layout.Parts == nil {
 		layout.Parts, layout.Places = map[string]LayoutPart{}, map[string]ScreenPlace{}
-	}
-
-	for name, part := range layout.Parts {
-		part.Restored = true
-		layout.Parts[name] = part
 	}
 
 	return layout

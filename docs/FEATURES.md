@@ -11,6 +11,7 @@ Each page also has its own Help: press F1, or open the gear menu in the top bar.
 - [The game's script docs](#the-games-script-docs)
 - [Library](#library)
 - [New workspace](#new-workspace)
+- [Home](#home)
 - [Code](#code)
   - [Finding your way](#finding-your-way)
   - [Reading script](#reading-script)
@@ -128,6 +129,19 @@ later, in Settings and in Load Order.
 
 **How a mod works** explains, with your game's own files as the example, how the game reads a mod beside vanilla and
 whose copy it keeps.
+
+## Home
+
+The page a workspace opens on. **Open it in Code instead**, at the bottom, changes that for this workspace.
+
+- **Recent Files** has the file you last worked in, at its line. **Open in Code** goes back to it, with the other files
+  that were open.
+- **Updates** lists what is newer than when you last left the workspace: the game, and each Workshop mod with its
+  **Change notes** on Steam.
+- **Problems** has up to three problems of your own mods, each with a button that opens it in Health. A missing mod
+  folder, what a patch changed under your mods, and files changed since your last commit stand there too.
+- **Mods** lists the mods in load order, with those that were updated, made for another version, or have problems.
+- **New** makes a file or a mod, and **Launch** starts the game with the workspace's mods.
 
 ## Code
 
@@ -581,7 +595,7 @@ shortcuts and opens Help.
 ![A pop-out window](images/pop-out.png)
 
 Put parts of PMT on a second screen. Drag an editor tab out of the window, or use the window button in the top bar for
-any page but Code. The Terminal, the Wiki pane and the agent pane pop out too. Vanilla's files, external mods and a
+any page but Home. The Terminal, the Wiki pane and the agent pane pop out too. Vanilla's files, external mods and a
 mod's folder can each open in a window with editors of its own. A window can hand its tabs back.
 
 ## External mods

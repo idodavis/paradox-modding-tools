@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -63,6 +64,9 @@ type Service struct {
 	mu    sync.Mutex
 	state *workspaceState
 
+	// opening is true while a workspace that the user picked opens, all of which holds mu.
+	opening atomic.Bool
+
 	deleted sync.Map // a deletedMod by the path of its folder in PMT's trash
 }
 
@@ -71,15 +75,14 @@ type State struct {
 	// ColorSlots lists the theme's color slots a mod picks from.
 	ColorSlots []string `json:"colorSlots"`
 
-	Open        bool             `json:"open"`
-	ID          string           `json:"id"`
-	Game        *game.Game       `json:"game"`
-	Install     Install          `json:"install"`
-	UpdatedFrom string           `json:"updatedFrom"`
-	Dumps       lang.SourceState `json:"dumps"`
-	Effects     int              `json:"effects"`
-	Triggers    int              `json:"triggers"`
-	Scopes      int              `json:"scopes"`
+	Open     bool             `json:"open"`
+	ID       string           `json:"id"`
+	Game     *game.Game       `json:"game"`
+	Install  Install          `json:"install"`
+	Dumps    lang.SourceState `json:"dumps"`
+	Effects  int              `json:"effects"`
+	Triggers int              `json:"triggers"`
+	Scopes   int              `json:"scopes"`
 }
 
 // Install is a recorded install as the game's files are now. Its Version is "" while none is known.
@@ -96,14 +99,19 @@ type Install struct {
 	UpdatedSince bool `json:"updatedSince"`
 }
 
-// ListedWorkspace is one recorded workspace as the Library and Settings pages list it.
+// ListedWorkspace is one recorded workspace as the pages list it.
 type ListedWorkspace struct {
-	Record             app.Workspace `json:"record"`
-	Install            Install       `json:"install"`
-	Game               *game.Game    `json:"game"`
-	Mods               []Mod         `json:"mods"`
-	AgentFolder        string        `json:"agentFolder"`
-	DefaultAgentFolder string        `json:"defaultAgentFolder"`
+	Record  app.Workspace `json:"record"`
+	Install Install       `json:"install"`
+	Game    *game.Game    `json:"game"`
+	Mods    []Mod         `json:"mods"`
+
+	// UpdatedFrom is the game's version when the user last left the workspace, or "" where the game
+	// was not updated since.
+	UpdatedFrom string `json:"updatedFrom"`
+
+	AgentFolder        string `json:"agentFolder"`
+	DefaultAgentFolder string `json:"defaultAgentFolder"`
 }
 
 // OwnFolders are the folders on the disk that a workspace alone uses, each "" where there is none.
@@ -159,6 +167,7 @@ func (s *Service) ServiceShutdown() error {
 	if s.mu.TryLock() {
 		defer s.mu.Unlock()
 
+		s.recordClosed(time.Now())
 		s.closeOpen()
 	}
 
@@ -427,9 +436,30 @@ func (s *Service) ListWorkspaces() []ListedWorkspace {
 		}
 
 		listed.Mods = mods
+		listed.markUpdates()
 	}
 
 	return workspaces
+}
+
+// markUpdates marks what is newer than when the user last left the workspace. A mod that was added
+// since is not.
+func (l *ListedWorkspace) markUpdates() {
+	closed := l.Record.Closed
+	if closed == nil {
+		return
+	}
+
+	version := l.Install.Version
+	if closed.Version != "" && version != "" && (l.Install.UpdatedSince || version != closed.Version) {
+		l.UpdatedFrom = closed.Version
+	}
+
+	for position := range l.Mods {
+		mod := &l.Mods[position]
+		before, isKnown := closed.WorkshopTimes[mod.ID]
+		mod.Updated = isKnown && !mod.UpdatedAt.IsZero() && !mod.UpdatedAt.Equal(before)
+	}
 }
 
 // resolveFolder returns a workspace's own folder: the one recorded, or one of its name that no
@@ -593,6 +623,11 @@ func (s *Service) UpdateWorkspace(workspace app.Workspace) error {
 		workspace.Folder = record.Folder
 		workspace.Settings = record.Settings
 		workspace.IgnoredPairs = record.IgnoredPairs
+		workspace.Closed = record.Closed
+		if workspace.Closed != nil && workspace.Install != record.Install {
+			workspace.Closed.Version = "" // another install is no update
+		}
+
 		if workspace.Name != record.Name {
 			var err error
 			if renamed, err = s.renameFolder(records, *record, workspace.Name); err != nil {
@@ -858,6 +893,8 @@ func describeSharing(documents string, records app.Config, id, folder string) st
 // Open opens a workspace in the background, closing any open one first, and emits EventOpened or
 // EventFailed.
 func (s *Service) Open(workspaceID string) {
+	// Who leaves a workspace while it opens has not seen what was updated in it.
+	wasOpening := s.opening.Load()
 	s.mu.Lock()
 	if s.state != nil && s.state.current.Load().ID == workspaceID {
 		s.mu.Unlock()
@@ -866,6 +903,11 @@ func (s *Service) Open(workspaceID string) {
 		return
 	}
 
+	if !wasOpening {
+		s.recordClosed(time.Now())
+	}
+
+	s.opening.Store(true)
 	s.open(workspaceID)
 }
 
@@ -873,6 +915,7 @@ func (s *Service) open(workspaceID string) {
 	s.closeOpen()
 	go func() {
 		defer s.mu.Unlock()
+		defer s.opening.Store(false)
 
 		pmt := application.Get()
 		var ws *Workspace
@@ -911,14 +954,6 @@ func (s *Service) updateInstall(ws *Workspace) error {
 	latest := readInstall(s.Config.Folders.Documents, row, install)
 	scannedAt := stat.ModTime()
 	scanned := !install.ScannedAt.Equal(scannedAt)
-	if scanned && (latest.UpdatedSince || latest.Version != install.Version) {
-		ws.state.mu.Lock()
-		next := ws.Current().clone()
-		next.updatedFrom = install.Version
-		ws.state.current.Store(next)
-		ws.state.mu.Unlock()
-	}
-
 	if !scanned && latest.VersionAt.Equal(install.VersionAt) {
 		return nil
 	}
@@ -938,6 +973,48 @@ func (s *Service) updateInstall(ws *Workspace) error {
 	}
 
 	return err
+}
+
+// recordClosed records how the open workspace is as the user leaves it. The caller holds mu. Where
+// it cannot be written, the next opening is compared with the one before.
+func (s *Service) recordClosed(at time.Time) {
+	if s.state == nil {
+		return
+	}
+
+	id := s.state.current.Load().ID
+	_ = s.Config.Write(func(records *app.Config) error {
+		record, install, row, err := findRecords(*records, id)
+		if err != nil {
+			return err
+		}
+
+		closed := &app.Closed{At: at, WorkshopTimes: map[string]time.Time{}}
+		known := readInstall(s.Config.Folders.Documents, row, install)
+		if !known.UpdatedSince {
+			closed.Version = known.Version
+		}
+
+		for _, mod := range readMods(row, known.Version, record.Mods) {
+			updatedAt := mod.UpdatedAt
+			// Steam's file may be unreadable while Steam writes it.
+			if updatedAt.IsZero() && record.Closed != nil {
+				updatedAt = record.Closed.WorkshopTimes[mod.ID]
+			}
+
+			if !updatedAt.IsZero() {
+				closed.WorkshopTimes[mod.ID] = updatedAt
+			}
+		}
+
+		for position := range records.Workspaces {
+			if records.Workspaces[position].ID == id {
+				records.Workspaces[position].Closed = closed
+			}
+		}
+
+		return nil
+	})
 }
 
 func (s *Service) closeOpen() {
@@ -991,16 +1068,15 @@ func (s *Service) State() State {
 	count := func(database string) int { return len(ws.Schema.ListKeys(database)) }
 
 	return State{
-		ColorSlots:  colorSlots,
-		Open:        true,
-		ID:          ws.ID,
-		Game:        ws.Game,
-		Install:     readInstall(s.Config.Folders.Documents, ws.Game, install),
-		UpdatedFrom: ws.updatedFrom,
-		Dumps:       ws.Schema.Dumps,
-		Effects:     count(lang.EffectsDatabase),
-		Triggers:    count(lang.TriggersDatabase),
-		Scopes:      count(lang.ScopeTypesDatabase),
+		ColorSlots: colorSlots,
+		Open:       true,
+		ID:         ws.ID,
+		Game:       ws.Game,
+		Install:    readInstall(s.Config.Folders.Documents, ws.Game, install),
+		Dumps:      ws.Schema.Dumps,
+		Effects:    count(lang.EffectsDatabase),
+		Triggers:   count(lang.TriggersDatabase),
+		Scopes:     count(lang.ScopeTypesDatabase),
 	}
 }
 

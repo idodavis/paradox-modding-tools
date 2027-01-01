@@ -37,6 +37,10 @@ type Mod struct {
 	// UpdatedAt is when its author published this Workshop copy, and zero for any other mod.
 	UpdatedAt time.Time `json:"updatedAt"`
 
+	// Updated is true for a Workshop copy that Steam replaced after the user last left the
+	// workspace. ListWorkspaces alone sets it.
+	Updated bool `json:"updated"`
+
 	// Needs are the ids of the mods of the same list that its descriptor names as dependencies.
 	Needs []string `json:"needs"`
 

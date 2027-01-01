@@ -26,6 +26,24 @@ export interface Choice {
 }
 
 /**
+ * Closed is how a workspace was when the user last left it, which its next opening is compared
+ * with.
+ */
+export interface Closed {
+    "at": string;
+
+    /**
+     * Version is the game's, or "" where it was not known.
+     */
+    "version": string;
+
+    /**
+     * WorkshopTimes are when each Workshop copy was published, by the mod's id.
+     */
+    "workshopTimes": { [_ in string]?: string } | null;
+}
+
+/**
  * Era is one era of a mod's calendar.
  */
 export interface Era {
@@ -120,6 +138,12 @@ export interface Layout {
     "parts": { [_ in string]?: LayoutPart } | null;
 
     /**
+     * Left is Code's part as it was when the workspace was last left. It is empty once Code has
+     * shown a file again.
+     */
+    "left": LayoutPart;
+
+    /**
      * Places are those of the workspace's own app windows, which open again with it.
      */
     "places": { [_ in string]?: ScreenPlace } | null;
@@ -144,11 +168,6 @@ export interface LayoutPart {
      * Paths are those of the tabs' files, by folded path.
      */
     "paths": { [_ in string]?: string } | null;
-
-    /**
-     * Restored is true until an app window hands the part in after its workspace opened.
-     */
-    "restored"?: boolean;
 }
 
 /**
@@ -350,4 +369,9 @@ export interface Workspace {
      * IgnoredPairs are sorted pairs of mods whose conflicts are ignored.
      */
     "ignoredPairs": string[][] | null;
+
+    /**
+     * Closed is nil until the user first leaves the workspace.
+     */
+    "closed": Closed | null;
 }

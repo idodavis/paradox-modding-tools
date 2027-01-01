@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
 import { useMutation, useQuery } from "@pinia/colada";
-import { mapValues, sumBy } from "es-toolkit";
 import { computed, onDeactivated, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
@@ -12,10 +11,11 @@ import InstallVersion from "@/components/InstallVersion.vue";
 import LaunchButton from "@/components/LaunchButton.vue";
 import ModList from "@/components/ModList.vue";
 import ModSwitch from "@/components/ModSwitch.vue";
+import ProblemCount from "@/components/ProblemCount.vue";
 import TermInfo from "@/components/TermInfo.vue";
-import { useSeverities } from "@/components/useSeverities";
-import { describeCount, describeError, ordinal, plural, shortDay } from "@/lib/format";
+import { describeError, ordinal, plural, shortDay } from "@/lib/format";
 import { listMoved } from "@/lib/order";
+import { listAllChecks, listModChecks } from "@/lib/report";
 import { reportQuery } from "@/queries/health";
 import { suggestedOrderQuery } from "@/queries/workspace";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -25,7 +25,6 @@ import type { Mod } from "@services/workspace/models";
 import * as workspaceApi from "@services/workspace/service";
 
 import LoadOrderPane from "./LoadOrderPane.vue";
-import { listAllChecks, listModChecks } from "./report";
 
 const {
   id,
@@ -56,7 +55,6 @@ const IN_ORDER = "Every mod loads after the mods it needs.";
 
 const router = useRouter();
 const workspace = useWorkspaceStore();
-const { severities } = useSeverities();
 const mods = computed(() => workspace.listMods());
 const ids = computed(() => mods.value.map((row) => row.id));
 
@@ -110,14 +108,6 @@ const {
 const report = computed(() => (isChecking.value ? undefined : latest.value));
 const modChecks = computed(() => (latest.value ? listModChecks(latest.value) : {}));
 const allChecks = computed(() => (latest.value ? listAllChecks(latest.value) : []));
-/** What the list shows of each mod's checks: the sign of the worst, and how many diagnostics. */
-const tallies = computed(() =>
-  mapValues(modChecks.value, (checks) => {
-    const worst = severities.value?.find(({ key }) => checks.some((row) => row.severity === key));
-
-    return worst && { ...worst, count: describeCount(sumBy(checks, ({ count }) => count)) };
-  }),
-);
 
 const moves = computed(() => listMoved(ids.value, suggested.value ?? ids.value));
 const raised = computed(() => moves.value.filter(({ from, to }) => to < from));
@@ -320,14 +310,11 @@ function describeSign(modId: string): string {
                 shortDay(row.mod.updatedAt)
               }}</span>
               <span v-if="row.mod.disabled" class="truncate text-12 text-dimmed">Disabled</span>
-              <span
+              <ProblemCount
                 v-else
-                class="flex items-center gap-1 overflow-hidden text-12 tabular-nums"
-                :class="[`text-${tallies[row.id]?.color}`, isChecking && 'opacity-45']"
-              >
-                <UIcon v-if="tallies[row.id]" :name="tallies[row.id]?.icon" class="size-3.5" />
-                {{ tallies[row.id]?.count }}
-              </span>
+                :checks="modChecks[row.id]"
+                :class="isChecking && 'opacity-45'"
+              />
               <ModSwitch :origin="row.id" />
             </template>
             <template #under="{ row }">

@@ -27,7 +27,7 @@ export const LIBRARY_HELP = [
   },
   {
     heading: "Launching the Game",
-    text: "Launch, in a workspace's menu, in Load Order, on Code's start page and in the status bar, starts the game in debug mode with the workspace's mods. Launch without mods stands beside it in each menu. When the game closes, a message says what your mods logged, and offers to scan the install again if the game wrote fresher documentation.",
+    text: "Launch, in a workspace's menu, on Home, in Load Order and in the status bar, starts the game in debug mode with the workspace's mods. Launch without mods stands beside it in each menu. When the game closes, a message says what your mods logged, and offers to scan the install again if the game wrote fresher documentation.",
   },
   {
     heading: "Reset All PMT Data",
